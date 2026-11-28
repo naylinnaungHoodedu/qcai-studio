@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-11-25T14:15:01+00:00",
- "commit": "c8f1c7034df6130c0ce4909beffffb8638f048e9",
+ "created_at": "2026-11-28T08:20:35+00:00",
+ "commit": "1b8bf92e3ec6f84fd9dc475b05ef17e82f595e44",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -503,7 +503,7 @@
    "apps/api/app/core/authorization.py": "3fec06f3405dfb37abeead57539f345f8bf30a63b4e1211597abd2bd52acd5ab",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "27f9c302f61f1ed872189cb42d078c194aef3558af1786be2fb65e373e662b43",
-   "apps/api/app/core/config_package.py": "eef3fa0ded082dcb266847e876b136d5da58f15833bdde5fb12c1538f5100874",
+   "apps/api/app/core/config_package.py": "8859e344df854cdc72e175782650c6816ca46003317529657ea726d6a0513818",
    "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "81d5e54a250dc4e3d6d477ad33bb37f78cee4a98854330e39e223f1ab44b6014",
@@ -603,7 +603,7 @@
    "apps/api/app/services/ranking/synthetic.py": "29736e7b34ba0d5f2d0eef84dc50a2509f36a7cf5effc411d1e5e39714170177",
    "apps/api/app/services/ranking/trust.py": "400c9c4d1b59c5771e760b5154ce597f5fcca4773a0ea4e399c146e9f22389d6",
    "apps/api/app/services/ranking/types.py": "c6b5924d928108b6754e60389df31d39e527b9eb3447f4aac23ad2e737dcbd21",
-   "apps/api/app/services/ranking/vocabulary.py": "615635165483f0bf555c825158eea333ae477a25ec7d91e8aeaeb03fa3a58656",
+   "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/retention.py": "d40e98f1c1074ac3b9cad12f67b7a078bd60fd76ccc62da1bb5e654b809e0815",
    "apps/api/app/services/retrieval_engine.py": "052ec247b23a534be350623d0d85fce6351b8db03e8a6e012a5ebe67f912de1b",
    "apps/api/app/services/retrieval_legacy_p1.py": "d83c988921a832379001ef1dacfb433938f12ca1c4ff13bc6b3af6b0c5660ec1",
@@ -619,15 +619,15 @@
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
    "apps/api/app/services/transcripts.py": "1a55f3f5b7e0ce0b9f74999691b50fa3ebb9aeb63bc1051f2bc16b334bd8f053",
    "apps/api/app/services/turn_idempotency.py": "8c5111dd231cf47ad47c725546fcfff034a84878b5fb8bc33a4b0290334b4264",
-   "apps/api/app/services/tutor_followups.py": "921ffb84127b441c3a75d0a3efce4b060c2d19253526e450f8f4cb1db356d0e9",
+   "apps/api/app/services/tutor_followups.py": "d52efc233902963aecfd59ddf4c5096b43c1abde7c44884c7bd29883bd2e5b93",
    "apps/api/app/services/tutor_orchestrator.py": "9f151ca2a4a268a1fece8e8e2710154d8c581c0ad44d22579ee795711355f6e9",
-   "apps/api/app/services/tutor_pipeline/__init__.py": "79097033ed81fe3e318bd941cb51c5cf531666e2372930a44445424523984a13",
+   "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
-   "apps/api/app/services/tutor_pipeline/contracts.py": "fe7b03ac482f375f2c5a0eeca144ef7c26e6ce57d15b240abfda8e3aaa903061",
+   "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
    "apps/api/app/services/tutor_pipeline/evidential.py": "3a1bdcdae820dded1b18ec6de20774f0ecf649c123fa166c62168460ffceb85b",
    "apps/api/app/services/tutor_pipeline/lock.py": "f7c1709eefc4923f5fc27c19622e36f72a5d3d1c7b263f784f1a60db2edf66e5",
    "apps/api/app/services/tutor_pipeline/metrics.py": "525b2c52c517d84b6dd642b4a3ac9a92e19c4cdce3415b4d7ca3b1a01a6e3f18",
-   "apps/api/app/services/tutor_pipeline/package_check.py": "e34361dfbb0483b358cd8dd6961bebbca60c88c63b1024b9dea6c305d8b23baa",
+   "apps/api/app/services/tutor_pipeline/package_check.py": "9147dc1b24ff6596284bf8fd410d78836f7255e65da559a1941b84f50d887836",
    "apps/api/app/services/tutor_pipeline/pipeline.py": "8a697d7321c4fe0134efe31f484299b95352507d05c5809b1aba7a87f8b8937e",
    "apps/api/app/services/tutor_pipeline/render.py": "7eb1cc2d2e05fed9f180af24feaa159f268abe8055275dcb87e902bc4fdcc42d",
    "apps/api/app/services/tutor_pipeline/resolve.py": "60cad8ad9ad51c5eddf20e93f24aa2ebac6555f349f2a7c38aed17a3d2e5cc39",
@@ -697,6 +697,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "8c38703f8473beca9b03b851a07ad4347dcafe122ee2f574dbccb60b96e2d5b4"
+  "sha256": "9ff8b320117205e4ccf74290e97f388fa21c6206f08639033abab7a574f3129c"
  }
 }
