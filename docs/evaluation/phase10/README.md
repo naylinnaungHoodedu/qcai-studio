@@ -82,8 +82,9 @@ The harness pins `apps/api/app/config_package/v7.json` by path and sha256 and na
 generator (`synthetic.PACKAGE_PATH`), the pinned configuration record (`check_research_harness.PACKAGE`) and the
 research-plane path rule's default boundary (`planes.boundary_policy`) read them; no other harness module or script names
 a package file. Hold H12, the confirmatory gate's D-14 and the live checks read the package a spec pins (when committed),
-and a non-synthetic run's output is checked against that package's boundary. The shipped package is v8 (Phase 8); v7
-stays readable for one release (DI-317), and every later package keeps v7's boundary block
+and a non-synthetic run's output is checked against that package's boundary. The shipped package is the newest file in
+`apps/api/app/config_package/`, listed in `docs/evaluation/phase7/package_versions.json` (v8, Phase 8, at Phase 10's
+merge); v7 stays readable for one release (DI-317), and every later package keeps v7's boundary block
 (`test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions`). When v7 is retired (DI-146),
 the change that removes it:
 

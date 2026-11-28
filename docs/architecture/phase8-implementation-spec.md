@@ -294,7 +294,7 @@ Phase 8 adds two commands to the `api-and-evaluation` job.
 - `python scripts/config_package.py --check --path apps/api/app/config_package/v7.json` follows Phase 9's v6 readability check and keeps the immediate predecessor readable under DI-317.
 - `python scripts/run_invariance_harness.py --check docs/evaluation/phase8/invariance_harness_report_v1.json` follows `capture_public_payloads.py`, which verifies the public-response freeze.
 
-The existing golden-set step checks the `8.0.0` record and verifies that the package history starts with the committed base-branch prefix (`--base-ref FETCH_HEAD`). The existing pytest step verifies the committed erasure proof through `test_plan_f_the_committed_erasure_proof_matches_a_fresh_run`. Both PostgreSQL drivers run the API suite.
+The existing golden-set step checks the golden-set record of the shipped package (`8.0.0` at the Phase 8 merge) and verifies that the package history starts with the committed base-branch prefix (`--base-ref FETCH_HEAD`). The existing pytest step verifies the committed erasure proof through `test_plan_f_the_committed_erasure_proof_matches_a_fresh_run`. Both PostgreSQL drivers run the API suite.
 
 ## 15. Docs and evidence
 
@@ -373,9 +373,9 @@ python scripts/run_ranking_replay.py --check docs/evaluation/phase9/ranking_repl
 
 Repeat the package check for each version from v1 through v7. Run the corpus and question validators, authorization matrix, manifest, abstention calibration, frozen public payload check, source-fidelity check, and repository and Docker-context path scan. Run `npm run lint`, `npm run typecheck`, and `npm run test:integration` in `apps/frontend`.
 
-The reports were generated under package v8 from clean source commit `c8f1c7034df6130c0ce4909beffffb8638f048e9`. The invariance harness covered 299 public items at three mastery levels, with 148 items showing distinct presentation, zero invariance violations, and zero learner-state fields in the evidential-path scan. The EHMF run resolved all 47 delivered citations across 40 golden-set items. The ranking replay produced byte-identical results on two runs of all seven synthetic scenarios. The erasure proof independently checked six principal and binding cases. These fixtures satisfy the engineering prerequisite in plan 15.2.
+At the Phase 8 merge the reports were generated under package v8 from clean source commit `c8f1c7034df6130c0ce4909beffffb8638f048e9`. A later change to a record's inputs (a package bump or a code change) regenerates that record with its own tool; the record then names its own clean source commit and inputs digest, which its CI `--check` step compares with a fresh run, and the table below stays the Phase 8 evidence. The invariance harness covered 299 public items at three mastery levels, with 148 items showing distinct presentation, zero invariance violations, and zero learner-state fields in the evidential-path scan. The EHMF run resolved all 47 delivered citations across 40 golden-set items. The ranking replay produced byte-identical results on two runs of all seven synthetic scenarios. The erasure proof independently checked six principal and binding cases. These fixtures satisfy the engineering prerequisite in plan 15.2.
 
-| Record | Inputs SHA-256 (record `inputs.sha256`) |
+| Record | Inputs SHA-256 at the Phase 8 merge (record `inputs.sha256`) |
 |---|---|
 | `docs/evaluation/phase3/three_plan_replay_v1.json` | `078610a9b1982069c80fdd86dee28f0831aa521b33be76923ef40fb6686e77c1` |
 | `docs/evaluation/phase4/v1_fixture_report_v1.json` | `697d623903b4af77c3bc67fbe4a92c4753fb2d6c29d9c415a43af3b7d43ffd66` |

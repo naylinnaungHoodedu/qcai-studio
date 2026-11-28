@@ -1813,7 +1813,8 @@ def _from_pin(packages, pin):
 
 def test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions():
     # The harness names the package it pins in one place, planes.PINNED_PACKAGE (spec conflict 17): v7, read by explicit
-    # path and sha256; since the merge of main 89f0563 at a27ba5b the shipped package is v8, and v7 stays readable under
+    # path and sha256; since the merge of main 89f0563 at a27ba5b the shipped package is a later one (v8 at Phase 10's
+    # merge; the newest package file), and v7 stays readable under
     # DI-317. The research-plane path rule's default boundary (planes.boundary_policy) is the pinned package's, so every
     # later package keeps that boundary block. Hold H12, the confirmatory gate's D-14 and the live checks read the
     # decisions of the package a spec pins, and only of a committed one (governance.committed_package_sha256s): while no
@@ -2554,21 +2555,24 @@ def test_phase10_docs_phase_8_s_test_baseline_holds_the_current_declarations_of_
 
 
 def test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_package():
-    # Section 6 states the Alembic head and the shipped package as they are at HEAD (main's, since the merge a27ba5b), not
-    # as they were at the branch's first base.
+    # Section 6 states the Alembic head and the shipped package of Phase 10's merge (main's, since the merge a27ba5b), not
+    # as they were at the branch's first base, and where the current ones are.
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config(str(API_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(API_ROOT / "alembic"))
-    head = ScriptDirectory.from_config(config).get_current_head()
-    section = spec_text().split("\n## 6. ", 1)[1].split("\n## 7. ", 1)[0]
-    lines = {line.split("**", 2)[1]: line for line in section.splitlines() if line.startswith("- **")}
-    assert re.findall(r"`([^`]+)`", lines["Migrations:"])[0] == head, head
-    directory = API_ROOT / "app" / "config_package"
-    newest = max(int(path.stem[1:]) for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name))
-    version = json.loads((directory / f"v{newest}.json").read_text(encoding="utf-8"))["package_version"]
-    assert f"The shipped package is v{newest} (`{version}`" in lines["Configuration package:"], (newest, version)
+    # Since Phase 11 (design E4 QC-03) both lines are version-free and head-stable: they state the package and the head
+    # at Phase 10's merge as history and point to where the current ones live, so neither a package bump nor a new
+    # revision edits the Phase 10 spec. The checks read the package files and the script directory.
+    scripts = ScriptDirectory.from_config(config)
+    head = scripts.get_current_head()
+    lineage = [revision.revision for revision in scripts.walk_revisions("base", head)]
+    texts = _bump_texts()
+    lines = {line.split("**", 2)[1]: line for line in texts["section 6"].splitlines() if line.startswith("- **")}
+    _check_section_6_names_the_migrations_head_stably(lines["Migrations:"], head, lineage)
+    packages = _package_files()
+    _check_section_6_names_the_shipped_package(texts, packages, max(packages))
     pinned = f"v{int(planes.PINNED_PACKAGE_PATH.stem[1:])} (`{planes.PINNED_PACKAGE_VERSION}`)"
     assert f"The harness reads {pinned} by explicit path and sha256" in lines["Configuration package:"], pinned
     # The re-pin procedure (DI-146) names every edit a re-pin needs, the sentences naming the pin included, and states
@@ -2579,6 +2583,48 @@ def test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_p
     assert "the section 6 test fails until step 4 names the new pin" in readme and "The tests read the two constants, so they follow the change." not in readme
     conflict = " ".join(spec_text().split("\n17. **", 1)[1].split("\n18. **", 1)[0].split())
     assert "rewrites the sentences that name v7: section 6's configuration-package line, M7, this conflict and conflict 18" in conflict
+
+
+def _package_files(directory=API_ROOT / "app" / "config_package"):
+    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
+    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
+            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+
+
+def _bump_texts():
+    """The texts this module's bump guards read (Phase 11, design E4 QC-03): section 6 of the spec, and
+    docs/evaluation/phase7/package_versions.json."""
+    return {"section 6": spec_text().split("\n## 6. ", 1)[1].split("\n## 7. ", 1)[0],
+            "package_versions.json": (REPO_ROOT / "docs" / "evaluation" / "phase7" / "package_versions.json").read_text(encoding="utf-8")}
+
+
+def _check_section_6_names_the_shipped_package(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): section 6's configuration-package line states, as history, the package shipped at
+    Phase 10's merge (the package whose `phase` is "8", with its version, which package_versions.json lists) and that
+    the shipped package is the newest package file, listed in package_versions.json; it names no version as current.
+    Pure: the test passes the tree's texts and package files, the Phase 11 dry run a package set one version on."""
+    lines = {line.split("**", 2)[1]: line for line in texts["section 6"].splitlines() if line.startswith("- **")}
+    line = lines["Configuration package:"]
+    eight = [number for number, raw in packages.items() if raw.get("phase") == "8"]
+    assert len(eight) == 1 and latest == max(packages), (eight, latest)
+    version = packages[eight[0]]["package_version"]
+    history = [entry["version"] for entry in json.loads(texts["package_versions.json"])["entries"]]
+    assert version in history and packages[latest]["package_version"] in history, history
+    assert (f"no change and no version bump from Phase 10; at Phase 10's merge the shipped package was v{eight[0]} (`{version}`, "
+            "Phase 8); the shipped package is the newest file in `apps/api/app/config_package/`, listed in "
+            "`docs/evaluation/phase7/package_versions.json`.") in line, line
+    assert not re.search(r"shipped package is v\d+", line), line
+
+
+def _check_section_6_names_the_migrations_head_stably(line, head, lineage):
+    """Phase 11 (design E4 QC-03): section 6's migrations line names, as history, the head at Phase 10's merge, which
+    must be a revision of the script directory and the current head or an ancestor of it (`lineage`, the head's chain),
+    and says that the current head is the single head of the script directory; it claims no revision as the head."""
+    named = re.findall(r"`([^`]+)`", line)[0]
+    assert named in lineage and lineage[0] == head, (named, head)
+    assert f"At Phase 10's merge the Alembic head was main's `{named}`" in line, line
+    assert line.rstrip().endswith("the current head is the single head of `apps/api/alembic/versions`."), line
+    assert not re.search(r"\bhead is (?:main's )?`", line), line
 
 
 def test_phase10_docs_the_scope_names_every_spec_the_branch_edits_and_every_pd_range_is_the_spec_s():

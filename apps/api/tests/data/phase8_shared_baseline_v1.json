@@ -3170,7 +3170,12 @@
       "test_phase4_docs_the_test_strategy_maps_every_test_module_the_phase_added": "ab0b64c921b2f58d893217e72c459653fdc7a75d6974f895bc6e4ba6d91fc849",
       "test_phase4_docs_the_spec_ends_in_one_review_history_table": "6a18bbc03b732c01fa1fbed02e13e52f10a5876de6ff5e8069e855d34e144665",
       "_code_fields": "ee8e8c50b95b1c81c5940566f7e1a45cf052db9077c947436100c2f443fc63f3",
-      "test_phase4_spec_section_3_lists_the_code_s_fields": "c351a50f53b7d2d4d13adb18eadeaf0b9aed36cb99c709a08e045c9c52b1b5e6"
+      "test_phase4_spec_section_3_lists_the_code_s_fields": "c351a50f53b7d2d4d13adb18eadeaf0b9aed36cb99c709a08e045c9c52b1b5e6",
+      "_package_files": "9f219dab0a9adbba113de9c3839c3d0ea472469a90d5858ce988744f9ff26dac",
+      "_bump_texts": "97e85ac5b7bc715dd45354d5de6b2f7f22866262c4700505d94efbceb20569c1",
+      "_phase_package": "cb30afc36fe07ccf314d4fc9726e350e7c2b4ab312967ab79d0da3f51dadfd91",
+      "_check_code_texts_name_the_shipped_package": "2d4742b2a70826c9d26c891c41ee1d0d6bcb859b7bcdc10b753609fa830789de",
+      "_check_phase3_spec_names_the_shipped_package": "2185b2ff64830af140f80a45891008cf17e9222e840a361204887ede4f1547d8"
     },
     "test_phase6_acceptance.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
@@ -3924,7 +3929,7 @@
       "PHASE10_MODULES": "624141f842c8ffe5de4fd7054d8defc10f76c7a81c3bd669d4dcaac08bfda6e1",
       "test_phase10_docs_the_test_strategy_maps_every_test_module_the_phase_added": "ef56596fcbe2d01faa819203895668aac7b0cd5bcc2db7664a4e62f7c4dd3f4d",
       "test_phase10_docs_phase_8_s_test_baseline_holds_the_current_declarations_of_every_phase_10_module": "a2fa69c5b85e326db3a7db1ba8a74b82ab7c228977b522ec692286b8af10bef8",
-      "test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_package": "2669a5a9194552f85563392d246976c39f4c174e842a848cebc0e1c627ff1ef0",
+      "test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_package": "34c29d1e6ae4c6b85e650659c33a757a7cc67b1552665da168fd8a1ff56bba38",
       "test_phase10_docs_the_scope_names_every_spec_the_branch_edits_and_every_pd_range_is_the_spec_s": "53d853122f45e56f4ac1fc9b414405211a5219993598d1799988c1d01e0c47b8",
       "test_phase10_docs_the_spec_ends_in_one_review_history_table": "d8bd2c2325de44587ef5a28ade53af14548fe0ff5e0aeb789d2cff603ff6716e",
       "test_phase10_docs_every_current_state_location_names_the_same_round_figures_and_runbook": "30be206d5421f674589e2833cc425ba6ebe2f5fcceb532f17c6d618c904ccefb",
@@ -3955,7 +3960,11 @@
       "test_phase10_exit_codes_a_checkpoint_write_that_fails_is_refused_with_exit_2": "2779d221cf336bc937b9ed044952946a004a026084621c748c714a127bcd35f9",
       "test_phase10_exit_codes_an_output_file_that_is_a_directory_is_output_unwritable": "5b0012c8f3cdfd97bd1573669c9009be2be8eeffc40191987bf91cc32cbf944b",
       "RETIRED_TERMS": "4a91201178a77129f2749b8589cdfe266dac14b6ce9c6b58cb54aee5b3fe7d34",
-      "test_phase10_docs_no_authoritative_text_states_a_retired_rule": "0ad0abd882bf24468e5c353f94f50b18143f31cf171fc436370dd45a80426284"
+      "test_phase10_docs_no_authoritative_text_states_a_retired_rule": "0ad0abd882bf24468e5c353f94f50b18143f31cf171fc436370dd45a80426284",
+      "_package_files": "147de1ba9dbaf38020fab9fe426ba06da640fbb6431f66e299aeca879fcb5a97",
+      "_bump_texts": "d016c7e63adf3a55df4d40b8bc375c3354013ed576b76331334629ffdd8cb4be",
+      "_check_section_6_names_the_shipped_package": "6786547438c92cfe1d03af1d6803a7fd8b4ad5804052a6c4d398d648ef4ba699",
+      "_check_section_6_names_the_migrations_head_stably": "aed4e5e23daec98415d9af6a2b0ed1d33cad415752113a696056a5c51d0eab2e"
     },
     "test_python_sources.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4019,6 +4028,37 @@
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5",
       "test_refresh_runs_the_guard_s_own_fingerprint_functions": "cf894a08deb8feb028fefa3778f98f52ae7e516864442f53202bb199b0a4d444",
       "test_refresh_refuses_an_incomplete_request": "916ca10c027c137eb6945fa272de12dafbc67b8f22bafc1836f37493d0d9d3ef"
+    },
+    "test_phase11_acceptance.py": {
+      "TESTS": "78ff6494ca75ad728163f558d48ccef4cd04a3f5a32410797580d5d3954d619c",
+      "REPO_ROOT": "ea27c5436ed0d4386b0d19c79aa37d865c06f0f7239eaaf8e9e3642da27bafc7",
+      "PACKAGE_DIRECTORY": "ffe913694a423cf9f2b52c75462476448490cc6a2611c9497e504cde5a51a664",
+      "PACKAGE_VERSIONS": "4cd956688a310b56e066e64ff4d147d3e395f01fd9d3958301101aadef9b68f7",
+      "GUARD_CHECKS": "a75804b894332fa4fe93e0b7a1aff98d1b5a661d3a39711f482f6e47cc53d800",
+      "NOT_IN_THE_DRY_RUN": "626d2e88be5e6900dd3e0730f6e5506978ac330e21978227cf98dc0e6d69c9ef",
+      "SPECS": "7cd5d5bd378ae7a89b1952277dd9dc6584531ea2dc78cac2324f794717e3fac5",
+      "SOURCES": "21898c6953e5f06be3345307604be2b4cee34199453f3b537651147c9c032480",
+      "TEXT_SPANS": "e101111e9a7349622a2a94ff306476e4d9afffe55ce4cd63e3c3ddd5611ec9e8",
+      "CODE_TEXTS": "1fa492850e40c85165532801bed60675505632c79aff6f750b065d63718d48c5",
+      "CURRENT_VERSION_CLAIMS": "0554af69c4b29064dcd479c7747dda6c9fb2cd7e8853b380926f4ba8d1f67c34",
+      "HISTORICAL_ANCHOR": "6a185d694f325a9450be099352746b3d042b6dc0d8ba4906a2470b40e71bf493",
+      "_load": "690711e2ac546df116b42dd0f8189279b73439e49abd3940b37a02035190d2af",
+      "_package_files": "d4bd286d9ce3dd46bc7d5237fbd100191a8edf83f91e7dec853b47a633e2a079",
+      "_phase_package": "4ab45bb73862d379e6e38ac69d5a2ea13433029ed0ea88d1bb5cc5e32e0e9c75",
+      "_span_texts": "88e9435e71fe8961d375757f01cb2dcdef75d24f26d6c72213123884436e5ef1",
+      "_spans": "da0c03c19eab91a309286e3fa7deec804f149d883663222ee6149bfa658c933a",
+      "_code_texts": "eb9b527c7fc63d6c24af1f444b4b8bf5e177bca24c4d6ccda9defd1509620b78",
+      "_check_no_current_version_claim": "2b3d119ca019f4eaf2c8df9f4a3f646fb10fd442efb3ce4a8919aa55a0e16a77",
+      "_check_earlier_phase_texts": "51ebcf2ad9a3571679cbf799f11a350c34d623db7ab0c38f699ccb1aa2aa9506",
+      "_dry_run_packages": "edfadd98c6b5fe1b50d995f6bb764b2719015033a167b3c9be59dd3fedb4e64e",
+      "_tree_digest": "d0d226a02fa101983a6c7e819e20314a3637573297aa9b12613d590c997c3727",
+      "_dry_run": "de3eadcd88d9241d669712a6fef317ee02db1d2bbc9dbe475955a4b32d955f94",
+      "test_phase11_a_dry_run_bump_needs_no_docstring_spec_or_guard_edit": "fbec59ce772381db704b90fec12dcbb79b4db44e3a1d04d0326dc1fa03a1524d",
+      "test_phase11_the_dry_run_fails_on_a_planted_current_version_text": "11ac64f92de58b627a3751fd0a5cff90a9d57cae1fd578c7504f47a0330442d9",
+      "test_phase11_bump_docstrings_name_no_package_version_as_current": "40b7a5a172688aa9fcb65568bde675d0c51efd5b00851add190ba107e026711e",
+      "test_phase11_earlier_phase_texts_keep_their_historical_facts": "71854bf4814d73068d637952d2e681819debf8a4f71593ea29855da9087f9fa1",
+      "test_phase11_every_package_from_v2_has_v2_budgets": "7cb5503c1010d9926a9ed6d1f13212857e57f64061e32c46f4fd29c432560e98",
+      "_regenerated": "534955b966c2c0fe2284f1d715daac7748e23b94c5ea3bcab0a6d8ffa1a63573"
     }
   },
   "removed_on_main": [],

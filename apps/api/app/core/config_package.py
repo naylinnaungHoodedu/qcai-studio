@@ -22,8 +22,10 @@ apps/api/app/config_package/v5.json) copies every v4 block and adds the V3 audit
 registry x-triggers-v1, the queue priority and its EHMF weights, the seeded audit draw, the adjudication workflow, the
 gold store, the critical-claim registry per environment, the queue-age SLO and the stop, the residual statistic, the
 reviewer gate and the two pinned V3 schemas), the v3_queue flag policy and the D-08, D-14 and D-18 owner decisions.
-Version 6 adds EHMF. Version 7 adds verified-trust ranking. The shipped package v8 adds the Phase 8 learner
-policy and carries forward both contracts. Package v7 remains readable under DI-317.
+Version 6 adds EHMF. Version 7 adds verified-trust ranking. Version 8 (Phase 8) adds the learner policy and carries
+forward both contracts. The shipped package is the file DEFAULT_PACKAGE_PATH names; each later version is described in
+its phase's spec and listed in docs/evaluation/phase7/package_versions.json. Each earlier package that stays readable
+has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) and its own ci.yml --check step.
 Next to each file, <name>.json.sha256 holds the sha256 of its canonical JSON, so a CRLF checkout hashes the same.
 v4.json, v3.json, v2.json and v1.json stay readable for one release (DI-100, DI-84, DI-63, DI-42).
 
