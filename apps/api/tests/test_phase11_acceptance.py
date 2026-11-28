@@ -8,6 +8,10 @@ own spec, docs and tests. It never edits tutor_pipeline/**, services/tutor_follo
 an earlier phase's spec or test-strategy section, or a guard test. The dry run below proves it: it copies the shipped
 package one version on in tmp_path and runs every generalised guard's pure check on the unchanged tree's texts.
 
+Configuration package v9 (build plan C3; design E4 (a)-(c)): the operations block holds one SLO entry per plan 13.7 row
+and per provisional OT row, the vitals budgets and the RPO and RTO values, with v8's learner policy and v7's boundary
+kept. The loader's v9 refusals are test_config_package.py's.
+
 No test here writes into the checkout.
 """
 
@@ -323,3 +327,165 @@ def test_phase11_every_package_from_v2_has_v2_budgets():
     for number in sorted(packages):
         if number >= 2:
             assert packages[number]["tutor_pipeline"]["budgets"] == budgets, number
+
+
+# --- Configuration package v9 (build plan C3; design E4 (a)-(c)) ---
+
+def _shipped():
+    packages = _package_files(PACKAGE_DIRECTORY)
+    return packages[LATEST_SCHEMA_VERSION], packages
+
+
+def _entries():
+    return {entry["id"]: entry for entry in _shipped()[0]["operations"]["slo"]["entries"]}
+
+
+def _share(numerator, denominator):
+    return {"numerator": numerator, "denominator": denominator}
+
+
+# Plan 13.7 (L2398-2405), each row with the SLO entries that carry it and its class: OT rows are the Product Owner's
+# OPERATIONAL TARGETs (L2394), EG rows the plan's 100% engineering gates, report rows plan-valued and reported.
+TABLE_13_7 = {
+    "L2398": {"api-availability": "OT", "frontend-ready-availability": "OT", "latency-p95-read": "OT", "latency-p95-search": "OT",
+              "latency-p95-answer": "OT", "v3-queue-age": "OT"},
+    "L2399": {"answer-rate": "OT"},
+    "L2400": {"correct-abstention": "OT"},
+    "L2401": {"verification-completion": "EG"},
+    "L2402": {"citation-resolution": "EG", "provenance": "EG"},
+    "L2403": {"escalation-share": "report"},
+    "L2404": {"audit-coverage": "report", "residual-error": "report"},
+    "L2405": {"privacy-incidents": "OT", "cost-per-verified-answer": "OT"},
+}
+SLO_FIELDS = {"id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses",
+              "burn_policy", "severity", "runbook", "provisional", "record"}
+TABLE_XVII_ID = re.compile(r"\b(?:F|V|HR|LQ|MR)-\d+\b")
+
+
+def test_phase11_slo_catalogue_has_every_13_7_row():
+    # Every 13.7 row has an entry with every field, its window and counting rule fixed in the package before any row is
+    # reported (L2726-2727), and the objective the plan gives it.
+    entries = _entries()
+    for line, expected in TABLE_13_7.items():
+        carried = {entry_id: entry["class"] for entry_id, entry in entries.items() if entry["plan_source"].startswith(f"{line} ")}
+        assert carried == expected, line
+    for entry in entries.values():
+        assert set(entry) == SLO_FIELDS and entry["counting_rule"].strip() and entry["window"]["scope"] == "per_environment"
+        assert entry["window"]["kind"] == "utc_month" or entry["window"]["days"] >= 1, entry["id"]
+    for entry_id in ("verification-completion", "citation-resolution", "provenance"):
+        entry = entries[entry_id]
+        assert entry["objective"] == {"comparator": "==", "target": _share(1, 1), "unit": "share"}, entry_id
+        assert (entry["burn_policy"], entry["severity"], entry["window"]["days"], entry["record"]) == ("any_miss", "SEV-1", 7, "PD-80")
+    raw = _shipped()[0]
+    assert entries["escalation-share"]["objective"]["target"] == _share(1, 10) == raw["v3"]["slo"]["escalation_share_max"]
+    assert entries["escalation-share"]["window"]["days"] == raw["v3"]["slo"]["window_days"] and entries["escalation-share"]["record"] == "PD-37"
+    assert entries["v3-queue-age"]["objective"]["target"] == raw["v3"]["slo"]["queue_age_slo_s"] and entries["v3-queue-age"]["record"] == "PD-37"
+    assert entries["audit-coverage"]["objective"]["target"] == _share(1, 20) == raw["v3"]["draw"]["rate"]
+    assert entries["residual-error"]["objective"]["comparator"] == "report_only" and raw["v3"]["residual"]["report_only"] is True
+    assert entries["privacy-incidents"]["objective"] == {"comparator": "==", "target": 0, "unit": "count"}
+    assert entries["privacy-incidents"]["severity"] == "SEV-1"
+    assert entries["cost-per-verified-answer"]["objective"]["comparator"] == "report_only"
+    assert "until A-15" in entries["cost-per-verified-answer"]["counting_rule"]
+
+
+def test_phase11_slo_catalogue_has_the_pd_listed_rows_outside_13_7():
+    # The design's PROVISIONAL DEFAULTS give the OT values 13.7 leaves to the Product Owner (PD-79): API availability and
+    # the frontend /ready probe 99.5% over rolling 28 days, the latency budgets, answer rate and correct abstention, panel
+    # availability (L2724), and the burn policies.
+    shipped, _ = _shipped()
+    entries = _entries()
+    rolling_28 = {"kind": "rolling", "days": 28, "scope": "per_environment"}
+    assert entries["api-availability"]["objective"] == {"comparator": ">=", "target": _share(199, 200), "unit": "share"}
+    assert entries["api-availability"]["window"] == rolling_28 and entries["api-availability"]["source"]["event"] == "http.request"
+    assert "not 4xx" in entries["api-availability"]["counting_rule"]
+    assert entries["frontend-ready-availability"]["objective"]["target"] == _share(199, 200)
+    assert entries["frontend-ready-availability"]["window"] == rolling_28
+    assert entries["frontend-ready-availability"]["source"]["kind"] == "uptime_check"
+    assert entries["panel-availability"]["plan_source"].startswith("L2724 ") and entries["panel-availability"]["class"] == "OT"
+    assert entries["panel-availability"]["objective"] == {"comparator": ">=", "target": 2, "unit": "families"}
+    assert [entries[name]["objective"]["target"] for name in ("latency-p95-read", "latency-p95-search", "latency-p95-answer")] == [800, 500, 6000]
+    assert entries["answer-rate"]["objective"]["target"] == _share(1, 2) and entries["correct-abstention"]["objective"]["target"] == _share(9, 10)
+    assert {entries[name]["burn_policy"] for name in ("answer-rate", "correct-abstention")} == {"report_first"}
+    slo = shipped["operations"]["slo"]
+    assert slo["report_first_days"] == 28
+    assert slo["burn_policies"] == {"page": {"burn_rate": "14.4", "window_hours": 1, "confirm_minutes": 5, "severity": "SEV-1"},
+                                    "ticket": {"burn_rate": "6", "window_hours": 6, "confirm_minutes": 30, "severity": "SEV-3"}}
+    assert all(entry["record"] == "PD-79" for entry in entries.values() if entry["class"] == "OT" and entry["id"] != "v3-queue-age")
+
+
+def test_phase11_dr_block_has_every_pd_value():
+    # The design's RPO/RTO row (PD-81, the Platform Owner's): both RPO values with the PITR state UNVERIFIED (Q-03), RTO
+    # 4 h, the drill cadence and environment, retention 7 plus an on-demand backup per release, row-count tolerance 0.
+    dr = _shipped()[0]["operations"]["dr"]
+    assert dr["provisional"] is True and dr["record"] == "PD-81" and dr["owner"] == "Platform Owner"
+    assert dr["rpo"] == {"pitr_off_hours": 24, "pitr_on_minutes": 15, "pitr_state": "UNVERIFIED", "pitr_record": "Q-03"}
+    assert dr["rto"] == {"database_tier_hours": 4}
+    assert dr["drill"]["cadence"] == "quarterly" and dr["drill"]["also_before"].startswith("each Phase 12 cutover")
+    assert "no authorized networks" in dr["drill"]["environment"] and dr["drill"]["teardown"] == "deleted after each drill"
+    assert dr["backups"] == {"retention_count": 7, "on_demand_per_release": True} and dr["row_count_tolerance"] == 0
+    from app.core.config_package import load_config_package
+
+    loaded = load_config_package(DEFAULT_PACKAGE_PATH, governed=True).operations.dr
+    assert (loaded.rpo_pitr_off_hours, loaded.rpo_pitr_on_minutes, loaded.rto_database_hours, loaded.row_count_tolerance) == (24, 15, 4, 0)
+
+
+def test_phase11_vitals_block_holds_the_plan_value_and_the_provisional_budgets():
+    # CLS p75 < 0.1 is the plan's value (L1781); LCP and INP are PD-76; the window, sample and build rules PD-77; the
+    # ingest bounds and names PD-78 (FID is not accepted).
+    vitals = _shipped()[0]["operations"]["vitals"]
+    assert vitals["budgets"] == {"CLS": {"p75_below": "0.1", "unit": "score", "provisional": False, "record": "plan value (L1756, L1781)"},
+                                 "LCP": {"p75_below": "2500", "unit": "ms", "provisional": True, "record": "PD-76"},
+                                 "INP": {"p75_below": "200", "unit": "ms", "provisional": True, "record": "PD-76"}}
+    assert (vitals["window_days"], vitals["min_samples"], vitals["form_factors"], vitals["builds_per_window"]) == (14, 200, ["desktop", "mobile"], 1)
+    assert vitals["rank_rule"] == "k = ceil(0.75 n) - 1" and vitals["record"] == "PD-76, PD-77, PD-78"
+    assert vitals["ingest"]["accepted_names"] == ["CLS", "FCP", "INP", "LCP", "TTFB"] and vitals["ingest"]["ci_builds_counted"] is False
+    assert vitals["ingest"]["bounds"] == {"CLS": "10", "FCP": "120000", "INP": "120000", "LCP": "120000", "TTFB": "120000"}
+
+
+def test_phase11_every_ot_entry_is_provisional_with_a_record():
+    entries = _entries()
+    ot = [entry for entry in entries.values() if entry["class"] == "OT"]
+    assert len(ot) == 11
+    for entry in ot:
+        assert entry["provisional"] is True and re.fullmatch(r"PD-\d+", entry["record"]), entry["id"]
+    # Each row that alerts has a runbook; a report-only row has none (it never alerts).
+    for entry in entries.values():
+        assert (entry["runbook"] is None) == (entry["burn_policy"] == "report_only"), entry["id"]
+        if entry["runbook"]:
+            assert entry["runbook"] == f"infra/cloudrun/runbooks/{entry['id']}.md"
+    raw = _shipped()[0]
+    assert "operations.slo" in raw["owner_decisions"]["D-06"]["operator_values"] and raw["owner_decisions"]["D-06"]["state"] == "open"
+
+
+def test_phase11_no_table_xvii_id_is_an_ot_threshold():
+    # L2593-2597, L2718: a Table XVII id appears only as a paper value, never as a threshold, counting rule or SLI.
+    def strings(value, key=None):
+        if isinstance(value, dict):
+            for child_key, child in value.items():
+                yield from strings(child, child_key)
+        elif isinstance(value, list):
+            for child in value:
+                yield from strings(child, key)
+        elif isinstance(value, str):
+            yield key, value
+
+    operations = _shipped()[0]["operations"]
+    found = [(key, text) for key, text in strings(operations) if TABLE_XVII_ID.search(text)]
+    assert found and all(key == "paper_value" and text.startswith("paper value: ") for key, text in found), found
+    papers = {entry["id"]: entry["paper_value"] for entry in operations["slo"]["entries"] if entry["paper_value"]}
+    assert papers["verification-completion"] == "paper value: F-1 100%" and papers["citation-resolution"] == "paper value: V-1 100%"
+
+
+def test_phase11_v9_keeps_the_v8_learner_policy_and_the_v7_boundary():
+    # Phase 10's guards bind v9 (design E4): v7's boundary block verbatim, D-07, D-08, D-12 and D-14 undecided, and
+    # check_phase8_package's learner policy unchanged from v8.
+    shipped, packages = _shipped()
+    v8, v7 = packages[_phase_package(packages, "8")], packages[_phase_package(packages, "9")]
+    assert shipped["schema_version"] == LATEST_SCHEMA_VERSION >= 9 and shipped["phase"] == "11" and shipped["package_version"] == "9.0.0"
+    assert shipped["boundary"] == v8["boundary"] == v7["boundary"] and shipped["learner"] == v8["learner"]
+    for name in ("D-07", "D-08", "D-12", "D-14"):
+        assert shipped["owner_decisions"][name] == v8["owner_decisions"][name] and shipped["owner_decisions"][name].get("state") != "decided"
+    history = json.loads(PACKAGE_VERSIONS.read_text(encoding="utf-8"))["entries"]
+    assert history[-1] == {"version": "9.0.0", "sha256": canonical_sha256(shipped)}
+    assert history[-2] == {"version": "8.0.0", "sha256": canonical_sha256(v8)} == {"version": shipped["supersedes"]["package_version"],
+                                                                                    "sha256": shipped["supersedes"]["sha256"]}
