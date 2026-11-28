@@ -274,6 +274,36 @@ def test_phase11_downgrade_allows_allow_flag_true(fresh_database_url):
         engine.dispose()
 
 
+def test_phase11_downgrade_refuses_a_row_with_no_path_alone(fresh_database_url):
+    # A row with no path and no build_sha, form_factor or route: only the "no path" condition refuses it, and without
+    # that refusal the downgrade would delete it (the earlier schema cannot hold it) with no flag given.
+    engine = _at_head(fresh_database_url)
+    try:
+        if engine.dialect.name != "postgresql":
+            # SQLite keeps path NOT NULL (spec conflict), so such a row cannot exist there to be lost.
+            with pytest.raises(sa.exc.IntegrityError):
+                with engine.begin() as connection:
+                    _vital(connection, "m-no-path", path=None)
+            return
+        with engine.begin() as connection:
+            _vital(connection, "m-no-path", path=None)
+        engine.dispose()
+        refused = _alembic(fresh_database_url, *DOWNGRADE)
+        assert refused.returncode != 0, refused.stdout[-2000:]
+        assert "public_web_vitals holds 1 rows with a build_sha, form_factor or route or no path" in refused.stderr, \
+            refused.stderr[-2000:]
+        assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in refused.stderr
+        assert _stamp(engine) == [PHASE11_REVISION]
+        _assert_phase11_shape(engine)
+        with engine.connect() as connection:
+            kept = connection.execute(text(
+                "SELECT metric_id, path, build_sha, form_factor, route FROM public_web_vitals")).all()
+        engine.dispose()
+        assert [tuple(row) for row in kept] == [("m-no-path", None, None, None, None)]
+    finally:
+        engine.dispose()
+
+
 def test_phase11_create_all_database_gets_added_columns_nullability_and_unique_index(fresh_database_url):
     engine = _engine(fresh_database_url)
     try:
@@ -305,6 +335,72 @@ def test_phase11_create_all_database_gets_added_columns_nullability_and_unique_i
         with pytest.raises(sa.exc.IntegrityError):
             with engine.begin() as connection:
                 _vital(connection, "m-a")
+    finally:
+        engine.dispose()
+
+
+def _record_statements(engine) -> list[tuple[str, object]]:
+    """Every statement the engine runs, whitespace-normalised and upper-cased, with the transaction it ran in (the
+    Transaction object itself, held so its identity cannot be reused)."""
+    recorded: list[tuple[str, object]] = []
+
+    @sa.event.listens_for(engine, "before_cursor_execute")
+    def record(connection, cursor, statement, parameters, context, executemany):
+        recorded.append((" ".join(statement.split()).upper(), connection.get_transaction()))
+
+    return recorded
+
+
+WEB_VITAL_DEDUPE_STATEMENTS = (
+    "LOCK TABLE PUBLIC_WEB_VITALS",
+    "DELETE FROM PUBLIC_WEB_VITALS",
+    "DROP INDEX IX_PUBLIC_WEB_VITALS_METRIC_ID",
+    "CREATE UNIQUE INDEX IX_PUBLIC_WEB_VITALS_METRIC_ID",
+    "ALTER TABLE PUBLIC_WEB_VITALS",
+)
+
+
+def test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique(fresh_database_url):
+    # On PostgreSQL the start-up dedupe takes the table lock before it deletes and rebuilds the index, in the same
+    # transaction, so no repeated metric_id is written in between; once the index is unique, a later start runs none of
+    # the dedupe statements (no delete, no index rebuild, no lock).
+    engine = _engine(fresh_database_url)
+    try:
+        _phase8_database(engine)
+        with engine.begin() as connection:
+            for metric_id in ("m-a", "m-a", "m-b"):
+                _vital(connection, metric_id)
+        engine.dispose()
+        Base.metadata.create_all(engine)
+        first = _record_statements(engine)
+        run_schema_upgrades(engine)
+        engine.dispose()
+
+        def position(prefix: str) -> int:
+            found = [index for index, (statement, _) in enumerate(first) if statement.startswith(prefix)]
+            assert len(found) == 1, (prefix, found)
+            return found[0]
+
+        delete, drop, create = (position(prefix) for prefix in WEB_VITAL_DEDUPE_STATEMENTS[1:4])
+        assert delete < drop < create
+        assert first[delete][1] is first[drop][1] is first[create][1]
+        if engine.dialect.name == "postgresql":
+            lock = position("LOCK TABLE PUBLIC_WEB_VITALS IN SHARE ROW EXCLUSIVE MODE")
+            assert lock < delete and first[lock][1] is first[delete][1]
+            assert first[lock - 1][0].startswith("SET LOCAL LOCK_TIMEOUT") and first[lock - 1][1] is first[lock][1]
+        else:
+            assert not any(statement.startswith("LOCK TABLE") for statement, _ in first)
+        assert _metric_id_index(engine)["unique"]
+
+        # A second start on the deduplicated database.
+        Base.metadata.create_all(engine)
+        second = _record_statements(engine)
+        run_schema_upgrades(engine)
+        engine.dispose()
+        assert second, "the recorder saw no statement"
+        ran = [statement for statement, _ in second if statement.startswith(WEB_VITAL_DEDUPE_STATEMENTS)]
+        assert ran == []
+        _assert_phase11_shape(engine)
     finally:
         engine.dispose()
 

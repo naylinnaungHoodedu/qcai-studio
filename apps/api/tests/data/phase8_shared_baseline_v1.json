@@ -4140,7 +4140,11 @@
       "test_phase11_downgrade_allows_allow_flag_true": "d29879ff51e3f7319d6de1481f5eefece995dd2ec02fc35ef8a5d2db9d0fc03e",
       "test_phase11_create_all_database_gets_added_columns_nullability_and_unique_index": "a571a1f3a7dee76ee22bac5ec2850519fb9348f45b6799bf862643facca99ba8",
       "test_phase11_head_matches_metadata_for_the_new_tables": "f9ae42bcf8c330ae83c4f181cdf59a5da58adb6b74bab2a8af402bf46d2d0845",
-      "test_phase11_sqlite_upgrade_skips_path_nullability_and_still_dedupes": "11f383600dd7b001f059830e44d8018902e49f9a40e0bf360933223a0efae511"
+      "test_phase11_sqlite_upgrade_skips_path_nullability_and_still_dedupes": "11f383600dd7b001f059830e44d8018902e49f9a40e0bf360933223a0efae511",
+      "test_phase11_downgrade_refuses_a_row_with_no_path_alone": "639b76c03a027b81d0d1db440781f83edc1d6add9fef5cc9768d377f4747a083",
+      "_record_statements": "8db9fe59a1991172e5f28c3a709456aa3e5594c93a6d7f373345d9b25b2a8cde",
+      "WEB_VITAL_DEDUPE_STATEMENTS": "1febe8be8458ad6dc024a3689595b1c8a4a36a67ff2e648b8d1c710aee7757bb",
+      "test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique": "56c8a6e0e20acfb8c9c9da722ad15b580988e4278878ff330d425036320a3dfb"
     }
   },
   "removed_on_main": [],
