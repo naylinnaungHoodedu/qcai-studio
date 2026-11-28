@@ -31,4 +31,6 @@ USER qcai
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --no-access-log (design E18): uvicorn's access line carries the raw path and query string, which can hold a learner
+# identifier or search text; the API logs one http.request line per response with the route template instead.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

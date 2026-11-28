@@ -17,12 +17,14 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
 
 import app.main as main_module
 from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET
-from app.core.db import SessionLocal
+from app.core import db as db_module, structured_logging
+from app.core.db import DeadConnectionCloseFilter, SessionLocal, filter_dead_connection_closes, pool_logger_name
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
+from app.core.log_events import unregistered_fields
 from app.core.log_redaction import install_log_redaction
 from app.core.structured_logging import FIELDS, JsonLineFormatter, JsonLineHandler, configure_logging
 from app.db_models import SecurityEvent
@@ -31,6 +33,7 @@ from app.services import local_accounts, security_log
 from app.services.security_log import keyed_digest, record_security_event
 
 API_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = API_ROOT.parents[1]
 SECRET = "structured-logging-test-secret-0123456789"
 ORIGIN = {"origin": "http://localhost:3000"}
 
@@ -288,6 +291,187 @@ def test_startup_logs_what_the_instance_started_with(caplog):
     assert set(fields) >= {"governance_enforced", "corpus_version", "commit"}
 
 
+# --- Phase 11 (design E18): versions on every line, one request line, a bounded request id, DI-21, no access log ---
+
+
+def _expected_versions() -> dict:
+    from app.core.config_package import get_config_package
+    from app.core.corpus_governance import get_corpus_registry
+    from app.services.ledger import SCHEMA_REVISION
+
+    package = get_config_package(main_module.settings)
+    return {
+        "commit": main_module.settings.git_sha,
+        "cloud_run_revision": "qcai-api-00042-abc",
+        "schema_revision": SCHEMA_REVISION,
+        "config_package_version": package.package_version,
+        "config_package_sha256": package.sha256,
+        "corpus_version": get_corpus_registry(main_module.settings).corpus_version,
+    }
+
+
+def test_every_json_line_carries_versions(monkeypatch):
+    # Start-up sets the versions (main._check_corpus_before_any_table); every line after it carries them, whatever its
+    # logger. cloud_run_revision is K_REVISION (an operations field); schema_revision is the Alembic revision (plan 13.5).
+    from app.services.ledger import SCHEMA_REVISION
+
+    monkeypatch.setattr(structured_logging, "_versions", None)
+    monkeypatch.setattr(main_module.settings, "k_revision", "qcai-api-00042-abc")
+    buffer = io.StringIO()
+    try:
+        configure_logging(buffer)
+        # Before start-up (a worker or job process): the commit and the Cloud Run revision, the rest null.
+        logging.getLogger("qcai.test.before").warning("before start-up")
+        with TestClient(app) as client:
+            assert client.get("/health").status_code == 200
+            ready = client.get("/ready").json()
+            # A field cannot replace the versions object.
+            logging.getLogger("qcai.test.after").warning("an application line", extra={FIELDS: {"versions": "forged"}})
+            logging.getLogger("sqlalchemy.engine").warning("a library line")
+    finally:
+        configure_logging()
+
+    expected = _expected_versions()
+    before, *after = _entries(buffer)
+    assert before["message"] == "before start-up"
+    assert before["versions"] == {key: None for key in expected} | {"commit": expected["commit"], "cloud_run_revision": "qcai-api-00042-abc"}
+    assert {entry.get("event") for entry in after} >= {"startup", "http.request"} and len(after) >= 5
+    assert all(entry["versions"] == expected for entry in after), [entry["versions"] for entry in after]
+    assert expected["schema_revision"] == SCHEMA_REVISION and expected["cloud_run_revision"] != SCHEMA_REVISION
+    # The startup line's own fields are unchanged (test_startup_logs_what_the_instance_started_with); /ready and the
+    # startup line name the Cloud Run revision `revision` (design E15).
+    (startup,) = [entry for entry in after if entry.get("event") == "startup"]
+    assert "versions" not in main_module._build_fields() and startup["revision"] == ready["revision"] == "qcai-api-00042-abc"
+
+
+def _http_lines(caplog) -> list[dict]:
+    return [getattr(record, FIELDS) for record in caplog.records if getattr(record, FIELDS, {}).get("event") == "http.request"]
+
+
+def test_one_http_request_line_per_request_with_the_route_template(caplog):
+    sentinel = f"sentinel{uuid4().hex}"
+    buffer = io.StringIO()
+    client = TestClient(app)
+    try:
+        configure_logging(buffer)
+        with caplog.at_level(logging.INFO):
+            searched = client.get("/search", params={"query": f"qubit {sentinel}"}, headers={"x-request-id": f"req-{sentinel[:20]}"})
+            missing = client.get(f"/no-such-route/{sentinel}?token={sentinel}")
+    finally:
+        configure_logging()
+
+    assert searched.status_code == 200 and missing.status_code == 404
+    lines = _http_lines(caplog)
+    assert [(line["method"], line["route"], line["status"]) for line in lines] == [("GET", "/search", 200), ("GET", "unmatched", 404)]
+    assert all(set(line) == {"event", "method", "route", "status", "latency_ms"} and unregistered_fields(line) == [] for line in lines)
+    assert all(isinstance(line["latency_ms"], float) and line["latency_ms"] >= 0 for line in lines)
+    # No raw path, query string or request id reaches any line, in the records or in the JSON output. The test client's
+    # own request line (its httpx logger, in this process only) is not the API's.
+    api_records = [record for record in caplog.records if not record.name.startswith("httpx")]
+    api_lines = [line for line in buffer.getvalue().splitlines() if not json.loads(line)["logger"].startswith("httpx")]
+    assert len(api_records) >= 3 and len(api_lines) >= 3
+    captured = "\n".join(api_lines) + json.dumps([[record.getMessage(), getattr(record, FIELDS, {})] for record in api_records], default=str)
+    assert sentinel not in captured and sentinel[:20] not in captured
+
+
+def test_a_10kb_request_id_is_replaced():
+    client = TestClient(app)
+    oversized = client.get("/health", headers={"x-request-id": "a" * 10240})
+    unsafe = client.get("/health", headers={"x-request-id": "learner/path?x=1"})
+    too_long = client.get("/health", headers={"x-request-id": "c" * 65})
+    kept = client.get("/health", headers={"x-request-id": "req-0123-ABCdef"})
+    longest = client.get("/health", headers={"x-request-id": "b" * 64})
+
+    for response in (oversized, unsafe, too_long):
+        replaced = response.headers["x-request-id"]
+        assert len(replaced) == 32 and int(replaced, 16) >= 0, replaced
+    assert kept.headers["x-request-id"] == "req-0123-ABCdef" and longest.headers["x-request-id"] == "b" * 64
+
+
+def _pool_engine(tmp_path):
+    # A real QueuePool: the session's PostgreSQL database when TEST_DATABASE_URL names one, else a SQLite file.
+    url = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{(tmp_path / 'pool.db').as_posix()}"
+    engine = create_engine(url, pool_size=1, max_overflow=0)
+    filter_dead_connection_closes(engine)
+    return engine
+
+
+def _invalidate_with_a_close_failure(engine, monkeypatch, failure) -> None:
+    connection = engine.connect()
+    raw = connection.connection.dbapi_connection
+    if failure is None:
+        # The real thing on pg8000 (the production driver): the socket is gone, so the close writes to a dead socket.
+        raw._usock.shutdown(socket.SHUT_RDWR)
+    else:
+        real = engine.dialect.do_terminate
+
+        def terminate(dbapi_connection):
+            real(dbapi_connection)
+            raise failure
+
+        monkeypatch.setattr(engine.dialect, "do_terminate", terminate)
+    # What the pool does after a pre-ping finds the socket dead: invalidate, which hard-closes the connection.
+    connection.invalidate()
+    connection.close()
+
+
+def _dead_socket_failure() -> BaseException:
+    # pg8000's own error on a dead socket (core._write and _flush): InterfaceError "network error" from the OSError.
+    import pg8000.dbapi
+
+    try:
+        try:
+            raise BrokenPipeError(32, "Broken pipe")
+        except BrokenPipeError as cause:
+            raise pg8000.dbapi.InterfaceError("network error") from cause
+    except pg8000.dbapi.InterfaceError as error:
+        return error
+
+
+def test_dead_socket_close_logs_no_error_and_one_warning(caplog, monkeypatch, tmp_path):
+    # DI-21: the pool's ERROR on closing a dead connection becomes one db.pool.dead_connection_closed WARNING. On the
+    # pg8000 leg the socket really dies; on SQLite and psycopg the driver's close raises pg8000's dead-socket error.
+    engine = _pool_engine(tmp_path)
+    try:
+        assert pool_logger_name(engine) == "sqlalchemy.pool.impl.QueuePool"
+        with caplog.at_level(logging.WARNING):
+            _invalidate_with_a_close_failure(engine, monkeypatch, None if engine.dialect.driver == "pg8000" else _dead_socket_failure())
+    finally:
+        engine.dispose()
+
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR], caplog.text
+    (warning,) = [getattr(record, FIELDS) for record in caplog.records if getattr(record, FIELDS, {}).get("event") == "db.pool.dead_connection_closed"]
+    assert warning["error"] == "InterfaceError" and warning["cause"].endswith("Error") and unregistered_fields(warning) == []
+    # The application's own engine has the filter on its pool's logger (core/db.py installs it for every engine).
+    assert any(isinstance(item, DeadConnectionCloseFilter) for item in logging.getLogger(pool_logger_name(db_module.engine)).filters)
+
+
+def test_a_close_failure_that_is_not_a_dead_socket_keeps_its_error(caplog, monkeypatch, tmp_path):
+    engine = _pool_engine(tmp_path)
+    try:
+        with caplog.at_level(logging.WARNING):
+            _invalidate_with_a_close_failure(engine, monkeypatch, ValueError("a close failure with no socket error"))
+    finally:
+        engine.dispose()
+
+    (error,) = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert error.name == "sqlalchemy.pool.impl.QueuePool" and error.getMessage().startswith("Exception terminating connection")
+    assert not [record for record in caplog.records if getattr(record, FIELDS, {}).get("event") == "db.pool.dead_connection_closed"]
+
+
+def test_api_cmd_disables_the_access_log():
+    # uvicorn's access line carries the raw path and query string; the image's CMD turns it off, and uvicorn's own command
+    # line (0.40.0, requirements.txt) accepts the flag, parsed here; the image build in CI runs the same Dockerfile.
+    from uvicorn.main import main as uvicorn_command
+
+    lines = (REPO_ROOT / "apps" / "api" / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    (cmd,) = [line for line in lines if line.startswith("CMD ")]
+    command = json.loads(cmd[len("CMD "):])
+    assert command[:2] == ["uvicorn", "app.main:app"] and "--no-access-log" in command
+    context = uvicorn_command.make_context("uvicorn", command[1:])
+    assert context.params["access_log"] is False and context.params["app"] == "app.main:app" and context.params["port"] == 8000
+
+
 # --- A real API process: the lines reach its output stream under uvicorn's own logging setup ---
 
 
@@ -316,7 +500,8 @@ def test_a_real_api_process_writes_json_lines_for_startup_and_security_events(fr
     output = tmp_path / "api.log"
     with output.open("w", encoding="utf-8") as stream:
         process = subprocess.Popen(
-            # At info, so uvicorn's access lines run through the redacting record factory as in production.
+            # At info with uvicorn's access logger on, as a local run has it (the image's CMD turns it off since Phase 11:
+            # test_api_cmd_disables_the_access_log), so an access line still runs through the redacting record factory.
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "info"],
             cwd=API_ROOT,
             env=env,
@@ -345,6 +530,10 @@ def test_a_real_api_process_writes_json_lines_for_startup_and_security_events(fr
     assert "Logging error" not in text, "every access line must format"
     assert '"GET /health?token=[REDACTED] HTTP/1.1" 200' in text and "leaked-access-token" not in text
     entries = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines() if line.startswith("{")]
+    # Phase 11 (design E18): the API's own request line names the route template only, and every line has versions.
+    requests = [entry for entry in entries if entry.get("event") == "http.request"]
+    assert ("/health", 200) in [(entry["route"], entry["status"]) for entry in requests]
+    assert all("token" not in json.dumps(entry) for entry in requests) and all("versions" in entry for entry in entries)
     startup = [entry for entry in entries if entry.get("event") == "startup"]
     rejected = [entry for entry in entries if entry.get("event_type") == "auth.credential_rejected"]
     assert len(startup) == 1 and startup[0]["severity"] == "INFO" and "governance_enforced" in startup[0]

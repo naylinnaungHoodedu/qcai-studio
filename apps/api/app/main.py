@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -27,7 +28,7 @@ from app.core.guest_tokens import require_guest_token_secret
 from app.core.log_redaction import install_log_redaction
 from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
-from app.core.structured_logging import FIELDS, configure_logging
+from app.core.structured_logging import FIELDS, configure_logging, set_log_versions
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
@@ -52,6 +53,11 @@ install_log_redaction(
 configure_logging()
 LOGGER = logging.getLogger("qcai.api")
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
+# One line per HTTP response (design E18): its own logger, so a test of another logger's lines never counts it.
+HTTP_LOGGER = logging.getLogger("qcai.http")
+# Design E18: an inbound X-Request-ID is kept only in this form; anything else (10 kB of text, a path, an address)
+# is replaced by a fresh id, so a client cannot put an arbitrary value into the response or a log line.
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 def _build_content_security_policy(app_settings = settings, nonce: str | None = None) -> str:
     is_production = app_settings.environment.lower() != "development"
@@ -126,7 +132,7 @@ def _request_id(request: Request) -> str:
     if request_id:
         return request_id
     inbound_request_id = request.headers.get("x-request-id", "").strip()
-    request_id = inbound_request_id or uuid4().hex
+    request_id = inbound_request_id if REQUEST_ID_PATTERN.fullmatch(inbound_request_id) else uuid4().hex
     request.state.request_id = request_id
     return request_id
 
@@ -149,6 +155,8 @@ def _check_corpus_before_any_table() -> None:
     _check_tutor_pipeline_package(package)
     # The served catalogue is the manifest (Decision P1-D-07, D-31): an empty one starts and serves no asset.
     registry = get_corpus_registry(settings)
+    # Every later log line carries these versions (design E18; plan 13.8).
+    set_log_versions(_log_versions(package, registry))
     registry.assert_ready_to_serve()
     # Only the files present are checked: the image holds none, so there it checks the authored item alone.
     report = registry.drift_report(settings.project_root, settings.manifest_drift_check, settings=settings)
@@ -168,6 +176,21 @@ def _check_corpus_before_any_table() -> None:
                 f"recall stop (Phase 2 spec conflict 29): {details}; switch RETRIEVAL_GATE under D-05 or recalibrate first"
             )
         LOGGER.warning("Recall stop overridden", extra={FIELDS: {"event": "retrieval.recall_stop_overridden", "items": len(stopped)}})
+
+
+def _log_versions(package, registry) -> dict[str, str | None]:
+    """The versions object of every log line (design E18): commit, Cloud Run revision, the Alembic revision this code
+    expects, the configuration package's version and sha256, and the corpus version. Static for the process."""
+    from app.services.ledger import SCHEMA_REVISION
+
+    return {
+        "commit": settings.git_sha,
+        "cloud_run_revision": settings.k_revision,
+        "schema_revision": SCHEMA_REVISION,
+        "config_package_version": package.package_version,
+        "config_package_sha256": package.sha256,
+        "corpus_version": registry.corpus_version,
+    }
 
 
 def _check_tutor_pipeline_package(package) -> None:
@@ -560,6 +583,25 @@ async def add_security_headers(request, call_next):
     return response
 
 
+@app.middleware("http")
+async def log_http_request(request: Request, call_next):
+    # Design E18: one line per response, outermost, so a refusal by the middleware above is counted too. The route
+    # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
+    # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
+    started = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        HTTP_LOGGER.info(
+            "HTTP request",
+            extra={FIELDS: {"event": "http.request", "method": request.method, "route": route_template(request, ROUTE_INDEX),
+                            "status": status, "latency_ms": round((time.perf_counter() - started) * 1000, 3)}},
+        )
+
+
 @app.exception_handler(RequestValidationError)
 async def request_validation_exception_handler(request: Request, exc: RequestValidationError):
     # FastAPI's default 422 echoes each rejected value back ("input", "ctx"). A lone UTF-16 surrogate in a JSON
@@ -580,7 +622,12 @@ async def request_validation_exception_handler(request: Request, exc: RequestVal
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request, exc):
-    LOGGER.exception("Unhandled server error on %s %s [%s]", request.method, request.url.path, _request_id(request))
+    # The route template, never the raw path, which can carry an identifier (design E18).
+    LOGGER.exception(
+        "Unhandled server error",
+        extra={FIELDS: {"event": "http.unhandled_error", "method": request.method, "route": route_template(request, ROUTE_INDEX),
+                        "request_id": _request_id(request)}},
+    )
     return JSONResponse(
         status_code=500,
         content={"error": "internal", "detail": "Unexpected server error."},
@@ -612,11 +659,9 @@ async def database_error_handler(request: Request, exc: DBAPIError):
     code = _sqlstate(exc)
     if isinstance(exc, DataError) or (code is not None and code.startswith("22")):
         LOGGER.warning(
-            "Refused a value the database cannot store on %s %s [%s]: SQLSTATE %s",
-            request.method,
-            request.url.path,
-            _request_id(request),
-            code or type(exc.orig).__name__,
+            "Refused a value the database cannot store",
+            extra={FIELDS: {"event": "db.value_refused", "method": request.method, "route": route_template(request, ROUTE_INDEX),
+                            "request_id": _request_id(request), "sqlstate": code or type(exc.orig).__name__}},
         )
         return JSONResponse(
             status_code=422,
@@ -713,6 +758,9 @@ def _build_fields() -> dict:
         "phase9_exit_passed": bool(package.flag_policy.phase9_exit_passed),
         "ranking": _ranking_fields(package),
         **_phase8_fields(package),
+        # Phase 11 (design E15): the Cloud Run revision serving (K_REVISION; INFERRED to be set by Cloud Run), null
+        # outside it. Not the Alembic revision, which the log versions name schema_revision.
+        "revision": settings.k_revision,
     }
 
 
