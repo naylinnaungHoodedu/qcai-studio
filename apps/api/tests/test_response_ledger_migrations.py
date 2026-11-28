@@ -7,8 +7,9 @@ F8  new columns are added outside the guard transaction.
 F12 existing tables gain the new columns.
 F14 the forward Alembic step runs only on a Phase 2 stamp, and the runbook checks the stamp first.
 Phase 5 adds the next revision (20261122_phase5_gateway_controls, the gateway's shared controls) and Phase 6 the one after
-it (20261122_phase6_v3_audit, the V3 tables): each path below goes through them, one revision at a time with absolute
-targets, as the runbook does.
+it (20261122_phase6_v3_audit, the V3 tables); Phase 11 adds 20261128_phase11_operations (the web-vital columns and the
+gateway's spend windows) after the Phase 8 revision: each path below goes through them, one revision at a time with
+absolute targets, as the runbook does.
 Isolation (spec M17): migration tests use fresh_database_url. Each test fails if its defect comes back; the spec's
 review history (18.4) names the round behind each group.
 """
@@ -51,6 +52,8 @@ PHASE8_TABLES = {
     "learner_claim_audits", "learner_consents", "learner_erasure_audits", "learner_consent_changes",
     "learner_adaptation_stops", "learner_assessment_facts",
 }
+PHASE11_REVISION = "20261128_phase11_operations"
+PHASE11_TABLES = {"gateway_budget_windows"}
 
 
 def fresh_sessions(database_url: str):
@@ -128,13 +131,17 @@ def test_e10_the_absolute_downgrade_target_is_safe_in_every_stamp_state_the_runb
         assert _alembic(fresh_database_url, *downgrade).returncode == 0
         assert _tables(engine) == everything and _stamp(engine) == [PHASE2_REVISION]
         # The runbook's path for a create_all schema: compare it with the models, stamp the head (create_all built the
-        # Phase 5, 6, 7, 9 and 8 tables too), then go down one revision at a time. Each step drops its own empty tables.
+        # Phase 5, 6, 7, 9, 8 and 11 tables too), then go down one revision at a time. Each step drops its own empty tables.
         with engine.connect() as connection:
             assert compare_metadata(MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata) == []
         engine.dispose()
-        assert _alembic(fresh_database_url, "stamp", PHASE8_REVISION).returncode == 0
+        assert _alembic(fresh_database_url, "stamp", PHASE11_REVISION).returncode == 0
         checked = _alembic(fresh_database_url, "check")  # the runbook's comparison once stamped: nothing pending
         assert checked.returncode == 0 and "No new upgrade operations detected" in (checked.stdout + checked.stderr), checked.stderr[-2000:]
+        down = _alembic(fresh_database_url, "downgrade", PHASE8_REVISION)
+        assert down.returncode == 0, down.stderr[-2000:]
+        assert _tables(engine) == everything - PHASE11_TABLES and _stamp(engine) == [PHASE8_REVISION]
+        everything -= PHASE11_TABLES
         down = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)
         assert down.returncode == 0, down.stderr[-2000:]
         assert _tables(engine) == everything - PHASE8_TABLES and _stamp(engine) == [PHASE9_REVISION]
@@ -209,9 +216,10 @@ def test_f12_existing_tables_gain_the_new_columns(fresh_database_url):
 def test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp(fresh_database_url):
     factory, engine = fresh_sessions(fresh_database_url)
     try:
-        # A Phase 2 database: no Phase 3, 5, 6, 7 or 9 tables and no ledger_record_expected, stamped at the Phase 2 revision.
-        Base.metadata.drop_all(engine, tables=[Base.metadata.tables[name]
-                                               for name in PHASE3_TABLES | PHASE5_TABLES | PHASE6_TABLES | PHASE7_TABLES | PHASE9_TABLES | PHASE8_TABLES])
+        # A Phase 2 database: no Phase 3, 5, 6, 7, 9, 8 or 11 tables and no ledger_record_expected, stamped at the Phase 2
+        # revision.
+        Base.metadata.drop_all(engine, tables=[Base.metadata.tables[name] for name in
+                                               PHASE3_TABLES | PHASE5_TABLES | PHASE6_TABLES | PHASE7_TABLES | PHASE9_TABLES | PHASE8_TABLES | PHASE11_TABLES])
         with engine.begin() as connection:
             connection.exec_driver_sql("ALTER TABLE tutor_turns DROP COLUMN ledger_record_expected")
         engine.dispose()
@@ -238,9 +246,13 @@ def test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp(fresh_database
         engine.dispose()
         upgraded = _alembic(fresh_database_url, "upgrade", PHASE8_REVISION)
         assert upgraded.returncode == 0, upgraded.stderr[-2000:]
+        assert not PHASE11_TABLES & _tables(engine)
+        engine.dispose()
+        upgraded = _alembic(fresh_database_url, "upgrade", PHASE11_REVISION)  # the Phase 11 step
+        assert upgraded.returncode == 0, upgraded.stderr[-2000:]
         checked = _alembic(fresh_database_url, "check")
         assert checked.returncode == 0 and "No new upgrade operations detected" in (checked.stdout + checked.stderr), checked.stderr[-2000:]
-        assert PHASE3_TABLES | PHASE5_TABLES | PHASE6_TABLES | PHASE7_TABLES | PHASE9_TABLES | PHASE8_TABLES <= _tables(engine)
+        assert PHASE3_TABLES | PHASE5_TABLES | PHASE6_TABLES | PHASE7_TABLES | PHASE9_TABLES | PHASE8_TABLES | PHASE11_TABLES <= _tables(engine)
         engine.dispose()
         # The same database without a stamp, as create_all leaves one: "upgrade head" replays every revision against
         # tables that exist and fails, which is why the runbook skips the job then.

@@ -353,7 +353,7 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
     from sqlalchemy.orm import Session
 
     from app.db_models import Base, LearnerRecord, LearnerRecordOperation, LearnerReplica
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, _alembic, _stamp
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, PHASE11_REVISION, _alembic, _stamp
 
     models = (LearnerRecord, LearnerReplica, LearnerRecordOperation)
 
@@ -386,6 +386,10 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
         assert {col["name"] for col in inspect(engine).get_columns("learner_write_guards")} == {
             "key_digest", "erased", "erasure_epoch", "last_used_at",
         }
+        assert rows(engine) == original_rows
+        # alembic check needs the head: since Phase 11 the Phase 11 step follows (create_all already made its objects).
+        upgrade = _alembic(fresh_database_url, "upgrade", PHASE11_REVISION)
+        assert upgrade.returncode == 0, upgrade.stderr
         assert rows(engine) == original_rows
         check = _alembic(fresh_database_url, "check")
         assert check.returncode == 0, check.stderr

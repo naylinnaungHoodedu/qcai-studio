@@ -3484,7 +3484,9 @@
       "test_e10_alembic_connects_through_the_cloud_sql_connector_and_the_runbook_checks_the_stamp": "07098d94aacb35c26e55d05b3dd43e5086392bb2529dfe2ca93cc5c8c9444ff6",
       "test_f8_new_columns_are_added_outside_the_guard_transaction": "93c81d0e892500fe58e3d69fc2de750452ca8d304dc4707ccb813942c1867033",
       "test_f12_existing_tables_gain_the_new_columns": "5e9c3beec9bc80a71dfe10a7645c2be3cc67198f96a644f1d514b48c42b5688c",
-      "test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp": "b4a3d2e933f8ad555e7b8a4235a3d9e8bec8457300336c7254a84bf3b1d5c693"
+      "test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp": "b4a3d2e933f8ad555e7b8a4235a3d9e8bec8457300336c7254a84bf3b1d5c693",
+      "PHASE11_REVISION": "b218c641c5f15ebc625f3ca5705fef6195105f5650728a091e42e085802321cc",
+      "PHASE11_TABLES": "c0f182efd68afe1948580e879bdbe29dcd1be43832fc131d336ba44ba35b26e8"
     },
     "evaluation/tests/conftest.py": {
       "REPO_ROOT": "1040065b1ae3274d3319311f9f2704f4a6d6fba3441d46ffe50248e82808a99c",
@@ -4114,6 +4116,31 @@
       "settle": "0e7371b7ecc846385cd28c45af28bcab908776496747a94398af7ffabe3f6ba3",
       "test_a_non_fake_member_waits_for_the_q_15_payload_review_as_the_embedding_egress_does": "040eacba4985f30a503c1139c67b40318ffa98e2030df30288c46831374b2e47",
       "test_a_non_fake_member_loads_only_once_every_provider_decision_is_settled": "5bde68c78ae466c6188a1b4e136e51e3d955c17c1d9f891b627e8bd17723e367"
+    },
+    "test_phase11_migrations.py": {
+      "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
+      "DOWNGRADE": "65e45cda918aac1180bff5b9ba98aedd6cfd36cbf4ff19262ebf0a3ae08761a0",
+      "ALLOW_TRUE": "1fc6312690b5cc456355be58fcb42ce1455b7debcd900ceba6d449da945e89ab",
+      "VITAL_COLUMNS": "0cc56805ffa4456dfc0f6017a5d88297b979b312a9defc91498726e4e0d65b91",
+      "CHANGED": "d944f8f441d7970060719030be7b3e9d24c9f07b22ee6545c765ab3d8942b9e6",
+      "_engine": "b8f731df81152e5292722f0228778ad4e1c5732a724c4574b4a2e573a49a81b2",
+      "_phase8_shapes": "5555888235efadf4df13f23c51f0adabdd2a46ecfd53baaec3637c81d68afda6",
+      "_phase8_database": "f8e9ebdb8354bc756a817054bdaed9a0961c0af54995de0f575245f4bd8d3774",
+      "_vital": "eba885392d28327edd7405a2f88381e7f780a2a03a8d348ecb55600b7b9df0b8",
+      "_metric_id_index": "a5b5f53ce15137a31f802f78338835c62537e736a1770c08bd1a002c72f15ccc",
+      "_columns": "4dda8fbda30315cb78b50dd2be6e852753c304182071d4947a28bf87ba15413b",
+      "_differences": "9baf853a6af1258683343b79343b334a9e3e6d9ff635f1c5373e18a7dd69f638",
+      "_assert_phase11_shape": "835235f52b9c03b46f475769ec9937ff020f5ffd97336077b2d497c2e384871e",
+      "_assert_phase8_shape": "3e14f61e1d0f8c5e81d88e9e7a020912130558b0440c88b7f2cd62cee13504e9",
+      "_at_head": "5f903f72b4fe926a98bcdef3cb7946d5c19e9264063c33150ef8d90d11069e4d",
+      "test_phase11_revision_up_down_up": "be7659b882cfe195197e8864bfd49e47c5485adf547ee7b3ac148ac17c3b024a",
+      "_seed_each_phase11_value": "14ffa86604d0ad97ba7dd838ca4a717aee991e4b49193d3e7a2cc09d267114d3",
+      "test_phase11_downgrade_refuses_with_rows": "8ea3b4427c6f161e45c8cd4c10733a9f1d900dc67bb0314330027c6f759235b8",
+      "test_phase11_downgrade_refuses_allow_flag_1": "04d2bfb37b87a5c331a133a3aa7e86852a6d8aa55a44e226357a81680b463742",
+      "test_phase11_downgrade_allows_allow_flag_true": "d29879ff51e3f7319d6de1481f5eefece995dd2ec02fc35ef8a5d2db9d0fc03e",
+      "test_phase11_create_all_database_gets_added_columns_nullability_and_unique_index": "a571a1f3a7dee76ee22bac5ec2850519fb9348f45b6799bf862643facca99ba8",
+      "test_phase11_head_matches_metadata_for_the_new_tables": "f9ae42bcf8c330ae83c4f181cdf59a5da58adb6b74bab2a8af402bf46d2d0845",
+      "test_phase11_sqlite_upgrade_skips_path_nullability_and_still_dedupes": "11f383600dd7b001f059830e44d8018902e49f9a40e0bf360933223a0efae511"
     }
   },
   "removed_on_main": [],
