@@ -2940,7 +2940,8 @@
       "test_v9_refuses_a_real_provider_rate_above_60": "1678941dbd7c4833ddc5bdc13edce283867c1ef8ff33325995e1683bb397f98e",
       "test_v9_refuses_a_missing_provider_calls_per_minute_environment": "12bcb11d3d74f28417456844be2ce338996c9525aead458a128bbbce311bdb17",
       "test_v8_still_loads": "826aa3a7a896423efaa3cb71df7b5c9c6b37fa8a73df4bf086ffb90678e45b8a",
-      "test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes": "a305c6fdbd4ec2a30bf0fbc2003490dd5503c7384a2979e8c82438ba7fb6cd00"
+      "test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes": "a305c6fdbd4ec2a30bf0fbc2003490dd5503c7384a2979e8c82438ba7fb6cd00",
+      "test_v9_refuses_a_table_xvii_id_outside_paper_value": "62efc5d7056569334ef0587ed638065500ede81bd3426b350aa47901e94461ff"
     },
     "test_configuration_overrides.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
@@ -4094,7 +4095,9 @@
       "test_phase11_vitals_block_holds_the_plan_value_and_the_provisional_budgets": "a10371fa7f70ffe8e5d6a4bfda646cb6a3b05afc6a3560a7285b565cb601d9fe",
       "test_phase11_every_ot_entry_is_provisional_with_a_record": "67b07f4ca7ed7a9c4f1fbb547fa35e77193f89cc31cc32bfa05c92d92eb6c0ad",
       "test_phase11_no_table_xvii_id_is_an_ot_threshold": "f443a1dc95d1c7d3cac5483c61db70e73ef88d23da5c65d0c8ab4af400889345",
-      "test_phase11_v9_keeps_the_v8_learner_policy_and_the_v7_boundary": "00353b1fae6b09279fd9ef1ab4ca5fd725e4f3e2c22815e262d188354b81748e"
+      "test_phase11_v9_keeps_the_v8_learner_policy_and_the_v7_boundary": "cb398cb247d60099e58105e4706d26e85b3bb5ab3409d9bef501f75ad986508a",
+      "C3_CONTENT_TESTS": "873b215ae2d47011c0b3c7e82d667cd6bf7db22497472e6d2527daba8b390339",
+      "test_phase11_c3_content_tests_need_no_edit_at_a_dry_run_bump": "3eb8fa599df5f0761a271e77bd6b60b34f96be13a432750859525334c839f775"
     },
     "test_gateway_registry.py": {
       "RAW": "fa2aa00e4c3213849469061211c53cf0d42af18cfbb8a1231d59520bd572dd68",

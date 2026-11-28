@@ -21,6 +21,7 @@ import ast
 import copy
 import hashlib
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 import re
@@ -478,14 +479,46 @@ def test_phase11_no_table_xvii_id_is_an_ot_threshold():
 
 def test_phase11_v9_keeps_the_v8_learner_policy_and_the_v7_boundary():
     # Phase 10's guards bind v9 (design E4): v7's boundary block verbatim, D-07, D-08, D-12 and D-14 undecided, and
-    # check_phase8_package's learner policy unchanged from v8.
+    # check_phase8_package's learner policy unchanged from v8. Verifier fix: Phase 11's package is found by its `phase`,
+    # never as the latest one, and its history entries anywhere in the append-only history, so a later bump (Phase 12's
+    # v10) edits no line here; the boundary and the learner policy are checked on the shipped package too, since they hold
+    # at every bump.
     shipped, packages = _shipped()
-    v8, v7 = packages[_phase_package(packages, "8")], packages[_phase_package(packages, "9")]
-    assert shipped["schema_version"] == LATEST_SCHEMA_VERSION >= 9 and shipped["phase"] == "11" and shipped["package_version"] == "9.0.0"
-    assert shipped["boundary"] == v8["boundary"] == v7["boundary"] and shipped["learner"] == v8["learner"]
+    v11, v8, v7 = (packages[_phase_package(packages, phase)] for phase in ("11", "8", "9"))
+    assert (v11["schema_version"], v11["phase"], v11["package_version"]) == (9, "11", "9.0.0") and LATEST_SCHEMA_VERSION >= 9
+    for package in (v11, shipped):
+        assert package["boundary"] == v8["boundary"] == v7["boundary"] and package["learner"] == v8["learner"]
     for name in ("D-07", "D-08", "D-12", "D-14"):
-        assert shipped["owner_decisions"][name] == v8["owner_decisions"][name] and shipped["owner_decisions"][name].get("state") != "decided"
+        assert v11["owner_decisions"][name] == v8["owner_decisions"][name] and v11["owner_decisions"][name].get("state") != "decided"
     history = json.loads(PACKAGE_VERSIONS.read_text(encoding="utf-8"))["entries"]
-    assert history[-1] == {"version": "9.0.0", "sha256": canonical_sha256(shipped)}
-    assert history[-2] == {"version": "8.0.0", "sha256": canonical_sha256(v8)} == {"version": shipped["supersedes"]["package_version"],
-                                                                                    "sha256": shipped["supersedes"]["sha256"]}
+    v11_entry = {"version": "9.0.0", "sha256": canonical_sha256(v11)}
+    v8_entry = {"version": "8.0.0", "sha256": canonical_sha256(v8)}
+    assert v8_entry == {"version": v11["supersedes"]["package_version"], "sha256": v11["supersedes"]["sha256"]}
+    assert history.count(v11_entry) == history.count(v8_entry) == 1 and history.index(v8_entry) < history.index(v11_entry)
+
+
+# Every C3 content test: each reads the package files through PACKAGE_DIRECTORY, LATEST_SCHEMA_VERSION and
+# PACKAGE_VERSIONS, so the dry run below can point them at a package set one version on.
+C3_CONTENT_TESTS = (
+    "test_phase11_slo_catalogue_has_every_13_7_row", "test_phase11_slo_catalogue_has_the_pd_listed_rows_outside_13_7",
+    "test_phase11_dr_block_has_every_pd_value", "test_phase11_vitals_block_holds_the_plan_value_and_the_provisional_budgets",
+    "test_phase11_every_ot_entry_is_provisional_with_a_record", "test_phase11_no_table_xvii_id_is_an_ot_threshold",
+    "test_phase11_v9_keeps_the_v8_learner_policy_and_the_v7_boundary",
+)
+
+
+def test_phase11_c3_content_tests_need_no_edit_at_a_dry_run_bump(tmp_path, monkeypatch):
+    # Verifier fix (QC-03; rule (vii) lets a bump edit only the bumping phase's own tests): every C3 content test holds,
+    # unchanged, on the dry run's package set one version on (v{N+1}, a placeholder phase, its history entry appended),
+    # so no C3 test pins the shipped package as Phase 11's. The list is every test of this module that reads the shipped
+    # package, so a later test that does is dry-run too.
+    readers = {name for name, value in globals().items() if name.startswith("test_") and callable(value)
+               and re.search(r"\b_(?:shipped|entries)\(\)", inspect.getsource(value))}
+    assert readers == set(C3_CONTENT_TESTS), sorted(readers ^ set(C3_CONTENT_TESTS))
+    packages, history, latest = _dry_run_packages(tmp_path)
+    assert max(packages) == latest == LATEST_SCHEMA_VERSION + 1 and packages[latest]["phase"] == "dry-run"
+    monkeypatch.setitem(globals(), "PACKAGE_DIRECTORY", tmp_path / "config_package")
+    monkeypatch.setitem(globals(), "LATEST_SCHEMA_VERSION", latest)
+    monkeypatch.setitem(globals(), "PACKAGE_VERSIONS", tmp_path / "package_versions.json")
+    for name in C3_CONTENT_TESTS:
+        globals()[name]()

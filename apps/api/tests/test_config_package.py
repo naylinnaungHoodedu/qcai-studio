@@ -1105,6 +1105,20 @@ def test_v9_refuses_an_operations_entry_missing_a_field(field):
     _v9_refused(lambda p: _slo(p, "api-availability").pop(field), "every entry has exactly the fields")
 
 
+@pytest.mark.parametrize("field, edit", [
+    ("sli", lambda entry: entry.update(sli="the LQ-3 share of answers")),
+    ("plan_source", lambda entry: entry.update(plan_source=entry["plan_source"] + "; LQ-3 >= 0.5")),
+    ("counting_rule", lambda entry: entry.update(counting_rule="the LQ-3 share")),
+    ("record", lambda entry: entry.update(record="PD-79; threshold LQ-3")),
+    ("source", lambda entry: entry["source"].update(field="MR-1")),
+])
+def test_v9_refuses_a_table_xvii_id_outside_paper_value(field, edit):
+    # Verifier fix (L2593-2597, L2718): a Table XVII id may appear only in paper_value, so the loader scans every other
+    # field's text, a nested one included, not only sli and counting_rule.
+    _v9_refused(lambda p: edit(_slo(p, "answer-rate")), rf"operations\.slo\.answer-rate\.{field} names a Table XVII id")
+    assert _parse(_v9(lambda p: _slo(p, "answer-rate").update(paper_value="paper value: LQ-3"))).operations is not None
+
+
 def test_v9_refuses_a_package_without_its_operations_block():
     _v9_refused(lambda p: p.pop("operations"), "'operations' must be an object")
     _v9_refused(lambda p: p["operations"].pop("dr"), "'dr' must be an object")

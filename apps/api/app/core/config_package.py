@@ -2185,6 +2185,17 @@ def _positive_decimal(raw: Mapping[str, Any], key: str, where: str) -> Any:
     return number
 
 
+def _texts_in(value: Any) -> list[str]:
+    """Every string in value: itself, or each one nested in its mappings (keys and values) and lists."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for key, child in value.items() for text in (*_texts_in(key), *_texts_in(child))]
+    if isinstance(value, list):
+        return [text for child in value for text in _texts_in(child)]
+    return []
+
+
 def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
     _require(isinstance(entry, dict) and set(entry) == set(SLO_FIELDS),
              f"operations.slo.entries: every entry has exactly the fields {', '.join(SLO_FIELDS)}")
@@ -2224,8 +2235,11 @@ def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
     paper = entry["paper_value"]
     _require(paper is None or (isinstance(paper, str) and paper.startswith("paper value: ")),
              f"{where}.paper_value must be null or 'paper value: ...'")
-    for key in ("sli", "counting_rule"):
-        _require(TABLE_XVII_ID.search(entry[key]) is None, f"{where}.{key} names a Table XVII id, which may appear only as a paper value")
+    # A Table XVII id may appear only in paper_value: every other field's text, nested ones included, is scanned.
+    for key in SLO_FIELDS:
+        if key != "paper_value":
+            _require(not any(TABLE_XVII_ID.search(text) for text in _texts_in(entry[key])),
+                     f"{where}.{key} names a Table XVII id, which may appear only as a paper value")
     reuses = entry["reuses"]
     if reuses is not None:
         _require(isinstance(reuses, str) and objective["comparator"] != "report_only", f"{where}.reuses must name a package value")
