@@ -293,3 +293,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | SLI or event | Log-based metric or alert |
 |---|---|
 | Erasure time | Extend the Phase 1 distribution with `(jsonPayload.event_type="account.delete" OR jsonPayload.event_type="learner.erasure") AND jsonPayload.outcome="success"` and value `jsonPayload.details.duration_ms`. Both routes time from erasure start through commit, after password confirmation where applicable. |
+
+## Phase 11 overrides: operations (slice 11-A)
+
+- Outside development, `rate_limit_storage_memory_override` and `transcript_policy_legacy` are recognized `config.override` details (alert on any match, the Phase 1 filter above). The first names per-process rate limits: settings refuse `RATE_LIMIT_STORAGE=memory` outside development unless `RATE_LIMIT_STORAGE_OVERRIDE` is also set (Phase 11 design E22e, AC-11-8). The second names `TRANSCRIPT_POLICY=legacy`, the rollback of design E12; slice 11-B adds its reader.
