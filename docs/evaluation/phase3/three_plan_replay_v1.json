@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-11-28T12:13:59+00:00",
- "commit": "c9dea5701a20b558a54a07e3fee60e623ed5db86",
+ "created_at": "2026-11-28T13:26:07+00:00",
+ "commit": "3b735ad4dfe00201671ed1466d43c6f6cd938b46",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -170,7 +170,7 @@
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "27f9c302f61f1ed872189cb42d078c194aef3558af1786be2fb65e373e662b43",
-   "apps/api/app/core/config_package.py": "5b7a9958df67d56ca0cf94fdd75249be009c34d0b4592b82f1f4a0374514febf",
+   "apps/api/app/core/config_package.py": "84ce2d3238b0368d3ffdb0f8c8e3fb8969a1952b5206face769d06622c6077f2",
    "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "81d5e54a250dc4e3d6d477ad33bb37f78cee4a98854330e39e223f1ab44b6014",
@@ -248,6 +248,6 @@
    "apps/api/app/services/v3/rules.py": "0ae84335d5f83a8f76cd17b4f50357146b6a3ed06795acf0de0f9b87456a521a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "58ac2aca766fccf33992fcce4c14a20e8786577e66cc5e49f8984077564c2074"
+  "sha256": "467e311d3a6c46987ae62d1c5214494ec2c2d22f95f9d1d215d34e32d2b9d5de"
  }
 }
