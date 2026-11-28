@@ -4017,7 +4017,7 @@
       "test_refresh_refuses_a_phase8_module": "ec4f84fde0f893173b7048de643f600c5da7dfd1899525fbd29b697fdc742506",
       "test_refresh_removes_only_a_named_missing_declaration": "8772c8218dec243893910b00e549ac9cf7c0d471f8dae0750266fc4a91f83285",
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5",
-      "test_refresh_runs_the_guard_s_own_fingerprint_functions": "19d49f54c30d9daf4f25553750a06eb48155ca4e38de7ca6587becac15c76f48",
+      "test_refresh_runs_the_guard_s_own_fingerprint_functions": "cf894a08deb8feb028fefa3778f98f52ae7e516864442f53202bb199b0a4d444",
       "test_refresh_refuses_an_incomplete_request": "916ca10c027c137eb6945fa272de12dafbc67b8f22bafc1836f37493d0d9d3ef"
     }
   },

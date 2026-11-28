@@ -290,11 +290,44 @@ def test_refresh_runs_the_guard_s_own_fingerprint_functions():
     assert FUNCTIONS["_current_test_modules"]() == test_phase8_docs._current_test_modules()
     assert all(FUNCTIONS["_phase8_test_module"](key) == test_phase8_docs._phase8_test_module(key)
                for key in ("test_phase8_docs.py", "apps/frontend/tests/phase8-sync.test.ts", "test_phase4_acceptance.py"))
-    # No subprocess and no network: the helper imports the standard library's argparse, ast, json, pathlib, re, sys only.
+    # No subprocess and no network. Statically the helper imports the standard library's argparse, ast, json, pathlib,
+    # re, sys only; dynamically its one exec of a string literal imports ast, hashlib and re, and its only other exec
+    # runs the guard's GUARD_FUNCTIONS source segments, which import nothing and name no process or network module.
     tree = ast.parse((REPO_ROOT / "scripts" / "refresh_test_baseline.py").read_text(encoding="utf-8"))
     imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert imported == {"__future__", "argparse", "ast", "json", "pathlib", "re", "sys"}, imported
+    dynamic = {"exec", "eval", "compile", "__import__", "importlib", "import_module", "breakpoint"}
+    network = {"subprocess", "socket", "urllib", "http", "httpx", "requests", "os", "ctypes", "multiprocessing", "asyncio"}
+
+    def names(node):
+        found = {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+        return found | {child.attr for child in ast.walk(node) if isinstance(child, ast.Attribute)}
+
+    def call_name(call):
+        return call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", None)
+
+    def runs_code(call):
+        # A builtin exec/eval/compile/__import__ (re.compile builds a pattern and runs nothing) or an importer method.
+        if isinstance(call.func, ast.Name):
+            return call.func.id in dynamic
+        return call_name(call) in {"import_module", "__import__", "exec_module", "run_path", "run_module"}
+
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and runs_code(node)]
+    execs = [call for call in calls if call_name(call) == "exec"]
+    literals = [call.args[0].value for call in execs if isinstance(call.args[0], ast.Constant)]
+    assert literals == ["import ast, hashlib, re"], literals
+    compiled = [call.args[0] for call in execs if not isinstance(call.args[0], ast.Constant)]
+    assert len(compiled) == 1 and call_name(compiled[0]) == "compile", [ast.dump(node) for node in compiled]
+    assert call_name(compiled[0].args[0]) == "get_source_segment", ast.dump(compiled[0])
+    assert sorted(call_name(call) for call in calls) == ["compile", "exec", "exec"], [ast.dump(call) for call in calls]
+    assert not names(tree) & (network | (dynamic - {"exec", "compile"})), names(tree) & (network | dynamic)
+    guard = ast.parse((REPO_ROOT / helper.GUARD_MODULE).read_text(encoding="utf-8"))
+    segments = [node for node in guard.body if isinstance(node, ast.FunctionDef) and node.name in helper.GUARD_FUNCTIONS]
+    assert sorted(node.name for node in segments) == sorted(helper.GUARD_FUNCTIONS)
+    for segment in segments:
+        assert not [node for node in ast.walk(segment) if isinstance(node, (ast.Import, ast.ImportFrom))], segment.name
+        assert not names(segment) & (network | dynamic), (segment.name, names(segment) & (network | dynamic))
 
 
 @pytest.mark.parametrize("argv", [["--module", "test_api.py"], ["--add", "x.py", "--declaration", "y"]])
