@@ -93,7 +93,8 @@ class Settings(BaseSettings):
     support_request_rate_limit: str = "5/hour"
     public_web_vitals_rate_limit: str = "120/minute"
     # Rate-limit counters (task 1.6, Decision P1-D-06): "database" shares them across API instances; "memory"
-    # keeps them per process, the rollback.
+    # keeps them per process, the rollback. Outside development "memory" is refused unless RATE_LIMIT_STORAGE_OVERRIDE
+    # is also set (Phase 11 design E22e, below).
     rate_limit_storage: Literal["database", "memory"] = "database"
     # How many X-Forwarded-For entries, counted from the right, the platform's own front end appends.
     client_address_hops: int = Field(default=1, ge=1, le=5)
@@ -117,6 +118,24 @@ class Settings(BaseSettings):
     learner_planner: Literal["off", "shadow", "on"] | None = None
     learner_identity: Literal["off", "on"] | None = None
     learner_privacy: Literal["off", "on"] | None = None
+    # Phase 11 (operations; docs/architecture/phase11-implementation-spec.md section 6). Each default is today's
+    # behaviour in every environment (design E2: setting-guarded reversibility).
+    # Web vitals ingest (design E6b): "accept" keeps accepting a payload with only a raw path, today's contract, for
+    # one release; "reject" refuses it once a frontend that sends build_sha serves.
+    vitals_legacy_ingest: Literal["accept", "reject"] = "accept"
+    # Lecture transcripts (design E12): "strict" serves timestamps and excerpts only from a validated transcript;
+    # "legacy" is the rollback and logs config.override outside development. Declared here; slice 11-B adds its reader.
+    transcript_policy: Literal["strict", "legacy"] = "strict"
+    # Media delivery (design E14a): "checkout" serves from SOURCE_ASSETS_ROOT, today's behaviour; "mount" would serve
+    # approved items from SOURCE_MEDIA_ROOT. Both are declared only: "mount" is refused in every environment until
+    # slice 11-D adds the reader, so a declared but unread value can never silently serve checkout.
+    asset_source: Literal["checkout", "mount"] = "checkout"
+    source_media_root: str | None = None
+    # Design E22e: lets RATE_LIMIT_STORAGE=memory start outside development (per-process limits); it logs
+    # config.override at start-up.
+    rate_limit_storage_override: bool = False
+    # Design E15: the Cloud Run revision (env K_REVISION; INFERRED to be set by Cloud Run); None outside it.
+    k_revision: str | None = None
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])
     # Phase 2 (corpus, span identity, retrieval integrity). Every learner-visible change defaults to today's
     # behaviour outside development while the D-05 freeze holds (Phase 2 spec section 7).
@@ -301,6 +320,14 @@ class Settings(BaseSettings):
             # Development fixtures intentionally remain usable while every non-development
             # deployment fails closed until its corpus manifest has been reviewed.
             self.enforce_corpus_governance = self.environment.lower() != "development"
+        if self.asset_source == "mount":
+            # Phase 11 spec conflict (build plan C5): no reader exists before slice 11-D, which replaces this refusal
+            # with design E14's rule (a governed build with SOURCE_MEDIA_ROOT set).
+            raise ValueError("ASSET_SOURCE=mount has no reader before slice 11-D; use checkout.")
+        if self.environment.lower() != "development" and self.rate_limit_storage == "memory" and not self.rate_limit_storage_override:
+            # Design E22e, AC-11-8: shared limits never fall back to per-process counters silently.
+            raise ValueError("RATE_LIMIT_STORAGE=memory is refused outside development (the limits would be per process); "
+                             "set RATE_LIMIT_STORAGE_OVERRIDE=1 as well to start with it, which logs config.override.")
         if self.arena_enabled is None:
             # Decision D-03 chose "disable": the Arena stays offline outside development. The socket now checks
             # the principal and the Origin (task 1.4); switching it on elsewhere needs a new D-03 decision.

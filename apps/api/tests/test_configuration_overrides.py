@@ -89,6 +89,10 @@ SETTING_RELAXATIONS = {
     "ehmf_shadow": {"ehmf": "shadow"},
     # Phase 9: the ranking in shadow outside development (it changes no learner path; it adds X5 audits and V3 items).
     "ranking_shadow": {"ranking": "shadow"},
+    # Phase 11: per-process rate limits, accepted outside development only with the override (design E22e), and the
+    # legacy transcript policy, the rollback (E12).
+    "rate_limit_storage_memory_override": {"rate_limit_storage": "memory", "rate_limit_storage_override": True},
+    "transcript_policy_legacy": {"transcript_policy": "legacy"},
 }
 PACKAGE_RELAXATIONS = {"config_package_path_overridden": {"is_default_path": False}, "config_package_hash_unverified": {"hash_verified": False}}
 # Phase 4: a relaxation Settings refuse outside development before the Phase 4 exit (V1_PIPELINE=enforce). The alert

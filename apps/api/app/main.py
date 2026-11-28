@@ -465,6 +465,10 @@ def _record_configuration_overrides() -> None:
             ("learner_privacy_on", settings.learner_privacy == "on"),
             ("learner_planner_shadow", settings.learner_planner == "shadow"),
             ("learner_planner_on", settings.learner_planner == "on"),
+            # Phase 11: per-process rate limits (RATE_LIMIT_STORAGE=memory, allowed outside development only with
+            # RATE_LIMIT_STORAGE_OVERRIDE; design E22e) and the legacy transcript payload, which re-exposes R-17 (E12).
+            ("rate_limit_storage_memory_override", settings.rate_limit_storage == "memory"),
+            ("transcript_policy_legacy", settings.transcript_policy == "legacy"),
         )
         if active
     }
