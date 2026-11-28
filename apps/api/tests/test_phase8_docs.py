@@ -46,6 +46,19 @@ INPUT_RECORDS = (
     "docs/evaluation/phase9/ranking_replay_v1.json",
 )
 ERASURE_PROOF = "docs/evaluation/phase8/erasure_proof_v1.json"
+# The Phase 8 evidence as Phase 8 merged it (spec 17.1): the clean source commit the input records named and each
+# record's inputs.sha256 at that commit. Frozen history: a package bump regenerates the records (bump rule (v)) but
+# never edits this Phase 8 module, so section 17.1 is always compared with these literals (Phase 11 verifier fix).
+PHASE8_EVIDENCE_COMMIT = "c8f1c7034df6130c0ce4909beffffb8638f048e9"
+PHASE8_EVIDENCE_DIGESTS = {
+    "docs/evaluation/phase3/three_plan_replay_v1.json": "078610a9b1982069c80fdd86dee28f0831aa521b33be76923ef40fb6686e77c1",
+    "docs/evaluation/phase4/v1_fixture_report_v1.json": "697d623903b4af77c3bc67fbe4a92c4753fb2d6c29d9c415a43af3b7d43ffd66",
+    "docs/evaluation/phase5/v2_fixture_report_v1.json": "967526a70709480b0398983ef6c752da6f5ce1668dd0c2931e58e5c8fa21a11d",
+    "docs/evaluation/phase6/v3_residual_report_v1.json": "0c6457125a26ab2f496b3343510919b9933443dd73dd7276ebd22ad84924dd1c",
+    "docs/evaluation/phase7/golden_run_v1.json": "8c38703f8473beca9b03b851a07ad4347dcafe122ee2f574dbccb60b96e2d5b4",
+    "docs/evaluation/phase8/invariance_harness_report_v1.json": "9499a999f08aaed31b49cfb7f07d8b187efa9015bf16ecd7431406db43593401",
+    "docs/evaluation/phase9/ranking_replay_v1.json": "fc8451abb76fbcce90a120bb7e86ee6152436e32204dd1b8ebc1d9302ca6f224",
+}
 HAND_BACK_FIELDS = (
     "Rules that no longer fit", "Dated revision sections appended", "Proposed package pins", "Stopped items",
 )
@@ -644,20 +657,36 @@ def test_phase8_docs_section_17_states_only_the_current_verification():
     assert "the proof has no inputs block" in section.lower()
 
 
+@pytest.mark.parametrize("frozen", ["digest", "commit"])
+def test_phase8_docs_section_17_refuses_a_changed_phase8_evidence(frozen):
+    # Phase 11 verifier fix: once the records are regenerated they no longer carry the Phase 8 digests, so 17.1 is
+    # compared with the frozen literals; a well-formed but changed digest or evidence commit must still fail.
+    texts = _bump_texts()
+    old = PHASE8_EVIDENCE_DIGESTS[INPUT_RECORDS[0]] if frozen == "digest" else PHASE8_EVIDENCE_COMMIT
+    assert old in texts["phase8 spec"]
+    texts["phase8 spec"] = texts["phase8 spec"].replace(old, "0" * len(old))
+    with pytest.raises(AssertionError):
+        _check_section_17_binds_the_phase8_evidence(texts, _package_files(), LATEST_SCHEMA_VERSION)
+
+
 def _check_section_17_binds_the_phase8_evidence(texts, packages, latest):
     """Phase 11 (design E4 QC-03): section 17.1 lists every input record with its inputs digest at the Phase 8 merge and
-    names one clean source commit, the Phase 8 evidence commit. While the records carry that commit, each digest equals
-    its record's `inputs.sha256` (the Phase 8 rule). Once a later change regenerates them (a package bump, rule (v)),
-    every record that names a commit names one and the same clean commit, a later one, and carries its own digest,
-    which its CI `--check` compares with a fresh run. Pure: `texts` holds the spec and each record's text."""
+    names one clean source commit, the Phase 8 evidence commit. The table and the commit always equal the frozen Phase 8
+    literals PHASE8_EVIDENCE_DIGESTS and PHASE8_EVIDENCE_COMMIT, so the evidence cannot drift once the records move on.
+    While the records carry that commit, each digest also equals its record's `inputs.sha256` (the Phase 8 rule). Once
+    a change regenerates them (a package bump, rule (v)), every record that names a commit names one and the same clean
+    40-hex commit and carries its own digest, which its CI `--check` compares with a fresh run. Pure: `texts` holds the
+    spec and each record's text."""
     section = texts["phase8 spec"].split("\n## 17. ", 1)[1].split("\n## ", 1)[0]
-    digests = dict(re.findall(r"^\| `([^`]+\.json)` \| `([0-9a-f]{64})` \|$", section, re.M))
-    assert set(digests) == set(INPUT_RECORDS)
+    rows = re.findall(r"^\| `([^`]+\.json)` \| `([0-9a-f]{64})` \|$", section, re.M)
+    digests = dict(rows)
+    assert len(digests) == len(rows) and set(digests) == set(INPUT_RECORDS) == set(PHASE8_EVIDENCE_DIGESTS)
+    for path in INPUT_RECORDS:
+        assert digests[path] == PHASE8_EVIDENCE_DIGESTS[path], path
     assert "| Record | Inputs SHA-256 at the Phase 8 merge (record `inputs.sha256`) |" in section
     hexes = set(re.findall(r"\b[0-9a-f]{7,40}\b", section))
-    assert len(hexes) == 1, hexes
-    evidence_commit = hexes.pop()
-    assert re.fullmatch(r"[0-9a-f]{40}", evidence_commit)
+    assert hexes == {PHASE8_EVIDENCE_COMMIT}, hexes
+    evidence_commit = PHASE8_EVIDENCE_COMMIT
     assert f"At the Phase 8 merge the reports were generated under package v8 from clean source commit `{evidence_commit}`." in section
     eight = [number for number, raw in packages.items() if raw.get("phase") == "8"]
     assert len(eight) == 1 and packages[eight[0]]["package_version"] == "8.0.0" and latest == max(packages)

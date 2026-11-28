@@ -4052,13 +4052,14 @@
       "_check_earlier_phase_texts": "51ebcf2ad9a3571679cbf799f11a350c34d623db7ab0c38f699ccb1aa2aa9506",
       "_dry_run_packages": "edfadd98c6b5fe1b50d995f6bb764b2719015033a167b3c9be59dd3fedb4e64e",
       "_tree_digest": "d0d226a02fa101983a6c7e819e20314a3637573297aa9b12613d590c997c3727",
-      "_dry_run": "de3eadcd88d9241d669712a6fef317ee02db1d2bbc9dbe475955a4b32d955f94",
+      "_dry_run": "89d09fc933296bb3f917c4121fca3916ce4821d1500373356c08d29fcb1c7d16",
       "test_phase11_a_dry_run_bump_needs_no_docstring_spec_or_guard_edit": "fbec59ce772381db704b90fec12dcbb79b4db44e3a1d04d0326dc1fa03a1524d",
       "test_phase11_the_dry_run_fails_on_a_planted_current_version_text": "11ac64f92de58b627a3751fd0a5cff90a9d57cae1fd578c7504f47a0330442d9",
       "test_phase11_bump_docstrings_name_no_package_version_as_current": "40b7a5a172688aa9fcb65568bde675d0c51efd5b00851add190ba107e026711e",
       "test_phase11_earlier_phase_texts_keep_their_historical_facts": "71854bf4814d73068d637952d2e681819debf8a4f71593ea29855da9087f9fa1",
       "test_phase11_every_package_from_v2_has_v2_budgets": "7cb5503c1010d9926a9ed6d1f13212857e57f64061e32c46f4fd29c432560e98",
-      "_regenerated": "534955b966c2c0fe2284f1d715daac7748e23b94c5ea3bcab0a6d8ffa1a63573"
+      "_regenerated": "eaf99bf48fbaf5b771047d68790169a4db614f1f6f79a6ad3cda8036fd02b4c2",
+      "test_phase11_the_dry_run_fails_on_a_changed_phase8_evidence": "9a96f07dffb6c67910e574ebed3aeb874efa41e007e67eaa51ed24c3609e2772"
     }
   },
   "removed_on_main": [],

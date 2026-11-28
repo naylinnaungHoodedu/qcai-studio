@@ -218,7 +218,7 @@ def _dry_run_packages(tmp_path):
 
 
 def _regenerated(text):
-    """A record as a bump regenerates it with its own tool (bump rule (v)): a later clean source commit, where the
+    """A record as a bump regenerates it with its own tool (bump rule (v)): another clean source commit, where the
     record names one, and new inputs (the loader's constants change), so a new inputs digest."""
     record = json.loads(text)
     if "commit" in record:
@@ -232,12 +232,15 @@ def _tree_digest():
     return {path.as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
-def _dry_run(tmp_path, plant=None):
+def _dry_run(tmp_path, plant=None, swap=None):
     """Run every generalised guard's pure check, and this module's, at N+1 on the unchanged tree's texts. `plant`
-    (needle, insertion) inserts text after `needle` in every text that holds it, to prove the dry run fails on it."""
+    (needle, insertion) inserts text after `needle` in every text that holds it, and `swap` (old, new) replaces `old`
+    with `new` there, to prove the dry run fails on it."""
     def planted(text):
         if plant and isinstance(text, str) and plant[0] in text:
-            return text.replace(plant[0], plant[0] + plant[1], 1)
+            text = text.replace(plant[0], plant[0] + plant[1], 1)
+        if swap and isinstance(text, str) and swap[0] in text:
+            text = text.replace(swap[0], swap[1])
         return text
 
     packages, history, latest = _dry_run_packages(tmp_path)
@@ -277,6 +280,18 @@ def test_phase11_the_dry_run_fails_on_a_planted_current_version_text(tmp_path, p
     # into the tree), makes it fail.
     with pytest.raises(AssertionError):
         _dry_run(tmp_path, plant)
+
+
+@pytest.mark.parametrize("swap", [
+    ("078610a9b1982069c80fdd86dee28f0831aa521b33be76923ef40fb6686e77c1", "0" * 64),
+    ("c8f1c7034df6130c0ce4909beffffb8638f048e9", "0" * 40),
+], ids=["phase8 17.1 digest", "phase8 17.1 evidence commit"])
+def test_phase11_the_dry_run_fails_on_a_changed_phase8_evidence(tmp_path, swap):
+    # Verifier fix: the regenerated records no longer carry the Phase 8 digests, so the Phase 8 spec 17.1 table and
+    # evidence commit stay bound to frozen literals; a well-formed but changed value in the dry run's copies fails it.
+    assert swap[0] in (SPECS / "phase8-implementation-spec.md").read_text(encoding="utf-8")
+    with pytest.raises(AssertionError):
+        _dry_run(tmp_path, swap=swap)
 
 
 def test_phase11_bump_docstrings_name_no_package_version_as_current():
