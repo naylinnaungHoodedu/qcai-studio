@@ -4,7 +4,11 @@ AC-11-8 "the alert definitions are linted"; exit P "SLOs, runbooks, RACI filed")
 The committed definitions under infra/monitoring/ pass --check, and each rule is shown to fail on a planted copy in
 tmp_path: an unregistered field, event or security detail and a denylisted field; a missing or incomplete runbook and
 a runbook with no alert; a bare severity>=ERROR filter; generated files or docs/operations/slo.md that differ from the
-package; a stop-the-line trigger without its row. --plan prints the gcloud commands and runs none: the module imports
+package; a stop-the-line trigger without its row, a row that is not SEV-1, an alert that is not SEV-1, a missing or
+different runbook and a missing "Named source:"; a condition value that differs from the package value it copies, burn
+policies that differ from the package's and an undefined metric; a runbook Severity section that names another
+severity; an SLO row without its alert; a search-only filter used as a metric; a dashboard tile with an undefined
+metric. --plan prints the gcloud commands and runs none: the module imports
 no process API, and a run with every process API replaced by a recorder records no call.
 
 Nothing here writes into the checkout or creates anything in the cloud.
@@ -249,6 +253,166 @@ def test_every_stop_the_line_trigger_has_a_sev1_alert_and_runbook(package, tmp_p
     path.write_text("\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("| governance override |")),
                     encoding="utf-8")
     assert "infra/monitoring/stop-the-line.md: the trigger 'governance override' needs exactly one row" in MC.check(root, package)
+
+
+def _edit_text(root: Path, relative: str, old: str, new: str) -> None:
+    """Replace the one occurrence of `old` in a copied file (a planted defect)."""
+    path = root / relative
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, (relative, old)
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def _stop_row(root: Path, trigger: str, cell: int, old: str, new: str) -> None:
+    """Replace `old` in one cell (0 = trigger, 4 = severity) of one stop-the-line row of a copy."""
+    path = root / MC.STOP_THE_LINE_DOC
+    lines = path.read_text(encoding="utf-8").splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith(f"| {trigger} |"))
+    cells = lines[index].split(" | ")
+    assert old in cells[cell], (trigger, cell, cells[cell])
+    cells[cell] = cells[cell].replace(old, new)
+    lines[index] = " | ".join(cells)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_check_rejects_a_stop_the_line_row_that_breaks_a_rule(package, tmp_path):
+    # infra/monitoring/stop-the-line.md: --check fails on a row that is not SEV-1, an alert that is not SEV-1, a missing
+    # or different runbook, and a trigger with no runtime event that does not say "Named source:". Each planted defect
+    # alone gives exactly its own problem.
+    where = "infra/monitoring/stop-the-line.md row 'red main'"
+    root = _copy(tmp_path / "row-severity")
+    _stop_row(root, "red main", 4, "SEV-1", "SEV-2")
+    assert MC.check(root, package) == [f"{where}: severity must be SEV-1"]
+
+    # The row's alert is SEV-2, routed and documented as SEV-2: only the stop-the-line rule fails.
+    root = _copy(tmp_path / "alert-severity")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: next(
+        alert for alert in data["alerts"] if alert["id"] == "red-main").update(severity="SEV-2", notification="sev2-daily-digest"))
+    _edit_text(root, "infra/cloudrun/runbooks/red-main.md", "\nSEV-1. A stop-the-line trigger", "\nSEV-2. A stop-the-line trigger")
+    assert MC.check(root, package) == [f"{where}: alert red-main must be SEV-1"]
+
+    # The row names another existing runbook.
+    root = _copy(tmp_path / "other-runbook")
+    _stop_row(root, "red main", 3, "red-main.md", "governance-override.md")
+    assert MC.check(root, package) == [f"{where}: runbook must be the alert's existing runbook infra/cloudrun/runbooks/red-main.md"]
+
+    # The runbook does not exist: the alert's rule and the row's rule both fail.
+    root = _copy(tmp_path / "no-runbook")
+    (root / "infra/cloudrun/runbooks/red-main.md").unlink()
+    problems = MC.check(root, package)
+    assert f"{where}: runbook must be the alert's existing runbook infra/cloudrun/runbooks/red-main.md" in problems, problems
+
+    # A trigger with no runtime event (red main reads GitHub Actions) loses its "Named source:".
+    root = _copy(tmp_path / "named-source")
+    _stop_row(root, "red main", 1, "Named source: the status", "the status")
+    assert MC.check(root, package) == [f"{where}: a trigger with no runtime event says 'Named source:'"]
+
+    # An empty source cell, and an alert that is not defined.
+    root = _copy(tmp_path / "empty-source")
+    path = root / MC.STOP_THE_LINE_DOC
+    lines = path.read_text(encoding="utf-8").splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith("| red main |"))
+    cells = lines[index].split(" | ")
+    lines[index] = " | ".join([cells[0], "", *cells[2:]])
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert f"{where}: names its event or a named source" in MC.check(root, package)
+    root = _copy(tmp_path / "no-alert")
+    _stop_row(root, "red main", 2, "`red-main`", "`no-such-alert`")
+    assert MC.check(root, package) == [f"{where}: alert 'no-such-alert' is not defined"]
+
+
+def test_check_rejects_a_condition_that_breaks_a_rule(package, tmp_path):
+    # A condition that copies a package value equals it: the V1 latency threshold is the package's v1.p95_budget_ms.
+    def v1_latency(data):
+        alert = next(alert for alert in data["alerts"] if alert["id"] == "shadow-pipeline-faults")
+        return alert["conditions"][1]
+
+    alerts = {alert["id"]: alert for alert in MC.read_definitions(REPO_ROOT)["event_alerts"]}
+    condition = alerts["shadow-pipeline-faults"]["conditions"][1]
+    assert condition["package_value"] == "v1.p95_budget_ms" and condition["value"] == str(package.v1.p95_budget_ms)
+    root = _copy(tmp_path / "package-value")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: v1_latency(data).update(value="300"))
+    assert MC.check(root, package) == [
+        f"alert shadow-pipeline-faults condition 2: value 300 differs from the package's v1.p95_budget_ms ({package.v1.p95_budget_ms})"]
+    root = _copy(tmp_path / "package-attribute")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: v1_latency(data).update(package_value="v1.no_such_budget"))
+    assert MC.check(root, package) == ["alert shadow-pipeline-faults condition 2: package_value v1.no_such_budget does not exist"]
+
+    # A metric condition names a defined metric.
+    root = _copy(tmp_path / "metric")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: v1_latency(data).update(metric="no-such-metric"))
+    assert MC.check(root, package) == ["alert shadow-pipeline-faults condition 2: metric 'no-such-metric' is not defined"]
+    root = _copy(tmp_path / "ratio")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: next(
+        alert for alert in data["alerts"] if alert["id"] == "shadow-pipeline-faults")["conditions"][2].update(numerator="no-such-metric"))
+    assert MC.check(root, package) == ["alert shadow-pipeline-faults condition 3: metric 'no-such-metric' is not defined"]
+
+    # A burn condition's policies equal the package's page and ticket policies and their routing.
+    def burn(data):
+        return next(alert for alert in data["alerts"] if alert["id"] == "api-availability")["conditions"][0]
+
+    root = _copy(tmp_path / "burn")
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: burn(data)["policies"]["page"].update(burn_rate="1"))
+    assert MC.check(root, package) == [
+        "infra/monitoring/alerts/slo.json differs from the package (run --write)",
+        "alert api-availability condition 1: the burn policies must equal the package's page and ticket policies and their routing"]
+    root = _copy(tmp_path / "burn-routing")
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: burn(data)["policies"]["ticket"].update(notification="sev1-page"))
+    assert "alert api-availability condition 1: the burn policies must equal the package's page and ticket policies and their routing" in MC.check(root, package)
+
+
+def test_check_rejects_a_runbook_severity_that_differs_from_its_alert(package, tmp_path):
+    # The runbook's Severity section names its alert's severity (shadow-pipeline-faults is SEV-3; its section also
+    # mentions SEV-1 for another alert, so naming SEV-2 instead of SEV-3 is the only change).
+    root = _copy(tmp_path)
+    _edit_text(root, "infra/cloudrun/runbooks/shadow-pipeline-faults.md", "\nSEV-3, a ticket", "\nSEV-2, a ticket")
+    assert MC.check(root, package) == ["infra/cloudrun/runbooks/shadow-pipeline-faults.md: the Severity section must name SEV-3"]
+    # The rule reads the Severity section only: SEV-3 elsewhere in the runbook does not satisfy it.
+    path = root / "infra/cloudrun/runbooks/shadow-pipeline-faults.md"
+    path.write_text(path.read_text(encoding="utf-8") + "\nSEV-3 appears here, outside the Severity section.\n", encoding="utf-8")
+    assert MC.check(root, package) == ["infra/cloudrun/runbooks/shadow-pipeline-faults.md: the Severity section must name SEV-3"]
+
+
+def test_check_rejects_an_slo_row_without_its_alert(package, tmp_path):
+    # Every package SLO row that names a runbook has an alert with its severity and runbook; a report-only row has none.
+    entry = next(entry for entry in package.operations.slo if entry.id == "api-availability")
+    message = f"SLO row api-availability needs an alert with its severity {entry.severity} and runbook {entry.runbook}"
+    root = _copy(tmp_path / "removed")
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: data.update(
+        alerts=[alert for alert in data["alerts"] if alert["id"] != "api-availability"]))
+    problems = MC.check(root, package)
+    assert message in problems and "infra/monitoring/alerts/slo.json differs from the package (run --write)" in problems, problems
+    root = _copy(tmp_path / "severity")
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: next(
+        alert for alert in data["alerts"] if alert["id"] == "api-availability").update(severity="SEV-3", notification="sev3-ticket"))
+    assert message in MC.check(root, package)
+    report_only = next(entry for entry in package.operations.slo if entry.runbook is None)
+    root = _copy(tmp_path / "report-only")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: data["alerts"].append(
+        {**data["alerts"][0], "id": report_only.id, "runbook": f"infra/cloudrun/runbooks/{report_only.id}.md"}))
+    assert f"SLO row {report_only.id} is report only and has no alert" in MC.check(root, package)
+
+
+def test_check_rejects_a_search_only_filter_as_a_metric(package, tmp_path):
+    # A frontend diagnostic filter is search only: copied into a metric, --check fails on it.
+    root = _copy(tmp_path / "metric")
+    _edit_json(root, "infra/monitoring/metrics/events.json", lambda data: data["metrics"].append(
+        {**data["metrics"][0], "id": "frontend-digest", "filter": 'jsonPayload.digest="<digest>"'}))
+    assert "search_only 2: a search-only filter is never a metric" in MC.check(root, package)
+    # A search-only entry is a frontend filter marked search only.
+    root = _copy(tmp_path / "marked")
+    _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: data["search_only"][0].update(note="finds frontend errors"))
+    assert MC.check(root, package) == ["search_only 1: a frontend diagnostic filter, marked search only"]
+
+
+def test_check_rejects_a_dashboard_tile_with_an_undefined_metric(package, tmp_path):
+    relative = "infra/monitoring/dashboards/operations-overview.json"
+    root = _copy(tmp_path / "undefined")
+    _edit_json(root, relative, lambda data: data["tiles"].append({"title": "Planted", "metrics": ["no-such-metric"]}))
+    assert MC.check(root, package) == [f"{relative}: tile 'Planted' names metrics that are not defined (no-such-metric)"]
+    root = _copy(tmp_path / "empty")
+    _edit_json(root, relative, lambda data: data["tiles"].append({"title": "Planted", "metrics": []}))
+    assert MC.check(root, package) == [f"{relative}: tile 'Planted' names metrics that are not defined (none)"]
 
 
 def test_the_spend_cap_alert_selects_the_budget_exhausted_event():

@@ -4505,7 +4505,15 @@
       "test_slo_doc_equals_the_package": "c29a091038a63a4813419a97912fc20f1703fdca295079f503d2005b481c9dbf",
       "test_every_stop_the_line_trigger_has_a_sev1_alert_and_runbook": "7f7f810e705ec11c8c86cabadeb6a43204657052093b7310f6dcca4d6c5f88ed",
       "test_the_spend_cap_alert_selects_the_budget_exhausted_event": "69832e4aeeeb3b12e88e1f85a3f2cbab7bd2ea6fb72dd3e50c67b2afb7b3c491",
-      "test_every_alerting_event_of_the_observability_runbook_has_an_alert": "89205c31d18317f21e84ee6fa249ed834e92c116de9c393c1d1782203f044dfe"
+      "test_every_alerting_event_of_the_observability_runbook_has_an_alert": "89205c31d18317f21e84ee6fa249ed834e92c116de9c393c1d1782203f044dfe",
+      "_edit_text": "db289ee42c82fcc093c9bab3aed4f44539f702d02e80a9c01a27d77a16d42880",
+      "_stop_row": "61085f0accbd1554c01aa3fe0baea1bccaba0bf55d7d5c489f7aecd258b594d3",
+      "test_check_rejects_a_stop_the_line_row_that_breaks_a_rule": "914b4cfa062e015acfd53cdc207179fad41ef6630ba1a2c08f14832e83e9449c",
+      "test_check_rejects_a_condition_that_breaks_a_rule": "9d3eecea6e0230042653c5f03ad42c2a4ae2dbf35d1da4a7ef1c61f77fcc51fb",
+      "test_check_rejects_a_runbook_severity_that_differs_from_its_alert": "16f3f80a5270a73045a7f3b3f1dab6cb640298c71798b390634fbe51b647cd4f",
+      "test_check_rejects_an_slo_row_without_its_alert": "f5a01b55bc10f6d105d30d7a2c27d543d95c8967e53bcf8b956df60cc8b9e3a2",
+      "test_check_rejects_a_search_only_filter_as_a_metric": "a2d85c0a88c31650b49e991452b1c4b00d10c9af12e8cd7f244884649a13459a",
+      "test_check_rejects_a_dashboard_tile_with_an_undefined_metric": "efd0fe6c06a50279f59957818336cb9bcc184086b99a67a7091ef1b9f9b0ec88"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
