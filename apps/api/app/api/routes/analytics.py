@@ -4,7 +4,7 @@ import re
 from statistics import mean
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -177,20 +177,44 @@ def read_public_web_vitals_summary(db: Session = Depends(get_db)):
     )
 
 
-def _nearest_rank_p75_in_sql(db: Session, conditions: list) -> tuple[int, float | None]:
-    """COUNT, then ORDER BY value LIMIT 1 OFFSET k with k = ceil(0.75 n) - 1, so SQLite and PostgreSQL agree (design
-    E6c). The value is returned as stored, unrounded."""
-    count = int(db.scalar(select(func.count()).select_from(PublicWebVital).where(*conditions)) or 0)
-    if count == 0:
-        return 0, None
+def _budget_day_counts(db: Session, build: str, vitals, day_bounds: list[tuple[datetime, datetime]]) -> dict[tuple[str, str, int], int]:
+    """The COUNT of design E6c for every metric, form factor and window day at once: one grouped query, keyed by
+    (metric_name, form_factor, day index). A cell's window count is the sum of its days (the days tile the window).
+    The day index is a CASE over the day bounds, grouped in a subquery so both dialects group the same expression."""
+    day = case(*[(PublicWebVital.created_at < day_end, index) for index, (_, day_end) in enumerate(day_bounds)]).label("day")
+    samples = (
+        select(PublicWebVital.metric_name, PublicWebVital.form_factor, day)
+        .where(
+            PublicWebVital.build_sha == build,
+            PublicWebVital.metric_name.in_(sorted(vitals.budgets)),
+            PublicWebVital.form_factor.in_(list(vitals.form_factors)),
+            PublicWebVital.created_at >= day_bounds[0][0],
+            PublicWebVital.created_at < day_bounds[-1][1],
+        )
+        .subquery()
+    )
+    rows = db.execute(
+        select(samples.c.metric_name, samples.c.form_factor, samples.c.day, func.count())
+        .group_by(samples.c.metric_name, samples.c.form_factor, samples.c.day)
+    )
+    return {(metric_name, form_factor, int(index)): int(count) for metric_name, form_factor, index, count in rows if index is not None}
+
+
+def _nearest_rank_value_in_sql(db: Session, conditions: list, count: int) -> float | None:
+    """ORDER BY value LIMIT 1 OFFSET k with k = ceil(0.75 n) - 1 for the count n already taken, so SQLite and
+    PostgreSQL agree (design E6c). The value is returned as stored, unrounded; None only if the rows went (retention)
+    between the count and this read."""
     value = db.scalar(
         select(PublicWebVital.value).where(*conditions).order_by(PublicWebVital.value, PublicWebVital.id).limit(1).offset(nearest_rank_index(count))
     )
-    return count, float(value)
+    return None if value is None else float(value)
 
 
 @router.get("/public-web-vitals/budget", response_model=PublicWebVitalBudgetRead)
+@limiter.limit(lambda: get_settings().public_web_vitals_budget_rate_limit)
 def read_public_web_vitals_budget(
+    request: Request,
+    response: Response,
     build: str = Query(min_length=1, max_length=64),
     days: int | None = Query(default=None, ge=1, le=PUBLIC_WEB_VITAL_RETENTION_DAYS),
     db: Session = Depends(get_db),
@@ -203,6 +227,10 @@ def read_public_web_vitals_budget(
     created inside the window. It passes only when the window is at least the package's window_days, every day of it
     holds a sample, every metric and form factor holds at least min_samples, and every p75 is strictly below its
     budget. The daily p75 series is support, not the verdict.
+
+    The route is anonymous, so it is limited per client address (PUBLIC_WEB_VITALS_BUDGET_RATE_LIMIT), and its reads
+    are bounded: one grouped COUNT for every cell and day, then one OFFSET read per cell and per day that holds samples
+    (an empty cell or day costs nothing), so at most 1 + cells x (1 + days) reads, never a COUNT per day.
     """
     if not BUILD_SHA.match(build):
         LOGGER.info("Web-vitals budget request refused", extra={FIELDS: {"event": "vitals.budget_build_refused"}})
@@ -216,18 +244,22 @@ def read_public_web_vitals_budget(
     end = datetime.now(UTC)
     start = end - timedelta(days=window_days)
     day_bounds = [(start + timedelta(days=index), start + timedelta(days=index + 1)) for index in range(window_days)]
+    day_counts = _budget_day_counts(db, build, vitals, day_bounds)
     days_with_samples: set[int] = set()
     cells: list[PublicWebVitalBudgetCell] = []
     for metric_name in sorted(vitals.budgets):
         budget = vitals.budgets[metric_name]
         for form_factor in vitals.form_factors:
             base = [PublicWebVital.build_sha == build, PublicWebVital.metric_name == metric_name, PublicWebVital.form_factor == form_factor]
-            count, p75 = _nearest_rank_p75_in_sql(db, [*base, PublicWebVital.created_at >= start, PublicWebVital.created_at < end])
+            per_day = [day_counts.get((metric_name, form_factor, index), 0) for index in range(window_days)]
+            count = sum(per_day)
+            p75 = _nearest_rank_value_in_sql(db, [*base, PublicWebVital.created_at >= start, PublicWebVital.created_at < end], count) if count else None
             daily: list[PublicWebVitalBudgetDay] = []
-            for index, (day_start, day_end) in enumerate(day_bounds):
-                day_count, day_p75 = _nearest_rank_p75_in_sql(db, [*base, PublicWebVital.created_at >= day_start, PublicWebVital.created_at < day_end])
+            for index, day_count in enumerate(per_day):
                 if day_count:
+                    day_start, day_end = day_bounds[index]
                     days_with_samples.add(index)
+                    day_p75 = _nearest_rank_value_in_sql(db, [*base, PublicWebVital.created_at >= day_start, PublicWebVital.created_at < day_end], day_count)
                     daily.append(PublicWebVitalBudgetDay(day_start=day_start, sample_count=day_count, p75_value=day_p75))
             enough = count >= vitals.min_samples
             cells.append(

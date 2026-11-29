@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     search_rate_limit: str = "10/minute"
     support_request_rate_limit: str = "5/hour"
     public_web_vitals_rate_limit: str = "120/minute"
+    # The anonymous budget read (GET /analytics/public-web-vitals/budget, Phase 11 design E6d), per client address: each
+    # request runs up to 1 + 6 x (1 + days) bounded reads, so it is limited like the other public routes.
+    public_web_vitals_budget_rate_limit: str = "30/minute"
     # Rate-limit counters (task 1.6, Decision P1-D-06): "database" shares them across API instances; "memory"
     # keeps them per process, the rollback. Outside development "memory" is refused unless RATE_LIMIT_STORAGE_OVERRIDE
     # is also set (Phase 11 design E22e, below).

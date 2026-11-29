@@ -5,24 +5,26 @@ a rolling window (package v9 operations.vitals). These tests prove the repositor
 scripted client cannot cheaply write false evidence (strict names, bounds, builds, route templates, one row per metric
 id, no User-Agent and no raw path stored), legacy samples are stored as templates and never counted, and the budget's
 p75 is the nearest-rank value (not the legacy summary's rounded _p75), over the window, the build and the minimum sample
-count. Production evidence (14 days of RUM on the exit build) is not here (DI-11-n). They run on SQLite and on both
-PostgreSQL drivers.
+count. The anonymous budget route is rate limited per client address and its reads are bounded. Production evidence (14
+days of RUM on the exit build) is not here: it is a deferred item recorded in the Phase 11 spec. They run on SQLite and
+on both PostgreSQL drivers.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+import re
 import threading
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, delete, select
+from sqlalchemy import create_engine, delete, event, select
 from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import analytics
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.config_package import get_config_package
 from app.core.db import Base, SessionLocal, get_db
 from app.core.rate_limit import limiter
@@ -89,7 +91,8 @@ def _full_window(build: str, *, count: int = 200, value: dict | None = None, mob
 
 
 def _budget(client: TestClient, build: str, **params) -> dict:
-    response = client.get(BUDGET, params={"build": build, **params})
+    # Each read from its own client address: the route's per-address limit is under test only where a test says so.
+    response = client.get(BUDGET, params={"build": build, **params}, headers=_source())
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -179,7 +182,7 @@ def test_no_arbitrary_path_appears_in_any_summary(client):
     _rows(build, "LCP", "desktop", [1500.0])
     assert client.post(VITALS, json=_legacy(path=f"/quiz/{sentinel}"), headers=_source()).status_code == 200
     summary = client.get(SUMMARY)
-    budget = client.get(BUDGET, params={"build": build})
+    budget = client.get(BUDGET, params={"build": build}, headers=_source())
     assert summary.status_code == budget.status_code == 200
     for response in (summary, budget):
         assert sentinel not in response.text
@@ -271,8 +274,8 @@ def test_budget_excludes_old_samples_other_builds_and_ci_builds(client):
     wide = _budget(client, build, days=30)
     assert (_cell(wide, "INP", "desktop")["sample_count"], wide["passes"]) == (3, False)
     for bad in ("ci-" + build, "unknown", build[:39], build.upper(), build + "0"):
-        assert client.get(BUDGET, params={"build": bad}).status_code == 422, bad
-    assert client.get(BUDGET, params={"build": build, "days": 31}).status_code == 422
+        assert client.get(BUDGET, params={"build": bad}, headers=_source()).status_code == 422, bad
+    assert client.get(BUDGET, params={"build": build, "days": 31}, headers=_source()).status_code == 422
 
 
 def test_budget_fails_below_the_minimum_sample_count(client):
@@ -311,6 +314,64 @@ def test_budget_fails_overall_when_only_mobile_breaches(client):
     failing = [(cell["metric_name"], cell["form_factor"]) for cell in budget["cells"] if not cell["within_budget"]]
     assert failing == [("CLS", "mobile")]
     assert _cell(budget, "CLS", "mobile")["p75_value"] == 0.27
+
+
+def test_budget_reads_are_bounded_by_the_cells_and_days_that_hold_samples(client):
+    # One grouped COUNT for every cell and day, then one OFFSET read per cell and per day that holds samples: here two
+    # cells over three and two days of a 30-day window take 1 + 2 + 5 = 8 reads, not a COUNT and an OFFSET read per
+    # cell and day (6 x 31 x 2 = 372). The daily series is still each day's own nearest-rank p75.
+    build = _build()
+    lcp = [1000.0, 1900.0, 1200.0, 2100.0, 1500.0, 2400.0]          # index % 3 picks the day: 0.05, 1.05, 2.05 days ago
+    _rows(build, "LCP", "desktop", lcp, spread_days=3)
+    _rows(build, "CLS", "mobile", [0.02, 0.08, 0.04, 0.06], spread_days=2)
+    reads: list[str] = []
+
+    def record(_connection, _cursor, statement, *_args) -> None:
+        if "public_web_vitals" in statement:
+            reads.append(statement)
+
+    bound = SessionLocal.kw["bind"]
+    event.listen(bound, "before_cursor_execute", record)
+    try:
+        budget = _budget(client, build, days=30)
+    finally:
+        event.remove(bound, "before_cursor_execute", record)
+    assert len(reads) == 8, len(reads)
+    window_start = datetime.fromisoformat(budget["window_start"])
+    expected = {("LCP", "desktop"): {29: [1000.0, 2100.0], 28: [1900.0, 1500.0], 27: [1200.0, 2400.0]},
+                ("CLS", "mobile"): {29: [0.02, 0.04], 28: [0.08, 0.06]}}
+    for cell in budget["cells"]:
+        days = expected.get((cell["metric_name"], cell["form_factor"]), {})
+        assert [(datetime.fromisoformat(day["day_start"]), day["sample_count"], day["p75_value"]) for day in cell["daily"]] == [
+            (window_start + timedelta(days=index), len(days[index]), nearest_rank_p75(days[index])) for index in sorted(days)], cell
+        values = [value for day in days.values() for value in day]
+        assert (cell["sample_count"], cell["p75_value"]) == (len(values), nearest_rank_p75(values) if values else None), cell
+    assert budget["days_with_samples"] == 3
+
+
+def test_budget_route_is_rate_limited_per_client_address(client, monkeypatch):
+    # The route is anonymous: past PUBLIC_WEB_VITALS_BUDGET_RATE_LIMIT one address is refused (429) and another is not.
+    monkeypatch.setattr(get_settings(), "public_web_vitals_budget_rate_limit", "2/minute")
+    assert get_settings().public_web_vitals_budget_rate_limit == "2/minute"
+    build = _build()
+    address = {"x-forwarded-for": f"203.0.113.{uuid4().int % 250 + 1}"}
+    assert [client.get(BUDGET, params={"build": build}, headers=address).status_code for _ in range(3)] == [200, 200, 429]
+    assert client.get(BUDGET, params={"build": build}, headers={"x-forwarded-for": f"192.0.2.{uuid4().int % 250 + 1}"}).status_code == 200
+    # The default bounds every deployed environment; it is a setting, not a code constant.
+    assert Settings.model_fields["public_web_vitals_budget_rate_limit"].default == "30/minute"
+
+
+def test_no_python_source_cites_an_unnumbered_phase11_row():
+    # Scope fence 1 allows the unnumbered PD, DI and SC form (the phase, then "n") only in plans until rows are
+    # numbered; a shipped source file must cite a real row or none (the pattern is built so this file does not match
+    # itself).
+    placeholder = re.compile(r"\b(?:PD|DI|SC)-11[A-Z]?-" + r"n\b")
+    roots = [REPO_ROOT / "apps" / "api" / "app", REPO_ROOT / "apps" / "api" / "tests", REPO_ROOT / "apps" / "api" / "alembic",
+             REPO_ROOT / "scripts", REPO_ROOT / "evaluation"]
+    sources = [path for root in roots if root.is_dir() for path in root.rglob("*.py")]
+    assert len(sources) > 100
+    cited = sorted(str(path.relative_to(REPO_ROOT)) for path in sources if placeholder.search(path.read_text(encoding="utf-8")))
+    assert cited == []
 
 
 def _app_route(page: Path) -> str:

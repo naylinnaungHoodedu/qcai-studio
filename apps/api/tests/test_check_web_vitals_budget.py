@@ -3,7 +3,8 @@
 The checker judges an exported sample set against package v9's operations.vitals: 14 consecutive days ending at the
 evidence date, each holding a sample; one 40-hex build (no NULL, "unknown", CI or other build in the export); CLS, LCP
 and INP per form factor by the nearest-rank p75, unrounded and strictly below the budget, on at least 200 samples each.
-Synthetic exports only: this proves the mechanism, not the production window (DI-11-n).
+Synthetic exports only: this proves the mechanism, not the production window (a deferred item recorded in the Phase 11
+spec).
 """
 
 from __future__ import annotations
