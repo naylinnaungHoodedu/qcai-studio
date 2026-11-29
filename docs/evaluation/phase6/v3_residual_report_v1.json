@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-11-28T22:28:19+00:00",
- "commit": "4e358903d20266089a477cfe81ddca84fe34a3cd",
+ "created_at": "2026-11-29T00:29:49+00:00",
+ "commit": "75a80d0f6b8c613305cd2ce68642d04bf3204689",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -100,7 +100,7 @@
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
    "apps/api/app/core/source_assets.py": "1889e9d025697c0d928b6e068325c0569adc7b8a802394a6dd3750f451e39ce5",
-   "apps/api/app/core/structured_logging.py": "47678ea63a1c01ba18fb04f6f6f09f37885ccccbb8a4b962fe50e7b0f1433488",
+   "apps/api/app/core/structured_logging.py": "d16ceaad92c629f2148f560bcdc5cd9c18bb90a64bd52766e2a6b0b3431a011b",
    "apps/api/app/db_models.py": "695a33f0cf4d343ef2d55bd726b95ea0660f24a8bf7ba7a8cca44832940f727b",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
@@ -123,7 +123,7 @@
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
    "apps/api/app/services/erasure.py": "386e3d5ef2abdeae21e863e54d6d0fa797952bcd70610406a95c68b98ee1fda0",
    "apps/api/app/services/evidence_panel.py": "847fd155b1c1ceb12b9f1f336ed0df7d6efae107554b5a3f53049720718f3f45",
-   "apps/api/app/services/guest_sessions.py": "41fcc5145ab7b0153267c4dc86d2e37bed3b659951a0a0509e983be07f7ea9bc",
+   "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
    "apps/api/app/services/ledger.py": "d2a44484a2c994cc755a55e48e60be54775098754190301be8bb868b150e2ab9",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
@@ -133,7 +133,7 @@
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/retention.py": "d40e98f1c1074ac3b9cad12f67b7a078bd60fd76ccc62da1bb5e654b809e0815",
-   "apps/api/app/services/retrieval_engine.py": "052ec247b23a534be350623d0d85fce6351b8db03e8a6e012a5ebe67f912de1b",
+   "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -165,13 +165,13 @@
    "apps/api/app/services/v3/draw.py": "dd3993817be1689f921bc608977079c29ab4b02181c240fe1c9d5aac8ee0522e",
    "apps/api/app/services/v3/gold.py": "62fb1feb4b0ca737f2b493aa421355e1830c98de8d1fe9aa86a0d2a3d6fd4553",
    "apps/api/app/services/v3/priority.py": "5db9e0cddc3d6f0a46d7b190704a93e16a94029546e26515c653dee1c67a871e",
-   "apps/api/app/services/v3/queue.py": "a052d0f6dc2fa7510f4e2f8c1cb7d19ba9c028ca2685a267fd1c4552e0c82e4a",
+   "apps/api/app/services/v3/queue.py": "688c1574c4ee97bbb198f31a9ab0310f46e3ab76a7e76e02b940cef8af79bf91",
    "apps/api/app/services/v3/residual.py": "0910041ed6682f7c1005c8be9ced6d2526b535224cae5c814395377d84a259d8",
    "apps/api/app/services/v3/rules.py": "0ae84335d5f83a8f76cd17b4f50357146b6a3ed06795acf0de0f9b87456a521a",
    "apps/api/app/services/v3/scan.py": "b3c48ba473781ad9e015c4ea478e0951f5362ca81d3c732c192f5a7abaca6017",
    "apps/api/app/services/v3/triggers.py": "7634c7eb14f7c98aab3516648e2c7a597b51e8a8fa1232cdf430e43ea32b89e0",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "5e34a3fe80966b78f673c04a4467cf220a8c5936e24a9112a7d3d105b8c929eb"
+  "sha256": "6922386b05b259338ac6c8fe3d165de1266833aa23efa4c4cc6c3f7337b40ddc"
  }
 }
