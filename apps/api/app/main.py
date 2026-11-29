@@ -992,6 +992,20 @@ def _ledger_head() -> dict:
         return {"chain": CHAIN, "status": "unavailable"}
 
 
+def _approved_source_assets() -> int:
+    """How many of the application's source assets the corpus manifest approves (Phase 11 design E15, AC-11-5).
+
+    "Approved" is CorpusRegistry.approved_items' rule, which is how the manifest records review: public_service on a
+    public-plane, bound item (an unbound item waits on Q-10). Counted from the manifest alone, present or not, so a
+    governed build that serves every approved asset reports source_assets == source_assets_approved, and a missing
+    approved file lowers source_assets only. Today no item is approved (D-31), so the invariant is 0 == 0 (vacuous).
+    """
+    from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES
+
+    approved = {name for item in get_corpus_registry(settings).approved_items for name in item.asset_filenames}
+    return len(approved & {*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES})
+
+
 @app.get("/ready")
 def readiness_check():
     try:
@@ -1009,6 +1023,9 @@ def readiness_check():
         "database": "ok",
         "lessons": len(store.lessons),
         "source_assets": len(store.overview.source_assets) if store.overview else 0,
+        # Phase 11 (design E15): the approved count beside the served one; AC-11-5's in-repo half is their equality in a
+        # governed build.
+        "source_assets_approved": _approved_source_assets(),
         **_build_fields(),
         "ledger": _ledger_head(),
         "slis": _slis(),

@@ -4384,6 +4384,23 @@
       "test_display_excerpt_cleanup_removes_inline_reference_artifacts": "bb2ac5abf57028a80d7e97fd39b833e9724d7660ef9e73ef4e08f821182237d7",
       "test_display_excerpt_cleanup_repairs_common_mojibake": "f440dd2749eb3ea0e447bbc5c79c51e069efd2cdd2f3e1622357a64a1b79be51",
       "test_curated_transcript_copy_is_public_safe": "2f565828fa2d2375ea554828760535ed434841c47a46a6f0b15df68e9a3c1fb6"
+    },
+    "test_phase11_ready.py": {
+      "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
+      "REPO_ROOT": "2bb838405fcf25894fbcd3586329e76c7df7efced3b96c1ffecc1f81aac8650e",
+      "SECRET": "ccb6adab50a0552452580b22aac514f2b3cfa5ad7025e5a486fba403ccc77170",
+      "MARKER": "88dd8b907410fbe6077d62f0896fb7dd886bf6c15757f079ea93ad20758401bd",
+      "UNBOUND_VIDEO": "83acc4ddcd5a3aeff06f20515bc0bb86d8d6a77fe8d408ec1bdfc34fe617962f",
+      "BOUND_VIDEOS": "47863d36837dd3e5219c619ffb3f9787a0a497233eafcd5e2547625e4e8bc883",
+      "READY": "9cc8000f80a7d22d807dc486cae07586a860e51719232d6680bae1e1ce228d20",
+      "_manifest": "7990032c591034014814356739751627a89e44e6a5f0bf633d64d9d705c6c60a",
+      "_asset_root": "b0c4b2137ae5adf903eec9ba5925027e39988ce65541a75aacaf7ea96d20353a",
+      "_governed_ready": "affc10475b69e659ea80f51ca338401ba620641584644a9ab2dda4f6b8ff62c7",
+      "_counts": "c9ba673c097022109b5868ad78f2266ae2957cb7450d45e642dec586c38c70dc",
+      "test_ready_reports_equal_counts_when_no_asset_is_approved": "462e27185f67edc802da575d6e1d2623132c8beaeb1c4471e3f89ae909ef0bba",
+      "test_ready_reports_equal_counts_for_a_fixture_approving_k_items": "073040ee42228487e465402afe31c0aaa8388ad36e5a00b12517057d506ddd33",
+      "test_one_missing_approved_item_lowers_source_assets_only": "492681a11c9cc82b93535fab957511fe4bd74675c460796af1c2e094aca4c0d4",
+      "test_ready_carries_revision_from_k_revision": "7adff4b0e86d3575d5a1a1ce8dc2bb96a071d5aa78e8591d89e887c763ffb55c"
     }
   },
   "removed_on_main": [],
