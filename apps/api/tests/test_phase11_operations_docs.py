@@ -93,3 +93,88 @@ def test_no_operations_doc_says_an_ac_passed():
         assert not re.search(r"\bAC-11-\d+[^.\n|]*\b(?:is |are |was |has )?(?:passed|met)\b", text, flags=re.IGNORECASE), where
         assert not re.search(r"AC-11-\d[^|\n]*\|\s*(?:Passed|Met|Green)\b", text), where
         assert not re.search(r"\bexit (?:gate )?(?:is |was )?passed\b", text, flags=re.IGNORECASE), where
+
+
+# --- Disaster recovery (design E21, E25; build plan C12; AC-11-7) ---
+
+DR_RUNBOOK = REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md"
+# A gcloud CLI command line: the CLI name followed by its first lower-case group.
+GCLOUD_COMMAND = re.compile(r"\bgcloud [a-z]")
+WRITE_MARK, READ_MARK = "# cloud write, D-05 approval", "# cloud read, owner approval"
+READ_VERBS = {"list", "describe"}
+
+
+def test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint():
+    from app.core.config_package import get_config_package
+
+    dr = get_config_package().operations.dr
+    runbook = _read(DR_RUNBOOK)
+    objectives = dict((row[0], row[1]) for row in _table(runbook, "| Objective | Value |"))
+    # The objectives are the package's (PD-81), not copies that drift.
+    assert objectives["RPO with point-in-time recovery on"] == f"{dr.rpo_pitr_on_minutes} minutes"
+    assert objectives["RPO with point-in-time recovery off"].startswith(f"{dr.rpo_pitr_off_hours} hours")
+    assert objectives["Point-in-time recovery state"].startswith(dr.pitr_state) and "Q-03" in objectives["Point-in-time recovery state"]
+    assert objectives["RTO, database tier"].startswith(f"{dr.rto_database_hours} hours")
+    assert "the repoint is reported separately" in objectives["RTO, database tier"]
+    assert objectives["Drill cadence"].startswith(dr.drill_cadence) and dr.drill_also_before in objectives["Drill cadence"]
+    assert objectives["Drill environment"].startswith(dr.drill_environment)
+    assert objectives["Backups"].startswith(f"{dr.backup_retention_count} retained") and objectives["Row-count tolerance"] == str(dr.row_count_tolerance)
+    assert "PD-81" in runbook and "DI-154" in runbook
+    # The scenarios of E21.
+    scenarios = [row[0] for row in _table(runbook, "| Scenario | Recovery |")]
+    assert scenarios == ["Instance loss", "Bad migration", "Logical corruption", "Accidental delete", "Billing or project suspension"]
+    # Restore to a new instance; count before boot: restore, count, verify, then and only then connect.
+    order = runbook.split("## The order\n", 1)[1].split("\n## ", 1)[0]
+    assert "Restore, count, verify, then and only then connect any API or job." in order
+    steps = re.findall(r"^\d\. \*\*([^*]+)\*\*", order, flags=re.MULTILINE)
+    assert steps == ["Restore to a new instance.", "Pause the retention job first.", "Count.", "Verify.", "Erasure gate", "Repoint",
+                     "Repoint and resume the retention job"], steps
+    assert "an in-place restore happens only on an owner decision recorded before it starts" in order
+    assert "Count before anything connects" in order and "`retention-job.md`" in order
+    # Retired chains, the erasure gate before any repoint, and the repoint itself.
+    assert "## Retired chains" in runbook and "--expect-ledger-head" in runbook and "retired" in runbook
+    gate = runbook.split("## Erasure gate (R-08, DI-309)\n", 1)[1].split("\n## ", 1)[0]
+    assert "The repoint is blocked until" in gate and "SEV-1 privacy incident" in gate and "DI-309" in gate
+    repoint = runbook.split("## Repoint\n", 1)[1].split("\n## ", 1)[0]
+    assert "--update-env CLOUD_SQL_CONNECTION_NAME=" in repoint and "accepts only `CLOUD_SQL_CONNECTION_NAME`" in repoint
+    assert "c-<commit[:12]>-r<6 hex>" in repoint and "INFERRED" in repoint
+    assert "gcloud scheduler jobs pause qcai-retention-daily" in repoint and "gcloud run jobs update qcai-retention" in repoint
+    # Drill hygiene: the IAM connector and a one-time password on the scratch copy, no URL on argv or in a file, a
+    # mandatory teardown confirmed by an instance listing, and the lifetime.
+    hygiene = runbook.split("## Drill hygiene (mandatory, every drill)\n", 1)[1].split("\n## ", 1)[0]
+    for needed in ("IAM connector", "one-time password set on the scratch copy only", "never on a command line and never in a file",
+                   "delete the scratch and clone instances and confirm with an instance listing", "the drill's lifetime"):
+        assert needed in hygiene, needed
+    # Tier L is a required CI step and a restore-gate stop; only Tier C evidences AC-11-7.
+    tiers = runbook.split("## Tier L (CI) and Tier C (Cloud SQL)\n", 1)[1].split("\n## ", 1)[0]
+    assert "restore-gate stop" in tiers and "It does not evidence AC-11-7." in tiers and "Only Tier C evidences AC-11-7" in tiers
+    # The downgrade notes.
+    downgrades = runbook.split("## Downgrades\n", 1)[1].split("\n## ", 1)[0]
+    assert "`20261122_phase5_gateway_controls` and `20260827_cs595_increment`" in downgrades and "never run them" in downgrades
+    assert "`20261123_phase8_learner` refuses while any Phase 8 table holds a row, and it has no `allow_` flag" in downgrades
+    # The table set is read from the schema, never a number in the runbook.
+    assert not re.search(r"\b(5[0-9]|6[0-9]) tables\b", runbook)
+    # deployment.md: the image ships the migrations now, and the stale banner is gone.
+    deployment = _read(REPO_ROOT / "infra" / "cloudrun" / "deployment.md")
+    assert "the image does not ship them" not in deployment and "**Not run yet.**" not in deployment
+    assert "The API image ships the migrations (`/app/alembic` and `/app/alembic.ini`, Phase 11, PD-83)" in deployment
+    assert "## Phase 11: disaster recovery and the migrations in the image (slice 11-A)" in deployment
+    assert "Four rollouts ran this way on 2026-11-17 and 2026-11-18" in deployment
+    assert len(list((REPO_ROOT / "deploy" / "records").glob("*.json"))) >= 4
+
+
+def test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05():
+    runbook = _read(DR_RUNBOOK)
+    lines = [line for line in runbook.splitlines() if GCLOUD_COMMAND.search(line)]
+    assert len(lines) >= 11, len(lines)
+    for line in lines:
+        command = line.split("#", 1)[0].split()
+        verb = command[3] if command[1] in {"sql", "run", "scheduler"} and len(command) > 3 else command[2]
+        if line.rstrip().endswith(READ_MARK):
+            assert verb in READ_VERBS, line
+        else:
+            assert line.rstrip().endswith(WRITE_MARK), line
+    # Every write the recovery needs is among them, each marked.
+    for write in ("gcloud sql instances clone", "gcloud sql backups restore", "gcloud sql instances delete", "gcloud sql users set-password",
+                  "gcloud run jobs update", "gcloud scheduler jobs pause"):
+        assert any(line.startswith(write) and line.rstrip().endswith(WRITE_MARK) for line in lines), write

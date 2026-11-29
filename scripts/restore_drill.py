@@ -1,0 +1,529 @@
+"""The restore drill's tooling (plan Phase 11 task 7, AC-11-7; design E21 and E25; infra/cloudrun/disaster-recovery.md).
+
+Modes:
+  counts [--report PATH]
+      Exact COUNT(*) of every table in the database's current schema, alembic_version included, read in one snapshot
+      (REPEATABLE READ on PostgreSQL). The table set comes from the schema itself, never from a hard-coded list. The
+      report holds table names, counts and the Alembic revision only: no row content.
+  compare SOURCE TARGET [--report PATH]
+      Two counts reports (a same-moment clone and the restored copy): the table sets, every count and the Alembic
+      revision must be equal. The tolerance is package v9's operations.dr.row_count_tolerance (0). Exit 1 on any
+      difference.
+  verify [--expect-ledger-head SEQ:HASH] [--report PATH]
+      The three verifiers, called in this process against the database: the response ledger's chain
+      (app.services.ledger.verify_response_ledger), the security log's chain (verify_security_log) and the ranking
+      replay check (app.workers.ranking.replay_check, which appends the ranking stop on a mismatch, as
+      `python -m app.workers.ranking replay --check` does). Exit 1 when one fails.
+  local [--report PATH]
+      Tier L, the CI round trip (a required step of the api-postgres legs): on the PostgreSQL server DATABASE_URL names,
+      it creates a source database over an AUTOCOMMIT driver connection, builds the schema as start-up does
+      (create_all and the schema upgrades, stamped at the Alembic head), writes synthetic rows (security events, and
+      rate-limit windows that start-up's retention pass deletes), dumps it with `pg_dump -Fc`, creates a fresh
+      restore database the same way and restores into it with `pg_restore --dbname`. Then, in this order and only in
+      this order: count, compare, check that the triggers came back, verify, and only then connect (start-up's
+      database step: create_all, the schema upgrades and the retention pass). Both databases are dropped, the server's
+      database listing is read to confirm it, and the report states the drill's lifetime. Exit 1 when a step fails.
+  plan
+      Prints the Tier C steps (Cloud SQL): each gcloud command is marked as a cloud write needing D-05 approval, or as
+      a cloud read needing owner approval. Nothing is run.
+
+The database is named by DATABASE_URL in the environment only. No option takes a URL and any argument that holds "://"
+is refused, so a URL with its password never reaches a command line or a shell history. pg_dump and pg_restore receive
+the connection through PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE in their own environment.
+
+The only processes this script starts are pg_dump and pg_restore, through the literal allow-list PG_TOOLS (design E2;
+spec conflict SC-11A: E2 gives the new scripts no execute path, and the Tier L round trip needs these two clients).
+The verifiers run in this process, and databases are created and dropped over the driver connection, never with
+createdb, psql or pg_restore --create. The client major version (`pg_dump --version`, `pg_restore --version`) must be
+16 or later, the Cloud SQL major version.
+
+Exit codes: 0 ok; 1 a difference, a failed verifier or a failed Tier L step; 2 usage or a refusal (no DATABASE_URL, a
+URL on the command line, a SQLite database for local, a missing or older client).
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable
+from datetime import UTC, datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+from uuid import uuid4
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+API_ROOT = REPO_ROOT / "apps" / "api"
+for path in (REPO_ROOT, API_ROOT):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+_AMBIENT_URL = os.environ.get("DATABASE_URL")
+# Importing the app must not create or touch a database file; this script builds its own engines.
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+
+from sqlalchemy import create_engine, inspect, text  # noqa: E402
+from sqlalchemy.engine import Engine, make_url  # noqa: E402
+from sqlalchemy.engine.url import URL  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+
+from app.core.config import normalize_sqlite_database_url  # noqa: E402
+from app.core.config_package import get_config_package  # noqa: E402
+from app.services.ledger import parse_head, verify_response_ledger  # noqa: E402
+from app.services.security_log import verify_security_log  # noqa: E402
+from app.workers.ranking import replay_check  # noqa: E402
+
+EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
+# The only processes this script may start (design E2; the Tier L round trip).
+PG_TOOLS = ("pg_dump", "pg_restore")
+# The Cloud SQL major version; CI's service is postgres:16 and the runner's clients must not be older.
+MINIMUM_CLIENT_MAJOR = 16
+REPORT_NAME = "restore-drill"
+FORMAT_VERSION = 1
+# The order E21 requires: restore, count, verify, then and only then connect any API or job.
+ORDER = ("restore", "count", "verify", "connect")
+# Scratch database names: generated, lower-case, never a learner identifier.
+SOURCE_PREFIX, RESTORE_PREFIX = "drill_source_", "drill_restore_"
+# Keys every drill report carries (docs/operations/dr/drill_report_format.md). Tier C reports add TIER_C_KEYS.
+REPORT_KEYS = ("report", "format_version", "tier", "started_utc", "finished_utc", "lifetime_s", "order", "steps", "source", "target",
+               "compare", "verify", "teardown", "ok")
+TIER_C_KEYS = ("backup_id", "restore_started_utc", "verified_utc", "restore_to_verified_s", "rto_s", "within_rto", "repoint_s")
+# A report never holds a credential or a connection string (drill hygiene, E21).
+FORBIDDEN_REPORT_KEYS = ("url", "database_url", "password", "host", "user", "username", "dsn")
+_VERSION = re.compile(r"\(PostgreSQL\) (\d+)")
+
+
+class DrillRefused(Exception):
+    """A usage error or a refused precondition (exit 2)."""
+
+
+class DrillFailed(Exception):
+    """A Tier L step that did not complete (exit 1)."""
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+# --- processes: pg_dump and pg_restore only -------------------------------------------------------------------------
+
+
+def run_pg_tool(argv: list[str], *, env: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run pg_dump or pg_restore. Every other program is refused, and so is any argument that holds a URL."""
+    if not argv or argv[0] not in PG_TOOLS:
+        raise DrillRefused(f"restore_drill may run only {' and '.join(PG_TOOLS)}, not {argv[:1]}")
+    if any("://" in part for part in argv):
+        raise DrillRefused("a database URL never goes on a command line; the connection is passed in the environment")
+    return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=900, check=False)
+
+
+def client_major(tool: str) -> int:
+    """The major version of an allow-listed client, from `<tool> --version`."""
+    completed = run_pg_tool([tool, "--version"], env=dict(os.environ))
+    found = _VERSION.search(completed.stdout or "")
+    if completed.returncode != 0 or not found:
+        raise DrillRefused(f"{tool} --version did not report a PostgreSQL version")
+    return int(found.group(1))
+
+
+def libpq_environment(url: URL, database: str) -> dict[str, str]:
+    """The child environment for pg_dump/pg_restore: the parent's, without any ambient database setting, plus the
+    connection to `database` on the server `url` names. The password travels only here."""
+    env = {key: value for key, value in os.environ.items() if key != "DATABASE_URL" and not key.startswith("PG")}
+    env.update({"PGHOST": url.host or "localhost", "PGPORT": str(url.port or 5432), "PGDATABASE": database, "PGCONNECT_TIMEOUT": "10"})
+    if url.username:
+        env["PGUSER"] = url.username
+    if url.password:
+        env["PGPASSWORD"] = str(url.password)
+    sslmode = url.query.get("sslmode")
+    if isinstance(sslmode, str):
+        env["PGSSLMODE"] = sslmode
+    return env
+
+
+# --- counts and compare ---------------------------------------------------------------------------------------------
+
+
+def count_tables(engine: Engine) -> dict[str, Any]:
+    """Exact row counts of every table in the current schema, in one snapshot. Names and counts only."""
+    with engine.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            connection = connection.execution_options(isolation_level="REPEATABLE READ")
+        with connection.begin():
+            names = sorted(inspect(connection).get_table_names())
+            quote = connection.dialect.identifier_preparer.quote
+            counts = {name: int(connection.execute(text(f"SELECT count(*) FROM {quote(name)}")).scalar_one()) for name in names}
+            revisions = sorted(connection.execute(text("SELECT version_num FROM alembic_version")).scalars()) if "alembic_version" in counts else []
+    return {"tables": len(names), "rows": sum(counts.values()), "alembic_revision": revisions, "counts": counts}
+
+
+def compare_counts(source: dict[str, Any], target: dict[str, Any], *, tolerance: int = 0) -> list[str]:
+    """Every difference between two counts reports: the table sets, each count beyond the tolerance, the revision."""
+    problems = []
+    source_counts, target_counts = source.get("counts") or {}, target.get("counts") or {}
+    if not source_counts:
+        problems.append("the source holds no table")
+    missing = sorted(set(source_counts) - set(target_counts))
+    extra = sorted(set(target_counts) - set(source_counts))
+    if missing or extra:
+        problems.append(f"the table sets differ: missing from the target {missing}, only in the target {extra}")
+    for name in sorted(set(source_counts) & set(target_counts)):
+        if abs(int(source_counts[name]) - int(target_counts[name])) > tolerance:
+            problems.append(f"{name}: {source_counts[name]} rows in the source, {target_counts[name]} in the target")
+    if source.get("alembic_revision") != target.get("alembic_revision"):
+        problems.append(f"the Alembic revision differs: {source.get('alembic_revision')} in the source, {target.get('alembic_revision')} in the target")
+    return problems
+
+
+def table_triggers(engine: Engine) -> list[str]:
+    """The user triggers of the current schema as table.trigger (the append-only, chain and retention guards)."""
+    with engine.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            rows = connection.execute(text(
+                "SELECT c.relname, t.tgname FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid "
+                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname = current_schema()"
+            ))
+        else:
+            rows = connection.execute(text("SELECT tbl_name, name FROM sqlite_master WHERE type = 'trigger'"))
+        return sorted(f"{table}.{name}" for table, name in rows)
+
+
+def _tolerance() -> int:
+    return get_config_package().operations.dr.row_count_tolerance
+
+
+# --- verify ---------------------------------------------------------------------------------------------------------
+
+
+def verify(session_factory: Callable[[], Session], *, expected_ledger_head: tuple[int, str] | None = None) -> dict[str, Any]:
+    """The three verifiers, in this process. Counts, sequence numbers and reason codes only: no row content."""
+    with session_factory() as db:
+        ledger = verify_response_ledger(db, expected_head=expected_ledger_head)
+    with session_factory() as db:
+        security = verify_security_log(db)
+    ranking_ok, ranking = replay_check(session_factory=session_factory)
+    return {
+        "ok": bool(ledger.ok and security.ok and ranking_ok),
+        "ledger": {"ok": bool(ledger.ok), "records": ledger.count, "last_seq": ledger.last_seq, "head_hash": ledger.head_hash,
+                   "problem_count": len(ledger.problems)},
+        "security_log": {"ok": bool(security.ok), "events": security.count, "last_seq": security.last_seq, "head_hash": security.head_hash,
+                         "problem_count": len(security.problems)},
+        "ranking": {"ok": bool(ranking_ok), "mismatch": ranking.get("mismatch"), "first_mismatch_seq": ranking.get("first_mismatch_seq")},
+    }
+
+
+# --- Tier L ---------------------------------------------------------------------------------------------------------
+
+
+def build_source(engine: Engine) -> None:
+    """The schema as start-up builds it (create_all and the schema upgrades), stamped at the Alembic head the way the
+    runbook stamps a create_all database (infra/cloudrun/deployment.md)."""
+    from alembic.config import Config
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    from app import db_models  # noqa: F401  (registers every table)
+    from app.core.db import Base
+    from app.core.schema_upgrades import run_schema_upgrades
+
+    Base.metadata.create_all(bind=engine)
+    run_schema_upgrades(engine)
+    script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
+    with engine.begin() as connection:
+        MigrationContext.configure(connection).stamp(script, "head")
+
+
+def seed_synthetic_rows(session_factory: Callable[[], Session], *, now: datetime) -> None:
+    """Synthetic rows only (no learner, no corpus text): three chained security events, and five rate-limit windows,
+    three already expired, which start-up's retention pass deletes. A count taken after any API or job connects
+    therefore differs from the source."""
+    from app.db_models import RateLimitCounter
+    from app.services.security_log import stage_security_event
+
+    with session_factory() as db:
+        for number in range(3):
+            stage_security_event(db, "restore_drill.synthetic", "success", actor_role="operator", details={"n": number}, now=now)
+        for number in range(5):
+            key = hashlib.sha256(f"restore-drill:{number}".encode()).hexdigest()
+            expires = now.timestamp() + (-3600 if number < 3 else 3600)
+            db.add(RateLimitCounter(key=key, count=1, expires_at=expires))
+        db.commit()
+
+
+def connect_as_startup(engine: Engine) -> dict[str, int]:
+    """What start-up does to the database (main._initialize_database): create_all, the schema upgrades and the
+    retention pass. The drill runs it last, after counting and verifying."""
+    from app import db_models  # noqa: F401
+    from app.core.db import Base
+    from app.core.schema_upgrades import run_schema_upgrades
+    from app.services.retention import run_retention_cleanup
+
+    Base.metadata.create_all(bind=engine)
+    run_schema_upgrades(engine)
+    with sessionmaker(bind=engine)() as db:
+        return run_retention_cleanup(db)
+
+
+def _server_major(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return int(connection.execute(text("SHOW server_version_num")).scalar_one()) // 10000
+
+
+def _tool(tool: str, arguments: list[str], url: URL, database: str) -> None:
+    completed = run_pg_tool([tool, *arguments], env=libpq_environment(url, database))
+    if completed.returncode != 0:
+        # The synthetic source holds no learner data; the client's last line names the failing object.
+        tail = (completed.stderr or "").strip().splitlines()[-1:] or [""]
+        raise DrillFailed(f"{tool} exited {completed.returncode}: {tail[0][:300]}")
+
+
+def local_round_trip(server_url: str, *, seed: Callable[[Callable[[], Session]], None] | None = None,
+                     now: Callable[[], datetime] = _utc_now) -> dict[str, Any]:
+    """Tier L. `seed` may write more synthetic rows into the source (the tests add a ledger record)."""
+    url = make_url(server_url)
+    if url.get_backend_name() != "postgresql":
+        raise DrillRefused("local needs a PostgreSQL server (DATABASE_URL); SQLite has no pg_dump")
+    majors = {tool: client_major(tool) for tool in PG_TOOLS}
+    old = {tool: major for tool, major in majors.items() if major < MINIMUM_CLIENT_MAJOR}
+    if old:
+        raise DrillRefused(f"the PostgreSQL clients must be {MINIMUM_CLIENT_MAJOR} or later: {old}")
+    token = uuid4().hex[:12]
+    source_name, restore_name = f"{SOURCE_PREFIX}{token}", f"{RESTORE_PREFIX}{token}"
+    started = now()
+    clock = time.monotonic()
+    report: dict[str, Any] = {"report": REPORT_NAME, "format_version": FORMAT_VERSION, "tier": "L", "started_utc": _iso(started),
+                              "client_major": majors, "order": list(ORDER), "steps": []}
+    steps: list[str] = report["steps"]
+    admin = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    created: list[str] = []
+    engines: list[Engine] = []
+
+    def database(name: str) -> Engine:
+        with admin.connect() as connection:
+            connection.exec_driver_sql(f'CREATE DATABASE "{name}"')
+        created.append(name)
+        engine = create_engine(url.set(database=name), poolclass=NullPool)
+        engines.append(engine)
+        return engine
+
+    try:
+        report["server_major"] = _server_major(admin)
+        source = database(source_name)
+        build_source(source)
+        factory = sessionmaker(bind=source)
+        seed_synthetic_rows(factory, now=started)
+        if seed is not None:
+            seed(factory)
+        source_counts = count_tables(source)
+        source_triggers = table_triggers(source)
+        steps.append("source")
+        with tempfile.TemporaryDirectory(prefix="restore-drill-") as scratch:
+            dump = str(Path(scratch) / "source.dump")
+            _tool("pg_dump", ["--format=custom", "--no-owner", "--no-privileges", f"--file={dump}"], url, source_name)
+            steps.append("dump")
+            target = database(restore_name)
+            _tool("pg_restore", ["--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", f"--dbname={restore_name}", dump],
+                  url, restore_name)
+        steps.append("restore")
+        # Count before anything connects: start-up's retention pass, or the daily job, would change the counts.
+        target_counts = count_tables(target)
+        steps.append("count")
+        problems = compare_counts(source_counts, target_counts, tolerance=_tolerance())
+        report.update(source=source_counts, target=target_counts, compare={"ok": not problems, "problems": problems})
+        target_triggers = table_triggers(target)
+        trigger_problems = [] if target_triggers == source_triggers and source_triggers else [
+            f"the triggers differ: {len(source_triggers)} in the source, {len(target_triggers)} in the target"]
+        report["triggers"] = {"ok": not trigger_problems, "source": len(source_triggers), "target": len(target_triggers),
+                              "problems": trigger_problems}
+        report["verify"] = verify(sessionmaker(bind=target))
+        steps.append("verify")
+        # Then, and only then, connect: start-up's database step on the restored copy.
+        deleted = connect_as_startup(target)
+        steps.append("connect")
+        after = count_tables(target)
+        report["connect"] = {"retention_deleted": deleted, "changed_after_connect": compare_counts(source_counts, after, tolerance=_tolerance())}
+    finally:
+        for engine in engines:
+            engine.dispose()
+        dropped = []
+        for name in created:
+            with admin.connect() as connection:
+                connection.exec_driver_sql(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            dropped.append(name)
+        with admin.connect() as connection:
+            listing = sorted(connection.execute(text(
+                "SELECT datname FROM pg_database WHERE datname LIKE 'drill\\_source\\_%' OR datname LIKE 'drill\\_restore\\_%'"
+            )).scalars())
+        admin.dispose()
+        finished = now()
+        report["teardown"] = {"dropped": dropped, "listing": listing, "ok": not set(created) & set(listing)}
+        report["finished_utc"] = _iso(finished)
+        report["lifetime_s"] = round(time.monotonic() - clock, 3)
+        steps.append("teardown")
+    report["ok"] = bool(report["compare"]["ok"] and report["triggers"]["ok"] and report["verify"]["ok"] and report["teardown"]["ok"]
+                        and steps.index("count") < steps.index("connect") and steps.index("verify") < steps.index("connect"))
+    return report
+
+
+# --- the report -----------------------------------------------------------------------------------------------------
+
+
+def report_problems(report: dict[str, Any]) -> list[str]:
+    """What a drill report lacks or must not hold (docs/operations/dr/drill_report_format.md): every key of
+    REPORT_KEYS (Tier C also TIER_C_KEYS), the teardown's database or instance listing and the drill's lifetime, and no
+    URL, credential or row content."""
+    problems = [f"missing {key}" for key in REPORT_KEYS if key not in report]
+    if report.get("tier") == "C":
+        problems += [f"missing {key}" for key in TIER_C_KEYS if key not in report]
+    teardown = report.get("teardown")
+    if not isinstance(teardown, dict) or not isinstance(teardown.get("listing"), list) or not isinstance(teardown.get("dropped"), list):
+        problems.append("the teardown must list what was deleted and the listing read afterwards")
+    lifetime = report.get("lifetime_s")
+    if isinstance(lifetime, bool) or not isinstance(lifetime, (int, float)) or lifetime < 0:
+        problems.append("the report must state the drill's lifetime in seconds")
+    order = report.get("order")
+    if order != list(ORDER):
+        problems.append(f"the order must be {list(ORDER)}")
+
+    def walk(value: Any, where: str) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if str(key).lower() in FORBIDDEN_REPORT_KEYS:
+                    problems.append(f"{where}{key}: a report holds no connection detail or credential")
+                walk(item, f"{where}{key}.")
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, where)
+        elif isinstance(value, str) and ("://" in value or "PGPASSWORD" in value):
+            problems.append(f"{where.rstrip('.')}: a report holds no URL or credential")
+
+    walk(report, "")
+    for side in ("source", "target"):
+        counts = (report.get(side) or {}).get("counts") if isinstance(report.get(side), dict) else None
+        if isinstance(counts, dict) and any(isinstance(value, bool) or not isinstance(value, int) for value in counts.values()):
+            problems.append(f"{side}.counts holds something other than row counts")
+    return problems
+
+
+# --- Tier C: printed, never run -------------------------------------------------------------------------------------
+
+WRITE_MARK = "# cloud write, D-05 approval"
+READ_MARK = "# cloud read, owner approval"
+
+
+def tier_c_plan() -> list[str]:
+    """The Tier C commands (infra/cloudrun/disaster-recovery.md), printed for an approved operator. The gcloud flag
+    shapes are INFERRED until the first Tier C drill runs them."""
+    return [
+        f"gcloud sql backups list --instance qcai-db --project <project>  {READ_MARK}",
+        f"gcloud sql instances clone qcai-db <clone-instance> --project <project>  {WRITE_MARK}",
+        f"gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --no-assign-ip  {WRITE_MARK}",
+        f"gcloud sql backups restore <backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>  {WRITE_MARK}",
+        f"gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
+        "python scripts/restore_drill.py counts --report <clone-counts.json>      (DATABASE_URL in the environment, the clone through the IAM connector)",
+        "python scripts/restore_drill.py counts --report <restored-counts.json>   (DATABASE_URL in the environment, the scratch instance)",
+        "python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>",
+        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the backup>",
+        f"gcloud sql instances delete <scratch-instance> --project <project> --quiet  {WRITE_MARK}",
+        f"gcloud sql instances delete <clone-instance> --project <project> --quiet  {WRITE_MARK}",
+        f"gcloud sql instances list --project <project>  {READ_MARK}",
+    ]
+
+
+# --- the command line -----------------------------------------------------------------------------------------------
+
+
+def _engine_from_environment() -> Engine:
+    if not _AMBIENT_URL:
+        raise DrillRefused("no database: set DATABASE_URL in the environment (never on the command line)")
+    return create_engine(normalize_sqlite_database_url(_AMBIENT_URL), poolclass=NullPool)
+
+
+def _emit(report: dict[str, Any], path: Path | None) -> None:
+    body = json.dumps(report, indent=2, sort_keys=True)
+    if path is not None:
+        path.write_text(body + "\n", encoding="utf-8", newline="\n")
+    print(body)
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if any("://" in argument for argument in arguments):
+        print("restore_drill: a database URL never goes on the command line; set DATABASE_URL in the environment", file=sys.stderr)
+        return EXIT_USAGE
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    counts = modes.add_parser("counts")
+    counts.add_argument("--report", type=Path)
+    compare = modes.add_parser("compare")
+    compare.add_argument("source", type=Path)
+    compare.add_argument("target", type=Path)
+    compare.add_argument("--report", type=Path)
+    check = modes.add_parser("verify")
+    check.add_argument("--expect-ledger-head", default=None, help="SEQ:HASH of a ledger head logged off the database before the backup")
+    check.add_argument("--report", type=Path)
+    local = modes.add_parser("local")
+    local.add_argument("--report", type=Path)
+    modes.add_parser("plan")
+    try:
+        args = parser.parse_args(arguments)
+    except SystemExit:
+        return EXIT_USAGE
+    try:
+        if args.mode == "plan":
+            print("Tier C (Cloud SQL), infra/cloudrun/disaster-recovery.md. Printed only; nothing was run.")
+            for line in tier_c_plan():
+                print(line)
+            return EXIT_OK
+        if args.mode == "compare":
+            source = json.loads(args.source.read_text(encoding="utf-8"))
+            target = json.loads(args.target.read_text(encoding="utf-8"))
+            problems = compare_counts(source, target, tolerance=_tolerance())
+            _emit({"report": "restore-drill-compare", "ok": not problems, "problems": problems,
+                   "source_tables": source.get("tables"), "target_tables": target.get("tables")}, args.report)
+            return EXIT_OK if not problems else EXIT_FAILED
+        if args.mode == "local":
+            if not _AMBIENT_URL:
+                raise DrillRefused("no database server: set DATABASE_URL in the environment (never on the command line)")
+            report = local_round_trip(_AMBIENT_URL)
+            problems = report_problems(report)
+            if problems:
+                report["ok"] = False
+                report["report_problems"] = problems
+            _emit(report, args.report)
+            return EXIT_OK if report["ok"] else EXIT_FAILED
+        engine = _engine_from_environment()
+        try:
+            if args.mode == "counts":
+                _emit({"report": "restore-drill-counts", **count_tables(engine)}, args.report)
+                return EXIT_OK
+            result = verify(sessionmaker(bind=engine), expected_ledger_head=parse_head(args.expect_ledger_head))
+            _emit({"report": "restore-drill-verify", **result}, args.report)
+            return EXIT_OK if result["ok"] else EXIT_FAILED
+        finally:
+            engine.dispose()
+    except (DrillRefused, ValueError, OSError) as exc:
+        print(f"restore_drill: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except DrillFailed as exc:
+        print(f"restore_drill: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    except SQLAlchemyError as exc:
+        print(f"restore_drill: database error ({type(exc).__name__})", file=sys.stderr)
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

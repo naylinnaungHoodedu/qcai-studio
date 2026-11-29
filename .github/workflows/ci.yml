@@ -167,6 +167,19 @@ jobs:
       - run: python -m pip install -r apps/api/requirements.txt
       - run: psql -h localhost -U postgres -d qcai_test -c "SELECT version();" -c "SHOW TimeZone;"
       - run: python -m pytest -q -rxX -m "not release_artifacts" apps/api/tests
+      # Phase 11 (design E21, E25; AC-11-7, Tier L): the restore drill inside this required check, on both legs. The
+      # clients must be PostgreSQL 16 or later (the Cloud SQL major version). restore_drill.py builds a synthetic source,
+      # dumps it with pg_dump -Fc, restores it into a fresh database with pg_restore, then counts, compares, checks the
+      # triggers and verifies before it connects, and drops both databases. A failure is a restore-gate stop. The URL
+      # reaches it in the environment only. Tier L proves the tooling and the order, not AC-11-7 (Tier C, DI-154).
+      - env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: |
+          pg_dump --version
+          pg_restore --version
+          test "$(pg_dump --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')" -ge 16
+          test "$(pg_restore --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')" -ge 16
+          python scripts/restore_drill.py local --report "$RUNNER_TEMP/restore-drill.json"
 
   # The required check "api-postgres" (P1-D-12): a matrix renames its checks, so this job carries the required name
   # and fails unless every driver leg of api-postgres-driver succeeded.

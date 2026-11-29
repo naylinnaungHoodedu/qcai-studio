@@ -253,3 +253,75 @@ def test_execute_stops_with_no_traffic_moved_when_the_commit_differs(monkeypatch
     assert code == 1
     assert all(call[:3] != ["run", "services", "update-traffic"] for call in calls)
     assert "Stopped before any traffic moved" in capsys.readouterr().err
+
+
+# --- The disaster-recovery repoint (Phase 11 design E21; infra/cloudrun/disaster-recovery.md) ---
+
+CONNECTION = "naylinnaung:us-central1:qcai-db-restored"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"DATABASE_URL={CONNECTION}",
+        f"ENVIRONMENT={CONNECTION}",
+        f"GUEST_TOKEN_SECRET={CONNECTION}",
+        f"cloud_sql_connection_name={CONNECTION}",
+        "CLOUD_SQL_CONNECTION_NAME",
+        "CLOUD_SQL_CONNECTION_NAME=",
+        "CLOUD_SQL_CONNECTION_NAME=postgresql://postgres:secret@10.0.0.3/qcai",
+        "CLOUD_SQL_CONNECTION_NAME=qcai-db",
+    ],
+    ids=["database-url", "environment", "secret-name", "lower-case", "no-value", "empty", "a-url", "no-project"],
+)
+def test_update_env_refuses_any_key_but_cloud_sql_connection_name(value, monkeypatch):
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    with pytest.raises(SystemExit):
+        deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--update-env", value])
+    # The key once only: a second --update-env, even of the same key, is refused.
+    with pytest.raises(SystemExit):
+        deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST,
+                     "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}", "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}2"])
+    assert deploy.UPDATE_ENV_KEYS == ("CLOUD_SQL_CONNECTION_NAME",)
+    assert deploy.parse_update_env([f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == (("CLOUD_SQL_CONNECTION_NAME", CONNECTION),)
+
+
+def test_update_env_is_plan_only_without_execute(monkeypatch, capsys):
+    def no_cloud(arguments):
+        raise AssertionError(f"gcloud must not run: {arguments}")
+
+    monkeypatch.setattr(deploy, "_gcloud", no_cloud)
+
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
+    out = capsys.readouterr().out
+    assert "Plan only. Nothing was changed" in out
+    tag = deploy.repoint_tag(COMMIT, CONNECTION)
+    deploy_line = next(line for line in out.splitlines() if line.startswith("2. deploy without traffic: gcloud run deploy"))
+    assert f"--update-env-vars CLOUD_SQL_CONNECTION_NAME={CONNECTION}" in deploy_line and f"--tag {tag}" in deploy_line
+    assert f"{IMAGE}@{DIGEST}" in deploy_line and "--no-traffic" in deploy_line
+
+
+def test_a_repoint_runs_under_its_own_tag_and_changes_only_the_connection(monkeypatch):
+    tag = deploy.repoint_tag(COMMIT, CONNECTION)
+    assert tag != deploy.revision_tag(COMMIT) and tag.startswith(deploy.revision_tag(COMMIT) + "-r") and len(tag) == 22
+    calls: list[list[str]] = []
+
+    def fake_gcloud(arguments):
+        calls.append(arguments)
+        if arguments[:3] == ["run", "services", "describe"]:
+            return json.dumps({"status": {"traffic": [
+                {"revisionName": "qcai-api-00037-abc", "percent": 100, "tag": "c-95336ed886c6", "url": "https://c-95336ed886c6---qcai-api-55f6mkphiq-uc.a.run.app"},
+                {"revisionName": "qcai-api-00038-def", "percent": 0, "tag": tag, "url": f"https://{tag}---qcai-api-55f6mkphiq-uc.a.run.app"},
+            ]}})
+        return ""
+
+    monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
+    monkeypatch.setattr(deploy, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute",
+                        "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
+    command = calls[0]
+    assert command[command.index("--tag") + 1] == tag
+    assert command[command.index("--update-env-vars") + 1] == f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"
+    assert command.count("--update-env-vars") == 1 and "--set-env-vars" not in command and f"{IMAGE}@{DIGEST}" in command
+    # Traffic moves to the repointed revision found by its own tag, never the serving revision's.
+    assert "qcai-api-00038-def=100" in calls[-1]
