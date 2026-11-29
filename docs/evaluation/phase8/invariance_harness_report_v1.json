@@ -34,7 +34,7 @@
       "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
       "apps/api/app/gateway/secrets.py": "a173c7fd21226b1e4d28d5abc1349986502be8e873a32bae0ec14ca350161f5e",
       "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-      "apps/api/app/schemas.py": "f5beb3b27b019f6035a4b945ee4374b5be9e35b38903b156d43f6ceecedd1855",
+      "apps/api/app/schemas.py": "f947566eea636c911499c301e9f40434fcc6be74aaafb9ad3ddb08e908c0855e",
       "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
       "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
       "apps/api/app/services/content_assembler.py": "f7ac4499fe077f3b540323eceff37de5a80e59fabc510ddaec93e688458914fa",
@@ -105,12 +105,13 @@
       "apps/api/app/services/v3/contracts.py": "96079a35edc346ff13792407eaa4a623427a1b827e8b6a52419bc6a5b49069f0",
       "apps/api/app/services/v3/rules.py": "0ae84335d5f83a8f76cd17b4f50357146b6a3ed06795acf0de0f9b87456a521a",
       "apps/api/app/services/v3/stop.py": "692f7295cc940bdd6bf3881e384faea836329e4198b24c934e85641cd6a404b9",
+      "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
       "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a",
       "scripts/run_invariance_harness.py": "a364c54e6da332c4b4529b3456db64fa4c651cc075e45f63c2aaf54707004cd8",
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "5f44238a7582660b3d5e0d9269c1d449d02359bc81dd31ce9b5f6b1f8ab193f6"
+    "sha256": "fad4f7f2108ce24631dc0938024d7f732d9de97f6273ac745226591af86c1a48"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
