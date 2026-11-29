@@ -35,14 +35,15 @@ With `--execute`, the script:
 
 ## 3. Record, and commit the record
 ```bash
-python scripts/deployment_record.py --commit <commit> --write deploy/records
+python scripts/deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records
 ```
 
 The record names, for each service:
 - the serving revision and its image digest;
-- the public `/health` response.
+- the public `/health` response;
+- the public `/ready` versions (Phase 11: commit, Cloud Run revision, corpus_version, configuration package version and sha256, governance and the asset counts on the API; status and api_status on the frontend).
 
-It exits 1 if traffic follows "latest", a digest is missing, or `/health` does not report the commit. Commit a passing record by pull request. That record, plus the `/health` it shows, is the AC-1-7 evidence.
+It also names the backup id taken immediately before the rollout (`FREEZE.md`; the operator supplies it) and its `record_version` (2; a record without one is version 1). It exits 1 if traffic follows "latest", a digest is missing, `/health` does not report the commit, `/ready` cannot be read, is not ready or reports another commit, or no backup id is given. Commit a passing record by pull request. That record, plus the `/health` it shows, is the AC-1-7 evidence.
 
 ## Rollback
 Route traffic back to the previous revision by name, then record again:
@@ -50,6 +51,8 @@ Route traffic back to the previous revision by name, then record again:
 ```bash
 gcloud run services update-traffic qcai-api --project naylinnaung --region us-central1 --to-revisions <previous revision>=100
 ```
+
+`python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest>` prints this plan from the committed records, by digest (Phase 11, below).
 
 Before the first digest-pinned rollout, the previous revisions are `qcai-api-00036-lzg` (`sha256:e94cadd0…4775a5`) and `qcai-frontend-00051-sw7` (BEP-0, AC-0-2).
 
@@ -339,3 +342,7 @@ Recovery follows `disaster-recovery.md`: restore to a new instance, count, verif
 - With `--execute --no-pin` it is a Cloud Run write (D-05 approval) and stops with no traffic moved until the tagged URL's `/health` reports the commit.
 
 CI runs the Tier L restore drill (`python scripts/restore_drill.py local`) in each api-postgres leg after the API suite, on PostgreSQL 16 clients or later. A failed drill is a restore-gate stop (design E25). Tier L proves the tooling and the order; only a Tier C drill on Cloud SQL evidences AC-11-7 (DI-154).
+
+**Rollback by digest (plan G, 13.6).** `python scripts/rollback_by_digest.py --service qcai-api --manifest <path>` reads `deploy/records/` and prints the plan for the previous release: the newest record before the latest whose serving digest differs. It names that release's digest, revision, commit, corpus_version and configuration package sha256 (a record from before Phase 11 has no `/ready` versions, and the plan says "not recorded"). `--manifest` is the target commit's `corpus/public/manifest.json` (for example `git show <commit>:corpus/public/manifest.json > target-manifest.json`). The plan refuses a target with no single serving digest, a manifest whose corpus_version is not the target record's, and a target whose manifest approves an item listed in `corpus/public/withdrawals.json` (design E14e; the file arrives with slice 11-D, and until then a missing file is an empty list). It runs nothing and imports no process API. Its steps are `deploy_by_digest.py --execute --no-pin` for the target digest, then `update-traffic` to the new revision (or to the target revision while it still exists), then a new record. Each step is marked `cloud write, D-05 approval`. Roll back the API first, then the frontend. No rollback drill has run (DI-13).
+
+**Synthetic probe (design E20).** `python scripts/synthetic_probe.py` GETs `/health` and `/ready` on both public hosts and checks each against the latest committed record. On the API, it checks the commit, status `ready`, `governance_enforced: true` and `source_assets == source_assets_approved`. On the frontend, it checks the commit, status `ready` and `api_status: ready`. A field a host does not report fails as "not yet reported". The workflow `.github/workflows/synthetic-probe.yml` runs it by hand only; a schedule needs the owner's go-ahead (DI-156). It fails on production until a Phase 11 build serves: commit f0beef5 reports no `source_assets_approved`.

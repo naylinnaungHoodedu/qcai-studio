@@ -2,8 +2,12 @@ name: Domain and TLS monitor
 
 # Plan task 1.12 (R-34, E-34, Q-21): alert while there is time to act on a lapsing domain registration or TLS
 # certificate. A run fails when the registration is 60 days or fewer from expiry, a certificate is 21 days
-# or fewer from expiry, or either cannot be checked; GitHub notifies about a failed scheduled run.
+# or fewer from expiry, or either cannot be checked (after one retry). The notify job then opens or updates one
+# tracking issue, and closes it when a later run passes (Phase 11 design E20, E23; incident INC-2026-11-03 CA-4).
 # To prove the alert fires, run it by hand with a high threshold (for example domain_alert_days 400).
+# The registration threshold is read in one place: the dispatch input, then the repository variable
+# DOMAIN_ALERT_DAYS, then 60 (scripts/domain_monitor.py DEFAULT_DOMAIN_ALERT_DAYS). An empty value falls through; 0 is
+# a value.
 
 on:
   schedule:
@@ -11,13 +15,13 @@ on:
   workflow_dispatch:
     inputs:
       domain_alert_days:
-        description: "Alert when the registration expires within this many days"
-        type: number
-        default: 60
+        description: "Alert when the registration expires within this many days (empty: the DOMAIN_ALERT_DAYS variable, else 60)"
+        type: string
+        required: false
       tls_alert_days:
-        description: "Alert when a TLS certificate expires within this many days"
-        type: number
-        default: 21
+        description: "Alert when a TLS certificate expires within this many days (empty: 21)"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -33,16 +37,19 @@ jobs:
           python-version: "3.13"
       - name: Check registration and certificates
         env:
-          DOMAIN_ALERT_DAYS: ${{ inputs.domain_alert_days || 60 }}
-          TLS_ALERT_DAYS: ${{ inputs.tls_alert_days || 21 }}
-        run: >-
-          python scripts/domain_monitor.py
-          --domain qantumlearn.academy
-          --host qantumlearn.academy
-          --host api.qantumlearn.academy
-          --domain-alert-days "$DOMAIN_ALERT_DAYS"
-          --tls-alert-days "$TLS_ALERT_DAYS"
-          --json domain-monitor.json
+          DOMAIN_ALERT_DAYS_INPUT: ${{ inputs.domain_alert_days }}
+          DOMAIN_ALERT_DAYS_VARIABLE: ${{ vars.DOMAIN_ALERT_DAYS }}
+          TLS_ALERT_DAYS_INPUT: ${{ inputs.tls_alert_days }}
+        run: |
+          domain_alert_days="${DOMAIN_ALERT_DAYS_INPUT:-${DOMAIN_ALERT_DAYS_VARIABLE:-60}}"
+          tls_alert_days="${TLS_ALERT_DAYS_INPUT:-21}"
+          python scripts/domain_monitor.py \
+            --domain qantumlearn.academy \
+            --host qantumlearn.academy \
+            --host api.qantumlearn.academy \
+            --domain-alert-days "$domain_alert_days" \
+            --tls-alert-days "$tls_alert_days" \
+            --json domain-monitor.json
       - name: Keep the dated record
         if: always()
         uses: actions/upload-artifact@v7
@@ -50,3 +57,38 @@ jobs:
           name: domain-monitor-${{ github.run_id }}
           path: domain-monitor.json
           retention-days: 90
+
+  notify:
+    # The only job that may write issues: it opens or updates one tracking issue when the check fails and closes it
+    # when the check passes. A cancelled or skipped check changes nothing.
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHECK_RESULT: ${{ needs.check.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Domain or TLS expiry monitor is failing"
+          number="$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          case "$CHECK_RESULT" in
+            success)
+              if [ -n "$number" ]; then gh issue close "$number" --comment "Recovered: the check passed in $RUN_URL"; fi
+              ;;
+            failure)
+              if [ -n "$number" ]; then
+                gh issue comment "$number" --body "Still failing: $RUN_URL"
+              else
+                gh issue create --title "$title" --body "The domain and TLS monitor failed in $RUN_URL. Read the run summary and the domain-monitor record artifact (plan task 1.12, R-34). This issue closes when a later run passes."
+              fi
+              ;;
+            *)
+              echo "The check ended $CHECK_RESULT; the tracking issue is unchanged."
+              ;;
+          esac

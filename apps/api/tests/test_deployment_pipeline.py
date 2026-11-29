@@ -94,8 +94,15 @@ def _revision(digest: str | None = f"{IMAGE}@{DIGEST}") -> dict:
     return {"metadata": {"name": "qcai-api-00037-abc", "creationTimestamp": "2026-11-02T10:00:00Z"}, "status": status}
 
 
-def _entry(service, revision, health):
-    return record.service_entry("qcai-api", "https://api.qantumlearn.academy", service, {"qcai-api-00037-abc": revision}, health, COMMIT)
+READY = {"status": "ready", "commit": COMMIT, "revision": "qcai-api-00037-abc", "corpus_version": "sha256:" + "c" * 64,
+         "config_package_version": "9.0.0", "config_package_sha256": "d" * 64, "governance_enforced": True, "source_assets": 0,
+         "source_assets_approved": 0, "lessons": 65, "ledger": {"head": "e" * 64}}
+
+
+def _entry(service, revision, health, ready=READY):
+    # Phase 11 (design E17f): every entry now also reads /ready, so the checks of /health and traffic run beside a /ready
+    # that passes.
+    return record.service_entry("qcai-api", "https://api.qantumlearn.academy", service, {"qcai-api-00037-abc": revision}, health, COMMIT, ready)
 
 
 def test_a_pinned_digest_with_the_matching_commit_passes():
@@ -141,18 +148,76 @@ def test_a_tagged_revision_without_traffic_does_not_count_as_serving():
 
 
 def test_the_record_is_written_and_the_exit_code_follows_the_checks(monkeypatch, tmp_path):
+    # Phase 11: fetch_ready is replaced beside fetch_health (the network guard would refuse it), and the run names the
+    # backup id the record now requires; the record's checks and exit code are otherwise as before.
     monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
     monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
 
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--write", str(tmp_path)]) == 0
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        "--write", str(tmp_path)]) == 0
     (written,) = tmp_path.glob("*.json")
     saved = json.loads(written.read_text(encoding="utf-8"))
     assert saved["ok"] is True and saved["commit"] == COMMIT
     assert saved["services"][0]["traffic"][0]["image_digest"] == f"{IMAGE}@{DIGEST}"
+    # Record version 2 (design C3): the /ready versions, without what a record does not keep, and the backup id.
+    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (2, "1764000000000", [])
+    assert saved["services"][0]["ready"] == {key: value for key, value in READY.items() if key not in ("lessons", "ledger")}
 
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok"})
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy"]) == 1
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000"]) == 1
+
+
+def test_record_flags_missing_backup_id(monkeypatch, tmp_path, capsys):
+    # FREEZE.md: a release carries "A backup id taken immediately before". The id is the operator's (no new gcloud read).
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--write", str(tmp_path)]) == 1
+    (written,) = tmp_path.glob("*.json")
+    saved = json.loads(written.read_text(encoding="utf-8"))
+    assert saved["ok"] is False and saved["backup_id"] is None and saved["services"][0]["problems"] == []
+    assert saved["problems"] == ["no backup id recorded (--backup-id: the backup taken immediately before, FREEZE.md)"]
+    assert "record: no backup id recorded" in capsys.readouterr().err
+    # Only an id: a URL or anything with a separator is refused before any read.
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: pytest.fail("nothing may be read"))
+    for bad in ("", "postgresql://postgres:secret@10.0.0.3/qcai", "id with spaces", "../1764"):
+        with pytest.raises(SystemExit):
+            record.main(["--commit", COMMIT, "--backup-id", bad])
+
+
+@pytest.mark.parametrize(
+    ("ready", "problem"),
+    [
+        ({"error": "URLError: timed out"}, "/ready could not be read (URLError: timed out)"),
+        ({**READY, "status": "degraded"}, "/ready reports status 'degraded', expected 'ready'"),
+        ({key: value for key, value in READY.items() if key != "status"}, "/ready reports status None, expected 'ready'"),
+        ({**READY, "commit": OTHER_COMMIT}, f"/ready reports commit '{OTHER_COMMIT}', expected {COMMIT}"),
+    ],
+    ids=["unreadable", "degraded", "no-status", "other-commit"],
+)
+def test_the_record_reads_ready_and_names_each_failed_check(ready, problem):
+    entry = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, ready)
+
+    assert entry["problems"] == [problem]
+    # The frontend's /ready has no commit: status alone is checked, and its versions are what it reports.
+    frontend = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, {"status": "ready", "api_origin": "https://api.qantumlearn.academy", "api_status": "ready"})
+    assert frontend["problems"] == [] and frontend["ready"] == {"status": "ready", "api_status": "ready"}
+
+
+def test_fetch_ready_keeps_a_503_body(monkeypatch):
+    import io
+    import urllib.error
+
+    def unavailable(request, timeout=None):
+        assert request.get_method() == "GET" and request.full_url == "https://api.qantumlearn.academy/ready"
+        raise urllib.error.HTTPError(request.full_url, 503, "Service Unavailable", {}, io.BytesIO(b'{"status": "building", "commit": "x"}'))
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", unavailable)
+    assert record.fetch_ready("https://api.qantumlearn.academy") == {"status": "building", "commit": "x"}
 
 
 def test_the_record_needs_a_full_commit():

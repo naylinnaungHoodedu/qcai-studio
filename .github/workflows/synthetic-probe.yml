@@ -1,0 +1,36 @@
+name: Synthetic probe
+
+# Phase 11 design E20 (plan Phase 11 I and exit P): read-only GETs of /health and /ready on the public API and frontend
+# hosts, checked per host against the latest committed deployment record (scripts/synthetic_probe.py). A field a host
+# does not report fails the run. It runs from outside Google Cloud, so a red run is not hidden inside the platform
+# (incident INC-2026-11-03). Run by hand only: a schedule needs the owner's go-ahead (DI-156).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Probe the API and frontend hosts
+        run: >-
+          python scripts/synthetic_probe.py
+          --api https://api.qantumlearn.academy
+          --frontend https://qantumlearn.academy
+          --records deploy/records
+          --json synthetic-probe.json
+      - name: Keep the dated record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: synthetic-probe-${{ github.run_id }}
+          path: synthetic-probe.json
+          retention-days: 90
