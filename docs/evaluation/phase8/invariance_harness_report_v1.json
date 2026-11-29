@@ -22,11 +22,11 @@
       "apps/api/app/db_models.py": "695a33f0cf4d343ef2d55bd726b95ea0660f24a8bf7ba7a8cca44832940f727b",
       "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
       "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
-      "apps/api/app/gateway/budget.py": "5a9a6c6f4f200a058731b4e380a66ca5e15f6f60ce80dcc00f62771ee83bcd6a",
+      "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
       "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
       "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
-      "apps/api/app/gateway/embeddings.py": "307aa5530d5ac378a67e93e9af7efc0e13d70e1a1d5c2808e6f41de704eea053",
-      "apps/api/app/gateway/gateway.py": "4a97fd1f51ceb282afb18c2d4c3705d4414a6e40de1837e53108ea7dd6999d6b",
+      "apps/api/app/gateway/embeddings.py": "565b58f6c664c776431d10bb09499455691c7be33a270971b142ac3774a83acf",
+      "apps/api/app/gateway/gateway.py": "9c645920b0b2af70e761f2bae7865eb89e5f3cf5c7b11d6974384e6db19a8321",
       "apps/api/app/gateway/metrics.py": "0e835af89088ed497e0d07cfef58383eda18b68c7b48ca267b1048b577be6eda",
       "apps/api/app/gateway/pinning.py": "287551250014af40b3655c83a02e57998515422fd05f55b112351b9bbe2b4594",
       "apps/api/app/gateway/policy.py": "0b43adf39a3b8f0ca64e7f284a3e3823325ceff8566db611193a0534a1929e1b",
@@ -111,7 +111,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "959d5190f80342b7c5d3200aa2a7025c76b6bd60d398658e0940ddb553dbacd5"
+    "sha256": "5a437ce651da9b3b27a4f07dea208f3808bec29d82a2f5ee2d993cd7665352ae"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
