@@ -1,0 +1,223 @@
+{
+  "generated": "python scripts/monitoring_config.py --write (from the package's operations.slo; do not edit)",
+  "package_version": "9.0.0",
+  "metrics": [
+    {
+      "slo": "api-availability",
+      "resource": "api",
+      "source": "package operations.slo api-availability",
+      "id": "slo-api-availability-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND NOT (jsonPayload.status>=400 AND jsonPayload.status<500)",
+      "labels": []
+    },
+    {
+      "slo": "api-availability",
+      "resource": "api",
+      "source": "package operations.slo api-availability",
+      "id": "slo-api-availability-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.status>=500",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-read",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-read",
+      "id": "slo-latency-p95-read-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND NOT jsonPayload.route=\"/search\"",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-read",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-read",
+      "id": "slo-latency-p95-read-latency",
+      "kind": "distribution",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND NOT jsonPayload.route=\"/search\"",
+      "value_field": "latency_ms",
+      "labels": [
+        "route"
+      ]
+    },
+    {
+      "slo": "latency-p95-read",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-read",
+      "id": "slo-latency-p95-read-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND NOT jsonPayload.route=\"/search\" AND jsonPayload.latency_ms>800",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-search",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-search",
+      "id": "slo-latency-p95-search-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND jsonPayload.route=\"/search\"",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-search",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-search",
+      "id": "slo-latency-p95-search-latency",
+      "kind": "distribution",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND jsonPayload.route=\"/search\"",
+      "value_field": "latency_ms",
+      "labels": [
+        "route"
+      ]
+    },
+    {
+      "slo": "latency-p95-search",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-search",
+      "id": "slo-latency-p95-search-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"GET\" AND jsonPayload.route=\"/search\" AND jsonPayload.latency_ms>500",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-answer",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-answer",
+      "id": "slo-latency-p95-answer-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"POST\" AND jsonPayload.route=(\"/tutor/turns\" OR \"/qa/ask\" OR \"/assistant/chat\")",
+      "labels": []
+    },
+    {
+      "slo": "latency-p95-answer",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-answer",
+      "id": "slo-latency-p95-answer-latency",
+      "kind": "distribution",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"POST\" AND jsonPayload.route=(\"/tutor/turns\" OR \"/qa/ask\" OR \"/assistant/chat\")",
+      "value_field": "latency_ms",
+      "labels": [
+        "route"
+      ]
+    },
+    {
+      "slo": "latency-p95-answer",
+      "resource": "api",
+      "source": "package operations.slo latency-p95-answer",
+      "id": "slo-latency-p95-answer-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"http.request\" AND jsonPayload.method=\"POST\" AND jsonPayload.route=(\"/tutor/turns\" OR \"/qa/ask\" OR \"/assistant/chat\") AND jsonPayload.latency_ms>6000",
+      "labels": []
+    },
+    {
+      "slo": "v3-queue-age",
+      "resource": "job",
+      "source": "package operations.slo v3-queue-age",
+      "id": "slo-v3-queue-age",
+      "kind": "distribution",
+      "filter": "jsonPayload.event=\"v3.status\"",
+      "value_field": "queue.age_p90_s",
+      "labels": []
+    },
+    {
+      "slo": "answer-rate",
+      "resource": "api",
+      "source": "package operations.slo answer-rate",
+      "id": "slo-answer-rate-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.ledger.attempted\"",
+      "labels": []
+    },
+    {
+      "slo": "answer-rate",
+      "resource": "api",
+      "source": "package operations.slo answer-rate",
+      "id": "slo-answer-rate-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.ledger.attempted\" AND jsonPayload.decision!=\"answer\"",
+      "labels": []
+    },
+    {
+      "slo": "correct-abstention",
+      "resource": "api",
+      "source": "package operations.slo correct-abstention",
+      "id": "slo-correct-abstention-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.ledger.attempted\"",
+      "labels": []
+    },
+    {
+      "slo": "verification-completion",
+      "resource": "api",
+      "source": "package operations.slo verification-completion",
+      "id": "slo-verification-completion-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.v2.run\" AND jsonPayload.passed_v1=true",
+      "labels": []
+    },
+    {
+      "slo": "verification-completion",
+      "resource": "api",
+      "source": "package operations.slo verification-completion",
+      "id": "slo-verification-completion-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.v2.run\" AND jsonPayload.passed_v1=true AND jsonPayload.completed=false",
+      "labels": []
+    },
+    {
+      "slo": "citation-resolution",
+      "resource": "api",
+      "source": "package operations.slo citation-resolution",
+      "id": "slo-citation-resolution-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"citations.delivered\"",
+      "labels": []
+    },
+    {
+      "slo": "citation-resolution",
+      "resource": "api",
+      "source": "package operations.slo citation-resolution",
+      "id": "slo-citation-resolution-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"citations.unresolved_on_read\"",
+      "labels": []
+    },
+    {
+      "slo": "provenance",
+      "resource": "api",
+      "source": "package operations.slo provenance",
+      "id": "slo-provenance-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.ledger.appended\" AND jsonPayload.delivery=\"legacy\"",
+      "labels": []
+    },
+    {
+      "slo": "provenance",
+      "resource": "api",
+      "source": "package operations.slo provenance",
+      "id": "slo-provenance-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.ledger.append_failed\" AND jsonPayload.delivery=\"legacy\"",
+      "labels": []
+    },
+    {
+      "slo": "panel-availability",
+      "resource": "api",
+      "source": "package operations.slo panel-availability",
+      "id": "slo-panel-availability-total",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.v2.run\" AND jsonPayload.panel_reached=true",
+      "labels": []
+    },
+    {
+      "slo": "panel-availability",
+      "resource": "api",
+      "source": "package operations.slo panel-availability",
+      "id": "slo-panel-availability-bad",
+      "kind": "counter",
+      "filter": "jsonPayload.event=\"tutor.v2.run\" AND jsonPayload.panel_reached=true AND jsonPayload.panel_mode=(\"REDUCED-1\" OR \"ZERO\")",
+      "labels": []
+    }
+  ]
+}

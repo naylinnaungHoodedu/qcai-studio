@@ -1,0 +1,66 @@
+{
+  "id": "operations-overview",
+  "title": "Operations overview (Phase 11)",
+  "note": "One dashboard per loop (Loops 1-4, plan 13.8) needs the paper's Table VII, which the plan extract does not hold (PI); until then this overview. Not created (a cloud write, D-05).",
+  "tiles": [
+    {
+      "title": "API availability (5xx over eligible requests)",
+      "metrics": [
+        "slo-api-availability-bad",
+        "slo-api-availability-total"
+      ]
+    },
+    {
+      "title": "Latency by route template",
+      "metrics": [
+        "http-request-latency"
+      ]
+    },
+    {
+      "title": "Requests by route template and status",
+      "metrics": [
+        "http-requests"
+      ]
+    },
+    {
+      "title": "Delivered abstention by reason",
+      "metrics": [
+        "delivered-abstention"
+      ]
+    },
+    {
+      "title": "Verification completion",
+      "metrics": [
+        "slo-verification-completion-bad",
+        "slo-verification-completion-total"
+      ]
+    },
+    {
+      "title": "Provenance (legacy ledger appends)",
+      "metrics": [
+        "slo-provenance-bad",
+        "slo-provenance-total"
+      ]
+    },
+    {
+      "title": "Gateway spend at cap and call rate",
+      "metrics": [
+        "gateway-budget-exhausted",
+        "gateway-rate-limited",
+        "gateway-refused-calls"
+      ]
+    },
+    {
+      "title": "V3 queue age p90",
+      "metrics": [
+        "slo-v3-queue-age"
+      ]
+    },
+    {
+      "title": "Database dead connections",
+      "metrics": [
+        "db-dead-connections"
+      ]
+    }
+  ]
+}

@@ -97,6 +97,11 @@ jobs:
       - run: python scripts/generate_manifest.py --check
       - run: python scripts/validate_corpus.py --check-hashes --check-near-duplicates
       - run: python scripts/calibrate_abstention.py --check docs/evaluation/phase2/calibration_record_v1.json
+      # Phase 11 (design E19, AC-11-8, exit P): monitoring as code. Every alerting and metric filter names a registered
+      # event and field, every alert has a severity, its channel and a runbook (and every runbook an alert), every
+      # stop-the-line trigger is SEV-1, and docs/operations/slo.md equals the package's SLO catalogue. Nothing is
+      # created: alert policies and metrics are cloud writes under D-05 (--plan prints them).
+      - run: python scripts/monitoring_config.py --check
       # AC-2-7 path scans of the tree and of each image's build context (a proxy for the image). No licensed-passage
       # fingerprints reach CI (D-14) and no image or release is built here, so the report's ac_2_7 block says
       # "partial": this run does not evidence AC-2-7 in full. The exit-gate run adds --image-tar, --release-zip,

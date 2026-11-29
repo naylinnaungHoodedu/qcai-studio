@@ -1,0 +1,349 @@
+{
+  "generated": "python scripts/monitoring_config.py --write (from the package's operations.slo; do not edit)",
+  "package_version": "9.0.0",
+  "alerts": [
+    {
+      "id": "api-availability",
+      "title": "SLO API availability",
+      "origin": "package operations.slo api-availability (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/api-availability.md",
+      "conditions": [
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-api-availability-bad",
+          "total_metric": "slo-api-availability-total",
+          "error_budget": "1/200",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "frontend-ready-availability",
+      "title": "SLO frontend /ready probe availability",
+      "origin": "package operations.slo frontend-ready-availability (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/frontend-ready-availability.md",
+      "conditions": [
+        {
+          "kind": "uptime_burn_rate",
+          "check": "frontend-ready",
+          "error_budget": "1/200",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "latency-p95-read",
+      "title": "SLO latency p95, read routes",
+      "origin": "package operations.slo latency-p95-read (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/latency-p95-read.md",
+      "conditions": [
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-latency-p95-read-bad",
+          "total_metric": "slo-latency-p95-read-total",
+          "error_budget": "1/20",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "latency-p95-search",
+      "title": "SLO latency p95, /search",
+      "origin": "package operations.slo latency-p95-search (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/latency-p95-search.md",
+      "conditions": [
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-latency-p95-search-bad",
+          "total_metric": "slo-latency-p95-search-total",
+          "error_budget": "1/20",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "latency-p95-answer",
+      "title": "SLO latency p95, answer routes",
+      "origin": "package operations.slo latency-p95-answer (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/latency-p95-answer.md",
+      "conditions": [
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-latency-p95-answer-bad",
+          "total_metric": "slo-latency-p95-answer-total",
+          "error_budget": "1/20",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "v3-queue-age",
+      "title": "SLO V3 queue age",
+      "origin": "package operations.slo v3-queue-age (PD-37)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/v3-queue-age.md",
+      "conditions": [
+        {
+          "kind": "metric_threshold",
+          "metric": "slo-v3-queue-age",
+          "aggregation": "max",
+          "comparator": ">",
+          "value": "259200",
+          "duration_minutes": 0
+        }
+      ]
+    },
+    {
+      "id": "answer-rate",
+      "title": "SLO answer rate",
+      "origin": "package operations.slo answer-rate (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/answer-rate.md",
+      "conditions": [
+        {
+          "kind": "report_first",
+          "days": 28
+        },
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-answer-rate-bad",
+          "total_metric": "slo-answer-rate-total",
+          "error_budget": "1/2",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "correct-abstention",
+      "title": "SLO correct abstention (CA)",
+      "origin": "package operations.slo correct-abstention (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/correct-abstention.md",
+      "conditions": [
+        {
+          "kind": "report_first",
+          "days": 28
+        },
+        {
+          "kind": "burn_rate",
+          "bad_metric": null,
+          "total_metric": "slo-correct-abstention-total",
+          "error_budget": "1/10",
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          },
+          "no_input": "labelled in-domain traffic (no input until it exists)"
+        }
+      ]
+    },
+    {
+      "id": "verification-completion",
+      "title": "SLO verification completion before delivery",
+      "origin": "package operations.slo verification-completion (PD-80)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/verification-completion.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.v2.run\" AND jsonPayload.passed_v1=true AND jsonPayload.completed=false"
+        }
+      ]
+    },
+    {
+      "id": "citation-resolution",
+      "title": "SLO citation resolution",
+      "origin": "package operations.slo citation-resolution (PD-80)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/citation-resolution.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"citations.unresolved_on_read\""
+        }
+      ]
+    },
+    {
+      "id": "provenance",
+      "title": "SLO provenance",
+      "origin": "package operations.slo provenance (PD-80)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/provenance.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.ledger.append_failed\" AND jsonPayload.delivery=\"legacy\""
+        }
+      ]
+    },
+    {
+      "id": "privacy-incidents",
+      "title": "SLO privacy incidents",
+      "origin": "package operations.slo privacy-incidents (PD-79)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/privacy-incidents.md",
+      "conditions": [
+        {
+          "kind": "incident_record",
+          "source": "docs/operations/incidents/INDEX.md",
+          "note": "a declared privacy incident is a SEV-1 whatever the window (L2405, L2380-2381)"
+        }
+      ]
+    },
+    {
+      "id": "panel-availability",
+      "title": "SLO panel availability (at least two families reachable)",
+      "origin": "package operations.slo panel-availability (PD-79)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/panel-availability.md",
+      "conditions": [
+        {
+          "kind": "burn_rate",
+          "bad_metric": "slo-panel-availability-bad",
+          "total_metric": "slo-panel-availability-total",
+          "error_budget": null,
+          "policies": {
+            "page": {
+              "burn_rate": "14.4",
+              "window_hours": 1,
+              "confirm_minutes": 5,
+              "severity": "SEV-1",
+              "notification": "sev1-page"
+            },
+            "ticket": {
+              "burn_rate": "6",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-3",
+              "notification": "sev3-ticket"
+            }
+          },
+          "no_budget": "the package's objective is >= 2 families, not a share; the burn threshold needs a share under D-06"
+        }
+      ]
+    }
+  ]
+}

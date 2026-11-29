@@ -297,3 +297,24 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 ## Phase 11 overrides: operations (slice 11-A)
 
 - Outside development, `rate_limit_storage_memory_override` and `transcript_policy_legacy` are recognized `config.override` details (alert on any match, the Phase 1 filter above). The first names per-process rate limits: settings refuse `RATE_LIMIT_STORAGE=memory` outside development unless `RATE_LIMIT_STORAGE_OVERRIDE` is also set (Phase 11 design E22e, AC-11-8). The second names `TRANSCRIPT_POLICY=legacy`, the rollback of design E12; slice 11-B adds its reader.
+
+## Phase 11 SLIs: operations (slice 11-A)
+
+**Not set up yet.** Phase 11 defines the log-based metrics, alert policies, uptime checks, dashboards and notification channels as code in `infra/monitoring/` (design E19), and `infra/cloudrun/runbooks/` holds one runbook per alert policy. Nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05. This status also covers the Phase 8 metrics above, whose section carries no banner of its own. Every value is provisional until D-06 and D-18 are decided (exit P).
+
+| SLI or event | Log-based metric or alert |
+|---|---|
+| Monitoring as code | `python scripts/monitoring_config.py --check` runs in CI. It lints every alerting and metric filter in `infra/monitoring/`. Each filter must name one registered discriminator (`jsonPayload.event`, `jsonPayload.event_type` with its `details` keys, or `jsonPayload.job`, all from `app/core/log_events.py`) and only fields registered for it, and must never select `severity>=ERROR` without an event clause. Every alert must have a severity, its channel and a runbook, and every runbook an alert. `--plan` prints the gcloud commands and runs none |
+| Folded records | The Phase 1 to Phase 9 filters above are defined in `infra/monitoring/`. This covers DI-50 (in the Phase 3 spec), DI-62, DI-80, DI-95, DI-110 and DI-125, and DI-305 for the Phase 8 metrics. Each stays open until its metric or policy is created (D-05) |
+| SLO catalogue | `docs/operations/slo.md` is generated from configuration package v9's `operations.slo` (PD-79, PD-80), and `--check` fails when the two differ. `infra/monitoring/metrics/slo.json` and `infra/monitoring/alerts/slo.json` are generated the same way: one bad-event and one total-event metric per log-sourced row, and one alert per row that names a runbook |
+| API availability | `jsonPayload.event="http.request"`: the share of lines with `status` below 500 among the lines whose status is not 4xx (`slo-api-availability-bad` over `slo-api-availability-total`), against the burn policies |
+| Latency p95 | `jsonPayload.event="http.request"`, value `jsonPayload.latency_ms`, by route template (`http-request-latency`). The read, search and answer rows count the share of requests above each row's objective against an allowance of 1/20 |
+| Spend at cap (AC-11-8) | `jsonPayload.event="gateway.budget_exhausted"` (`registry`, `window`, `provider`, `units`, `spent`), logged once per registry and window across instances: the alert `gateway-spend-cap`, together with the 80% event `gateway.budget_alert` |
+| The shared provider call rate | `jsonPayload.event="gateway.rate_limited"`: a counter by registry and provider. `gateway.rate_limit_unavailable` is in the alert `gateway-stop` |
+| Dead pool connections (DI-21) | `jsonPayload.event="db.pool.dead_connection_closed"` (`cause`, `error`): a counter (`db-dead-connections`) |
+| Web-vitals ingest | `jsonPayload.event=("vitals.legacy_refused" OR "vitals.unmapped_path_rejected" OR "vitals.duplicate_metric_id")`: a counter by `metric_name` |
+| Stop-the-line | `infra/monitoring/stop-the-line.md` maps each trigger in plan L2380-2381 to an event or a named source, a SEV-1 alert and a runbook |
+| Uptime | The API and frontend `/ready` and the API `/health` (`infra/monitoring/uptime/checks.json`). A failing `/ready` for 5 minutes is the SEV-1 alert `service-outage` |
+| Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). SEV-2 goes to one daily digest issue and SEV-3 is a ticket (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
+| Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
+| Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |

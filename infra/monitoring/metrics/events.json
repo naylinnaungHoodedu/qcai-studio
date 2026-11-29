@@ -1,0 +1,430 @@
+{
+  "description": "Log-based metrics from the metric filters of infra/cloudrun/observability.md (Phases 1 to 11). Each filter follows its resource clause; scripts/monitoring_config.py --check lints it against app/core/log_events.py. Not created (a cloud write, D-05).",
+  "metrics": [
+    {
+      "id": "auth-failures",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 1 SLIs: auth failures",
+      "filter": "jsonPayload.event_type=(\"auth.login\" OR \"auth.credential_rejected\" OR \"auth.lockout\") AND jsonPayload.outcome!=\"success\"",
+      "labels": [
+        "event_type"
+      ]
+    },
+    {
+      "id": "erasure-time",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 1 and Phase 8 SLIs: erasure time",
+      "filter": "(jsonPayload.event_type=\"account.delete\" OR jsonPayload.event_type=\"learner.erasure\") AND jsonPayload.outcome=\"success\"",
+      "labels": [],
+      "value_field": "details.duration_ms"
+    },
+    {
+      "id": "retrieval-decisions",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 2 SLIs: abstention rate",
+      "filter": "jsonPayload.event=\"retrieval.decision\"",
+      "labels": [
+        "abstained",
+        "surface",
+        "reason"
+      ]
+    },
+    {
+      "id": "search-latency",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 2 SLIs: search p95",
+      "filter": "jsonPayload.event=\"retrieval.decision\"",
+      "labels": [
+        "surface"
+      ],
+      "value_field": "latency_ms"
+    },
+    {
+      "id": "citations-dropped-unresolved",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 2: citations delivered with an unresolved citation dropped",
+      "filter": "jsonPayload.event=\"citations.delivered\" AND jsonPayload.dropped_unresolved>0",
+      "labels": [
+        "surface"
+      ]
+    },
+    {
+      "id": "delivered-abstention",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 3 SLIs: delivered abstention by reason",
+      "filter": "jsonPayload.event=\"tutor.ledger.attempted\"",
+      "labels": [
+        "decision",
+        "abstention_reason",
+        "surface"
+      ]
+    },
+    {
+      "id": "shadow-ratio-bound",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 3 SLIs: shadow bound-claim ratio (numerator)",
+      "filter": "jsonPayload.event=\"tutor.two_pass.shadow\"",
+      "labels": [],
+      "value_field": "ratio_bound"
+    },
+    {
+      "id": "shadow-ratio-proposed",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 3 SLIs: shadow bound-claim ratio (denominator)",
+      "filter": "jsonPayload.event=\"tutor.two_pass.shadow\"",
+      "labels": [],
+      "value_field": "ratio_proposed"
+    },
+    {
+      "id": "shadow-decisions",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 3 SLIs: shadow abstention by reason",
+      "filter": "jsonPayload.event=\"tutor.two_pass.shadow\"",
+      "labels": [
+        "decision",
+        "reason"
+      ]
+    },
+    {
+      "id": "shadow-render-faults",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 3 SLIs: shadow render faults",
+      "filter": "jsonPayload.event=\"tutor.two_pass.render_failed\"",
+      "labels": [
+        "step",
+        "error"
+      ]
+    },
+    {
+      "id": "v1-runs",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 4 SLIs: V1 runs (hard-fail and flag rates)",
+      "filter": "jsonPayload.event=\"tutor.v1.run\"",
+      "labels": [
+        "mode",
+        "final",
+        "hard_fail"
+      ]
+    },
+    {
+      "id": "v1-latency",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 4 SLIs: V1 p95 latency",
+      "filter": "jsonPayload.event=\"tutor.v1.run\"",
+      "labels": [],
+      "value_field": "latency_ms"
+    },
+    {
+      "id": "v1-disagreements",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 4 SLIs: disagreement log",
+      "filter": "jsonPayload.event=\"tutor.v1.disagreement\"",
+      "labels": [
+        "with"
+      ]
+    },
+    {
+      "id": "v1-budget-exceeded",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 4 SLIs: V1 latency on top of the composition",
+      "filter": "jsonPayload.event=\"tutor.v1.budget_exceeded\"",
+      "labels": [
+        "step"
+      ]
+    },
+    {
+      "id": "v1-conflict-withheld",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 4 SLIs: V1.7 conflict withheld",
+      "filter": "jsonPayload.event=\"tutor.v1.legacy_guard_withheld\" AND jsonPayload.check_id=\"V1.7\"",
+      "labels": [
+        "surface"
+      ]
+    },
+    {
+      "id": "v2-runs",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: verification completion and time in each degraded mode",
+      "filter": "jsonPayload.event=\"tutor.v2.run\"",
+      "labels": [
+        "passed_v1",
+        "completed",
+        "panel_mode"
+      ]
+    },
+    {
+      "id": "v2-latency",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: p95 per stage (the panel)",
+      "filter": "jsonPayload.event=\"tutor.v2.run\"",
+      "labels": [],
+      "value_field": "latency_ms"
+    },
+    {
+      "id": "v2-cost",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: cost per response",
+      "filter": "jsonPayload.event=\"tutor.v2.run\"",
+      "labels": [],
+      "value_field": "cost_units"
+    },
+    {
+      "id": "gateway-call-latency",
+      "kind": "distribution",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: p95 per stage (the gateway call)",
+      "filter": "jsonPayload.event=\"gateway.call\"",
+      "labels": [
+        "adapter_id"
+      ],
+      "value_field": "latency_ms"
+    },
+    {
+      "id": "gateway-refused-calls",
+      "kind": "counter",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: a refused call",
+      "filter": "jsonPayload.event=\"gateway.call\" AND jsonPayload.outcome=\"refused\"",
+      "labels": [
+        "adapter_id"
+      ]
+    },
+    {
+      "id": "gateway-call-failures",
+      "kind": "counter",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: a failed call",
+      "filter": "jsonPayload.event=\"gateway.call_failed\"",
+      "labels": [
+        "kind"
+      ]
+    },
+    {
+      "id": "v2-budget-exceeded",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: the V2 shadow budget",
+      "filter": "jsonPayload.event=\"tutor.v2.budget_exceeded\"",
+      "labels": [
+        "step"
+      ]
+    },
+    {
+      "id": "v2-cache-unavailable",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: the cache's store unavailable",
+      "filter": "jsonPayload.event=\"tutor.v2.cache_unavailable\"",
+      "labels": [
+        "operation"
+      ]
+    },
+    {
+      "id": "v2-disagreements",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: disagreement",
+      "filter": "jsonPayload.event=\"tutor.v2.disagreement\"",
+      "labels": [
+        "v1_final",
+        "v2_would"
+      ]
+    },
+    {
+      "id": "v2-degraded",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 5 SLIs: time in each degraded mode",
+      "filter": "jsonPayload.event=\"tutor.v2.degraded\"",
+      "labels": [
+        "mode"
+      ]
+    },
+    {
+      "id": "v3-scan-deliveries",
+      "kind": "distribution",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: draws (deliveries)",
+      "filter": "jsonPayload.event=\"v3.scan\"",
+      "labels": [],
+      "value_field": "deliveries"
+    },
+    {
+      "id": "v3-scan-drawn-x6",
+      "kind": "distribution",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: draws (X6)",
+      "filter": "jsonPayload.event=\"v3.scan\"",
+      "labels": [],
+      "value_field": "drawn_x6"
+    },
+    {
+      "id": "v3-scan-drawn-x5",
+      "kind": "distribution",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: draws (X5)",
+      "filter": "jsonPayload.event=\"v3.scan\"",
+      "labels": [],
+      "value_field": "drawn_x5"
+    },
+    {
+      "id": "v3-double-review",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: double-review agreement",
+      "filter": "jsonPayload.event=\"v3.adjudicated\" AND jsonPayload.review_round=2",
+      "labels": [
+        "agreement"
+      ]
+    },
+    {
+      "id": "v3-tier1-stop",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: the tier-1 stop path",
+      "filter": "jsonPayload.event=\"tutor.v2.v3_stop\"",
+      "labels": [
+        "tier"
+      ]
+    },
+    {
+      "id": "v3-trigger-after-close",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: a trigger on a closed item",
+      "filter": "jsonPayload.event=\"v3.trigger_after_close\"",
+      "labels": []
+    },
+    {
+      "id": "v3-applied",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: applied labels",
+      "filter": "jsonPayload.event=\"v3.applied\"",
+      "labels": []
+    },
+    {
+      "id": "v3-gold-appended",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: the gold chain",
+      "filter": "jsonPayload.event=\"v3.gold_appended\"",
+      "labels": []
+    },
+    {
+      "id": "v3-flags",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: learner flags (development only)",
+      "filter": "jsonPayload.event=\"v3.flag_recorded\"",
+      "labels": [
+        "duplicate"
+      ]
+    },
+    {
+      "id": "v3-reviewer-actions",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: reviewer actions",
+      "filter": "jsonPayload.event_type=(\"v3.queue_read\" OR \"v3.scan_run\" OR \"v3.item_read\" OR \"v3.item_claimed\" OR \"v3.item_adjudicated\" OR \"v3.item_applied\" OR \"v3.metrics_read\")",
+      "labels": [
+        "event_type"
+      ]
+    },
+    {
+      "id": "v3-reviewer-refusals",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 6 SLIs: reviewer refusals",
+      "filter": "jsonPayload.event_type=\"authz.denied\"",
+      "labels": [
+        "details.required"
+      ]
+    },
+    {
+      "id": "http-requests",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: requests by route template and status",
+      "filter": "jsonPayload.event=\"http.request\"",
+      "labels": [
+        "method",
+        "route",
+        "status"
+      ]
+    },
+    {
+      "id": "http-request-latency",
+      "kind": "distribution",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: latency by route template",
+      "filter": "jsonPayload.event=\"http.request\"",
+      "labels": [
+        "method",
+        "route"
+      ],
+      "value_field": "latency_ms"
+    },
+    {
+      "id": "db-dead-connections",
+      "kind": "counter",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: dead pool connections closed (DI-21)",
+      "filter": "jsonPayload.event=\"db.pool.dead_connection_closed\"",
+      "labels": [
+        "cause"
+      ]
+    },
+    {
+      "id": "gateway-budget-exhausted",
+      "kind": "counter",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: spend at cap (AC-11-8)",
+      "filter": "jsonPayload.event=\"gateway.budget_exhausted\"",
+      "labels": [
+        "registry",
+        "window",
+        "provider"
+      ]
+    },
+    {
+      "id": "gateway-rate-limited",
+      "kind": "counter",
+      "resource": "any",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: the shared provider call rate",
+      "filter": "jsonPayload.event=\"gateway.rate_limited\"",
+      "labels": [
+        "registry",
+        "provider"
+      ]
+    },
+    {
+      "id": "vitals-ingest-refusals",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 11 SLIs: web-vitals ingest refusals",
+      "filter": "jsonPayload.event=(\"vitals.legacy_refused\" OR \"vitals.unmapped_path_rejected\" OR \"vitals.duplicate_metric_id\")",
+      "labels": [
+        "metric_name"
+      ]
+    }
+  ]
+}

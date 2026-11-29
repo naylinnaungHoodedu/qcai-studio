@@ -1,0 +1,35 @@
+# Incident process (Phase 11; plan 13.8)
+
+**Provisional.** This process is filed for exit P ("SLOs, runbooks, RACI filed"). It binds once D-18 assigns the roles. Until then, one person holds every role (A-9; `docs/operations/raci.md`).
+
+## Severities
+
+Plan 13.8 (L2412-2413) defines the severities. Quoted verbatim:
+
+> SEV-1 unverified or licensed content delivered, data exposure, outage; SEV-2 SLO breach; SEV-3 single-learner defect; SEV-1/2 post-mortems go in the tracked log [Decision D-13].
+
+A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line.md`) is always a SEV-1. A privacy incident is declared as a SEV-1 (plan L2405, privacy incidents 0).
+
+## Routing
+
+The routing is set for one maintainer (plan L1792 residual, "alert fatigue with one maintainer"; `infra/monitoring/notification-channels.md`):
+
+| Severity | Notification | Response |
+|---|---|---|
+| SEV-1 | `sev1-page` pages the Platform Owner | Start the runbook at once. Hold every release and promotion until the trigger is cleared. |
+| SEV-2 | `sev2-daily-digest`: one GitHub issue a day lists the SEV-2 alerts | Triage each alert that working day, using its runbook. |
+| SEV-3 | `sev3-ticket`: one GitHub issue per alert | Fix it in the normal flow. |
+
+The burn policies in the configuration package decide which SLO alerts page. A fast burn uses the page policy (SEV-1) and a slow burn uses the ticket policy (SEV-3). A breach of the objective is a SEV-2 (`docs/operations/slo.md`).
+
+## Steps
+
+1. **Declare.** Give the incident an id `INC-YYYY-MM-DD` (the UTC date it started; add a suffix for a second incident on the same day). Add a row to `docs/operations/incidents/INDEX.md` with the severity and status `open`.
+2. **Respond.** Follow the runbook of the alert that fired (`infra/cloudrun/runbooks/<alert-id>.md`). An incident that no alert caught uses the runbook nearest to it, and the record notes that no alert caught it.
+3. **Change production only under the freeze.** While the deployment freeze holds, a production change is either a remediation release under `infra/cloudrun/FREEZE.md` or an emergency change by the project owner. An emergency change is recorded there as a dated entry, with a SEV-1 incident record, within 24 hours (`infra/cloudrun/FREEZE.md`, emergency changes). Roll back by digest (`infra/cloudrun/deployment.md`).
+4. **Record.** A SEV-1 incident record is filed within 24 hours of the start, matching FREEZE.md. Every SEV-1 and SEV-2 incident gets a post-mortem, which goes in the tracked log (`docs/operations/incidents/INDEX.md`; D-13). The record names the trigger, the timeline in UTC, the impact, the cause, the change made (with its commit, digest and revision), the verification and the corrective actions. It never contains a learner identifier, an email address, a secret or licensed text: the same rule as the logs (design E18).
+5. **Close.** Close the incident once its runbook's Verify step holds, and set its row in the index to `resolved` with the time. Open corrective actions stay listed in the row until they are done.
+
+## What this process does not claim
+
+No alert policy, uptime check or notification channel exists yet, because each is a cloud write under D-05 (`infra/monitoring/README.md`). Until they are created, an incident is found by the daily domain monitor, by the CI run status of main, by a probe run by hand, or by a report.
