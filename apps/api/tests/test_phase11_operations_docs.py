@@ -178,3 +178,28 @@ def test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05():
     for write in ("gcloud sql instances clone", "gcloud sql backups restore", "gcloud sql instances delete", "gcloud sql users set-password",
                   "gcloud run jobs update", "gcloud scheduler jobs pause"):
         assert any(line.startswith(write) and line.rstrip().endswith(WRITE_MARK) for line in lines), write
+
+
+# Build plan C12 (p11A_build_plan.md section 3): "Every gcloud line marked "cloud write, D-05 approval"." The read mark is
+# a deviation from it, so the runbook records it wherever a read mark is used, for C16's spec-conflict record.
+MARKS_RECORD = "**The two marks (a deviation from build plan C12, recorded for C16's spec-conflict and deviation record).**"
+
+
+def test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan():
+    runbook = _read(DR_RUNBOOK)
+    drill = _read(REPO_ROOT / "scripts" / "restore_drill.py")
+    gcloud_lines = [line.rstrip() for line in runbook.splitlines() if GCLOUD_COMMAND.search(line)]
+    # Only the plan's mark and the read mark exist; nothing else stands in for an approval.
+    assert gcloud_lines and all(line.endswith((WRITE_MARK, READ_MARK)) for line in gcloud_lines)
+    plan_body = drill.split("def tier_c_plan", 1)[1].split("\ndef ", 1)[0]
+    read_mark_used = any(line.endswith(READ_MARK) for line in gcloud_lines) or "{READ_MARK}" in plan_body
+    records = [paragraph for paragraph in runbook.split("\n\n") if paragraph.startswith(MARKS_RECORD)]
+    # The record exists exactly when a read mark is used: an unrecorded deviation, or a stale record, fails.
+    assert len(records) == (1 if read_mark_used else 0), records
+    if read_mark_used:
+        record = records[0]
+        for needed in ("Build plan C12 marks every `gcloud` line `cloud write, D-05 approval`.", "A `list` or `describe` writes nothing",
+                       "a cloud read of the real project", "Every other `gcloud` line keeps the plan's mark.",
+                       "no cloud call of either kind (build plan scope fence 3)"):
+            assert needed in record, needed
+        assert "deviation from build plan C12" in drill.split('"""', 2)[1]

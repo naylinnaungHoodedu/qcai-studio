@@ -2,6 +2,8 @@
 
 **Provisional.** The objectives and the drill rules are package v9's `operations.dr` (PD-81), provisional until D-06. Phase 11 has run no Tier C drill: AC-11-7 is not evidenced (DI-154), and the in-repository tooling and order are a mechanism proven in CI (Tier L). Every command of the gcloud CLI below is marked: `cloud write, D-05 approval` (it needs the Platform Owner and a D-05 approval) or `cloud read, owner approval` (a read of the real project, approved by its owner). Nothing here is run by CI except Tier L.
 
+**The two marks (a deviation from build plan C12, recorded for C16's spec-conflict and deviation record).** Build plan C12 marks every `gcloud` line `cloud write, D-05 approval`. A `list` or `describe` writes nothing: it is a cloud read of the real project, so it is marked as needing the owner's approval, not a D-05 write approval. Every other `gcloud` line keeps the plan's mark. Slice 11-A makes no cloud call of either kind (build plan scope fence 3): this runbook and `python scripts/restore_drill.py plan` print the commands only.
+
 ## Scope
 
 The database tier: the Cloud SQL instance `qcai-db` (PostgreSQL 16) with every table of the API's schema, the Alembic stamp and the database triggers. The images are not restored: they are redeployed by digest from the registry (`infra/cloudrun/deployment.md`). The table set is read from the schema by `scripts/restore_drill.py`, never written down as a number (the Phase 0 drill had 16 tables; the schema has grown since, R-37).

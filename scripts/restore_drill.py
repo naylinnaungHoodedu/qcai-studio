@@ -25,7 +25,8 @@ Modes:
       database listing is read to confirm it, and the report states the drill's lifetime. Exit 1 when a step fails.
   plan
       Prints the Tier C steps (Cloud SQL): each gcloud command is marked as a cloud write needing D-05 approval, or as
-      a cloud read needing owner approval. Nothing is run.
+      a cloud read needing owner approval (a list; the read mark is a deviation from build plan C12, which marks every
+      gcloud line as a cloud write, recorded in the runbook's "two marks" paragraph). Nothing is run.
 
 The database is named by DATABASE_URL in the environment only. No option takes a URL and any argument that holds "://"
 is refused, so a URL with its password never reaches a command line or a shell history. pg_dump and pg_restore receive

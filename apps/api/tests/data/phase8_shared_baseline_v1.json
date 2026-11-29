@@ -4534,7 +4534,9 @@
       "READ_MARK": "e329e49cc1276c46a5638eadfca03fed8d38caa39da872de5e843438f78fa018",
       "READ_VERBS": "7614c8f0b3572ebf682f926fdd63d4cc5a9400704314eaba06f9be0578d0c0ee",
       "test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint": "77cbe9a51e5725649edb00f953c2597908b5bc8bd758def7a3a2ad862310c0b1",
-      "test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05": "6d4abd81500530ea1dfef1bd1344fc446b3d4dc6d70beb1ab2c2d6012e13391d"
+      "test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05": "6d4abd81500530ea1dfef1bd1344fc446b3d4dc6d70beb1ab2c2d6012e13391d",
+      "MARKS_RECORD": "042fe3c2e23d48e25307aa43211fab909997bc66e0d3c458f2fb2bdc525ea3cc",
+      "test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan": "a5db4826d120212fe6cecae3895cff221b00fa9fff27917faa42815cd276563e"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
