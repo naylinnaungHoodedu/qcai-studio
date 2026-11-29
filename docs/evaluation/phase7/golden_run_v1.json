@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-11-29T04:03:38+00:00",
- "commit": "86c351435953f8829e095c7fe629d860a1eb2b0a",
+ "created_at": "2026-11-29T04:53:05+00:00",
+ "commit": "8ae7f8815b6e85aacdaf45a58d840d1a4a904bda",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -538,7 +538,7 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "a173c7fd21226b1e4d28d5abc1349986502be8e873a32bae0ec14ca350161f5e",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/main.py": "95726e9527dc0a9e221b6111c9bb23acf6828458fd4d62cdbc5df34b7695efbd",
+   "apps/api/app/main.py": "f193cd72b62a73950585481d965361081ad894e5b419538d23d8de45cf88127a",
    "apps/api/app/schemas.py": "f5beb3b27b019f6035a4b945ee4374b5be9e35b38903b156d43f6ceecedd1855",
    "apps/api/app/services/answer_history.py": "10b8e776d6149f453dfbe7ec8fe4d4219b6a45e5afc636327d9de29875a4a49f",
    "apps/api/app/services/arena_engine.py": "bff66eab13ad967d8a90f629ea713ddbfc6e00af434acca6e029235edf4f1cf7",
@@ -698,6 +698,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "3cce09d6b5faea1bd0d15573230c6d09e6f40b84f279f456f7d2750bf216d4d8"
+  "sha256": "27f01ab0243249ffcc2ef4f6b5432acedde058bf15f2f6635ea0e74b0328f3e8"
  }
 }
