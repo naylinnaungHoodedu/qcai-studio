@@ -351,6 +351,70 @@ def test_rate_limit_store_error_returns_rate_limit_unavailable_with_no_spend(cap
     assert GATEWAY_METRICS.snapshot()["calls"] == {f"{fake.adapter_id}:refused": 1}
 
 
+def _http_member(gateway, seen: list):
+    """A PAID member served by HttpJsonAdapter over httpx.MockTransport (no network) on this gateway: its first attempt
+    is answered 503 (a retryable status) and every later one 200, and caps.max_retries allows one retry."""
+    from app.gateway.adapters import HttpJsonAdapter
+
+    spec = fake_spec("test-family", provider=PAID, endpoint="https://verifier.invalid/v1", auth_header="x-api-key",
+                     secret_ref="TEST_PROVIDER_KEY", max_retries=1)
+    ok = {"output": {"verdict": "SUPPORTED", "ehmf_type": None, "span_id": "span-" + "a" * 64}, "usage": {"cost_units": 1}}
+
+    def handler(http_request: httpx.Request) -> httpx.Response:
+        seen.append(http_request)
+        return httpx.Response(503) if len(seen) == 1 else httpx.Response(200, json=ok)
+
+    gateway._adapters[spec.adapter_id] = HttpJsonAdapter(spec, secret_store=FakeSecretStore({"TEST_PROVIDER_KEY": "test-key-0123456789"}),
+                                                         transport=httpx.MockTransport(handler), sleep=lambda seconds: None)
+    return spec
+
+
+@pytest.mark.parametrize("fault", [None, "store"])
+def test_a_retry_takes_the_shared_call_rate_and_a_refused_retry_is_refused_without_a_stop(fault, caplog, monkeypatch, no_policy):
+    from sqlalchemy.exc import OperationalError
+
+    from app.core.rate_limit_storage import DatabaseStorage
+    from app.gateway.controls import stop_rows
+    from app.gateway.gateway import GatewayRefused, GatewayStopped
+
+    # Design E22d: every attempt an adapter sends, a retry included, takes one call of the provider's shared rate before
+    # it is sent. A retry the rate refuses (rate_limited) or cannot read (rate_limit_unavailable) is not sent, and the
+    # call is refused (GatewayRefused): never the budget_breach stop a budget-refused retry gives, never a silent bypass.
+    caplog.set_level(logging.INFO, logger="qcai.gateway")
+    settings = Settings(model_egress_providers=[PAID])
+    first, second = _instances(_package(rates={"fake": 1000, PAID: 1 if fault is None else 1000, "openai-embeddings": 1000}),
+                               settings=settings)
+    seen: list = []
+    spec = _http_member(first, seen)
+    _http_member(second, [])
+    if fault == "store":
+        real_incr = DatabaseStorage.incr
+        taken = []
+
+        def incr_then_down(self, *args, **kwargs):
+            taken.append(1)
+            if len(taken) > 1:  # the first attempt's call is taken; the retry's store write fails
+                raise OperationalError("UPDATE rate_limit_counters", {}, Exception("database unavailable"))
+            return real_incr(self, *args, **kwargs)
+
+        monkeypatch.setattr(DatabaseStorage, "incr", incr_then_down)
+    assert first.eligible([spec], settings=settings) == [spec]
+    with pytest.raises(GatewayRefused) as excinfo:
+        first.verify(spec, _claim_item(), context=None)
+    expected = "rate_limited" if fault is None else "rate_limit_unavailable"
+    assert not isinstance(excinfo.value, GatewayStopped) and expected in str(excinfo.value)
+    # The retry was not sent: the transport saw the first attempt alone, and only its units are spent.
+    assert len(seen) == 1 and _day_spent() == spec.cost_units_per_call
+    assert first.state == second.state == "open" and first.stop_reason is None and stop_rows() == []
+    assert _events(caplog, "gateway.stopped") == [] and _events(caplog, "gateway.budget_exhausted") == []
+    calls = [(line["outcome"], line["cost_units"]) for line in _events(caplog, "gateway.call")]
+    assert calls == [("error", spec.cost_units_per_call)]
+    assert _events(caplog, f"gateway.{expected}") == [{"event": f"gateway.{expected}", "registry": "development", "provider": PAID}]
+    if fault is None:
+        # The rate is shared: the first instance's one call this minute spends it for the second instance too.
+        assert second.ineligible_reason(spec, settings=settings) == "rate_limited"
+
+
 def _embedding_reply(http_request: httpx.Request) -> httpx.Response:
     inputs = json.loads(http_request.content)["input"]
     return httpx.Response(200, json={"data": [{"index": index, "embedding": [0.5, float(index)]} for index in range(len(inputs))]})

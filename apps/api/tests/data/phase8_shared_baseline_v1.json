@@ -4481,7 +4481,9 @@
       "test_embeddings_follow_the_same_windows_and_limits": "3e1773fd1b255a07de2b4fab2337dd7bd1cf6b3b70a343f19016aefdde307683",
       "test_absent_window_value_refuses_without_spend": "e528d0ad522cde7d6fcce05e2140e69dd24b550288c4ae58f8608f0210347844",
       "_call_counts": "3a47dc5f4a5d408f29958b6864fbe33522ebcbda777ebe81fd411e89f69906c2",
-      "test_development_fake_provider_rate_is_not_hit_by_the_fixture_suites": "6d113b01d049b4887b0d001d062c2443c7713dac6a8deac57b35759258537a4d"
+      "test_development_fake_provider_rate_is_not_hit_by_the_fixture_suites": "6d113b01d049b4887b0d001d062c2443c7713dac6a8deac57b35759258537a4d",
+      "_http_member": "b12cf388796b5a0cbaf2c6a2dc754b077589af1a08f62010a7e9dfda396f9f4a",
+      "test_a_retry_takes_the_shared_call_rate_and_a_refused_retry_is_refused_without_a_stop": "75107cd0466b41da7d079e081db99e7eb3833aff991174c6e0bf47c72278761f"
     }
   },
   "removed_on_main": [],
