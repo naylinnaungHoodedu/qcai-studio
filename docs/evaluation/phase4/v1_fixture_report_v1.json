@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-11-29T05:51:29+00:00",
- "commit": "7848ff4f02bfcd887f1d692deea2a60fd47dd3e0",
+ "created_at": "2026-11-29T09:00:43+00:00",
+ "commit": "b40c60fda24868f3e52e1dcd97f4a9419eac997f",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 5.018,
+    "p95_ms": 6.992,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 5.226,
+    "p95_ms": 3.45,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 4.245,
+  "p95_ms": 3.673,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2549,7 +2549,7 @@
   "rule": "imported-repository-modules-sha256-lf-v1",
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
-   "apps/api/app/core/config.py": "dfba32b11ed2cfecff7684f7cd49052de322b0916d3c8aec50058d8d29662b74",
+   "apps/api/app/core/config.py": "e57250d32f77e1918486617efe7f7c1efd9e4d955ff250a0e52c1075ba73ea3b",
    "apps/api/app/core/config_package.py": "84ce2d3238b0368d3ffdb0f8c8e3fb8969a1952b5206face769d06622c6077f2",
    "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
@@ -2630,6 +2630,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "c95eac25cd2e342b2a3de1052db1e3bd308a8b3fa6174a4ff48f1b222f5a9e85"
+  "sha256": "5a3c7f7784c9e93cd125769df6a01688a41b45205cbb4836b51122560066148e"
  }
 }

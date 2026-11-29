@@ -6,7 +6,7 @@
   "inputs": {
     "files": {
       "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
-      "apps/api/app/core/config.py": "dfba32b11ed2cfecff7684f7cd49052de322b0916d3c8aec50058d8d29662b74",
+      "apps/api/app/core/config.py": "e57250d32f77e1918486617efe7f7c1efd9e4d955ff250a0e52c1075ba73ea3b",
       "apps/api/app/core/config_package.py": "84ce2d3238b0368d3ffdb0f8c8e3fb8969a1952b5206face769d06622c6077f2",
       "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
@@ -111,7 +111,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "fad4f7f2108ce24631dc0938024d7f732d9de97f6273ac745226591af86c1a48"
+    "sha256": "959d5190f80342b7c5d3200aa2a7025c76b6bd60d398658e0940ddb553dbacd5"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",

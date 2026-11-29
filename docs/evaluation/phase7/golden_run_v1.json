@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-11-29T05:52:43+00:00",
- "commit": "7848ff4f02bfcd887f1d692deea2a60fd47dd3e0",
+ "created_at": "2026-11-29T09:02:13+00:00",
+ "commit": "b40c60fda24868f3e52e1dcd97f4a9419eac997f",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -480,7 +480,7 @@
    "apps/api/app/api/__init__.py": "77b5cc12c7bac30b4b391aab4269e168a308f0a3379494b345513b1d5b24ab5c",
    "apps/api/app/api/routes/__init__.py": "1305f814e8f8be80ab66bc6eafe75c28bb5ebf87aca416fdedaa8f46886c49ce",
    "apps/api/app/api/routes/admin.py": "a06eb9e64281ba7094d97ccb6edcbb221ec12b766b28e8ff86ae28fb9bf5c27e",
-   "apps/api/app/api/routes/analytics.py": "e3bed57c39c8bc04289ebb0ec506b81ae7cc5beebba2135df767d414b7e1d08a",
+   "apps/api/app/api/routes/analytics.py": "4198bf45000ea7add00cb15f55b9d5d3d61354c26cfcce21bfc9314e657fcce1",
    "apps/api/app/api/routes/arena.py": "f87c2a1c447cced3217601da6b94407e74916dd1a6b07f75991a8df6ab155fb3",
    "apps/api/app/api/routes/assets.py": "53a90c6fc0b5ed01011ef8af3ce03ea54df4058dce853abacb770fd6bfa7cd29",
    "apps/api/app/api/routes/assistant.py": "59b53e9283d56df598bbf765e8e0a1afdff300ddc1302c563cb3107f7cdc5082",
@@ -502,7 +502,7 @@
    "apps/api/app/core/auth.py": "b85a04e2fdbc6f34cc55818d8c63de8296049d3d08afc4b0b83761f81ed9ff2d",
    "apps/api/app/core/authorization.py": "a43870667f9b18212820313b47c404f9f7929dbe9eb96cd5109d5bfff32926bb",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
-   "apps/api/app/core/config.py": "dfba32b11ed2cfecff7684f7cd49052de322b0916d3c8aec50058d8d29662b74",
+   "apps/api/app/core/config.py": "e57250d32f77e1918486617efe7f7c1efd9e4d955ff250a0e52c1075ba73ea3b",
    "apps/api/app/core/config_package.py": "84ce2d3238b0368d3ffdb0f8c8e3fb8969a1952b5206face769d06622c6077f2",
    "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
@@ -699,6 +699,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "8d25ea9fb1136af9670a91df51837cdc43f1e6a7e751bc9888a0edce40a628da"
+  "sha256": "d98134739b7e01c8b39128794e3cdcdc3e6507d43441f77d7de3d2eff2896caa"
  }
 }
