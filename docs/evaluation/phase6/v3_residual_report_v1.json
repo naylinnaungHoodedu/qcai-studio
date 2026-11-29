@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-11-29T00:29:49+00:00",
- "commit": "75a80d0f6b8c613305cd2ce68642d04bf3204689",
+ "created_at": "2026-11-29T04:02:43+00:00",
+ "commit": "86c351435953f8829e095c7fe629d860a1eb2b0a",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -100,7 +100,7 @@
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
    "apps/api/app/core/source_assets.py": "1889e9d025697c0d928b6e068325c0569adc7b8a802394a6dd3750f451e39ce5",
-   "apps/api/app/core/structured_logging.py": "d16ceaad92c629f2148f560bcdc5cd9c18bb90a64bd52766e2a6b0b3431a011b",
+   "apps/api/app/core/structured_logging.py": "2fd5e00eff6f8b9c465aca053b0804ef88530d7df5ec6e4410d7846cec9f8f32",
    "apps/api/app/db_models.py": "695a33f0cf4d343ef2d55bd726b95ea0660f24a8bf7ba7a8cca44832940f727b",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
@@ -172,6 +172,6 @@
    "apps/api/app/services/v3/triggers.py": "7634c7eb14f7c98aab3516648e2c7a597b51e8a8fa1232cdf430e43ea32b89e0",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "6922386b05b259338ac6c8fe3d165de1266833aa23efa4c4cc6c3f7337b40ddc"
+  "sha256": "093dbe4f329df39b5574360d2a2472968d99a4a0349efcb4f6f045b2a236fe01"
  }
 }

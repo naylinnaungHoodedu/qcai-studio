@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-11-29T00:30:06+00:00",
- "commit": "75a80d0f6b8c613305cd2ce68642d04bf3204689",
+ "created_at": "2026-11-29T04:03:38+00:00",
+ "commit": "86c351435953f8829e095c7fe629d860a1eb2b0a",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -508,7 +508,7 @@
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-   "apps/api/app/core/log_events.py": "ce2f35c98d4361f1469a808554dcba6ae2993c41477da6d655b41dc3ef0aa1e6",
+   "apps/api/app/core/log_events.py": "a5e03eeccb7652adae41a0757d0d8d15092668ba9d8a4eec3f40f545af94786c",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
    "apps/api/app/core/manifest_v2.py": "68648be870c49c6182c96fa30c2e28edfb321f251cfcb56d3e426367bbb3bab2",
    "apps/api/app/core/near_duplicates.py": "8372da8c05dcba86593bdb307c4066cb784dafced8c660fc436bae5372e56aab",
@@ -520,7 +520,7 @@
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
    "apps/api/app/core/source_assets.py": "1889e9d025697c0d928b6e068325c0569adc7b8a802394a6dd3750f451e39ce5",
-   "apps/api/app/core/structured_logging.py": "d16ceaad92c629f2148f560bcdc5cd9c18bb90a64bd52766e2a6b0b3431a011b",
+   "apps/api/app/core/structured_logging.py": "2fd5e00eff6f8b9c465aca053b0804ef88530d7df5ec6e4410d7846cec9f8f32",
    "apps/api/app/db_models.py": "695a33f0cf4d343ef2d55bd726b95ea0660f24a8bf7ba7a8cca44832940f727b",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
@@ -538,7 +538,7 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "a173c7fd21226b1e4d28d5abc1349986502be8e873a32bae0ec14ca350161f5e",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/main.py": "67f9bff9b91b41a236ef2bba388ff7f1b4b9f886c9cd357fa8e29bb359cfd223",
+   "apps/api/app/main.py": "95726e9527dc0a9e221b6111c9bb23acf6828458fd4d62cdbc5df34b7695efbd",
    "apps/api/app/schemas.py": "f5beb3b27b019f6035a4b945ee4374b5be9e35b38903b156d43f6ceecedd1855",
    "apps/api/app/services/answer_history.py": "10b8e776d6149f453dfbe7ec8fe4d4219b6a45e5afc636327d9de29875a4a49f",
    "apps/api/app/services/arena_engine.py": "bff66eab13ad967d8a90f629ea713ddbfc6e00af434acca6e029235edf4f1cf7",
@@ -681,7 +681,7 @@
    "apps/api/app/services/v3/views.py": "da360bac41fce93cfd280777a23278e8fd2c938b47b65186be6b525a44a7bef3",
    "apps/api/app/workers/__init__.py": "02aec8417e7d3735c6ed123265ce96dfd24979f377f386eea5b39a6235075ab7",
    "apps/api/app/workers/analytics.py": "bf864358b5d7914cd00dd5b5d29534245223149b911066fc3e5265d5de281485",
-   "apps/api/app/workers/common.py": "9e845793d647594e4e5eb4750e6643e324acb7157511e49e6873f7f750ad6cab",
+   "apps/api/app/workers/common.py": "9cf863579f4b3ede8addbc46b4832536425c9f6abb16ed3b9b1ba455f1e1a46a",
    "apps/api/app/workers/ehmf.py": "62c2957c3a60e6c0df86b1aecd7d7305ab7791daae7ceeba218801d15fe7abd3",
    "apps/api/app/workers/gateway_stop.py": "19084130e582ff8277b67e2154dc0c8417c8d770cc0b66e8c7cefa43da3c8011",
    "apps/api/app/workers/ingestion.py": "c12cebc6dee474f2c961dad2f5e6bf3a206e86f5d7ee2e6af35ffd2dff845770",
@@ -698,6 +698,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "f6b774ac78a3199550d055268e29d6398a23016a1de0787ee0d5ce82bcc4f3ac"
+  "sha256": "3cce09d6b5faea1bd0d15573230c6d09e6f40b84f279f456f7d2750bf216d4d8"
  }
 }
