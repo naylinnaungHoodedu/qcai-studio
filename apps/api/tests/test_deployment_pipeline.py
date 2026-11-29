@@ -249,6 +249,30 @@ def test_without_execute_nothing_is_changed(monkeypatch, capsys):
     assert "Plan only. Nothing was changed" in capsys.readouterr().out
 
 
+def test_the_deploy_plan_names_the_record_step_with_a_backup_id(monkeypatch, capsys):
+    # A record without --backup-id fails (test_record_flags_missing_backup_id), so the deploy's own step 5, printed and in
+    # its docstring, passes one; filled in, the printed command is one the record accepts.
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
+    step = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
+    assert step == f"5. record: python scripts/deployment_record.py --commit {COMMIT} --backup-id <backup id> --write deploy/records"
+    assert "deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records" in deploy.__doc__
+    arguments = step.removeprefix("5. record: python scripts/deployment_record.py ").replace("<backup id>", "1764000000000").split()
+    called = {}
+
+    class Stop(Exception):
+        pass
+
+    def stop_before_any_read(commit, project, region, services, now, backup_id=None):
+        called.update(commit=commit, backup_id=backup_id)
+        raise Stop
+
+    monkeypatch.setattr(record, "build_record", stop_before_any_read)
+    with pytest.raises(Stop):
+        record.main(arguments)
+    assert called == {"commit": COMMIT, "backup_id": "1764000000000"}
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

@@ -11,7 +11,12 @@ at all. The rule reads each script's syntax tree (never runs it) and sorts every
   list, get, ...); an argv whose program or verb cannot be read is treated as a write (fail closed). A write may reach a
   process call only inside an `if <x>.execute:` block or after an early `if not <x>.execute: ... return` guard at the top
   level of the function, at some call on its path (deploy_by_digest.py's real form, M 5.7). Printing a command is not a
-  process call and is allowed.
+  process call and is allowed. A call to a function of another repository module (a scripts/ sibling or the app
+  package, the modules the plan-only walk follows) that reaches a process call, there or through further modules, is a
+  process call too: deploy_by_digest._gcloud, deployment_record.gcloud_json and its describe_* reads,
+  restore_drill.run_pg_tool. A script that makes one is execute-capable even with no process API of its own, and the
+  argv is followed into the helper, so a write it passes outside --execute fails (unless the helper itself holds the
+  guard). A reference to such a helper that is not a call (passed or bound as a value) is an unreadable argv: a write.
 - Plan-only, named here: rollback_by_digest.py, monitoring_config.py, synthetic_probe.py, and stage_assets.py (owned by
   slice 11-D; absent allowed until then). Write verbs may appear as printed text (the --plan output E2, E19 and E21
   require), but the script, and every module of this repository it imports (scripts/ siblings and the app package,
@@ -22,7 +27,8 @@ at all. The rule reads each script's syntax tree (never runs it) and sorts every
 
 A script in none of the three classes holds no gcloud or gsutil write verb at all, in any string. Docstrings and comments
 are ignored everywhere. Limits (stated, not hidden): a process API reached by getattr with a computed name, by eval or by a
-third-party package is outside an AST rule; the gate refuses the literal forms (getattr(os, "system"),
+third-party package, and a repository helper reached by getattr or through a module object passed at run time, are
+outside an AST rule; the gate refuses the literal forms (getattr(os, "system"),
 __import__("subprocess"), importlib.import_module("subprocess")).
 """
 
@@ -68,6 +74,7 @@ class Invocation:
 
     items: tuple
     sites: tuple
+    inner_guarded: bool = False  # the repository helper it reaches holds the --execute guard itself
 
     @property
     def program(self) -> frozenset[str] | None:
@@ -138,6 +145,7 @@ class Script:
                 values = self._literal_strings(node.value)
                 if values is not None:
                     self.constants[node.targets[0].id] = values
+        self._summaries: dict[str, list[tuple[tuple, bool]]] = {}
         self.aliases: dict[str, str] = {}
         for node in ast.walk(self.tree):
             if isinstance(node, ast.Import):
@@ -208,6 +216,78 @@ class Script:
 
     def direct_process_calls(self) -> list[ast.Call]:
         return [node for node in ast.walk(self.tree) if isinstance(node, ast.Call) and self.is_process_name(self.dotted(node.func))]
+
+    # --- repository helpers: functions of other repository modules that reach a process call ---
+
+    def helper_target(self, func: ast.AST, repo: Repository | None, active: frozenset = frozenset()):
+        """(module, function) when `func` names a function of another repository module that reaches a process call."""
+        if repo is None:
+            return None
+        dotted = self.dotted(func)
+        if not dotted or "." not in dotted:
+            return None
+        module, _, name = dotted.rpartition(".")
+        other = repo.script(module)
+        if other is None or other is self or name not in other.functions:
+            return None
+        callee = other.functions[name]
+        return (other, callee) if other.summary(callee, repo, active)[0] else None
+
+    def _callee(self, call: ast.Call, repo, active: frozenset):
+        if isinstance(call.func, ast.Name) and call.func.id in self.functions and call.func.id not in self.aliases:
+            return self, self.functions[call.func.id]
+        return self.helper_target(call.func, repo, active)
+
+    def summary(self, fn, repo, active: frozenset = frozenset()) -> tuple[list[tuple[tuple, bool]], bool]:
+        """Every argv that function `fn` passes to a process call, here or through the functions it calls (in this module
+        and in other repository modules), in terms of its own parameters, each with whether `fn`'s path to it holds the
+        --execute guard. The flag says a cycle or the depth limit cut the walk (such a result is not cached)."""
+        if fn.name in self._summaries:
+            return self._summaries[fn.name], False
+        key = (self.name, fn.name)
+        if key in active or len(active) > 8:
+            return [], True
+        active = active | {key}
+        out: list[tuple[tuple, bool]] = []
+        cut = False
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call) or self.enclosing_function(node) is not fn:
+                continue
+            guarded = self.behind_execute(fn, node)
+            if self.is_process_name(self.dotted(node.func)):
+                argv = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "args"), None)
+                template = self.template(argv, fn)
+                out.append((tuple(template if template is not None else [SPLAT_UNKNOWN]), guarded))
+                continue
+            target = self._callee(node, repo, active)
+            if target is None or target[1] is fn:
+                continue
+            other, callee = target
+            inner, inner_cut = other.summary(callee, repo, active)
+            cut = cut or inner_cut
+            out += [(tuple(self.substitute(items, callee, node, fn)), held or guarded) for items, held in inner]
+        if not cut:
+            self._summaries[fn.name] = out
+        return out, cut
+
+    def helper_uses(self, repo) -> list[tuple]:
+        """(call or reference, module, function) for every use of a repository helper that reaches a process call."""
+        found = []
+        called = {id(node.func) for node in ast.walk(self.tree) if isinstance(node, ast.Call)}
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Call):
+                target = self.helper_target(node.func, repo)
+                if target is not None:
+                    found.append((node, *target))
+            elif isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and id(node) not in called:
+                if isinstance(self.parents.get(node), ast.Attribute):
+                    continue  # the inner part of a longer dotted name
+                if isinstance(node, ast.Name) and node.id not in self.aliases:
+                    continue
+                target = self.helper_target(node, repo)
+                if target is not None:
+                    found.append((node, *target))
+        return found
 
     # --- values ---
 
@@ -340,33 +420,46 @@ class Script:
             bound[args.vararg.arg] = ast.List(elts=extras, ctx=ast.Load())
         return bound
 
-    def invocations(self) -> list[Invocation]:
+    def substitute(self, items, callee, call: ast.Call, caller) -> list:
+        """`items` (in `callee`'s parameters) with each parameter replaced by what `call`, inside `caller`, passes."""
+        bound = self.bind(callee, call)
+        substituted = []
+        for item in items:
+            if item[0] == "param":
+                substituted.append(self.item(bound.get(item[1]), caller))
+            elif item[0] == "splat":
+                substituted += self.template(bound.get(item[1]), caller) or [SPLAT_UNKNOWN]
+            else:
+                substituted.append(item)
+        return substituted
+
+    def invocations(self, repo: Repository | None = None) -> list[Invocation]:
+        """Every argv that reaches a process call: this module's own and, with `repo`, every argv it passes to a
+        repository helper that reaches one."""
         found = []
         for call in self.direct_process_calls():
             fn = self.enclosing_function(call)
             argv = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "args"), None)
             template = self.template(argv, fn)
             found += self._expand(template if template is not None else [SPLAT_UNKNOWN], fn, ((fn, call),), 0)
+        for node, other, callee in self.helper_uses(repo) if repo is not None else []:
+            fn = self.enclosing_function(node)
+            if not isinstance(node, ast.Call):  # the helper passed or bound as a value: its argv cannot be read
+                found += self._expand([SPLAT_UNKNOWN], fn, ((fn, node),), 0)
+                continue
+            for items, held in other.summary(callee, repo)[0]:
+                found += self._expand(self.substitute(items, callee, node, fn), fn, ((fn, node),), 0, inner_guarded=held)
         return found
 
-    def _expand(self, items: list, fn, sites: tuple, depth: int) -> list[Invocation]:
+    def _expand(self, items: list, fn, sites: tuple, depth: int, inner_guarded: bool = False) -> list[Invocation]:
         referenced = {item[1] for item in items if item[0] in ("param", "splat")}
         callers = self.call_sites(fn.name) if fn is not None and referenced and depth < 8 else []
         if not callers:
             resolved = [UNKNOWN if item[0] == "param" else SPLAT_UNKNOWN if item[0] == "splat" else item for item in items]
-            return [Invocation(tuple(resolved), sites)]
+            return [Invocation(tuple(resolved), sites, inner_guarded)]
         out = []
         for caller, call in callers:
-            bound = self.bind(fn, call)
-            substituted = []
-            for item in items:
-                if item[0] == "param":
-                    substituted.append(self.item(bound.get(item[1]), caller))
-                elif item[0] == "splat":
-                    substituted += self.template(bound.get(item[1]), caller) or [SPLAT_UNKNOWN]
-                else:
-                    substituted.append(item)
-            out += self._expand(substituted, caller, (*sites, (caller, call)), depth + 1)
+            out += self._expand(self.substitute(items, fn, call, caller), caller, (*sites, (caller, call)), depth + 1, inner_guarded)
         return out
 
     # --- the execute guard ---
@@ -416,7 +509,43 @@ class Script:
         )
 
     def guarded(self, invocation: Invocation) -> bool:
-        return any(self.behind_execute(fn, node) for fn, node in invocation.sites) or self.callers_guarded(invocation.sites[-1][0])
+        return (invocation.inner_guarded or any(self.behind_execute(fn, node) for fn, node in invocation.sites)
+                or self.callers_guarded(invocation.sites[-1][0]))
+
+
+def _repository_file(dotted: str) -> Path | None:
+    """The file of a repository module named by an absolute import: a scripts/ sibling, or an app package module."""
+    parts = dotted.split(".")
+    if parts[0] == "app":
+        for path in (APP_PARENT.joinpath(*parts).with_suffix(".py"), APP_PARENT.joinpath(*parts, "__init__.py")):
+            if path.is_file():
+                return path
+        return None
+    sibling = SCRIPTS_ROOT / f"{parts[0]}.py"
+    return sibling if len(parts) == 1 and sibling.is_file() else None
+
+
+class Repository:
+    """The modules a script's imports resolve to: the scripts under test first (a scripts/ sibling by its file name),
+    then `modules` (dotted name to source, standing in for the repository in planted fixtures), else the files."""
+
+    def __init__(self, scripts: dict[str, str], modules: dict[str, str] | None = None):
+        self.scripts = scripts
+        self.modules = modules
+        self._cache: dict[str, Script | None] = {}
+
+    def script(self, dotted: str) -> Script | None:
+        if dotted not in self._cache:
+            source = None
+            if "." not in dotted and f"{dotted}.py" in self.scripts:
+                source = self.scripts[f"{dotted}.py"]
+            elif self.modules is not None:
+                source = self.modules.get(dotted)
+            else:
+                path = _repository_file(dotted)
+                source = path.read_text(encoding="utf-8") if path is not None else None
+            self._cache[dotted] = Script(dotted, source) if source is not None else None
+        return self._cache[dotted]
 
 
 def is_cloud_write(invocation: Invocation) -> bool:
@@ -427,12 +556,14 @@ def is_cloud_write(invocation: Invocation) -> bool:
     return bool(program & CLOUD_CLIS) and is_write(invocation.items[1:])
 
 
-def classify(name: str, script: Script) -> str:
+def classify(name: str, script: Script, repo: Repository | None = None) -> str:
     if name == RESTORE_DRILL:
         return "restore drill"
     if name in PLAN_ONLY:
         return "plan-only"
-    return "execute-capable" if script.process_api_uses() else "none"
+    if script.process_api_uses() or (repo is not None and script.helper_uses(repo)):
+        return "execute-capable"
+    return "none"
 
 
 def _module_file(dotted: str, importer: Path | None, level: int) -> list[Path]:
@@ -494,20 +625,21 @@ def imported_process_uses(name: str, source: str, modules: dict[str, str] | None
 def gate(scripts: dict[str, str], modules: dict[str, str] | None = None) -> list[str]:
     """Every violation of the three-class rule in `scripts` (file name to source). Empty means the gate passes."""
     problems = []
+    repo = Repository(scripts, modules)
     for name, source in sorted(scripts.items()):
         script = Script(name, source)
-        kind = classify(name, script)
+        kind = classify(name, script, repo)
         if kind == "plan-only":
             problems += [f"{name} is plan-only and may start no process: {use}"
                          for use in imported_process_uses(name, source, modules, SCRIPTS_ROOT / name if modules is None else None)]
         elif kind == "restore drill":
-            for invocation in script.invocations():
+            for invocation in script.invocations(repo):
                 program = invocation.program
                 if program is None or not program <= PG_TOOLS:
                     shown = sorted(program) if program else "an argv it cannot read"
                     problems.append(f"{name}:{invocation.line()}: restore_drill may run only pg_dump and pg_restore, not {shown}")
         elif kind == "execute-capable":
-            for invocation in script.invocations():
+            for invocation in script.invocations(repo):
                 if is_cloud_write(invocation) and not script.guarded(invocation):
                     shown = " ".join(sorted(item[1])[0] if item[0] == "const" else "?" for item in invocation.items[:5])
                     problems.append(f"{name}:{invocation.line()}: a cloud write ({shown} ...) reaches a process call outside --execute")
@@ -568,7 +700,8 @@ def test_restore_drill_runs_only_pg_dump_and_pg_restore():
 
 def test_every_script_is_classified_or_has_no_write_verb():
     scripts = _real_scripts()
-    kinds = {name: classify(name, Script(name, source)) for name, source in scripts.items()}
+    repo = Repository(scripts)  # a script that reaches a process through a repository helper is execute-capable
+    kinds = {name: classify(name, Script(name, source), repo) for name, source in scripts.items()}
     assert kinds[RESTORE_DRILL] == "restore drill"
     assert {name for name, kind in kinds.items() if kind == "plan-only"} == {name for name in PLAN_ONLY if name in scripts}
     assert {"deploy_by_digest.py", "deployment_record.py"} <= {name for name, kind in kinds.items() if kind == "execute-capable"}
@@ -643,6 +776,39 @@ def test_the_gate_fails_on_planted_violations():
     # A script in no class may not name a cloud write, even as text.
     (problem,) = gate({"notes.py": "STEP = 'gcloud sql instances patch qcai-db --tier db-custom-2'\n"})
     assert problem == "notes.py is in no class and names a cloud write: gcloud sql instances patch qcai-db"
+    # A write made through a repository helper, next to the real scripts: the helper's argv is followed into
+    # deploy_by_digest._gcloud, deployment_record.gcloud_json or restore_drill.run_pg_tool. A script with no process API of
+    # its own (uses_helper.py) is execute-capable through the helper; so is one that imports subprocess itself.
+    helpers = {
+        "uses_helper.py": "from deploy_by_digest import _gcloud\n\n_gcloud(['run', 'deploy', 'qcai-api', '--image', 'x'])\n",
+        "uses_helper_exec.py": ("import subprocess\nfrom deploy_by_digest import _gcloud\n\n"
+                                "def main():\n    _gcloud(['sql', 'instances', 'delete', 'qcai-db'])\n"),
+        "uses_module.py": "import deployment_record\n\ndef main(args):\n    deployment_record.gcloud_json(['sql', 'instances', 'patch', 'qcai-db'])\n",
+        "uses_drill.py": "from restore_drill import run_pg_tool as tool\n\ndef main():\n    tool(['gcloud', 'storage', 'rm', 'gs://x'], env={})\n",
+        "uses_local.py": ("from deploy_by_digest import _gcloud\n\ndef nuke(name):\n    _gcloud(['sql', 'instances', 'delete', name])\n\n"
+                          "def main(args):\n    nuke(args.instance)\n"),
+        "uses_value.py": "import deploy_by_digest\n\nRUN = deploy_by_digest._gcloud\n",
+    }
+    scripts = _real_scripts()
+    assert classify("uses_helper.py", Script("uses_helper.py", helpers["uses_helper.py"])) == "none"  # without the walk
+    assert classify("uses_helper.py", Script("uses_helper.py", helpers["uses_helper.py"]), Repository(scripts)) == "execute-capable"
+    problems = gate({**scripts, **helpers})
+    assert problems == [
+        "uses_drill.py:4: a cloud write (gcloud storage rm gs://x ...) reaches a process call outside --execute",
+        "uses_helper.py:3: a cloud write (gcloud run deploy qcai-api --image ...) reaches a process call outside --execute",
+        "uses_helper_exec.py:5: a cloud write (gcloud sql instances delete qcai-db ...) reaches a process call outside --execute",
+        "uses_local.py:7: a cloud write (gcloud sql instances delete ? ...) reaches a process call outside --execute",
+        "uses_module.py:4: a cloud write (gcloud sql instances patch qcai-db ...) reaches a process call outside --execute",
+        "uses_value.py:3: a cloud write (? ...) reaches a process call outside --execute",
+    ], problems
+    # Through a further module (a wrapper around the helper), and from the restore drill, whose allow-list a gcloud read
+    # reached through a helper breaks too.
+    wrapper = {"wrapper": "from deploy_by_digest import _gcloud\n\ndef nuke(name):\n    _gcloud(['sql', 'instances', 'delete', name])\n"}
+    (problem,) = gate({"deploy_by_digest.py": scripts["deploy_by_digest.py"], "ops.py": "from wrapper import nuke\n\nnuke('qcai-db')\n"},
+                      modules=wrapper)
+    assert problem == "ops.py:3: a cloud write (gcloud sql instances delete qcai-db ...) reaches a process call outside --execute"
+    (problem,) = gate({RESTORE_DRILL: "from deploy_by_digest import _gcloud\n\ndef teardown():\n    _gcloud(['sql', 'backups', 'list'])\n"})
+    assert problem.endswith("restore_drill may run only pg_dump and pg_restore, not ['gcloud']"), problem
 
 
 def test_the_gate_passes_on_planted_compliant_scripts():
@@ -665,3 +831,17 @@ def test_the_gate_passes_on_planted_compliant_scripts():
         "notes.py": '"""Run gcloud run deploy by hand, after approval."""\nSTEP = "gcloud sql backups list --instance qcai-db"\n',
     }
     assert gate(compliant) == []
+    # Repository helpers: a write passed to one inside `if args.execute:`, a read helper called anywhere, and a helper
+    # that holds the guard itself (an early return on execute inside the helper module).
+    helpers = {
+        "uses_helper.py": "from deploy_by_digest import _gcloud\n\ndef main(args):\n    if args.execute:\n        _gcloud(['run', 'deploy', 'x'])\n",
+        "uses_read.py": "from deployment_record import describe_service\n\ndescribe_service('qcai-api', 'project', 'region')\n",
+        "uses_guarded.py": "from guarded_helper import deploy\n\ndeploy(parsed)\n",
+    }
+    guarded_helper = {"guarded_helper": ("import subprocess\n\ndef deploy(args):\n    if not args.execute:\n        return 0\n"
+                                         "    subprocess.run(['gcloud', 'run', 'deploy', 'x'])\n")}
+    scripts = _real_scripts()
+    assert gate({"deploy_by_digest.py": scripts["deploy_by_digest.py"], "deployment_record.py": scripts["deployment_record.py"],
+                 **helpers}, modules=guarded_helper) == []
+    repo = Repository(scripts, guarded_helper)
+    assert all(classify(name, Script(name, source), repo) == "execute-capable" for name, source in helpers.items())

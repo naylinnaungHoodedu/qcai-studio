@@ -9,7 +9,8 @@ it makes Cloud Run writes, which need the Platform Owner's approval and a D-05 r
    the tagged URL before any traffic moves);
 4. gcloud run services update-traffic <service> --to-revisions <revision>=100: a named revision, so traffic
    no longer follows "latest";
-5. then run scripts/deployment_record.py --commit <commit> --write deploy/records and commit that record by PR.
+5. then run scripts/deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records (the Cloud SQL
+   backup taken immediately before, FREEZE.md; a record without one fails) and commit that record by PR.
 
 Rollback: gcloud run services update-traffic <service> --to-revisions <previous revision>=100
 (infra/cloudrun/deployment.md).
@@ -149,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     print("2. deploy without traffic: gcloud", " ".join(deploy))
     print(f"3. check /health on the {tag} tagged URL reports {args.commit}")
     print("4. pin traffic: gcloud", " ".join(pin_command(args.service, "<new revision>", args.project, args.region)))
-    print(f"5. record: python scripts/deployment_record.py --commit {args.commit} --write deploy/records")
+    print(f"5. record: python scripts/deployment_record.py --commit {args.commit} --backup-id <backup id> --write deploy/records")
     if not args.execute:
         print("Plan only. Nothing was changed; rerun with --execute to deploy.")
         return 0
