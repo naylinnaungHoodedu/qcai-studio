@@ -96,10 +96,15 @@ EVENTS: dict[str, frozenset[str]] = {
     "learner.sync.conflict": frozenset({"reason"}),
     # The model gateway.
     "gateway.budget_alert": frozenset({"daily_units", "share", "spent"}),
+    # Design E22a, d (AC-11-8): a budget window spent, once per registry and window across instances; the shared
+    # provider call rate refused or unreadable. A registry and a provider name, never a learner field.
+    "gateway.budget_exhausted": frozenset({"provider", "registry", "spent", "units", "window"}),
     "gateway.budget_unavailable": frozenset(),
     "gateway.call": frozenset({"adapter_id", "cost_units", "family", "item", "latency_ms", "outcome"}),
     "gateway.call_failed": frozenset({"adapter_id", "kind", "status"}),
     "gateway.egress_refused": frozenset({"adapter_id", "consumer", "provider"}),
+    "gateway.rate_limit_unavailable": frozenset({"provider", "registry"}),
+    "gateway.rate_limited": frozenset({"provider", "registry"}),
     "gateway.retired_setting": frozenset({"names"}),
     "gateway.stop_status": frozenset({"cleared", "stops"}),
     "gateway.stop_unread": frozenset(),

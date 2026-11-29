@@ -19,15 +19,23 @@ reason:
                         which plan H never lets leave (PayloadPolicy.check_embedding refuses it)
 So embedding_problem never returns None and embedder_for never builds an embedder: with the shipped package the reason
 is provider_open once an environment opts in, and learner_text would remain once every other check passed.
+Package v9's windows and the shared call rate (Phase 11 design E22c-d; PD-82) are enforced at every attempt instead
+(_reserve below), not named here: a window or call rate of 0 for the embedding provider (an absent value is 0, never
+unlimited; the shipped package's is 0 in every registry) refuses each attempt before anything is sent or spent. The
+problem list keeps its Phase 5 order and reasons (tests/test_phase5_acceptance.py, which test_phase8_docs.py pins
+byte for byte, walks it down to learner_text with the shipped windows).
 
 OpenAIEmbeddingAdapter, like HttpJsonAdapter, is exercised only through httpx.MockTransport. A request runs: the shared
 stop (gateway.refresh, so a stop another instance wrote is adopted before every request), the secret flag, the stop,
 the payload policy (PayloadPolicy.check_embedding: a query item is refused; each document item must be the excerpt of
 an index entry of the adapter's store whose span is public and quotable; a violation stops the gateway), the caps (more
 than max_items inputs or an input over max_input_chars is invalid_request, before anything is sent), then up to
-1 + max_retries attempts. Each attempt first reserves len(inputs) * cost_units_per_item from the process gateway's daily
-budget: a refusal stops the gateway (budget_breach), and a budget store that cannot be read or written is
-budget_unavailable (nothing is sent, no stop). It posts {model, input, encoding_format} to the embeddings endpoint
+1 + max_retries attempts. Each attempt first takes one call of the provider's shared call rate (the gateway's
+ProviderCallRate: refused is rate_limited, an unreadable store rate_limit_unavailable; nothing is sent or spent, no
+stop), then reserves len(inputs) * cost_units_per_item (units per item, not per call) from the process gateway's
+budget, over package v9's windows for the embedding provider in one transaction: a window of 0 is budget (nothing is
+sent or spent, no stop), a refusal stops the gateway (budget_breach), and a budget store that cannot be read or written
+is budget_unavailable (nothing is sent, no stop). It posts {model, input, encoding_format} to the embeddings endpoint
 (https, no query): the key is read from the SecretStore per attempt, registered with the log redaction (owner gateway)
 and sent only as Authorization: Bearer. Timeouts, transport errors and 429/500/502/503/504 are retried. Every failure
 raises EmbeddingError(kind, status) after its except block, so its __cause__ and __context__ are None and no httpx
@@ -53,7 +61,7 @@ EMBEDDINGS_SECRET_REF = "OPENAI_API_KEY"
 EMBEDDINGS_ENDPOINT = "https://api.openai.com/v1/embeddings"
 EMBEDDING_PROBLEMS = ("egress_not_opted_in", "provider_open", "unpinned", "no_budget", "gateway_stopped", "not_configured", "learner_text")
 EMBEDDING_ERROR_KINDS = ("http_status", "timeout", "transport", "invalid_output", "invalid_request", "no_key", "stopped", "budget",
-                         "budget_unavailable", "payload_violation")
+                         "budget_unavailable", "rate_limited", "rate_limit_unavailable", "payload_violation")
 
 
 class EmbeddingError(RuntimeError):
@@ -194,10 +202,16 @@ class OpenAIEmbeddingAdapter:
             raise EmbeddingError("invalid_request")
 
     def _reserve(self, count: int) -> None:
-        """One attempt's reservation: count inputs at cost_units_per_item each."""
+        """One attempt's call and reservation: one call of the provider's shared call rate, then count inputs at
+        cost_units_per_item each over every window of the provider's calls."""
         gateway = self._gateway_or_process()
+        if gateway.zero_window(self.provider):
+            raise EmbeddingError("budget")  # a window of 0 is configuration: nothing is sent or spent, no stop
+        refused = gateway.take_call(self.provider)
+        if refused is not None:
+            raise EmbeddingError(refused)
         try:
-            granted = gateway.budget.reserve(count * self.spec.cost_units_per_item)
+            granted = gateway.reserve_units(count * self.spec.cost_units_per_item, self.provider)
         except Exception:  # noqa: BLE001 - an unwritable budget store sends nothing and does not stop the gateway
             granted = None
         if granted is None:
