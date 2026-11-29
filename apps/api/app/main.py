@@ -28,7 +28,7 @@ from app.core.guest_tokens import require_guest_token_secret
 from app.core.log_redaction import install_log_redaction
 from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
-from app.core.structured_logging import FIELDS, configure_logging, set_log_versions
+from app.core.structured_logging import FIELDS, configure_logging, set_log_versions, startup_versions
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
@@ -180,17 +180,9 @@ def _check_corpus_before_any_table() -> None:
 
 def _log_versions(package, registry) -> dict[str, str | None]:
     """The versions object of every log line (design E18): commit, Cloud Run revision, the Alembic revision this code
-    expects, the configuration package's version and sha256, and the corpus version. Static for the process."""
-    from app.services.ledger import SCHEMA_REVISION
-
-    return {
-        "commit": settings.git_sha,
-        "cloud_run_revision": settings.k_revision,
-        "schema_revision": SCHEMA_REVISION,
-        "config_package_version": package.package_version,
-        "config_package_sha256": package.sha256,
-        "corpus_version": registry.corpus_version,
-    }
+    expects, the configuration package's version and sha256, and the corpus version. Static for the process; the
+    workers and jobs build the same object (app.workers.common)."""
+    return startup_versions(settings, package, registry)
 
 
 def _check_tutor_pipeline_package(package) -> None:

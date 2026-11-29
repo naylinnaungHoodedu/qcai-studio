@@ -190,6 +190,7 @@ EVENTS: dict[str, frozenset[str]] = {
     "worker.analytics_counted": frozenset({"analytics_events", "qa_interactions"}),
     "worker.heartbeat": frozenset({"worker"}),
     "worker.ingestion_indexed": frozenset({"chunks", "lessons", "modules"}),
+    "worker.log_versions_incomplete": frozenset({"error", "part"}),
     "worker.rag_index_refreshed": frozenset({"index"}),
     "worker.rag_lexical_only": frozenset(),
     "worker.seed_demo_completed": frozenset({"created", "unchanged", "updated"}),

@@ -4195,14 +4195,17 @@
       "_expected_versions": "d99dedf53ab05334f1d19ae701d7a1a882cab2a586c46312553708ae2f95c29c",
       "test_every_json_line_carries_versions": "140df8e98587b90bdbb2ec22aa54ca5664d16f5168d7132128d840706e8b3be9",
       "_http_lines": "8fdb368354a133571639799ae828b5796c0d050da16747bb794bc2ffe0b82bdd",
-      "test_one_http_request_line_per_request_with_the_route_template": "e8e6634f28cc20ec7f89f67e238cde238c68f9b303715c27fe08cfb31ab1c4d5",
+      "test_one_http_request_line_per_request_with_the_route_template": "fbc85770d112fcec0b562c11e2a5abf2b52c1a0535c508286d3ebc0e0aadb4b8",
       "test_a_10kb_request_id_is_replaced": "e4f795a7e203bdb31f086fab44df186c0f7488657cf4a73be5506ba447860e29",
       "_pool_engine": "a4a4a38ef5d7c8b1a50912a482c943814efc6d6b2ea5e5194a6dee6e3e321a90",
       "_invalidate_with_a_close_failure": "d7c537c40307f157b3116468abd16967c1db234ae33ac34e08531e2c8933894d",
       "_dead_socket_failure": "a333348c9c1f595c82328680ded66c4c1bd5192dfd0d10596f3756b6d684fe0e",
       "test_dead_socket_close_logs_no_error_and_one_warning": "d5e4170cf939f32397918ef2d32ff978499926b7afd4fbc3ac3c7ec946d06dc5",
       "test_a_close_failure_that_is_not_a_dead_socket_keeps_its_error": "3e988cd4f9edb9012ffb5ba682a6d498f6cc707dbb33b83ab2364ce6d7ae0a17",
-      "test_api_cmd_disables_the_access_log": "d5ad87ba38d3f8ff574ed9c24180c9b2dcec888f763297da591e73b3204c6342"
+      "test_api_cmd_disables_the_access_log": "d5ad87ba38d3f8ff574ed9c24180c9b2dcec888f763297da591e73b3204c6342",
+      "test_worker_and_job_lines_carry_every_version": "11048b32a0cd82e75c988473f87b3dbb60cca7a02a638c283de36581e88e57ff",
+      "test_a_worker_whose_package_does_not_load_still_carries_the_other_versions": "dbe2f0f04ca9a39026b44b4e8185d97f56dbb9e2b2fb0a1ba5a82353c0e07a80",
+      "_FailingOrchestrator": "e1f565c2cf3ff5553f620d2beac43710570565e137b2be7ba3507b9de9db3886"
     },
     "test_log_events.py": {
       "APP_ROOT": "363077f725f9c085313ff475976b481b4e5697fede8297b52f1f10e23e888e47",

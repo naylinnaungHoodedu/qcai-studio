@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 
 import app.main as main_module
+from app.api.routes import assistant as assistant_route
 from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET
 from app.core import db as db_module, structured_logging
 from app.core.db import DeadConnectionCloseFilter, SessionLocal, filter_dead_connection_closes, pool_logger_name
@@ -320,7 +321,8 @@ def test_every_json_line_carries_versions(monkeypatch):
     buffer = io.StringIO()
     try:
         configure_logging(buffer)
-        # Before start-up (a worker or job process): the commit and the Cloud Run revision, the rest null.
+        # Before start-up: the commit and the Cloud Run revision, the rest null (workers and jobs set the versions when they
+        # import app.workers.common: test_worker_and_job_lines_carry_every_version).
         logging.getLogger("qcai.test.before").warning("before start-up")
         with TestClient(app) as client:
             assert client.get("/health").status_code == 200
@@ -344,25 +346,79 @@ def test_every_json_line_carries_versions(monkeypatch):
     assert "versions" not in main_module._build_fields() and startup["revision"] == ready["revision"] == "qcai-api-00042-abc"
 
 
+def test_worker_and_job_lines_carry_every_version(fresh_database_url):
+    # A worker or job process never runs the API's start-up; app.workers.common, which every worker and job imports, sets
+    # the same versions object. Run as the job runs (python -m), in its own process, so no in-process start-up has set
+    # them first: the response-ledger job's usage refusal logs one line before any database work.
+    env = {**os.environ, "DATABASE_URL": fresh_database_url, "K_REVISION": "qcai-api-00042-abc", "PYTHONUNBUFFERED": "1"}
+    env.pop("TEST_DATABASE_URL", None)
+    result = subprocess.run([sys.executable, "-m", "app.workers.response_ledger", "--coverage-horizon-s", "-1"], cwd=API_ROOT,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+
+    assert result.returncode == 2, result.stderr[-2000:]
+    entries = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+    (refusal,) = [entry for entry in entries if entry.get("job") == "response_ledger"]
+    assert refusal["status"] == "usage" and refusal["error"] == "ValueError"
+    expected = _expected_versions()
+    assert all(value is not None for value in expected.values()), expected
+    assert refusal["versions"] == expected and all(entry["versions"] == expected for entry in entries), entries
+    assert not [entry for entry in entries if entry.get("event") == "worker.log_versions_incomplete"], entries
+
+
+def test_a_worker_whose_package_does_not_load_still_carries_the_other_versions(fresh_database_url, tmp_path):
+    # A worker never failed closed on the configuration package and still does not: only the fields that need the
+    # package (its two, and the corpus version, which the manifest reads through it) are null, one registered warning
+    # per part; the commit, the Cloud Run revision and the Alembic revision stay.
+    env = {**os.environ, "DATABASE_URL": fresh_database_url, "K_REVISION": "qcai-api-00042-abc", "PYTHONUNBUFFERED": "1",
+           "CONFIG_PACKAGE_PATH": str(tmp_path / "missing-package.json")}
+    env.pop("TEST_DATABASE_URL", None)
+    result = subprocess.run([sys.executable, "-m", "app.workers.response_ledger", "--coverage-horizon-s", "-1"], cwd=API_ROOT,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+
+    assert result.returncode == 2, result.stderr[-2000:]
+    entries = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+    warnings = [entry for entry in entries if entry.get("event") == "worker.log_versions_incomplete"]
+    fields = [{key: value for key, value in entry.items() if key not in ("logger", "message", "severity", "time", "versions")}
+              for entry in warnings]
+    assert [entry["severity"] for entry in warnings] == ["WARNING", "WARNING"]
+    assert fields == [{"event": "worker.log_versions_incomplete", "part": part, "error": "ConfigPackageError"} for part in ("config_package", "corpus")]
+    assert all(unregistered_fields(entry) == [] for entry in fields)
+    (refusal,) = [entry for entry in entries if entry.get("job") == "response_ledger"]
+    expected = _expected_versions() | {"config_package_version": None, "config_package_sha256": None, "corpus_version": None}
+    assert refusal["versions"] == expected and expected["schema_revision"] is not None and expected["commit"] is not None
+
+
 def _http_lines(caplog) -> list[dict]:
     return [getattr(record, FIELDS) for record in caplog.records if getattr(record, FIELDS, {}).get("event") == "http.request"]
 
 
-def test_one_http_request_line_per_request_with_the_route_template(caplog):
+class _FailingOrchestrator:
+    def read_thread(self, db, user, thread_id):
+        raise RuntimeError("forced failure (test)")
+
+
+def test_one_http_request_line_per_request_with_the_route_template(caplog, monkeypatch):
     sentinel = f"sentinel{uuid4().hex}"
     buffer = io.StringIO()
     client = TestClient(app)
+    # A route that raises: its one request line has the status the unhandled-error handler returns, 500, which the
+    # 5xx SLI and its alerts count (infra/cloudrun/observability.md).
+    raising = TestClient(app, raise_server_exceptions=False)
+    learner = {**ORIGIN, "x-demo-user": f"logging-user-{uuid4().hex[:12]}", "x-demo-role": "learner"}
+    monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: _FailingOrchestrator())
     try:
         configure_logging(buffer)
         with caplog.at_level(logging.INFO):
             searched = client.get("/search", params={"query": f"qubit {sentinel}"}, headers={"x-request-id": f"req-{sentinel[:20]}"})
             missing = client.get(f"/no-such-route/{sentinel}?token={sentinel}")
+            failed = raising.get(f"/assistant/threads/{sentinel}", headers=learner)
     finally:
         configure_logging()
 
-    assert searched.status_code == 200 and missing.status_code == 404
+    assert searched.status_code == 200 and missing.status_code == 404 and failed.status_code == 500
     lines = _http_lines(caplog)
-    assert [(line["method"], line["route"], line["status"]) for line in lines] == [("GET", "/search", 200), ("GET", "unmatched", 404)]
+    assert [(line["method"], line["route"], line["status"]) for line in lines] == [
+        ("GET", "/search", 200), ("GET", "unmatched", 404), ("GET", "/assistant/threads/{thread_id}", 500)]
     assert all(set(line) == {"event", "method", "route", "status", "latency_ms"} and unregistered_fields(line) == [] for line in lines)
     assert all(isinstance(line["latency_ms"], float) and line["latency_ms"] >= 0 for line in lines)
     # No raw path, query string or request id reaches any line, in the records or in the JSON output. The test client's

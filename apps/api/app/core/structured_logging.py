@@ -12,10 +12,12 @@ traceback still may; the redaction below applies to it, and the residual is DI-1
 Phase 11 (design E18; plan 13.8, "JSON logs carrying 13.5 versions"): every line also carries a `versions` object, set
 once at start-up (set_log_versions): the code commit, the Cloud Run revision (`cloud_run_revision`, from K_REVISION; an
 operations field, named so it is not read as the Alembic revision), the Alembic revision the code expects
-(`schema_revision`), the configuration package's version and sha256, and the corpus version. Until start-up sets them
-(a worker or job process, which never does) the commit and the Cloud Run revision are filled from the settings and the
-others are null. The other 13.5 versions (the prompt hashes of both L5 passes, the pinned model ids and the MCP contract
-version) are not carried per line (DI-152).
+(`schema_revision`), the configuration package's version and sha256, and the corpus version. The API sets them in its
+start-up check, after the package and the manifest have loaded; every worker and job sets them when it imports
+app.workers.common, where a package or manifest that does not load leaves only its own fields null (a worker never
+failed closed on them, and still does not). A line logged before either (or by a process that is neither) has the
+commit and the Cloud Run revision from the settings and the others null. The other 13.5 versions (the prompt hashes of
+both L5 passes, the pinned model ids and the MCP contract version) are not carried per line (DI-152).
 """
 
 from datetime import UTC, datetime
@@ -43,6 +45,21 @@ def set_log_versions(versions: dict[str, str | None]) -> None:
     if missing or set(versions) - set(VERSION_KEYS):
         raise ValueError(f"the log versions object takes exactly {', '.join(VERSION_KEYS)}")
     _versions = {key: None if versions[key] is None else str(versions[key]) for key in VERSION_KEYS}
+
+
+def startup_versions(settings, package, registry) -> dict[str, str | None]:
+    """The versions object start-up sets: the settings' commit and Cloud Run revision, the Alembic revision this code
+    expects, and the package's and the corpus registry's versions; a package or registry of None leaves its fields null."""
+    from app.services.ledger import SCHEMA_REVISION
+
+    return {
+        "commit": settings.git_sha,
+        "cloud_run_revision": settings.k_revision,
+        "schema_revision": SCHEMA_REVISION,
+        "config_package_version": None if package is None else package.package_version,
+        "config_package_sha256": None if package is None else package.sha256,
+        "corpus_version": None if registry is None else registry.corpus_version,
+    }
 
 
 def log_versions() -> dict[str, str | None]:
