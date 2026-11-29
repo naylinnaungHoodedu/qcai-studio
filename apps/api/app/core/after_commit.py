@@ -22,8 +22,7 @@ _PENDING = "pending_log_lines"
 def _emit(session: Session) -> None:
     pending = session.info.get(_PENDING)
     while pending:
-        logger, level, message, fields = pending.pop(0)
-        logger.log(level, message, extra={FIELDS: fields})
+        pending.pop(0)()
 
 
 def _drop(session: Session, transaction: Any) -> None:
@@ -33,10 +32,18 @@ def _drop(session: Session, transaction: Any) -> None:
 
 
 def log_after_commit(db: Session, logger: logging.Logger, level: int, message: str, fields: dict[str, Any]) -> None:
-    """Log `message` with `fields` once the root transaction of `db` commits; never when it ends without a commit."""
+    """Log `message` with `fields` once the root transaction of `db` commits; never when it ends without a commit.
+
+    The line is kept as a closure over this call's arguments, so the logging call stays here, where the log rule
+    (test_log_events.py, design E18) reads each caller's constant message and registered fields."""
     pending = db.info.get(_PENDING)
     if pending is None:
         pending = db.info[_PENDING] = []
         event.listen(db, "after_commit", _emit)
         event.listen(db, "after_transaction_end", _drop)
-    pending.append((logger, level, message, dict(fields)))
+    line_fields = dict(fields)
+
+    def emit() -> None:
+        logger.log(level, message, extra={FIELDS: line_fields})
+
+    pending.append(emit)

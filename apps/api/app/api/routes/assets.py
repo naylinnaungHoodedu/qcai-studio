@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
 from app.services.local_accounts import AUTH_SESSION_COOKIE_NAME
 from app.core.source_assets import source_asset_lookup_ids
+from app.core.structured_logging import FIELDS
 from app.services.security_log import record_security_event, route_template
 
 router = APIRouter(prefix="/source-assets", tags=["source-assets"])
@@ -153,7 +154,7 @@ def _serve_source_asset(
     try:
         file_size = path.stat().st_size
     except OSError:
-        LOGGER.warning("Source asset temporarily unavailable for %s", path, exc_info=True)
+        LOGGER.warning("Source asset temporarily unavailable", exc_info=True, extra={FIELDS: {"event": "assets.source_unavailable"}})
         raise HTTPException(status_code=503, detail="Source asset temporarily unavailable.")
     media_type = _resolve_media_type(path)
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(file_size)}

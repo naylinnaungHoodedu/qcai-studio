@@ -265,9 +265,7 @@ def record_security_event(
         # platform needs counts by type and outcome, not who.
         LOGGER.log(
             logging.INFO if outcome == "success" else logging.WARNING,
-            "Security event %s/%s",
-            event_type,
-            outcome,
+            "Security event recorded",
             extra={
                 FIELDS: {
                     "event_type": event_type,
@@ -281,9 +279,7 @@ def record_security_event(
         )
     except Exception:
         LOGGER.exception(
-            "Security event %s/%s could not be recorded.",
-            event_type,
-            outcome,
+            "Security event could not be recorded.",
             extra={FIELDS: {"event_type": event_type, "outcome": outcome, "recorded": False}},
         )
 

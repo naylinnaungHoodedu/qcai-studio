@@ -996,7 +996,7 @@ def _ledger_head() -> dict:
             chain_head(db)
         return {"chain": CHAIN, "status": "ok"}
     except Exception:
-        LOGGER.warning("Readiness ledger head read failed", exc_info=True)
+        LOGGER.warning("Readiness ledger head read failed", exc_info=True, extra={FIELDS: {"event": "ready.ledger_head_unavailable"}})
         return {"chain": CHAIN, "status": "unavailable"}
 
 
@@ -1006,7 +1006,7 @@ def readiness_check():
         with SessionLocal() as db:
             db.execute(text("SELECT 1"))
     except Exception:
-        LOGGER.warning("Readiness database check failed", exc_info=True)
+        LOGGER.warning("Readiness database check failed", exc_info=True, extra={FIELDS: {"event": "ready.database_unavailable"}})
         return JSONResponse(status_code=503, content={"status": "degraded", "database": "unavailable", **_build_fields()})
 
     store = get_course_store()

@@ -192,7 +192,8 @@ def log_derived(db: Session, kind: str, payload: dict) -> None:
             "models": sorted(payload["states"])})
     elif kind in ("promote", "demote"):
         log_after_commit(db, LOGGER, logging.WARNING, "The ranking incumbent changed", {
-            "event": f"ranking.{kind}", "context": payload["context"], "from": payload["from"], "to": payload["to"]})
+            "event": "ranking.promote" if kind == "promote" else "ranking.demote", "context": payload["context"], "from": payload["from"],
+            "to": payload["to"]})
     elif kind == "alarm":
         event = "ranking.sustained_alarm" if payload["sustained"] else "ranking.alarm"
         log_after_commit(db, LOGGER, logging.WARNING, "A ranking CUSUM alarm raised the X5 audit", {

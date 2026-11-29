@@ -324,7 +324,9 @@ class RetrievalEngine:
         try:
             semantic_raw = self._semantic_backend.search(query, lesson_slug=lesson_slug, top_k=max(top_k * 2, top_k))
         except Exception as exc:
-            LOGGER.warning("Semantic retrieval failed; falling back to lexical search: %s", exc)
+            # The exception's class only (design E18): its text can carry the query.
+            LOGGER.warning("Semantic retrieval failed; falling back to lexical search",
+                           extra={FIELDS: {"event": "retrieval.semantic_failed", "error": type(exc).__name__}})
             return lexical_response("lexical-fallback")
         semantic: list[SearchResult] = []
         for result in semantic_raw:

@@ -477,7 +477,8 @@ def adjudicate(db: Session, item_id: str, request: AdjudicationRequest, *, user_
 
     result = _retrying(db, body)
     if not result.duplicate:
-        fields = {"item_id": item_id, "review_round": appended["round"], "subject": appended["subject"], "state": appended["state"]}
+        # review_subject: what the item reviews (a claim or a response), named so it is never read as a learner (design E18).
+        fields = {"item_id": item_id, "review_round": appended["round"], "review_subject": appended["subject"], "state": appended["state"]}
         if appended["round"] == 2:
             fields["agreement"] = bool(appended["agreement"])
         _log(logging.INFO, "V3 gold row appended", "v3.gold_appended", seq=appended["seq"], record_hash=appended["record_hash"])

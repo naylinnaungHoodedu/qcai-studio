@@ -5,7 +5,9 @@ at INFO were dropped, and WARNING and above reached stderr as bare text through 
 handler (task 1.7, finding 2). Now each record is one line with `severity`, `message`, `logger` and `time`,
 plus any fields passed as `extra={"json_fields": {...}}`, which the platform keeps as queryable fields.
 The Phase 1 SLIs and the alert on overrides are built from those fields (`infra/cloudrun/observability.md`).
-A traceback stays inside its record's message, so a failure is one entry, not one entry per line.
+A traceback stays inside its record's message, so a failure is one entry, not one entry per line. Its last line is
+the exception's own text, which a field never carries (the log rule, apps/api/tests/test_log_events.py) but a
+traceback still may; the redaction below applies to it, and the residual is DI-153.
 
 Phase 11 (design E18; plan 13.8, "JSON logs carrying 13.5 versions"): every line also carries a `versions` object, set
 once at start-up (set_log_versions): the code commit, the Cloud Run revision (`cloud_run_revision`, from K_REVISION; an

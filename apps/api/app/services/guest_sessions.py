@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.guest_tokens import guest_csrf_for, issue_guest_token
+from app.core.structured_logging import FIELDS
 from app.db_models import (
     ArenaMatchRecord,
     ArenaProfile,
@@ -26,11 +27,6 @@ from app.db_models import (
 LOGGER = logging.getLogger(__name__)
 _LEGACY_GUEST_ID_PATTERN = re.compile(r"guest-[0-9a-f-]{8,64}")
 _LEGACY_GUEST_CSRF_PATTERN = re.compile(r"[0-9a-f-]{16,128}")
-
-
-def guest_log_ref(guest_id: str) -> str:
-    # Logs carry a hash reference, never the guest id itself.
-    return hashlib.sha256(guest_id.encode("utf-8")).hexdigest()[:12]
 
 
 def guest_credential_digest(guest_id: str) -> str:
@@ -58,7 +54,8 @@ def revoke_guest(db: Session, guest_id: str, reason: str) -> GuestRevocation:
         db.add(revocation)
         db.commit()
         db.refresh(revocation)
-    LOGGER.warning("Guest session revoked ref=%s reason=%s", guest_log_ref(guest_id), reason)
+    # The event and the reason only (design E18): an unsalted digest of the guest id is an identifier too.
+    LOGGER.warning("Guest session revoked", extra={FIELDS: {"event": "guest.session_revoked", "reason": reason}})
     return revocation
 
 
@@ -105,7 +102,7 @@ def upgrade_legacy_guest(
         return None
     if _was_ever_public(db, guest_id):
         # AC-1-12: an id that appeared in a public response cannot become a credential.
-        LOGGER.warning("Legacy guest upgrade refused (public id) ref=%s", guest_log_ref(guest_id))
+        LOGGER.warning("Legacy guest upgrade refused (public id)", extra={FIELDS: {"event": "guest.legacy_upgrade_refused", "reason": "public_id"}})
         return None
 
     db.add(GuestLegacyUpgrade(guest_id=guest_id))
@@ -115,7 +112,7 @@ def upgrade_legacy_guest(
         db.rollback()
         return None
     issued_at = int(time.time())
-    LOGGER.warning("Legacy guest upgraded ref=%s", guest_log_ref(guest_id))
+    LOGGER.warning("Legacy guest upgraded", extra={FIELDS: {"event": "guest.legacy_upgraded"}})
     return (
         issue_guest_token(settings.guest_token_secret, guest_id, issued_at),
         guest_csrf_for(settings.guest_token_secret, guest_id, issued_at),
