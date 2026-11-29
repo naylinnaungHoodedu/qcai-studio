@@ -45,6 +45,13 @@ EVENTS: dict[str, frozenset[str]] = {
     "db.pool.dead_socket": frozenset({"error"}),
     "db.schema.web_vitals_deduplicated": frozenset({"deleted"}),
     "db.value_refused": frozenset({"method", "request_id", "route", "sqlstate"}),
+    # Web vitals (api/routes/analytics.py; design E6b-d): a refused legacy sample, a legacy path matching no route
+    # template, a duplicate metric id, and a refused or unavailable budget request. Never the path, id or build.
+    "vitals.budget_build_refused": frozenset(),
+    "vitals.budget_unavailable": frozenset(),
+    "vitals.duplicate_metric_id": frozenset({"metric_name"}),
+    "vitals.legacy_refused": frozenset({"metric_name"}),
+    "vitals.unmapped_path_rejected": frozenset({"metric_name"}),
     # Start-up: what the instance started with (the environment and main._build_fields, the /ready fields).
     "startup": frozenset({"abstention_floor", "abstention_margin", "bm25f_v1_calibrated", "commit",
         "config_package_sha256", "config_package_version", "config_version", "corpus_version", "duplicate_span_ids",

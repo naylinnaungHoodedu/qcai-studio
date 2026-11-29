@@ -2,7 +2,9 @@ from datetime import datetime
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+
+from app.services.web_vitals_routes import ROUTE_TEMPLATES
 
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -544,28 +546,45 @@ class AnalyticsEventCreate(BaseModel):
     payload: dict = Field(default_factory=dict)
 
 
+# Phase 11 (design E6b; package v9 operations.vitals.ingest): the accepted metric names (FID, retired by the web-vitals
+# library, is refused) and the largest accepted value of each (CLS a unitless score, the others in ms). The tests check
+# both against package v9, which records them.
+VITAL_NAMES = ("CLS", "FCP", "INP", "LCP", "TTFB")
+VITAL_BOUNDS = {"CLS": 10, "FCP": 120000, "INP": 120000, "LCP": 120000, "TTFB": 120000}
+VITAL_FORM_FACTORS = ("desktop", "mobile")
+VITAL_BUILD_SHA = re.compile(r"^(ci-)?[0-9a-f]{40}$")
+
+
 class PublicWebVitalCreate(BaseModel):
+    """One web-vitals sample. Strict (design E6b): build_sha, form_factor and a route template, all three. Legacy (the
+    d366e20 contract, accepted while VITALS_LEGACY_INGEST=accept): a raw path and none of the three. A payload with some
+    of the three and not the others is refused. A strict payload's path, if sent, is never stored."""
+
     metric_id: str = Field(min_length=1, max_length=255)
     metric_name: str = Field(min_length=1, max_length=32)
-    path: str = Field(min_length=1, max_length=255)
-    value: float = Field(ge=0)
-    delta: float | None = Field(default=None, ge=0)
+    path: str | None = Field(default=None, min_length=1, max_length=255)
+    value: float = Field(ge=0, allow_inf_nan=False)
+    delta: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     rating: str = Field(min_length=1, max_length=32)
     navigation_type: str | None = Field(default=None, max_length=64)
     connection_type: str | None = Field(default=None, max_length=64)
+    build_sha: str | None = Field(default=None, max_length=48)
+    form_factor: str | None = Field(default=None, max_length=8)
+    route: str | None = Field(default=None, max_length=64)
 
     @field_validator("metric_name")
     @classmethod
     def validate_metric_name(cls, value: str) -> str:
         normalized = value.strip().upper()
-        allowed = {"CLS", "FCP", "FID", "INP", "LCP", "TTFB"}
-        if normalized not in allowed:
+        if normalized not in VITAL_NAMES:
             raise ValueError("Unsupported web-vitals metric.")
         return normalized
 
     @field_validator("path")
     @classmethod
-    def validate_path(cls, value: str) -> str:
+    def validate_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         normalized = value.strip()
         if not normalized.startswith("/"):
             raise ValueError("Path must start with '/'.")
@@ -579,6 +598,44 @@ class PublicWebVitalCreate(BaseModel):
             raise ValueError("Unsupported web-vitals rating.")
         return normalized
 
+    @field_validator("build_sha")
+    @classmethod
+    def validate_build_sha(cls, value: str | None) -> str | None:
+        # A deployed build's 40-hex commit SHA, or a CI build's "ci-<40 hex>"; empty and "unknown" are refused.
+        if value is not None and not VITAL_BUILD_SHA.match(value):
+            raise ValueError("build_sha must be a 40-character lowercase hex commit SHA, optionally prefixed 'ci-'.")
+        return value
+
+    @field_validator("form_factor")
+    @classmethod
+    def validate_form_factor(cls, value: str | None) -> str | None:
+        if value is not None and value not in VITAL_FORM_FACTORS:
+            raise ValueError("form_factor must be desktop or mobile.")
+        return value
+
+    @field_validator("route")
+    @classmethod
+    def validate_route(cls, value: str | None) -> str | None:
+        if value is not None and value not in ROUTE_TEMPLATES:
+            raise ValueError("route must be one of the frontend's route templates.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_sample(self) -> "PublicWebVitalCreate":
+        bound = VITAL_BOUNDS[self.metric_name]
+        if self.value > bound or (self.delta is not None and self.delta > bound):
+            raise ValueError(f"{self.metric_name} values above {bound} are refused.")
+        strict = (self.build_sha, self.form_factor, self.route)
+        if any(part is not None for part in strict) and not all(part is not None for part in strict):
+            raise ValueError("A web-vitals sample carries build_sha, form_factor and route together, or none of them.")
+        if self.is_legacy and self.path is None:
+            raise ValueError("A web-vitals sample needs a route template (with build_sha and form_factor) or a path.")
+        return self
+
+    @property
+    def is_legacy(self) -> bool:
+        return self.route is None
+
 
 class PublicWebVitalSummaryItem(BaseModel):
     metric_name: str
@@ -591,9 +648,49 @@ class PublicWebVitalSummaryItem(BaseModel):
 class PublicWebVitalSummaryRead(BaseModel):
     status: str
     total_samples: int
+    # Route templates since Phase 11, never stored path strings (design E6d): monitored_paths is kept for the frontend
+    # (types.ts) and carries the same values as monitored_routes, which slice 11-C moves the frontend to.
     monitored_paths: list[str] = Field(default_factory=list)
+    monitored_routes: list[str] = Field(default_factory=list)
     last_sample_at: datetime | None = None
     metrics: list[PublicWebVitalSummaryItem] = Field(default_factory=list)
+
+
+class PublicWebVitalBudgetDay(BaseModel):
+    day_start: datetime
+    sample_count: int
+    p75_value: float | None = None
+
+
+class PublicWebVitalBudgetCell(BaseModel):
+    metric_name: str
+    form_factor: str
+    sample_count: int
+    p75_value: float | None = None
+    p75_below: str
+    unit: str
+    provisional: bool
+    enough_samples: bool
+    within_budget: bool
+    daily: list[PublicWebVitalBudgetDay] = Field(default_factory=list)
+
+
+class PublicWebVitalBudgetRead(BaseModel):
+    """GET /analytics/public-web-vitals/budget (design E6c-d): aggregates of one build only."""
+
+    status: str
+    build: str
+    statistic: str
+    window_days: int
+    required_window_days: int
+    window_start: datetime
+    window_end: datetime
+    days_with_samples: int
+    window_complete: bool
+    min_samples: int
+    provisional: bool
+    passes: bool
+    cells: list[PublicWebVitalBudgetCell] = Field(default_factory=list)
 
 
 class PublicWebVitalReceipt(BaseModel):
