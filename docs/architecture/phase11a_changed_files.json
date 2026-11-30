@@ -1,0 +1,660 @@
+{
+  "description": "Slice 11-A's changed files (build plan C16): each path of git diff --name-only origin/main...HEAD at the slice's last commit, with the design list or the SC-11A-n row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-A; later slices never edit it.",
+  "slice": "11-A",
+  "base": "97c4bba",
+  "branch": "phase11/11-A-operations-core",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "source": "design list"
+    },
+    {
+      "path": ".github/workflows/domain-monitor.yml",
+      "source": "design list"
+    },
+    {
+      "path": ".github/workflows/synthetic-probe.yml",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/Dockerfile",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/alembic/versions/20261128_phase11_operations.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/api/routes/analytics.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/api/routes/assets.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/config_package/v9.json",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/config_package/v9.json.sha256",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/after_commit.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/core/authorization.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/config.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/config_package.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/db.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/log_events.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/schema_upgrades.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/structured_logging.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/db_models.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/gateway/budget.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/gateway/controls.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/gateway/embeddings.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/gateway/gateway.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/main.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/schemas.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/guest_sessions.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/ledger.py",
+      "source": "SC-11A-12"
+    },
+    {
+      "path": "apps/api/app/services/ranking/scan.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/services/ranking/vocabulary.py",
+      "source": "SC-11A-2"
+    },
+    {
+      "path": "apps/api/app/services/retrieval_engine.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/security_log.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/services/tutor_followups.py",
+      "source": "SC-11A-1"
+    },
+    {
+      "path": "apps/api/app/services/tutor_pipeline/__init__.py",
+      "source": "SC-11A-1"
+    },
+    {
+      "path": "apps/api/app/services/tutor_pipeline/contracts.py",
+      "source": "SC-11A-1"
+    },
+    {
+      "path": "apps/api/app/services/tutor_pipeline/package_check.py",
+      "source": "SC-11A-1"
+    },
+    {
+      "path": "apps/api/app/services/v3/queue.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/services/v3/stop.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/services/web_vitals_routes.py",
+      "source": "SC-11A-19"
+    },
+    {
+      "path": "apps/api/app/workers/analytics.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/workers/common.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/workers/ingestion.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/workers/rag.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/workers/response_ledger.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/app/workers/seed_demo.py",
+      "source": "SC-11A-16"
+    },
+    {
+      "path": "apps/api/tests/data/phase8_shared_baseline_v1.json",
+      "source": "SC-11A-24"
+    },
+    {
+      "path": "apps/api/tests/test_api.py",
+      "source": "SC-11A-17"
+    },
+    {
+      "path": "apps/api/tests/test_baseline_refresh.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_boundary_scan.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_check_web_vitals_budget.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_cloud_write_gate.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_config_package.py",
+      "source": "SC-11A-9"
+    },
+    {
+      "path": "apps/api/tests/test_configuration_overrides.py",
+      "source": "SC-11A-4"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_artifacts.py",
+      "source": "SC-11A-18"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_pipeline.py",
+      "source": "SC-11A-21"
+    },
+    {
+      "path": "apps/api/tests/test_domain_monitor.py",
+      "source": "SC-11A-21"
+    },
+    {
+      "path": "apps/api/tests/test_gateway_registry.py",
+      "source": "SC-11A-11"
+    },
+    {
+      "path": "apps/api/tests/test_log_events.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_monitoring_config.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase10_acceptance.py",
+      "source": "SC-11A-5"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_acceptance.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_gateway_caps.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_log_privacy.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_migrations.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_operations_docs.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_ready.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_settings.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_web_vitals.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_phase3_acceptance.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_phase4_acceptance.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_phase6_acceptance.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_phase7_acceptance.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_phase8_docs.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_phase8_evidence.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_phase8_settings.py",
+      "source": "SC-11A-3"
+    },
+    {
+      "path": "apps/api/tests/test_phase9_acceptance.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_ranking_units.py",
+      "source": "SC-11A-8"
+    },
+    {
+      "path": "apps/api/tests/test_response_ledger_migrations.py",
+      "source": "SC-11A-13"
+    },
+    {
+      "path": "apps/api/tests/test_restore_drill.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_rollback_by_digest.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_slo_report.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "apps/api/tests/test_structured_logging.py",
+      "source": "SC-11A-15"
+    },
+    {
+      "path": "apps/api/tests/test_synthetic_probe.py",
+      "source": "SC-11A-22"
+    },
+    {
+      "path": "docs/architecture/phase10-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase11-implementation-spec.md",
+      "source": "SC-11A-23"
+    },
+    {
+      "path": "docs/architecture/phase11a_changed_files.json",
+      "source": "SC-11A-23"
+    },
+    {
+      "path": "docs/architecture/phase3-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase4-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase5-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase6-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase7-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase8-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/architecture/phase9-implementation-spec.md",
+      "source": "SC-11A-6"
+    },
+    {
+      "path": "docs/evaluation/phase10/README.md",
+      "source": "SC-11A-7"
+    },
+    {
+      "path": "docs/evaluation/phase3/three_plan_replay_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase4/v1_fixture_report_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase5/v2_fixture_report_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase6/v3_residual_report_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase7/README.md",
+      "source": "SC-11A-7"
+    },
+    {
+      "path": "docs/evaluation/phase7/golden_run_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase7/package_versions.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase8/invariance_harness_report_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/evaluation/phase9/ranking_replay_v1.json",
+      "source": "SC-11A-10"
+    },
+    {
+      "path": "docs/operations/dr/DRILL_LOG.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/operations/dr/drill_report_format.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/operations/incident-process.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/operations/incidents/INDEX.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/operations/raci.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/operations/slo.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/security/authorization-matrix.md",
+      "source": "SC-11A-20"
+    },
+    {
+      "path": "docs/testing/test-strategy.md",
+      "source": "SC-11A-14"
+    },
+    {
+      "path": "infra/cloudrun/deployment.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/disaster-recovery.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/observability.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/answer-rate.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/api-availability.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/chain-integrity.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/citation-resolution.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/config-override.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/correct-abstention.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/database-connectivity.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/delivered-v1-hard-failure.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/frontend-ready-availability.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/gateway-spend-cap.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/gateway-stop.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/governance-override.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/latency-p95-answer.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/latency-p95-read.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/latency-p95-search.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/learner-state-in-evidential-prompt.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/ledger-integrity.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/panel-availability.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/privacy-incidents.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/provenance.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/red-main.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/retention-job-failed.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/review-loop-stop.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/secret-or-licensed-text-in-logs.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/service-outage.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/shadow-pipeline-faults.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/startup-integrity.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/sustained-cusum-alarm.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/v3-queue-age.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/verification-completion.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/x5-event.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/README.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/alerts/events.json",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/alerts/slo.json",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/dashboards/operations-overview.json",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/metrics/events.json",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/metrics/slo.json",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/notification-channels.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/stop-the-line.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/monitoring/uptime/checks.json",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/check_web_vitals_budget.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/config_package.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/deploy_by_digest.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/deployment_record.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/domain_monitor.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/monitoring_config.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/refresh_test_baseline.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/restore_drill.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/rollback_by_digest.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/slo_report.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/synthetic_probe.py",
+      "source": "design list"
+    }
+  ]
+}

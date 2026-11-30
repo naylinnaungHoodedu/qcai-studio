@@ -4,7 +4,9 @@ and D-18).
 docs/operations/incident-process.md quotes plan 13.8's severities verbatim (L2412-2413) and the 24-hour SEV-1 record of
 infra/cloudrun/FREEZE.md; docs/operations/raci.md is plan 13.8's table with roles only, under the A-9 banner (L2423);
 no operations document, monitoring definition or runbook says an acceptance criterion passed (design E1: records say
-"mechanism proven in CI" and name the deferred item).
+"mechanism proven in CI" and name the deferred item). The Phase 11 spec never says an AC passed, and every file of
+slice 11-A's dated changed-file record (docs/architecture/phase11a_changed_files.json) is in the design's 11-A list or names
+the spec's SC-11A row that admits it (build plan C16; no git call).
 """
 
 from __future__ import annotations
@@ -203,3 +205,104 @@ def test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan():
                        "no cloud call of either kind (build plan scope fence 3)"):
             assert needed in record, needed
         assert "deviation from build plan C12" in drill.split('"""', 2)[1]
+
+
+# --- Records (build plan C16): the Phase 11 spec and the slice 11-A changed-file record ---
+
+PHASE11_SPEC = REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md"
+CHANGED_FILES = REPO_ROOT / "docs" / "architecture" / "phase11a_changed_files.json"
+# The design's slice 11-A file list (p11_design.txt, the 11-A block, as build plan section 1 corrects it). An entry ending
+# "/" covers every file under that directory. A changed file outside it must name an SC-11A row of the spec.
+DESIGN_LIST = (
+    ".github/workflows/ci.yml", ".github/workflows/domain-monitor.yml", ".github/workflows/synthetic-probe.yml",
+    "apps/api/Dockerfile", "apps/api/alembic/versions/20261128_phase11_operations.py",
+    "apps/api/app/api/routes/analytics.py", "apps/api/app/config_package/v9.json", "apps/api/app/config_package/v9.json.sha256",
+    "apps/api/app/core/authorization.py", "apps/api/app/core/config.py", "apps/api/app/core/config_package.py",
+    "apps/api/app/core/db.py", "apps/api/app/core/log_events.py", "apps/api/app/core/schema_upgrades.py",
+    "apps/api/app/core/structured_logging.py", "apps/api/app/db_models.py", "apps/api/app/gateway/budget.py",
+    "apps/api/app/gateway/controls.py", "apps/api/app/gateway/embeddings.py", "apps/api/app/gateway/gateway.py",
+    "apps/api/app/main.py", "apps/api/app/schemas.py", "apps/api/app/services/guest_sessions.py",
+    "apps/api/app/services/retrieval_engine.py", "apps/api/tests/test_boundary_scan.py", "apps/api/tests/test_cloud_write_gate.py",
+    "apps/api/tests/test_phase4_acceptance.py", "apps/api/tests/test_phase8_docs.py", "docs/operations/",
+    "infra/cloudrun/deployment.md", "infra/cloudrun/disaster-recovery.md", "infra/cloudrun/observability.md",
+    "infra/cloudrun/runbooks/", "infra/monitoring/", "scripts/check_web_vitals_budget.py", "scripts/config_package.py",
+    "scripts/deploy_by_digest.py", "scripts/deployment_record.py", "scripts/domain_monitor.py", "scripts/monitoring_config.py",
+    "scripts/refresh_test_baseline.py", "scripts/restore_drill.py", "scripts/rollback_by_digest.py", "scripts/slo_report.py",
+    "scripts/synthetic_probe.py",
+)
+SC_ROW = re.compile(r"^\| (SC-11A-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
+
+
+def _in_design_list(path: str) -> bool:
+    return any(path == entry or (entry.endswith("/") and path.startswith(entry)) for entry in DESIGN_LIST)
+
+
+def _sc_rows(spec: str) -> dict[str, str]:
+    return {match.group(1): match.group(3) for match in SC_ROW.finditer(spec)}
+
+
+def _changed_file_problems(record: dict, spec: str) -> list[str]:
+    """Each listed file is in the design list, or names an SC-11A row of the spec whose conflict cell names the file in
+    backticks (its path, or a directory that holds it). No git call: the record is the dated list of this slice."""
+    rows = _sc_rows(spec)
+    problems = []
+    paths = [entry["path"] for entry in record["files"]]
+    if paths != sorted(set(paths)):
+        problems.append("the paths are not sorted and unique")
+    if CHANGED_FILES.relative_to(REPO_ROOT).as_posix() not in paths or PHASE11_SPEC.relative_to(REPO_ROOT).as_posix() not in paths:
+        problems.append("the record must list itself and the spec")
+    for entry in record["files"]:
+        path, source = entry["path"], entry["source"]
+        if source == "design list":
+            if not _in_design_list(path):
+                problems.append(f"{path}: not in the design list and names no SC row")
+        elif source not in rows:
+            problems.append(f"{path}: {source} is not an SC-11A row of the spec")
+        else:
+            named = re.findall(r"`([^`]+)`", rows[source])
+            if not any(path == token or (token.endswith("/") and path.startswith(token)) for token in named):
+                problems.append(f"{path}: {source} does not name it")
+    return problems
+
+
+def test_the_phase11_spec_never_says_an_ac_passed():
+    spec = _read(PHASE11_SPEC)
+    text = spec.replace(PLAN_EXIT, "")
+    assert not re.search(r"\bAC-11-\d+[^.\n|]*\b(?:is |are |was |has )?(?:passed|met)\b", text, flags=re.IGNORECASE)
+    assert not re.search(r"AC-11-\d[^|\n]*\|\s*(?:Passed|Met|Green)\b", text)
+    assert not re.search(r"\bexit (?:gate )?(?:is |was )?passed\b", text, flags=re.IGNORECASE)
+    assert "**Exit.** NOT passed (DI-150)." in spec
+    # Slice 11-A's acceptance table: each row either says what 11-A proves as a mechanism proven in CI or that 11-A does
+    # not serve it, and each AC row names the deferred item that carries the rest.
+    acs = spec.split("\n## 2. Acceptance map", 1)[1].split("\n## 3.", 1)[0]
+    table = acs.split("**Slice 11-A.**", 1)[1].split("| AC or exit item | 11-A commits | In 11-A | Stays open after 11-A |", 1)[1]
+    rows = [line for line in table.strip().splitlines()[1:] if line.startswith("| ")]
+    assert [row.split(" | ")[0] for row in rows if row.startswith("| AC-11-")] == [f"| AC-11-{n}" for n in range(1, 9)]
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip().strip("|").split(" | ")]
+        assert len(cells) == 4, row[:60]
+        assert cells[2].startswith(("Mechanism proven in CI", "Not served by 11-A")), row[:60]
+        if cells[0].startswith("AC-11-"):
+            assert re.search(r"\bDI-\d+\b", cells[3]), row[:60]
+
+
+def test_the_spec_lists_every_sc_row_for_each_file_outside_the_design_list():
+    import json
+
+    record = json.loads(CHANGED_FILES.read_text(encoding="utf-8"))
+    spec = _read(PHASE11_SPEC)
+    assert record["slice"] == "11-A" and re.fullmatch(r"[0-9a-f]{7,40}", record["base"])
+    assert _changed_file_problems(record, spec) == []
+    rows = _sc_rows(spec)
+    numbers = [int(match.group(2)) for match in SC_ROW.finditer(spec)]
+    assert numbers == list(range(1, len(numbers) + 1)), numbers
+    assert {entry["source"] for entry in record["files"]} - {"design list"} <= set(rows)
+    # Control: a file outside the design list with no SC row, a deleted SC row and a row that does not name the file fail.
+    planted = {**record, "files": [*record["files"], {"path": "zz/outside.py", "source": "design list"}]}
+    planted["files"] = sorted(planted["files"], key=lambda entry: entry["path"])
+    assert any("zz/outside.py" in problem for problem in _changed_file_problems(planted, spec))
+    cited = next(entry["source"] for entry in record["files"] if entry["source"] != "design list")
+    without = "\n".join(line for line in spec.splitlines() if not line.startswith(f"| {cited} |"))
+    assert any(cited in problem for problem in _changed_file_problems(record, without))
+    renamed = {**record, "files": [entry if entry["source"] != cited else {**entry, "source": "SC-11A-26"} for entry in record["files"]]}
+    assert any("does not name it" in problem for problem in _changed_file_problems(renamed, spec))

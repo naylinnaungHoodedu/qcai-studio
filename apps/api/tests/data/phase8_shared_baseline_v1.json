@@ -4536,7 +4536,16 @@
       "test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint": "77cbe9a51e5725649edb00f953c2597908b5bc8bd758def7a3a2ad862310c0b1",
       "test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05": "6d4abd81500530ea1dfef1bd1344fc446b3d4dc6d70beb1ab2c2d6012e13391d",
       "MARKS_RECORD": "042fe3c2e23d48e25307aa43211fab909997bc66e0d3c458f2fb2bdc525ea3cc",
-      "test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan": "a5db4826d120212fe6cecae3895cff221b00fa9fff27917faa42815cd276563e"
+      "test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan": "a5db4826d120212fe6cecae3895cff221b00fa9fff27917faa42815cd276563e",
+      "PHASE11_SPEC": "72462995234785a05457da4672c6fa383aeccab136306e739840826dd5e05ae1",
+      "CHANGED_FILES": "b2b918848d8172fb9ca09e5ed61d5582652ccfe27814c2fb8dc8c7d3ef473dfa",
+      "DESIGN_LIST": "d92058659715b9cb806f01b40b51e0eafbd852200ae3694b593782be6ef4ac4b",
+      "SC_ROW": "75e18fdd44ebef39e49e36c7b03c5c9ddd1423174c9e3e0707b3ebcef35500ec",
+      "_in_design_list": "194b751ae9f2c337331c38e1f64a9a0276e0aa37229a7850c5b1a4d493d4b4ee",
+      "_sc_rows": "539d3153d8db8de25ab5023a7b7fe50b816d2603dfc53d28f59b165921b6cd39",
+      "_changed_file_problems": "c63d05dd4325f1ecd63abaaedf839608eaf2a4458b7ca9f383ad394afee0a8d5",
+      "test_the_phase11_spec_never_says_an_ac_passed": "2636f887c058f07e4c41bb0974aec32398a7bac3fae47e830d9e9e98971533fc",
+      "test_the_spec_lists_every_sc_row_for_each_file_outside_the_design_list": "7076555cd83f4896c6186d25b93a4b3c27547dcce3b1b629ed597754cb5f1206"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
