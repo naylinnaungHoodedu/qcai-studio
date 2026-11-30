@@ -19,7 +19,8 @@ def _read_text(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def _run_worker_entrypoint(module_name: str) -> tuple[bool, str]:
+def _run_worker_entrypoint(module_name: str, timeout: float = 6) -> tuple[bool, str]:
+    # The long-running workers loop until stopped, so a short timeout ends them; a one-shot job passes a bound it must finish within.
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     try:
@@ -30,7 +31,7 @@ def _run_worker_entrypoint(module_name: str) -> tuple[bool, str]:
             stderr=subprocess.STDOUT,
             text=True,
             env=env,
-            timeout=6,
+            timeout=timeout,
         )
         return False, completed.stdout
     except subprocess.TimeoutExpired as exc:
@@ -51,7 +52,10 @@ def test_worker_entrypoints_start_cleanly():
 
 
 def test_seed_demo_worker_exits_cleanly():
-    timed_out, output = _run_worker_entrypoint("app.workers.seed_demo")
+    # seed_demo is a one-shot job that must exit by itself: its bound is generous, because its cold start (the database and
+    # Cloud SQL connector imports) alone takes about 4 s on the Windows workstation, where 6 s timed it out spuriously. A
+    # hang still fails.
+    timed_out, output = _run_worker_entrypoint("app.workers.seed_demo", timeout=60)
 
     assert timed_out is False
     assert "Traceback" not in output
