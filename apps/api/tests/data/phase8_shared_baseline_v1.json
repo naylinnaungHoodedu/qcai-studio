@@ -4545,7 +4545,11 @@
       "_sc_rows": "539d3153d8db8de25ab5023a7b7fe50b816d2603dfc53d28f59b165921b6cd39",
       "_changed_file_problems": "c63d05dd4325f1ecd63abaaedf839608eaf2a4458b7ca9f383ad394afee0a8d5",
       "test_the_phase11_spec_never_says_an_ac_passed": "2636f887c058f07e4c41bb0974aec32398a7bac3fae47e830d9e9e98971533fc",
-      "test_the_spec_lists_every_sc_row_for_each_file_outside_the_design_list": "7076555cd83f4896c6186d25b93a4b3c27547dcce3b1b629ed597754cb5f1206"
+      "test_the_spec_lists_every_sc_row_for_each_file_outside_the_design_list": "7076555cd83f4896c6186d25b93a4b3c27547dcce3b1b629ed597754cb5f1206",
+      "TEST_STRATEGY": "c8a4641041ab54bfb7f4d52d400c0b453fc2e016d2d7b8945799a240cced588d",
+      "VITALS_TESTS": "56837b3e28cd605c2a33851c143ab82ad8199595cc32592080ca05baaeaaf6fc",
+      "_strategy_module_entry": "7989fdf5eeb2528bc778f11505df9eee8009df1668d8ac0d8991bc7a5d59d178",
+      "test_the_strategy_vitals_entry_names_the_budget_route_s_address_limit_and_bounded_reads": "16eddc9eaaf1b2f214c9a27a8bde5b61a58be75049ede6c6e0cc9068f190cd65"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

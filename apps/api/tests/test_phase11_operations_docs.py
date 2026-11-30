@@ -306,3 +306,30 @@ def test_the_spec_lists_every_sc_row_for_each_file_outside_the_design_list():
     assert any(cited in problem for problem in _changed_file_problems(record, without))
     renamed = {**record, "files": [entry if entry["source"] != cited else {**entry, "source": "SC-11A-26"} for entry in record["files"]]}
     assert any("does not name it" in problem for problem in _changed_file_problems(renamed, spec))
+
+TEST_STRATEGY = REPO_ROOT / "docs" / "testing" / "test-strategy.md"
+VITALS_TESTS = REPO_ROOT / "apps" / "api" / "tests" / "test_phase11_web_vitals.py"
+
+
+def _strategy_module_entry(strategy: str, module: str) -> str:
+    # One entry of the Phase 11 map's "Test modules Phase 11 has added" list: from the module's path to the next entry.
+    added = strategy.split("Test modules Phase 11 has added: ", 1)[1].split("\n", 1)[0]
+    entry = added.split(f"`{module}` (", 1)[1]
+    return entry.split("); `apps/", 1)[0]
+
+
+def test_the_strategy_vitals_entry_names_the_budget_route_s_address_limit_and_bounded_reads():
+    # Build plan C16 carry-forward item 8: the test strategy's entry for test_phase11_web_vitals.py says the anonymous
+    # budget route is rate limited per client address, by the setting and default config.py declares, and that its reads
+    # are bounded, each with the test that proves it (the verifier's C15-C16 finding).
+    from app.core.config import Settings
+
+    entry = _strategy_module_entry(_read(TEST_STRATEGY), "apps/api/tests/test_phase11_web_vitals.py")
+    default = Settings.model_fields["public_web_vitals_budget_rate_limit"].default
+    assert "the anonymous budget route is rate limited per client address" in entry
+    assert f"(`PUBLIC_WEB_VITALS_BUDGET_RATE_LIMIT`, default `{default}`" in entry
+    assert "its reads are bounded: one grouped count over every cell and day, then one ranked read per cell and per day" in entry
+    tests = _read(VITALS_TESTS)
+    for name in ("test_budget_route_is_rate_limited_per_client_address",
+                 "test_budget_reads_are_bounded_by_the_cells_and_days_that_hold_samples"):
+        assert f"`{name}`" in entry and f"\ndef {name}(" in tests, name
