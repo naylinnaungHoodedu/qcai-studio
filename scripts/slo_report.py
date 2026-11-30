@@ -42,6 +42,8 @@ if str(API_ROOT) not in sys.path:
 
 from app.core.config_package import DEFAULT_PACKAGE_PATH, ConfigPackageError, load_config_package  # noqa: E402
 
+# The route classes of monitoring_config.py (equal there and registered routes of the application: the test
+# test_the_slo_route_classes_are_one_list_of_registered_routes).
 ANSWER_ROUTES = ("/tutor/turns", "/qa/ask", "/assistant/chat")
 SEARCH_ROUTE = "/search"
 NOT_COMPUTED = {

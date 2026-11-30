@@ -4513,7 +4513,9 @@
       "test_check_rejects_a_runbook_severity_that_differs_from_its_alert": "16f3f80a5270a73045a7f3b3f1dab6cb640298c71798b390634fbe51b647cd4f",
       "test_check_rejects_an_slo_row_without_its_alert": "f5a01b55bc10f6d105d30d7a2c27d543d95c8967e53bcf8b956df60cc8b9e3a2",
       "test_check_rejects_a_search_only_filter_as_a_metric": "a2d85c0a88c31650b49e991452b1c4b00d10c9af12e8cd7f244884649a13459a",
-      "test_check_rejects_a_dashboard_tile_with_an_undefined_metric": "efd0fe6c06a50279f59957818336cb9bcc184086b99a67a7091ef1b9f9b0ec88"
+      "test_check_rejects_a_dashboard_tile_with_an_undefined_metric": "efd0fe6c06a50279f59957818336cb9bcc184086b99a67a7091ef1b9f9b0ec88",
+      "_registered_routes": "5ba517039f09976ed1044731e248c81e3a9ecdb5974a8887e0f8b94c4d26a809",
+      "test_the_slo_route_classes_are_one_list_of_registered_routes": "e728b10ac30971aa2647259bd328b7669e8dd6bc1c4492e94b375b1d4559782d"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4533,7 +4535,7 @@
       "WRITE_MARK": "e329e49cc1276c46a5638eadfca03fed8d38caa39da872de5e843438f78fa018",
       "READ_MARK": "e329e49cc1276c46a5638eadfca03fed8d38caa39da872de5e843438f78fa018",
       "READ_VERBS": "7614c8f0b3572ebf682f926fdd63d4cc5a9400704314eaba06f9be0578d0c0ee",
-      "test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint": "77cbe9a51e5725649edb00f953c2597908b5bc8bd758def7a3a2ad862310c0b1",
+      "test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint": "041763e7330946a9b27cc3830a013722d05bcf642fe73b18abf89a5298a58221",
       "test_every_gcloud_line_in_the_dr_runbook_is_marked_cloud_write_d05": "6d4abd81500530ea1dfef1bd1344fc446b3d4dc6d70beb1ab2c2d6012e13391d",
       "MARKS_RECORD": "042fe3c2e23d48e25307aa43211fab909997bc66e0d3c458f2fb2bdc525ea3cc",
       "test_the_cloud_read_mark_is_a_recorded_deviation_from_the_build_plan": "a5db4826d120212fe6cecae3895cff221b00fa9fff27917faa42815cd276563e",
@@ -4556,7 +4558,10 @@
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72",
       "_phase11_map_problems": "a55c97b21dc9b091006a187c74f5e2393461b76f0bf53be6443f620c946fe116",
       "_new_tests_table": "bb606eadbb78aa437d337b10297023726e4ad9691ed72f59541500504381f91f",
-      "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "3c03711d8417b0a2761af93305511b14b1d2b654a4b3a49400f6ad81d391b350"
+      "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "3c03711d8417b0a2761af93305511b14b1d2b654a4b3a49400f6ad81d391b350",
+      "test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_dedupe_and_rollback": "a104b82b3b16b48a8c9fb181bf197ece20f191cb935b3e05c4c974ebe376008b",
+      "test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields": "b7db5c4c901b4c64eaef0378c8cce3c34a122284b7307edd153d76c025f8c10c",
+      "test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote": "220fc5b799ff3cead4f4383fba1bce11efcd079e9ae6d24f4f46107a1273d9ac"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4603,7 +4608,10 @@
       "test_plan_prints_the_tier_c_steps_marked_and_runs_nothing": "058c6ee9ae3167b728c1ef902a9439a1acbb099bf3b12b930e2a558a074b28d8",
       "test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass": "71a9be72ae170fb1fc6b62643750d584356972d2b8ff95de33ca0e9f8180a1cb",
       "test_counting_after_boot_differs_when_retention_eligible_rows_are_seeded": "8e656d6c8643a8499fc34b512a7ae35d7481f3af51ecf5fdc763aa9464186ed1",
-      "test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_database_is_created": "022d83fc15f94e9229c0516d9d91edcbf71ffb905be3fe06444c75b809cfe945"
+      "test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_database_is_created": "4a021ffa92e43d1ac994148ca5f4289d29cd80937b84a7f07736d79ac4380791",
+      "_tier_c_report": "2ec232e5c412144566a5e308f9012696298ad6de49860603c87c5c38b08e01e3",
+      "test_a_tier_c_report_s_rto_fields_must_agree_with_each_other_and_the_package": "25937fe57d94b766b435edd74794fca9b6a859193fa8efd89350223478d349aa",
+      "test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backup": "c5094eca2b89204d28df579580497f6b6f12a19fe9d421a336adcfcc4c609f4a"
     },
     "test_deployment_pipeline.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

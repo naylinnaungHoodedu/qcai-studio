@@ -6,7 +6,8 @@ Modes:
       (REPEATABLE READ on PostgreSQL). The table set comes from the schema itself, never from a hard-coded list. The
       report holds table names, counts and the Alembic revision only: no row content.
   compare SOURCE TARGET [--report PATH]
-      Two counts reports (a same-moment clone and the restored copy): the table sets, every count and the Alembic
+      Two counts reports of one moment (Tier C: the frozen clone and the restore of its own on-demand backup; Tier L:
+      the source and the restored database): the table sets, every count and the Alembic
       revision must be equal. The tolerance is package v9's operations.dr.row_count_tolerance (0). Exit 1 on any
       difference.
   verify [--expect-ledger-head SEQ:HASH] [--report PATH]
@@ -41,7 +42,8 @@ newer client's dump or restore loads into an older server: on branch CI run 4634
 `SET transaction_timeout`, which the postgres:16 service rejects. The check runs before any database is created.
 
 Exit codes: 0 ok; 1 a difference, a failed verifier or a failed Tier L step; 2 usage or a refusal (no DATABASE_URL, a
-URL on the command line, a SQLite database for local, a missing or older client).
+URL on the command line, a SQLite database for local, a missing or older client, or a client major that differs from
+the server's).
 """
 
 from __future__ import annotations
@@ -401,13 +403,58 @@ def local_round_trip(server_url: str, *, seed: Callable[[Callable[[], Session]],
 # --- the report -----------------------------------------------------------------------------------------------------
 
 
+def _seconds(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and value >= 0
+
+
+def _moment(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def tier_c_rto_problems(report: dict[str, Any], *, rto_s: float | None = None) -> list[str]:
+    """The AC-11-7 fields of a Tier C report must agree with each other and with package v9 (drill_report_format.md):
+    restore_to_verified_s is a non-negative number of seconds equal to verified_utc minus restore_started_utc (within
+    one second); rto_s is operations.dr.rto.database_tier_hours x 3600; within_rto is a bool equal to
+    restore_to_verified_s <= rto_s; repoint_s is null or a non-negative number. A missing key is reported by
+    report_problems, not here."""
+    expected_rto = get_config_package().operations.dr.rto_database_hours * 3600 if rto_s is None else rto_s
+    problems: list[str] = []
+    measure, rto, within = report.get("restore_to_verified_s"), report.get("rto_s"), report.get("within_rto")
+    if "restore_to_verified_s" in report:
+        if not _seconds(measure):
+            problems.append("restore_to_verified_s must be a non-negative number of seconds")
+        else:
+            started, verified = _moment(report.get("restore_started_utc")), _moment(report.get("verified_utc"))
+            if started is None or verified is None:
+                problems.append("restore_started_utc and verified_utc must be UTC ISO times")
+            elif abs((verified - started).total_seconds() - measure) > 1:
+                problems.append("restore_to_verified_s must equal verified_utc minus restore_started_utc")
+    if "rto_s" in report and (not _seconds(rto) or rto != expected_rto):
+        problems.append(f"rto_s must be the package's RTO, {expected_rto} s (operations.dr.rto.database_tier_hours x 3600)")
+    if "within_rto" in report:
+        if not isinstance(within, bool):
+            problems.append("within_rto must be true or false")
+        elif _seconds(measure) and _seconds(rto) and within != (measure <= rto):
+            problems.append("within_rto must equal restore_to_verified_s <= rto_s")
+    if "repoint_s" in report and report["repoint_s"] is not None and not _seconds(report["repoint_s"]):
+        problems.append("repoint_s must be null or a non-negative number of seconds")
+    return problems
+
+
 def report_problems(report: dict[str, Any]) -> list[str]:
     """What a drill report lacks or must not hold (docs/operations/dr/drill_report_format.md): every key of
-    REPORT_KEYS (Tier C also TIER_C_KEYS), the teardown's database or instance listing and the drill's lifetime, and no
-    URL, credential or row content."""
+    REPORT_KEYS (Tier C also TIER_C_KEYS, whose AC-11-7 fields must agree: tier_c_rto_problems), the teardown's
+    database or instance listing and the drill's lifetime, and no URL, credential or row content."""
     problems = [f"missing {key}" for key in REPORT_KEYS if key not in report]
     if report.get("tier") == "C":
         problems += [f"missing {key}" for key in TIER_C_KEYS if key not in report]
+        problems += tier_c_rto_problems(report)
     teardown = report.get("teardown")
     if not isinstance(teardown, dict) or not isinstance(teardown.get("listing"), list) or not isinstance(teardown.get("dropped"), list):
         problems.append("the teardown must list what was deleted and the listing read afterwards")
@@ -446,17 +493,25 @@ READ_MARK = "# cloud read, owner approval"
 
 def tier_c_plan() -> list[str]:
     """The Tier C commands (infra/cloudrun/disaster-recovery.md), printed for an approved operator. The gcloud flag
-    shapes are INFERRED until the first Tier C drill runs them."""
+    shapes are INFERRED until the first Tier C drill runs them.
+
+    Both sides of the compare are one moment: the clone of qcai-db is frozen (nothing but `counts`, which only reads,
+    ever connects to it), the on-demand backup is taken of that clone, and the scratch instance restores that same
+    backup. A clone taken now compared with an earlier backup of the live instance would differ by every row written
+    in between, at tolerance 0. The listing of qcai-db's own backups is a read for Q-03 (its current backup id)."""
     return [
         f"gcloud sql backups list --instance qcai-db --project <project>  {READ_MARK}",
         f"gcloud sql instances clone qcai-db <clone-instance> --project <project>  {WRITE_MARK}",
+        f"gcloud sql users set-password <drill-user> --instance <clone-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
+        f"gcloud sql backups create --instance <clone-instance> --project <project> --description restore-drill  {WRITE_MARK}",
+        f"gcloud sql backups list --instance <clone-instance> --project <project>  {READ_MARK}",
         f"gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --no-assign-ip  {WRITE_MARK}",
-        f"gcloud sql backups restore <backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>  {WRITE_MARK}",
+        f"gcloud sql backups restore <clone-backup-id> --restore-instance <scratch-instance> --backup-instance <clone-instance> --project <project>  {WRITE_MARK}",
         f"gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
-        "python scripts/restore_drill.py counts --report <clone-counts.json>      (DATABASE_URL in the environment, the clone through the IAM connector)",
+        "python scripts/restore_drill.py counts --report <clone-counts.json>      (DATABASE_URL in the environment, the frozen clone through the IAM connector)",
         "python scripts/restore_drill.py counts --report <restored-counts.json>   (DATABASE_URL in the environment, the scratch instance)",
         "python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>",
-        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the backup>",
+        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>",
         f"gcloud sql instances delete <scratch-instance> --project <project> --quiet  {WRITE_MARK}",
         f"gcloud sql instances delete <clone-instance> --project <project> --quiet  {WRITE_MARK}",
         f"gcloud sql instances list --project <project>  {READ_MARK}",

@@ -130,8 +130,11 @@ def test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardow
     order = runbook.split("## The order\n", 1)[1].split("\n## ", 1)[0]
     assert "Restore, count, verify, then and only then connect any API or job." in order
     steps = re.findall(r"^\d\. \*\*([^*]+)\*\*", order, flags=re.MULTILINE)
-    assert steps == ["Restore to a new instance.", "Pause the retention job first.", "Count.", "Verify.", "Erasure gate", "Repoint",
+    assert steps == ["Pause the retention job first.", "Restore to a new instance.", "Count.", "Verify.", "Erasure gate", "Repoint",
                      "Repoint and resume the retention job"], steps
+    # The pause command sits in step 1, before the restore, and nowhere after it: the retention job deletes rows.
+    pause = "gcloud scheduler jobs pause qcai-retention-daily"
+    assert runbook.count(pause) == 1 and order.index(pause) < order.index("2. **Restore to a new instance.**")
     assert "an in-place restore happens only on an owner decision recorded before it starts" in order
     assert "Count before anything connects" in order and "`retention-job.md`" in order
     # Retired chains, the erasure gate before any repoint, and the repoint itself.
@@ -141,11 +144,13 @@ def test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardow
     repoint = runbook.split("## Repoint\n", 1)[1].split("\n## ", 1)[0]
     assert "--update-env CLOUD_SQL_CONNECTION_NAME=" in repoint and "accepts only `CLOUD_SQL_CONNECTION_NAME`" in repoint
     assert "c-<commit[:12]>-r<6 hex>" in repoint and "INFERRED" in repoint
-    assert "gcloud scheduler jobs pause qcai-retention-daily" in repoint and "gcloud run jobs update qcai-retention" in repoint
-    # Drill hygiene: the IAM connector and a one-time password on the scratch copy, no URL on argv or in a file, a
-    # mandatory teardown confirmed by an instance listing, and the lifetime.
+    assert pause not in repoint and "paused since order step 1" in repoint and "gcloud run jobs update qcai-retention" in repoint
+    assert repoint.index("gcloud run jobs update qcai-retention") < repoint.index("gcloud scheduler jobs resume qcai-retention-daily")
+    # Drill hygiene: the IAM connector and a one-time password on the drill's clone and scratch copies, no URL on argv or
+    # in a file, a mandatory teardown confirmed by an instance listing, and the lifetime.
     hygiene = runbook.split("## Drill hygiene (mandatory, every drill)\n", 1)[1].split("\n## ", 1)[0]
-    for needed in ("IAM connector", "one-time password set on the scratch copy only", "never on a command line and never in a file",
+    for needed in ("IAM connector", "one-time password set on the drill's clone and scratch copies only, never on `qcai-db`",
+                   "never on a command line and never in a file",
                    "delete the scratch and clone instances and confirm with an instance listing", "the drill's lifetime"):
         assert needed in hygiene, needed
     # Tier L is a required CI step and a restore-gate stop; only Tier C evidences AC-11-7.
@@ -418,3 +423,92 @@ def test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test()
     assert _phase11_map_problems(removed, modules) == [f"{module}: no entry in the Phase 11 map"]
     assert _phase11_map_problems(strategy, modules | {"apps/api/tests/test_unmapped.py"}) == [
         "apps/api/tests/test_unmapped.py: no entry in the Phase 11 map"]
+
+
+# --- The operator runbooks for slice 11-A (review round 1) ---
+
+
+def test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_dedupe_and_rollback():
+    # An operator deploying 11-A reads, in deployment.md: the defaults that ship, the start-up refusals with DI-163's
+    # pre-deploy check, the start-up de-duplication with its lock, event and backup, the flags back, and what a digest
+    # rollback to a pre-11-A image does over the 11-A schema. Spec 0.1 names the behaviours that have no setting.
+    deployment = _read(REPO_ROOT / "infra" / "cloudrun" / "deployment.md")
+    heading = "## Phase 11 operations core (slice 11-A): defaults, refusals, start-up and rollback\n"
+    assert deployment.count(heading) == 1
+    section = deployment.split(heading, 1)[1].split("\n## ", 1)[0]
+    for needed in ("`VITALS_LEGACY_INGEST=accept`", "`TRANSCRIPT_POLICY=strict`", "`ASSET_SOURCE=checkout`",
+                   "`PUBLIC_WEB_VITALS_BUDGET_RATE_LIMIT=30/minute`", "provider caps to 0 outside development",
+                   "**Start-up refusals (DI-163).**", "`RATE_LIMIT_STORAGE=memory` outside development unless `RATE_LIMIT_STORAGE_OVERRIDE=1`",
+                   "refuse `ASSET_SOURCE=mount`", "the owner confirms what the deployed configuration sets",
+                   "`LOCK TABLE public_web_vitals IN SHARE ROW EXCLUSIVE MODE`", "`db.schema.web_vitals_deduplicated`",
+                   "the lowest id is kept", "on-demand backup before the deploy", "`deployment_record.py --backup-id`",
+                   "**Flags back.**", "`RATE_LIMIT_STORAGE_OVERRIDE=1`", "DI-158", "`TRANSCRIPT_POLICY=legacy`",
+                   "**Digest rollback to a pre-11-A image.** It needs no Alembic downgrade to start",
+                   "answers 500 while a path-less (strict) row is among the 500 newest samples",
+                   "`-x allow_phase11_drop=true`", "one of them answers 500 where the earlier schema stored a duplicate",
+                   "`GET /analytics/public-web-vitals/budget`", "the `http.request` line", "They are rolled back by digest only."):
+        assert needed in section, needed
+    # The section names the settings the code refuses and the event start-up logs, as the code names them.
+    from app.core import log_events
+
+    config = (REPO_ROOT / "apps" / "api" / "app" / "core" / "config.py").read_text(encoding="utf-8")
+    assert "RATE_LIMIT_STORAGE=memory is refused outside development" in config and "ASSET_SOURCE=mount has no reader" in config
+    assert "db.schema.web_vitals_deduplicated" in log_events.EVENTS
+    # The recovery summary pauses the retention job before the restore, as the DR runbook's order does.
+    assert "Recovery follows `disaster-recovery.md`: pause the retention job first; restore to a new instance" in deployment
+    # Spec 0.1 states exactly which behaviours have no setting and how each rolls back.
+    spec = _read(PHASE11_SPEC)
+    reversibility = spec.split("- **Reversibility (slice 11-A).**", 1)[1].split("\n", 1)[0]
+    assert "Every new behaviour is behind a setting" not in reversibility
+    for needed in ("Five behaviours have no setting", "the strict vitals ingest", "`GET /analytics/public-web-vitals/budget`",
+                   "the `http.request` line and the `versions` object", "`revision` and `source_assets_approved`",
+                   "start-up's one-time de-duplication", "rolled back by digest", "on-demand backup"):
+        assert needed in reversibility, needed
+
+
+def test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields():
+    # The field contract of spec section 4 is in the runbook operators read, as the code defines it.
+    from app.core import log_events
+    from app.core.structured_logging import VERSION_KEYS
+
+    runbook = _read(REPO_ROOT / "infra" / "cloudrun" / "observability.md")
+    heading = "## Phase 11 log line and /ready fields (slice 11-A)\n"
+    assert runbook.count(heading) == 1
+    rows = dict((row[0], row[1]) for row in _table(runbook.split(heading, 1)[1], "| Field or event | Meaning |"))
+    assert set(rows) == {"`versions`", "`http.request`", "`db.schema.web_vitals_deduplicated`", "`/ready` `revision`",
+                         "`/ready` `source_assets_approved`"}, sorted(rows)
+    assert re.findall(r"`([a-z0-9_]+)`", rows["`versions`"].split(". Set once", 1)[0]) == list(VERSION_KEYS)
+    for field in log_events.EVENTS["http.request"]:
+        assert f"`{field}`" in rows["`http.request`"], field
+    assert "no raw path, query string, client address or request id" in rows["`http.request`"]
+    for field in log_events.EVENTS["db.schema.web_vitals_deduplicated"]:
+        assert f"`{field}`" in rows["`db.schema.web_vitals_deduplicated`"], field
+    assert "`K_REVISION`" in rows["`/ready` `revision`"] and "`source_assets`" in rows["`/ready` `source_assets_approved`"]
+    main = (REPO_ROOT / "apps" / "api" / "app" / "main.py").read_text(encoding="utf-8")
+    assert '"revision": settings.k_revision' in main and '"source_assets_approved": _approved_source_assets()' in main
+
+
+def test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote():
+    # PD-79's row states every PD-79 value the package holds that is not a plain availability or latency bound already
+    # named (the report-first and report-only rows with their objectives), and PD-80 quotes plan 15.3 at L2721.
+    from app.core.config_package import get_config_package
+
+    operations = get_config_package().operations
+    spec = _read(PHASE11_SPEC)
+    pd79 = next(line for line in spec.splitlines() if line.startswith("| PD-79 |"))
+    pd80 = next(line for line in spec.splitlines() if line.startswith("| PD-80 |"))
+    entries = [entry for entry in operations.slo if entry.record == "PD-79"]
+    assert {entry.id for entry in entries if entry.burn_policy in ("report_first", "report_only")} == {
+        "answer-rate", "correct-abstention", "cost-per-verified-answer"}
+    for entry in entries:
+        name = entry.sli.split(" (")[0]
+        if entry.burn_policy == "report_first":
+            target = entry.objective["target"]
+            assert f"{name} at least {target['numerator']}/{target['denominator']}" in pd79, entry.id
+        if entry.burn_policy == "report_only":
+            assert f"{name} report only" in pd79, entry.id
+    assert f"reported for its first {operations.report_first_days} days, then alerted under the burn policies" in pd79
+    # The quote is the plan's 15.3 text at L2721 (BEP check check_p11_a_the_pd80_quote_is_the_plan_s_15_3_line reads
+    # the plan itself), never 13.7.
+    quote = "F-1, V-1: rolling 7-day window per environment; any miss is an incident"
+    assert f'| 15.3 (L2721): "{quote}" |' in pd80 and '13.7: "F-1' not in pd80

@@ -415,6 +415,32 @@ def test_check_rejects_a_dashboard_tile_with_an_undefined_metric(package, tmp_pa
     assert MC.check(root, package) == [f"{relative}: tile 'Planted' names metrics that are not defined (none)"]
 
 
+def _registered_routes() -> set[tuple[str, str]]:
+    # ROUTE_INDEX is the route list the http.request line takes its template from (app.main.log_http_request).
+    from app.main import ROUTE_INDEX
+
+    return {(method, route.path) for route in ROUTE_INDEX for method in (getattr(route, "methods", None) or ())}
+
+
+def test_the_slo_route_classes_are_one_list_of_registered_routes():
+    # The latency SLO metrics (monitoring_config.py) and slo_report.py select the answer and search routes by their
+    # http.request route templates. Both scripts hold the same classes, and each class route is a route the application
+    # registers with the method the SLO reads (POST for an answer, GET for /search): a renamed route would otherwise drop
+    # out of its SLI with every check still green.
+    spec = importlib.util.spec_from_file_location("slo_report_for_routes", REPO_ROOT / "scripts" / "slo_report.py")
+    slo_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(slo_report)
+    assert (slo_report.ANSWER_ROUTES, slo_report.SEARCH_ROUTE) == (MC.ANSWER_ROUTES, MC.SEARCH_ROUTE)
+    routes = _registered_routes()
+    assert MC.ANSWER_ROUTES and all(("POST", route) in routes for route in MC.ANSWER_ROUTES), sorted(routes)
+    assert ("GET", MC.SEARCH_ROUTE) in routes
+    # The answer metric's filter names exactly the class routes.
+    answer = MC.SLO_SIGNALS["latency-p95-answer"]["total"]
+    assert all(f'"{route}"' in answer for route in MC.ANSWER_ROUTES), answer
+    # Control: a renamed route is not registered.
+    assert ("POST", "/tutor/turn") not in routes and ("GET", "/searches") not in routes
+
+
 def test_the_spend_cap_alert_selects_the_budget_exhausted_event():
     # AC-11-8 "Spend at cap refuses calls and alerts": the cap's one-per-window line is an alert, with a runbook.
     alerts = {alert["id"]: alert for alert in MC.read_definitions(REPO_ROOT)["event_alerts"]}

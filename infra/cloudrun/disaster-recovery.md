@@ -34,11 +34,16 @@ The database tier: the Cloud SQL instance `qcai-db` (PostgreSQL 16) with every t
 
 ## The order
 
-Restore, count, verify, then and only then connect any API or job.
+Restore, count, verify, then and only then connect any API or job. The retention job is paused before all of them.
 
-1. **Restore to a new instance.** The default is a new scratch instance; an in-place restore happens only on an owner decision recorded before it starts.
-2. **Pause the retention job first.** The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass).
-3. **Count.** `python scripts/restore_drill.py counts` on a same-moment clone of the source (when the source still exists) and on the restored instance, then `python scripts/restore_drill.py compare`. The table sets and every count must be equal (tolerance 0). Count before anything connects: a count taken after an API or job connected differs, because start-up's retention pass deletes expired rows.
+1. **Pause the retention job first.** The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore starts, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass):
+
+```bash
+gcloud scheduler jobs pause qcai-retention-daily --location us-central1   # cloud write, D-05 approval
+```
+
+2. **Restore to a new instance.** The default is a new scratch instance; an in-place restore happens only on an owner decision recorded before it starts.
+3. **Count.** `python scripts/restore_drill.py counts` on the restored instance. Count before anything connects: a count taken after an API or job connected differs, because start-up's retention pass deletes expired rows. The compare (`python scripts/restore_drill.py compare`: the table sets and every count equal, tolerance 0) needs a source counted at the restored backup's own moment. In a drill that source is the frozen clone the restored on-demand backup was taken of (Tier C below). In a recovery it is a clone of the source made to the backup's moment (`--point-in-time`), possible only when point-in-time recovery is on, which is UNVERIFIED (Q-03). A clone taken at recovery time is not one moment with an earlier backup, so its counts are never compared with the restore. Without a same-moment source the compare is not run, and the restored counts and the verifiers (step 4) are recorded alone.
 4. **Verify.** `python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH>` runs the response ledger's chain check, the security log's chain check and the ranking replay check in one process. The `--expect-ledger-head` value is a head logged off the database before the backup: the `seq` and `record_hash` of a `tutor.ledger.appended` line, or the head line of the `response_ledger` job, in the platform logs.
 5. **Erasure gate** (below). No repoint until it is cleared.
 6. **Repoint** the API by digest (below).
@@ -71,17 +76,16 @@ python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> 
 python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --execute --no-pin
 ```
 
-The second command is a Cloud Run write (D-05 approval). It stops before traffic moves when the tagged URL's `/health` does not report the commit; the printed `update-traffic` command then moves traffic. The retention job follows the API:
+The second command is a Cloud Run write (D-05 approval). It stops before traffic moves when the tagged URL's `/health` does not report the commit; the printed `update-traffic` command then moves traffic. The retention job, paused since order step 1, follows the API:
 
 ```bash
-gcloud scheduler jobs pause qcai-retention-daily --location us-central1   # cloud write, D-05 approval
 gcloud run jobs update qcai-retention --region us-central1 --update-env-vars CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance>   # cloud write, D-05 approval
 gcloud scheduler jobs resume qcai-retention-daily --location us-central1   # cloud write, D-05 approval
 ```
 
 ## Drill hygiene (mandatory, every drill)
 
-- **Credentials.** Connect through the IAM connector (the Cloud SQL Auth Proxy on the operator's workstation) with a one-time password set on the scratch copy only. `DATABASE_URL` is set in the shell's environment for the drill commands only, never on a command line and never in a file. `restore_drill.py` has no URL option and refuses any argument that holds one.
+- **Credentials.** Connect through the IAM connector (the Cloud SQL Auth Proxy on the operator's workstation) with a one-time password set on the drill's clone and scratch copies only, never on `qcai-db`. `DATABASE_URL` is set in the shell's environment for the drill commands only, never on a command line and never in a file. `restore_drill.py` has no URL option and refuses any argument that holds one.
 - **Teardown.** After counting and verifying, delete the scratch and clone instances and confirm with an instance listing. A drill copy left behind holds learner data that Phase 8 erasure never reaches.
 - **Lifetime.** The report states the drill's lifetime, from the first instance's creation to the last deletion.
 
@@ -89,24 +93,27 @@ gcloud scheduler jobs resume qcai-retention-daily --location us-central1   # clo
 
 **Tier L** runs in each api-postgres CI leg, after the API suite, on the job's PostgreSQL 16 service: the job puts the `postgres:16` image's own `pg_dump` and `pg_restore` on its path, and the step checks that both are version 16 and runs `python scripts/restore_drill.py local`. It builds a synthetic source as start-up does, dumps it with `pg_dump -Fc`, restores it into a fresh database with `pg_restore`, then counts, compares, checks the triggers, verifies, and only then connects (start-up's database step), and drops both databases. A failed Tier L is a restore-gate stop that blocks the merge (design E25). Tier L proves the tooling and the order. It does not evidence AC-11-7. The clients must have the server's major version, and `restore_drill.py` refuses any other pairing before it creates a database: PostgreSQL does not promise that a newer client's dump or restore loads into an older server. A real restore into Cloud SQL (PostgreSQL 16) uses version 16 clients for the same reason.
 
-**Tier C** is the drill on Cloud SQL, run by an approved operator (D-05, D-15). Only Tier C evidences AC-11-7: the restore's start to counts equal and verifiers passing within the RTO, against counts from a same-moment clone (the Phase 0 method). `python scripts/restore_drill.py plan` prints these steps:
+**Tier C** is the drill on Cloud SQL, run by an approved operator (D-05, D-15). Only Tier C evidences AC-11-7: the restore's start to counts equal and verifiers passing within the RTO. Both sides of the compare are one moment: `qcai-db` is cloned, nothing but `restore_drill.py counts` (which only reads) ever connects to the clone, an on-demand backup is taken of that frozen clone, and the scratch instance restores that same backup. The clone's counts and the restored counts therefore hold the same rows, where a clone taken now and an earlier backup of the live instance would differ by every row written in between. The listing of `qcai-db`'s own backups is a read for Q-03 (its current backup id). The drill's one-time password is set on the clone and on the scratch instance, the two instances `counts` connects to. `python scripts/restore_drill.py plan` prints these steps:
 
 ```bash
 gcloud sql backups list --instance qcai-db --project <project>   # cloud read, owner approval
 gcloud sql instances clone qcai-db <clone-instance> --project <project>   # cloud write, D-05 approval
+gcloud sql users set-password <drill-user> --instance <clone-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
+gcloud sql backups create --instance <clone-instance> --project <project> --description restore-drill   # cloud write, D-05 approval
+gcloud sql backups list --instance <clone-instance> --project <project>   # cloud read, owner approval
 gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --no-assign-ip   # cloud write, D-05 approval
-gcloud sql backups restore <backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>   # cloud write, D-05 approval
+gcloud sql backups restore <clone-backup-id> --restore-instance <scratch-instance> --backup-instance <clone-instance> --project <project>   # cloud write, D-05 approval
 gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
 python scripts/restore_drill.py counts --report <clone-counts.json>
 python scripts/restore_drill.py counts --report <restored-counts.json>
 python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>
-python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH>
+python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>
 gcloud sql instances delete <scratch-instance> --project <project> --quiet   # cloud write, D-05 approval
 gcloud sql instances delete <clone-instance> --project <project> --quiet   # cloud write, D-05 approval
 gcloud sql instances list --project <project>   # cloud read, owner approval
 ```
 
-The flag shapes of these gcloud CLI commands are INFERRED until the first Tier C drill runs them. Its report follows `docs/operations/dr/drill_report_format.md` and is indexed in `docs/operations/dr/DRILL_LOG.md`.
+The flag shapes of these gcloud CLI commands are INFERRED until the first Tier C drill runs them, and so is whether deleting the clone also deletes its on-demand backup: the instance listing does not show backups, so list the clone's backups before deleting it and record what remains. Its report follows `docs/operations/dr/drill_report_format.md` and is indexed in `docs/operations/dr/DRILL_LOG.md`.
 
 ## Downgrades
 

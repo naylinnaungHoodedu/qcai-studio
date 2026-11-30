@@ -85,7 +85,9 @@ CLAUSE = re.compile(r"jsonPayload\.([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)\s*(!=|>=|
 QUOTED = re.compile(r"\"([^\"]*)\"")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
-# The answer routes (plan 13.7 latency p95; package row latency-p95-answer: the tutor, assistant and Q&A answers).
+# The answer routes (plan 13.7 latency p95; package row latency-p95-answer: the tutor, assistant and Q&A answers). slo_report.py
+# holds the same route classes; test_the_slo_route_classes_are_one_list_of_registered_routes holds the two equal and each
+# route a registered route of the application with the method its SLI reads.
 ANSWER_ROUTES = ("/tutor/turns", "/qa/ask", "/assistant/chat")
 SEARCH_ROUTE = "/search"
 _ANSWER = "(" + " OR ".join(f'"{route}"' for route in ANSWER_ROUTES) + ")"

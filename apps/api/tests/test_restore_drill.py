@@ -204,6 +204,48 @@ def test_report_requires_the_teardown_listing_and_lifetime():
     assert {problem.removeprefix("missing ") for problem in RD.report_problems(tier_c)} == set(RD.TIER_C_KEYS)
 
 
+def _tier_c_report() -> dict:
+    """A well-formed Tier C report: a restore verified 3 h after it started, inside the package's 4 h RTO."""
+    from app.core.config_package import get_config_package
+
+    rto_s = get_config_package().operations.dr.rto_database_hours * 3600
+    return {**_report(), "tier": "C", "backup_id": "1800000000000", "restore_started_utc": "2026-12-01T10:00:00Z",
+            "verified_utc": "2026-12-01T13:00:00Z", "restore_to_verified_s": 10800, "rto_s": rto_s, "within_rto": True,
+            "repoint_s": None}
+
+
+def test_a_tier_c_report_s_rto_fields_must_agree_with_each_other_and_the_package():
+    # AC-11-7's measure: rto_s is the package's RTO in seconds, within_rto is restore_to_verified_s <= rto_s, and the
+    # measure is the time from the restore's start to the verification.
+    assert RD.report_problems(_tier_c_report()) == []
+    assert RD.report_problems({**_tier_c_report(), "repoint_s": 900.5}) == []
+    over = {**_tier_c_report(), "verified_utc": "2026-12-01T14:00:01Z", "restore_to_verified_s": 14401, "within_rto": False}
+    assert RD.report_problems(over) == []
+    for name, broken in {
+        "a restore past the RTO claimed within it": {"verified_utc": "2026-12-02T13:46:39Z", "restore_to_verified_s": 99999},
+        "an RTO that is not the package's": {"rto_s": 1, "within_rto": False},
+        "an RTO enlarged to cover a slow restore": {"rto_s": 99999 * 2, "verified_utc": "2026-12-02T13:46:39Z", "restore_to_verified_s": 99999},
+        "within_rto false for a restore inside the RTO": {"within_rto": False},
+        "within_rto not a bool": {"within_rto": "yes"},
+        "a measure that is not a number": {"restore_to_verified_s": "3 hours"},
+        "a negative measure": {"restore_to_verified_s": -1},
+        "a bool measure": {"restore_to_verified_s": True},
+        "a measure the two times contradict": {"restore_to_verified_s": 600},
+        "a time that is not a UTC ISO time": {"verified_utc": "after lunch"},
+        "an RTO that is not a number": {"rto_s": "4 h"},
+        "a repoint duration that is not a number": {"repoint_s": "fast"},
+        "a negative repoint duration": {"repoint_s": -5},
+    }.items():
+        assert RD.report_problems({**_tier_c_report(), **broken}), name
+    # The finding's own case: 99999 s against an RTO of 1 s, claimed within it.
+    contradiction = {**_tier_c_report(), "verified_utc": "2026-12-02T13:46:39Z", "restore_to_verified_s": 99999, "rto_s": 1, "within_rto": True}
+    assert any(problem.startswith("rto_s must be the package's RTO") for problem in RD.report_problems(contradiction))
+    assert "within_rto must equal restore_to_verified_s <= rto_s" in RD.report_problems(
+        {**_tier_c_report(), "verified_utc": "2026-12-02T13:46:39Z", "restore_to_verified_s": 99999})
+    # A Tier L report carries none of these keys and is not held to them.
+    assert RD.tier_c_rto_problems(_report()) == []
+
+
 def test_the_report_format_doc_names_every_report_key():
     doc = (REPO_ROOT / "docs" / "operations" / "dr" / "drill_report_format.md").read_text(encoding="utf-8")
     for key in (*RD.REPORT_KEYS, *RD.TIER_C_KEYS, "client_major", "server_major", "triggers", "connect"):
@@ -326,6 +368,9 @@ def test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_da
     monkeypatch.setattr(RD, "run_pg_tool", no_database)
     with pytest.raises(RD.DrillRefused, match="must have the server's major version 16"):
         RD.local_round_trip("postgresql+psycopg://drill@127.0.0.1:1/qcai_test")
+    # The module docstring's exit codes name this refusal among the exit-2 causes.
+    exit_codes = " ".join(RD.__doc__.split("Exit codes:", 1)[1].split())
+    assert "a missing or older client, or a client major that differs from the server's" in exit_codes.split("2 usage or a refusal", 1)[1]
 
 
 def test_verify_calls_the_three_verifiers_in_process(tmp_path, monkeypatch):
@@ -387,6 +432,44 @@ def test_plan_prints_the_tier_c_steps_marked_and_runs_nothing(monkeypatch, capsy
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md").read_text(encoding="utf-8")
     for line in lines:
         assert " ".join(line.split()) in " ".join(runbook.split()), line
+
+
+def test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backup():
+    # Both sides of the tolerance-0 compare are one moment: the clone is frozen, the on-demand backup is taken of the
+    # clone, and the scratch instance restores that backup; both instances get the drill's one-time password, since
+    # counts connects to both. The restore never takes a backup of the live qcai-db, which a clone taken now does not match.
+    plan = RD.tier_c_plan()
+
+    def index(prefix: str) -> int:
+        found = [number for number, line in enumerate(plan) if line.startswith(prefix)]
+        assert len(found) == 1, (prefix, found)
+        return found[0]
+
+    clone = index("gcloud sql instances clone qcai-db <clone-instance> ")
+    clone_password = index("gcloud sql users set-password <drill-user> --instance <clone-instance> ")
+    backup = index("gcloud sql backups create --instance <clone-instance> ")
+    backup_id = index("gcloud sql backups list --instance <clone-instance> ")
+    scratch = index("gcloud sql instances create <scratch-instance> ")
+    restore = index("gcloud sql backups restore <clone-backup-id> --restore-instance <scratch-instance> --backup-instance <clone-instance> ")
+    scratch_password = index("gcloud sql users set-password <drill-user> --instance <scratch-instance> ")
+    clone_counts = index("python scripts/restore_drill.py counts --report <clone-counts.json>")
+    restored_counts = index("python scripts/restore_drill.py counts --report <restored-counts.json>")
+    compare = index("python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>")
+    assert clone < clone_password < clone_counts and clone < backup < backup_id < restore and scratch < restore < scratch_password < restored_counts
+    assert max(clone_counts, restored_counts) < compare
+    assert "--point-in-time" not in " ".join(plan)
+    assert not any("backups restore" in line and "--backup-instance qcai-db" in line for line in plan)
+    assert not any("backups create" in line and "--instance qcai-db" in line for line in plan)
+    # The one read of qcai-db (its backups, for Q-03) writes nothing.
+    assert all(line.endswith(RD.READ_MARK) for line in plan if "--instance qcai-db" in line)
+    # The runbook says why, and its order step 3 never compares a clone taken at recovery time with an earlier backup.
+    runbook = (REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md").read_text(encoding="utf-8")
+    tiers = runbook.split("## Tier L (CI) and Tier C (Cloud SQL)", 1)[1]
+    assert "an on-demand backup is taken of that frozen clone, and the scratch instance restores that same backup" in tiers
+    assert "same-moment clone" not in runbook
+    order = runbook.split("## The order", 1)[1].split("\n## ", 1)[0]
+    assert "A clone taken at recovery time is not one moment with an earlier backup, so its counts are never compared with the restore." in order
+    assert "possible only when point-in-time recovery is on, which is UNVERIFIED (Q-03)" in order
 
 
 # --- Tier L (PostgreSQL) ----------------------------------------------------------------------------------------------
