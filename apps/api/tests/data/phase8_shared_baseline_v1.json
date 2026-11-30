@@ -4594,8 +4594,9 @@
       "test_restore_drill_makes_no_process_call_but_pg_dump_and_pg_restore": "758cdd5b488bfcfc0f495f0a7cf834cd2a97b28485cc1c79d69a48c28e00b0de",
       "test_verify_calls_the_three_verifiers_in_process": "8ba9ab48af85b80f1f22796021d5a28f16f110fda832f4f648e75cf814e2f800",
       "test_plan_prints_the_tier_c_steps_marked_and_runs_nothing": "058c6ee9ae3167b728c1ef902a9439a1acbb099bf3b12b930e2a558a074b28d8",
-      "test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass": "8fe7f7ea4f5d28a3ae109feac66d9adab8c3692b66a93f56c3d4f25dbe3312e7",
-      "test_counting_after_boot_differs_when_retention_eligible_rows_are_seeded": "8e656d6c8643a8499fc34b512a7ae35d7481f3af51ecf5fdc763aa9464186ed1"
+      "test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass": "71a9be72ae170fb1fc6b62643750d584356972d2b8ff95de33ca0e9f8180a1cb",
+      "test_counting_after_boot_differs_when_retention_eligible_rows_are_seeded": "8e656d6c8643a8499fc34b512a7ae35d7481f3af51ecf5fdc763aa9464186ed1",
+      "test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_database_is_created": "022d83fc15f94e9229c0516d9d91edcbf71ffb905be3fe06444c75b809cfe945"
     },
     "test_deployment_pipeline.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

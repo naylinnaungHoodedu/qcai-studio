@@ -309,6 +309,25 @@ def test_restore_drill_makes_no_process_call_but_pg_dump_and_pg_restore(tmp_path
     assert any(part.startswith("--dbname=drill_restore_") for part in restore)
 
 
+def test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_database_is_created(monkeypatch):
+    """A newer client's dump or restore is not guaranteed to load into an older server (branch CI run 46343749276: a
+    newer runner pg_restore sent SET transaction_timeout to the postgres:16 service). local refuses the pairing first."""
+    assert RD.client_server_mismatch({"pg_dump": 16, "pg_restore": 16}, 16) is None
+    for majors in ({"pg_dump": 18, "pg_restore": 18}, {"pg_dump": 16, "pg_restore": 17}, {"pg_dump": 17, "pg_restore": 16}):
+        text = RD.client_server_mismatch(majors, 16)
+        assert text and "major version 16" in text and "://" not in text
+    monkeypatch.setattr(RD, "client_major", lambda tool: 18)
+    monkeypatch.setattr(RD, "_server_major", lambda engine: 16)
+
+    def no_database(*args, **kwargs):
+        raise AssertionError("a database was created or a client ran after a refused version pairing")
+
+    monkeypatch.setattr(RD, "build_source", no_database)
+    monkeypatch.setattr(RD, "run_pg_tool", no_database)
+    with pytest.raises(RD.DrillRefused, match="must have the server's major version 16"):
+        RD.local_round_trip("postgresql+psycopg://drill@127.0.0.1:1/qcai_test")
+
+
 def test_verify_calls_the_three_verifiers_in_process(tmp_path, monkeypatch):
     url = _sqlite_database(tmp_path)
     engine = create_engine(url)
@@ -390,6 +409,7 @@ def test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass(tier_l):
     assert verified["ok"] is True and verified["ledger"] == {**verified["ledger"], "ok": True, "records": 1, "problem_count": 0}
     assert verified["security_log"]["ok"] is True and verified["security_log"]["events"] == 3 and verified["ranking"]["ok"] is True
     assert min(report["client_major"].values()) >= RD.MINIMUM_CLIENT_MAJOR and report["server_major"] >= RD.MINIMUM_CLIENT_MAJOR
+    assert set(report["client_major"].values()) == {report["server_major"]}
     teardown = report["teardown"]
     assert teardown["ok"] is True and len(teardown["dropped"]) == 2 and not set(teardown["dropped"]) & set(teardown["listing"])
     assert all(name.startswith(("drill_source_", "drill_restore_")) for name in teardown["dropped"])

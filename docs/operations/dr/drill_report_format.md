@@ -27,7 +27,7 @@ A report holds counts, names, times, sequence numbers and hashes only. It never 
 
 | Key | Holds |
 |---|---|
-| `client_major` | the `pg_dump` and `pg_restore` major versions, each 16 or later |
+| `client_major` | the `pg_dump` and `pg_restore` major versions, each 16 or later and equal to `server_major` (a different pairing is refused before any database is created) |
 | `server_major` | the PostgreSQL server's major version |
 | `triggers` | `ok`, the trigger counts of the source and the restored database (equal and above zero) and `problems` |
 | `connect` | the rows start-up's retention pass deleted when the restored copy was connected, and how the counts then differ from the source: the reason the count comes first |

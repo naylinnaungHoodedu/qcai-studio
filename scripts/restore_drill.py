@@ -36,7 +36,9 @@ The only processes this script starts are pg_dump and pg_restore, through the li
 spec conflict SC-11A: E2 gives the new scripts no execute path, and the Tier L round trip needs these two clients).
 The verifiers run in this process, and databases are created and dropped over the driver connection, never with
 createdb, psql or pg_restore --create. The client major version (`pg_dump --version`, `pg_restore --version`) must be
-16 or later, the Cloud SQL major version.
+16 or later, the Cloud SQL major version, and equal to the server's major version. PostgreSQL does not promise that a
+newer client's dump or restore loads into an older server: on branch CI run 46343749276 a newer runner pg_restore sent
+`SET transaction_timeout`, which the postgres:16 service rejects. The check runs before any database is created.
 
 Exit codes: 0 ok; 1 a difference, a failed verifier or a failed Tier L step; 2 usage or a refusal (no DATABASE_URL, a
 URL on the command line, a SQLite database for local, a missing or older client).
@@ -85,7 +87,8 @@ from app.workers.ranking import replay_check  # noqa: E402
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 # The only processes this script may start (design E2; the Tier L round trip).
 PG_TOOLS = ("pg_dump", "pg_restore")
-# The Cloud SQL major version; CI's service is postgres:16 and the runner's clients must not be older.
+# The Cloud SQL major version; CI's service is postgres:16. The clients must be this version or later and equal to the
+# server's major (client_server_mismatch).
 MINIMUM_CLIENT_MAJOR = 16
 REPORT_NAME = "restore-drill"
 FORMAT_VERSION = 1
@@ -282,6 +285,15 @@ def _server_major(engine: Engine) -> int:
         return int(connection.execute(text("SHOW server_version_num")).scalar_one()) // 10000
 
 
+def client_server_mismatch(majors: dict[str, int], server_major: int) -> str | None:
+    """None when every client major equals the server's, else the refusal text (no URL, host or user in it)."""
+    different = {tool: major for tool, major in majors.items() if major != server_major}
+    if not different:
+        return None
+    return (f"the PostgreSQL clients must have the server's major version {server_major}: {different}; a newer client's "
+            "dump or restore is not guaranteed to load into an older server")
+
+
 def _tool(tool: str, arguments: list[str], url: URL, database: str) -> None:
     completed = run_pg_tool([tool, *arguments], env=libpq_environment(url, database))
     if completed.returncode != 0:
@@ -300,14 +312,23 @@ def local_round_trip(server_url: str, *, seed: Callable[[Callable[[], Session]],
     old = {tool: major for tool, major in majors.items() if major < MINIMUM_CLIENT_MAJOR}
     if old:
         raise DrillRefused(f"the PostgreSQL clients must be {MINIMUM_CLIENT_MAJOR} or later: {old}")
+    admin = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    try:
+        server_major = _server_major(admin)
+    except Exception:
+        admin.dispose()
+        raise
+    mismatch = client_server_mismatch(majors, server_major)
+    if mismatch:
+        admin.dispose()
+        raise DrillRefused(mismatch)
     token = uuid4().hex[:12]
     source_name, restore_name = f"{SOURCE_PREFIX}{token}", f"{RESTORE_PREFIX}{token}"
     started = now()
     clock = time.monotonic()
     report: dict[str, Any] = {"report": REPORT_NAME, "format_version": FORMAT_VERSION, "tier": "L", "started_utc": _iso(started),
-                              "client_major": majors, "order": list(ORDER), "steps": []}
+                              "client_major": majors, "server_major": server_major, "order": list(ORDER), "steps": []}
     steps: list[str] = report["steps"]
-    admin = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     created: list[str] = []
     engines: list[Engine] = []
 
@@ -320,7 +341,6 @@ def local_round_trip(server_url: str, *, seed: Callable[[Callable[[], Session]],
         return engine
 
     try:
-        report["server_major"] = _server_major(admin)
         source = database(source_name)
         build_source(source)
         factory = sessionmaker(bind=source)
