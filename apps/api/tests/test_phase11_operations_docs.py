@@ -444,10 +444,17 @@ def test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_
                    "the lowest id is kept", "on-demand backup before the deploy", "`deployment_record.py --backup-id`",
                    "**Flags back.**", "`RATE_LIMIT_STORAGE_OVERRIDE=1`", "DI-158", "`TRANSCRIPT_POLICY=legacy`",
                    "**Digest rollback to a pre-11-A image.** It needs no Alembic downgrade to start",
-                   "answers 500 while a path-less (strict) row is among the 500 newest samples",
-                   "`-x allow_phase11_drop=true`", "one of them answers 500 where the earlier schema stored a duplicate",
+                   "Every row the 11-A ingest writes, strict and legacy alike, stores its route template in `path` (never NULL, never a raw path)",
+                   "the earlier summary keeps working over 11-A rows", "No downgrade is needed for it.",
+                   "Do not run the downgrade of `20261128_phase11_operations` with `-x allow_phase11_drop=true` for this",
+                   "one of them answers 500 where the earlier schema stored a duplicate",
                    "`GET /analytics/public-web-vitals/budget`", "the `http.request` line", "They are rolled back by digest only."):
         assert needed in section, needed
+    # The rollback bullet never sends the operator to the destructive downgrade on the claim that strict rows lack a path:
+    # the ingest stores the route template in path for every row (asserted in test_phase11_web_vitals.py).
+    assert "path-less" not in section and "answers 500 while" not in section
+    analytics = (REPO_ROOT / "apps" / "api" / "app" / "api" / "routes" / "analytics.py").read_text(encoding="utf-8")
+    assert analytics.count("PublicWebVital(") == 1 and "        path=route,\n" in analytics.replace("\r\n", "\n")
     # The section names the settings the code refuses and the event start-up logs, as the code names them.
     from app.core import log_events
 
@@ -464,6 +471,15 @@ def test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_
                    "the `http.request` line and the `versions` object", "`revision` and `source_assets_approved`",
                    "start-up's one-time de-duplication", "rolled back by digest", "on-demand backup"):
         assert needed in reversibility, needed
+    # The runbook names the same five behaviours as spec 0.1, with the same count.
+    no_setting = section.split("**What ships outside development.**", 1)[1].split("\n", 1)[0]
+    assert "Five behaviours have no setting" in no_setting and "Four behaviours" not in no_setting
+    for needed in ("the strict vitals ingest", "`GET /analytics/public-web-vitals/budget`", "the `http.request` line and the `versions` object",
+                   "`/ready`'s `revision` and `source_assets_approved`", "de-duplication"):
+        assert needed in no_setting and needed.split("`/ready`'s ")[-1] in reversibility, needed
+    # A strict row stores no raw path, and both texts say so; neither says it stores no path at all.
+    for text in (no_setting, reversibility, spec.split("## 4. Data shapes", 1)[1].split("\n## ", 1)[0]):
+        assert "never a raw path" in text and "never a path" not in text
 
 
 def test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields():

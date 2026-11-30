@@ -135,6 +135,9 @@ def test_vitals_post_rejects_fid_unknown_names_out_of_bound_values_bad_builds_an
     assert set(stored) == {payload["metric_id"] for payload in accepted}
     first = stored[accepted[0]["metric_id"]]
     assert (first.build_sha, first.form_factor, first.route, first.path) == (accepted[0]["build_sha"], "desktop", "/lessons/[slug]", "/lessons/[slug]")
+    # Every strict row stores its route template in path, never NULL: a pre-11-A image's summary, which sorts the stored
+    # paths, keeps working over these rows after a digest rollback (deployment.md, the slice 11-A section).
+    assert all(row.path is not None and row.path == row.route == payload["route"] for payload in accepted for row in [stored[payload["metric_id"]]])
 
 
 def test_ingest_names_and_bounds_equal_package_v9():

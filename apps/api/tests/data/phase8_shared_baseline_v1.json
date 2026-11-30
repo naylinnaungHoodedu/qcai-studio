@@ -4400,7 +4400,8 @@
       "test_ready_reports_equal_counts_when_no_asset_is_approved": "462e27185f67edc802da575d6e1d2623132c8beaeb1c4471e3f89ae909ef0bba",
       "test_ready_reports_equal_counts_for_a_fixture_approving_k_items": "073040ee42228487e465402afe31c0aaa8388ad36e5a00b12517057d506ddd33",
       "test_one_missing_approved_item_lowers_source_assets_only": "492681a11c9cc82b93535fab957511fe4bd74675c460796af1c2e094aca4c0d4",
-      "test_ready_carries_revision_from_k_revision": "7adff4b0e86d3575d5a1a1ce8dc2bb96a071d5aa78e8591d89e887c763ffb55c"
+      "test_ready_carries_revision_from_k_revision": "7adff4b0e86d3575d5a1a1ce8dc2bb96a071d5aa78e8591d89e887c763ffb55c",
+      "test_the_spec_readiness_bullet_matches_the_ready_payloads": "c47e0d2dd9484e4b7136be1b08d49210a0f18628f8aa33d306531a735acbb315"
     },
     "test_phase11_web_vitals.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4419,7 +4420,7 @@
       "_full_window": "6ca84ce501e215e310e42f8dc964cb4b93f3419b495a26aab0b46a6c4d1d4fa2",
       "_budget": "8d90d227ea0ff8fdf80b2938bc8b29e6fd3df1cb79f02a9283b5d8ac134d80af",
       "_cell": "6a5c1d1f7b83ff184f2bd2740df354c2a5fad7ff0fe53b517c7b5ff0d32c0ea9",
-      "test_vitals_post_rejects_fid_unknown_names_out_of_bound_values_bad_builds_and_non_template_routes": "169a83cacc4bb91ad9d104612bef974bd4b4313ee2ec15bfc417d7f1683c0269",
+      "test_vitals_post_rejects_fid_unknown_names_out_of_bound_values_bad_builds_and_non_template_routes": "3df3459d420b97826f97543ebd1dc22fd683209b2178c50fd6258c2dc2ce7b31",
       "test_ingest_names_and_bounds_equal_package_v9": "b0c0ca80c51fc3ee61693d3947dfcadfd5cbb229c60094e1f43102cb314c23c5",
       "test_legacy_payload_is_stored_as_a_template_with_null_build_and_never_counted": "697f09857c8639e77112ed26858546d746ed9c895c10991b07a3d271a51bbf4f",
       "test_legacy_payload_is_refused_under_reject": "b2ce709162eb293734ad57bb3aec20e319c49583c88db474dc0c64d66db377e1",
@@ -4559,7 +4560,7 @@
       "_phase11_map_problems": "a55c97b21dc9b091006a187c74f5e2393461b76f0bf53be6443f620c946fe116",
       "_new_tests_table": "bb606eadbb78aa437d337b10297023726e4ad9691ed72f59541500504381f91f",
       "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "3c03711d8417b0a2761af93305511b14b1d2b654a4b3a49400f6ad81d391b350",
-      "test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_dedupe_and_rollback": "a104b82b3b16b48a8c9fb181bf197ece20f191cb935b3e05c4c974ebe376008b",
+      "test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_dedupe_and_rollback": "337ce7bee2441d69e68890bd7226c260bba974bd277ac9396c373aac92bcf5e7",
       "test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields": "b7db5c4c901b4c64eaef0378c8cce3c34a122284b7307edd153d76c025f8c10c",
       "test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote": "220fc5b799ff3cead4f4383fba1bce11efcd079e9ae6d24f4f46107a1273d9ac"
     },
@@ -4598,7 +4599,7 @@
       "test_compare_detects_one_missing_table": "4ec11810b6a7cdc6e88a0962613f4b02e4b2eeaeedc1eb0e821e93c42ac16392",
       "test_counts_are_exact_per_table_and_read_from_the_schema": "65a441bbb7b649711d6a562dfe6dd28833525ecd73f3b93e09abd2322879f71d",
       "test_report_schema_has_no_url_password_or_row_content": "91387e8a4e5893a0a8c3fe93be8b4199e96821a382293e8475485032d2f8177b",
-      "test_report_requires_the_teardown_listing_and_lifetime": "ba23f9f4ee6d6e791ac800b8b94aa3114a175ec8c38ae686b46f7ef4b9baa22f",
+      "test_report_requires_the_teardown_listing_and_lifetime": "c8b660a34f04d296c2db9bd512d9c6c2c24d579e24e859c4d3a74d47966f1af1",
       "test_the_report_format_doc_names_every_report_key": "7f3b8524dfde8f1552dfd66fc3a09c6be7ed9ebc813d7b234cb723b1bfc96964",
       "test_database_url_never_on_argv": "7afc4e2fe61ec7cb4a25cdc2dfd0ea584e5af33a1cbb50b8dcda80502218b116",
       "test_the_round_trip_puts_no_url_password_or_host_on_any_argv": "49444068d3654a690015e30476b0191e1ec105e27fe06d6d100e1eeba46e876d",
@@ -4609,9 +4610,12 @@
       "test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass": "71a9be72ae170fb1fc6b62643750d584356972d2b8ff95de33ca0e9f8180a1cb",
       "test_counting_after_boot_differs_when_retention_eligible_rows_are_seeded": "8e656d6c8643a8499fc34b512a7ae35d7481f3af51ecf5fdc763aa9464186ed1",
       "test_a_client_whose_major_differs_from_the_server_s_is_refused_before_any_database_is_created": "4a021ffa92e43d1ac994148ca5f4289d29cd80937b84a7f07736d79ac4380791",
-      "_tier_c_report": "2ec232e5c412144566a5e308f9012696298ad6de49860603c87c5c38b08e01e3",
-      "test_a_tier_c_report_s_rto_fields_must_agree_with_each_other_and_the_package": "25937fe57d94b766b435edd74794fca9b6a859193fa8efd89350223478d349aa",
-      "test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backup": "c5094eca2b89204d28df579580497f6b6f12a19fe9d421a336adcfcc4c609f4a"
+      "_tier_c_report": "818ac8730db36c282c1861df2ccde2a54fc06cd41b2e07da73eb59c825fdafdb",
+      "test_a_tier_c_report_s_rto_fields_must_agree_with_each_other_and_the_package": "51536cfdfc7968ae5e1d850c2834699f55f22cbcf9ebe91933ebc6fa3dcb82d9",
+      "test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backup": "e3a3bbf39aa3bcfe4bfd5d523ef284734d017c74cb1f676b04ee9e1565fc8705",
+      "test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the_rto": "a676dc6742d7cd3f98c8ed0fe4383310ced2767c8755e3cd63a81bed7d11e7ba",
+      "test_a_drill_report_s_times_and_backups_agree": "29bd7d59daa2dc78ed77a829d4226d609974391302568a821caf9486afc9ff70",
+      "test_the_tier_c_plan_restores_and_times_a_qcai_db_backup_on_reachable_scratch_instances": "6f1d4a9abc68a5344979bf2626f4408fea8084ae1801116e28f9ffef4c67f7f1"
     },
     "test_deployment_pipeline.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

@@ -5,7 +5,7 @@ served count equals the manifest's approved count when every approved file is pr
 lowers the served count only. With the reviewed manifest as it is today (D-31: no item approved) the invariant is
 0 == 0, which is vacuous, and these tests say so rather than claiming more. revision is the Cloud Run revision
 (K_REVISION, INFERRED to be set by Cloud Run), never the Alembic revision; it is a build field, so it also reaches the
-startup line and the 503 bodies.
+startup line and the 503 bodies. The two source-asset counts are on the 200 /ready body only.
 
 Each case starts a fresh governed production process (ENFORCE_CORPUS_GOVERNANCE=true) over its own database and its own
 source-asset root, because the course store and the settings are read once at start-up.
@@ -122,3 +122,30 @@ def test_ready_carries_revision_from_k_revision(fresh_database_url, tmp_path):
     assert len(startup) == 1 and startup[0]["revision"] == "api-00042-abc", output[-2000:]
     unset, _ = _governed_ready(fresh_database_url, tmp_path / "unset", approved=[], present=[])
     assert unset["body"]["revision"] is None
+
+
+def test_the_spec_readiness_bullet_matches_the_ready_payloads(monkeypatch):
+    # revision is a build field: on /ready, its 503 bodies and the startup line. The two source-asset counts are on the
+    # 200 /ready body only (the tests above); the 503 bodies and the startup line carry neither. Spec 3 says exactly that.
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+
+    class _Unavailable:
+        def __enter__(self):
+            raise RuntimeError("the database is unavailable")
+
+        def __exit__(self, *exc_info):
+            return False
+
+    build = main._build_fields()
+    assert "revision" in build and not {"source_assets", "source_assets_approved"} & set(build)
+    monkeypatch.setattr(main, "SessionLocal", _Unavailable)
+    response = TestClient(main.app).get("/ready")
+    assert response.status_code == 503 and response.json()["status"] == "degraded"
+    assert "revision" in response.json() and not {"source_assets", "source_assets_approved"} & set(response.json())
+    spec = (REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md").read_text(encoding="utf-8")
+    bullet = spec.split("- **Readiness (design E15, G6; C6, C8).**", 1)[1].split("\n", 1)[0]
+    assert "`/ready`, its 503 bodies and the startup line carry `revision` (K_REVISION)." in bullet
+    assert "The 200 `/ready` body alone carries `source_assets_approved`, beside `source_assets`" in bullet
+    assert "the 503 bodies and the startup line carry neither count" in bullet
