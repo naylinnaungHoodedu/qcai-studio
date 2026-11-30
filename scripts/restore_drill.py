@@ -114,6 +114,8 @@ TIER_C_KEYS = ("compare_backup_id", "restore_started_utc", "verified_utc", "rest
 # The three verifiers a verify part names; its ok is their conjunction.
 VERIFIERS = ("ledger", "security_log", "ranking")
 # A report never holds a credential or a connection string (drill hygiene, E21).
+# Production's Cloud SQL instance: a Tier C drill clones it and restores its backups, never deletes it.
+PRODUCTION_INSTANCE = "qcai-db"
 FORBIDDEN_REPORT_KEYS = ("url", "database_url", "password", "host", "user", "username", "dsn")
 _VERSION = re.compile(r"\(PostgreSQL\) (\d+)")
 
@@ -402,7 +404,8 @@ def local_round_trip(server_url: str, *, seed: Callable[[Callable[[], Session]],
             )).scalars())
         admin.dispose()
         finished = now()
-        report["teardown"] = {"dropped": dropped, "listing": listing, "ok": not set(created) & set(listing)}
+        report["teardown"] = {"created": list(created), "dropped": dropped, "listing": listing,
+                              "ok": bool(created) and set(created) <= set(dropped) and not set(created) & set(listing)}
         report["finished_utc"] = _iso(finished)
         report["lifetime_s"] = round(time.monotonic() - clock, 3)
         steps.append("teardown")
@@ -550,6 +553,53 @@ def _verify_problems(report: dict[str, Any], key: str) -> list[str]:
     return problems
 
 
+def _names(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+
+def teardown_problems(report: dict[str, Any]) -> list[str]:
+    """The teardown proves its own ok (lead audit 1): `created` lists what the drill created (Tier L: one drill_source_
+    and one drill_restore_ database; Tier C: three distinct scratch instances, never qcai-db), and teardown.ok is true
+    exactly when everything created was dropped and none of it is still in the listing. A Tier C teardown never drops
+    qcai-db. A missing teardown, dropped or listing is reported by report_problems."""
+    teardown = report.get("teardown")
+    if not isinstance(teardown, dict) or not _names(teardown.get("listing")) or not _names(teardown.get("dropped")):
+        return []
+    created = teardown.get("created")
+    if not _names(created) or not created:
+        return ["teardown.created must list the databases or instances the drill created"]
+    problems: list[str] = []
+    tier = report.get("tier")
+    if tier == "L" and (len(created) != 2 or sorted(name.startswith(SOURCE_PREFIX) for name in created) != [False, True]
+                        or sorted(name.startswith(RESTORE_PREFIX) for name in created) != [False, True]):
+        problems.append(f"a Tier L teardown.created names one {SOURCE_PREFIX} and one {RESTORE_PREFIX} database")
+    if tier == "C":
+        if len(created) != 3 or len(set(created)) != 3 or PRODUCTION_INSTANCE in created:
+            problems.append(f"a Tier C teardown.created names three distinct scratch instances, never {PRODUCTION_INSTANCE}")
+        if PRODUCTION_INSTANCE in teardown["dropped"]:
+            problems.append(f"a Tier C teardown never drops {PRODUCTION_INSTANCE}")
+    not_dropped = sorted(set(created) - set(teardown["dropped"]))
+    left = sorted(set(created) & set(teardown["listing"]))
+    gone = not not_dropped and not left
+    if teardown.get("ok") is not gone:
+        problems.append(f"teardown.ok must be {str(gone).lower()}: " + (
+            "everything created was dropped and none of it is listed" if gone
+            else "; ".join([*([f"{not_dropped} not dropped"] if not_dropped else []), *([f"{left} still listed"] if left else [])])))
+    return problems
+
+
+def client_problems(report: dict[str, Any]) -> list[str]:
+    """A Tier L report's clients match its server (CI fix 1, lead audit 1): client_major names pg_dump and pg_restore,
+    each an int equal to server_major, an int of MINIMUM_CLIENT_MAJOR or later. Missing keys are reported elsewhere."""
+    if report.get("tier") != "L" or "client_major" not in report or "server_major" not in report:
+        return []
+    majors, server = report["client_major"], report["server_major"]
+    fine = (isinstance(server, int) and not isinstance(server, bool) and server >= MINIMUM_CLIENT_MAJOR
+            and isinstance(majors, dict) and set(majors) == set(PG_TOOLS)
+            and all(type(major) is int and major == server for major in majors.values()))
+    return [] if fine else [f"a Tier L report's client_major names pg_dump and pg_restore at the server_major, {MINIMUM_CLIENT_MAJOR} or later"]
+
+
 def part_problems(report: dict[str, Any]) -> list[str]:
     """Each part's ok must follow from the data the same report carries (drill_report_format.md): compare.ok is true
     exactly when compare_counts finds no difference between source and target at package v9's tolerance; verify.ok
@@ -578,11 +628,7 @@ def part_problems(report: dict[str, Any]) -> list[str]:
     for key in ("verify", *(["backup_verify"] if report.get("tier") == "C" else [])):
         if key in report:
             problems += _verify_problems(report, key)
-    teardown = report.get("teardown")
-    if isinstance(teardown, dict) and isinstance(teardown.get("listing"), list) and isinstance(teardown.get("dropped"), list):
-        left = sorted(set(map(str, teardown["dropped"])) & set(map(str, teardown["listing"])))
-        if teardown.get("ok") is not (not left):
-            problems.append(f"teardown.ok must be {str(not left).lower()}: " + (f"{left} still listed" if left else "nothing dropped is listed"))
+    problems += teardown_problems(report)
     triggers = report.get("triggers")
     if report.get("tier") == "L" and isinstance(triggers, dict) and triggers.get("ok") is True:
         counts = (triggers.get("source"), triggers.get("target"))
@@ -603,9 +649,13 @@ def report_problems(report: dict[str, Any]) -> list[str]:
     follows from its parts and the order (verdict_problems); times that agree (time_problems); and no URL, credential
     or row content."""
     problems = [f"missing {key}" for key in REPORT_KEYS if key not in report]
+    for key, expected in (("report", REPORT_NAME), ("format_version", FORMAT_VERSION)):
+        if key in report and (report[key] != expected or type(report[key]) is not type(expected)):
+            problems.append(f"{key} must be {expected!r}")
     tier = report.get("tier")
     if tier not in TIERS:
         problems.append(f"tier must be one of {list(TIERS)}, not {tier!r}")
+    problems += client_problems(report)
     if tier == "L":
         problems += [f"missing {key}" for key in TIER_L_KEYS if key not in report]
     if tier == "C":

@@ -66,7 +66,8 @@ def _common() -> dict:
         "lifetime_s": 12.0, "order": ["restore", "count", "verify", "connect"],
         "source": _counts(security_events=3, rate_limit_counters=5), "target": _counts(security_events=3, rate_limit_counters=5),
         "compare": {"ok": True, "problems": []}, "verify": _verified(),
-        "teardown": {"dropped": ["drill_source_0", "drill_restore_0"], "listing": [], "ok": True}, "ok": True,
+        "teardown": {"created": ["drill_source_0", "drill_restore_0"], "dropped": ["drill_source_0", "drill_restore_0"], "listing": [],
+                     "ok": True}, "ok": True,
     }
 
 
@@ -219,8 +220,10 @@ def test_report_requires_the_teardown_listing_and_lifetime():
     tier_c = {**_common(), "tier": "C", "steps": ["restore", "count", "verify"]}
     problems = RD.report_problems(tier_c)
     assert {problem.removeprefix("missing ") for problem in problems if problem.startswith("missing ")} == set(RD.TIER_C_KEYS)
-    # With no within_rto and no backup_verify the drill cannot be ok, so the inherited ok true is the one other problem.
+    # With no within_rto and no backup_verify the drill cannot be ok, so the inherited ok true is one other problem; the
+    # other is the inherited Tier L teardown, which names two databases, not Tier C's three scratch instances.
     assert [problem for problem in problems if not problem.startswith("missing ")] == [
+        "a Tier C teardown.created names three distinct scratch instances, never qcai-db",
         "ok must be false: true exactly when compare, verify, teardown, backup_verify are ok and the order held, and the restore was within the RTO"]
     # A Tier L report needs its own keys too (local writes them all), and the triggers always count towards its ok.
     for key in RD.TIER_L_KEYS:
@@ -230,6 +233,55 @@ def test_report_requires_the_teardown_listing_and_lifetime():
     no_triggers = _report()
     no_triggers.pop("triggers")
     assert any(problem.startswith("ok must be false") for problem in RD.report_problems(no_triggers))
+
+
+def test_the_teardown_names_what_the_drill_created_and_shows_it_gone():
+    # Lead audit 1: a teardown proves its own ok only if it names what the drill created. Without `created`, a report
+    # that deleted nothing (dropped empty) or whose deletion of one database silently failed (left out of dropped and
+    # still listed) passed with teardown.ok true.
+    for make in (_report, _tier_c_report):
+        assert RD.report_problems(make()) == [], make.__name__
+        nothing_dropped = make()
+        nothing_dropped["teardown"].update(dropped=[], listing=[])
+        assert any(p.startswith("teardown.ok must be false") for p in RD.report_problems(nothing_dropped)), make.__name__
+        one_left = make()
+        survivor = one_left["teardown"]["created"][0]
+        one_left["teardown"].update(dropped=one_left["teardown"]["created"][1:], listing=[*one_left["teardown"]["listing"], survivor])
+        assert any(p.startswith("teardown.ok must be false") for p in RD.report_problems(one_left)), make.__name__
+        # The same failures with ok false are honest reports: the teardown and the drill failed.
+        honest = make()
+        honest["teardown"].update(dropped=[], listing=[], ok=False)
+        honest["ok"] = False
+        assert RD.report_problems(honest) == [], make.__name__
+        for created in (None, [], "drill_source_0", [1, 2]):
+            missing = make()
+            missing["teardown"]["created"] = created
+            assert "teardown.created must list the databases or instances the drill created" in RD.report_problems(missing), created
+    # Tier L creates exactly one source and one restore database, by their prefixes.
+    wrong_l = _report()
+    wrong_l["teardown"].update(created=["drill_source_0", "drill_source_1"], dropped=["drill_source_0", "drill_source_1"])
+    assert "a Tier L teardown.created names one drill_source_ and one drill_restore_ database" in RD.report_problems(wrong_l)
+    # Tier C creates three distinct scratch instances (clone, compare, scratch) and never deletes production's qcai-db.
+    for created in (["drill-clone", "drill-compare"], ["drill-clone", "drill-clone", "drill-scratch"], ["drill-clone", "drill-compare", "qcai-db"]):
+        wrong_c = _tier_c_report()
+        wrong_c["teardown"].update(created=created, dropped=list(created))
+        assert "a Tier C teardown.created names three distinct scratch instances, never qcai-db" in RD.report_problems(wrong_c), created
+    production = _tier_c_report()
+    production["teardown"]["dropped"] = [*production["teardown"]["dropped"], "qcai-db"]
+    assert "a Tier C teardown never drops qcai-db" in RD.report_problems(production)
+
+
+def test_a_report_names_its_format_and_a_tier_l_report_its_matching_clients():
+    # Lead audit 1: the report name and format version, and Tier L's client and server majors (CI fix 1), are checked
+    # by report_problems, not only by local.
+    for key, value in (("report", "restore-drill-compare"), ("format_version", 2), ("format_version", "1")):
+        assert f"{key} must be {getattr(RD, 'REPORT_NAME' if key == 'report' else 'FORMAT_VERSION')!r}" in RD.report_problems(
+            {**_report(), key: value}), (key, value)
+    for client_major, server_major in (({"pg_dump": 17, "pg_restore": 16}, 16), ({"pg_dump": 16}, 16), ({"pg_dump": 16, "pg_restore": 16}, "16"),
+                                       ({"pg_dump": 15, "pg_restore": 15}, 15), ("16", 16)):
+        report = {**_report(), "client_major": client_major, "server_major": server_major}
+        assert "a Tier L report's client_major names pg_dump and pg_restore at the server_major, 16 or later" in RD.report_problems(report), (
+            client_major, server_major)
 
 
 def test_a_report_names_tier_l_or_c_and_a_mislabelled_tier_skips_no_check():
@@ -255,7 +307,8 @@ def _tier_c_report() -> dict:
     rto_s = get_config_package().operations.dr.rto_database_hours * 3600
     return {**_common(), "tier": "C", "started_utc": "2026-12-01T09:55:00Z", "finished_utc": "2026-12-01T15:00:00Z", "lifetime_s": 18300,
             "steps": ["clone", "restore", "count", "compare", "verify", "backup_restore", "backup_count", "backup_verify", "teardown"],
-            "teardown": {"dropped": ["drill-compare", "drill-scratch", "drill-clone"], "listing": ["qcai-db"], "ok": True},
+            "teardown": {"created": ["drill-clone", "drill-compare", "drill-scratch"], "dropped": ["drill-compare", "drill-scratch", "drill-clone"],
+                         "listing": ["qcai-db"], "ok": True},
             "compare_backup_id": "1800000000123", "restore_started_utc": "2026-12-01T10:00:00Z",
             "verified_utc": "2026-12-01T13:00:00Z", "restore_to_verified_s": 10800, "rto_s": rto_s, "within_rto": True,
             "repoint_s": None, "backup_id": "1800000000000", "backup_target": _counts(security_events=4, rate_limit_counters=5),
@@ -727,6 +780,7 @@ def test_tier_l_round_trip_counts_equal_triggers_present_verifiers_pass(tier_l):
     assert set(report["client_major"].values()) == {report["server_major"]}
     teardown = report["teardown"]
     assert teardown["ok"] is True and len(teardown["dropped"]) == 2 and not set(teardown["dropped"]) & set(teardown["listing"])
+    assert sorted(teardown["created"]) == sorted(teardown["dropped"])
     assert all(name.startswith(("drill_source_", "drill_restore_")) for name in teardown["dropped"])
     assert report["lifetime_s"] >= 0 and report["finished_utc"] >= report["started_utc"]
 
