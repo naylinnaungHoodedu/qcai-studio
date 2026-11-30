@@ -499,6 +499,15 @@ def test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields()
     assert "no raw path, query string, client address or request id" in rows["`http.request`"]
     for field in log_events.EVENTS["db.schema.web_vitals_deduplicated"]:
         assert f"`{field}`" in rows["`db.schema.web_vitals_deduplicated`"], field
+    # The event is logged only when a row was deleted (test_phase11_migrations.py proves it), so both runbooks say so
+    # and name the unique index as the way to confirm the step when no line appears.
+    assert "Logged only when a row was deleted: no line when no metric id repeated" in rows["`db.schema.web_vitals_deduplicated`"]
+    deployment = _read(REPO_ROOT / "infra" / "cloudrun" / "deployment.md")
+    assert ("logs `db.schema.web_vitals_deduplicated` with the number deleted, only when at least one row was deleted. No line means "
+            "either that no `metric_id` repeated or that the step has not run, so confirm the step by the index itself") in deployment
+    assert "`CREATE UNIQUE INDEX ...` once it ran" in deployment
+    schema_upgrades = (REPO_ROOT / "apps" / "api" / "app" / "core" / "schema_upgrades.py").read_text(encoding="utf-8")
+    assert "if deleted and deleted > 0" in schema_upgrades
     assert "`K_REVISION`" in rows["`/ready` `revision`"] and "`source_assets`" in rows["`/ready` `source_assets_approved`"]
     main = (REPO_ROOT / "apps" / "api" / "app" / "main.py").read_text(encoding="utf-8")
     assert '"revision": settings.k_revision' in main and '"source_assets_approved": _approved_source_assets()' in main

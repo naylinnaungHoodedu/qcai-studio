@@ -53,15 +53,30 @@ def _counts(**tables: int) -> dict:
     return {"tables": len(counts), "rows": sum(counts.values()), "alembic_revision": ["20261128_phase11_operations"], "counts": counts}
 
 
+def _verified() -> dict:
+    """A verify part whose three verifiers passed."""
+    return {"ok": True, "ledger": {"ok": True, "records": 0}, "security_log": {"ok": True, "events": 3},
+            "ranking": {"ok": True, "mismatch": None}}
+
+
+def _common() -> dict:
+    """The keys every report carries, well formed and passing."""
+    return {
+        "report": "restore-drill", "format_version": 1, "started_utc": "2026-12-01T10:00:00Z", "finished_utc": "2026-12-01T10:00:12Z",
+        "lifetime_s": 12.0, "order": ["restore", "count", "verify", "connect"],
+        "source": _counts(security_events=3, rate_limit_counters=5), "target": _counts(security_events=3, rate_limit_counters=5),
+        "compare": {"ok": True, "problems": []}, "verify": _verified(),
+        "teardown": {"dropped": ["drill_source_0", "drill_restore_0"], "listing": [], "ok": True}, "ok": True,
+    }
+
+
 def _report() -> dict:
     """A well-formed Tier L report, as local writes it."""
     return {
-        "report": "restore-drill", "format_version": 1, "tier": "L", "started_utc": "2026-12-01T10:00:00Z", "finished_utc": "2026-12-01T10:00:12Z",
-        "lifetime_s": 12.0, "order": ["restore", "count", "verify", "connect"],
-        "steps": ["source", "dump", "restore", "count", "verify", "connect", "teardown"],
-        "source": _counts(security_events=3, rate_limit_counters=5), "target": _counts(security_events=3, rate_limit_counters=5),
-        "compare": {"ok": True, "problems": []}, "verify": {"ok": True, "ledger": {"ok": True, "records": 0}},
-        "teardown": {"dropped": ["drill_source_0", "drill_restore_0"], "listing": [], "ok": True}, "ok": True,
+        **_common(), "tier": "L", "steps": ["source", "dump", "restore", "count", "verify", "connect", "teardown"],
+        "client_major": {"pg_dump": 16, "pg_restore": 16}, "server_major": 16,
+        "triggers": {"ok": True, "source": 4, "target": 4, "problems": []},
+        "connect": {"retention_deleted": {"rate_limit_counters": 3}, "changed_after_connect": []},
     }
 
 
@@ -200,27 +215,51 @@ def test_report_requires_the_teardown_listing_and_lifetime():
         report = _report()
         broken(report)
         assert RD.report_problems(report)
-    # A Tier C report also needs the backup id, the AC-11-7 times and the RTO comparison, with the repoint separate.
-    tier_c = {**_report(), "tier": "C"}
+    # A Tier C report also needs both backups, the AC-11-7 times and the RTO comparison, with the repoint separate.
+    tier_c = {**_common(), "tier": "C", "steps": ["restore", "count", "verify"]}
     problems = RD.report_problems(tier_c)
     assert {problem.removeprefix("missing ") for problem in problems if problem.startswith("missing ")} == set(RD.TIER_C_KEYS)
-    # With no within_rto the drill cannot be ok, so the inherited ok true is the one other problem.
+    # With no within_rto and no backup_verify the drill cannot be ok, so the inherited ok true is the one other problem.
     assert [problem for problem in problems if not problem.startswith("missing ")] == [
-        "ok must be false: true exactly when compare, verify, teardown are ok and the order held, and the restore was within the RTO"]
+        "ok must be false: true exactly when compare, verify, teardown, backup_verify are ok and the order held, and the restore was within the RTO"]
+    # A Tier L report needs its own keys too (local writes them all), and the triggers always count towards its ok.
+    for key in RD.TIER_L_KEYS:
+        report = _report()
+        report.pop(key)
+        assert f"missing {key}" in RD.report_problems(report), key
+    no_triggers = _report()
+    no_triggers.pop("triggers")
+    assert any(problem.startswith("ok must be false") for problem in RD.report_problems(no_triggers))
+
+
+def test_a_report_names_tier_l_or_c_and_a_mislabelled_tier_skips_no_check():
+    # report_problems is the only check on a hand-filled Tier C report, so a tier it does not know is refused rather
+    # than skipping every Tier C and RTO check.
+    over_rto = {**_tier_c_report(), "verified_utc": "2026-12-02T13:46:39Z", "restore_to_verified_s": 99999, "within_rto": False}
+    for tier in ("Cloud SQL", "c", "", None, 3):
+        problems = RD.report_problems({**over_rto, "tier": tier})
+        assert f"tier must be one of ['L', 'C'], not {tier!r}" in problems, tier
+    # Relabelled L, the same report lacks Tier L's keys; with every Tier C key removed it is still refused.
+    relabelled = {key: value for key, value in over_rto.items() if key not in RD.TIER_C_KEYS}
+    assert {f"missing {key}" for key in RD.TIER_L_KEYS} <= set(RD.report_problems({**relabelled, "tier": "L"}))
+    assert RD.report_problems({**relabelled, "tier": "Cloud SQL"})
+    assert RD.report_problems(_report()) == [] and RD.report_problems(_tier_c_report()) == []
 
 
 def _tier_c_report() -> dict:
-    """A well-formed Tier C report: the qcai-db backup's restore verified 3 h after it started, inside the package's
-    4 h RTO, within a drill that ran from 09:55 to 15:00."""
+    """A well-formed Tier C report: the compare restore (the frozen clone's backup) counted equal with the clone and
+    verified 3 h after it started, inside the package's 4 h RTO, and the qcai-db backup restored, counted and verified
+    as the backup-set check, within a drill that ran from 09:55 to 15:00."""
     from app.core.config_package import get_config_package
 
     rto_s = get_config_package().operations.dr.rto_database_hours * 3600
-    return {**_report(), "tier": "C", "started_utc": "2026-12-01T09:55:00Z", "finished_utc": "2026-12-01T15:00:00Z", "lifetime_s": 18300,
-            "steps": ["restore", "count", "verify", "clone", "compare", "teardown"],
-            "backup_id": "1800000000000", "backup_target": _counts(security_events=4, rate_limit_counters=5),
+    return {**_common(), "tier": "C", "started_utc": "2026-12-01T09:55:00Z", "finished_utc": "2026-12-01T15:00:00Z", "lifetime_s": 18300,
+            "steps": ["clone", "restore", "count", "compare", "verify", "backup_restore", "backup_count", "backup_verify", "teardown"],
+            "teardown": {"dropped": ["drill-compare", "drill-scratch", "drill-clone"], "listing": ["qcai-db"], "ok": True},
             "compare_backup_id": "1800000000123", "restore_started_utc": "2026-12-01T10:00:00Z",
             "verified_utc": "2026-12-01T13:00:00Z", "restore_to_verified_s": 10800, "rto_s": rto_s, "within_rto": True,
-            "repoint_s": None}
+            "repoint_s": None, "backup_id": "1800000000000", "backup_target": _counts(security_events=4, rate_limit_counters=5),
+            "backup_verify": _verified()}
 
 
 def test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the_rto():
@@ -228,11 +267,16 @@ def test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the
     # report has them) and steps ran restore, count and verify before any connect; for Tier C also within the RTO.
     assert RD.report_problems(_report()) == [] and RD.report_problems(_tier_c_report()) == []
     for make in (_report, _tier_c_report):
+        tier_part = {
+            # Tier L's triggers, Tier C's backup-set check: each failure is stated consistently with its own data.
+            _report: ("failed triggers", lambda r: r.update(triggers={"ok": False, "source": 4, "target": 3, "problems": ["the triggers differ"]})),
+            _tier_c_report: ("a failed qcai-db backup verifier", lambda r: r.update(backup_verify={**_verified(), "ok": False, "ranking": {"ok": False}})),
+        }[make]
         for name, broken in {
-            "a failed compare": lambda r: r["compare"].update(ok=False),
-            "a failed verifier": lambda r: r["verify"].update(ok=False),
-            "a drill copy left behind": lambda r: r["teardown"].update(ok=False, listing=["drill_restore_0"]),
-            "failed triggers": lambda r: r.update(triggers={"ok": False, "problems": ["the triggers differ"]}),
+            "a failed compare": lambda r: r.update(target=_counts(security_events=2, rate_limit_counters=5), compare={"ok": False, "problems": ["x"]}),
+            "a failed verifier": lambda r: r["verify"].update(ok=False, ledger={"ok": False, "records": 0}),
+            "a drill copy left behind": lambda r: r["teardown"].update(ok=False, listing=[r["teardown"]["dropped"][0]]),
+            tier_part[0]: tier_part[1],
             "connect before count and verify": lambda r: r.update(steps=["restore", "connect", "count", "verify"]),
             "verify before count": lambda r: r.update(steps=["restore", "verify", "count", "connect"]),
             "no verify step": lambda r: r.update(steps=["restore", "count", "connect"]),
@@ -247,7 +291,8 @@ def test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the
             assert bool(RD.report_problems(report)) == order_broke, (make.__name__, name)
     # The finding's case: every part failed, connect first and 18000 s against a 14400 s RTO, filed as ok.
     tier_c = _tier_c_report()
-    failed = {**tier_c, "compare": {"ok": False, "problems": ["x"]}, "verify": {"ok": False}, "teardown": {"ok": False, "listing": [], "dropped": []},
+    failed = {**tier_c, "target": _counts(), "compare": {"ok": False, "problems": ["x"]}, "verify": {**_verified(), "ok": False, "ledger": {"ok": False}},
+              "teardown": {"ok": False, "listing": ["drill-clone"], "dropped": ["drill-clone"]},
               "steps": ["connect", "restore", "count", "verify"], "verified_utc": "2026-12-01T15:00:00Z", "restore_to_verified_s": 18000,
               "within_rto": False}
     problems = RD.report_problems(failed)
@@ -260,6 +305,44 @@ def test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the
     # A report whose ok is false while everything passed misstates the drill too.
     assert any(problem.startswith("ok must be true") for problem in RD.report_problems({**_report(), "ok": False}))
     assert "ok must be true or false" in RD.report_problems({**_report(), "ok": "yes"})
+
+
+def test_each_part_s_ok_follows_from_the_data_the_report_carries():
+    # A hand-filled Tier C report is checked only by report_problems, so a part's own ok is not trusted: compare.ok is
+    # recomputed from source and target, verify.ok (and backup_verify.ok) from the three verifiers, teardown.ok from the
+    # listing, triggers.ok from its counts, and the qcai-db backup's counts must exist. Each case keeps every ok true.
+    for make in (_report, _tier_c_report):
+        for name, broken in {
+            "counts that differ, compare ok": lambda r: r.update(target=_counts(security_events=1, rate_limit_counters=5)),
+            "a table missing from the target, compare ok": lambda r: r.update(target=_counts(security_events=3)),
+            "a failed ledger, verify ok": lambda r: r["verify"].update(ledger={"ok": False, "records": 0}),
+            "a failed security log, verify ok": lambda r: r["verify"].update(security_log={"ok": False}),
+            "a failed ranking replay, verify ok": lambda r: r["verify"].update(ranking={"ok": False, "mismatch": "x"}),
+            "a verifier not stated, verify ok": lambda r: r["verify"].pop("ranking"),
+            "a drill copy still listed, teardown ok": lambda r: r["teardown"].update(listing=[r["teardown"]["dropped"][-1]]),
+            "a compare that is not a part": lambda r: r.update(compare=True),
+        }.items():
+            report = copy.deepcopy(make())
+            broken(report)
+            assert RD.report_problems(report), (make.__name__, name)
+        # compare.ok false while the counts are equal misstates the compare too.
+        assert any(problem.startswith("compare.ok must be true") for problem in RD.report_problems(
+            {**make(), "compare": {"ok": False, "problems": []}, "ok": False}))
+    for name, broken in {
+        "differing trigger counts, triggers ok": {"triggers": {"ok": True, "source": 4, "target": 3, "problems": []}},
+        "no trigger, triggers ok": {"triggers": {"ok": True, "source": 0, "target": 0, "problems": []}},
+        "trigger counts not stated, triggers ok": {"triggers": {"ok": True, "problems": []}},
+    }.items():
+        assert any(problem.startswith("triggers.ok must be false") for problem in RD.report_problems({**_report(), **broken})), name
+    for name, broken in {
+        "a qcai-db backup never counted": {"backup_target": {}},
+        "a null backup_target": {"backup_target": None},
+        "a backup_target with no table": {"backup_target": {**_counts(), "counts": {}}},
+        "a failed qcai-db backup ledger, backup_verify ok": {"backup_verify": {**_verified(), "ledger": {"ok": False}}},
+        "a backup_verify that is not a verify report": {"backup_verify": True},
+    }.items():
+        assert RD.report_problems({**_tier_c_report(), **broken}), name
+    assert RD.report_problems(_report()) == [] and RD.report_problems(_tier_c_report()) == []
 
 
 def test_a_drill_report_s_times_and_backups_agree():
@@ -501,6 +584,12 @@ def test_plan_prints_the_tier_c_steps_marked_and_runs_nothing(monkeypatch, capsy
         assert " ".join(line.split()) in " ".join(runbook.split()), line
 
 
+def _plan_index(plan: list[str], prefix: str) -> int:
+    found = [number for number, line in enumerate(plan) if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, found)
+    return found[0]
+
+
 def test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backup():
     # Both sides of the tolerance-0 compare are one moment: the clone is frozen, the on-demand backup is taken of the
     # clone, and the compare instance restores that backup; both get the drill's one-time password, since counts
@@ -509,9 +598,7 @@ def test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backu
     plan = RD.tier_c_plan()
 
     def index(prefix: str) -> int:
-        found = [number for number, line in enumerate(plan) if line.startswith(prefix)]
-        assert len(found) == 1, (prefix, found)
-        return found[0]
+        return _plan_index(plan, prefix)
 
     clone = index("gcloud sql instances clone qcai-db <clone-instance> ")
     clone_password = index("gcloud sql users set-password <drill-user> --instance <clone-instance> ")
@@ -540,22 +627,61 @@ def test_the_tier_c_plan_compares_a_frozen_clone_with_a_restore_of_its_own_backu
     assert "possible only when point-in-time recovery is on, which is UNVERIFIED (Q-03)" in order
 
 
-def test_the_tier_c_plan_restores_and_times_a_qcai_db_backup_on_reachable_scratch_instances():
-    # R-37 and Q-03 ("restore tested?"): the drill restores qcai-db's own latest backup, the backup set the instance-loss
-    # recovery uses, into a scratch instance, counts it and verifies it; AC-11-7's RTO is timed on that restore.
+def test_ac_11_7_is_timed_on_the_one_restore_whose_counts_are_compared_and_verified():
+    # Design E21: "restore start to counts-equal-and-verifiers-pass on the restored instance within RTO, against counts
+    # from a same-moment clone". The timed restore is the compare restore: restore_started_utc is the restore of the
+    # clone's backup, and verified_utc the end of verify on the compare instance, after the compare found the counts
+    # equal. The qcai-db backup's restore is never the timed one.
     plan = RD.tier_c_plan()
 
     def index(prefix: str) -> int:
-        found = [number for number, line in enumerate(plan) if line.startswith(prefix)]
-        assert len(found) == 1, (prefix, found)
-        return found[0]
+        return _plan_index(plan, prefix)
+
+    restore = index("gcloud sql backups restore <clone-backup-id> --restore-instance <compare-instance> ")
+    restored_counts = index("python scripts/restore_drill.py counts --report <restored-counts.json>")
+    compare = index("python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>")
+    verify = index("python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>")
+    assert restore < restored_counts < compare < verify
+    assert "the restore's start is restore_started_utc" in plan[restored_counts]
+    assert "the compare instance; its end, after the compare passed, is verified_utc" in plan[verify]
+    timed = [line for line in plan if "verified_utc" in line or "restore_started_utc" in line]
+    assert timed == [plan[restored_counts], plan[verify]]
+    assert not any("<scratch-instance>" in line or "<backup-counts.json>" in line for line in timed)
+    # The runbook's objective, its Tier C text and the report format name that same restore.
+    runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md").read_text(encoding="utf-8").split())
+    rto_row = runbook.split("| RTO, database tier |", 1)[1].split(" | ", 1)[0]
+    assert "from the restore's start to counts equal and verifiers passing on the restored instance" in rto_row
+    assert "one restore: the compare restore of Tier C below, `restore_started_utc` to `verified_utc`" in rto_row
+    assert "counts taken" not in runbook
+    compare_bullet = runbook.split("- **The same-moment compare (AC-11-7).**", 1)[1].split(" - **", 1)[0]
+    assert "The RTO is timed on this restore" in compare_bullet and "run after `compare` found the counts equal" in compare_bullet
+    backup_bullet = runbook.split("- **The backup-set check (R-37, Q-03).**", 1)[1].split("Each scratch instance", 1)[0]
+    assert "It is not timed" in backup_bullet and "RTO is timed" not in backup_bullet
+    doc = (REPO_ROOT / "docs" / "operations" / "dr" / "drill_report_format.md").read_text(encoding="utf-8")
+    assert "| `restore_started_utc` | when the restore of `compare_backup_id` started" in doc
+    assert "| `verified_utc` | when the compare instance's counts were found equal to the clone's (`compare`) and every verifier passed on it" in doc
+    assert "| `backup_id` | the `qcai-db` backup restored into the scratch instance" in doc and "not timed" in doc.split("| `backup_id` |", 1)[1].split("\n", 1)[0]
+    # The verdict holds the same restore: a Tier C report is ok only with that compare ok and within the RTO.
+    tier_c = _tier_c_report()
+    unequal = {**tier_c, "target": _counts(security_events=2, rate_limit_counters=5), "compare": {"ok": False, "problems": ["x"]}}
+    assert any(problem.startswith("ok must be false") for problem in RD.report_problems(unequal))
+    assert RD.report_problems({**unequal, "ok": False}) == []
+
+
+def test_the_tier_c_plan_checks_a_qcai_db_backup_untimed_on_reachable_scratch_instances():
+    # R-37 and Q-03 ("restore tested?"): the drill restores qcai-db's own latest backup, the backup set the instance-loss
+    # recovery uses, into a scratch instance, counts it and verifies it; it is not timed (AC-11-7 is the compare restore).
+    plan = RD.tier_c_plan()
+
+    def index(prefix: str) -> int:
+        return _plan_index(plan, prefix)
 
     listing = index("gcloud sql backups list --instance qcai-db ")
     scratch = index("gcloud sql instances create <scratch-instance> ")
     restore = index("gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db ")
     password = index("gcloud sql users set-password <drill-user> --instance <scratch-instance> ")
     counts = index("python scripts/restore_drill.py counts --report <backup-counts.json>")
-    verify = index("python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup>")
+    verify = index("python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup> --report <backup-verify.json>")
     assert listing < restore and scratch < restore < password < counts < verify
     # The restore writes only the scratch instance; every line naming qcai-db as --instance is a read, none sets its password.
     assert plan[restore].endswith(RD.WRITE_MARK)
@@ -570,7 +696,7 @@ def test_the_tier_c_plan_restores_and_times_a_qcai_db_backup_on_reachable_scratc
     assert plan[-1].startswith("gcloud sql instances list ")
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md").read_text(encoding="utf-8")
     tiers = runbook.split("## Tier L (CI) and Tier C (Cloud SQL)", 1)[1].split("\n## ", 1)[0]
-    for needed in ("restores the latest backup of `qcai-db` itself", "the RTO is timed on that restore",
+    for needed in ("restores the latest backup of `qcai-db` itself", "It is not timed", "`backup_verify`",
                    "a public IP and no authorized networks", "INFERRED"):
         assert needed in tiers, needed
     # The report format names both backups.

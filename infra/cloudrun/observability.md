@@ -300,7 +300,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 |---|---|
 | `versions` | On every JSON line of the API, its workers and jobs: `commit`, `cloud_run_revision` (from `K_REVISION`), `schema_revision` (the Alembic revision the code expects), `config_package_version`, `config_package_sha256` and `corpus_version`. Set once at start-up; a field start-up cannot read is null. Filter one release with `jsonPayload.versions.commit` or `jsonPayload.versions.cloud_run_revision` |
 | `http.request` | One INFO line per response, the middleware's refusals included: `method`, `route` (the route template, or `unmatched`), `status` and `latency_ms`. It holds no raw path, query string, client address or request id. The SLO metrics and `slo_report.py` read it |
-| `db.schema.web_vitals_deduplicated` | Start-up's one-time de-duplication of `public_web_vitals` before its `metric_id` index becomes unique (`deployment.md`, the slice 11-A section): `deleted`, the number of later rows of a repeated metric id removed |
+| `db.schema.web_vitals_deduplicated` | Start-up's one-time de-duplication of `public_web_vitals` before its `metric_id` index becomes unique (`deployment.md`, the slice 11-A section): `deleted`, the number of later rows of a repeated metric id removed (at least 1). Logged only when a row was deleted: no line when no metric id repeated, so the step itself is confirmed by the unique index (`deployment.md`) |
 | `/ready` `revision` | The Cloud Run revision (`K_REVISION`), or null |
 | `/ready` `source_assets_approved` | The number of the application's source assets an approved, bound, public-plane manifest item lists. The synthetic probe requires it to equal `source_assets` (0 == 0 while no asset is approved, D-31) |
 

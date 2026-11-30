@@ -405,6 +405,37 @@ def test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique(fresh
         engine.dispose()
 
 
+def _dedupe_events(caplog) -> list[dict]:
+    return [record.json_fields for record in caplog.records
+            if getattr(record, "json_fields", {}).get("event") == "db.schema.web_vitals_deduplicated"]
+
+
+@pytest.mark.parametrize("metric_ids, deleted", [(("m-a", "m-a", "m-b"), 1), (("m-a", "m-b"), 0)])
+def test_phase11_startup_dedupe_logs_its_event_only_when_it_deletes_and_always_leaves_the_index_unique(fresh_database_url, caplog, metric_ids, deleted):
+    # deployment.md (slice 11-A) and observability.md: the start-up step that makes metric_id unique logs
+    # db.schema.web_vitals_deduplicated with the number deleted only when it deleted a row; with none, no line, and the
+    # unique index is what shows the step ran (the runbooks' confirmation). A later start logs nothing.
+    import logging
+
+    caplog.set_level(logging.INFO, logger="qcai.db")
+    engine = _engine(fresh_database_url)
+    try:
+        _phase8_database(engine)
+        with engine.begin() as connection:
+            for metric_id in metric_ids:
+                _vital(connection, metric_id)
+        engine.dispose()
+        Base.metadata.create_all(engine)
+        run_schema_upgrades(engine)
+        assert _dedupe_events(caplog) == ([{"event": "db.schema.web_vitals_deduplicated", "deleted": deleted}] if deleted else [])
+        assert _metric_id_index(engine)["unique"]
+        caplog.clear()
+        run_schema_upgrades(engine)
+        assert _dedupe_events(caplog) == []
+    finally:
+        engine.dispose()
+
+
 def test_phase11_head_matches_metadata_for_the_new_tables(fresh_database_url):
     # The revision, not create_all, makes the Phase 11 objects here; the result equals the models (alembic check).
     engine = _at_head(fresh_database_url)

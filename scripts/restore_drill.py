@@ -25,7 +25,8 @@ Modes:
       database step: create_all, the schema upgrades and the retention pass). Both databases are dropped, the server's
       database listing is read to confirm it, and the report states the drill's lifetime. Exit 1 when a step fails.
   plan
-      Prints the Tier C steps (Cloud SQL): each gcloud command is marked as a cloud write needing D-05 approval, or as
+      Prints the Tier C steps (Cloud SQL): the timed, compared restore of the frozen clone's on-demand backup (AC-11-7),
+      then the backup-set check, a restore of qcai-db's own backup counted and verified (R-37, Q-03). Each gcloud command is marked as a cloud write needing D-05 approval, or as
       a cloud read needing owner approval (a list; the read mark is a deviation from build plan C12, which marks every
       gcloud line as a cloud write, recorded in the runbook's "two marks" paragraph). Nothing is run.
 
@@ -101,8 +102,17 @@ SOURCE_PREFIX, RESTORE_PREFIX = "drill_source_", "drill_restore_"
 # Keys every drill report carries (docs/operations/dr/drill_report_format.md). Tier C reports add TIER_C_KEYS.
 REPORT_KEYS = ("report", "format_version", "tier", "started_utc", "finished_utc", "lifetime_s", "order", "steps", "source", "target",
                "compare", "verify", "teardown", "ok")
-TIER_C_KEYS = ("backup_id", "backup_target", "compare_backup_id", "restore_started_utc", "verified_utc", "restore_to_verified_s",
-               "rto_s", "within_rto", "repoint_s")
+# The two tiers a report may name: L (CI, local PostgreSQL) and C (Cloud SQL). Any other tier is refused.
+TIERS = ("L", "C")
+# Keys a Tier L report adds (local writes them all).
+TIER_L_KEYS = ("client_major", "server_major", "triggers", "connect")
+# Keys a Tier C report adds. The AC-11-7 restore is the compare restore (compare_backup_id into the compare instance):
+# it is timed, compared and verified. backup_id is the qcai-db backup restored as the backup-set check (R-37, Q-03),
+# counted (backup_target) and verified (backup_verify), not timed.
+TIER_C_KEYS = ("compare_backup_id", "restore_started_utc", "verified_utc", "restore_to_verified_s", "rto_s", "within_rto", "repoint_s",
+               "backup_id", "backup_target", "backup_verify")
+# The three verifiers a verify part names; its ok is their conjunction.
+VERIFIERS = ("ledger", "security_log", "ranking")
 # A report never holds a credential or a connection string (drill hygiene, E21).
 FORBIDDEN_REPORT_KEYS = ("url", "database_url", "password", "host", "user", "username", "dsn")
 _VERSION = re.compile(r"\(PostgreSQL\) (\d+)")
@@ -463,15 +473,23 @@ def _part_ok(report: dict[str, Any], key: str) -> bool:
     return isinstance(part, dict) and part.get("ok") is True
 
 
+def verdict_parts(report: dict[str, Any]) -> list[str]:
+    """The parts whose ok the report's ok follows from: compare, verify and teardown; Tier L also the triggers; Tier C
+    also backup_verify (the backup-set check)."""
+    tier = report.get("tier")
+    return ["compare", "verify", "teardown", *(["triggers"] if tier == "L" else []), *(["backup_verify"] if tier == "C" else [])]
+
+
 def verdict_problems(report: dict[str, Any]) -> list[str]:
-    """The report's own verdict must follow from its parts (drill_report_format.md): `ok` is true exactly when compare,
-    verify and teardown are ok (and the triggers, when the report has them), `steps` ran restore, count and verify in
-    that order before any connect, and, for Tier C, the restore was verified within the RTO (`within_rto` true)."""
+    """The report's own verdict must follow from its parts (drill_report_format.md): `ok` is true exactly when the parts
+    of verdict_parts are ok, `steps` ran restore, count and verify in that order before any connect, and, for Tier C,
+    the compared restore was verified within the RTO (`within_rto` true). Whether each part's own ok follows from its
+    data is part_problems'."""
     problems: list[str] = []
     held = order_held(report.get("steps"))
     if not held:
         problems.append("steps must run restore, count and verify in that order, all before any connect")
-    parts = ["compare", "verify", "teardown", *(["triggers"] if "triggers" in report else [])]
+    parts = verdict_parts(report)
     expected = all(_part_ok(report, key) for key in parts) and held
     tier_c = report.get("tier") == "C"
     if tier_c:
@@ -506,9 +524,9 @@ def time_problems(report: dict[str, Any]) -> list[str]:
 
 
 def tier_c_backup_problems(report: dict[str, Any]) -> list[str]:
-    """A Tier C report names two different backups: backup_id, the qcai-db backup restored and timed (AC-11-7's RTO),
-    and compare_backup_id, the frozen clone's on-demand backup whose restore is compared with the clone. A missing key
-    is reported by report_problems, not here."""
+    """A Tier C report names two different backups: compare_backup_id, the frozen clone's on-demand backup whose restore
+    is timed, compared with the clone and verified (AC-11-7), and backup_id, the qcai-db backup restored, counted and
+    verified as the backup-set check (R-37, Q-03). A missing key is reported by report_problems, not here."""
     problems: list[str] = []
     named = {key: report.get(key) for key in ("backup_id", "compare_backup_id") if key in report}
     for key, value in named.items():
@@ -519,17 +537,82 @@ def tier_c_backup_problems(report: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _verify_problems(report: dict[str, Any], key: str) -> list[str]:
+    part = report.get(key)
+    if not isinstance(part, dict):
+        return [f"{key} must be a verify report"]
+    problems: list[str] = []
+    for verifier in VERIFIERS:
+        if not isinstance(part.get(verifier), dict) or not isinstance(part[verifier].get("ok"), bool):
+            problems.append(f"{key}.{verifier} must state ok true or false")
+    if not problems and part.get("ok") is not all(part[verifier]["ok"] for verifier in VERIFIERS):
+        problems.append(f"{key}.ok must be true exactly when {', '.join(VERIFIERS)} are ok")
+    return problems
+
+
+def part_problems(report: dict[str, Any]) -> list[str]:
+    """Each part's ok must follow from the data the same report carries (drill_report_format.md): compare.ok is true
+    exactly when compare_counts finds no difference between source and target at package v9's tolerance; verify.ok
+    (and, for Tier C, backup_verify.ok) is true exactly when the ledger, security_log and ranking are ok; teardown.ok
+    is true exactly when nothing dropped is still in the listing; triggers.ok (Tier L) is true only with equal trigger
+    counts above zero; and a Tier C backup_target is a counts report with at least one table."""
+    problems: list[str] = []
+    source, target, compare = report.get("source"), report.get("target"), report.get("compare")
+
+    def comparable(side: Any) -> bool:
+        # A counts map holding anything but ints is reported by report_problems' row-content check, not compared here;
+        # a missing or empty map is compared (compare_counts reports a source with no table).
+        counts = side.get("counts") if isinstance(side, dict) else None
+        return counts is None or (isinstance(counts, dict)
+                                  and all(isinstance(value, int) and not isinstance(value, bool) for value in counts.values()))
+
+    if isinstance(source, dict) and isinstance(target, dict) and not (comparable(source) and comparable(target)):
+        problems.append("source and target must hold row counts to be compared")
+    elif isinstance(compare, dict) and isinstance(source, dict) and isinstance(target, dict):
+        differences = compare_counts(source, target, tolerance=_tolerance())
+        if compare.get("ok") is not (not differences):
+            problems.append(f"compare.ok must be {str(not differences).lower()}: the counts of source and target "
+                            + ("differ" if differences else "are equal"))
+    elif "compare" in report:
+        problems.append("compare, source and target must be a compare and two counts reports")
+    for key in ("verify", *(["backup_verify"] if report.get("tier") == "C" else [])):
+        if key in report:
+            problems += _verify_problems(report, key)
+    teardown = report.get("teardown")
+    if isinstance(teardown, dict) and isinstance(teardown.get("listing"), list) and isinstance(teardown.get("dropped"), list):
+        left = sorted(set(map(str, teardown["dropped"])) & set(map(str, teardown["listing"])))
+        if teardown.get("ok") is not (not left):
+            problems.append(f"teardown.ok must be {str(not left).lower()}: " + (f"{left} still listed" if left else "nothing dropped is listed"))
+    triggers = report.get("triggers")
+    if report.get("tier") == "L" and isinstance(triggers, dict) and triggers.get("ok") is True:
+        counts = (triggers.get("source"), triggers.get("target"))
+        if not all(isinstance(value, int) and not isinstance(value, bool) for value in counts) or counts[0] != counts[1] or counts[0] <= 0:
+            problems.append("triggers.ok must be false unless the source and target trigger counts are equal and above zero")
+    if report.get("tier") == "C" and "backup_target" in report:
+        backup_target = report["backup_target"]
+        if not isinstance(backup_target, dict) or not isinstance(backup_target.get("counts"), dict) or not backup_target["counts"]:
+            problems.append("backup_target must be the counts report of the restored qcai-db backup, with at least one table")
+    return problems
+
+
 def report_problems(report: dict[str, Any]) -> list[str]:
-    """What a drill report lacks, contradicts or must not hold (docs/operations/dr/drill_report_format.md): every key of
-    REPORT_KEYS (Tier C also TIER_C_KEYS, whose AC-11-7 fields must agree: tier_c_rto_problems, and whose two backups
-    differ: tier_c_backup_problems), the teardown's database or instance listing and the drill's lifetime, an `ok`
-    that follows from its parts and the order (verdict_problems), times that agree (time_problems), and no URL,
-    credential or row content."""
+    """What a drill report lacks, contradicts or must not hold (docs/operations/dr/drill_report_format.md): a tier of
+    TIERS; every key of REPORT_KEYS and of the tier's own keys (TIER_L_KEYS, or TIER_C_KEYS, whose AC-11-7 fields
+    must agree: tier_c_rto_problems, and whose two backups differ: tier_c_backup_problems); the teardown's database or
+    instance listing and the drill's lifetime; parts whose ok follows from their data (part_problems); an `ok` that
+    follows from its parts and the order (verdict_problems); times that agree (time_problems); and no URL, credential
+    or row content."""
     problems = [f"missing {key}" for key in REPORT_KEYS if key not in report]
-    if report.get("tier") == "C":
+    tier = report.get("tier")
+    if tier not in TIERS:
+        problems.append(f"tier must be one of {list(TIERS)}, not {tier!r}")
+    if tier == "L":
+        problems += [f"missing {key}" for key in TIER_L_KEYS if key not in report]
+    if tier == "C":
         problems += [f"missing {key}" for key in TIER_C_KEYS if key not in report]
         problems += tier_c_rto_problems(report)
         problems += tier_c_backup_problems(report)
+    problems += part_problems(report)
     teardown = report.get("teardown")
     if not isinstance(teardown, dict) or not isinstance(teardown.get("listing"), list) or not isinstance(teardown.get("dropped"), list):
         problems.append("the teardown must list what was deleted and the listing read afterwards")
@@ -572,35 +655,38 @@ def tier_c_plan() -> list[str]:
     """The Tier C commands (infra/cloudrun/disaster-recovery.md), printed for an approved operator. The gcloud flag
     shapes are INFERRED until the first Tier C drill runs them.
 
-    Two restores, each into its own scratch instance. First, the latest backup of qcai-db itself (an automated daily
-    or the release's on-demand backup, read from qcai-db's backup listing: Q-03) is restored, counted and verified:
-    that restore tests the production backup set (R-37, Q-03), and AC-11-7's RTO is timed on it, from its start to
-    the verification. Second, the same-moment compare: the clone of qcai-db is frozen (nothing but `counts`, which only
-    reads, ever connects to it), an on-demand backup is taken of that clone, and a second scratch instance restores
-    that same backup, so the tolerance-0 compare sees one moment on both sides. A clone taken now compared with the
-    restore of an earlier qcai-db backup would differ by every row written in between, so that pair is never compared.
+    Two restores, each into its own scratch instance. First, AC-11-7's restore (design E21, "restore start to
+    counts-equal-and-verifiers-pass on the restored instance within RTO, against counts from a same-moment clone"):
+    the clone of qcai-db is frozen (nothing but `counts`, which only reads, ever connects to it), an on-demand backup is
+    taken of that clone, and the compare instance restores that same backup; that one restore is timed from its start
+    (restore_started_utc) to its counts compared equal with the clone's at tolerance 0 and every verifier passing on it
+    (verified_utc). Second, the backup-set check: the latest backup of qcai-db itself (an automated daily or the
+    release's on-demand backup, read from qcai-db's backup listing: Q-03) is restored into the scratch instance,
+    counted and verified (R-37, Q-03), not timed. A clone taken now compared with the restore of an earlier qcai-db
+    backup would differ by every row written in between, so that pair is never compared.
 
     Each scratch instance has a public IP and no authorized networks (`--assign-ip`, no `--authorized-networks`): the
     operator reaches it only through the Cloud SQL Auth Proxy with IAM, which needs an address the proxy can reach. An
     instance created with `--no-assign-ip` and no private network would have no connectivity at all."""
     scratch = "--region us-central1 --database-version POSTGRES_16 --assign-ip"
     return [
-        f"gcloud sql backups list --instance qcai-db --project <project>  {READ_MARK}",
-        f"gcloud sql instances create <scratch-instance> --project <project> {scratch}  {WRITE_MARK}",
-        f"gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>  {WRITE_MARK}",
-        f"gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
-        "python scripts/restore_drill.py counts --report <backup-counts.json>     (DATABASE_URL in the environment, the scratch instance through the IAM connector)",
-        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup>   (the scratch instance; its end is verified_utc)",
         f"gcloud sql instances clone qcai-db <clone-instance> --project <project>  {WRITE_MARK}",
         f"gcloud sql users set-password <drill-user> --instance <clone-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
+        "python scripts/restore_drill.py counts --report <clone-counts.json>      (DATABASE_URL in the environment, the frozen clone through the IAM connector)",
         f"gcloud sql backups create --instance <clone-instance> --project <project> --description restore-drill  {WRITE_MARK}",
         f"gcloud sql backups list --instance <clone-instance> --project <project>  {READ_MARK}",
         f"gcloud sql instances create <compare-instance> --project <project> {scratch}  {WRITE_MARK}",
         f"gcloud sql backups restore <clone-backup-id> --restore-instance <compare-instance> --backup-instance <clone-instance> --project <project>  {WRITE_MARK}",
         f"gcloud sql users set-password <drill-user> --instance <compare-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
-        "python scripts/restore_drill.py counts --report <clone-counts.json>      (DATABASE_URL in the environment, the frozen clone through the IAM connector)",
-        "python scripts/restore_drill.py counts --report <restored-counts.json>   (DATABASE_URL in the environment, the compare instance)",
+        "python scripts/restore_drill.py counts --report <restored-counts.json>   (DATABASE_URL in the environment, the compare instance; the restore's start is restore_started_utc)",
         "python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>",
+        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>   (the compare instance; its end, after the compare passed, is verified_utc)",
+        f"gcloud sql backups list --instance qcai-db --project <project>  {READ_MARK}",
+        f"gcloud sql instances create <scratch-instance> --project <project> {scratch}  {WRITE_MARK}",
+        f"gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>  {WRITE_MARK}",
+        f"gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
+        "python scripts/restore_drill.py counts --report <backup-counts.json>     (DATABASE_URL in the environment, the scratch instance through the IAM connector)",
+        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup> --report <backup-verify.json>   (the scratch instance: the backup-set check, not timed)",
         f"gcloud sql instances delete <compare-instance> --project <project> --quiet  {WRITE_MARK}",
         f"gcloud sql instances delete <scratch-instance> --project <project> --quiet  {WRITE_MARK}",
         f"gcloud sql instances delete <clone-instance> --project <project> --quiet  {WRITE_MARK}",

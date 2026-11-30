@@ -15,7 +15,7 @@ The database tier: the Cloud SQL instance `qcai-db` (PostgreSQL 16) with every t
 | RPO with point-in-time recovery on | 15 minutes |
 | RPO with point-in-time recovery off | 24 hours (the last daily backup) |
 | Point-in-time recovery state | UNVERIFIED (Q-03): read the instance before relying on either RPO |
-| RTO, database tier | 4 hours, from the restore's start to counts equal and verifiers passing on the restored instance; the repoint is reported separately |
+| RTO, database tier | 4 hours, from the restore's start to counts equal and verifiers passing on the restored instance (in a drill, one restore: the compare restore of Tier C below, `restore_started_utc` to `verified_utc`); the repoint is reported separately |
 | Drill cadence | quarterly (L1763, operator-set), and also before each Phase 12 cutover (an engineering default, not a plan value) |
 | Drill environment | a scratch instance in the production project with no authorized networks until an isolated project exists (D-15); each drill instance has a public IP, reachable only through the Cloud SQL Auth Proxy with IAM |
 | Teardown | every scratch and clone instance is deleted after each drill |
@@ -93,30 +93,31 @@ gcloud scheduler jobs resume qcai-retention-daily --location us-central1   # clo
 
 **Tier L** runs in each api-postgres CI leg, after the API suite, on the job's PostgreSQL 16 service: the job puts the `postgres:16` image's own `pg_dump` and `pg_restore` on its path, and the step checks that both are version 16 and runs `python scripts/restore_drill.py local`. It builds a synthetic source as start-up does, dumps it with `pg_dump -Fc`, restores it into a fresh database with `pg_restore`, then counts, compares, checks the triggers, verifies, and only then connects (start-up's database step), and drops both databases. A failed Tier L is a restore-gate stop that blocks the merge (design E25). Tier L proves the tooling and the order. It does not evidence AC-11-7. The clients must have the server's major version, and `restore_drill.py` refuses any other pairing before it creates a database: PostgreSQL does not promise that a newer client's dump or restore loads into an older server. A real restore into Cloud SQL (PostgreSQL 16) uses version 16 clients for the same reason.
 
-**Tier C** is the drill on Cloud SQL, run by an approved operator (D-05, D-15). Only Tier C evidences AC-11-7: the restore's start to counts taken and verifiers passing within the RTO, and row counts equal. It has two restores, each into its own scratch instance.
+**Tier C** is the drill on Cloud SQL, run by an approved operator (D-05, D-15). Only Tier C evidences AC-11-7, measured on one restore as design E21 defines it: the restore's start to counts equal and verifiers passing on the restored instance within the RTO, against the counts of a clone of the same moment (the frozen clone the restored backup was taken of). It has two restores, each into its own scratch instance.
 
-- **The production backup.** The drill restores the latest backup of `qcai-db` itself (its latest automated daily backup, or the release's on-demand backup), read from `qcai-db`'s backup listing (Q-03), into the scratch instance, counts it before anything connects and verifies it with `--expect-ledger-head` set to a head logged before that backup. This tests the backup set the instance-loss recovery uses (R-37, Q-03), and the RTO is timed on that restore: `restore_started_utc` is the restore's start and `verified_utc` the end of `verify`. The report names it as `backup_id` and its counts as `backup_target`.
-- **The same-moment compare.** A clone taken now and an earlier backup of `qcai-db` differ by every row written in between, so that pair is never compared at tolerance 0. Instead `qcai-db` is cloned, nothing but `restore_drill.py counts` (which only reads) ever connects to the clone, an on-demand backup is taken of that frozen clone, and the compare instance restores that same backup. The clone's counts and the compare instance's counts therefore hold the same rows. The report names that backup as `compare_backup_id`.
+- **The same-moment compare (AC-11-7).** A clone taken now and an earlier backup of `qcai-db` differ by every row written in between, so that pair is never compared at tolerance 0. Instead `qcai-db` is cloned, nothing but `restore_drill.py counts` (which only reads) ever connects to the clone, an on-demand backup is taken of that frozen clone, and the compare instance restores that same backup. The clone's counts and the compare instance's counts therefore hold the same rows. The RTO is timed on this restore: `restore_started_utc` is its start, and `verified_utc` is the end of `verify` on the compare instance, run after `compare` found the counts equal. The report names that backup as `compare_backup_id`, the clone's counts as `source`, the compare instance's as `target`, and its verification as `verify`.
+- **The backup-set check (R-37, Q-03).** The drill also restores the latest backup of `qcai-db` itself (its latest automated daily backup, or the release's on-demand backup), read from `qcai-db`'s backup listing (Q-03), into the scratch instance, counts it before anything connects and verifies it with `--expect-ledger-head` set to a head logged before that backup. This tests the backup set the instance-loss recovery uses. It is not timed and its counts are not compared (no same-moment source exists for it); a failed verification there fails the drill. The report names it as `backup_id`, its counts as `backup_target` and its verification as `backup_verify`.
 
 Each scratch instance is created with a public IP and no authorized networks (`--assign-ip`, no `--authorized-networks`): the operator reaches it only through the Cloud SQL Auth Proxy with IAM, which needs an address the proxy can reach (an instance with `--no-assign-ip` and no private network has no connectivity). This networking choice is INFERRED until the first Tier C drill. The drill's one-time password is set on the clone, the scratch instance and the compare instance, the three instances `counts` connects to, never on `qcai-db`. `python scripts/restore_drill.py plan` prints these steps:
 
 ```bash
-gcloud sql backups list --instance qcai-db --project <project>   # cloud read, owner approval
-gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --assign-ip   # cloud write, D-05 approval
-gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>   # cloud write, D-05 approval
-gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
-python scripts/restore_drill.py counts --report <backup-counts.json>
-python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup>
 gcloud sql instances clone qcai-db <clone-instance> --project <project>   # cloud write, D-05 approval
 gcloud sql users set-password <drill-user> --instance <clone-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
+python scripts/restore_drill.py counts --report <clone-counts.json>
 gcloud sql backups create --instance <clone-instance> --project <project> --description restore-drill   # cloud write, D-05 approval
 gcloud sql backups list --instance <clone-instance> --project <project>   # cloud read, owner approval
 gcloud sql instances create <compare-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --assign-ip   # cloud write, D-05 approval
 gcloud sql backups restore <clone-backup-id> --restore-instance <compare-instance> --backup-instance <clone-instance> --project <project>   # cloud write, D-05 approval
 gcloud sql users set-password <drill-user> --instance <compare-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
-python scripts/restore_drill.py counts --report <clone-counts.json>
 python scripts/restore_drill.py counts --report <restored-counts.json>
 python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>
+python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>
+gcloud sql backups list --instance qcai-db --project <project>   # cloud read, owner approval
+gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --assign-ip   # cloud write, D-05 approval
+gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>   # cloud write, D-05 approval
+gcloud sql users set-password <drill-user> --instance <scratch-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
+python scripts/restore_drill.py counts --report <backup-counts.json>
+python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup> --report <backup-verify.json>
 gcloud sql instances delete <compare-instance> --project <project> --quiet   # cloud write, D-05 approval
 gcloud sql instances delete <scratch-instance> --project <project> --quiet   # cloud write, D-05 approval
 gcloud sql instances delete <clone-instance> --project <project> --quiet   # cloud write, D-05 approval
