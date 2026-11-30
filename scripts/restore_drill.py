@@ -433,22 +433,22 @@ def _moment(value: Any) -> datetime | None:
 
 def tier_c_rto_problems(report: dict[str, Any], *, rto_s: float | None = None) -> list[str]:
     """The AC-11-7 fields of a Tier C report must agree with each other and with package v9 (drill_report_format.md):
-    restore_to_verified_s is a non-negative number of seconds equal to verified_utc minus restore_started_utc (within
-    one second); rto_s is operations.dr.rto.database_tier_hours x 3600; within_rto is a bool equal to
-    restore_to_verified_s <= rto_s; repoint_s is null or a non-negative number. A missing key is reported by
-    report_problems, not here."""
+    restore_started_utc and verified_utc are UTC ISO times; restore_to_verified_s is a non-negative number of seconds
+    equal to verified_utc minus restore_started_utc (within one second); rto_s is operations.dr.rto.database_tier_hours
+    x 3600; within_rto is a bool equal to restore_to_verified_s <= rto_s; repoint_s is null or a non-negative number. A
+    missing key is reported by report_problems, not here."""
     expected_rto = get_config_package().operations.dr.rto_database_hours * 3600 if rto_s is None else rto_s
     problems: list[str] = []
     measure, rto, within = report.get("restore_to_verified_s"), report.get("rto_s"), report.get("within_rto")
+    times = {key: _moment(report.get(key)) for key in ("restore_started_utc", "verified_utc") if key in report}
+    if any(moment is None for moment in times.values()):
+        problems.append("restore_started_utc and verified_utc must be UTC ISO times")
     if "restore_to_verified_s" in report:
         if not _seconds(measure):
             problems.append("restore_to_verified_s must be a non-negative number of seconds")
-        else:
-            started, verified = _moment(report.get("restore_started_utc")), _moment(report.get("verified_utc"))
-            if started is None or verified is None:
-                problems.append("restore_started_utc and verified_utc must be UTC ISO times")
-            elif abs((verified - started).total_seconds() - measure) > 1:
-                problems.append("restore_to_verified_s must equal verified_utc minus restore_started_utc")
+        elif len(times) == 2 and None not in times.values() and abs(
+                (times["verified_utc"] - times["restore_started_utc"]).total_seconds() - measure) > 1:
+            problems.append("restore_to_verified_s must equal verified_utc minus restore_started_utc")
     if "rto_s" in report and (not _seconds(rto) or rto != expected_rto):
         problems.append(f"rto_s must be the package's RTO, {expected_rto} s (operations.dr.rto.database_tier_hours x 3600)")
     if "within_rto" in report:
@@ -462,10 +462,10 @@ def tier_c_rto_problems(report: dict[str, Any], *, rto_s: float | None = None) -
 
 
 def order_held(steps: Any) -> bool:
-    """Whether `steps` ran restore, count and verify in that order, all three before any connect (ORDER)."""
+    """Whether `steps` ran restore, count and verify once each, in that order, all three before any connect (ORDER)."""
     if not isinstance(steps, list) or not all(isinstance(step, str) for step in steps):
         return False
-    if any(step not in steps for step in ORDER[:3]):
+    if any(steps.count(step) != 1 for step in ORDER[:3]):
         return False
     first_connect = steps.index("connect") if "connect" in steps else len(steps)
     return steps.index("restore") < steps.index("count") < steps.index("verify") < first_connect
@@ -485,13 +485,16 @@ def verdict_parts(report: dict[str, Any]) -> list[str]:
 
 def verdict_problems(report: dict[str, Any]) -> list[str]:
     """The report's own verdict must follow from its parts (drill_report_format.md): `ok` is true exactly when the parts
-    of verdict_parts are ok, `steps` ran restore, count and verify in that order before any connect, and, for Tier C,
-    the compared restore was verified within the RTO (`within_rto` true). Whether each part's own ok follows from its
-    data is part_problems'."""
+    of verdict_parts are ok, `steps` ran restore, count and verify once each in that order before any connect and, for
+    Tier C, the compared restore was verified within the RTO (`within_rto` true). A Tier L report's steps also include
+    the connect its `connect` key reports. Whether each part's own ok follows from its data is part_problems'."""
     problems: list[str] = []
-    held = order_held(report.get("steps"))
+    steps = report.get("steps")
+    held = order_held(steps)
     if not held:
-        problems.append("steps must run restore, count and verify in that order, all before any connect")
+        problems.append("steps must run restore, count and verify once each, in that order, all before any connect")
+    elif report.get("tier") == "L" and "connect" not in steps:
+        problems.append("a Tier L report's steps must include connect, after verify")
     parts = verdict_parts(report)
     expected = all(_part_ok(report, key) for key in parts) and held
     tier_c = report.get("tier") == "C"
@@ -540,28 +543,110 @@ def tier_c_backup_problems(report: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _count(value: Any) -> bool:
+    """A non-negative int (never a bool): a row, record, event or trigger count."""
+    return type(value) is int and value >= 0
+
+
+def _names(value: Any) -> bool:
+    """A list of non-empty strings (it may be empty)."""
+    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+
+def _seq_or_null(value: Any) -> bool:
+    return value is None or _count(value)
+
+
+def _text_or_null(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and bool(value))
+
+
+# Each verifier's fields in a verify part (verify()'s output) with their checks, and the rule its ok follows: the ledger
+# and the security log are ok exactly when they found no problem, the ranking exactly when no mismatch was found.
+VERIFIER_FIELDS: dict[str, tuple[tuple[str, Callable[[Any], bool]], ...]] = {
+    "ledger": (("records", _count), ("last_seq", _seq_or_null), ("head_hash", _text_or_null), ("problem_count", _count)),
+    "security_log": (("events", _count), ("last_seq", _seq_or_null), ("head_hash", _text_or_null), ("problem_count", _count)),
+    "ranking": (("mismatch", _text_or_null), ("first_mismatch_seq", _seq_or_null)),
+}
+
+
+def _verifier_ok(name: str, verifier: dict[str, Any]) -> bool:
+    return verifier["problem_count"] == 0 if name != "ranking" else verifier["mismatch"] is None
+
+
 def _verify_problems(report: dict[str, Any], key: str) -> list[str]:
+    """A verify part (verify, and Tier C's backup_verify) states each verifier's ok and fields (VERIFIER_FIELDS); each
+    verifier's ok follows from its fields, and the part's ok is true exactly when all three are ok."""
     part = report.get(key)
     if not isinstance(part, dict):
         return [f"{key} must be a verify report"]
     problems: list[str] = []
-    for verifier in VERIFIERS:
-        if not isinstance(part.get(verifier), dict) or not isinstance(part[verifier].get("ok"), bool):
+    for verifier, fields in VERIFIER_FIELDS.items():
+        found = part.get(verifier)
+        if not isinstance(found, dict) or not isinstance(found.get("ok"), bool):
             problems.append(f"{key}.{verifier} must state ok true or false")
-    if not problems and part.get("ok") is not all(part[verifier]["ok"] for verifier in VERIFIERS):
+        elif not all(field in found and check(found[field]) for field, check in fields):
+            problems.append(f"{key}.{verifier} must state {', '.join(field for field, _check in fields)}")
+        elif found["ok"] is not _verifier_ok(verifier, found):
+            rule = "its mismatch is null" if verifier == "ranking" else "its problem_count is 0"
+            problems.append(f"{key}.{verifier}.ok must be true exactly when {rule}")
+    oks = [part[verifier].get("ok") if isinstance(part.get(verifier), dict) else None for verifier in VERIFIERS]
+    if all(isinstance(ok, bool) for ok in oks) and part.get("ok") is not all(oks):
         problems.append(f"{key}.ok must be true exactly when {', '.join(VERIFIERS)} are ok")
     return problems
 
 
-def _names(value: Any) -> bool:
-    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+def counts_report_problems(report: dict[str, Any], side: str) -> list[str]:
+    """A counts report (source, target and Tier C's backup_target), as `counts` writes it: `counts` maps each table name
+    to its row count (a non-negative int: never row content), `tables` is the number of its tables, `rows` their sum,
+    and `alembic_revision` the list of revision ids, one per alembic_version row. A missing side is reported by
+    report_problems."""
+    if side not in report:
+        return []
+    value = report[side]
+    if not isinstance(value, dict) or not isinstance(value.get("counts"), dict):
+        return [f"{side} must be a counts report: tables, rows, alembic_revision and counts"]
+    counts = value["counts"]
+    if not all(isinstance(name, str) and name for name in counts) or not all(_count(count) for count in counts.values()):
+        return [f"{side}.counts holds something other than row counts"]
+    problems: list[str] = []
+    if not _count(value.get("tables")) or value["tables"] != len(counts):
+        problems.append(f"{side}.tables must be the number of tables in {side}.counts")
+    if not _count(value.get("rows")) or value["rows"] != sum(counts.values()):
+        problems.append(f"{side}.rows must be the sum of {side}.counts")
+    revision = value.get("alembic_revision")
+    if not _names(revision) or len(revision) != counts.get("alembic_version", 0):
+        problems.append(f"{side}.alembic_revision must list one revision id per alembic_version row")
+    return problems
+
+
+def compare_problems(report: dict[str, Any]) -> list[str]:
+    """compare states ok and problems; problems is what compare_counts finds between source and target at package v9's
+    tolerance, and ok is true exactly when it finds nothing. Not compared while source or target is not a counts
+    report (counts_report_problems reports that)."""
+    if "compare" not in report:
+        return []
+    compare = report["compare"]
+    if not isinstance(compare, dict) or not isinstance(compare.get("ok"), bool) or not _names(compare.get("problems")):
+        return ["compare must state ok true or false and its problems as a list"]
+    if any(side not in report or counts_report_problems(report, side) for side in ("source", "target")):
+        return []
+    tolerance = _tolerance()
+    differences = compare_counts(report["source"], report["target"], tolerance=tolerance)
+    problems: list[str] = []
+    if compare["problems"] != differences:
+        problems.append(f"compare.problems must be the differences between source and target at tolerance {tolerance}")
+    if compare["ok"] is not (not differences):
+        problems.append(f"compare.ok must be {str(not differences).lower()}: the counts of source and target "
+                        + ("differ" if differences else "are equal"))
+    return problems
 
 
 def teardown_problems(report: dict[str, Any]) -> list[str]:
-    """The teardown proves its own ok (lead audit 1): `created` lists what the drill created (Tier L: one drill_source_
-    and one drill_restore_ database; Tier C: three distinct scratch instances, never qcai-db), and teardown.ok is true
-    exactly when everything created was dropped and none of it is still in the listing. A Tier C teardown never drops
-    qcai-db. A missing teardown, dropped or listing is reported by report_problems."""
+    """The teardown proves its own ok: `created` lists what the drill created (Tier L: one drill_source_ and one
+    drill_restore_ database; Tier C: three distinct scratch instances, never qcai-db), and teardown.ok is true exactly
+    when everything created was dropped and none of it is still in the listing. A Tier C teardown never drops qcai-db.
+    A missing teardown, dropped or listing is reported by report_problems."""
     teardown = report.get("teardown")
     if not isinstance(teardown, dict) or not _names(teardown.get("listing")) or not _names(teardown.get("dropped")):
         return []
@@ -589,8 +674,8 @@ def teardown_problems(report: dict[str, Any]) -> list[str]:
 
 
 def client_problems(report: dict[str, Any]) -> list[str]:
-    """A Tier L report's clients match its server (CI fix 1, lead audit 1): client_major names pg_dump and pg_restore,
-    each an int equal to server_major, an int of MINIMUM_CLIENT_MAJOR or later. Missing keys are reported elsewhere."""
+    """A Tier L report's clients match its server: client_major names pg_dump and pg_restore, each an int equal to
+    server_major, an int of MINIMUM_CLIENT_MAJOR or later. Missing keys are reported by report_problems."""
     if report.get("tier") != "L" or "client_major" not in report or "server_major" not in report:
         return []
     majors, server = report["client_major"], report["server_major"]
@@ -600,54 +685,69 @@ def client_problems(report: dict[str, Any]) -> list[str]:
     return [] if fine else [f"a Tier L report's client_major names pg_dump and pg_restore at the server_major, {MINIMUM_CLIENT_MAJOR} or later"]
 
 
-def part_problems(report: dict[str, Any]) -> list[str]:
-    """Each part's ok must follow from the data the same report carries (drill_report_format.md): compare.ok is true
-    exactly when compare_counts finds no difference between source and target at package v9's tolerance; verify.ok
-    (and, for Tier C, backup_verify.ok) is true exactly when the ledger, security_log and ranking are ok; teardown.ok
-    is true exactly when nothing dropped is still in the listing; triggers.ok (Tier L) is true only with equal trigger
-    counts above zero; and a Tier C backup_target is a counts report with at least one table."""
+def triggers_problems(report: dict[str, Any]) -> list[str]:
+    """A Tier L report's triggers state ok, the source and target trigger counts and problems; ok is true exactly when
+    problems is empty, and never true unless the two counts are equal and above zero."""
+    if report.get("tier") != "L" or "triggers" not in report:
+        return []
+    triggers = report["triggers"]
+    if (not isinstance(triggers, dict) or not isinstance(triggers.get("ok"), bool) or not _count(triggers.get("source"))
+            or not _count(triggers.get("target")) or not _names(triggers.get("problems"))):
+        return ["triggers must state ok, the source and target trigger counts and problems"]
     problems: list[str] = []
-    source, target, compare = report.get("source"), report.get("target"), report.get("compare")
+    if triggers["ok"] and (triggers["source"] != triggers["target"] or triggers["source"] == 0):
+        problems.append("triggers.ok must be false unless the source and target trigger counts are equal and above zero")
+    if triggers["ok"] is not (not triggers["problems"]):
+        problems.append("triggers.ok must be true exactly when triggers.problems is empty")
+    return problems
 
-    def comparable(side: Any) -> bool:
-        # A counts map holding anything but ints is reported by report_problems' row-content check, not compared here;
-        # a missing or empty map is compared (compare_counts reports a source with no table).
-        counts = side.get("counts") if isinstance(side, dict) else None
-        return counts is None or (isinstance(counts, dict)
-                                  and all(isinstance(value, int) and not isinstance(value, bool) for value in counts.values()))
 
-    if isinstance(source, dict) and isinstance(target, dict) and not (comparable(source) and comparable(target)):
-        problems.append("source and target must hold row counts to be compared")
-    elif isinstance(compare, dict) and isinstance(source, dict) and isinstance(target, dict):
-        differences = compare_counts(source, target, tolerance=_tolerance())
-        if compare.get("ok") is not (not differences):
-            problems.append(f"compare.ok must be {str(not differences).lower()}: the counts of source and target "
-                            + ("differ" if differences else "are equal"))
-    elif "compare" in report:
-        problems.append("compare, source and target must be a compare and two counts reports")
+def connect_problems(report: dict[str, Any]) -> list[str]:
+    """A Tier L report's connect states retention_deleted (table name to the rows start-up's retention pass deleted) and
+    changed_after_connect (how the counts then differ from the source); a pass that deleted a row changed a count, so
+    changed_after_connect then names a difference."""
+    if report.get("tier") != "L" or "connect" not in report:
+        return []
+    connect = report["connect"]
+    deleted = connect.get("retention_deleted") if isinstance(connect, dict) else None
+    if (not isinstance(deleted, dict) or not all(isinstance(name, str) and name and _count(rows) for name, rows in deleted.items())
+            or not _names(connect.get("changed_after_connect"))):
+        return ["connect must state retention_deleted (rows deleted per table) and changed_after_connect (a list)"]
+    if sum(deleted.values()) > 0 and not connect["changed_after_connect"]:
+        return ["connect.changed_after_connect must name a difference when the retention pass deleted a row"]
+    return []
+
+
+def part_problems(report: dict[str, Any]) -> list[str]:
+    """Each part holds its own shape, and its ok follows from the data the same report carries
+    (drill_report_format.md): the counts reports (counts_report_problems), compare against source and target
+    (compare_problems), verify and Tier C's backup_verify against their three verifiers (_verify_problems), the
+    teardown against what it created (teardown_problems), Tier L's triggers and connect (triggers_problems,
+    connect_problems), and a Tier C backup_target with at least one table."""
+    problems: list[str] = []
+    for side in ("source", "target", "backup_target"):
+        problems += counts_report_problems(report, side)
+    problems += compare_problems(report)
     for key in ("verify", *(["backup_verify"] if report.get("tier") == "C" else [])):
         if key in report:
             problems += _verify_problems(report, key)
     problems += teardown_problems(report)
-    triggers = report.get("triggers")
-    if report.get("tier") == "L" and isinstance(triggers, dict) and triggers.get("ok") is True:
-        counts = (triggers.get("source"), triggers.get("target"))
-        if not all(isinstance(value, int) and not isinstance(value, bool) for value in counts) or counts[0] != counts[1] or counts[0] <= 0:
-            problems.append("triggers.ok must be false unless the source and target trigger counts are equal and above zero")
-    if report.get("tier") == "C" and "backup_target" in report:
-        backup_target = report["backup_target"]
-        if not isinstance(backup_target, dict) or not isinstance(backup_target.get("counts"), dict) or not backup_target["counts"]:
-            problems.append("backup_target must be the counts report of the restored qcai-db backup, with at least one table")
+    problems += triggers_problems(report)
+    problems += connect_problems(report)
+    if report.get("tier") == "C" and "backup_target" in report and not counts_report_problems(report, "backup_target") \
+            and not report["backup_target"]["counts"]:
+        problems.append("backup_target must hold at least one table")
     return problems
 
 
 def report_problems(report: dict[str, Any]) -> list[str]:
-    """What a drill report lacks, contradicts or must not hold (docs/operations/dr/drill_report_format.md): a tier of
-    TIERS; every key of REPORT_KEYS and of the tier's own keys (TIER_L_KEYS, or TIER_C_KEYS, whose AC-11-7 fields
-    must agree: tier_c_rto_problems, and whose two backups differ: tier_c_backup_problems); the teardown's database or
-    instance listing and the drill's lifetime; parts whose ok follows from their data (part_problems); an `ok` that
-    follows from its parts and the order (verdict_problems); times that agree (time_problems); and no URL, credential
-    or row content."""
+    """What a drill report lacks, contradicts or must not hold (docs/operations/dr/drill_report_format.md, its "Checks"
+    table): the report name and format version; a tier of TIERS; every key of REPORT_KEYS and of the tier's own keys
+    (TIER_L_KEYS with matching clients: client_problems; or TIER_C_KEYS, whose AC-11-7 fields agree:
+    tier_c_rto_problems, and whose two backups differ: tier_c_backup_problems); the teardown's database or instance
+    listing and the drill's lifetime; parts whose shape holds and whose ok follows from their data (part_problems); an
+    `ok` that follows from its parts and the order (verdict_problems); times that agree (time_problems); and no URL,
+    credential or row content."""
     problems = [f"missing {key}" for key in REPORT_KEYS if key not in report]
     for key, expected in (("report", REPORT_NAME), ("format_version", FORMAT_VERSION)):
         if key in report and (report[key] != expected or type(report[key]) is not type(expected)):
@@ -688,10 +788,6 @@ def report_problems(report: dict[str, Any]) -> list[str]:
             problems.append(f"{where.rstrip('.')}: a report holds no URL or credential")
 
     walk(report, "")
-    for side in ("source", "target", "backup_target"):
-        counts = (report.get(side) or {}).get("counts") if isinstance(report.get(side), dict) else None
-        if isinstance(counts, dict) and any(isinstance(value, bool) or not isinstance(value, int) for value in counts.values()):
-            problems.append(f"{side}.counts holds something other than row counts")
     return problems
 
 
@@ -729,8 +825,8 @@ def tier_c_plan() -> list[str]:
         f"gcloud sql backups restore <clone-backup-id> --restore-instance <compare-instance> --backup-instance <clone-instance> --project <project>  {WRITE_MARK}",
         f"gcloud sql users set-password <drill-user> --instance <compare-instance> --project <project> --prompt-for-password  {WRITE_MARK}",
         "python scripts/restore_drill.py counts --report <restored-counts.json>   (DATABASE_URL in the environment, the compare instance; the restore's start is restore_started_utc)",
-        "python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>",
-        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>   (the compare instance; its end, after the compare passed, is verified_utc)",
+        "python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json> --report <compare.json>",
+        "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone> --report <restored-verify.json>   (the compare instance; its end, after the compare passed, is verified_utc)",
         f"gcloud sql backups list --instance qcai-db --project <project>  {READ_MARK}",
         f"gcloud sql instances create <scratch-instance> --project <project> {scratch}  {WRITE_MARK}",
         f"gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>  {WRITE_MARK}",

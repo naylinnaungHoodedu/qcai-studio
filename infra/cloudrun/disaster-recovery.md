@@ -110,8 +110,8 @@ gcloud sql instances create <compare-instance> --project <project> --region us-c
 gcloud sql backups restore <clone-backup-id> --restore-instance <compare-instance> --backup-instance <clone-instance> --project <project>   # cloud write, D-05 approval
 gcloud sql users set-password <drill-user> --instance <compare-instance> --project <project> --prompt-for-password   # cloud write, D-05 approval
 python scripts/restore_drill.py counts --report <restored-counts.json>
-python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json>
-python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>
+python scripts/restore_drill.py compare <clone-counts.json> <restored-counts.json> --report <compare.json>
+python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone> --report <restored-verify.json>
 gcloud sql backups list --instance qcai-db --project <project>   # cloud read, owner approval
 gcloud sql instances create <scratch-instance> --project <project> --region us-central1 --database-version POSTGRES_16 --assign-ip   # cloud write, D-05 approval
 gcloud sql backups restore <qcai-db-backup-id> --restore-instance <scratch-instance> --backup-instance qcai-db --project <project>   # cloud write, D-05 approval
