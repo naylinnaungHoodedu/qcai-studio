@@ -4549,7 +4549,14 @@
       "TEST_STRATEGY": "c8a4641041ab54bfb7f4d52d400c0b453fc2e016d2d7b8945799a240cced588d",
       "VITALS_TESTS": "56837b3e28cd605c2a33851c143ab82ad8199595cc32592080ca05baaeaaf6fc",
       "_strategy_module_entry": "7989fdf5eeb2528bc778f11505df9eee8009df1668d8ac0d8991bc7a5d59d178",
-      "test_the_strategy_vitals_entry_names_the_budget_route_s_address_limit_and_bounded_reads": "16eddc9eaaf1b2f214c9a27a8bde5b61a58be75049ede6c6e0cc9068f190cd65"
+      "test_the_strategy_vitals_entry_names_the_budget_route_s_address_limit_and_bounded_reads": "16eddc9eaaf1b2f214c9a27a8bde5b61a58be75049ede6c6e0cc9068f190cd65",
+      "BASELINE": "dc41df962ead7cc65b739767abc6e417dacc4917964d9d540d4ab0698b3550a0",
+      "API_MODULES_BEFORE_PHASE11_OUTSIDE_THE_BASELINE": "5238a2cc5114b76c8c83b48696636b0ba37aefceb1c3fc371ec0893e788eba66",
+      "EVALUATION_MODULES_BEFORE_PHASE11": "84be8014ca160fa8e7dde4f30429466585329694024c46cd38677e61c75ec732",
+      "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72",
+      "_phase11_map_problems": "a55c97b21dc9b091006a187c74f5e2393461b76f0bf53be6443f620c946fe116",
+      "_new_tests_table": "bb606eadbb78aa437d337b10297023726e4ad9691ed72f59541500504381f91f",
+      "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "3c03711d8417b0a2761af93305511b14b1d2b654a4b3a49400f6ad81d391b350"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

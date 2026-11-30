@@ -6,7 +6,8 @@ infra/cloudrun/FREEZE.md; docs/operations/raci.md is plan 13.8's table with role
 no operations document, monitoring definition or runbook says an acceptance criterion passed (design E1: records say
 "mechanism proven in CI" and name the deferred item). The Phase 11 spec never says an AC passed, and every file of
 slice 11-A's dated changed-file record (docs/architecture/phase11a_changed_files.json) is in the design's 11-A list or names
-the spec's SC-11A row that admits it (build plan C16; no git call).
+the spec's SC-11A row that admits it (build plan C16; no git call). The test strategy's Phase 11 map names every API and
+evaluation test module Phase 11 has added, and its slice 11-A new-tests table names every test of each new module.
 """
 
 from __future__ import annotations
@@ -333,3 +334,87 @@ def test_the_strategy_vitals_entry_names_the_budget_route_s_address_limit_and_bo
     for name in ("test_budget_route_is_rate_limited_per_client_address",
                  "test_budget_reads_are_bounded_by_the_cells_and_days_that_hold_samples"):
         assert f"`{name}`" in entry and f"\ndef {name}(" in tests, name
+
+
+BASELINE = REPO_ROOT / "apps" / "api" / "tests" / "data" / "phase8_shared_baseline_v1.json"
+# The API test modules on main when Phase 11 entered that the Phase 8 base (the baseline's test_symbols) did not hold and
+# that do not carry Phase 8's test_phase8_ prefix: Phase 9's and Phase 10's additions.
+API_MODULES_BEFORE_PHASE11_OUTSIDE_THE_BASELINE = frozenset({"test_phase9_acceptance.py", "test_phase10_acceptance.py",
+                                                             "test_ranking_units.py"})
+# The evaluation test modules on main when Phase 11 entered (25a8f89; slice 11-0 added none).
+EVALUATION_MODULES_BEFORE_PHASE11 = frozenset({
+    "test_ablation_arms.py", "test_analysis_plans.py", "test_contamination_scan.py", "test_evaluation_runner.py",
+    "test_evaluators.py", "test_governance_records.py", "test_payload_log.py", "test_rater_agreement.py",
+    "test_research_statistics.py", "test_seeded_fault_fixtures.py", "test_ulqs_pointers.py", "test_ulqs_schema.py"})
+
+
+def _phase11_python_test_modules(strategy: str) -> set[str]:
+    """Every API or evaluation test module Phase 11 has added, read from the tree with no git call: a module that existed
+    on main when Phase 11 entered is in the baseline's Phase 8 base, carries the test_phase8_ prefix or is named above; a
+    module a later phase's acceptance map names is that phase's."""
+    import json
+
+    at_phase8_base = set(json.loads(BASELINE.read_text(encoding="utf-8"))["test_symbols"])
+    later = "".join(part for part in re.split(r"(?=^## Phase \d+ acceptance map)", strategy, flags=re.MULTILINE)
+                    if (match := re.match(r"## Phase (\d+) acceptance map", part)) and int(match.group(1)) > 11)
+    found = {f"apps/api/tests/{path.name}" for path in (REPO_ROOT / "apps" / "api" / "tests").glob("test_*.py")
+             if path.name not in at_phase8_base and not path.name.startswith("test_phase8_")
+             and path.name not in API_MODULES_BEFORE_PHASE11_OUTSIDE_THE_BASELINE}
+    found |= {f"evaluation/tests/{path.name}" for path in (REPO_ROOT / "evaluation" / "tests").glob("test_*.py")
+              if path.name not in EVALUATION_MODULES_BEFORE_PHASE11}
+    return {module for module in found if f"`{module}`" not in later}
+
+
+def _phase11_map_problems(strategy: str, modules: set[str]) -> list[str]:
+    """The test strategy's Phase 11 map: each module has its own entry in the "Test modules Phase 11 has added" list,
+    naming its slice and saying what it proves."""
+    section = strategy.split("## Phase 11 acceptance map (plan Phase 11 K)", 1)[1].split("\n## ", 1)[0]
+    added = section.split("Test modules Phase 11 has added: ", 1)[1].split("\n", 1)[0]
+    problems = []
+    for module in sorted(modules):
+        if f"`{module}` (" not in added:
+            problems.append(f"{module}: no entry in the Phase 11 map")
+            continue
+        entry = added.split(f"`{module}` (", 1)[1].split("); `apps/", 1)[0].split("); `evaluation/", 1)[0]
+        if not re.match(r"slice 11-[0A-F]\b", entry) or len(entry) < 120:
+            problems.append(f"{module}: its entry names no slice or does not say what it proves")
+    return problems
+
+
+def _new_tests_table(strategy: str) -> dict[str, tuple[int, list[str]]]:
+    body = strategy.split("**New tests** (", 1)[1].split("\n\n", 2)[1]
+    rows = {}
+    for line in body.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+        if len(cells) == 3 and cells[0].isdigit():
+            rows[cells[1].split("`")[1]] = (int(cells[0]), re.findall(r"`(test_\w+)`", cells[2]))
+    return rows
+
+
+def test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test():
+    # The test strategy's Phase 11 map lists every test module Phase 11 has added, each with what it proves, and the
+    # slice 11-A "New tests" table names every test function of each module slice 11-A added (all of them are new) with
+    # its count; the stated total is the table's sum. Slice 11-A's new modules are the spec's SC-11A-22 row and the
+    # design list's test_cloud_write_gate.py.
+    strategy, spec = _read(TEST_STRATEGY), _read(PHASE11_SPEC)
+    modules = _phase11_python_test_modules(strategy)
+    slice_11a = set(re.findall(r"`(apps/api/tests/test_\w+\.py)`", _sc_rows(spec)["SC-11A-22"]))
+    slice_11a.add("apps/api/tests/test_cloud_write_gate.py")
+    assert len(slice_11a) == 17 and slice_11a <= modules, sorted(slice_11a ^ modules)
+    assert _phase11_map_problems(strategy, modules) == []
+    table = _new_tests_table(strategy)
+    for module in sorted(slice_11a):
+        source = (REPO_ROOT / module).read_text(encoding="utf-8")
+        declared = sorted(set(re.findall(r"^(?:async )?def (test_\w+)\(", source, flags=re.MULTILINE)))
+        count, named = table.get(module, (0, []))
+        assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
+    total = re.search(r"^(\d+) new test functions in all", strategy, flags=re.MULTILINE)
+    assert total and int(total.group(1)) == sum(count for count, _ in table.values()), total
+    # Control: a module's entry removed from the map, and a module the map does not name, both fail.
+    module = "apps/api/tests/test_restore_drill.py"
+    entry_start = strategy.index(f"`{module}` (slice")
+    entry_end = strategy.index("; `apps/", entry_start) + 2
+    removed = strategy[:entry_start] + strategy[entry_end:]
+    assert _phase11_map_problems(removed, modules) == [f"{module}: no entry in the Phase 11 map"]
+    assert _phase11_map_problems(strategy, modules | {"apps/api/tests/test_unmapped.py"}) == [
+        "apps/api/tests/test_unmapped.py: no entry in the Phase 11 map"]

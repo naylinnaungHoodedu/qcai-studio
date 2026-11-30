@@ -33,7 +33,7 @@ is refused, so a URL with its password never reaches a command line or a shell h
 the connection through PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE in their own environment.
 
 The only processes this script starts are pg_dump and pg_restore, through the literal allow-list PG_TOOLS (design E2;
-spec conflict SC-11A: E2 gives the new scripts no execute path, and the Tier L round trip needs these two clients).
+spec conflict SC-11A-26: E2 gives the new scripts no execute path, and the Tier L round trip needs these two clients).
 The verifiers run in this process, and databases are created and dropped over the driver connection, never with
 createdb, psql or pg_restore --create. The client major version (`pg_dump --version`, `pg_restore --version`) must be
 16 or later, the Cloud SQL major version, and equal to the server's major version. PostgreSQL does not promise that a

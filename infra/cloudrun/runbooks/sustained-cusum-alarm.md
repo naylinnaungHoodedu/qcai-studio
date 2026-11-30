@@ -4,7 +4,7 @@ Stop the line (plan recommendation): a sustained CUSUM alarm. Alert definition: 
 
 ## Signal
 
-- `ranking.sustained_alarm`: a CUSUM drift alarm (X5) that stays raised. The plan recommends that it also stops the line (L2381-2382, stricter than the paper).
+- `ranking.sustained_alarm`: a CUSUM drift alarm (X5) that stays raised. The plan recommends that it also stops the line (L2381-2383, stricter than the paper).
 
 ## Severity
 
