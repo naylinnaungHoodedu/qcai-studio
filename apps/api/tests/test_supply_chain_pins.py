@@ -885,6 +885,10 @@ def test_every_ci_node_version_equals_the_frontend_image_node_major():
 
 API_DIR = REPO_ROOT / "apps" / "api"
 RUNTIME_FILE, DEV_FILE = "apps/api/requirements.txt", "apps/api/requirements-dev.txt"
+LOCK_FILE = "apps/api/requirements.lock"
+# pip applies --require-hashes to every requirement of one command, so the lock is installed by a command of its own.
+LOCK_INSTALL = f"python -m pip install --require-hashes --no-deps -r {LOCK_FILE}"
+PIP_CHECK = "python -m pip check"
 PYTEST_RUN = re.compile(r"(?:^|[\s;&|(])(?:python3?\s+-m\s+)?pytest(?=\s|$)")
 
 
@@ -899,8 +903,9 @@ def _requirement_names(text: str) -> list[str]:
 
 
 def test_runtime_requirements_hold_no_test_tooling():
-    # The API image installs requirements.txt only (Dockerfile), so no pytest or pytest plugin is in it; the dev file
-    # holds exactly the pytest pin, additive to requirements.txt (no -r include, no runtime package repeated).
+    # The API image installs the hashed lock of requirements.txt only (Dockerfile), so no pytest or pytest plugin is in
+    # it; the dev file holds exactly the pytest pin, additive to requirements.txt (no -r include, no runtime package
+    # repeated).
     runtime = _requirement_names((API_DIR / "requirements.txt").read_text(encoding="utf-8"))
     assert len(runtime) >= 20 and [name for name in runtime if name == "pytest" or name.startswith("pytest-")] == []
     dev = (API_DIR / "requirements-dev.txt").read_text(encoding="utf-8")
@@ -921,19 +926,27 @@ def _workflow_jobs() -> dict[str, dict]:
 
 
 def _install_problems(jobs: dict[str, dict]) -> tuple[set[str], list[str]]:
-    # Every job that runs pytest installs requirements.txt and the dev file before its first pytest step; no other job
-    # installs the dev file (the image-boundary-scan job builds what ships); no step installs pytest by name.
+    # Every job that runs pytest, before its first pytest step: the runtime set from the hashed lock (LOCK_INSTALL, a
+    # step of its own), then the dev file, then pip check. No job installs requirements.txt itself (the runtime set
+    # comes from the lock only); no other job installs the dev file (the image-boundary-scan job builds what ships);
+    # no step installs pytest by name.
     problems, runners = [], set()
     for name, job in jobs.items():
-        runs = [str(step.get("run", "")) for step in job.get("steps", [])]
+        runs = [str(step.get("run", "")).strip() for step in job.get("steps", [])]
         installs = [index for index, run in enumerate(runs) if re.search(r"\bpip\s+install\b", run)]
         dev = [index for index in installs if f"-r {DEV_FILE}" in runs[index]]
         tests = [index for index, run in enumerate(runs) if index not in installs and PYTEST_RUN.search(run)]
         problems += [f"{name}: installs pytest by name" for index in installs if PYTEST_RUN.search(runs[index])]
+        problems += [f"{name}: installs {RUNTIME_FILE}" for index in installs if f"-r {RUNTIME_FILE}" in runs[index]]
         if tests:
             runners.add(name)
-            if not [index for index in dev if index < tests[0] and f"-r {RUNTIME_FILE}" in runs[index]]:
-                problems.append(f"{name}: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first")
+            first = tests[0]
+            locked = [index for index in installs if runs[index] == LOCK_INSTALL and index < first]
+            after = [index for index in dev if locked and locked[0] < index < first and LOCK_FILE not in runs[index]]
+            checked = [index for index, run in enumerate(runs) if run == PIP_CHECK and after and after[0] < index < first]
+            if not checked:
+                problems.append(f"{name}: runs pytest without installing {LOCK_FILE} with --require-hashes --no-deps, "
+                                f"then {DEV_FILE}, then pip check")
         elif dev:
             problems.append(f"{name}: installs {DEV_FILE} but runs no pytest")
     return runners, problems
@@ -943,15 +956,22 @@ def test_every_ci_job_that_runs_pytest_installs_the_dev_file():
     runners, problems = _install_problems(_workflow_jobs())
     assert problems == []
     assert runners == {"ci.yml:api-and-evaluation", "ci.yml:api-postgres-driver", "ci.yml:release-artifacts"}
-    boundary = [str(step.get("run", "")) for step in _ci_jobs()["api-image-boundary-scan"]["steps"]]
-    assert f"python -m pip install -r {RUNTIME_FILE}" in boundary
-    # Controls: a pytest job without the dev file, a dev install in a job without pytest, a pytest install by name.
-    planted = {"a": {"steps": [{"run": f"python -m pip install -r {RUNTIME_FILE}"}, {"run": "python -m pytest -q x"}]},
-               "b": {"steps": [{"run": f"pip install -r {RUNTIME_FILE} -r {DEV_FILE}"}, {"run": "python tools/x.py"}]},
-               "c": {"steps": [{"run": "pip install pytest"}, {"run": "cd x && pytest"}]}}
-    assert _install_problems(planted) == ({"a", "c"}, [
-        f"a: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first", f"b: installs {DEV_FILE} but runs no pytest",
-        "c: installs pytest by name", f"c: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first"])
+    boundary = [str(step.get("run", "")).strip() for step in _ci_jobs()["api-image-boundary-scan"]["steps"]]
+    assert boundary.index(PIP_CHECK) == boundary.index(LOCK_INSTALL) + 1
+    # Controls: a pytest job on requirements.txt, a dev install in a job without pytest, a pytest install by name, the
+    # lock and the dev file in one command, pip check before the dev install, no pip check; and a job that is right.
+    missing = f"runs pytest without installing {LOCK_FILE} with --require-hashes --no-deps, then {DEV_FILE}, then pip check"
+    dev_install, test = {"run": f"python -m pip install -r {DEV_FILE}"}, {"run": "python -m pytest -q x"}
+    planted = {"a": {"steps": [{"run": f"python -m pip install -r {RUNTIME_FILE} -r {DEV_FILE}"}, {"run": PIP_CHECK}, test]},
+               "b": {"steps": [{"run": LOCK_INSTALL}, dev_install, {"run": "python tools/x.py"}]},
+               "c": {"steps": [{"run": "pip install pytest"}, {"run": "cd x && pytest"}]},
+               "d": {"steps": [{"run": f"{LOCK_INSTALL} -r {DEV_FILE}"}, {"run": PIP_CHECK}, test]},
+               "e": {"steps": [{"run": LOCK_INSTALL}, {"run": PIP_CHECK}, dev_install, test]},
+               "f": {"steps": [{"run": LOCK_INSTALL}, dev_install, test]},
+               "g": {"steps": [{"run": LOCK_INSTALL}, dev_install, {"run": PIP_CHECK}, test]}}
+    assert _install_problems(planted) == ({"a", "c", "d", "e", "f", "g"}, [
+        f"a: installs {RUNTIME_FILE}", f"a: {missing}", f"b: installs {DEV_FILE} but runs no pytest",
+        "c: installs pytest by name", f"c: {missing}", f"d: {missing}", f"e: {missing}", f"f: {missing}"])
 
 
 def test_pip_audit_gate_audits_both_requirement_files():
@@ -1188,8 +1208,9 @@ def test_every_lock_process_is_on_the_argv_allow_list(tmp_path, monkeypatch):
 
 def test_the_requirements_lock_job_is_marked_as_not_a_required_check():
     # M E.63: a new job is not a required check unless branch protection adds it (owner item, E24). The lock job is
-    # none of P1-D-12's required checks and no required check needs it, so its header says so and names the owner item
-    # that C13 records as a DI row; a failure of the lock job alone does not block a merge.
+    # none of P1-D-12's required checks and no required check needs it, so its header says so. The committed lock does
+    # not depend on it: the required api-and-evaluation and api-postgres (through both api-postgres-driver legs) install
+    # the committed lock with --require-hashes --no-deps and run pip check.
     required = ("api-and-evaluation", "api-postgres", "frontend")
     jobs = _ci_jobs()
     assert all(name in jobs for name in required) and "requirements-lock" not in required
@@ -1203,8 +1224,13 @@ def test_the_requirements_lock_job_is_marked_as_not_a_required_check():
     header = re.search(r"(?m)((?:^  #[^\n]*\n)+)  requirements-lock:$", CI_WORKFLOW.read_text(encoding="utf-8"))
     assert header is not None
     text = " ".join(line.strip().removeprefix("#").strip() for line in header.group(1).splitlines())
-    assert ("It is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend): until branch "
-            "protection adds it (owner, E24; a C13 DI row, M E.63), a failure here does not block a merge.") in text
+    assert ("It is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend), and the committed "
+            "lock does not depend on it: api-and-evaluation and both api-postgres legs install the committed lock with "
+            "--require-hashes --no-deps and run pip check, so a lock that does not install blocks a merge there.") in text
+    assert "api-postgres-driver" in needs("api-postgres")
+    for name in ("api-and-evaluation", "api-postgres-driver"):
+        runs = [str(step.get("run", "")).strip() for step in jobs[name]["steps"]]
+        assert LOCK_INSTALL in runs and PIP_CHECK in runs[runs.index(LOCK_INSTALL):], name
 
 
 def test_make_requirements_lock_is_classified_by_the_gate():
@@ -1222,7 +1248,8 @@ def test_make_requirements_lock_is_classified_by_the_gate():
 def test_ci_generates_uploads_and_installs_the_requirements_lock():
     # The requirements-lock job makes the lock on ubuntu-latest (x86_64) with CPython 3.13, uploads exactly that file
     # with the upload-artifact SHA every workflow uses, then installs it into a fresh environment with
-    # --require-hashes --no-deps and runs pip check. No other job runs the generator or installs from a lock.
+    # --require-hashes --no-deps and runs pip check. No other job runs the generator or reads the artifact's lock; every
+    # other --require-hashes install is of the committed lock, as LOCK_INSTALL.
     job = _ci_jobs()["requirements-lock"]
     assert job["runs-on"] == "ubuntu-latest" and "needs" not in job and "if" not in job
     steps = job["steps"]
@@ -1244,9 +1271,132 @@ def test_ci_generates_uploads_and_installs_the_requirements_lock():
                if str(step.get("uses", "")).startswith("actions/upload-artifact@")}
     assert len(uploads) == 1, uploads
     others = [f"{name}: {run}" for name, other in jobs.items() if name != "ci.yml:requirements-lock"
-              for run in (str(step.get("run", "")) for step in other.get("steps", []))
-              if "make_requirements_lock" in run or "requirements.lock" in run or "--require-hashes" in run]
+              for run in (str(step.get("run", "")).strip() for step in other.get("steps", []))
+              if "make_requirements_lock" in run or "requirements-lock/" in run
+              or (("requirements.lock" in run or "--require-hashes" in run) and run != LOCK_INSTALL)]
     assert others == []
     text = CI_WORKFLOW.read_text(encoding="utf-8")
     assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  requirements-lock:$", text)
     assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: python scripts/make_requirements_lock\.py ", text)
+
+
+# --- The committed hashed lock (E17c; OD-5 option (a), pip only, P2-12-D-11) -----------------------------------------
+# apps/api/requirements.lock is the requirements-lock artifact of CI run 46713872428, committed byte for byte.
+
+LOCK_PATH = API_DIR / "requirements.lock"
+LOCK_HEADER_LINES = 5
+LOCK_ENTRY = re.compile(r"(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*)==(?P<version>[^\s\\]+) \\\n    --hash=sha256:(?P<sha256>[0-9a-f]{64})\n")
+# What each extras line of requirements.txt adds on linux/x86_64 CPython 3.13 (uvicorn's standard extra, psycopg's
+# binary build, the connector's pg8000 driver).
+EXTRA_PACKAGES = {"uvicorn": {"httptools", "python-dotenv", "pyyaml", "uvloop", "watchfiles", "websockets"},
+                  "psycopg": {"psycopg-binary"}, "cloud-sql-python-connector": {"pg8000"}}
+IMAGE_LOCK_COPY = "COPY apps/api/requirements.lock ./requirements.lock"
+IMAGE_LOCK_INSTALL = "RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock"
+
+
+def _lock_entries(text: str) -> tuple[list[str], list[tuple[str, str, str]], str]:
+    """(header lines, [(name, version, sha256)], rest) of a lock's text: its five header comment lines, then entries of
+    one `name==version \\` line and exactly one `    --hash=sha256:<64 hex>` line each; rest is what no entry matched."""
+    lines = text.splitlines(keepends=True)
+    header, body, entries, position = lines[:LOCK_HEADER_LINES], "".join(lines[LOCK_HEADER_LINES:]), [], 0
+    while match := LOCK_ENTRY.match(body, position):
+        entries.append((match["name"], match["version"], match["sha256"]))
+        position = match.end()
+    return [line.rstrip("\n") for line in header], entries, body[position:]
+
+
+def test_lock_covers_every_resolved_package_with_a_hash():
+    # Every entry is a PEP 503 name at one version with exactly one sha256 (the one file pip fetched on linux/x86_64
+    # CPython 3.13), sorted and unique, nothing else after the header, and the whole file is the generator's own output
+    # for those entries (render_lock), so no entry was edited by hand. pip check after the install, in the image and in
+    # CI, shows that the set is closed under its dependencies.
+    text = LOCK_PATH.read_text(encoding="utf-8")
+    header, entries, rest = _lock_entries(text)
+    assert rest == "" and all(line.startswith("# ") for line in header)
+    names = [name for name, _, _ in entries]
+    assert len(entries) > len(_requirement_names((API_DIR / "requirements.txt").read_text(encoding="utf-8")))
+    assert names == sorted(set(names)) and names == [lock.canonical(name) for name in names]
+    assert len({sha256 for _, _, sha256 in entries}) == len(entries)
+    input_sha256 = re.fullmatch(r"# Input: apps/api/requirements\.txt, sha256 of its LF text ([0-9a-f]{64})\.", header[3])[1]
+    rendered = lock.render_lock([lock.Package(name, version, None) for name, version, _ in entries],
+                                {name: sha256 for name, _, sha256 in entries}, RUNTIME_FILE, input_sha256)
+    assert rendered == text
+    # Controls: a deleted hash line, a second hash line and a hand-added line each leave text no entry matches.
+    first_hash = text.index("    --hash=")
+    hash_line = text[first_hash: text.index("\n", first_hash) + 1]
+    for broken in (text.replace(hash_line, "", 1), text.replace(hash_line, hash_line * 2, 1), text + "extra==1.0\n"):
+        assert _lock_entries(broken)[2] != ""
+
+
+def test_lock_agrees_with_requirements_txt_pins():
+    # The lock is of the committed requirements.txt (its header names the sha256 of that file's LF text, so any edit of
+    # requirements.txt needs a new lock); every requirement is in the lock at its == pin or inside its range (pydantic),
+    # with what its extras add; no test tooling or dev-file package is in it.
+    text = (API_DIR / "requirements.txt").read_text(encoding="utf-8")
+    header, entries, _ = _lock_entries(LOCK_PATH.read_text(encoding="utf-8"))
+    assert header[3] == f"# Input: {RUNTIME_FILE}, sha256 of its LF text {lock.lf_sha256(text)}."
+    versions = {name: version for name, version, _ in entries}
+    requirements, problems = lock.parse_requirements(text)
+    assert problems == [] and len(requirements) >= 20
+    for requirement in requirements:
+        assert lock.satisfies(versions.get(requirement.name, "0"), requirement.specifiers), requirement
+    extras = {lock.canonical(match["name"]) for line in text.splitlines()
+              if (match := lock.REQUIREMENT.match(line.split("#", 1)[0].strip())) and match["extras"]}
+    assert extras == set(EXTRA_PACKAGES)
+    assert set().union(*EXTRA_PACKAGES.values()) <= set(versions)
+    assert versions["psycopg-binary"] == versions["psycopg"]
+    dev = set(_requirement_names((API_DIR / "requirements-dev.txt").read_text(encoding="utf-8")))
+    assert not dev & set(versions) and not [name for name in versions if name == "pytest" or name.startswith("pytest-")]
+    # Controls: an edited requirements.txt no longer matches the header, and a pin the lock does not hold fails.
+    assert lock.lf_sha256(text.replace("fastapi==", "fastapi ==", 1)) != lock.lf_sha256(text)
+    assert lock.satisfies(versions["fastapi"], (("==", "0.0.1"),)) is False
+
+
+def _image_install_problems(dockerfile: str) -> list[str]:
+    # The image installs the runtime set from the copied lock only, with --require-hashes --no-deps, then pip check, both
+    # before ARG GIT_SHA (G15); requirements.txt, the dev file and the generator are never in it.
+    lines = [line.strip() for line in dockerfile.splitlines() if line.strip() and not line.strip().startswith("#")]
+    installs = [line for line in lines if re.search(r"\bpip\s+install\b", line)]
+    if installs != [IMAGE_LOCK_INSTALL]:
+        return [f"pip install lines: {installs}"]
+    index, problems = lines.index(IMAGE_LOCK_INSTALL), []
+    if IMAGE_LOCK_COPY not in lines[:index]:
+        problems.append("the lock is not copied before the install")
+    if lines[index + 1: index + 2] != ["RUN pip check"]:
+        problems.append("pip check does not follow the install")
+    if not [number for number, line in enumerate(lines) if line.startswith("ARG GIT_SHA") and number > index + 1]:
+        problems.append("the install and pip check are not before ARG GIT_SHA")
+    problems += [f"names {word}" for word in ("requirements.txt", "requirements-dev", "make_requirements_lock")
+                 if word in "\n".join(lines)]
+    return problems
+
+
+def test_image_installs_only_from_the_lock_with_require_hashes():
+    import fnmatch
+
+    assert _image_install_problems((API_DIR / "Dockerfile").read_text(encoding="utf-8")) == []
+    ignored = [line.strip() for line in (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+               if line.strip() and not line.startswith("#")]
+    assert not [pattern for pattern in ignored if fnmatch.fnmatch(LOCK_FILE, pattern.lstrip("/").removeprefix("**/"))]
+    # CI installs the runtime set the same way: every step outside the requirements-lock job that names the lock is
+    # LOCK_INSTALL, followed by pip check in its job, in exactly the jobs that install the API's dependencies.
+    installing = set()
+    for name, job in _workflow_jobs().items():
+        runs = [str(step.get("run", "")).strip() for step in job.get("steps", [])]
+        for index, run in enumerate(runs):
+            if "requirements.lock" in run and name != "ci.yml:requirements-lock":
+                assert run == LOCK_INSTALL and PIP_CHECK in runs[index + 1:], (name, run)
+                installing.add(name)
+    assert installing == {"ci.yml:api-and-evaluation", "ci.yml:api-image-boundary-scan", "ci.yml:api-postgres-driver",
+                          "ci.yml:release-artifacts"}
+    # Controls: the image as it was before the lock, the lock without pip check, and the lock beside requirements.txt.
+    tail = "ARG GIT_SHA=unknown\n"
+    before = "COPY apps/api/requirements.txt ./requirements.txt\nRUN pip install --no-cache-dir -r requirements.txt\n"
+    assert _image_install_problems(before + tail) == ["pip install lines: ['RUN pip install --no-cache-dir -r requirements.txt']"]
+    assert _image_install_problems(f"{IMAGE_LOCK_COPY}\n{IMAGE_LOCK_INSTALL}\n{tail}") == [
+        "pip check does not follow the install", "the install and pip check are not before ARG GIT_SHA"]
+    assert _image_install_problems(f"{IMAGE_LOCK_COPY}\n{IMAGE_LOCK_INSTALL}\nRUN pip check\n") == [
+        "the install and pip check are not before ARG GIT_SHA"]
+    assert _image_install_problems(f"{IMAGE_LOCK_INSTALL}\nRUN pip check\n{tail}") == ["the lock is not copied before the install"]
+    beside = f"COPY apps/api/requirements.txt ./\n{IMAGE_LOCK_COPY}\n{IMAGE_LOCK_INSTALL}\nRUN pip check\n{tail}"
+    assert _image_install_problems(beside) == ["names requirements.txt"]

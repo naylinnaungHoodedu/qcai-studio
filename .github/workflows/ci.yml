@@ -16,7 +16,11 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.txt pip-audit
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, as the API image installs it (every file
+      # must match its sha256, nothing resolved), then the test and audit tools, then pip check over the environment.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip install -r apps/api/requirements-dev.txt pip-audit
+      - run: python -m pip check
       - run: python -m pytest -q -m "not release_artifacts" apps/api/tests evaluation/tests
       # --check-recall-stop: plan Phase 2 L, spec conflict 29 (no approved document under the p1-floor gate).
       - run: python scripts/validate_corpus.py --check-public-assets --check-recall-stop
@@ -131,7 +135,9 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then pip check, as the image below does.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip check
       - run: docker build -f apps/api/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-api-scan:ci .
       - run: docker save qcai-api-scan:ci -o api-image.tar
       - run: python scripts/scan_boundary.py --image-tar api-image.tar --report image-boundary-scan.json
@@ -173,7 +179,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip install -r apps/api/requirements-dev.txt
+      - run: python -m pip check
       - run: psql -h localhost -U postgres -d qcai_test -c "SELECT version();" -c "SHOW TimeZone;"
       # Phase 11 (C12 fix after branch run 46343749276): pg_dump and pg_restore at the service's major version. The
       # runner's own clients are newer, and a newer pg_restore sent SET transaction_timeout, which a 16 server rejects;
@@ -236,9 +245,10 @@ jobs:
   # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
   # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
   # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then
-  # pip check. Nothing in the repository installs from it. It is not a required check (P1-D-12 names
-  # api-and-evaluation, api-postgres and frontend): until branch protection adds it (owner, E24; a C13 DI row,
-  # M E.63), a failure here does not block a merge.
+  # pip check. apps/api/requirements.lock is one such artifact committed byte for byte, and a refresh commits a newer
+  # one. It is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend), and the committed
+  # lock does not depend on it: api-and-evaluation and both api-postgres legs install the committed lock with
+  # --require-hashes --no-deps and run pip check, so a lock that does not install blocks a merge there.
   requirements-lock:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -277,7 +287,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip install -r apps/api/requirements-dev.txt
+      - run: python -m pip check
       # The packager excludes private-plane, licensed and secret-like paths and scans its own bundles; this step
       # records the release scan as CI evidence (task 2.8: "licensed-passage scans of images and releases").
       - run: python tools/package_release.py
