@@ -2069,6 +2069,12 @@ def _parse_ranking(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], v2: 
 # production target the plan itself states: privacy incidents 0, L2405; only its window and counting rule are
 # provisional) and a report-only row.
 SLO_CLASSES = ("EG", "OT", "plan", "report")
+# The production targets the plan states itself, by SLI, for the plan class: privacy incidents 0 (L2405), any one a
+# stop-the-line trigger (L2380-2381) and so a SEV-1.
+PLAN_TARGETS = {
+    "privacy incidents": {"objective": {"comparator": "==", "target": 0, "unit": "count"}, "severity": "SEV-1",
+                          "source": "L2405: privacy incidents == 0 count, a SEV-1 (stop-the-line, L2380-2381)"},
+}
 SLO_FIELDS = ("id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses",
               "burn_policy", "severity", "runbook", "provisional", "record")
 SLO_SOURCE_KINDS = ("log", "uptime_check", "incident_record")
@@ -2144,7 +2150,7 @@ class DrParams:
 
 @dataclass(frozen=True)
 class OperationsParams:
-    """Package v9 operations (Phase 11 spec; design E4(a)): every value provisional until D-06 (PD-76 to PD-81)."""
+    """Package v9 operations (Phase 11 spec; design E4(a)): every value provisional until D-06 (PD-76 to PD-81, PD-85)."""
 
     version: str
     slo: tuple[SloEntry, ...]
@@ -2155,7 +2161,7 @@ class OperationsParams:
 
 
 def _operations_provisional(block: Mapping[str, Any], name: str) -> None:
-    _require(block.get("provisional") is True, f"{name} must be marked provisional: true (D-06 open; PD-76 to PD-81)")
+    _require(block.get("provisional") is True, f"{name} must be marked provisional: true (D-06 open; PD-76 to PD-81, PD-85)")
 
 
 def _package_value(raw: Mapping[str, Any], dotted: str) -> Any:
@@ -2263,10 +2269,16 @@ def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
         _require(entry["provisional"] is True and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
                  f"{where}: an OT entry must be provisional with a PD record")
     if entry["class"] == "plan":
-        # A plan target keeps the plan's value and alerts on it; only its window is provisional, with its PD record.
-        _require(objective["comparator"] != "report_only" and entry["burn_policy"] != "report_only" and entry["provisional"] is True
-                 and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
-                 f"{where}: a plan entry alerts on the plan's value, with a provisional window and its PD record")
+        # A plan target is one the plan states itself (PLAN_TARGETS): the entry alerts on any miss of it, keeps the plan's
+        # value and severity, and only its window and counting rule are provisional, with its PD record.
+        plan = PLAN_TARGETS.get(entry["sli"])
+        _require(plan is not None, f"{where}: a plan entry names a target the plan states ({', '.join(PLAN_TARGETS)})")
+        _require(objective["comparator"] != "report_only" and entry["burn_policy"] == "any_miss",
+                 f"{where}: a plan entry alerts on any miss of the plan's value")
+        _require(objective == plan["objective"] and entry["severity"] == plan["severity"],
+                 f"{where}: a plan entry keeps the plan's value and severity ({plan['source']})")
+        _require(entry["provisional"] is True and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
+                 f"{where}: a plan entry has a provisional window and its PD record")
     if entry["class"] == "EG":
         # The engineering gates are the plan's 100% (L2401-2402), any miss an incident.
         _require(objective["comparator"] == "==" and objective["unit"] == "share" and _share(objective["target"], where) == 1

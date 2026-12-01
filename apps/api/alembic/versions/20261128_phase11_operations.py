@@ -6,7 +6,8 @@ identifier:
   public_web_vitals        gains build_sha VARCHAR(48), form_factor VARCHAR(8) and route VARCHAR(64) (nullable);
                            path becomes nullable (PostgreSQL only: SQLite cannot drop NOT NULL by ALTER, and it is
                            development and test only); later rows of a repeated metric_id are deleted (the lowest id is
-                           kept) and ix_public_web_vitals_metric_id is recreated as a unique index
+                           kept) and ix_public_web_vitals_metric_id is recreated as a unique index, on PostgreSQL under
+                           the table lock the start-up path takes (SHARE ROW EXCLUSIVE, taken first, 5 s lock_timeout)
   gateway_budget_days      gains exhausted BOOLEAN (nullable: existing rows read NULL, which the code reads as false)
   gateway_budget_windows   the spend per registry, scope and window (registry, scope, window_key, spent, alerted,
                            exhausted)
@@ -43,6 +44,8 @@ VITALS = "public_web_vitals"
 METRIC_ID_INDEX = "ix_public_web_vitals_metric_id"
 VITAL_COLUMNS = (("build_sha", 48), ("form_factor", 8), ("route", 64))
 WINDOWS = "gateway_budget_windows"
+# The start-up path's bound on a lock wait (app.core.schema_upgrades.COLUMN_LOCK_TIMEOUT_MS).
+LOCK_TIMEOUT_MS = 5000
 # Later rows of a repeated metric_id; the row with the lowest id stays.
 DELETE_LATER_DUPLICATES = (
     "DELETE FROM public_web_vitals WHERE EXISTS (SELECT 1 FROM public_web_vitals earlier "
@@ -71,6 +74,11 @@ def upgrade() -> None:
             op.alter_column(VITALS, "path", existing_type=sa.String(length=255), nullable=True)
         index = _metric_id_index(inspector)
         if index is None or not index["unique"]:
+            if bind.dialect.name == "postgresql":
+                # As the start-up path does (app.core.schema_upgrades): the lock is taken first, with a bounded wait, so no
+                # row with a repeated metric_id is written between the delete and the new unique index.
+                op.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT_MS}ms'")
+                op.execute("LOCK TABLE public_web_vitals IN SHARE ROW EXCLUSIVE MODE")
             op.execute(DELETE_LATER_DUPLICATES)
             if index is not None:
                 op.drop_index(METRIC_ID_INDEX, table_name=VITALS)

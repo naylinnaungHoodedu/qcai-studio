@@ -405,6 +405,63 @@ def test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique(fresh
         engine.dispose()
 
 
+def _revision_module():
+    import importlib.util
+
+    path = API_ROOT / "alembic" / "versions" / f"{PHASE11_REVISION}.py"
+    spec = importlib.util.spec_from_file_location("phase11_operations_revision", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_phase11_revision_dedupe_takes_the_startup_path_s_lock_first(fresh_database_url):
+    # Review 5: the revision deletes the later duplicates and creates the unique index under the same lock as the
+    # start-up path (on PostgreSQL: SET LOCAL lock_timeout, then LOCK TABLE ... IN SHARE ROW EXCLUSIVE MODE, before the
+    # delete, in its transaction), so a pre-11-A image still serving cannot write a repeated metric_id in between and
+    # fail the index. The revision's upgrade runs in process so that its statements can be recorded.
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from app.core.schema_upgrades import COLUMN_LOCK_TIMEOUT_MS
+
+    revision = _revision_module()
+    assert revision.LOCK_TIMEOUT_MS == COLUMN_LOCK_TIMEOUT_MS
+    engine = _engine(fresh_database_url)
+    try:
+        _phase8_database(engine)
+        with engine.begin() as connection:
+            for metric_id in ("m-a", "m-a", "m-b"):
+                _vital(connection, metric_id)
+        engine.dispose()
+        recorded = _record_statements(engine)
+        with engine.begin() as connection:
+            with Operations.context(MigrationContext.configure(connection)):
+                revision.upgrade()
+        engine.dispose()
+
+        def position(prefix: str) -> int:
+            found = [index for index, (statement, _) in enumerate(recorded) if statement.startswith(prefix)]
+            assert len(found) == 1, (prefix, found)
+            return found[0]
+
+        delete = position("DELETE FROM PUBLIC_WEB_VITALS")
+        create = position("CREATE UNIQUE INDEX IX_PUBLIC_WEB_VITALS_METRIC_ID")
+        assert delete < create and recorded[delete][1] is recorded[create][1]
+        if engine.dialect.name == "postgresql":
+            lock = position("LOCK TABLE PUBLIC_WEB_VITALS IN SHARE ROW EXCLUSIVE MODE")
+            assert lock < delete and recorded[lock][1] is recorded[delete][1]
+            assert recorded[lock - 1][0] == f"SET LOCAL LOCK_TIMEOUT = '{COLUMN_LOCK_TIMEOUT_MS}MS'"
+            assert recorded[lock - 1][1] is recorded[lock][1]
+        else:
+            assert not any(statement.startswith("LOCK TABLE") for statement, _ in recorded)
+        assert _metric_id_index(engine)["unique"]
+        with engine.connect() as connection:
+            assert sorted(connection.execute(text("SELECT metric_id FROM public_web_vitals")).scalars()) == ["m-a", "m-b"]
+    finally:
+        engine.dispose()
+
+
 def _dedupe_events(caplog) -> list[dict]:
     return [record.json_fields for record in caplog.records
             if getattr(record, "json_fields", {}).get("event") == "db.schema.web_vitals_deduplicated"]

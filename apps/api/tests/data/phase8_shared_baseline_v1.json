@@ -2936,7 +2936,7 @@
       "test_v9_refuses_a_d06_without_operations_slo": "e76443580bfd03287c8e84d50679cea4d26666323f843081b6325262c1e1a092",
       "test_v9_refuses_an_operations_entry_missing_a_field": "83eb95cea938bb6436d3fcf685511c63881fee3c7787162399b627f2ed34fbd0",
       "test_v9_refuses_a_package_without_its_operations_block": "66acf5b11c75831e172f3228f1499e689e0df340a3183a16a42cc10415945856",
-      "test_v9_operations_structural_errors_always_stop_the_load": "7b1cba27fbeab547333e7fa7cf320da6cf42843c4fd6f3ceca03a83021276c71",
+      "test_v9_operations_structural_errors_always_stop_the_load": "3cdf969375af8f93e35c3ec7a1052afe7eebbca64d3ec8afc4332d68a18e0d4a",
       "test_v9_refuses_a_real_provider_rate_above_60": "1678941dbd7c4833ddc5bdc13edce283867c1ef8ff33325995e1683bb397f98e",
       "test_v9_refuses_a_missing_provider_calls_per_minute_environment": "12bcb11d3d74f28417456844be2ce338996c9525aead458a128bbbce311bdb17",
       "test_v8_still_loads": "826aa3a7a896423efaa3cb71df7b5c9c6b37fa8a73df4bf086ffb90678e45b8a",
@@ -4146,7 +4146,9 @@
       "WEB_VITAL_DEDUPE_STATEMENTS": "1febe8be8458ad6dc024a3689595b1c8a4a36a67ff2e648b8d1c710aee7757bb",
       "test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique": "56c8a6e0e20acfb8c9c9da722ad15b580988e4278878ff330d425036320a3dfb",
       "_dedupe_events": "a60f927e913f9c7383cab17f95de3e3cbad17768e9f08b3a620d2593c29dc37f",
-      "test_phase11_startup_dedupe_logs_its_event_only_when_it_deletes_and_always_leaves_the_index_unique": "095aa012ac860ce66f4541e1856782b4bd63fe86a722153e9e84335e20dbbc1e"
+      "test_phase11_startup_dedupe_logs_its_event_only_when_it_deletes_and_always_leaves_the_index_unique": "095aa012ac860ce66f4541e1856782b4bd63fe86a722153e9e84335e20dbbc1e",
+      "_revision_module": "88d54810d1a94b276e16584c19e115bafc0073eaef27f2b55332d57913c66777",
+      "test_phase11_revision_dedupe_takes_the_startup_path_s_lock_first": "f037aff0e185a063768653b7964937c5f3dee63a923feffba61d14b03b89a1c9"
     },
     "test_phase11_settings.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
