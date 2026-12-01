@@ -96,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.coverage_horizon_s is not None and args.coverage_horizon_s < 0:
             raise ValueError("--coverage-horizon-s takes a number of seconds, 0 or more")
     except ValueError as exc:
-        LOGGER.error("Response ledger check refused its arguments", extra={FIELDS: {"job": "response_ledger", "status": "usage", "error": str(exc)}})
+        # The exception's class only (design E18); the usage text is the --help output's.
+        LOGGER.error("Response ledger check refused its arguments", extra={FIELDS: {"job": "response_ledger", "status": "usage", "error": type(exc).__name__}})
         return 2
     if args.export is not None and _inside(args.export, _application_tree()):
         LOGGER.error("Response ledger export refused", extra={FIELDS: {"job": "response_ledger", "status": "usage",
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows, head = restore_ledger(db, args.restore)
             extra["restored"] = {"rows": rows, "head": f"{head[0]}:{head[1]}" if head else None}
     except LedgerRestoreRefused as exc:
-        LOGGER.error("Response ledger restore refused", extra={FIELDS: {"job": "response_ledger", "status": "restore_refused", "error": str(exc)}})
+        LOGGER.error("Response ledger restore refused", extra={FIELDS: {"job": "response_ledger", "status": "restore_refused", "error": type(exc).__name__}})
         return 1
     except Exception:
         LOGGER.exception("Response ledger restore failed", extra={FIELDS: {"job": "response_ledger", "status": "failed"}})

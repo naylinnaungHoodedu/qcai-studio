@@ -1094,7 +1094,7 @@ def item_view(db: Session, row: Any, *, store: Any, corpus_registry: Any, now: d
 
 ### 5.3 Scripts (`scripts/config_package.py`)
 
-- The default path is v8 with Phase 8. Phase 9's v7, Phase 7's v6, Phase 6's v5, and the earlier package versions remain readable.
+- The default path is the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). Phase 9's v7, Phase 7's v6, Phase 6's v5, and the earlier package versions remain readable.
 - `--check` for schema 5 also runs `check_v3_package(package, structural=True)` and prints a V3 summary: the trigger registry, the draw rate, the double review, the registry sizes per environment and `phase6_exit_passed`.
 - `--rehash` for schema 5 also recomputes the two v3 schema pins.
 - `--write-schemas` for v5 writes the two v3 schemas. The v4 schema files come out byte-identical in content.
@@ -1658,7 +1658,7 @@ Security events are read ordered by `seq`. A test that counts denials uses `monk
 1. **`test_config_package.py`.**
    - The shipped package is "8.0.0", schema 8, with `package.v3` set. Phase 6 checks its version-specific contract by loading v5.
    - `V4_RAW` reads `V4_PACKAGE_PATH` for `test_v4_keeps_every_v3_value_but_the_listed_changes` and for every `test_v4_*` assertion on v4-only values.
-   - `test_v4_structural_errors_always_stop_the_load` applies its refusals to `v4.json`, `v5.json`, `v6.json`, `v7.json`, and the shipped v8. On v5 it replaces the no-op `schema_version=5` with `LATEST_SCHEMA_VERSION + 1` (`schema_version=9`).
+   - `test_v4_structural_errors_always_stop_the_load` applies its refusals to every package file from `v4.json` through the shipped package (`v4.json` to `v8.json` with Phase 8). On v5 it replaces the no-op `schema_version=5` with `LATEST_SCHEMA_VERSION + 1`, one past the shipped schema.
    - `test_v3_structural_errors_always_stop_the_load` applies its refusals to v3.json, v4.json and v5.
    - `test_v3_stays_readable_for_one_release` compares `canonical_sha256(V3_RAW)` with `V4_RAW["supersedes"]["sha256"]`.
    - `test_gateway_package_check_problems` also checks v4.json; it reads the default package, which keeps the gateway block.
@@ -1846,7 +1846,7 @@ The v1, v2 and v3 checks stay. The PostgreSQL matrix, the frontend job, `api-ima
    - the stop and what it does, and its development behaviour (4.10: it trips 120 h after the first item nobody closes; adjudicate or use a fresh database), and the warning that under the shadow override outside development nothing can clear it while D-18 is open (DI-103);
    - rollback: `V3_QUEUE=off` releases nothing;
    - `export-gold --all` before a downgrade past the revision, with `-x allow_v3_drop=true`; what the downgrade loses that no export keeps (the queue with F_i, the flags, the draws and the once-only record, the X5 windows); that no path restores the gold rows; and the export's handling and retention rule;
-   - the Phase 3 rollback's stamp check names the head `20261123_phase8_learner`. The walk takes the Phase 8, Phase 9, and Phase 7 steps before Phase 6 and Phase 5;
+   - the Phase 3 rollback's stamp check names the head `20261128_phase11_operations`. The walk takes the Phase 11, then the Phase 8, Phase 9, and Phase 7 steps before Phase 6 and Phase 5;
    - the queue's forward rule, and the downgrade's refusal of a CUSUM alarm;
    - that the seed is public by design (4.2);
    - a digest rollback needs no downgrade;

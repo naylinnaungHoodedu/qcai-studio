@@ -746,17 +746,18 @@ def test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows(f
     from app.core.db import Base
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_TABLES
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     assert script.get_heads() == [SCHEMA_REVISION]
-    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE9_REVISION
+    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE8_REVISION
+    assert script.get_revision(PHASE8_REVISION).down_revision == PHASE9_REVISION
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
     engine = create_engine(fresh_database_url, connect_args=connect_args)
     try:
         Base.metadata.create_all(engine)
-        # The Phase 7 and Phase 9 tables follow the Phase 6 revision, so "upgrade head" from the Phase 5 stamp creates them too.
-        newer = V3_TABLES | {"ehmf_stops"} | PHASE9_TABLES | PHASE8_TABLES
+        # The Phase 7, 9, 8 and 11 tables follow the Phase 6 revision, so "upgrade head" from the Phase 5 stamp creates them too.
+        newer = V3_TABLES | {"ehmf_stops"} | PHASE9_TABLES | PHASE8_TABLES | PHASE11_TABLES
         Base.metadata.drop_all(engine, tables=[Base.metadata.tables[name] for name in newer])
         others = set(sa_inspect(engine).get_table_names())
         engine.dispose()
@@ -767,9 +768,9 @@ def test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows(f
         assert checked.returncode == 0 and "No new upgrade operations detected" in (checked.stdout + checked.stderr), checked.stderr[-2000:]
         assert V3_TABLES <= set(sa_inspect(engine).get_table_names())
         engine.dispose()
-        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)
+        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)  # the Phase 11 step, then the Phase 8 step
         assert trimmed.returncode == 0, trimmed.stderr[-2000:]
-        assert not PHASE8_TABLES & set(sa_inspect(engine).get_table_names())
+        assert not (PHASE8_TABLES | PHASE11_TABLES) & set(sa_inspect(engine).get_table_names())
         engine.dispose()
         # A CUSUM alarm (from outside the ledger) keeps the tables too; a model_change event (derived from the records and
         # the registry) is not counted: one of each gives "1 cusum_alarm rows".
@@ -1335,11 +1336,13 @@ def test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_h
 
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
     step = runbook.split("3. **Check the stamp:** `alembic current`.", 1)[1].split("\n4. ", 1)[0]
-    # Since Phase 8 the head is 20261123_phase8_learner. Its bullet takes the Phase 8 step, then the Phase 9,
-    # Phase 7, Phase 6 and Phase 5 steps.
-    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261123_phase8_learner"]
+    # Since Phase 11 the head is 20261128_phase11_operations. Its bullet takes the Phase 11 step, then the Phase 8,
+    # Phase 9, Phase 7, Phase 6 and Phase 5 steps.
+    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261128_phase11_operations"]
     head_bullet = next(line for line in step.splitlines() if f"`{SCHEMA_REVISION} (head)`" in line)
-    assert "alembic downgrade 20261123_phase9_ranking" in head_bullet
+    assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in head_bullet
+    assert head_bullet.index("allow_phase11_drop=true") < head_bullet.index("alembic downgrade 20261123_phase9_ranking")
+    assert any(line.strip().startswith("- `20261123_phase8_learner`:") for line in step.splitlines())
     assert "allow_ranking_drop=true downgrade 20261123_phase7_ehmf" in head_bullet
     assert "allow_ehmf_drop=true downgrade 20261122_phase6_v3_audit" in head_bullet
     assert "allow_v3_drop=true downgrade 20261122_phase5_gateway_controls" in head_bullet and "export-gold --all" in head_bullet

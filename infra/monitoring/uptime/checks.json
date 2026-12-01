@@ -1,0 +1,32 @@
+{
+  "description": "Uptime checks (read-only GETs, no learner data). INFERRED: the /ready bodies are compact JSON, so the matcher reads \"status\":\"ready\"; confirm against the first probe before creating. Not created (a cloud write, D-05).",
+  "checks": [
+    {
+      "id": "frontend-ready",
+      "host": "qantumlearn.academy",
+      "path": "/ready",
+      "period_minutes": 1,
+      "timeout_s": 10,
+      "content_match": "\"status\":\"ready\"",
+      "slo": "frontend-ready-availability"
+    },
+    {
+      "id": "api-ready",
+      "host": "api.qantumlearn.academy",
+      "path": "/ready",
+      "period_minutes": 1,
+      "timeout_s": 10,
+      "content_match": "\"status\":\"ready\"",
+      "slo": null
+    },
+    {
+      "id": "api-health",
+      "host": "api.qantumlearn.academy",
+      "path": "/health",
+      "period_minutes": 5,
+      "timeout_s": 10,
+      "content_match": null,
+      "slo": null
+    }
+  ]
+}

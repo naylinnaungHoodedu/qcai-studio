@@ -1331,26 +1331,26 @@ def test_phase4_docs_the_phase3_spec_states_what_phase4_changed():
     assert "Phase 4 adds ledger-entry-v2." not in phase3
     shipped = re.search(r'^DEFAULT_PACKAGE_PATH = .*?"(v\d+\.json)"', (API_ROOT / "app" / "core" / "config_package.py").read_text(encoding="utf-8"),
                         flags=re.MULTILINE).group(1)
-    assert shipped == DEFAULT_PACKAGE_PATH.name and f"`.../{shipped}` with Phase 8" in phase3
+    assert shipped == DEFAULT_PACKAGE_PATH.name
     assert "`DEFAULT_PACKAGE_PATH` becomes `.../v2.json`" not in phase3
     assert '`config_package_version == "2.0.0"`' not in phase3 and 'asserts `package_version == "2.0.0"`' not in phase3
-    for test in ("test_plan_i_ready_reports_versions_ledger_head_and_two_pass_mode", "test_the_shipped_package_validates_and_matches_its_hash"):
-        line = next(line for line in phase3.splitlines() if f"`{test}`" in line or f"::{test}`" in line)
-        assert f"{PACKAGE.package_version} for Phase 8's v{PACKAGE.schema_version}" in line, test
     # 13.3 item 1 and 13.1 test 25 name the package their tests read; 5.2's parsing names every schema version the
-    # loader accepts; the frontend row quotes the chat's render expression; 4.3 names the sufficiency's score.
-    assert "`RAW` now reads v2" not in phase3 and f"`RAW` reads the shipped package (v{PACKAGE.schema_version} since Phase 8) and `V2_RAW` reads v2" in phase3
+    # loader accepts; the frontend row quotes the chat's render expression; 4.3 names the sufficiency's score. Since
+    # Phase 11 (design E4 QC-03) those texts name the shipped package without a version and keep the history up to
+    # Phase 8, which _check_phase3_spec_names_the_shipped_package checks against the package files.
+    assert "`RAW` now reads v2" not in phase3
     assert "a copy of `v2.json`" not in phase3
     # The loader accepts schema versions 1 to LATEST_SCHEMA_VERSION (Phase 9 reads the bound from one constant, the ranking
     # schema, E16): load a copy of the shipped package at each bound and one past it.
     from app.core.config_package import LATEST_SCHEMA_VERSION, ConfigPackageError, parse_config_package
 
+    _check_phase3_spec_names_the_shipped_package(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     source = (API_ROOT / "app" / "core" / "config_package.py").read_text(encoding="utf-8")
     assert "1 <= schema_version <= LATEST_SCHEMA_VERSION" in source and LATEST_SCHEMA_VERSION == PACKAGE.raw["schema_version"]
     for refused_version in (0, LATEST_SCHEMA_VERSION + 1, True):
         with pytest.raises(ConfigPackageError, match="schema_version"):
             parse_config_package({**PACKAGE.raw, "schema_version": refused_version}, path=PACKAGE.path, sha256="", hash_verified=False)
-    assert "accepts `schema_version` 1 or 2. For 1" not in phase3 and f"accepts `schema_version` 1 or 2, 3 since Phase 4, 4 since Phase 5, 5 since Phase 6, and 6 since Phase 7, and 7 since Phase 9, and {LATEST_SCHEMA_VERSION} since Phase 8" in phase3
+    assert "accepts `schema_version` 1 or 2. For 1" not in phase3
     chat = (REPO_ROOT / "apps" / "frontend" / "src" / "components" / "teaching-assistant-chat.tsx").read_text(encoding="utf-8")
     render = next(line.strip() for line in chat.splitlines() if "<EvidencePanel evidence={message.evidence} />" in line)
     assert f"render `{render}`" in phase3
@@ -1362,8 +1362,87 @@ def test_phase4_docs_the_phase3_spec_states_what_phase4_changed():
     shape = phase3.split("**Report shape**", 1)[1].split("- **Exit codes:**", 1)[0]
     assert record["config_package"]["version"] == PACKAGE.package_version
     assert '"config_package": {"version": "2.0.0"' not in shape and '"config_package": {"version": "...", "sha256": "..."}' in shape
-    assert f"{record['config_package']['version']} for Phase 8's v{PACKAGE.schema_version}, which the committed record holds" in shape
     assert "7.17's three-plan replay report shape" in _spec_head().split("### 7.14", 1)[1].split("### 7.15", 1)[0]
+
+
+def _package_files(directory=DEFAULT_PACKAGE_PATH.parent):
+    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
+    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
+            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+
+
+def _bump_texts():
+    """The texts the bump guards of this module read: the four tutor docstrings and the Phase 3 spec (Phase 11, E4 QC-03)."""
+    import inspect
+
+    from app.services import tutor_followups, tutor_pipeline
+    from app.services.tutor_pipeline import package_check
+
+    texts = {name: inspect.getdoc(module) for name, module in (
+        ("contracts", contracts), ("package_check", package_check), ("tutor_followups", tutor_followups),
+        ("tutor_pipeline", tutor_pipeline))}
+    texts["phase3"] = (REPO_ROOT / "docs" / "architecture" / "phase3-implementation-spec.md").read_text(encoding="utf-8")
+    return texts
+
+
+def _phase_package(packages, phase):
+    """The number of the one package file whose top-level `phase` is `phase` (a historical anchor names that package)."""
+    numbers = [number for number, raw in packages.items() if raw.get("phase") == phase]
+    assert len(numbers) == 1, (phase, numbers)
+    return numbers[0]
+
+
+def _check_code_texts_name_the_shipped_package(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): the four tutor docstrings point to the shipped package and to the package files for
+    the version chain, name no package version as the current one and no "vN since Phase M" chain, so a package bump
+    (`latest`, the newest of `packages`) edits none of them. Every package file from v2 on has v2's budgets. Pure: the
+    test passes the tree's texts and package files, and the Phase 11 dry run a package set one version on."""
+    flat = {name: _flat(texts[name]) for name in ("contracts", "package_check", "tutor_followups", "tutor_pipeline")}
+    phrases = {
+        "contracts": "pinned by sha256 in the shipped configuration package (`app.core.config_package.DEFAULT_PACKAGE_PATH`; "
+                     "each package's pins are in its own file under app/config_package/, and the version chain is in those "
+                     "files and docs/evaluation/phase7/package_versions.json)",
+        "package_check": "of schema 2 or later (every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH)",
+        "tutor_followups": "the shipped configuration package's tutor_pipeline.budgets, the same values in every package file from v2 on",
+        "tutor_pipeline": "package_check (configuration package schema 2 and later: every package file from v2 on; the shipped "
+                          "one is DEFAULT_PACKAGE_PATH)",
+    }
+    assert latest == max(packages) and set(packages) == set(range(1, latest + 1)), (latest, sorted(packages))
+    for name, phrase in phrases.items():
+        assert phrase in flat[name], name
+        assert not re.search(r"\bv\d+ since Phase \d+", flat[name]), name
+        assert not re.search(r"shipped (?:configuration )?package (?:is )?v\d+|\bv\d+\b[^.;()]*, the shipped package", flat[name]), name
+    assert "ledger-entry.v2.schema.json" in flat["contracts"] and "schema 2 or later" in flat["package_check"]
+    budgets = packages[2]["tutor_pipeline"]["budgets"]
+    for number in sorted(packages):
+        if number >= 2:
+            assert packages[number]["tutor_pipeline"]["budgets"] == budgets, number
+
+
+def _check_phase3_spec_names_the_shipped_package(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): the Phase 3 spec names the shipped package without a version, points to the package
+    files and package_versions.json, and keeps its history up to Phase 8 as historical statements, each checked against
+    the package files (the package whose `phase` is "8", and each package's own `phase`: "5 since Phase 6" is v5.json's
+    phase "6", the Phase 6 package). Pure, as above."""
+    phase3 = texts["phase3"]
+    sources = "`apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`"
+    eight = _phase_package(packages, "8")
+    version = packages[eight]["package_version"]
+    assert eight <= latest == max(packages), (eight, latest)
+    constants = next(line for line in phase3.splitlines() if line.startswith("**Constants:** `DEFAULT_PACKAGE_PATH`"))
+    assert f"`DEFAULT_PACKAGE_PATH` names the shipped package (see {sources}), historically `.../v2.json` with Phase 3," in constants
+    assert f"`.../v{eight}.json` with Phase 8 (its spec 5, which adds `V{eight - 1}_PACKAGE_PATH`), and each later package with its own phase" in constants
+    for test in ("test_plan_i_ready_reports_versions_ledger_head_and_two_pass_mode", "test_the_shipped_package_validates_and_matches_its_hash"):
+        line = next(line for line in phase3.splitlines() if f"`{test}`" in line or f"::{test}`" in line)
+        assert f"see {sources}; historically 2.0.0 for Phase 3's v2" in line and f"{version} for Phase 8's v{eight}" in line, test
+    assert "`RAW` reads the shipped package (`DEFAULT_PACKAGE_PATH`) and `V2_RAW` reads v2" in phase3
+    chain = [f"{number} since Phase {packages[number]['phase']}" for number in range(3, eight + 1)]
+    history = ", ".join(chain[:3]) + ", and " + ", and ".join(chain[3:])
+    assert (f"accepts `schema_version` 1 to `LATEST_SCHEMA_VERSION`, the shipped package's schema (see {sources}): 1 or 2, "
+            f"{history}, and each later schema since its own phase (their specs 5.2)") in phase3
+    shape = phase3.split("**Report shape**", 1)[1].split("- **Exit codes:**", 1)[0]
+    assert f"the shipped package's, which the committed record holds (see {sources}); historically 2.0.0 for Phase 3's v2;" in shape
+    assert f"; {version} for Phase 8's v{eight}." in shape
 
 
 def test_phase4_docs_13_3_calls_unchanged_no_test_it_names_as_changed():
@@ -1582,7 +1661,9 @@ def test_phase4_docs_the_runbook_says_what_a_legacy_record_s_sufficiency_score_h
 
 
 def test_phase4_docs_the_code_texts_name_the_shipped_package():
-    # The shipped package pins the pipeline budgets and schemas. Older packages retain their own version history.
+    # The shipped package pins the pipeline budgets and schemas. Older packages retain their own version history. Since
+    # Phase 11 (design E4 QC-03) the four docstrings name no package version: _check_code_texts_name_the_shipped_package
+    # reads every version from the package files, and every package file from v2 on must keep v2's budgets.
     import inspect
 
     from app.services import tutor_followups, tutor_pipeline
@@ -1594,7 +1675,7 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     v2 = json.loads(V2_PACKAGE_PATH.read_text(encoding="utf-8"))
     v3 = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
     v4 = json.loads(V4_PACKAGE_PATH.read_text(encoding="utf-8"))
-    assert raw["tutor_pipeline"]["budgets"] == v2["tutor_pipeline"]["budgets"] == v3["tutor_pipeline"]["budgets"] == v4["tutor_pipeline"]["budgets"]
+    _check_code_texts_name_the_shipped_package(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     v2_schema = "schemas/ledger-entry.v2.schema.json"
     paths = {name: {entry["path"] for entry in package["tutor_pipeline"]["schemas"].values()}
              for name, package in (("latest", raw), ("v7", json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))),
@@ -1607,17 +1688,12 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
              "ledger": inspect.getdoc(ledger), "tutor_followups": inspect.getdoc(tutor_followups),
              "tutor_pipeline": inspect.getdoc(tutor_pipeline)}
     flat = {name: _flat(text) for name, text in texts.items()}
-    shipped = f"v{LATEST_SCHEMA_VERSION} since Phase 8"
-    for name in ("contracts", "package_check", "tutor_followups", "tutor_pipeline"):
-        assert shipped in flat[name] and "v7 since Phase 9, the shipped package" not in flat[name], name
     assert "pinned by sha256 in configuration package v2." not in flat["contracts"]
     assert "ledger-entry.v2.schema.json" in flat["contracts"]
-    assert f"the shipped configuration package ({shipped}" in flat["contracts"]
     assert not flat["package_check"].startswith("Consistency of configuration package v2 with")
     assert "schema 2 or later" in flat["package_check"]
     assert "come from configuration package v2" not in flat["ledger"] and "come from the shipped configuration package" in flat["ledger"]
     assert "(configuration package v2 tutor_pipeline.budgets" not in flat["tutor_followups"]
-    assert f"the shipped configuration package's tutor_pipeline.budgets, {shipped}" in flat["tutor_followups"]
     assert "package_check (configuration package v2)" not in flat["tutor_pipeline"]
     example = _comments((REPO_ROOT / "infra" / "cloudrun" / "api-production.env.example.yaml").read_text(encoding="utf-8"))
     assert "configuration package v2 tutor_pipeline.budgets" not in example

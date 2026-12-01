@@ -247,7 +247,7 @@ learner path: legacy contained answer; static generator in the two-pass shadow (
 ### 3.1 Vocabulary (`services/ranking/vocabulary.py`, standard library only)
 
 - `RANKING_VERSION "ranking-v1"`, `PARAMETERS_VERSION "ranking-params-v1"`, `EVENT_SCHEMA "ranking-event-v1"`, `STATE_SCHEMA "ranking-state-v1"`.
-- `RANKING_FIRST_MAJOR 7` defines the ranking block's first package schema and major. `config_package.RANKING_SCHEMA_VERSION` uses that constant. Since Phase 8, `LATEST_SCHEMA_VERSION` follows `LEARNER_SCHEMA_VERSION`.
+- `RANKING_FIRST_MAJOR 7` defines the ranking block's first package schema and major. `config_package.RANKING_SCHEMA_VERSION` uses that constant. `LATEST_SCHEMA_VERSION` is the newest schema constant in `core/config_package.py` (`LEARNER_SCHEMA_VERSION` at Phase 8).
 - `CLUSTER_RULE "cluster-module-v1"`, `UNSCOPED "unscoped"`, `CLUSTERS` (the 11 `MODULE_BLUEPRINTS` slugs in order, kept equal by a test), `TASK_TYPE_RULE "tier-1-quiz-item-v1"`, `TIER_SOURCE_RULE "tier-source-v1"`.
 - `TASK_TYPES ("explanation","worked_example","hint","quiz_item","summary","video_script")`, `ACTIVE_TASK_TYPES ("explanation","quiz_item")`.
 - `RATINGS ("A","B","C","D")`.
@@ -585,7 +585,7 @@ New files: `v7.json`, `v7.json.sha256` and `schemas/v3-gold-label.v1.r7.schema.j
 
 ### 5.2 Loader (`core/config_package.py`)
 
-- `DEFAULT_PACKAGE_PATH` names v8 since Phase 8. `V7_PACKAGE_PATH` names the first ranking package and `V6_PACKAGE_PATH` names its predecessor.
+- `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). `V7_PACKAGE_PATH` names the first ranking package and `V6_PACKAGE_PATH` names its predecessor.
 - `RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR` (imported from `ranking.vocabulary`, so the number is written once), and `LATEST_SCHEMA_VERSION` names the Phase 8 floor, `LEARNER_SCHEMA_VERSION`. The bound is `1 <= schema_version <= LATEST_SCHEMA_VERSION`. `EHMF_SCHEMA_VERSION` stays 6, and every `>= EHMF_SCHEMA_VERSION` rule applies to schemas 7 and 8.
 - `ConfigPackage.ranking: RankingParams | None` (`version`, `parameters_version`, the canonical `block`, `parameters_sha256`, `static_models`, `clusters`, `active_task_types`, `cluster_rule`, the golden-set pin, `report_path`, `stop_refresh_s`, `live_routing`, `provisional`); `FlagPolicy.phase9_exit_passed` and `phase9_exit_evidence`.
 - `_parse_ranking(raw, *, decisions, v2, ehmf, tutor)` refuses:
@@ -614,7 +614,7 @@ New files: `v7.json`, `v7.json.sha256` and `schemas/v3-gold-label.v1.r7.schema.j
 
 ### 5.3 Scripts (`scripts/config_package.py`)
 
-- The default path is v8 with Phase 8.
+- The default path is the shipped package (`DEFAULT_PACKAGE_PATH`; v8 with Phase 8).
 - `--check` runs `check_ranking_package(structural=True)` for a package with a ranking block and prints a ranking summary.
 - `--rehash` copies `ehmf.golden_set`'s pin into the recommission pin; `--write-schemas` writes each package's V3 schemas from `v3_schema_models(schema_version)`.
 - CI keeps `--check --path v6.json` for one release (DI-126).
@@ -907,7 +907,7 @@ The fakes are in `ranking_fakes.py`: `ranking_settings()`, `Log` (a hand-built i
 The full list, with each reason, is in the BEP phase record and the test strategy's Phase 9 table. In short:
 - The tests that pinned the shipped package as v6 read v6 through `V6_PACKAGE_PATH`, or the shipped one through `LATEST_SCHEMA_VERSION` and the package; the Phase 4 doc tests read the shipped number from the package, not a literal.
 - `test_v6_stays_readable_for_one_release` also checks the v5 and v6 gold-label pins, the pinned file and both packages' sha256 (conflict 28).
-- The Alembic tests follow the head `20261123_phase8_learner`. The downgrade walks start with Phase 8, Phase 9, and Phase 7 and retain both guarded downgrades. The Phase 7 docs tests describe the current package and an explicit v6 load.
+- The Alembic tests follow the head `20261128_phase11_operations`. The downgrade walks start with Phase 11, then the Phase 8, Phase 9, and Phase 7 steps and retain both guarded downgrades. The Phase 7 docs tests describe the current package and an explicit v6 load.
 - The Phase 7 golden-runner tests and the EHMF golden-runner test pass a temporary `--history`, and `test_ac_7_6_no_test_runs_a_golden_set_write_against_the_committed_history` keeps it so; the Phase 7 history test checks that the history ends with exactly one entry for the shipped package, the sidecar's sha256 (5.4).
 - `test_boundary_scan.py`'s list of the API image's COPY sources gains the recommission set (4.8).
 - `test_erasure_retention.py` is unchanged and passes.

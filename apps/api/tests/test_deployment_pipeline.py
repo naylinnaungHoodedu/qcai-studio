@@ -94,8 +94,15 @@ def _revision(digest: str | None = f"{IMAGE}@{DIGEST}") -> dict:
     return {"metadata": {"name": "qcai-api-00037-abc", "creationTimestamp": "2026-11-02T10:00:00Z"}, "status": status}
 
 
-def _entry(service, revision, health):
-    return record.service_entry("qcai-api", "https://api.qantumlearn.academy", service, {"qcai-api-00037-abc": revision}, health, COMMIT)
+READY = {"status": "ready", "commit": COMMIT, "revision": "qcai-api-00037-abc", "corpus_version": "sha256:" + "c" * 64,
+         "config_package_version": "9.0.0", "config_package_sha256": "d" * 64, "governance_enforced": True, "source_assets": 0,
+         "source_assets_approved": 0, "lessons": 65, "ledger": {"head": "e" * 64}}
+
+
+def _entry(service, revision, health, ready=READY):
+    # Phase 11 (design E17f): every entry now also reads /ready, so the checks of /health and traffic run beside a /ready
+    # that passes.
+    return record.service_entry("qcai-api", "https://api.qantumlearn.academy", service, {"qcai-api-00037-abc": revision}, health, COMMIT, ready)
 
 
 def test_a_pinned_digest_with_the_matching_commit_passes():
@@ -141,18 +148,76 @@ def test_a_tagged_revision_without_traffic_does_not_count_as_serving():
 
 
 def test_the_record_is_written_and_the_exit_code_follows_the_checks(monkeypatch, tmp_path):
+    # Phase 11: fetch_ready is replaced beside fetch_health (the network guard would refuse it), and the run names the
+    # backup id the record now requires; the record's checks and exit code are otherwise as before.
     monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
     monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
 
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--write", str(tmp_path)]) == 0
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        "--write", str(tmp_path)]) == 0
     (written,) = tmp_path.glob("*.json")
     saved = json.loads(written.read_text(encoding="utf-8"))
     assert saved["ok"] is True and saved["commit"] == COMMIT
     assert saved["services"][0]["traffic"][0]["image_digest"] == f"{IMAGE}@{DIGEST}"
+    # Record version 2 (design C3): the /ready versions, without what a record does not keep, and the backup id.
+    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (2, "1764000000000", [])
+    assert saved["services"][0]["ready"] == {key: value for key, value in READY.items() if key not in ("lessons", "ledger")}
 
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok"})
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy"]) == 1
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000"]) == 1
+
+
+def test_record_flags_missing_backup_id(monkeypatch, tmp_path, capsys):
+    # FREEZE.md: a release carries "A backup id taken immediately before". The id is the operator's (no new gcloud read).
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--write", str(tmp_path)]) == 1
+    (written,) = tmp_path.glob("*.json")
+    saved = json.loads(written.read_text(encoding="utf-8"))
+    assert saved["ok"] is False and saved["backup_id"] is None and saved["services"][0]["problems"] == []
+    assert saved["problems"] == ["no backup id recorded (--backup-id: the backup taken immediately before, FREEZE.md)"]
+    assert "record: no backup id recorded" in capsys.readouterr().err
+    # Only an id: a URL or anything with a separator is refused before any read.
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: pytest.fail("nothing may be read"))
+    for bad in ("", "postgresql://postgres:secret@10.0.0.3/qcai", "id with spaces", "../1764"):
+        with pytest.raises(SystemExit):
+            record.main(["--commit", COMMIT, "--backup-id", bad])
+
+
+@pytest.mark.parametrize(
+    ("ready", "problem"),
+    [
+        ({"error": "URLError: timed out"}, "/ready could not be read (URLError: timed out)"),
+        ({**READY, "status": "degraded"}, "/ready reports status 'degraded', expected 'ready'"),
+        ({key: value for key, value in READY.items() if key != "status"}, "/ready reports status None, expected 'ready'"),
+        ({**READY, "commit": OTHER_COMMIT}, f"/ready reports commit '{OTHER_COMMIT}', expected {COMMIT}"),
+    ],
+    ids=["unreadable", "degraded", "no-status", "other-commit"],
+)
+def test_the_record_reads_ready_and_names_each_failed_check(ready, problem):
+    entry = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, ready)
+
+    assert entry["problems"] == [problem]
+    # The frontend's /ready has no commit: status alone is checked, and its versions are what it reports.
+    frontend = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, {"status": "ready", "api_origin": "https://api.qantumlearn.academy", "api_status": "ready"})
+    assert frontend["problems"] == [] and frontend["ready"] == {"status": "ready", "api_status": "ready"}
+
+
+def test_fetch_ready_keeps_a_503_body(monkeypatch):
+    import io
+    import urllib.error
+
+    def unavailable(request, timeout=None):
+        assert request.get_method() == "GET" and request.full_url == "https://api.qantumlearn.academy/ready"
+        raise urllib.error.HTTPError(request.full_url, 503, "Service Unavailable", {}, io.BytesIO(b'{"status": "building", "commit": "x"}'))
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", unavailable)
+    assert record.fetch_ready("https://api.qantumlearn.academy") == {"status": "building", "commit": "x"}
 
 
 def test_the_record_needs_a_full_commit():
@@ -182,6 +247,30 @@ def test_without_execute_nothing_is_changed(monkeypatch, capsys):
 
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
     assert "Plan only. Nothing was changed" in capsys.readouterr().out
+
+
+def test_the_deploy_plan_names_the_record_step_with_a_backup_id(monkeypatch, capsys):
+    # A record without --backup-id fails (test_record_flags_missing_backup_id), so the deploy's own step 5, printed and in
+    # its docstring, passes one; filled in, the printed command is one the record accepts.
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
+    step = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
+    assert step == f"5. record: python scripts/deployment_record.py --commit {COMMIT} --backup-id <backup id> --write deploy/records"
+    assert "deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records" in deploy.__doc__
+    arguments = step.removeprefix("5. record: python scripts/deployment_record.py ").replace("<backup id>", "1764000000000").split()
+    called = {}
+
+    class Stop(Exception):
+        pass
+
+    def stop_before_any_read(commit, project, region, services, now, backup_id=None):
+        called.update(commit=commit, backup_id=backup_id)
+        raise Stop
+
+    monkeypatch.setattr(record, "build_record", stop_before_any_read)
+    with pytest.raises(Stop):
+        record.main(arguments)
+    assert called == {"commit": COMMIT, "backup_id": "1764000000000"}
 
 
 @pytest.mark.parametrize(
@@ -253,3 +342,75 @@ def test_execute_stops_with_no_traffic_moved_when_the_commit_differs(monkeypatch
     assert code == 1
     assert all(call[:3] != ["run", "services", "update-traffic"] for call in calls)
     assert "Stopped before any traffic moved" in capsys.readouterr().err
+
+
+# --- The disaster-recovery repoint (Phase 11 design E21; infra/cloudrun/disaster-recovery.md) ---
+
+CONNECTION = "naylinnaung:us-central1:qcai-db-restored"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"DATABASE_URL={CONNECTION}",
+        f"ENVIRONMENT={CONNECTION}",
+        f"GUEST_TOKEN_SECRET={CONNECTION}",
+        f"cloud_sql_connection_name={CONNECTION}",
+        "CLOUD_SQL_CONNECTION_NAME",
+        "CLOUD_SQL_CONNECTION_NAME=",
+        "CLOUD_SQL_CONNECTION_NAME=postgresql://postgres:secret@10.0.0.3/qcai",
+        "CLOUD_SQL_CONNECTION_NAME=qcai-db",
+    ],
+    ids=["database-url", "environment", "secret-name", "lower-case", "no-value", "empty", "a-url", "no-project"],
+)
+def test_update_env_refuses_any_key_but_cloud_sql_connection_name(value, monkeypatch):
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    with pytest.raises(SystemExit):
+        deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--update-env", value])
+    # The key once only: a second --update-env, even of the same key, is refused.
+    with pytest.raises(SystemExit):
+        deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST,
+                     "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}", "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}2"])
+    assert deploy.UPDATE_ENV_KEYS == ("CLOUD_SQL_CONNECTION_NAME",)
+    assert deploy.parse_update_env([f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == (("CLOUD_SQL_CONNECTION_NAME", CONNECTION),)
+
+
+def test_update_env_is_plan_only_without_execute(monkeypatch, capsys):
+    def no_cloud(arguments):
+        raise AssertionError(f"gcloud must not run: {arguments}")
+
+    monkeypatch.setattr(deploy, "_gcloud", no_cloud)
+
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
+    out = capsys.readouterr().out
+    assert "Plan only. Nothing was changed" in out
+    tag = deploy.repoint_tag(COMMIT, CONNECTION)
+    deploy_line = next(line for line in out.splitlines() if line.startswith("2. deploy without traffic: gcloud run deploy"))
+    assert f"--update-env-vars CLOUD_SQL_CONNECTION_NAME={CONNECTION}" in deploy_line and f"--tag {tag}" in deploy_line
+    assert f"{IMAGE}@{DIGEST}" in deploy_line and "--no-traffic" in deploy_line
+
+
+def test_a_repoint_runs_under_its_own_tag_and_changes_only_the_connection(monkeypatch):
+    tag = deploy.repoint_tag(COMMIT, CONNECTION)
+    assert tag != deploy.revision_tag(COMMIT) and tag.startswith(deploy.revision_tag(COMMIT) + "-r") and len(tag) == 22
+    calls: list[list[str]] = []
+
+    def fake_gcloud(arguments):
+        calls.append(arguments)
+        if arguments[:3] == ["run", "services", "describe"]:
+            return json.dumps({"status": {"traffic": [
+                {"revisionName": "qcai-api-00037-abc", "percent": 100, "tag": "c-95336ed886c6", "url": "https://c-95336ed886c6---qcai-api-55f6mkphiq-uc.a.run.app"},
+                {"revisionName": "qcai-api-00038-def", "percent": 0, "tag": tag, "url": f"https://{tag}---qcai-api-55f6mkphiq-uc.a.run.app"},
+            ]}})
+        return ""
+
+    monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
+    monkeypatch.setattr(deploy, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute",
+                        "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
+    command = calls[0]
+    assert command[command.index("--tag") + 1] == tag
+    assert command[command.index("--update-env-vars") + 1] == f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"
+    assert command.count("--update-env-vars") == 1 and "--set-env-vars" not in command and f"{IMAGE}@{DIGEST}" in command
+    # Traffic moves to the repointed revision found by its own tag, never the serving revision's.
+    assert "qcai-api-00038-def=100" in calls[-1]

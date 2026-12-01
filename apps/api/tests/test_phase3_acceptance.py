@@ -1685,7 +1685,7 @@ def _alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
 def test_plan_g_the_alembic_revision_is_reversible_and_refuses_to_drop_a_non_empty_ledger(fresh_database_url):
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext
-    from test_response_ledger_migrations import PHASE8_TABLES, PHASE9_REVISION
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE11_TABLES
 
     revisions, parents = set(), set()
     for path in (API_ROOT / "alembic" / "versions").glob("*.py"):
@@ -1705,8 +1705,8 @@ def test_plan_g_the_alembic_revision_is_reversible_and_refuses_to_drop_a_non_emp
     phase7_tables = {"ehmf_stops"}  # the Phase 7 revision's (the EHMF stops), after the Phase 6 one
     phase9_tables = {"ranking_events", "ranking_scans", "ranking_states", "ranking_incumbents"}  # the Phase 9 revision's, after Phase 7's
     try:
-        Base.metadata.create_all(engine, tables=[table for table in Base.metadata.sorted_tables
-                                                 if table.name not in ledger_tables | phase5_tables | phase6_tables | phase7_tables | phase9_tables | PHASE8_TABLES])
+        Base.metadata.create_all(engine, tables=[table for table in Base.metadata.sorted_tables if table.name not in
+                                                 ledger_tables | phase5_tables | phase6_tables | phase7_tables | phase9_tables | PHASE8_TABLES | PHASE11_TABLES])
         # A Phase 2 database: tutor_turns has no ledger_record_expected yet (the revision adds it; spec 18.8 F12).
         with engine.begin() as connection:
             connection.exec_driver_sql("ALTER TABLE tutor_turns DROP COLUMN ledger_record_expected")
@@ -1717,6 +1717,14 @@ def test_plan_g_the_alembic_revision_is_reversible_and_refuses_to_drop_a_non_emp
         with engine.connect() as connection:
             assert compare_metadata(MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata) == []
         append_ledger_entry(make_entry(), session_factory=sessionmaker(bind=engine), budget_ms=5000)
+        assert PHASE11_TABLES <= set(sa_inspect(engine).get_table_names())  # made by the Phase 11 revision
+        engine.dispose()
+        # The Phase 11 step first (its tables hold no row), then the Phase 8 step.
+        down = _alembic(fresh_database_url, "downgrade", PHASE8_REVISION)
+        assert down.returncode == 0, down.stderr[-2000:]
+        tables = set(sa_inspect(engine).get_table_names())
+        assert not PHASE11_TABLES & tables and PHASE8_TABLES <= tables
+        assert "exhausted" not in {column["name"] for column in sa_inspect(engine).get_columns("gateway_budget_days")}
         engine.dispose()
         down = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)
         assert down.returncode == 0, down.stderr[-2000:]

@@ -138,10 +138,20 @@ def test_a_non_fake_member_waits_for_the_q_15_payload_review_as_the_embedding_eg
 
 
 def test_a_non_fake_member_loads_only_once_every_provider_decision_is_settled():
-    def settled(raw):
+    def bare(raw):
         settle(raw)
         dev(raw).append(dict(HTTP_MEMBER))
 
+    def settled(raw):
+        bare(raw)
+        # Since package v9 (Phase 11, design E22c) every provider a registry uses has its own daily window and call rate.
+        budgets = raw["gateway"]["budgets"]
+        if "provider_daily_units" in budgets:
+            budgets["provider_daily_units"]["development"]["test-provider"] = 0
+            budgets["provider_calls_per_minute"]["development"]["test-provider"] = 60
+
+    if "provider_daily_units" in RAW["gateway"]["budgets"]:
+        refused(bare, "provider_daily_units.development names exactly the providers")
     package = parse(settled)
     spec = package.gateway.registries["development"][-1]
     assert (spec.provider, spec.endpoint, spec.secret_ref) == ("test-provider", "https://verifier.invalid/v1", "TEST_KEY")

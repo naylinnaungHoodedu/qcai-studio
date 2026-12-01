@@ -1,8 +1,13 @@
 from dataclasses import dataclass
+import logging
 
 from sqlalchemy import Connection, Engine, inspect
 
+from app.core.structured_logging import FIELDS
 from app.services.retention import SECURITY_EVENT_RETENTION_DAYS
+
+
+LOGGER = logging.getLogger("qcai.db")
 
 
 INDEX_STATEMENTS = [
@@ -28,6 +33,20 @@ ADDED_COLUMNS = (
     ("tutor_turn_idempotency", "claim_token", "VARCHAR(32)"),
     ("learner_write_guards", "erasure_epoch", "VARCHAR(32)"),
     ("learner_write_guards", "last_used_at", "TIMESTAMP WITH TIME ZONE"),
+    # Phase 11 (design E5): a web vital's build, form factor and route template; null on rows an earlier image wrote.
+    ("public_web_vitals", "build_sha", "VARCHAR(48)"),
+    ("public_web_vitals", "form_factor", "VARCHAR(8)"),
+    ("public_web_vitals", "route", "VARCHAR(64)"),
+    # Whether a gateway day's cap was reached; null on rows an earlier image wrote, read as false.
+    ("gateway_budget_days", "exhausted", "BOOLEAN"),
+)
+# The unique index of public_web_vitals.metric_id (Phase 11 design E5): the name index=True gave the earlier,
+# non-unique one, so a database made before Phase 11 has that name on a non-unique index.
+WEB_VITAL_METRIC_ID_INDEX = "ix_public_web_vitals_metric_id"
+# Later rows of a repeated metric_id; the row with the lowest id stays (the same statement as the Phase 11 revision).
+WEB_VITAL_DELETE_LATER_DUPLICATES = (
+    "DELETE FROM public_web_vitals WHERE EXISTS (SELECT 1 FROM public_web_vitals earlier "
+    "WHERE earlier.metric_id = public_web_vitals.metric_id AND earlier.id < public_web_vitals.id)"
 )
 
 
@@ -48,8 +67,47 @@ def _add_missing_columns(engine: Engine) -> None:
                 connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
 
 
+def _upgrade_public_web_vitals(engine: Engine) -> None:
+    """Phase 11 (design E5) on a public_web_vitals table that create_all made before Phase 11: path becomes nullable
+    and metric_id unique. Each step runs in its own short transaction, like the added columns (an ALTER, DROP INDEX
+    or CREATE INDEX takes an ACCESS EXCLUSIVE lock; spec 18.8 F8), waits at most COLUMN_LOCK_TIMEOUT_MS on PostgreSQL,
+    and does nothing once done.
+
+    SQLite cannot drop NOT NULL by ALTER (it needs a table rebuild), so there path stays required: SQLite is a
+    development and test database only, and every row the API writes has a path (Phase 11 spec conflict). The
+    duplicates and the unique index are handled on both."""
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        if "public_web_vitals" not in set(inspector.get_table_names()):
+            return
+        if connection.dialect.name == "postgresql":
+            path = next(column for column in inspector.get_columns("public_web_vitals") if column["name"] == "path")
+            if not path["nullable"]:
+                connection.exec_driver_sql(f"SET LOCAL lock_timeout = '{int(COLUMN_LOCK_TIMEOUT_MS)}ms'")
+                connection.exec_driver_sql("ALTER TABLE public_web_vitals ALTER COLUMN path DROP NOT NULL")
+    with engine.begin() as connection:
+        index = next((index for index in inspect(connection).get_indexes("public_web_vitals")
+                      if index["name"] == WEB_VITAL_METRIC_ID_INDEX), None)
+        if index is not None and index["unique"]:
+            return
+        if connection.dialect.name == "postgresql":
+            connection.exec_driver_sql(f"SET LOCAL lock_timeout = '{int(COLUMN_LOCK_TIMEOUT_MS)}ms'")
+            # Taken first, so no row with a repeated metric_id is written between the delete and the new index.
+            connection.exec_driver_sql("LOCK TABLE public_web_vitals IN SHARE ROW EXCLUSIVE MODE")
+        deleted = connection.exec_driver_sql(WEB_VITAL_DELETE_LATER_DUPLICATES).rowcount
+        if index is not None:
+            connection.exec_driver_sql(f"DROP INDEX {WEB_VITAL_METRIC_ID_INDEX}")
+        connection.exec_driver_sql(f"CREATE UNIQUE INDEX {WEB_VITAL_METRIC_ID_INDEX} ON public_web_vitals (metric_id)")
+    if deleted and deleted > 0:
+        LOGGER.warning(
+            "Deleted repeated web-vital rows before making metric_id unique",
+            extra={FIELDS: {"event": "db.schema.web_vitals_deduplicated", "deleted": int(deleted)}},
+        )
+
+
 def run_schema_upgrades(engine: Engine) -> None:
     _add_missing_columns(engine)
+    _upgrade_public_web_vitals(engine)
     with engine.begin() as connection:
         inspector = inspect(connection)
         tables = set(inspector.get_table_names())

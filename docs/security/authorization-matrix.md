@@ -80,6 +80,7 @@ that each policy matches the route's real dependencies, and that this file is cu
 | POST | `/analytics/events` | `principal` | `caller` |  |
 | POST | `/analytics/public-web-vitals` | `public` | `none` | Anonymous browser metrics; rate-limited. |
 | GET | `/analytics/public-web-vitals/summary` | `public` | `none` | Aggregates only. |
+| GET | `/analytics/public-web-vitals/budget` | `public` | `none` | Aggregates only. |
 | POST | `/admin/rebuild-content` | `staff` | `none` |  |
 | POST | `/admin/guest-revocations` | `admin` | `none` | Recorded as a security event. |
 | GET | `/arena/leaderboard` | `public` | `public_handles` |  |

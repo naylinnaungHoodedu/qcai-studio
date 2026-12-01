@@ -1,4 +1,5 @@
 from app.core.db import Base, SessionLocal, engine
+from app.core.structured_logging import FIELDS
 from app.services.demo_seed import seed_demo_data
 from app.workers.common import LOGGER
 
@@ -8,10 +9,9 @@ def main() -> None:
     with SessionLocal() as session:
         report = seed_demo_data(session)
     LOGGER.info(
-        "seed_demo completed: created=%s updated=%s unchanged=%s",
-        report.total_created,
-        report.total_updated,
-        report.total_unchanged,
+        "seed_demo completed: the demo data is seeded",
+        extra={FIELDS: {"event": "worker.seed_demo_completed", "created": report.total_created, "updated": report.total_updated,
+                        "unchanged": report.total_unchanged}},
     )
 
 

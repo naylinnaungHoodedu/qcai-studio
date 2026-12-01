@@ -113,6 +113,6 @@ def tier1_withheld(settings: Any, package: Any, *, now: datetime | None = None, 
         window = int(package.v3.stop_window_s)
         slo = int(package.v3.queue_age_slo_s)
         if active or previous is not None:
-            LOGGER.log(logging.WARNING if active else logging.INFO, "The V3 stop " + ("holds: tier 1 is pre-verified-only" if active else "is clear"),
+            LOGGER.log(logging.WARNING if active else logging.INFO, "The V3 stop holds: tier 1 is pre-verified-only" if active else "The V3 stop is clear",
                        extra={FIELDS: {"event": "v3.stop", "active": active, "reason": reason, "window_s": window, "slo_s": slo}})
     return active

@@ -154,9 +154,11 @@ class PublicWebVital(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    metric_id: Mapped[str] = mapped_column(String(255), index=True)
+    # One row per metric id (Phase 11 design E5); the unique index keeps the name index=True gives it.
+    metric_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     metric_name: Mapped[str] = mapped_column(String(32), index=True)
-    path: Mapped[str] = mapped_column(String(255), index=True)
+    # Nullable since Phase 11 (on PostgreSQL; core/schema_upgrades.py): a row may carry only its route template.
+    path: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     value: Mapped[float] = mapped_column(Float)
     delta: Mapped[float | None] = mapped_column(Float, nullable=True)
     rating: Mapped[str] = mapped_column(String(32), index=True)
@@ -164,6 +166,10 @@ class PublicWebVital(Base):
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     connection_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # Phase 11 (design E5, E6b): the build that sent the value, its form factor and its route template.
+    build_sha: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    form_factor: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class SupportRequest(Base):
@@ -636,6 +642,23 @@ class GatewayBudgetDay(Base):
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     spent: Mapped[int] = mapped_column(Integer)
     alerted: Mapped[bool] = mapped_column(Boolean)
+    # Phase 11 (design E5, E22): whether the day's cap was reached. Nullable: rows an earlier image wrote read NULL,
+    # which the code reads as false.
+    exhausted: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+
+
+class GatewayBudgetWindow(Base):
+    # The model gateway's spend per registry, scope and window (Phase 11 design E5, E22: the provider-day and month
+    # caps), shared by every API instance and worker like gateway_budget_days. No learner data: a registry name, a
+    # scope (a provider, or the registry itself), a window key and counts.
+    __tablename__ = "gateway_budget_windows"
+
+    registry: Mapped[str] = mapped_column(String(32), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    spent: Mapped[int] = mapped_column(Integer)
+    alerted: Mapped[bool] = mapped_column(Boolean)
+    exhausted: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class GatewayStop(Base):

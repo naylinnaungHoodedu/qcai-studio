@@ -1342,16 +1342,16 @@ def test_plan_e_the_phase_7_downgrade_refuses_while_ehmf_stops_holds_rows_and_th
     from app.core.schema_upgrades import run_schema_upgrades
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION
+    from test_response_ledger_migrations import PHASE8_TABLES, PHASE9_REVISION, PHASE11_REVISION, PHASE11_TABLES
 
-    assert SCHEMA_REVISION == PHASE8_REVISION
+    assert SCHEMA_REVISION == PHASE11_REVISION
     phase9 = {"ranking_events", "ranking_scans", "ranking_states", "ranking_incumbents"}
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
     engine = create_engine(fresh_database_url, connect_args=connect_args)
     try:
         Base.metadata.create_all(engine)
         run_schema_upgrades(engine)
-        others = set(sa_inspect(engine).get_table_names()) - {"ehmf_stops"} - PHASE8_TABLES
+        others = set(sa_inspect(engine).get_table_names()) - {"ehmf_stops"} - PHASE8_TABLES - PHASE11_TABLES
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO ehmf_stops (from_config_version, to_config_version, change_seq, detected_seq, before_claims, "
                                     "before_ab, after_claims, after_ab, window_deliveries, package_sha256, created_at) VALUES "
@@ -1365,8 +1365,9 @@ def test_plan_e_the_phase_7_downgrade_refuses_while_ehmf_stops_holds_rows_and_th
                     connection.execute(text(statement))
         engine.dispose()
         assert _alembic(fresh_database_url, "stamp", SCHEMA_REVISION).returncode == 0
-        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)
+        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)  # the Phase 11 step, then the Phase 8 step
         assert trimmed.returncode == 0, trimmed.stderr[-2000:]
+        assert not (PHASE8_TABLES | PHASE11_TABLES) & set(sa_inspect(engine).get_table_names())
         engine.dispose()
         refused = _alembic(fresh_database_url, "downgrade", "20261122_phase6_v3_audit")
         assert refused.returncode != 0 and "ehmf_stops holds 1 rows" in refused.stderr, refused.stderr[-2000:]

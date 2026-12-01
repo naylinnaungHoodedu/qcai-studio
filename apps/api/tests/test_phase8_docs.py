@@ -46,6 +46,19 @@ INPUT_RECORDS = (
     "docs/evaluation/phase9/ranking_replay_v1.json",
 )
 ERASURE_PROOF = "docs/evaluation/phase8/erasure_proof_v1.json"
+# The Phase 8 evidence as Phase 8 merged it (spec 17.1): the clean source commit the input records named and each
+# record's inputs.sha256 at that commit. Frozen history: a package bump regenerates the records (bump rule (v)) but
+# never edits this Phase 8 module, so section 17.1 is always compared with these literals (Phase 11 verifier fix).
+PHASE8_EVIDENCE_COMMIT = "c8f1c7034df6130c0ce4909beffffb8638f048e9"
+PHASE8_EVIDENCE_DIGESTS = {
+    "docs/evaluation/phase3/three_plan_replay_v1.json": "078610a9b1982069c80fdd86dee28f0831aa521b33be76923ef40fb6686e77c1",
+    "docs/evaluation/phase4/v1_fixture_report_v1.json": "697d623903b4af77c3bc67fbe4a92c4753fb2d6c29d9c415a43af3b7d43ffd66",
+    "docs/evaluation/phase5/v2_fixture_report_v1.json": "967526a70709480b0398983ef6c752da6f5ce1668dd0c2931e58e5c8fa21a11d",
+    "docs/evaluation/phase6/v3_residual_report_v1.json": "0c6457125a26ab2f496b3343510919b9933443dd73dd7276ebd22ad84924dd1c",
+    "docs/evaluation/phase7/golden_run_v1.json": "8c38703f8473beca9b03b851a07ad4347dcafe122ee2f574dbccb60b96e2d5b4",
+    "docs/evaluation/phase8/invariance_harness_report_v1.json": "9499a999f08aaed31b49cfb7f07d8b187efa9015bf16ecd7431406db43593401",
+    "docs/evaluation/phase9/ranking_replay_v1.json": "fc8451abb76fbcce90a120bb7e86ee6152436e32204dd1b8ebc1d9302ca6f224",
+}
 HAND_BACK_FIELDS = (
     "Rules that no longer fit", "Dated revision sections appended", "Proposed package pins", "Stopped items",
 )
@@ -386,8 +399,7 @@ def test_phase8_docs_section_14_names_the_ci_steps_phase8_adds():
     assert "run_invariance_harness.py --check" in invariance
     assert "capture_public_payloads.py --check" in runs[runs.index(invariance) - 1]
     assert "DI-317" in section
-    golden = json.loads((ROOT / "docs/evaluation/phase7/golden_run_v1.json").read_text(encoding="utf-8"))
-    assert f"`{golden['pins']['config_package']['version']}` record" in section
+    _check_section_14_names_the_shipped_golden_record(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     assert not re.search(r"checks v6 readability|v7 golden-set record", section, re.I)
     assert "--base-ref FETCH_HEAD" in section
     assert any("run_golden_set.py --check" in run and "--base-ref FETCH_HEAD" in run for run in runs)
@@ -397,27 +409,31 @@ def test_phase8_docs_section_14_names_the_ci_steps_phase8_adds():
 
 
 def test_phase8_docs_the_bump_docstrings_name_v8_as_shipped():
-    shipped = f"v{LATEST_SCHEMA_VERSION} since Phase 8"
-    budget_versions = f"{shipped}, v7 since Phase 9, v6 since Phase 7, v5 since Phase 6 and v4 since Phase 5"
-    for file in ("tutor_followups.py", "tutor_pipeline/package_check.py", "tutor_pipeline/__init__.py", "tutor_pipeline/contracts.py"):
-        source = (APP / "services" / file).read_text(encoding="utf-8")
-        doc = ast.get_docstring(ast.parse(source))
-        assert shipped in doc and "v7 since Phase 9" in doc, file
-        assert "v7 since Phase 9, the shipped package" not in doc, file
-    phase5 = (ROOT / "docs/architecture/phase5-implementation-spec.md").read_text(encoding="utf-8")
-    row = next(line for line in phase5.splitlines() if line.startswith("| `services/tutor_followups.py` |"))
-    assert budget_versions in row and "v7 since Phase 8" not in row
-    followups = (APP / "services/tutor_followups.py").read_text(encoding="utf-8")
-    assert budget_versions in ast.get_docstring(ast.parse(followups))
-    inherited = next(line for line in _section(13).splitlines()
+    # Since Phase 11 (design E4 QC-03) the four bump docstrings and the Phase 5 budget row name no package version as the
+    # shipped one (_check_bump_docstrings_name_no_version); the "v8" of the DI-320 rows below is kept: it records that the
+    # contracts assertion was restored at v8 (P2-12-D-06 of 2026-11-24), a historical fact, not the shipped version.
+    texts = _bump_texts()
+    _check_bump_docstrings_name_no_version(texts, _package_files(), LATEST_SCHEMA_VERSION)
+    _check_di_320_rows_name_the_historical_v8(texts, _package_files(), LATEST_SCHEMA_VERSION)
+
+
+def _check_di_320_rows_name_the_historical_v8(texts, packages, latest):
+    """The DI-320 rows (Phase 8 spec 13.3 and the two strategy rows) record that the contracts.py assertion was restored
+    at v8 under P2-12-D-06 of 2026-11-24: their "v8" is that historical version, kept as a literal (Phase 11, design E4
+    QC-03, reviewed and kept), not the shipped one, so the Phase 11 dry run at a later version still passes. Pure."""
+    spec = texts["phase8 spec"]
+    section_13 = spec.split("\n## 13. ", 1)[1].split("\n## ", 1)[0]
+    inherited = next(line for line in section_13.splitlines()
                      if line.startswith("| `test_phase4_acceptance.py` | `test_phase4_docs_the_code_texts_name_the_shipped_package` |"))
-    strategy = STRATEGY.read_text(encoding="utf-8")
-    rows = [line for line in strategy.splitlines() if line.startswith("| `test_phase4_acceptance.py` |") and "DI-320" in line]
+    rows = [line for line in texts["test strategy"].splitlines() if line.startswith("| `test_phase4_acceptance.py` |") and "DI-320" in line]
     assert len(rows) == 2
     for row in (*rows, inherited):
         assert "DI-320" in row and "contracts.py" in row and "restored" in row and "v8" in row
         assert not re.search(r"preserv\w+[^.]*code-text checks", row, re.I)
-    assert "docstring-only" in _section(0) and "| Closed |" in _row("DI-320")
+    section_0 = spec.split("\n## 0. ", 1)[1].split("\n## ", 1)[0]
+    section_16 = spec.split("\n## 16. ", 1)[1].split("\n## ", 1)[0]
+    row = next(line for line in section_16.splitlines() if line.startswith("| DI-320 |"))
+    assert "docstring-only" in section_0 and "| Closed |" in row
 
 
 def test_phase8_docs_the_strategy_has_one_exit_gate_per_phase_section():
@@ -631,23 +647,70 @@ def test_phase8_docs_section_17_states_only_the_current_verification():
     section = _section(17)
     assert not re.search(r"^#+ .*Round \d", section, re.M)
     assert not re.search(r"\bv5\b[^\n.]*\bas predecessors\b", section)
-    digests = dict(re.findall(r"^\| `([^`]+\.json)` \| `([0-9a-f]{64})` \|$", section, re.M))
-    assert set(digests) == set(INPUT_RECORDS)
-    assert "| Record | Inputs SHA-256 (record `inputs.sha256`) |" in section
-    source_commits = set()
-    for path, digest in digests.items():
-        record = json.loads((ROOT / path).read_text(encoding="utf-8"))
-        assert digest == record["inputs"]["sha256"], path
-        if "commit" in record:
-            source_commits.add(record["commit"])
-    assert len(source_commits) == 1
-    evidence_commit = source_commits.pop()
-    assert re.fullmatch(r"[0-9a-f]{40}", evidence_commit)
-    assert set(re.findall(r"\b[0-9a-f]{7,40}\b", section)) == {evidence_commit}
+    # Since Phase 11 (design E4 QC-03) 17.1 states the Phase 8 evidence as history: a package bump regenerates the
+    # records with their own tools (bump rule (v)), so _check_section_17_binds_the_phase8_evidence binds the digests to
+    # the records while they are still Phase 8's and otherwise requires one clean regeneration commit for all of them.
+    _check_section_17_binds_the_phase8_evidence(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     proof = ROOT / ERASURE_PROOF
     assert "inputs" not in json.loads(proof.read_text(encoding="utf-8"))
     assert _erasure_proof_digest_from_spec() == text_sha256(proof)
     assert "the proof has no inputs block" in section.lower()
+
+
+@pytest.mark.parametrize("frozen", ["digest", "commit"])
+def test_phase8_docs_section_17_refuses_a_changed_phase8_evidence(frozen):
+    # Phase 11 verifier fix: once the records are regenerated they no longer carry the Phase 8 digests, so 17.1 is
+    # compared with the frozen literals; a well-formed but changed digest or evidence commit must still fail.
+    texts = _bump_texts()
+    old = PHASE8_EVIDENCE_DIGESTS[INPUT_RECORDS[0]] if frozen == "digest" else PHASE8_EVIDENCE_COMMIT
+    assert old in texts["phase8 spec"]
+    texts["phase8 spec"] = texts["phase8 spec"].replace(old, "0" * len(old))
+    with pytest.raises(AssertionError):
+        _check_section_17_binds_the_phase8_evidence(texts, _package_files(), LATEST_SCHEMA_VERSION)
+
+
+def _check_section_17_binds_the_phase8_evidence(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): section 17.1 lists every input record with its inputs digest at the Phase 8 merge and
+    names one clean source commit, the Phase 8 evidence commit. The table and the commit always equal the frozen Phase 8
+    literals PHASE8_EVIDENCE_DIGESTS and PHASE8_EVIDENCE_COMMIT, so the evidence cannot drift once the records move on.
+    While the records carry that commit, each digest also equals its record's `inputs.sha256` (the Phase 8 rule). Once
+    a change regenerates them (a package bump, rule (v)), every record that names a commit names one and the same clean
+    40-hex commit and carries its own digest, which its CI `--check` compares with a fresh run. Pure: `texts` holds the
+    spec and each record's text."""
+    section = texts["phase8 spec"].split("\n## 17. ", 1)[1].split("\n## ", 1)[0]
+    rows = re.findall(r"^\| `([^`]+\.json)` \| `([0-9a-f]{64})` \|$", section, re.M)
+    digests = dict(rows)
+    assert len(digests) == len(rows) and set(digests) == set(INPUT_RECORDS) == set(PHASE8_EVIDENCE_DIGESTS)
+    for path in INPUT_RECORDS:
+        assert digests[path] == PHASE8_EVIDENCE_DIGESTS[path], path
+    assert "| Record | Inputs SHA-256 at the Phase 8 merge (record `inputs.sha256`) |" in section
+    hexes = set(re.findall(r"\b[0-9a-f]{7,40}\b", section))
+    assert hexes == {PHASE8_EVIDENCE_COMMIT}, hexes
+    evidence_commit = PHASE8_EVIDENCE_COMMIT
+    assert f"At the Phase 8 merge the reports were generated under package v8 from clean source commit `{evidence_commit}`." in section
+    eight = [number for number, raw in packages.items() if raw.get("phase") == "8"]
+    assert len(eight) == 1 and packages[eight[0]]["package_version"] == "8.0.0" and latest == max(packages)
+    records = {path: json.loads(texts[path]) for path in INPUT_RECORDS}
+    source_commits = {record["commit"] for record in records.values() if "commit" in record}
+    assert len(source_commits) == 1, source_commits
+    source_commit = next(iter(source_commits))
+    assert re.fullmatch(r"[0-9a-f]{40}", source_commit), source_commit
+    for path, record in records.items():
+        assert re.fullmatch(r"[0-9a-f]{64}", record["inputs"]["sha256"]), path
+        if source_commit == evidence_commit:
+            assert digests[path] == record["inputs"]["sha256"], path
+
+
+def _check_records_name_a_clean_source_commit(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): the Phase 7 spec 3.7 and the Phase 7 evidence README say the committed golden record
+    names a clean source commit (the Phase 8 integration commit at the Phase 8 merge, the regeneration commit later),
+    and it does. Pure, as above."""
+    provenance = texts["phase7 spec"].split("\n### 3.7 ", 1)[1].split("\n### ", 1)[0]
+    sentence = ("The committed record names a clean source commit without a `-dirty` suffix (at the Phase 8 merge, the Phase 8 "
+                "integration source commit; after a later regeneration, the commit its code was committed in).")
+    for text in (provenance, texts["docs/evaluation/phase7/README.md"]):
+        assert sentence in text and "names the clean Phase 8 integration source commit" not in text
+    assert re.fullmatch(r"[0-9a-f]{40}", json.loads(texts["docs/evaluation/phase7/golden_run_v1.json"])["commit"])
 
 
 def _require_review_response_fields(response):
@@ -681,16 +744,150 @@ def test_phase8_docs_shared_file_rules_resolve_inside_the_spec():
     ))
 
 
+PACKAGE_CHAIN_SOURCES = "`apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`"
+
+
+def _package_files(directory=APP / "config_package"):
+    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
+    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
+            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+
+
+def _phase_package(packages, phase):
+    """The number of the one package file whose top-level `phase` is `phase` (a historical anchor names that package)."""
+    numbers = [number for number, raw in packages.items() if raw.get("phase") == phase]
+    assert len(numbers) == 1, (phase, numbers)
+    return numbers[0]
+
+
+def _plain(text):
+    """`text` without backticks and comment markers, its whitespace collapsed (a sentence may wrap across lines)."""
+    return " ".join(" ".join(line.strip().lstrip("#") for line in text.replace("`", "").splitlines()).split())
+
+
+def _bump_texts():
+    """Every text the bump guards of this module read, by name (Phase 11, design E4 QC-03)."""
+    def docstring(path):
+        return ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
+
+    texts = {f"services/{file}": docstring(APP / "services" / file) for file in (
+        "tutor_followups.py", "tutor_pipeline/package_check.py", "tutor_pipeline/__init__.py", "tutor_pipeline/contracts.py")}
+    texts["core/config_package.py"] = docstring(APP / "core/config_package.py")
+    texts["scripts/config_package.py"] = docstring(ROOT / "scripts/config_package.py")
+    texts["core/config_package.py source"] = (APP / "core/config_package.py").read_text(encoding="utf-8")
+    texts["services/ranking/vocabulary.py source"] = (APP / "services/ranking/vocabulary.py").read_text(encoding="utf-8")
+    for phase in (4, 5, 6, 7, 8, 9):
+        texts[f"phase{phase} spec"] = (ROOT / f"docs/architecture/phase{phase}-implementation-spec.md").read_text(encoding="utf-8")
+    texts["test strategy"] = STRATEGY.read_text(encoding="utf-8")
+    texts["package_versions.json"] = (ROOT / "docs/evaluation/phase7/package_versions.json").read_text(encoding="utf-8")
+    texts["docs/evaluation/phase7/README.md"] = (ROOT / "docs/evaluation/phase7/README.md").read_text(encoding="utf-8")
+    for path in INPUT_RECORDS:
+        texts[path] = (ROOT / path).read_text(encoding="utf-8")
+    return texts
+
+
+def _check_section_14_names_the_shipped_golden_record(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): section 14 names the golden-set record of the shipped package, with its historical
+    `8.0.0` (the version of the package whose `phase` is "8"), and package_versions.json lists both that version and the
+    shipped one. Pure: the test passes the tree's texts and package files, the Phase 11 dry run a package set one on."""
+    section = texts["phase8 spec"].split("\n## 14. ", 1)[1].split("\n## ", 1)[0]
+    version = packages[_phase_package(packages, "8")]["package_version"]
+    history = [entry["version"] for entry in json.loads(texts["package_versions.json"])["entries"]]
+    assert latest == max(packages) and version in history and packages[latest]["package_version"] in history, history
+    assert f"checks the golden-set record of the shipped package (`{version}` at the Phase 8 merge)" in section
+    assert not re.search(r"checks the `\d+\.\d+\.\d+` record", section)
+
+
+def _check_bump_docstrings_name_no_version(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): the four bump docstrings and the Phase 5 tutor_followups row point to the shipped
+    package and name no package version as current and no "vN since Phase M" chain; every package from v2 on keeps v2's
+    budgets, as the docstring and the row say. Pure, as above."""
+    budget = "the same values in every package file from v2 on"
+    phrases = {
+        "services/tutor_followups.py": f"the shipped configuration package's tutor_pipeline.budgets, {budget}",
+        "services/tutor_pipeline/package_check.py": "every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH",
+        "services/tutor_pipeline/__init__.py": "every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH",
+        "services/tutor_pipeline/contracts.py":
+            "pinned by sha256 in the shipped configuration package (`app.core.config_package.DEFAULT_PACKAGE_PATH`;",
+    }
+    assert latest == max(packages), (latest, sorted(packages))
+    for name, phrase in phrases.items():
+        doc = " ".join(texts[name].split())
+        assert phrase in doc, name
+        assert not re.search(r"\bv\d+ since Phase \d+|shipped (?:configuration )?package (?:is )?v\d+", doc), name
+    row = next(line for line in texts["phase5 spec"].splitlines() if line.startswith("| `services/tutor_followups.py` |"))
+    assert f"The docstring names the shipped package's budgets: {budget} (see {PACKAGE_CHAIN_SOURCES})." in row
+    assert not re.search(r"\bv\d+ since Phase \d+", row)
+    budgets = packages[2]["tutor_pipeline"]["budgets"]
+    assert all(packages[number]["tutor_pipeline"]["budgets"] == budgets for number in packages if number >= 2)
+
+
+def _check_shipped_package_texts(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): both config_package docstrings, the Phase 4 loader section, the Phase 6 refusal and
+    default-path lines, the Phase 7 5.2, 5.3, 13.1 and 13.3 texts with the strategy's Phase 7 section, and the ranking
+    vocabulary sentence (code and Phase 9 spec 3.1) name the shipped package without a version; their historical facts
+    name the package whose `phase` is "8". DI-317 stays in both docstrings. LATEST_SCHEMA_VERSION is assigned from the
+    newest named schema constant. Pure, as above."""
+    sources = PACKAGE_CHAIN_SOURCES
+    eight = _phase_package(packages, "8")
+    assert eight <= latest == max(packages), (eight, latest)
+    core = " ".join(texts["core/config_package.py"].split())
+    cli = " ".join(texts["scripts/config_package.py"].split())
+    assert f"Version {eight} (Phase 8) adds the learner policy" in core
+    assert ("The shipped package is the file DEFAULT_PACKAGE_PATH names; each later version is described in its phase's spec "
+            "and listed in docs/evaluation/phase7/package_versions.json.") in core
+    assert ("Each earlier package that stays readable has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) "
+            "and its own ci.yml --check step.") in core
+    assert "The default path is the shipped package (DEFAULT_PACKAGE_PATH)." in cli and "Package v7 remains readable (DI-317)." in cli
+    assert "Each later package that stays readable has its own ci.yml --check --path step." in cli
+    for doc in (core, cli):
+        assert "DI-317" in doc and not re.search(r"shipped package (?:is )?v\d+|default path is v\d+", doc)
+    loader4 = texts["phase4 spec"].split("### 5.2 Loader", 1)[1].split("\n### ", 1)[0]
+    assert f"`DEFAULT_PACKAGE_PATH` names the shipped package (see {sources}): historically `v3.json` with Phase 4," in loader4
+    assert f"`v{eight}.json` with Phase 8 (its spec 5, which adds `V{eight - 1}_PACKAGE_PATH`), and each later package with its own phase" in loader4
+    phase6 = texts["phase6 spec"].splitlines()
+    refusals = next(line for line in phase6 if "`test_v4_structural_errors_always_stop_the_load` applies its refusals" in line)
+    assert f"to every package file from `v4.json` through the shipped package (`v4.json` to `v{eight}.json` with Phase 8)." in refusals
+    assert "`LATEST_SCHEMA_VERSION + 1`, one past the shipped schema" in refusals
+    assert not re.search(r"`schema_version=(?!5`)\d+`", refusals) and "and the shipped v" not in refusals
+    assert any(line.startswith(f"- The default path is the shipped package (see {sources}; v{eight} with Phase 8).") for line in phase6)
+    phase7 = texts["phase7 spec"]
+    loader7, cli7 = (phase7.split(f"\n### {section} ", 1)[1].split("\n### ", 1)[0] for section in ("5.2", "5.3"))
+    assert f"`DEFAULT_PACKAGE_PATH` names the shipped package (see {sources}; v{eight} with Phase 8)." in loader7
+    assert "The loader accepts schemas 1 to `LATEST_SCHEMA_VERSION`." in loader7
+    assert f"The default path is the shipped package (`DEFAULT_PACKAGE_PATH`; v{eight} with Phase 8)." in cli7
+    acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
+    inherited = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
+    strategy = texts["test strategy"].split("\n## Phase 7 ", 1)[1].split("\n## ", 1)[0]
+    assert "the EHMF block carried into every later package" in acceptance
+    for text in (inherited, strategy):
+        assert f"the shipped package is the newest package file (see {sources}; v{eight} with phase 8)" in text.lower()
+        for version in (4, 5):
+            assert f"v{version} through the shipped package" in text
+        assert not re.search(r"\bv[45] through v\d+", text)
+    vocabulary = texts["phase9 spec"].split("\n### 3.1 Vocabulary", 1)[1].split("\n### ", 1)[0]
+    sentence = "LATEST_SCHEMA_VERSION is the newest schema constant in core/config_package.py (LEARNER_SCHEMA_VERSION at Phase 8)."
+    for text in (vocabulary, texts["services/ranking/vocabulary.py source"]):
+        plain = _plain(text)
+        assert sentence in plain and "LATEST_SCHEMA_VERSION follows" not in plain
+    constants = {target.id: node.value for node in ast.parse(texts["core/config_package.py source"]).body
+                 if isinstance(node, ast.Assign) for target in node.targets if isinstance(target, ast.Name)}
+    latest_value = constants["LATEST_SCHEMA_VERSION"]
+    schema_numbers = {name: value.value for name, value in constants.items()
+                      if name.endswith("_SCHEMA_VERSION") and isinstance(value, ast.Constant) and isinstance(value.value, int)}
+    assert isinstance(latest_value, ast.Name) and latest_value.id in schema_numbers, ast.dump(latest_value)
+    assert schema_numbers[latest_value.id] == max(schema_numbers.values()), schema_numbers
+
+
 def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards():
     from io import StringIO
     from tokenize import COMMENT, generate_tokens
 
-    paths = [APP / "core/config_package.py", ROOT / "scripts/config_package.py"]
-    for path in paths:
-        doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
-        assert f"shipped package v{LATEST_SCHEMA_VERSION}" in doc and "DI-317" in doc
-    phase4 = (ROOT / "docs/architecture/phase4-implementation-spec.md").read_text(encoding="utf-8")
-    assert f"`v{LATEST_SCHEMA_VERSION}.json` with Phase 8" in phase4.split("### 5.2 Loader", 1)[1].split("\n### ", 1)[0]
+    # Since Phase 11 (design E4 QC-03) the config_package docstrings and the Phase 4, 6, 7 and 9 texts name the shipped
+    # package without a version and keep their history as historical statements: _check_shipped_package_texts reads
+    # every version from the package files. The test_config_package.py pattern (V5_RAW ... RAW) and the golden record are
+    # files a bump edits (rule (vi) and (v)), so they stay here and follow LATEST_SCHEMA_VERSION.
+    _check_shipped_package_texts(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     phase6 = (ROOT / "docs/architecture/phase6-implementation-spec.md").read_text(encoding="utf-8")
     inherited = (TESTS / "test_phase6_acceptance.py").read_text(encoding="utf-8")
     assert "test_plan_i_ready_reports_package_v5_and_the_v3_fields_and_no_count" in phase6
@@ -699,9 +896,7 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
     assert "SELECT learner_adaptation_stops.reason" not in inherited
     structural = (TESTS / "test_config_package.py").read_text(encoding="utf-8").split("def test_v4_structural_errors", 1)[1].split("\ndef ", 1)[0]
     assert 'payload["schema_version"] = LATEST_SCHEMA_VERSION + 1' in structural
-    assert f"`schema_version={LATEST_SCHEMA_VERSION + 1}`" in phase6
-    assert "V5_RAW, V6_RAW, V7_RAW, RAW" in structural
-    assert f"`v5.json`, `v6.json`, `v7.json`, and the shipped v{LATEST_SCHEMA_VERSION}" in phase6
+    assert ", ".join([*(f"V{number}_RAW" for number in range(5, LATEST_SCHEMA_VERSION)), "RAW"]) in structural
     phase7 = (ROOT / "docs/architecture/phase7-implementation-spec.md").read_text(encoding="utf-8")
     provenance, loader, cli = (
         phase7.split(f"\n### {section} ", 1)[1].split("\n### ", 1)[0]
@@ -716,21 +911,16 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
         assert not any(stale in text.lower() for stale in (
             "default path is v6", "`default_package_path` is v6", "schema_version` 1-6", "51f4ba0",
         ))
-    assert f"`DEFAULT_PACKAGE_PATH` is v{LATEST_SCHEMA_VERSION} with Phase 8" in loader
-    assert f"accepts schemas 1-{LATEST_SCHEMA_VERSION} up to `LATEST_SCHEMA_VERSION`" in loader
     assert all(value in loader for value in ("`EHMF_SCHEMA_VERSION` (6)", "`V6_PACKAGE_PATH`", "`V7_PACKAGE_PATH`", "DI-317"))
-    assert f"The default path is v{LATEST_SCHEMA_VERSION} with Phase 8" in cli
     acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
     inherited_tests = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
     strategy = (ROOT / "docs/testing/test-strategy.md").read_text(encoding="utf-8")
     phase7_strategy = strategy.split("\n## Phase 7 ", 1)[1].split("\n## ", 1)[0]
     for text in (acceptance, inherited_tests, phase7_strategy):
         assert not re.search(r"shipped (?:package (?:is )?)?v[67]\b|v[67] is the default", text, re.I)
-    assert "reads v6 explicitly" in acceptance and f"carried into v{LATEST_SCHEMA_VERSION}" in acceptance
+    assert "reads v6 explicitly" in acceptance
     assert "first EHMF package" in acceptance and "independent loader ceiling" in acceptance
     for text in (inherited_tests, phase7_strategy):
-        for version in (4, 5):
-            assert f"v{version} through v{LATEST_SCHEMA_VERSION}" in text
         assert "`V6_PACKAGE_PATH`" in text and "DI-317" in text
     revision = r"(20\d{6}_phase\w+)"
     head_claim = re.compile(
@@ -740,13 +930,6 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
     phase7_units = acceptance.split("\n### 13.2 ", 1)[1]
     strategy_rows = [line for line in strategy.splitlines() if line.startswith("|")]
 
-    phase9_spec = (ROOT / "docs/architecture/phase9-implementation-spec.md").read_text(encoding="utf-8")
-    vocabulary_section = phase9_spec.split("\n### 3.1 Vocabulary", 1)[1].split("\n### ", 1)[0]
-    vocabulary_code = (APP / "services/ranking/vocabulary.py").read_text(encoding="utf-8")
-    for text in (vocabulary_section, vocabulary_code):
-        plain = text.replace("`", "")
-        assert "LATEST_SCHEMA_VERSION follows it" not in plain
-        assert "LATEST_SCHEMA_VERSION follows LEARNER_SCHEMA_VERSION" in plain
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
     phase9_runbook = runbook.split("\n## Phase 9", 1)[1].split("\n## ", 1)[0]
     assert "`alembic current` shows `20261123_phase9_ranking`" in phase9_runbook
@@ -777,8 +960,7 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
     ]
     assert len(migration_rows) == 6
     assert all(f"`{SCHEMA_REVISION}`" in row and "Phase 8, Phase 9, and Phase 7" in row for row in migration_rows)
-    for text in (provenance, readme):
-        assert "clean Phase 8 integration source commit without a `-dirty` suffix" in text
+    _check_records_name_a_clean_source_commit(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
 
 
 def test_phase8_docs_phase6_m7_names_both_guest_retention_modes():

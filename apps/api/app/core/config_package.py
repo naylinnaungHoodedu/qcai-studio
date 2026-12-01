@@ -22,8 +22,10 @@ apps/api/app/config_package/v5.json) copies every v4 block and adds the V3 audit
 registry x-triggers-v1, the queue priority and its EHMF weights, the seeded audit draw, the adjudication workflow, the
 gold store, the critical-claim registry per environment, the queue-age SLO and the stop, the residual statistic, the
 reviewer gate and the two pinned V3 schemas), the v3_queue flag policy and the D-08, D-14 and D-18 owner decisions.
-Version 6 adds EHMF. Version 7 adds verified-trust ranking. The shipped package v8 adds the Phase 8 learner
-policy and carries forward both contracts. Package v7 remains readable under DI-317.
+Version 6 adds EHMF. Version 7 adds verified-trust ranking. Version 8 (Phase 8) adds the learner policy and carries
+forward both contracts. The shipped package is the file DEFAULT_PACKAGE_PATH names; each later version is described in
+its phase's spec and listed in docs/evaluation/phase7/package_versions.json. Each earlier package that stays readable
+has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) and its own ci.yml --check step.
 Next to each file, <name>.json.sha256 holds the sha256 of its canonical JSON, so a CRLF checkout hashes the same.
 v4.json, v3.json, v2.json and v1.json stay readable for one release (DI-100, DI-84, DI-63, DI-42).
 
@@ -63,7 +65,7 @@ from app.services.ranking.vocabulary import RANKING_FIRST_MAJOR
 
 LOGGER = logging.getLogger("qcai.config_package")
 PACKAGE_DIRECTORY = Path(__file__).resolve().parents[1] / "config_package"
-DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"
+DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v9.json"
 # The first package schema with an ehmf block (Phase 7), equal to ehmf.vocabulary.EHMF_FIRST_MAJOR (the first package major
 # whose records read as their own config_version). Every schema-dependent rule of the loader, the package checks and
 # scripts/config_package.py reads this constant, so renumbering the Phase 7 package (E16) edits these two constants, the
@@ -76,7 +78,10 @@ EHMF_SCHEMA_VERSION = 6
 # (docs/architecture/ehmf-change-control.md "Renumbering the Phase 9 package").
 RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR
 LEARNER_SCHEMA_VERSION = 8
-LATEST_SCHEMA_VERSION = LEARNER_SCHEMA_VERSION
+# The first package schema with an operations block and the gateway's budget windows (Phase 11, design E4 and E22b-c).
+OPERATIONS_SCHEMA_VERSION = 9
+LATEST_SCHEMA_VERSION = OPERATIONS_SCHEMA_VERSION
+V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
 V7_PACKAGE_PATH = PACKAGE_DIRECTORY / "v7.json"  # Phase 9 predecessor, retained under DI-317.
 # Package v6 stays readable for one release after the Phase 9 merge (DI-126; its own CI step).
 V6_PACKAGE_PATH = PACKAGE_DIRECTORY / "v6.json"
@@ -406,6 +411,9 @@ class ConfigPackage:
     ehmf: "EhmfParams | None" = None
     # Package v7 (Phase 9): the ranking block (ranking.*), None before v7.
     ranking: "RankingParams | None" = None
+    # Package v9 (Phase 11): the operations block (operations.*: the SLO catalogue, the vitals budgets, RPO and RTO),
+    # None before v9.
+    operations: "OperationsParams | None" = None
 
 
 def _require(condition: bool, message: str) -> None:
@@ -1022,6 +1030,12 @@ class GatewayParams:
     cache_scope: str = "database"
     # The embedding egress's parameters (gateway.embeddings, app.gateway.registry.EmbeddingSpec; PD-26).
     embeddings: Any = None
+    # Package v9 (Phase 11, design E22c; PD-82): the per-provider daily window and the per-minute provider call rate by
+    # registry and provider, and the per-registry monthly window, each in force once the gateway reads them. None before
+    # v9 (the package has no windows).
+    provider_daily_units: Mapping[str, Mapping[str, int]] | None = None
+    monthly_units: Mapping[str, int] | None = None
+    provider_calls_per_minute: Mapping[str, Mapping[str, int]] | None = None
 
 
 @dataclass(frozen=True)
@@ -1090,6 +1104,10 @@ def _parse_adapter(raw: Any, registry: str, *, providers_open: bool, schema_vers
     caps = Caps(max_tokens=_integer_in(caps_raw, "max_tokens", *MAX_TOKENS), timeout_ms=_integer_in(caps_raw, "timeout_ms", *TIMEOUT_MS),
                 max_retries=_integer_in(caps_raw, "max_retries", *MAX_RETRIES))
     cost = _integer(raw, "cost_units_per_call", minimum=0)
+    if schema_version >= OPERATIONS_SCHEMA_VERSION and provider != "fake":
+        # Package v9 (design E22b): a non-fake member that costs nothing would never spend a budget or a window.
+        _require(cost >= 1, f"gateway adapter {adapter_id}: cost_units_per_call must be >= 1 for a non-fake member "
+                            f"in package v{OPERATIONS_SCHEMA_VERSION} or later (design E22b)")
     fake = raw.get("fake")
     fake_rule = fake.get("rule") if isinstance(fake, dict) else None
     generate_rule = fake.get("generate_rule") if isinstance(fake, dict) else None
@@ -1215,6 +1233,10 @@ def _parse_gateway(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], tuto
     _require(share.get("numerator") == 4 and share.get("denominator") == 5, "gateway.budgets.alert_share must be 4/5 (plan Phase 5 I: alert at 80%)")
     _require(budgets.get("scope") == "database",
              "gateway.budgets.scope must be 'database': every instance spends from one daily budget (plan Phase 5 task 5.10, a hard stop)")
+    embeddings = _parse_embeddings(gateway, providers_open=providers_open)
+    windows: tuple[Any, Any, Any] = (None, None, None)
+    if schema_version >= OPERATIONS_SCHEMA_VERSION:
+        windows = _parse_budget_windows(budgets, registries=registries, decisions=decisions, embedding_provider=embeddings.provider)
     cache = _mapping(gateway, "cache")
     _require(cache.get("provisional") is True and cache.get("scope") == "database",
              "gateway.cache is shared through the application database and provisional (plan 5.7, 7.5; PD-27)")
@@ -1235,8 +1257,58 @@ def _parse_gateway(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], tuto
         cache_max_plans=_integer_in(bounds, "claim_plan", 1, 100000), cache_max_verdicts=_integer_in(bounds, "verdict", 1, 100000),
         payload_rule=_text(policy, "rule"), stop_on=GATEWAY_STOPS, retired_settings=retired,
         budget_scope="database", stop_scope="database", cache_scope="database",
-        embeddings=_parse_embeddings(gateway, providers_open=providers_open),
+        embeddings=embeddings,
+        provider_daily_units=windows[0], monthly_units=windows[1], provider_calls_per_minute=windows[2],
     )
+
+
+# Package v9 (PD-82): every non-fake provider's shared call rate per (registry, provider) is at most this many calls a
+# minute while Q-13 (the instance count) is open; only a fake provider, registered in development only, may go above it.
+PROVIDER_CALLS_PER_MINUTE_MAX = 60
+
+
+def _window_units(raw: Mapping[str, Any], key: str, where: str) -> int:
+    value = raw.get(key)
+    _require(isinstance(value, int) and not isinstance(value, bool) and value >= 0,
+             f"{where} must be an integer >= 0 (no null, no omission: a missing entry is a load error, design E22c)")
+    return int(value)
+
+
+def _parse_budget_windows(budgets: Mapping[str, Any], *, registries: Mapping[str, tuple[Any, ...]], decisions: Mapping[str, Any],
+                          embedding_provider: str) -> tuple[dict[str, dict[str, int]], dict[str, int], dict[str, dict[str, int]]]:
+    """Package v9 gateway.budgets windows (design E22c-d; PD-82), fail closed: monthly_units names every registry, and
+    provider_daily_units and provider_calls_per_minute name, for every registry, exactly the providers its members use
+    plus the embedding egress's provider, each an integer >= 0. While A-15 is open both unit windows are 0 outside
+    development (hold H9), as daily_units is; a non-fake provider's call rate is at most PROVIDER_CALLS_PER_MINUTE_MAX in
+    every registry while Q-13 is open (the development value above it is for the fake providers only)."""
+    monthly_raw = _mapping(budgets, "monthly_units")
+    _require(set(monthly_raw) == set(registries), "gateway.budgets.monthly_units names every registry")
+    monthly = {name: _window_units(monthly_raw, name, f"gateway.budgets.monthly_units.{name}") for name in registries}
+    per_provider: dict[str, dict[str, dict[str, int]]] = {}
+    for key in ("provider_daily_units", "provider_calls_per_minute"):
+        block = _mapping(budgets, key)
+        _require(set(block) == set(registries), f"gateway.budgets.{key} names every registry")
+        values: dict[str, dict[str, int]] = {}
+        for name, members in registries.items():
+            entry = block.get(name)
+            _require(isinstance(entry, dict), f"gateway.budgets.{key}.{name} must be an object")
+            used = {spec.provider for spec in members} | {embedding_provider}
+            _require(set(entry) == used, f"gateway.budgets.{key}.{name} names exactly the providers registry {name} uses "
+                                         f"({', '.join(sorted(used))}; the embedding provider included)")
+            values[name] = {provider: _window_units(entry, provider, f"gateway.budgets.{key}.{name}.{provider}") for provider in entry}
+        per_provider[key] = values
+    provider_daily, per_minute = per_provider["provider_daily_units"], per_provider["provider_calls_per_minute"]
+    if _bool_state(decisions, "A-15", ("open",)):
+        _require(all(units == 0 for name, units in monthly.items() if name != "development"),
+                 "gateway.budgets.monthly_units outside development must be 0 while A-15 is open (hold H9)")
+        _require(all(units == 0 for name, providers in provider_daily.items() if name != "development" for units in providers.values()),
+                 "gateway.budgets.provider_daily_units outside development must be 0 while A-15 is open (hold H9)")
+    for name, providers in per_minute.items():
+        for provider, rate in providers.items():
+            _require(provider == "fake" or rate <= PROVIDER_CALLS_PER_MINUTE_MAX,
+                     f"gateway.budgets.provider_calls_per_minute.{name}.{provider} must be at most {PROVIDER_CALLS_PER_MINUTE_MAX} "
+                     "for a non-fake provider while Q-13 is open (PD-82)")
+    return provider_daily, monthly, per_minute
 
 
 def _parse_v2(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], gateway: GatewayParams) -> V2Params:
@@ -1992,6 +2064,317 @@ def _parse_ranking(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], v2: 
     )
 
 
+# Package v9 operations block (Phase 11, design E4(a); PD-76 to PD-81, PD-85). The classes of 13.7 (L2394-2405): an
+# engineering gate (the plan's 100%), an OPERATIONAL TARGET (the Product Owner's, provisional), a plan target (another
+# production target the plan itself states: privacy incidents 0, L2405; only its window and counting rule are
+# provisional) and a report-only row.
+SLO_CLASSES = ("EG", "OT", "plan", "report")
+# The production targets the plan states itself, by SLI, for the plan class: privacy incidents 0 (L2405), any one a
+# stop-the-line trigger (L2380-2381) and so a SEV-1.
+PLAN_TARGETS = {
+    "privacy incidents": {"objective": {"comparator": "==", "target": 0, "unit": "count"}, "severity": "SEV-1",
+                          "source": "L2405: privacy incidents == 0 count, a SEV-1 (stop-the-line, L2380-2381)"},
+}
+SLO_FIELDS = ("id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses",
+              "burn_policy", "severity", "runbook", "provisional", "record")
+SLO_SOURCE_KINDS = ("log", "uptime_check", "incident_record")
+SLO_WINDOW_KINDS = ("rolling", "utc_month")
+SLO_COMPARATORS = (">=", "<=", "==", "report_only")
+SLO_UNITS = ("share", "ms", "s", "count", "families", "cost_units")
+# How a row alerts: burn_rate (the page and ticket burn policies), threshold (a gauge above its objective), any_miss (any
+# miss is an incident), report_first (reported for report_first_days, then burn_rate) and report_only (never alerts).
+SLO_BURN_POLICIES = ("burn_rate", "threshold", "any_miss", "report_first", "report_only")
+SEVERITIES = ("SEV-1", "SEV-2", "SEV-3")
+# A Table XVII id (L2593-2597) is a paper value, never an OT threshold or a counting rule (L2718).
+TABLE_XVII_ID = re.compile(r"\b(?:F|V|HR|LQ|MR)-\d+\b")
+VITALS_METRICS = ("CLS", "LCP", "INP")
+VITALS_INGEST_NAMES = ("CLS", "FCP", "INP", "LCP", "TTFB")
+VITALS_FORM_FACTORS = ("desktop", "mobile")
+
+
+@dataclass(frozen=True)
+class SloEntry:
+    id: str
+    slo_class: str
+    sli: str
+    plan_source: str
+    source: Mapping[str, Any]
+    counting_rule: str
+    window: Mapping[str, Any]
+    objective: Mapping[str, Any]
+    paper_value: str | None
+    reuses: str | None
+    burn_policy: str
+    severity: str
+    runbook: str | None
+    provisional: bool
+    record: str
+
+
+@dataclass(frozen=True)
+class VitalsBudget:
+    metric: str
+    p75_below: Any            # Decimal: the p75 must be strictly below it
+    unit: str
+    provisional: bool
+    record: str
+
+
+@dataclass(frozen=True)
+class VitalsParams:
+    budgets: Mapping[str, VitalsBudget]
+    statistic: str
+    window_days: int
+    min_samples: int
+    form_factors: tuple[str, ...]
+    builds_per_window: int
+    accepted_names: tuple[str, ...]
+    bounds: Mapping[str, Any]   # metric -> Decimal, the largest accepted value
+    ci_build_prefix: str
+
+
+@dataclass(frozen=True)
+class DrParams:
+    rpo_pitr_off_hours: int
+    rpo_pitr_on_minutes: int
+    pitr_state: str
+    rto_database_hours: int
+    drill_cadence: str
+    drill_also_before: str
+    drill_environment: str
+    drill_teardown: str
+    backup_retention_count: int
+    on_demand_backup_per_release: bool
+    row_count_tolerance: int
+
+
+@dataclass(frozen=True)
+class OperationsParams:
+    """Package v9 operations (Phase 11 spec; design E4(a)): every value provisional until D-06 (PD-76 to PD-81, PD-85)."""
+
+    version: str
+    slo: tuple[SloEntry, ...]
+    burn_policies: Mapping[str, Mapping[str, Any]]
+    report_first_days: int
+    vitals: VitalsParams
+    dr: DrParams
+
+
+def _operations_provisional(block: Mapping[str, Any], name: str) -> None:
+    _require(block.get("provisional") is True, f"{name} must be marked provisional: true (D-06 open; PD-76 to PD-81, PD-85)")
+
+
+def _package_value(raw: Mapping[str, Any], dotted: str) -> Any:
+    value: Any = raw
+    for part in dotted.split("."):
+        _require(isinstance(value, dict) and part in value, f"operations.slo: reuses names {dotted}, which the package does not hold")
+        value = value[part]
+    return value
+
+
+def _share(raw: Any, where: str) -> Fraction:
+    _require(isinstance(raw, dict) and set(raw) == {"numerator", "denominator"}, f"{where} must be a share {{numerator, denominator}}")
+    numerator, denominator = raw["numerator"], raw["denominator"]
+    _require(all(isinstance(part, int) and not isinstance(part, bool) for part in (numerator, denominator))
+             and denominator >= 1 and 0 <= numerator <= denominator, f"{where} must be a share from 0/1 to 1/1")
+    return Fraction(numerator, denominator)
+
+
+def _positive_decimal(raw: Mapping[str, Any], key: str, where: str) -> Any:
+    from decimal import Decimal, InvalidOperation
+
+    value = raw.get(key)
+    _require(isinstance(value, str), f"{where}.{key} must be a decimal string")
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        number = None
+    _require(number is not None and number.is_finite() and number > 0, f"{where}.{key} must be a positive decimal string")
+    return number
+
+
+def _texts_in(value: Any) -> list[str]:
+    """Every string in value: itself, or each one nested in its mappings (keys and values) and lists."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for key, child in value.items() for text in (*_texts_in(key), *_texts_in(child))]
+    if isinstance(value, list):
+        return [text for child in value for text in _texts_in(child)]
+    return []
+
+
+def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
+    _require(isinstance(entry, dict) and set(entry) == set(SLO_FIELDS),
+             f"operations.slo.entries: every entry has exactly the fields {', '.join(SLO_FIELDS)}")
+    entry_id = entry["id"]
+    _require(isinstance(entry_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,63}", entry_id) is not None,
+             "operations.slo.entries: id must be a lowercase name")
+    where = f"operations.slo.{entry_id}"
+    for key in ("sli", "plan_source", "counting_rule", "record"):
+        _text(entry, key)
+    _require(entry["class"] in SLO_CLASSES, f"{where}.class must be one of {', '.join(SLO_CLASSES)}")
+    source = entry["source"]
+    _require(isinstance(source, dict) and set(source) == {"kind", "event", "field"} and source["kind"] in SLO_SOURCE_KINDS,
+             f"{where}.source must be {{kind, event, field}} with kind one of {', '.join(SLO_SOURCE_KINDS)}")
+    if source["kind"] == "log":
+        _require(isinstance(source["event"], str) and re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)+", source["event"]) is not None
+                 and (source["field"] is None or isinstance(source["field"], str) and bool(source["field"].strip())),
+                 f"{where}.source names a registered log event and its field (or null)")
+    else:
+        _require(source["event"] is None and source["field"] is None, f"{where}.source names no log event or field")
+    window = entry["window"]
+    _require(isinstance(window, dict) and set(window) == {"kind", "days", "scope"} and window["kind"] in SLO_WINDOW_KINDS
+             and window["scope"] == "per_environment", f"{where}.window must be {{kind, days, scope: per_environment}}")
+    if window["kind"] == "rolling":
+        _integer(window, "days", minimum=1)
+    else:
+        _require(window["days"] is None, f"{where}.window: a utc_month window names no days")
+    objective = entry["objective"]
+    _require(isinstance(objective, dict) and set(objective) == {"comparator", "target", "unit"}
+             and objective["comparator"] in SLO_COMPARATORS and objective["unit"] in SLO_UNITS,
+             f"{where}.objective must be {{comparator, target, unit}}")
+    if objective["comparator"] == "report_only":
+        _require(objective["target"] is None, f"{where}.objective: a report-only row has no target")
+    elif objective["unit"] == "share":
+        _share(objective["target"], f"{where}.objective.target")
+    else:
+        _integer(objective, "target", minimum=0)
+    paper = entry["paper_value"]
+    _require(paper is None or (isinstance(paper, str) and paper.startswith("paper value: ")),
+             f"{where}.paper_value must be null or 'paper value: ...'")
+    # A Table XVII id may appear only in paper_value: every other field's text, nested ones included, is scanned.
+    for key in SLO_FIELDS:
+        if key != "paper_value":
+            _require(not any(TABLE_XVII_ID.search(text) for text in _texts_in(entry[key])),
+                     f"{where}.{key} names a Table XVII id, which may appear only as a paper value")
+    reuses = entry["reuses"]
+    if reuses is not None:
+        _require(isinstance(reuses, str) and objective["comparator"] != "report_only", f"{where}.reuses must name a package value")
+        reused = _package_value(raw, reuses)
+        target = objective["target"]
+        _require(reused == target, f"{where}.objective.target must equal the value it reuses ({reuses})")
+    _require(entry["burn_policy"] in SLO_BURN_POLICIES, f"{where}.burn_policy must be one of {', '.join(SLO_BURN_POLICIES)}")
+    _require(entry["severity"] in SEVERITIES, f"{where}.severity must be one of {', '.join(SEVERITIES)}")
+    runbook = entry["runbook"]
+    if entry["burn_policy"] == "report_only":
+        _require(runbook is None, f"{where}: a report-only row never alerts, so it names no runbook")
+        _require(objective["comparator"] == "report_only" or entry["class"] == "report", f"{where}: only a report row or a report-only objective is report_only")
+    else:
+        _require(isinstance(runbook, str) and re.fullmatch(r"infra/cloudrun/runbooks/[a-z0-9-]+\.md", runbook) is not None,
+                 f"{where}.runbook must be infra/cloudrun/runbooks/<name>.md")
+    _require(isinstance(entry["provisional"], bool), f"{where}.provisional must be a boolean")
+    if entry["class"] == "OT":
+        # An OPERATIONAL TARGET is the Product Owner's (L2394): provisional, with its PD record.
+        _require(entry["provisional"] is True and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
+                 f"{where}: an OT entry must be provisional with a PD record")
+    if entry["class"] == "plan":
+        # A plan target is one the plan states itself (PLAN_TARGETS): the entry alerts on any miss of it, keeps the plan's
+        # value and severity, and only its window and counting rule are provisional, with its PD record.
+        plan = PLAN_TARGETS.get(entry["sli"])
+        _require(plan is not None, f"{where}: a plan entry names a target the plan states ({', '.join(PLAN_TARGETS)})")
+        _require(objective["comparator"] != "report_only" and entry["burn_policy"] == "any_miss",
+                 f"{where}: a plan entry alerts on any miss of the plan's value")
+        _require(objective == plan["objective"] and entry["severity"] == plan["severity"],
+                 f"{where}: a plan entry keeps the plan's value and severity ({plan['source']})")
+        _require(entry["provisional"] is True and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
+                 f"{where}: a plan entry has a provisional window and its PD record")
+    if entry["class"] == "EG":
+        # The engineering gates are the plan's 100% (L2401-2402), any miss an incident.
+        _require(objective["comparator"] == "==" and objective["unit"] == "share" and _share(objective["target"], where) == 1
+                 and entry["burn_policy"] == "any_miss" and entry["severity"] == "SEV-1",
+                 f"{where}: an EG entry is the plan's 100%, any miss a SEV-1 incident")
+    return SloEntry(id=entry_id, slo_class=entry["class"], sli=entry["sli"], plan_source=entry["plan_source"], source=source,
+                    counting_rule=entry["counting_rule"], window=window, objective=objective, paper_value=paper, reuses=reuses,
+                    burn_policy=entry["burn_policy"], severity=entry["severity"], runbook=runbook, provisional=entry["provisional"],
+                    record=entry["record"])
+
+
+def _parse_vitals(operations: Mapping[str, Any]) -> VitalsParams:
+    vitals = _mapping(operations, "vitals")
+    _operations_provisional(vitals, "operations.vitals")
+    _text(vitals, "record")
+    _require(vitals.get("statistic") == "nearest-rank-p75" and vitals.get("rank_rule") == "k = ceil(0.75 n) - 1",
+             "operations.vitals.statistic must be nearest-rank-p75 (k = ceil(0.75 n) - 1)")
+    budgets_raw = _mapping(vitals, "budgets")
+    _require(set(budgets_raw) == set(VITALS_METRICS), f"operations.vitals.budgets names {', '.join(VITALS_METRICS)}")
+    budgets = {}
+    for metric in VITALS_METRICS:
+        block = _mapping(budgets_raw, metric)
+        _require(isinstance(block.get("provisional"), bool), f"operations.vitals.budgets.{metric}.provisional must be a boolean")
+        budgets[metric] = VitalsBudget(metric=metric, p75_below=_positive_decimal(block, "p75_below", f"operations.vitals.budgets.{metric}"),
+                                       unit=_text(block, "unit"), provisional=block["provisional"], record=_text(block, "record"))
+    # CLS p75 < 0.1 is the plan's value (L1781); LCP and INP are operator-set values, provisional under D-06 (PD-76).
+    from decimal import Decimal
+
+    _require(budgets["CLS"].p75_below == Decimal("0.1") and budgets["CLS"].provisional is False,
+             "operations.vitals.budgets.CLS is the plan's value, p75 below 0.1, not provisional (L1781)")
+    _require(all(budgets[metric].provisional is True and budgets[metric].unit == "ms" for metric in ("LCP", "INP")),
+             "operations.vitals.budgets LCP and INP are provisional operator-set values in ms (D-06)")
+    form_factors = _strings(vitals, "form_factors")
+    _require(sorted(form_factors) == list(VITALS_FORM_FACTORS) and vitals.get("every_form_factor_passes") is True,
+             "operations.vitals: both form factors (desktop, mobile) must pass")
+    _require(vitals.get("builds_per_window") == 1, "operations.vitals.builds_per_window must be 1 (one build_sha per window)")
+    ingest = _mapping(vitals, "ingest")
+    _operations_provisional(ingest, "operations.vitals.ingest")
+    names = _strings(ingest, "accepted_names")
+    _require(sorted(names) == list(VITALS_INGEST_NAMES), f"operations.vitals.ingest.accepted_names must be {', '.join(VITALS_INGEST_NAMES)}")
+    bounds_raw = _mapping(ingest, "bounds")
+    _require(set(bounds_raw) == set(VITALS_INGEST_NAMES), "operations.vitals.ingest.bounds names every accepted metric")
+    bounds = {name: _positive_decimal(bounds_raw, name, "operations.vitals.ingest.bounds") for name in VITALS_INGEST_NAMES}
+    _require(ingest.get("ci_builds_counted") is False, "operations.vitals.ingest: CI builds are never counted")
+    return VitalsParams(budgets=budgets, statistic="nearest-rank-p75", window_days=_integer(vitals, "window_days", minimum=1),
+                        min_samples=_integer(vitals, "min_samples", minimum=1), form_factors=tuple(sorted(form_factors)),
+                        builds_per_window=1, accepted_names=tuple(sorted(names)), bounds=bounds, ci_build_prefix=_text(ingest, "ci_build_prefix"))
+
+
+def _parse_dr(operations: Mapping[str, Any]) -> DrParams:
+    dr = _mapping(operations, "dr")
+    _operations_provisional(dr, "operations.dr")
+    _text(dr, "record")
+    _text(dr, "owner")
+    rpo, rto, drill, backups = (_mapping(dr, key) for key in ("rpo", "rto", "drill", "backups"))
+    _require(rpo.get("pitr_state") in ("UNVERIFIED", "off", "on"), "operations.dr.rpo.pitr_state must be UNVERIFIED, off or on")
+    _require(isinstance(backups.get("on_demand_per_release"), bool), "operations.dr.backups.on_demand_per_release must be a boolean")
+    return DrParams(
+        rpo_pitr_off_hours=_integer(rpo, "pitr_off_hours", minimum=1), rpo_pitr_on_minutes=_integer(rpo, "pitr_on_minutes", minimum=1),
+        pitr_state=rpo["pitr_state"], rto_database_hours=_integer(rto, "database_tier_hours", minimum=1),
+        drill_cadence=_text(drill, "cadence"), drill_also_before=_text(drill, "also_before"), drill_environment=_text(drill, "environment"),
+        drill_teardown=_text(drill, "teardown"), backup_retention_count=_integer(backups, "retention_count", minimum=1),
+        on_demand_backup_per_release=backups["on_demand_per_release"], row_count_tolerance=_integer(dr, "row_count_tolerance", minimum=0),
+    )
+
+
+def _parse_operations(raw: Mapping[str, Any], *, decisions: Mapping[str, Any]) -> OperationsParams:
+    """Package v9 operations (design E4(a), L2726-2727: "windows and counting rules MUST still be fixed in the
+    configuration package before any row is reported [Decision D-06]"). Every field is required and typed."""
+    operations = _mapping(raw, "operations")
+    _operations_provisional(operations, "operations")
+    _require(isinstance(decisions.get("D-06"), dict) and "operations.slo" in (decisions["D-06"].get("operator_values") or []),
+             "owner_decisions.D-06.operator_values must name operations.slo (the SLO values are operator policy under D-06)")
+    slo = _mapping(operations, "slo")
+    _operations_provisional(slo, "operations.slo")
+    _text(slo, "record")
+    _text(slo, "provisional_until")
+    policies_raw = _mapping(slo, "burn_policies")
+    _require(set(policies_raw) == {"page", "ticket"}, "operations.slo.burn_policies names page and ticket")
+    policies = {}
+    for name in ("page", "ticket"):
+        policy = _mapping(policies_raw, name)
+        _require(set(policy) == {"burn_rate", "window_hours", "confirm_minutes", "severity"} and policy.get("severity") in SEVERITIES,
+                 f"operations.slo.burn_policies.{name} is {{burn_rate, window_hours, confirm_minutes, severity}}")
+        policies[name] = {"burn_rate": _positive_decimal(policy, "burn_rate", f"operations.slo.burn_policies.{name}"),
+                          "window_hours": _integer(policy, "window_hours", minimum=1),
+                          "confirm_minutes": _integer(policy, "confirm_minutes", minimum=1), "severity": policy["severity"]}
+    entries_raw = slo.get("entries")
+    _require(isinstance(entries_raw, list) and bool(entries_raw), "operations.slo.entries must be a non-empty list")
+    entries = tuple(_parse_slo_entry(entry, raw=raw) for entry in entries_raw)
+    _require(len({entry.id for entry in entries}) == len(entries), "operations.slo.entries ids must be unique")
+    return OperationsParams(version=_text(operations, "version"), slo=entries, burn_policies=policies,
+                            report_first_days=_integer(slo, "report_first_days", minimum=1), vitals=_parse_vitals(operations),
+                            dr=_parse_dr(operations))
+
+
 def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bool) -> ConfigPackage:
     _require(isinstance(raw, dict), "the file must hold a JSON object")
     _require(raw.get("package") == PACKAGE_NAME, f"'package' must be '{PACKAGE_NAME}'")
@@ -2117,6 +2500,7 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
     v3_params: V3Params | None = None
     ehmf_params: "EhmfParams | None" = None
     ranking_params: "RankingParams | None" = None
+    operations_params: "OperationsParams | None" = None
     if schema_version >= 2:
         supersedes = _mapping(raw, "supersedes")
         _text(supersedes, "package_version")
@@ -2142,6 +2526,8 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
             from app.core.phase8_settings import check_phase8_package
 
             check_phase8_package(raw)
+        if schema_version >= OPERATIONS_SCHEMA_VERSION:
+            operations_params = _parse_operations(raw, decisions=decisions)
         d12 = decisions.get("D-12")
         _require(isinstance(d12, dict), "owner_decisions.D-12 must be an object in package v2")
         if d12.get("state") == "open":
@@ -2191,6 +2577,7 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
         v3=v3_params,
         ehmf=ehmf_params,
         ranking=ranking_params,
+        operations=operations_params,
     )
 
 

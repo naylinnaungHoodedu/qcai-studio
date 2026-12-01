@@ -1,13 +1,13 @@
 {
  "report": "qcai-ranking-replay",
  "format_version": 1,
- "created_at": "2026-11-25T14:13:32Z",
- "commit": "c8f1c7034df6130c0ce4909beffffb8638f048e9",
+ "created_at": "2026-12-01T05:27:58Z",
+ "commit": "7a9812943c1507651ea669f08b27a0a8a34ffca2",
  "evidence_class": "engineering measurement on synthetic streams, not E4 results (invariant 9; Table XVII MR-1..MR-3 not asserted)",
  "pins": {
   "config_package": {
-   "version": "8.0.0",
-   "sha256": "c14d28f110f0ddcf89aab4717ccd5e6555cba15ad6a266468b67b662229d1904"
+   "version": "9.0.0",
+   "sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467"
   },
   "ranking_parameters": {
    "version": "ranking-params-v1",
@@ -222,7 +222,7 @@
    "apps/api/app/services/ranking/quality.py": "6ac10964a71d3044f01df35fee1aafe3095099c5b870c7decd28a99f767fa52e",
    "apps/api/app/services/ranking/recommission.py": "80dbea4db54956283cd365ee2e7d001a8f2c212f6f8d399a7055d67f5e15a8c4",
    "apps/api/app/services/ranking/replay.py": "747ad144c4cbc4e7fc339f7abd7a4e2c4eb7917b5121ebbff544d149ec18cc67",
-   "apps/api/app/services/ranking/scan.py": "5a81ac14d307c8deb8da28f9694e62dac0d4348b67d4aa44a71cf683da02241b",
+   "apps/api/app/services/ranking/scan.py": "59a13064ad02791d45cd708b6b7178b10c27dac454b390a4777416d816d9321c",
    "apps/api/app/services/ranking/score.py": "1d46c752f2a78b1f5689b59f32e81901113bf286aa5e4cf5d7f6ea66ef196970",
    "apps/api/app/services/ranking/selection.py": "3fe91a08fbd69ec69bb5b1ae45b2e31a23e43ec901e5777201987f0399d7ec88",
    "apps/api/app/services/ranking/signals.py": "12bf913428a926d951aecb501ee30e7d8d7bfecf10efe41aad8e7f551501bcd9",
@@ -230,9 +230,9 @@
    "apps/api/app/services/ranking/synthetic.py": "29736e7b34ba0d5f2d0eef84dc50a2509f36a7cf5effc411d1e5e39714170177",
    "apps/api/app/services/ranking/trust.py": "400c9c4d1b59c5771e760b5154ce597f5fcca4773a0ea4e399c146e9f22389d6",
    "apps/api/app/services/ranking/types.py": "c6b5924d928108b6754e60389df31d39e527b9eb3447f4aac23ad2e737dcbd21",
-   "apps/api/app/services/ranking/vocabulary.py": "615635165483f0bf555c825158eea333ae477a25ec7d91e8aeaeb03fa3a58656",
+   "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "scripts/run_ranking_replay.py": "6830e5d2bd68ee395c406fde7f9d02a9829b65b8893fdbe8c3ae167fb1e7ed94"
   },
-  "sha256": "fc8451abb76fbcce90a120bb7e86ee6152436e32204dd1b8ebc1d9302ca6f224"
+  "sha256": "10f27087b18ef3a81b205bce2c8dc8497e3a5078e5cd9f625c34198de7ea9e03"
  }
 }

@@ -8,7 +8,7 @@ from typing import Any
 
 from google.cloud.sql.connector import Connector, IPTypes
 import pg8000.dbapi
-from sqlalchemy import create_engine, event, exc as sa_exc
+from sqlalchemy import create_engine, event, exc as sa_exc, log as sa_log
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -218,6 +218,60 @@ def treat_dead_sockets_as_disconnects(engine: Engine) -> None:
     engine.dialect.do_ping = do_ping  # type: ignore[method-assign]
 
 
+# SQLAlchemy's pool logs these, with the traceback, when closing a connection raises (pool.base.Pool._close_connection).
+_POOL_CLOSE_MESSAGES = ("Exception closing connection", "Exception terminating connection")
+
+
+def _dead_socket_error(error: BaseException | None) -> BaseException | None:
+    """The socket error (an OSError: a reset, a broken pipe, a TLS error) in an exception's cause and context chain."""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen and len(seen) < 10:
+        if isinstance(error, OSError):
+            return error
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return None
+
+
+class DeadConnectionCloseFilter(logging.Filter):
+    """DI-21: the pool's ERROR on closing a connection whose socket is already dead becomes one WARNING.
+
+    After a pre-ping finds a dead socket (db.pool.dead_socket), the pool closes that connection, and pg8000's close
+    writes to the dead socket and raises (InterfaceError "network error" from the OSError), which the pool logs at
+    ERROR with its traceback. No request fails, but that line would trip any ERROR-severity alert (the R1.3 idle check,
+    2026-11-19). This filter, on the pool's own logger, drops exactly that record (a close or terminate message whose
+    exception chain holds a socket error) and logs db.pool.dead_connection_closed at WARNING instead. Any other close
+    failure keeps its ERROR."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno < logging.ERROR or not record.exc_info or not isinstance(record.msg, str):
+            return True
+        if not record.msg.startswith(_POOL_CLOSE_MESSAGES):
+            return True
+        error = record.exc_info[1]
+        dead = _dead_socket_error(error)
+        if dead is None:
+            return True
+        LOGGER.warning(
+            "A pooled database connection's socket was already dead when the pool closed it",
+            extra={FIELDS: {"event": "db.pool.dead_connection_closed", "error": type(error).__name__, "cause": type(dead).__name__}},
+        )
+        return False
+
+
+def pool_logger_name(engine: Engine) -> str:
+    """The logger SQLAlchemy's pool of this engine logs on: sqlalchemy.pool.impl.<PoolClass> (no echo_pool, no
+    pool_logging_name), the name the R1.3 idle check saw (sqlalchemy.pool.impl.QueuePool)."""
+    return sa_log._qual_logger_name_for_cls(type(engine.pool))
+
+
+def filter_dead_connection_closes(engine: Engine) -> None:
+    """Install DeadConnectionCloseFilter on the logger of the engine's pool (once per logger)."""
+    logger = logging.getLogger(pool_logger_name(engine))
+    if not any(isinstance(item, DeadConnectionCloseFilter) for item in logger.filters):
+        logger.addFilter(DeadConnectionCloseFilter())
+
+
 # PEP 249 classes by SQLSTATE class, as psycopg raises them. pg8000, the production driver, has two interfaces that
 # raise different classes. Production connects through the Cloud SQL connector, whose adapter calls
 # pg8000.dbapi.connect: that interface raises every server error as a plain DatabaseError, 23505 included. A
@@ -303,6 +357,7 @@ else:
 
 if settings.database_url.startswith(("postgresql", "postgres")):
     treat_dead_sockets_as_disconnects(engine)
+filter_dead_connection_closes(engine)
 
 if settings.database_url.startswith("sqlite"):
     @event.listens_for(engine, "connect")

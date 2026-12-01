@@ -246,7 +246,9 @@ def test_the_ranking_schema_number_is_one_constant_and_no_schema_rule_compares_w
     # and bound follow it, and the shipped package carries the same number as its schema and its major.
     first = load_config_package(V7_PACKAGE_PATH, governed=True)
     assert RANKING_SCHEMA_VERSION == RANKING_FIRST_MAJOR == first.schema_version
-    assert PACKAGE.schema_version == LATEST_SCHEMA_VERSION == LEARNER_SCHEMA_VERSION
+    # Since Phase 11 (design E4 QC-03) a later package bump edits nothing here: the shipped schema is LATEST_SCHEMA_VERSION,
+    # at or after the learner schema, and LATEST_SCHEMA_VERSION is assigned from the newest named schema constant.
+    assert PACKAGE.schema_version == LATEST_SCHEMA_VERSION >= LEARNER_SCHEMA_VERSION
     assert first.package_version == f"{RANKING_FIRST_MAJOR}.0.0" and V7_PACKAGE_PATH.name == f"v{RANKING_FIRST_MAJOR}.json"
     assert DEFAULT_PACKAGE_PATH.name == f"v{LATEST_SCHEMA_VERSION}.json" and PACKAGE.ranking == first.ranking
     assert EHMF_SCHEMA_VERSION == 6
@@ -254,7 +256,11 @@ def test_the_ranking_schema_number_is_one_constant_and_no_schema_rule_compares_w
     assigned = {target.id: node.value for node in loader.body if isinstance(node, ast.Assign) for target in node.targets
                 if isinstance(target, ast.Name)}
     assert isinstance(assigned["RANKING_SCHEMA_VERSION"], ast.Name) and assigned["RANKING_SCHEMA_VERSION"].id == "RANKING_FIRST_MAJOR"
-    assert isinstance(assigned["LATEST_SCHEMA_VERSION"], ast.Name) and assigned["LATEST_SCHEMA_VERSION"].id == "LEARNER_SCHEMA_VERSION"
+    schema_numbers = {name: value.value for name, value in assigned.items() if name.endswith("_SCHEMA_VERSION")
+                      and isinstance(value, ast.Constant) and isinstance(value.value, int)}
+    latest = assigned["LATEST_SCHEMA_VERSION"]
+    assert isinstance(latest, ast.Name) and latest.id in schema_numbers and schema_numbers[latest.id] == max(schema_numbers.values())
+    assert schema_numbers[latest.id] == LATEST_SCHEMA_VERSION and schema_numbers["LEARNER_SCHEMA_VERSION"] == LEARNER_SCHEMA_VERSION
     for path in (API_ROOT / "app" / "core" / "config_package.py", API_ROOT / "app" / "services" / "v3" / "package_check.py",
                  API_ROOT / "app" / "services" / "v3" / "contracts.py", REPO_ROOT / "scripts" / "config_package.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))

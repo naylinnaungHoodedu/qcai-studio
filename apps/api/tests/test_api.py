@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import logging
 from pathlib import Path
 import re
@@ -1292,7 +1294,7 @@ def test_legacy_upgrade_window_is_closed_by_default():
     assert response.json() == {"upgraded": False, "guest_token": None, "csrf": None}
 
 
-def test_legacy_upgrade_reissues_a_never_public_id_once_and_logs_only_a_hash(legacy_window, caplog):
+def test_legacy_upgrade_reissues_a_never_public_id_once_and_logs_no_reference_to_it(legacy_window, caplog):
     legacy_id = f"guest-{uuid4()}"
     with caplog.at_level("WARNING"):
         first = _upgrade(legacy_id)
@@ -1302,8 +1304,12 @@ def test_legacy_upgrade_reissues_a_never_public_id_once_and_logs_only_a_hash(leg
     guest = verify_guest_token(first.json()["guest_token"], legacy_window)
     assert guest is not None and guest.guest_id == legacy_id and guest.csrf == first.json()["csrf"]
     assert second.json()["upgraded"] is False
-    assert any("Legacy guest upgraded ref=" in message for message in caplog.messages)
-    assert not any(legacy_id in message for message in caplog.messages)
+    upgraded = [record for record in caplog.records if getattr(record, "json_fields", {}).get("event") == "guest.legacy_upgraded"]
+    assert [record.getMessage() for record in upgraded] == ["Legacy guest upgraded"]
+    # Phase 11 (design E18): neither the id nor the unsalted digest of it that the line carried before ("ref=").
+    reference = hashlib.sha256(legacy_id.encode("utf-8")).hexdigest()[:12]
+    logged = caplog.text + json.dumps([getattr(record, "json_fields", {}) for record in caplog.records], default=str)
+    assert legacy_id not in logged and reference not in logged
 
 
 def test_legacy_id_from_a_public_response_cannot_be_upgraded(legacy_window):

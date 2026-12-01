@@ -96,14 +96,20 @@ def test_phase8_package_v8_preserves_v7_contracts_and_hash_chain():
     from app.services.learner_record_sync import ASSESSMENT_LIMIT, ASSESSMENT_WINDOW, MAX_ISSUED_REPLICAS
     from app.services.learner_record_shadow import COMPLETION_THRESHOLD, PLANNER_BUDGET_MS
 
+    # Since Phase 11 (design E4 QC-03) the Phase 8 package is the package file whose `phase` is "8", not the shipped one,
+    # so a later bump edits nothing here: _check_phase8_package_lineage reads every version from the package files.
     previous = config_package.load_config_package(config_package.V7_PACKAGE_PATH, governed=True)
     assert previous.package_version == "7.0.0" and previous.hash_verified and not previous.is_default_path
     assert config_package.EHMF_SCHEMA_VERSION == EHMF_FIRST_MAJOR == 6
     assert previous.schema_version == config_package.RANKING_SCHEMA_VERSION == RANKING_FIRST_MAJOR == 7
-    latest = config_package.load_config_package(config_package.DEFAULT_PACKAGE_PATH, governed=True)
+    packages = _package_files()
+    _check_phase8_package_lineage({}, packages, config_package.LATEST_SCHEMA_VERSION)
+    shipped = config_package.load_config_package(config_package.DEFAULT_PACKAGE_PATH, governed=True)
+    assert shipped.schema_version == config_package.LATEST_SCHEMA_VERSION and shipped.is_default_path and shipped.hash_verified
+    phase8_path = config_package.PACKAGE_DIRECTORY / f"v{_phase_package(packages, '8')}.json"
+    latest = config_package.load_config_package(phase8_path, governed=True)
     after = latest.raw
-    assert latest.schema_version == config_package.LATEST_SCHEMA_VERSION == config_package.LEARNER_SCHEMA_VERSION == 8
-    assert latest.package_version == "8.0.0" and latest.is_default_path and latest.hash_verified
+    assert latest.schema_version == config_package.LEARNER_SCHEMA_VERSION and latest.hash_verified
     assert after["supersedes"]["package_version"] == previous.package_version
     assert after["supersedes"]["sha256"] == previous.sha256
     assert latest.ehmf == previous.ehmf and latest.ehmf is not None
@@ -135,13 +141,46 @@ def test_phase8_package_v8_preserves_v7_contracts_and_hash_chain():
     assert match and int(match[1]) == CLIENT_CAS_RETRIES
 
 
-@pytest.mark.parametrize("version", [0, 9, True])
+def _package_files(directory=config_package.PACKAGE_DIRECTORY):
+    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
+    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
+            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+
+
+def _phase_package(packages, phase):
+    """The number of the one package file whose top-level `phase` is `phase`."""
+    numbers = [number for number, raw in packages.items() if raw.get("phase") == phase]
+    assert len(numbers) == 1, (phase, numbers)
+    return numbers[0]
+
+
+def _check_phase8_package_lineage(texts, packages, latest):
+    """Phase 11 (design E4 QC-03): the Phase 8 package is the one package file whose `phase` is "8"; it is schema
+    LEARNER_SCHEMA_VERSION, 8.0.0, and supersedes v7 (its version and canonical sha256). The shipped package is the
+    newest file, schema `latest` (>= LEARNER_SCHEMA_VERSION), version f"{latest}.0.0", and keeps the Phase 8 learner
+    policy. Pure: the test passes the tree's package files, the Phase 11 dry run a package set one version on (`texts`
+    is unused here and kept for the shared signature)."""
+    eight = _phase_package(packages, "8")
+    phase8, shipped = packages[eight], packages[latest]
+    assert latest == max(packages) and eight <= latest, (eight, latest, sorted(packages))
+    assert phase8["schema_version"] == eight == config_package.LEARNER_SCHEMA_VERSION and phase8["package_version"] == f"{eight}.0.0"
+    seven = packages[eight - 1]
+    assert phase8["supersedes"]["package_version"] == seven["package_version"] == "7.0.0"
+    assert phase8["supersedes"]["sha256"] == config_package.canonical_sha256(seven)
+    assert shipped["schema_version"] == latest >= config_package.LEARNER_SCHEMA_VERSION
+    assert shipped["package_version"] == f"{latest}.0.0"
+    assert shipped["learner"] == phase8["learner"]
+
+
+@pytest.mark.parametrize("version", [0, config_package.LATEST_SCHEMA_VERSION + 1, True])
 def test_phase8_loader_refuses_schema_versions_outside_the_latest_bound(version):
+    # Since Phase 11 (design E4 QC-03) the bound is LATEST_SCHEMA_VERSION, read from the loader, not the literal 8.
+    latest = config_package.LATEST_SCHEMA_VERSION
     path = config_package.DEFAULT_PACKAGE_PATH
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert config_package.parse_config_package(raw, path=path, sha256="", hash_verified=False).schema_version == 8
+    assert config_package.parse_config_package(raw, path=path, sha256="", hash_verified=False).schema_version == latest
     raw["schema_version"] = version
-    with pytest.raises(config_package.ConfigPackageError, match="schema_version.*integer from 1 to 8"):
+    with pytest.raises(config_package.ConfigPackageError, match=f"schema_version.*integer from 1 to {latest}"):
         config_package.parse_config_package(raw, path=path, sha256="", hash_verified=False)
 
 

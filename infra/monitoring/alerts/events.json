@@ -1,0 +1,378 @@
+{
+  "description": "Alert policies from the alerting filters of infra/cloudrun/observability.md and the stop-the-line triggers (infra/monitoring/stop-the-line.md). One runbook per policy: infra/cloudrun/runbooks/<id>.md. Not created (a cloud write, D-05).",
+  "alerts": [
+    {
+      "id": "delivered-v1-hard-failure",
+      "title": "Stop the line: a V1 hard failure delivered",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 4 SLIs",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/delivered-v1-hard-failure.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.v1.run\" AND jsonPayload.final=\"deliver\" AND jsonPayload.hard_fail=true"
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.v1.legacy_guard_withheld\" AND jsonPayload.check_id=(\"V1.1\" OR \"V1.2\")"
+        }
+      ]
+    },
+    {
+      "id": "learner-state-in-evidential-prompt",
+      "title": "Stop the line: learner state in an evidential prompt",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 5 SLIs (a stop)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/learner-state-in-evidential-prompt.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"gateway.stopped\" AND jsonPayload.reason=\"payload_violation\""
+        }
+      ]
+    },
+    {
+      "id": "secret-or-licensed-text-in-logs",
+      "title": "Stop the line: licensed text or a secret in logs",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 5 SLIs (a stop)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/secret-or-licensed-text-in-logs.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"gateway.stopped\" AND jsonPayload.reason=\"secret_in_logs\""
+        },
+        {
+          "kind": "external",
+          "source": "GitHub Actions: the research-log scan step of cs595-quality-gates (scripts/scan_research_logs.py --repo --require-zero) fails on main",
+          "query": "gh run list --workflow cs595-quality-gates --branch main --limit 1"
+        }
+      ]
+    },
+    {
+      "id": "governance-override",
+      "title": "Stop the line: corpus governance overridden",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 1 filters",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/governance-override.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"startup\" AND jsonPayload.governance_enforced=false"
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event_type=\"config.override\" AND jsonPayload.details.corpus_governance_disabled:*"
+        }
+      ]
+    },
+    {
+      "id": "red-main",
+      "title": "Stop the line: main is red",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 1 (CI pass rate)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/red-main.md",
+      "conditions": [
+        {
+          "kind": "external",
+          "source": "GitHub Actions: the latest cs595-quality-gates run on main did not succeed",
+          "query": "gh run list --workflow cs595-quality-gates --branch main --limit 1"
+        }
+      ]
+    },
+    {
+      "id": "sustained-cusum-alarm",
+      "title": "Stop the line (plan recommendation): a sustained CUSUM alarm",
+      "origin": "infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 9 SLIs (drift)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/sustained-cusum-alarm.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"ranking.sustained_alarm\""
+        }
+      ]
+    },
+    {
+      "id": "service-outage",
+      "title": "Outage: the API or frontend /ready check fails",
+      "origin": "plan 13.8 SEV-1 (outage); infra/monitoring/uptime/checks.json",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/service-outage.md",
+      "conditions": [
+        {
+          "kind": "uptime_failure",
+          "check": "api-ready",
+          "duration_minutes": 5
+        },
+        {
+          "kind": "uptime_failure",
+          "check": "frontend-ready",
+          "duration_minutes": 5
+        }
+      ]
+    },
+    {
+      "id": "config-override",
+      "title": "A configuration override outside development",
+      "origin": "infra/cloudrun/observability.md, Phase 1 to Phase 11 overrides",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/config-override.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event_type=\"config.override\" AND NOT jsonPayload.details.corpus_governance_disabled:*"
+        }
+      ]
+    },
+    {
+      "id": "startup-integrity",
+      "title": "Start-up integrity: span ids, manifest drift and unavailable components",
+      "origin": "infra/cloudrun/observability.md, Phase 2 to Phase 9 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/startup-integrity.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"startup\" AND (jsonPayload.duplicate_span_ids>0 OR jsonPayload.manifest_drift>0)"
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=(\"tutor.v1.unavailable\" OR \"tutor.v2.unavailable\" OR \"v3.unavailable\" OR \"ehmf.unavailable\" OR \"ranking.unavailable\")"
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=(\"tutor.v2.on_downgraded\" OR \"gateway.retired_setting\")"
+        }
+      ]
+    },
+    {
+      "id": "chain-integrity",
+      "title": "Audit-chain integrity: the security log, the response ledger and the gold chain",
+      "origin": "infra/cloudrun/observability.md, Phase 1, Phase 3 and Phase 6 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/chain-integrity.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "job",
+          "filter": "jsonPayload.job=\"security_log\" AND jsonPayload.status!=\"ok\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "job",
+          "filter": "jsonPayload.job=\"response_ledger\" AND jsonPayload.status!=\"ok\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"v3.gold_verified\" AND jsonPayload.problem_count>0"
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event_type:* AND jsonPayload.recorded=false"
+        }
+      ]
+    },
+    {
+      "id": "retention-job-failed",
+      "title": "The retention job failed",
+      "origin": "infra/cloudrun/observability.md, Phase 1 filters",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/retention-job-failed.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "job",
+          "filter": "jsonPayload.job=\"retention\" AND jsonPayload.status=\"failed\""
+        }
+      ]
+    },
+    {
+      "id": "ledger-integrity",
+      "title": "Response-ledger conflicts and non-public spans excluded",
+      "origin": "infra/cloudrun/observability.md, Phase 3 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/ledger-integrity.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.ledger.conflict\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"tutor.evidence.non_public_excluded\""
+        }
+      ]
+    },
+    {
+      "id": "database-connectivity",
+      "title": "Cloud SQL connect timeouts and keepalive gaps",
+      "origin": "infra/cloudrun/observability.md, Phase 3 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/database-connectivity.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"db.connect.timeout\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"db.connect.keepalive_unset\""
+        }
+      ]
+    },
+    {
+      "id": "gateway-spend-cap",
+      "title": "Spend at cap (AC-11-8) and the 80% budget event",
+      "origin": "infra/cloudrun/observability.md, Phase 5 and Phase 11 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/gateway-spend-cap.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"gateway.budget_exhausted\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"gateway.budget_alert\""
+        }
+      ]
+    },
+    {
+      "id": "gateway-stop",
+      "title": "Model gateway stopped, unshared, unread or its stores unavailable",
+      "origin": "infra/cloudrun/observability.md, Phase 5 and Phase 11 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/gateway-stop.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"gateway.stopped\" AND jsonPayload.reason=\"budget_breach\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=(\"gateway.stop_unshared\" OR \"gateway.stop_unread\" OR \"gateway.budget_unavailable\" OR \"gateway.rate_limit_unavailable\" OR \"gateway.egress_refused\")"
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event_type=\"gateway.stop_cleared\""
+        }
+      ]
+    },
+    {
+      "id": "review-loop-stop",
+      "title": "A V3, ranking or EHMF stop, or a stop that cannot be read",
+      "origin": "infra/cloudrun/observability.md, Phase 6, Phase 7 and Phase 9 SLIs",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/review-loop-stop.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"v3.stop\" AND jsonPayload.active=true"
+        },
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=(\"v3.stop_unread\" OR \"ranking.stop\" OR \"ranking.stop_unread\" OR \"ehmf.stop\" OR \"ehmf.stop_unread\")"
+        }
+      ]
+    },
+    {
+      "id": "shadow-pipeline-faults",
+      "title": "Shadow pipeline faults, V1 latency and the bound-claim ratio",
+      "origin": "infra/cloudrun/observability.md, Phase 3 and Phase 4 SLIs",
+      "severity": "SEV-3",
+      "notification": "sev3-ticket",
+      "runbook": "infra/cloudrun/runbooks/shadow-pipeline-faults.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=(\"tutor.two_pass.shadow_failed\" OR \"tutor.two_pass.render_failed\" OR \"tutor.v1.checker_unavailable\" OR \"tutor.ledger.append_deferred\")"
+        },
+        {
+          "kind": "metric_threshold",
+          "metric": "v1-latency",
+          "aggregation": "p95",
+          "comparator": ">",
+          "value": "250",
+          "package_value": "v1.p95_budget_ms",
+          "duration_minutes": 5
+        },
+        {
+          "kind": "metric_ratio_threshold",
+          "numerator": "shadow-ratio-bound",
+          "denominator": "shadow-ratio-proposed",
+          "comparator": "<",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "x5-event",
+      "title": "An X5 event: a model change or a CUSUM alarm raises the audit rate",
+      "origin": "infra/cloudrun/observability.md, Phase 6 SLIs",
+      "severity": "SEV-3",
+      "notification": "sev3-ticket",
+      "runbook": "infra/cloudrun/runbooks/x5-event.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "any",
+          "filter": "jsonPayload.event=\"v3.x5_event\""
+        }
+      ]
+    }
+  ],
+  "search_only": [
+    {
+      "resource": "frontend",
+      "filter": "severity>=ERROR",
+      "note": "search only: finds frontend server errors in Logs Explorer (observability.md, frontend server); never a metric or an alert"
+    },
+    {
+      "resource": "frontend",
+      "filter": "jsonPayload.digest=\"<digest>\"",
+      "note": "search only: finds the entry for a digest seen in the browser (logger frontend, outside app/core/log_events.py); never a metric or an alert"
+    }
+  ]
+}

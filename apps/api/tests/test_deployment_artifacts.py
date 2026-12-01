@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -18,7 +19,8 @@ def _read_text(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def _run_worker_entrypoint(module_name: str) -> tuple[bool, str]:
+def _run_worker_entrypoint(module_name: str, timeout: float = 6) -> tuple[bool, str]:
+    # The long-running workers loop until stopped, so a short timeout ends them; a one-shot job passes a bound it must finish within.
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     try:
@@ -29,7 +31,7 @@ def _run_worker_entrypoint(module_name: str) -> tuple[bool, str]:
             stderr=subprocess.STDOUT,
             text=True,
             env=env,
-            timeout=6,
+            timeout=timeout,
         )
         return False, completed.stdout
     except subprocess.TimeoutExpired as exc:
@@ -41,20 +43,19 @@ def _run_worker_entrypoint(module_name: str) -> tuple[bool, str]:
 
 
 def test_worker_entrypoints_start_cleanly():
-    expected_output = {
-        "app.workers.ingestion": "ingestion worker starting",
-        "app.workers.rag": "rag worker starting",
-        "app.workers.analytics": "analytics worker starting",
-    }
-
-    for module_name, expected_message in expected_output.items():
-        timed_out, output = _run_worker_entrypoint(module_name)
+    # Each worker logs its start as one JSON line: a constant message, the worker's name in a field (Phase 11 design E18).
+    for worker in ("ingestion", "rag", "analytics"):
+        timed_out, output = _run_worker_entrypoint(f"app.workers.{worker}")
         assert "Traceback" not in output
-        assert timed_out or expected_message in output
+        started = [json.loads(line) for line in output.splitlines() if line.startswith("{") and '"worker.starting"' in line]
+        assert timed_out or [(entry["message"], entry["worker"]) for entry in started] == [("Worker starting", worker)]
 
 
 def test_seed_demo_worker_exits_cleanly():
-    timed_out, output = _run_worker_entrypoint("app.workers.seed_demo")
+    # seed_demo is a one-shot job that must exit by itself: its bound is generous, because its cold start (the database and
+    # Cloud SQL connector imports) alone takes about 4 s on the Windows workstation, where 6 s timed it out spuriously. A
+    # hang still fails.
+    timed_out, output = _run_worker_entrypoint("app.workers.seed_demo", timeout=60)
 
     assert timed_out is False
     assert "Traceback" not in output

@@ -153,6 +153,7 @@ ROUTE_POLICIES: dict[tuple[str, str], RoutePolicy] = {
     ("POST", "/analytics/events"): _p(PRINCIPAL, CALLER),
     ("POST", "/analytics/public-web-vitals"): _p(PUBLIC, NONE, "Anonymous browser metrics; rate-limited."),
     ("GET", "/analytics/public-web-vitals/summary"): _p(PUBLIC, NONE, "Aggregates only."),
+    ("GET", "/analytics/public-web-vitals/budget"): _p(PUBLIC, NONE, "Aggregates only."),
     # Administration
     ("POST", "/admin/rebuild-content"): _p(STAFF),
     ("POST", "/admin/guest-revocations"): _p(ADMIN, NONE, "Recorded as a security event."),

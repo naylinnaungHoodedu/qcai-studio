@@ -18,6 +18,7 @@ from app.core.config_package import (
     DEFAULT_PACKAGE_PATH,
     EHMF_SCHEMA_VERSION,
     LATEST_SCHEMA_VERSION,
+    OPERATIONS_SCHEMA_VERSION,
     RANKING_SCHEMA_VERSION,
     V1_PACKAGE_PATH,
     V2_PACKAGE_PATH,
@@ -26,10 +27,12 @@ from app.core.config_package import (
     V5_PACKAGE_PATH,
     V6_PACKAGE_PATH,
     V7_PACKAGE_PATH,
+    V8_PACKAGE_PATH,
     WIRED_GENERATORS,
     ConfigPackageError,
     canonical_sha256,
     load_config_package,
+    parse_config_package,
     recorded_sha256,
 )
 from app.services.retrieval_p1 import QUERY_STOPWORDS, SCORE_FLOOR, SCORE_FLOOR_VERSION
@@ -47,6 +50,8 @@ V5_RAW = json.loads(V5_PACKAGE_PATH.read_text(encoding="utf-8"))
 # Package v6 (Phase 7), readable for one release after Phase 9 (DI-126): the v6 tests below read it explicitly.
 V6_RAW = json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))
 V7_RAW = json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))
+# Package v8 (Phase 8), readable for one release after Phase 11 (DI-151): the v9 tests below read it explicitly.
+V8_RAW = json.loads(V8_PACKAGE_PATH.read_text(encoding="utf-8"))
 
 
 def _write(tmp_path: Path, payload: dict, *, sidecar: str | None = None) -> Path:
@@ -67,8 +72,9 @@ def test_the_shipped_package_validates_and_matches_its_hash():
     assert package.hash_verified and package.is_default_path and package.package_version == f"{LATEST_SCHEMA_VERSION}.0.0"
     assert package.schema_version == LATEST_SCHEMA_VERSION and package.tutor_pipeline is not None and package.v1 is not None
     assert package.gateway is not None and package.v2 is not None and package.tools is not None and package.v3 is not None
-    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V7_RAW)
+    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V8_RAW)
     assert package.sha256 == recorded_sha256(DEFAULT_PACKAGE_PATH) == canonical_sha256(RAW)
+    assert package.operations is not None and package.gateway.monthly_units is not None
     assert package.span_scheme == "span-v2" and package.abstention.provisional is True
     # The image copies apps/api/app, so the package ships inside it (the Dockerfile has no other path for it).
     assert DEFAULT_PACKAGE_PATH.is_relative_to(REPO_ROOT / "apps" / "api" / "app")
@@ -608,7 +614,7 @@ def test_v4_structural_errors_always_stop_the_load(tmp_path, edit):
     # The retained packages and the shipped package apply the v4 checks. The schema_version=5 assignment has no
     # effect on v5, so use the first invalid schema for that case.
     _the_unedited_copies_load(tmp_path)
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
         payload = json.loads(json.dumps(base))
         edit(payload)
         if base is V5_RAW and payload == base:
@@ -893,7 +899,7 @@ def test_v5_structural_errors_always_stop_the_load(tmp_path, edit):
     # registry x-triggers-v2 and schema_version 6 are v6's own values (no edit there), and v6 takes V3 severity from
     # ehmf.weights, so it has no severity.E to remove (test_the_v5_edits_v6_changes_are_exactly_the_three_it_makes).
     _the_unedited_copies_load(tmp_path)
-    for base in (V5_RAW, V6_RAW, V7_RAW, RAW):
+    for base in (V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
         if base is not V5_RAW and not _v5_edit_applies_to_v6(edit, base):
             continue
         payload = json.loads(json.dumps(base))
@@ -915,7 +921,7 @@ def _v5_edit_applies_to_v6(edit, base=V6_RAW) -> bool:
 
 def _the_unedited_copies_load(tmp_path: Path) -> None:
     """The control: each base, written as the edited copies are, loads, so a refusal is the edit's."""
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
         load_config_package(_write(tmp_path, json.loads(json.dumps(base))), governed=False)
 
 
@@ -971,3 +977,250 @@ def test_the_v3_start_up_check_runs_from_the_image_layout(monkeypatch):
     assert v3_service.V3_UNAVAILABLE_REASON is None
     assert image.check_v3_package(package, structural=False) == []
     assert image.check_v3_package(package, structural=True) == [f"v3.critical_claims.fixture: {package.v3.critical_fixture} is missing"]
+
+
+# --- Package v9 (Phase 11) ---
+
+# A non-fake member for the tests that settle every provider decision (as test_gateway_registry.py does).
+HTTP_MEMBER = {"adapter_id": "test-http-v1", "family": "test-family", "provider": "test-provider", "model_id": "test-model",
+               "model_version": "2026-11-21", "capabilities": ["verify"], "caps": {"max_tokens": 256, "timeout_ms": 500, "max_retries": 1},
+               "cost_units_per_call": 1, "endpoint": "https://verifier.invalid/v1", "auth_header": "x-api-key", "secret_ref": "TEST_KEY"}
+
+
+def _parse(payload: dict):
+    return parse_config_package(payload, path=DEFAULT_PACKAGE_PATH, sha256="0" * 64, hash_verified=False)
+
+
+def _v9(edit=None) -> dict:
+    payload = json.loads(json.dumps(RAW))
+    if edit is not None:
+        edit(payload)
+    return payload
+
+
+def _v9_refused(edit, match: str) -> None:
+    with pytest.raises(ConfigPackageError, match=match):
+        _parse(_v9(edit))
+
+
+def _settle(payload: dict) -> None:
+    for name in ("D-12", "D-07"):
+        payload["owner_decisions"][name]["state"] = "decided"
+    payload["owner_decisions"]["Q-09"]["state"] = "resolved"
+    payload["owner_decisions"]["Q-15"]["state"] = "reviewed"
+
+
+def _with_real_member(payload: dict, *, registry: str = "development", day: int | None = 0, rate: int | None = 60, cost: int = 1) -> None:
+    """Every provider decision settled and HTTP_MEMBER registered in `registry`, with its provider's daily window and
+    call rate (None leaves the entry out)."""
+    _settle(payload)
+    payload["gateway"]["registries"][registry].append(dict(HTTP_MEMBER, cost_units_per_call=cost))
+    budgets = payload["gateway"]["budgets"]
+    if "provider_daily_units" in budgets:
+        for key, value in (("provider_daily_units", day), ("provider_calls_per_minute", rate)):
+            if value is not None:
+                budgets[key][registry][HTTP_MEMBER["provider"]] = value
+
+
+def _slo(payload: dict, entry_id: str) -> dict:
+    return next(entry for entry in payload["operations"]["slo"]["entries"] if entry["id"] == entry_id)
+
+
+def test_v9_loads_its_windows_and_operations_and_a_settled_real_member_with_its_windows():
+    # The control for the refusals below: the shipped package and a copy with a settled real member whose provider has
+    # its windows load, so each refusal is its edit's.
+    package = _parse(_v9())
+    assert package.schema_version == OPERATIONS_SCHEMA_VERSION == LATEST_SCHEMA_VERSION and package.operations is not None
+    gateway = package.gateway
+    assert gateway.monthly_units == {"development": 3000000, "staging": 0, "production": 0, "default": 0}
+    assert gateway.provider_daily_units == {"development": {"fake": 100000, "openai-embeddings": 0}, "staging": {"openai-embeddings": 0},
+                                            "production": {"openai-embeddings": 0}, "default": {"openai-embeddings": 0}}
+    assert gateway.provider_calls_per_minute == {"development": {"fake": 1000000, "openai-embeddings": 60}, "staging": {"openai-embeddings": 60},
+                                                 "production": {"openai-embeddings": 60}, "default": {"openai-embeddings": 60}}
+    settled = _parse(_v9(_with_real_member))
+    assert settled.gateway.provider_daily_units["development"]["test-provider"] == 0
+    assert settled.gateway.provider_calls_per_minute["development"]["test-provider"] == 60
+    for registry in ("staging", "production", "default"):
+        assert _parse(_v9(lambda p, registry=registry: _with_real_member(p, registry=registry))).gateway.registries[registry]
+
+
+def test_v9_refuses_a_zero_cost_real_member():
+    # Design E22b: from v9 a non-fake member costs at least 1 unit a call; v8 stays readable with its own rule (minimum 0).
+    _v9_refused(lambda p: _with_real_member(p, cost=0), "cost_units_per_call must be >= 1 for a non-fake member")
+    v8 = json.loads(json.dumps(V8_RAW))
+    _with_real_member(v8, cost=0)
+    assert _parse(v8).gateway.registries["development"][-1].cost_units_per_call == 0
+    # A fake member keeps the v4 rule.
+    assert _parse(_v9(lambda p: p["gateway"]["registries"]["development"][0].update(cost_units_per_call=0))).schema_version == 9
+
+
+def test_v9_refuses_a_registry_missing_from_monthly_units():
+    for registry in ("development", "staging", "production", "default"):
+        _v9_refused(lambda p, registry=registry: p["gateway"]["budgets"]["monthly_units"].pop(registry), "monthly_units names every registry")
+    _v9_refused(lambda p: p["gateway"]["budgets"].pop("monthly_units"), "'monthly_units' must be an object")
+
+
+def test_v9_refuses_a_null_monthly_cap():
+    for value in (None, -1, True, "0", 1.5):
+        _v9_refused(lambda p, value=value: p["gateway"]["budgets"]["monthly_units"].update(development=value),
+                    "monthly_units.development must be an integer >= 0")
+
+
+def test_v9_refuses_a_real_provider_missing_from_provider_daily_units():
+    _v9_refused(lambda p: _with_real_member(p, day=None), r"provider_daily_units.development names exactly the providers")
+    _v9_refused(lambda p: _with_real_member(p, registry="staging", day=None), r"provider_daily_units.staging names exactly the providers")
+    # The embedding egress's provider and the fake provider are named too, and a provider no member uses is refused.
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_daily_units"]["production"].pop("openai-embeddings"), "names exactly the providers")
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_daily_units"]["development"].pop("fake"), "names exactly the providers")
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_daily_units"]["staging"].update(other=0), "names exactly the providers")
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_daily_units"]["staging"].update({"openai-embeddings": None}),
+                "must be an integer >= 0")
+    _v9_refused(lambda p: p["gateway"]["budgets"].pop("provider_daily_units"), "'provider_daily_units' must be an object")
+
+
+def test_v9_refuses_nonzero_windows_outside_development_while_a15_is_open():
+    for registry in ("staging", "production", "default"):
+        _v9_refused(lambda p, registry=registry: p["gateway"]["budgets"]["monthly_units"].update({registry: 1}),
+                    "monthly_units outside development must be 0 while A-15 is open")
+        _v9_refused(lambda p, registry=registry: p["gateway"]["budgets"]["provider_daily_units"][registry].update({"openai-embeddings": 1}),
+                    "provider_daily_units outside development must be 0 while A-15 is open")
+        _v9_refused(lambda p, registry=registry: _with_real_member(p, registry=registry, day=10),
+                    "provider_daily_units outside development must be 0 while A-15 is open")
+    # Development may hold non-zero windows, and a decided A-15 lifts the rule (the loader's daily_units rule, extended).
+    assert _parse(_v9(lambda p: p["gateway"]["budgets"]["monthly_units"].update(development=1))).gateway.monthly_units["development"] == 1
+    decided = _v9(lambda p: (p["owner_decisions"]["A-15"].update(state="decided"), p["gateway"]["budgets"]["monthly_units"].update(staging=5)))
+    assert _parse(decided).gateway.monthly_units["staging"] == 5
+
+
+def test_v9_refuses_a_d06_without_operations_slo():
+    _v9_refused(lambda p: p["owner_decisions"]["D-06"]["operator_values"].remove("operations.slo"), "D-06.operator_values must name operations.slo")
+    assert "operations.slo" not in V8_RAW["owner_decisions"]["D-06"]["operator_values"] and _parse(json.loads(json.dumps(V8_RAW))).operations is None
+
+
+@pytest.mark.parametrize("field", [
+    "id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses", "burn_policy",
+    "severity", "runbook", "provisional", "record",
+])
+def test_v9_refuses_an_operations_entry_missing_a_field(field):
+    _v9_refused(lambda p: _slo(p, "api-availability").pop(field), "every entry has exactly the fields")
+
+
+@pytest.mark.parametrize("field, edit", [
+    ("sli", lambda entry: entry.update(sli="the LQ-3 share of answers")),
+    ("plan_source", lambda entry: entry.update(plan_source=entry["plan_source"] + "; LQ-3 >= 0.5")),
+    ("counting_rule", lambda entry: entry.update(counting_rule="the LQ-3 share")),
+    ("record", lambda entry: entry.update(record="PD-79; threshold LQ-3")),
+    ("source", lambda entry: entry["source"].update(field="MR-1")),
+])
+def test_v9_refuses_a_table_xvii_id_outside_paper_value(field, edit):
+    # Verifier fix (L2593-2597, L2718): a Table XVII id may appear only in paper_value, so the loader scans every other
+    # field's text, a nested one included, not only sli and counting_rule.
+    _v9_refused(lambda p: edit(_slo(p, "answer-rate")), rf"operations\.slo\.answer-rate\.{field} names a Table XVII id")
+    assert _parse(_v9(lambda p: _slo(p, "answer-rate").update(paper_value="paper value: LQ-3"))).operations is not None
+
+
+def test_v9_refuses_a_package_without_its_operations_block():
+    _v9_refused(lambda p: p.pop("operations"), "'operations' must be an object")
+    _v9_refused(lambda p: p["operations"].pop("dr"), "'dr' must be an object")
+    _v9_refused(lambda p: p["operations"].update(provisional=False), "operations must be marked provisional")
+
+
+@pytest.mark.parametrize("edit, match", [
+    (lambda p: _slo(p, "api-availability").update(provisional=False), "an OT entry must be provisional with a PD record"),
+    (lambda p: _slo(p, "answer-rate").update(record="D-06"), "an OT entry must be provisional with a PD record"),
+    (lambda p: _slo(p, "verification-completion")["objective"].update(target={"numerator": 99, "denominator": 100}), "an EG entry is the plan's 100%"),
+    (lambda p: _slo(p, "citation-resolution").update(burn_policy="burn_rate"), "an EG entry is the plan's 100%"),
+    (lambda p: _slo(p, "privacy-incidents").update(provisional=False), "a plan entry has a provisional window and its PD record"),
+    (lambda p: _slo(p, "privacy-incidents").update(record="L2405"), "a plan entry has a provisional window and its PD record"),
+    # Review 5: each clause of the plan rule is refused on its own (the plan's value, its severity, the alerting).
+    (lambda p: _slo(p, "privacy-incidents")["objective"].update(comparator="report_only", target=None),
+     "a plan entry alerts on any miss of the plan's value"),
+    (lambda p: _slo(p, "privacy-incidents").update(burn_policy="threshold"), "a plan entry alerts on any miss of the plan's value"),
+    (lambda p: _slo(p, "privacy-incidents").update(burn_policy="burn_rate"), "a plan entry alerts on any miss of the plan's value"),
+    (lambda p: (_slo(p, "privacy-incidents")["objective"].update(comparator="report_only", target=None),
+                _slo(p, "privacy-incidents").update(burn_policy="report_only", runbook=None)),
+     "a plan entry alerts on any miss of the plan's value"),
+    (lambda p: _slo(p, "privacy-incidents")["objective"].update(target=5), "a plan entry keeps the plan's value and severity"),
+    (lambda p: _slo(p, "privacy-incidents")["objective"].update(comparator="<="), "a plan entry keeps the plan's value and severity"),
+    (lambda p: _slo(p, "privacy-incidents")["objective"].update(unit="families"), "a plan entry keeps the plan's value and severity"),
+    (lambda p: _slo(p, "privacy-incidents").update(severity="SEV-3"), "a plan entry keeps the plan's value and severity"),
+    (lambda p: _slo(p, "privacy-incidents").update(sli="privacy events"), "a plan entry names a target the plan states"),
+    (lambda p: _slo(p, "privacy-incidents").update(**{"class": "Plan"}), "class must be one of EG, OT, plan, report"),
+    (lambda p: _slo(p, "answer-rate").update(counting_rule="the LQ-3 share"), "names a Table XVII id"),
+    (lambda p: _slo(p, "answer-rate").update(paper_value="LQ-3"), "paper_value must be null or 'paper value: ...'"),
+    (lambda p: _slo(p, "v3-queue-age")["objective"].update(target=86400), "must equal the value it reuses"),
+    (lambda p: _slo(p, "escalation-share")["objective"].update(target={"numerator": 1, "denominator": 5}), "must equal the value it reuses"),
+    (lambda p: _slo(p, "audit-coverage").update(reuses="v3.draw.missing"), "the package does not hold"),
+    (lambda p: _slo(p, "api-availability")["window"].update(days=None), "'days' must be an integer"),
+    (lambda p: _slo(p, "api-availability")["window"].update(scope="global"), "scope: per_environment"),
+    (lambda p: _slo(p, "api-availability").update(runbook=None), "runbook must be infra/cloudrun/runbooks/"),
+    (lambda p: _slo(p, "escalation-share").update(runbook="infra/cloudrun/runbooks/escalation-share.md"), "names no runbook"),
+    (lambda p: _slo(p, "api-availability").update(severity="SEV-0"), "severity must be one of"),
+    (lambda p: _slo(p, "api-availability")["source"].update(event="Not An Event"), "registered log event"),
+    (lambda p: _slo(p, "api-availability").update(id="Bad Id"), "id must be a lowercase name"),
+    (lambda p: p["operations"]["slo"]["entries"].append(_slo(p, "api-availability")), "ids must be unique"),
+    (lambda p: p["operations"]["slo"]["burn_policies"]["ticket"].pop("confirm_minutes"), "burn_policies.ticket is"),
+    (lambda p: p["operations"]["slo"].update(provisional=False), "operations.slo must be marked provisional"),
+    (lambda p: p["operations"]["vitals"]["budgets"]["CLS"].update(p75_below="0.25"), "CLS is the plan's value"),
+    (lambda p: p["operations"]["vitals"]["budgets"]["LCP"].update(provisional=False), "LCP and INP are provisional"),
+    (lambda p: p["operations"]["vitals"]["ingest"]["accepted_names"].append("FID"), "accepted_names must be"),
+    (lambda p: p["operations"]["vitals"].update(form_factors=["mobile"]), "both form factors"),
+    (lambda p: p["operations"]["vitals"].update(statistic="mean"), "nearest-rank-p75"),
+    (lambda p: p["operations"]["dr"]["rpo"].update(pitr_state="assumed"), "pitr_state must be UNVERIFIED"),
+    (lambda p: p["operations"]["dr"]["backups"].pop("retention_count"), "'retention_count' must be an integer"),
+])
+def test_v9_operations_structural_errors_always_stop_the_load(edit, match):
+    _v9_refused(edit, match)
+
+
+def test_v9_refuses_a_real_provider_rate_above_60():
+    _v9_refused(lambda p: _with_real_member(p, rate=61), r"provider_calls_per_minute.development.test-provider must be at most 60")
+    _v9_refused(lambda p: _with_real_member(p, registry="production", rate=1000000), "must be at most 60")
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_calls_per_minute"]["development"].update({"openai-embeddings": 61}), "must be at most 60")
+    # The development value above 60 is for the fake provider only (critique 5: the fixture suites drive fakes).
+    assert _parse(_v9()).gateway.provider_calls_per_minute["development"]["fake"] == 1000000
+
+
+def test_v9_refuses_a_missing_provider_calls_per_minute_environment():
+    for registry in ("development", "staging", "production", "default"):
+        _v9_refused(lambda p, registry=registry: p["gateway"]["budgets"]["provider_calls_per_minute"].pop(registry),
+                    "provider_calls_per_minute names every registry")
+    _v9_refused(lambda p: _with_real_member(p, rate=None), r"provider_calls_per_minute.development names exactly the providers")
+    _v9_refused(lambda p: p["gateway"]["budgets"]["provider_calls_per_minute"]["default"].update({"openai-embeddings": None}),
+                "must be an integer >= 0")
+
+
+def test_v8_still_loads():
+    # Package v8 (Phase 8) stays readable for one release after Phase 11 (DI-151): it loads governed, with no
+    # operations block and no windows, and is v9's supersedes pin.
+    package = load_config_package(V8_PACKAGE_PATH, governed=True)
+    assert package.hash_verified and package.package_version == "8.0.0" and package.schema_version == 8 and not package.is_default_path
+    assert package.sha256 == recorded_sha256(V8_PACKAGE_PATH) == canonical_sha256(V8_RAW) == RAW["supersedes"]["sha256"]
+    assert package.operations is None and package.ranking is not None
+    assert (package.gateway.monthly_units, package.gateway.provider_daily_units, package.gateway.provider_calls_per_minute) == (None, None, None)
+
+
+def test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes():
+    # Package v9 (Phase 11 spec; design E4) is v8 with exactly these changes.
+    assert (RAW["package_version"], RAW["schema_version"], RAW["phase"]) == (f"{OPERATIONS_SCHEMA_VERSION}.0.0", OPERATIONS_SCHEMA_VERSION, "11")
+    assert RAW["supersedes"] == {"package_version": V8_RAW["package_version"], "sha256": canonical_sha256(V8_RAW),
+                                 "readable_until": "the release after the Phase 11 merge"}
+    assert set(RAW) == set(V8_RAW) | {"operations"}
+    for key in V8_RAW:
+        if key not in {"package_version", "schema_version", "phase", "created", "supersedes", "gateway", "owner_decisions"}:
+            assert RAW[key] == V8_RAW[key], key
+    gateway, v8_gateway = json.loads(json.dumps(RAW["gateway"])), json.loads(json.dumps(V8_RAW["gateway"]))
+    budgets, v8_budgets = gateway.pop("budgets"), v8_gateway.pop("budgets")
+    assert gateway == v8_gateway
+    assert list(budgets) == ["provisional", "scope", "unit", "daily_units", "monthly_units", "provider_daily_units", "provider_calls_per_minute",
+                             "alert_share", "record"]
+    assert {key: value for key, value in budgets.items() if key in v8_budgets and key != "record"} == {
+        key: value for key, value in v8_budgets.items() if key != "record"}
+    assert budgets["record"].startswith("PD-26 (daily_units); PD-82") and "hold H9 (DI-72)" in budgets["record"]
+    decisions = RAW["owner_decisions"]
+    assert set(decisions) == set(V8_RAW["owner_decisions"])
+    for name, decision in V8_RAW["owner_decisions"].items():
+        if name != "D-06":
+            assert decisions[name] == decision, name
+    assert decisions["D-06"]["operator_values"] == [*V8_RAW["owner_decisions"]["D-06"]["operator_values"], "operations.slo"]
+    assert decisions["D-06"]["state"] == "open" and decisions["D-06"]["record"] == V8_RAW["owner_decisions"]["D-06"]["record"] + "; PD-79, PD-80, PD-85"
