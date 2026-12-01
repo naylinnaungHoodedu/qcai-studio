@@ -95,8 +95,9 @@ def _report() -> dict:
 
 
 def _failed_compare() -> dict:
-    """The compare of _common()'s source with a target holding two security events instead of three."""
-    return {"ok": False, "problems": ["security_events: 3 rows in the source, 2 in the target"]}
+    """The compare of _common()'s source with a target holding four rate-limit counters instead of five (a table the
+    verifiers do not read, so verify still matches the target)."""
+    return {"ok": False, "problems": ["rate_limit_counters: 5 rows in the source, 4 in the target"]}
 
 
 def _sqlite_database(tmp_path: Path) -> str:
@@ -235,7 +236,7 @@ def test_report_requires_the_teardown_listing_and_lifetime():
         broken(report)
         assert RD.report_problems(report)
     # A Tier C report also needs both backups, the AC-11-7 times and the RTO comparison, with the repoint separate.
-    tier_c = {**_common(), "tier": "C", "steps": ["restore", "count", "verify"]}
+    tier_c = {**_common(), "tier": "C", "steps": list(RD.TIER_C_STEPS)}
     problems = RD.report_problems(tier_c)
     assert {problem.removeprefix("missing ") for problem in problems if problem.startswith("missing ")} == set(RD.TIER_C_KEYS)
     # With no within_rto and no backup_verify the drill cannot be ok, so the inherited ok true is one other problem; the
@@ -287,6 +288,20 @@ def test_the_teardown_names_what_the_drill_created_and_shows_it_gone():
     production = _tier_c_report()
     production["teardown"]["dropped"] = [*production["teardown"]["dropped"], "qcai-db"]
     assert "a Tier C teardown never drops qcai-db" in RD.report_problems(production)
+    # Review 4: a dropped or listing holding an entry that is not a name (None, 0, "") skipped every teardown check, so
+    # a teardown that deleted nothing, or that dropped qcai-db and left the clone listed, passed with ok true. Such a
+    # teardown is refused, whatever its ok says.
+    refused = "the teardown must list what was deleted and the listing read afterwards, by name"
+    tier_l_none = _report()
+    tier_l_none["teardown"] = {"dropped": [None], "listing": [], "ok": True}
+    tier_l_blank = _report()
+    tier_l_blank["teardown"].update(dropped=[], listing=[""])
+    tier_c_zero = _tier_c_report()
+    tier_c_zero["teardown"] = {"created": ["qcai-db"], "dropped": ["qcai-db", 0], "listing": ["drill-clone"], "ok": True}
+    for name, report in (("Tier L dropped [None]", tier_l_none), ("Tier L listing ['']", tier_l_blank), ("Tier C dropped qcai-db and 0", tier_c_zero)):
+        problems = RD.report_problems(report)
+        assert refused in problems, (name, problems)
+        assert RD.report_problems({**report, "ok": False}), name
 
 
 def test_a_report_names_its_format_and_a_tier_l_report_its_matching_clients():
@@ -324,12 +339,12 @@ def _tier_c_report() -> dict:
 
     rto_s = get_config_package().operations.dr.rto_database_hours * 3600
     return {**_common(), "tier": "C", "started_utc": "2026-12-01T09:55:00Z", "finished_utc": "2026-12-01T15:00:00Z", "lifetime_s": 18300,
-            "steps": ["clone", "restore", "count", "compare", "verify", "backup_restore", "backup_count", "backup_verify", "teardown"],
+            "steps": list(RD.TIER_C_STEPS),
             "teardown": {"created": ["drill-clone", "drill-compare", "drill-scratch"], "dropped": ["drill-compare", "drill-scratch", "drill-clone"],
                          "listing": ["qcai-db"], "ok": True},
             "compare_backup_id": "1800000000123", "restore_started_utc": "2026-12-01T10:00:00Z",
             "verified_utc": "2026-12-01T13:00:00Z", "restore_to_verified_s": 10800, "rto_s": rto_s, "within_rto": True,
-            "repoint_s": None, "backup_id": "1800000000000", "backup_target": _counts(security_events=4, rate_limit_counters=5),
+            "repoint_s": None, "backup_id": "1800000000000", "backup_target": _counts(security_events=3, rate_limit_counters=4),
             "backup_verify": _verified()}
 
 
@@ -344,7 +359,7 @@ def test_a_drill_report_s_ok_follows_from_its_parts_its_order_and_for_tier_c_the
             _tier_c_report: ("a failed qcai-db backup verifier", lambda r: r.update(backup_verify={**_verified(), "ok": False, "ranking": _ranking(False)})),
         }[make]
         for name, broken in {
-            "a failed compare": lambda r: r.update(target=_counts(security_events=2, rate_limit_counters=5), compare=_failed_compare()),
+            "a failed compare": lambda r: r.update(target=_counts(security_events=3, rate_limit_counters=4), compare=_failed_compare()),
             "a failed verifier": lambda r: r["verify"].update(ok=False, ledger=_ledger(False)),
             "a drill copy left behind": lambda r: r["teardown"].update(ok=False, listing=[r["teardown"]["dropped"][0]]),
             tier_part[0]: tier_part[1],
@@ -384,7 +399,7 @@ def test_each_part_s_ok_follows_from_the_data_the_report_carries():
     # listing, triggers.ok from its counts, and the qcai-db backup's counts must exist. Each case keeps every ok true.
     for make in (_report, _tier_c_report):
         for name, broken in {
-            "counts that differ, compare ok": lambda r: r.update(target=_counts(security_events=1, rate_limit_counters=5)),
+            "counts that differ, compare ok": lambda r: r.update(target=_counts(security_events=3, rate_limit_counters=1)),
             "a table missing from the target, compare ok": lambda r: r.update(target=_counts(security_events=3)),
             "a failed ledger, verify ok": lambda r: r["verify"].update(ledger=_ledger(False)),
             "a failed security log, verify ok": lambda r: r["verify"].update(security_log=_security_log(False)),
@@ -416,6 +431,73 @@ def test_each_part_s_ok_follows_from_the_data_the_report_carries():
     }.items():
         assert RD.report_problems({**_tier_c_report(), **broken}), name
     assert RD.report_problems(_report()) == [] and RD.report_problems(_tier_c_report()) == []
+
+
+def test_each_verify_part_reads_the_database_its_counts_report_counted():
+    # Review 4: nothing tied verify to the target's counts or backup_verify to the backup_target's, so a verify output
+    # copied from another instance (production, an earlier drill, the clone) passed beside the restored instance's
+    # counts; the fixture itself carried backup_target security_events 4 beside backup_verify events 3.
+    assert RD.report_problems(_report()) == [] and RD.report_problems(_tier_c_report()) == []
+    for make in (_report, _tier_c_report):
+        report = make()
+        report["verify"]["ledger"].update(records=999, last_seq=999, head_hash="b" * 64)
+        report["verify"]["security_log"]["events"] = 12345
+        problems = RD.report_problems(report)
+        assert "verify.ledger.records must equal target.counts.response_ledger (0) when the ledger is ok, and never exceed it" in problems
+        assert "verify.security_log.events must equal target.counts.security_events (3)" in problems
+    mismatched = _tier_c_report()
+    mismatched["backup_target"] = _counts(security_events=4, rate_limit_counters=5)
+    assert RD.report_problems(mismatched) == ["backup_verify.security_log.events must equal backup_target.counts.security_events (4)"]
+    emptied = _tier_c_report()
+    emptied["backup_verify"]["security_log"].update(events=0, last_seq=None, head_hash=None)
+    assert RD.report_problems(emptied) == ["backup_verify.security_log.events must equal backup_target.counts.security_events (3)"]
+    # A ledger with records: equal counts pass; a failed ledger may count fewer records (one past the chain head is a
+    # problem it does not count), never more.
+    with_ledger = _report()
+    with_ledger["source"] = with_ledger["target"] = _counts(security_events=3, rate_limit_counters=5, response_ledger=4)
+    with_ledger["verify"]["ledger"].update(records=4, last_seq=4, head_hash="c" * 64)
+    assert RD.report_problems(with_ledger) == []
+    short = copy.deepcopy(with_ledger)
+    short["verify"]["ledger"].update(records=3, last_seq=3)
+    assert RD.report_problems(short) == [
+        "verify.ledger.records must equal target.counts.response_ledger (4) when the ledger is ok, and never exceed it"]
+    short["verify"]["ledger"].update(ok=False, problem_count=1)
+    short["verify"]["ok"] = False
+    short["ok"] = False
+    assert RD.report_problems(short) == []
+
+
+def test_a_tier_c_report_filled_from_the_documented_steps_is_accepted():
+    # Review 4: the format said restore, count and verify appear once each, but a Tier C drill counts the clone first
+    # and restores, counts and verifies twice, so a faithful step list was refused. The format names each Tier C step
+    # (TIER_C_STEPS), restore, count and verify only for the compare instance's timed restore, in the plan's order.
+    doc = (REPO_ROOT / "docs" / "operations" / "dr" / "drill_report_format.md").read_text(encoding="utf-8")
+    filling = doc.split("\n## Filling a Tier C report\n", 1)[1].split("\n## ", 1)[0]
+    documented = re.findall(r"`(\w+)`", filling.split("`steps` is exactly", 1)[1].split("\n", 1)[0].split(":", 1)[1].split(".", 1)[0])
+    assert documented == list(RD.TIER_C_STEPS)
+    report = {**_tier_c_report(), "steps": documented}
+    assert RD.report_problems(report) == []
+    # Each step is one command of the printed plan, in the plan's order.
+    plan = RD.tier_c_plan()
+    commands = {
+        "clone": "gcloud sql instances clone qcai-db ", "clone_count": "python scripts/restore_drill.py counts --report <clone-counts.json>",
+        "backup": "gcloud sql backups create --instance <clone-instance> ", "restore": "gcloud sql backups restore <clone-backup-id> ",
+        "count": "python scripts/restore_drill.py counts --report <restored-counts.json>",
+        "compare": "python scripts/restore_drill.py compare ", "verify": "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the clone>",
+        "backup_restore": "gcloud sql backups restore <qcai-db-backup-id> ", "backup_count": "python scripts/restore_drill.py counts --report <backup-counts.json>",
+        "backup_verify": "python scripts/restore_drill.py verify --expect-ledger-head <SEQ:HASH logged before the qcai-db backup>",
+        "teardown": "gcloud sql instances delete <compare-instance> ",
+    }
+    assert list(commands) == list(RD.TIER_C_STEPS)
+    indices = [_plan_index(plan, commands[step]) for step in RD.TIER_C_STEPS]
+    assert indices == sorted(indices)
+    # The review's list, the plan's steps named by what they do rather than by the format's names, is refused, as is
+    # a Tier C step list that connects anything.
+    generic = ["clone", "count", "backup", "restore", "count", "compare", "verify", "restore", "count", "verify", "teardown"]
+    problems = RD.report_problems({**_tier_c_report(), "steps": generic})
+    assert f"a Tier C report's steps must be {list(RD.TIER_C_STEPS)}" in problems
+    assert RD.report_problems({**_tier_c_report(), "steps": [*RD.TIER_C_STEPS, "connect"], "ok": False}) == [
+        f"a Tier C report's steps must be {list(RD.TIER_C_STEPS)}"]
 
 
 def test_a_drill_report_s_times_and_backups_agree():
@@ -524,7 +606,7 @@ def _report_check_cases() -> list[tuple[str, object, object, str]]:
              _with(**{side: {**_counts(security_events=3), "alembic_revision": []}}),
              f"{side}.alembic_revision must list one revision id per alembic_version row"),
         ]
-    for part, make in (("verify", L), ("backup_verify", C)):
+    for part, side, make in (("verify", "target", L), ("backup_verify", "backup_target", C)):
         cases += [
             ("<part> must be a verify report", make, _with(**{part: True}), f"{part} must be a verify report"),
             ("<part>.<verifier> must state ok true or false", make, _within(part, ledger={"records": 0}), f"{part}.ledger must state ok true or false"),
@@ -538,6 +620,18 @@ def _report_check_cases() -> list[tuple[str, object, object, str]]:
              f"{part}.ranking.ok must be true exactly when its mismatch is null"),
             ("<part>.ok must be true exactly when ledger, security_log, ranking are ok", make, _within(part, ok=False),
              f"{part}.ok must be true exactly when ledger, security_log, ranking are ok"),
+            ("<part>.<verifier>.last_seq and head_hash must be null exactly when it counted nothing", make,
+             _within(part, ledger={**_ledger(), "last_seq": 5}), f"{part}.ledger.last_seq and head_hash must be null exactly when it counted nothing"),
+            ("<part>.<verifier>.last_seq and head_hash must be null exactly when it counted nothing", make,
+             _within(part, security_log={**_security_log(), "head_hash": None}),
+             f"{part}.security_log.last_seq and head_hash must be null exactly when it counted nothing"),
+            # Review 4: a verify output of another database (its counts differ from the counts report beside it).
+            ("<part>.ledger.records must equal <side>.counts.response_ledger (<rows>) when the ledger is ok, and never exceed it", make,
+             _within(part, ledger={**_ledger(), "records": 999, "last_seq": 999, "head_hash": "b" * 64}),
+             f"{part}.ledger.records must equal {side}.counts.response_ledger (0) when the ledger is ok, and never exceed it"),
+            ("<part>.security_log.events must equal <side>.counts.security_events (<events>)", make,
+             _within(part, security_log={**_security_log(), "events": 12345}),
+             f"{part}.security_log.events must equal {side}.counts.security_events (3)"),
         ]
     cases += [
         ("report must be 'restore-drill'", L, _with(report="restore-drill-counts"), "report must be 'restore-drill'"),
@@ -562,8 +656,15 @@ def _report_check_cases() -> list[tuple[str, object, object, str]]:
          "compare.problems must be the differences between source and target at tolerance 0"),
         ("compare.ok must be <value>: the counts of source and target <state>", L, _with(compare={"ok": False, "problems": []}),
          "compare.ok must be true: the counts of source and target are equal"),
-        ("the teardown must list what was deleted and the listing read afterwards", L, lambda r: r["teardown"].pop("listing"),
-         "the teardown must list what was deleted and the listing read afterwards"),
+        ("the teardown must list what was deleted and the listing read afterwards, by name", L, lambda r: r["teardown"].pop("listing"),
+         "the teardown must list what was deleted and the listing read afterwards, by name"),
+        ("the teardown must list what was deleted and the listing read afterwards, by name", L, _within("teardown", dropped=["drill_source_0", None]),
+         "the teardown must list what was deleted and the listing read afterwards, by name"),
+        ("the teardown must list what was deleted and the listing read afterwards, by name", C, _within("teardown", listing=["qcai-db", 0]),
+         "the teardown must list what was deleted and the listing read afterwards, by name"),
+        # The steps a Tier C drill runs under the names the format gives them; one left out breaks the order.
+        ("a Tier C report's steps must be <steps>", C, _with(steps=[step for step in RD.TIER_C_STEPS if step != "backup"]),
+         f"a Tier C report's steps must be {list(RD.TIER_C_STEPS)}"),
         ("teardown.created must list the databases or instances the drill created", L, _within("teardown", created=[]),
          "teardown.created must list the databases or instances the drill created"),
         ("a Tier L teardown.created names one drill_source_ and one drill_restore_ database", L,
@@ -913,7 +1014,7 @@ def test_ac_11_7_is_timed_on_the_one_restore_whose_counts_are_compared_and_verif
     assert "| `backup_id` | the `qcai-db` backup restored into the scratch instance" in doc and "not timed" in doc.split("| `backup_id` |", 1)[1].split("\n", 1)[0]
     # The verdict holds the same restore: a Tier C report is ok only with that compare ok and within the RTO.
     tier_c = _tier_c_report()
-    unequal = {**tier_c, "target": _counts(security_events=2, rate_limit_counters=5), "compare": _failed_compare()}
+    unequal = {**tier_c, "target": _counts(security_events=3, rate_limit_counters=4), "compare": _failed_compare()}
     assert any(problem.startswith("ok must be false") for problem in RD.report_problems(unequal))
     assert RD.report_problems({**unequal, "ok": False}) == []
 

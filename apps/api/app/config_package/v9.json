@@ -2005,7 +2005,7 @@
     "D-06": {
       "state": "open",
       "path": "[PROV] values frozen in versioned configuration before use, never reported as results (plan L795-800)",
-      "record": "DI-52; PD-36, PD-37; DI-98; PD-45, PD-46; DI-109; PD-56; DI-117; PD-79, PD-80",
+      "record": "DI-52; PD-36, PD-37; DI-98; PD-45, PD-46; DI-109; PD-56; DI-117; PD-79, PD-80, PD-85",
       "operator_values": [
         "v3.slo",
         "v3.workflow.double_review",
@@ -2235,10 +2235,10 @@
     "version": "operations-v1",
     "provisional": true,
     "status": "provisional",
-    "authority": "PD-76, PD-77, PD-78 (vitals), PD-79 (OT rows and burn policies), PD-80 (EG window), PD-81 (RPO, RTO and the drill); plan Phase 11 (L1756-1799) and 13.7 (L2387-2405); D-06 open (values frozen here before any row is reported, L2726-2727)",
+    "authority": "PD-76, PD-77, PD-78 (vitals), PD-79 (OT rows and burn policies), PD-80 (EG window), PD-81 (RPO, RTO and the drill), PD-85 (the privacy-incidents window); plan Phase 11 (L1756-1799) and 13.7 (L2387-2405); D-06 open (values frozen here before any row is reported, L2726-2727)",
     "slo": {
       "provisional": true,
-      "record": "PD-79, PD-80",
+      "record": "PD-79, PD-80, PD-85",
       "provisional_until": "D-06 (PO and PI approve each change, L2718)",
       "paper_values": "a Table XVII id appears only as a paper value, never as an OT threshold (L2593-2597, L2718)",
       "report_first_days": 28,
@@ -2692,7 +2692,7 @@
         },
         {
           "id": "privacy-incidents",
-          "class": "OT",
+          "class": "plan",
           "sli": "privacy incidents",
           "plan_source": "L2405 (13.7 privacy incidents)",
           "source": {
@@ -2717,7 +2717,7 @@
           "severity": "SEV-1",
           "runbook": "infra/cloudrun/runbooks/privacy-incidents.md",
           "provisional": true,
-          "record": "PD-79"
+          "record": "PD-85"
         },
         {
           "id": "cost-per-verified-answer",

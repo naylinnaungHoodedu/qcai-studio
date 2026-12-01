@@ -114,6 +114,32 @@ def test_failing_fixtures_exit_nonzero(tmp_path, capsys, name, export, problem):
     assert any(problem in line for line in verdict["problems"]), (name, verdict["problems"])
 
 
+def test_a_non_finite_value_fails_the_export_and_never_reaches_the_p75(tmp_path, capsys):
+    # A JSON export can carry NaN and the infinities (json.loads reads them). NaN passed `value < 0`, counted towards
+    # min_samples and broke the sort the p75 is read from, so a cell over budget could be judged within it.
+    for bad in (float("nan"), float("inf")):
+        export = _export()
+        export["samples"][0]["value"] = bad
+        code, verdict = _run(tmp_path, export, capsys)
+        assert code == 1 and "sample 0 has no finite non-negative numeric value" in verdict["problems"], bad
+    # The review's case: CLS mobile's true nearest-rank p75 is 0.5 (80 samples of 0.05, 120 of 0.5), with NaN samples
+    # interleaved; the cell is judged over budget on its 200 real values and every NaN sample is a problem.
+    export = _export()
+    cell = [s for s in export["samples"] if (s["metric_name"], s["form_factor"]) == ("CLS", "mobile")]
+    for index, sample in enumerate(cell):
+        sample["value"] = 0.05 if index % 5 < 2 else 0.5
+    nan_samples = [{**cell[index], "value": float("nan")} for index in range(0, 200, 5)]
+    position = export["samples"].index(cell[0])
+    for offset, sample in enumerate(nan_samples):
+        export["samples"].insert(position + 3 * offset + 1, sample)
+    code, verdict = _run(tmp_path, export, capsys)
+    assert code == 1
+    assert "CLS mobile: p75 0.5 is not below 0.1" in verdict["problems"], verdict["problems"]
+    assert sum("has no finite non-negative numeric value" in line for line in verdict["problems"]) == len(nan_samples)
+    cls_mobile = next(c for c in verdict["cells"] if (c["metric_name"], c["form_factor"]) == ("CLS", "mobile"))
+    assert cls_mobile["sample_count"] == 200 and cls_mobile["p75_value"] == 0.5
+
+
 def test_an_unreadable_export_exits_2(tmp_path, capsys):
     path = tmp_path / "broken.json"
     path.write_text("{not json", encoding="utf-8")

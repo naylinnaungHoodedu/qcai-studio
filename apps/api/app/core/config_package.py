@@ -2064,9 +2064,11 @@ def _parse_ranking(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], v2: 
     )
 
 
-# Package v9 operations block (Phase 11, design E4(a); PD-76 to PD-81). The classes of 13.7 (L2394-2405): an engineering
-# gate (the plan's value), an OPERATIONAL TARGET (the Product Owner's, provisional) and a report-only row.
-SLO_CLASSES = ("EG", "OT", "report")
+# Package v9 operations block (Phase 11, design E4(a); PD-76 to PD-81, PD-85). The classes of 13.7 (L2394-2405): an
+# engineering gate (the plan's 100%), an OPERATIONAL TARGET (the Product Owner's, provisional), a plan target (another
+# production target the plan itself states: privacy incidents 0, L2405; only its window and counting rule are
+# provisional) and a report-only row.
+SLO_CLASSES = ("EG", "OT", "plan", "report")
 SLO_FIELDS = ("id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses",
               "burn_policy", "severity", "runbook", "provisional", "record")
 SLO_SOURCE_KINDS = ("log", "uptime_check", "incident_record")
@@ -2260,6 +2262,11 @@ def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
         # An OPERATIONAL TARGET is the Product Owner's (L2394): provisional, with its PD record.
         _require(entry["provisional"] is True and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
                  f"{where}: an OT entry must be provisional with a PD record")
+    if entry["class"] == "plan":
+        # A plan target keeps the plan's value and alerts on it; only its window is provisional, with its PD record.
+        _require(objective["comparator"] != "report_only" and entry["burn_policy"] != "report_only" and entry["provisional"] is True
+                 and re.search(r"\bPD-\d+\b", entry["record"]) is not None,
+                 f"{where}: a plan entry alerts on the plan's value, with a provisional window and its PD record")
     if entry["class"] == "EG":
         # The engineering gates are the plan's 100% (L2401-2402), any miss an incident.
         _require(objective["comparator"] == "==" and objective["unit"] == "share" and _share(objective["target"], where) == 1

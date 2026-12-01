@@ -346,7 +346,8 @@ def _share(numerator, denominator):
 
 
 # Plan 13.7 (L2398-2405), each row with the SLO entries that carry it and its class: OT rows are the Product Owner's
-# OPERATIONAL TARGETs (L2394), EG rows the plan's 100% engineering gates, report rows plan-valued and reported.
+# OPERATIONAL TARGETs (L2394), EG rows the plan's 100% engineering gates, the plan row the plan's own target of
+# privacy incidents 0 (L2405), report rows plan-valued and reported.
 TABLE_13_7 = {
     "L2398": {"api-availability": "OT", "frontend-ready-availability": "OT", "latency-p95-read": "OT", "latency-p95-search": "OT",
               "latency-p95-answer": "OT", "v3-queue-age": "OT"},
@@ -356,7 +357,7 @@ TABLE_13_7 = {
     "L2402": {"citation-resolution": "EG", "provenance": "EG"},
     "L2403": {"escalation-share": "report"},
     "L2404": {"audit-coverage": "report", "residual-error": "report"},
-    "L2405": {"privacy-incidents": "OT", "cost-per-verified-answer": "OT"},
+    "L2405": {"privacy-incidents": "plan", "cost-per-verified-answer": "OT"},
 }
 SLO_FIELDS = {"id", "class", "sli", "plan_source", "source", "counting_rule", "window", "objective", "paper_value", "reuses",
               "burn_policy", "severity", "runbook", "provisional", "record"}
@@ -385,6 +386,11 @@ def test_phase11_slo_catalogue_has_every_13_7_row():
     assert entries["residual-error"]["objective"]["comparator"] == "report_only" and raw["v3"]["residual"]["report_only"] is True
     assert entries["privacy-incidents"]["objective"] == {"comparator": "==", "target": 0, "unit": "count"}
     assert entries["privacy-incidents"]["severity"] == "SEV-1"
+    # Review 4: L2405 pairs privacy incidents with the plan's own production target 0; only cost per verified answer is
+    # an OPERATIONAL TARGET. The row is the plan's value with a provisional window (PD-85), never an OT row under PD-79.
+    privacy = entries["privacy-incidents"]
+    assert (privacy["class"], privacy["provisional"], privacy["record"], privacy["burn_policy"]) == ("plan", True, "PD-85", "any_miss")
+    assert [entry["id"] for entry in entries.values() if entry["class"] == "plan"] == ["privacy-incidents"]
     assert entries["cost-per-verified-answer"]["objective"]["comparator"] == "report_only"
     assert "until A-15" in entries["cost-per-verified-answer"]["counting_rule"]
 
@@ -446,7 +452,7 @@ def test_phase11_vitals_block_holds_the_plan_value_and_the_provisional_budgets()
 def test_phase11_every_ot_entry_is_provisional_with_a_record():
     entries = _entries()
     ot = [entry for entry in entries.values() if entry["class"] == "OT"]
-    assert len(ot) == 11
+    assert len(ot) == 10 and "privacy-incidents" not in {entry["id"] for entry in ot}
     for entry in ot:
         assert entry["provisional"] is True and re.fullmatch(r"PD-\d+", entry["record"]), entry["id"]
     # Each row that alerts has a runbook; a report-only row has none (it never alerts).

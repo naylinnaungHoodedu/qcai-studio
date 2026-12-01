@@ -1,10 +1,10 @@
 # Runbook: privacy-incidents
 
-SLO privacy incidents. Alert definition: `infra/monitoring/alerts/slo.json` (`privacy-incidents`; package operations.slo privacy-incidents (PD-79)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+SLO privacy incidents. Alert definition: `infra/monitoring/alerts/slo.json` (`privacy-incidents`; package operations.slo privacy-incidents (PD-85)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
 
 ## Signal
 
-- A privacy incident is declared in `docs/operations/incidents/INDEX.md` (objective 0, rolling 28 days, PD-79). Declaring one is the trigger: there is no runtime event.
+- A privacy incident is declared in `docs/operations/incidents/INDEX.md` (objective 0, the plan's own target at L2405; the rolling 28-day window is provisional, PD-85). Declaring one is the trigger: there is no runtime event.
 
 ## Severity
 

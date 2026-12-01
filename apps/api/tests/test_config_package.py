@@ -1130,6 +1130,9 @@ def test_v9_refuses_a_package_without_its_operations_block():
     (lambda p: _slo(p, "answer-rate").update(record="D-06"), "an OT entry must be provisional with a PD record"),
     (lambda p: _slo(p, "verification-completion")["objective"].update(target={"numerator": 99, "denominator": 100}), "an EG entry is the plan's 100%"),
     (lambda p: _slo(p, "citation-resolution").update(burn_policy="burn_rate"), "an EG entry is the plan's 100%"),
+    (lambda p: _slo(p, "privacy-incidents").update(provisional=False), "a plan entry alerts on the plan's value, with a provisional window and its PD record"),
+    (lambda p: _slo(p, "privacy-incidents").update(record="L2405"), "a plan entry alerts on the plan's value, with a provisional window and its PD record"),
+    (lambda p: _slo(p, "privacy-incidents").update(**{"class": "Plan"}), "class must be one of EG, OT, plan, report"),
     (lambda p: _slo(p, "answer-rate").update(counting_rule="the LQ-3 share"), "names a Table XVII id"),
     (lambda p: _slo(p, "answer-rate").update(paper_value="LQ-3"), "paper_value must be null or 'paper value: ...'"),
     (lambda p: _slo(p, "v3-queue-age")["objective"].update(target=86400), "must equal the value it reuses"),
@@ -1207,4 +1210,4 @@ def test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes():
         if name != "D-06":
             assert decisions[name] == decision, name
     assert decisions["D-06"]["operator_values"] == [*V8_RAW["owner_decisions"]["D-06"]["operator_values"], "operations.slo"]
-    assert decisions["D-06"]["state"] == "open" and decisions["D-06"]["record"] == V8_RAW["owner_decisions"]["D-06"]["record"] + "; PD-79, PD-80"
+    assert decisions["D-06"]["state"] == "open" and decisions["D-06"]["record"] == V8_RAW["owner_decisions"]["D-06"]["record"] + "; PD-79, PD-80, PD-85"

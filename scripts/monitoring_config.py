@@ -329,8 +329,9 @@ def render_slo_doc(package: ConfigPackage) -> str:
         " package. Edit the package, never this file.",
         "",
         "**Provisional.** Every row is provisional until D-06 (the Product Owner and the PI approve each change, plan"
-        " L2718): the OPERATIONAL TARGET rows are the Product Owner's (L2394), the engineering-gate rows keep the plan's"
-        " value with a provisional window, and the report-only rows never alert. The SLOs bind only after D-06 and D-18"
+        " L2718): the OPERATIONAL TARGET rows are the Product Owner's (L2394), the engineering-gate rows and the plan row"
+        " (privacy incidents 0, L2405) keep the plan's value with a provisional window, and the report-only rows never"
+        " alert. The SLOs bind only after D-06 and D-18"
         " are taken (exit P). A Table XVII id appears only as a paper value, never as a threshold (L2593-2597, L2718).",
         "",
         "**Not set up yet.** No log-based metric, alert policy, uptime check or dashboard exists: each is a cloud write"

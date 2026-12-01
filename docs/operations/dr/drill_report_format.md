@@ -15,12 +15,12 @@ A report holds counts, names, times, sequence numbers and hashes only. It never 
 | `finished_utc` | when the last one was deleted (UTC ISO time, not before `started_utc`) |
 | `lifetime_s` | seconds from `started_utc` to `finished_utc` (equal to their difference within one second): the drill's lifetime |
 | `order` | `["restore", "count", "verify", "connect"]`, the required order |
-| `steps` | the steps in the order they ran; `restore`, `count` and `verify` appear once each, in that order, all before any `connect` (the order held); a Tier L report's steps include the `connect` its `connect` key reports |
+| `steps` | the steps in the order they ran; `restore`, `count` and `verify` appear once each, in that order, all before any `connect` (the order held); a Tier L report's steps include the `connect` its `connect` key reports; a Tier C report's steps are exactly the list "Filling a Tier C report" gives, in which `restore`, `count` and `verify` name only the compare instance's timed restore, its counts and its verify |
 | `source` | the source's (Tier C: the frozen clone's, the instance the compare's on-demand backup was taken of) counts report: `counts` (table name to row count, a non-negative integer), `tables` (the number of tables in `counts`), `rows` (the sum of `counts`) and `alembic_revision` (the list of revision ids, one per `alembic_version` row) |
 | `target` | the restored copy's counts report, taken before anything connected (Tier C: the compare instance's) |
 | `compare` | `ok` and `problems`: `problems` is every difference between `source` and `target` (the table sets, every count at tolerance 0 and the Alembic revision) as `restore_drill.py compare` states it, and `ok` is true exactly when there is none |
-| `verify` | `ok` (Tier C: on the compare instance, after the compare) and, as `restore_drill.py verify` writes them, `ledger` (`ok`, `records`, `last_seq`, `head_hash`, `problem_count`), `security_log` (`ok`, `events`, `last_seq`, `head_hash`, `problem_count`) and `ranking` (`ok`, `mismatch`, `first_mismatch_seq`); the ledger and the security log are ok exactly when `problem_count` is 0, the ranking exactly when `mismatch` is null, and `ok` is true exactly when all three are ok |
-| `teardown` | `created` (what the drill created: Tier L one `drill_source_` and one `drill_restore_` database; Tier C three distinct scratch instances, the clone, the compare instance and the scratch instance, never `qcai-db`), `dropped` (what was deleted; a Tier C teardown never drops `qcai-db`) and `listing` (the database or instance listing read after the deletion), and `ok`, true exactly when everything in `created` is in `dropped` and nothing in `created` is still in `listing` |
+| `verify` | `ok` (Tier C: on the compare instance, after the compare) and, as `restore_drill.py verify` writes them, `ledger` (`ok`, `records`, `last_seq`, `head_hash`, `problem_count`), `security_log` (`ok`, `events`, `last_seq`, `head_hash`, `problem_count`) and `ranking` (`ok`, `mismatch`, `first_mismatch_seq`); the ledger's and the security log's `last_seq` and `head_hash` are null exactly when it counted nothing; the ledger and the security log are ok exactly when `problem_count` is 0, the ranking exactly when `mismatch` is null, and `ok` is true exactly when all three are ok. It is read from the database `target` counted: `security_log.events` equals `target.counts.security_events`, and `ledger.records` equals `target.counts.response_ledger` when the ledger is ok and never exceeds it (the ledger walks the records up to the chain head; a record past it is a problem it does not count); a table `counts` lacks holds 0 rows |
+| `teardown` | `created` (what the drill created: Tier L one `drill_source_` and one `drill_restore_` database; Tier C three distinct scratch instances, the clone, the compare instance and the scratch instance, never `qcai-db`), `dropped` (the names of what was deleted; a Tier C teardown never drops `qcai-db`) and `listing` (the names in the database or instance listing read after the deletion), each a list of non-empty strings, and `ok`, true exactly when everything in `created` is in `dropped` and nothing in `created` is still in `listing` |
 | `ok` | true exactly when compare, verify and teardown are ok (Tier L also `triggers`, Tier C also `backup_verify`), the order held and, for Tier C, `within_rto` is true; false otherwise |
 
 ## Keys a Tier L report adds
@@ -45,11 +45,13 @@ A report holds counts, names, times, sequence numbers and hashes only. It never 
 | `repoint_s` | the repoint's duration, reported separately (null for a drill with no repoint) |
 | `backup_id` | the `qcai-db` backup restored into the scratch instance (its latest automated or release on-demand backup): the backup-set check (R-37, Q-03), not timed |
 | `backup_target` | that restore's counts report, taken before anything connected, with at least one table; not compared (no same-moment source exists for it) |
-| `backup_verify` | the three verifiers on that restore, in the shape of `verify`; a failed one fails the drill |
+| `backup_verify` | the three verifiers on that restore, in the shape of `verify` and read from the database `backup_target` counted, as `verify` is from `target`'s; a failed one fails the drill |
 
 ## Filling a Tier C report
 
 `python scripts/restore_drill.py plan` prints the Tier C steps (`infra/cloudrun/disaster-recovery.md`), and each part of the report comes from one file a step writes: `source` from `<clone-counts.json>`, `target` from `<restored-counts.json>`, `compare` from `<compare.json>`, `verify` from `<restored-verify.json>`, `backup_target` from `<backup-counts.json>` and `backup_verify` from `<backup-verify.json>`; `teardown.listing` is the instance listing the plan's last step reads. The operator records the times, the two backup ids and the instances created and deleted.
+
+`steps` is exactly, in this order: `clone`, `clone_count`, `backup`, `restore`, `count`, `compare`, `verify`, `backup_restore`, `backup_count`, `backup_verify`, `teardown`. Each names one step of the printed plan: the clone of `qcai-db`, the clone's counts (`<clone-counts.json>`), the clone's on-demand backup, its restore into the compare instance, the compare instance's counts (`<restored-counts.json>`), the compare, the compare instance's verify (`<restored-verify.json>`), the restore of the `qcai-db` backup into the scratch instance, its counts (`<backup-counts.json>`), its verify (`<backup-verify.json>`) and the deletion of the three instances (`restore_drill.TIER_C_STEPS`). `restore`, `count` and `verify` therefore name the timed compare restore only, and ran once each in the required order; a Tier C drill connects nothing to a restored instance, so its steps hold no `connect`. Any other list is refused and the order did not hold.
 
 ## Checks
 
@@ -68,6 +70,7 @@ A report holds counts, names, times, sequence numbers and hashes only. It never 
 | `order` | the required order | `the order must be ['restore', 'count', 'verify', 'connect']` |
 | `steps` | restore, count and verify once each, in that order, before any connect (counts towards `ok`) | `steps must run restore, count and verify once each, in that order, all before any connect` |
 | `steps` (Tier L) | includes connect | `a Tier L report's steps must include connect, after verify` |
+| `steps` (Tier C) | exactly the list "Filling a Tier C report" gives (counts towards `ok`: the order held only then) | `a Tier C report's steps must be <steps>` |
 | `source`, `target`, `backup_target` | a counts report with a `counts` map | `<side> must be a counts report: tables, rows, alembic_revision and counts` |
 | `source`, `target`, `backup_target` | `counts` holds non-negative integers only | `<side>.counts holds something other than row counts` |
 | `source`, `target`, `backup_target` | `tables` is the number of tables in `counts` | `<side>.tables must be the number of tables in <side>.counts` |
@@ -81,7 +84,10 @@ A report holds counts, names, times, sequence numbers and hashes only. It never 
 | `verify`, `backup_verify` | each verifier states its fields | `<part>.<verifier> must state <fields>` |
 | `verify`, `backup_verify` | each verifier's `ok` follows from `problem_count` or `mismatch` | `<part>.<verifier>.ok must be true exactly when <rule>` |
 | `verify`, `backup_verify` | `ok` is true exactly when all three verifiers are ok (counts towards `ok`) | `<part>.ok must be true exactly when ledger, security_log, ranking are ok` |
-| `teardown` | `dropped` and `listing` are lists | `the teardown must list what was deleted and the listing read afterwards` |
+| `verify`, `backup_verify` | the ledger's and the security log's `last_seq` and `head_hash` are null exactly when its count is 0 | `<part>.<verifier>.last_seq and head_hash must be null exactly when it counted nothing` |
+| `verify`, `backup_verify` | `ledger.records` equals the `response_ledger` count of `target` (`backup_verify`: `backup_target`) when the ledger is ok, and never exceeds it | `<part>.ledger.records must equal <side>.counts.response_ledger (<rows>) when the ledger is ok, and never exceed it` |
+| `verify`, `backup_verify` | `security_log.events` equals the `security_events` count of `target` (`backup_verify`: `backup_target`) | `<part>.security_log.events must equal <side>.counts.security_events (<events>)` |
+| `teardown` | `dropped` and `listing` are lists of non-empty strings (otherwise no other teardown check can be weighed, and the report is refused) | `the teardown must list what was deleted and the listing read afterwards, by name` |
 | `teardown` | `created` is a non-empty list of names | `teardown.created must list the databases or instances the drill created` |
 | `teardown` (Tier L) | `created` is one `drill_source_` and one `drill_restore_` database | `a Tier L teardown.created names one drill_source_ and one drill_restore_ database` |
 | `teardown` (Tier C) | `created` is three distinct instances, never `qcai-db` | `a Tier C teardown.created names three distinct scratch instances, never qcai-db` |

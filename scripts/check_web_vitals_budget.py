@@ -11,7 +11,8 @@ one (DEFAULT_PACKAGE_PATH) unless --package names another; it must hold operatio
 
 The rules are package v9's operations.vitals: the window is window_days consecutive days ending at the evidence date
 and every one of them holds a sample; every sample is of the one build named (a sample with no build, "unknown", a CI
-build "ci-<sha>" or another build fails the export: builds_per_window 1, CI builds never counted); CLS, LCP and INP are
+build "ci-<sha>" or another build fails the export: builds_per_window 1, CI builds never counted) and holds a finite
+non-negative value (a NaN or an infinity, which a JSON export can carry, fails the export and is never judged); CLS, LCP and INP are
 judged per form factor (desktop and mobile, both must pass) by the nearest-rank p75, sorted[ceil(0.75 n) - 1], unrounded
 and strictly below the budget, on at least min_samples samples each. Samples before the window are excluded and counted.
 FCP and TTFB samples are accepted and not judged. Pure: no database, no network, no subprocess; it writes nothing.
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, timedelta
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -77,8 +79,9 @@ def judge(export: Any, vitals: VitalsParams) -> dict:
         if (name, form) not in values:
             problems.append(f"sample {index} names an unknown metric or form factor")
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            problems.append(f"sample {index} has no non-negative numeric value")
+        # NaN and the infinities are not values: NaN would also break the sort the p75 is read from.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            problems.append(f"sample {index} has no finite non-negative numeric value")
             continue
         if day > evidence:
             problems.append(f"sample {index} is dated after the evidence date")

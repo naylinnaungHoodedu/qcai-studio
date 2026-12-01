@@ -97,6 +97,12 @@ REPORT_NAME = "restore-drill"
 FORMAT_VERSION = 1
 # The order E21 requires: restore, count, verify, then and only then connect any API or job.
 ORDER = ("restore", "count", "verify", "connect")
+# A Tier C report's steps, exactly, in the order tier_c_plan runs them: the frozen clone, its counts and its on-demand
+# backup; the compare instance's timed restore, its counts, the compare and its verify (restore, count and verify name
+# these three only, so ORDER holds); the qcai-db backup's restore, counts and verify (the backup-set check); the
+# teardown. A Tier C drill never connects an API or job to a restored instance.
+TIER_C_STEPS = ("clone", "clone_count", "backup", "restore", "count", "compare", "verify", "backup_restore", "backup_count", "backup_verify",
+                "teardown")
 # Scratch database names: generated, lower-case, never a learner identifier.
 SOURCE_PREFIX, RESTORE_PREFIX = "drill_source_", "drill_restore_"
 # Keys every drill report carries (docs/operations/dr/drill_report_format.md). Tier C reports add TIER_C_KEYS.
@@ -487,7 +493,8 @@ def verdict_problems(report: dict[str, Any]) -> list[str]:
     """The report's own verdict must follow from its parts (drill_report_format.md): `ok` is true exactly when the parts
     of verdict_parts are ok, `steps` ran restore, count and verify once each in that order before any connect and, for
     Tier C, the compared restore was verified within the RTO (`within_rto` true). A Tier L report's steps also include
-    the connect its `connect` key reports. Whether each part's own ok follows from its data is part_problems'."""
+    the connect its `connect` key reports; a Tier C report's steps are exactly TIER_C_STEPS, and its order held only
+    then. Whether each part's own ok follows from its data is part_problems'."""
     problems: list[str] = []
     steps = report.get("steps")
     held = order_held(steps)
@@ -495,6 +502,9 @@ def verdict_problems(report: dict[str, Any]) -> list[str]:
         problems.append("steps must run restore, count and verify once each, in that order, all before any connect")
     elif report.get("tier") == "L" and "connect" not in steps:
         problems.append("a Tier L report's steps must include connect, after verify")
+    if report.get("tier") == "C" and steps != list(TIER_C_STEPS):
+        held = False
+        problems.append(f"a Tier C report's steps must be {list(TIER_C_STEPS)}")
     parts = verdict_parts(report)
     expected = all(_part_ok(report, key) for key in parts) and held
     tier_c = report.get("tier") == "C"
@@ -574,9 +584,14 @@ def _verifier_ok(name: str, verifier: dict[str, Any]) -> bool:
     return verifier["problem_count"] == 0 if name != "ranking" else verifier["mismatch"] is None
 
 
+# The count field of each chained verifier; its last_seq and head_hash are null exactly when it counted nothing.
+CHAIN_COUNTS = {"ledger": "records", "security_log": "events"}
+
+
 def _verify_problems(report: dict[str, Any], key: str) -> list[str]:
-    """A verify part (verify, and Tier C's backup_verify) states each verifier's ok and fields (VERIFIER_FIELDS); each
-    verifier's ok follows from its fields, and the part's ok is true exactly when all three are ok."""
+    """A verify part (verify, and Tier C's backup_verify) states each verifier's ok and fields (VERIFIER_FIELDS); the
+    ledger's and the security log's last_seq and head_hash are null exactly when it counted nothing; each verifier's ok
+    follows from its fields, and the part's ok is true exactly when all three are ok."""
     part = report.get(key)
     if not isinstance(part, dict):
         return [f"{key} must be a verify report"]
@@ -587,12 +602,52 @@ def _verify_problems(report: dict[str, Any], key: str) -> list[str]:
             problems.append(f"{key}.{verifier} must state ok true or false")
         elif not all(field in found and check(found[field]) for field, check in fields):
             problems.append(f"{key}.{verifier} must state {', '.join(field for field, _check in fields)}")
+        elif verifier in CHAIN_COUNTS and any((found[field] is None) is not (found[CHAIN_COUNTS[verifier]] == 0)
+                                              for field in ("last_seq", "head_hash")):
+            problems.append(f"{key}.{verifier}.last_seq and head_hash must be null exactly when it counted nothing")
         elif found["ok"] is not _verifier_ok(verifier, found):
             rule = "its mismatch is null" if verifier == "ranking" else "its problem_count is 0"
             problems.append(f"{key}.{verifier}.ok must be true exactly when {rule}")
     oks = [part[verifier].get("ok") if isinstance(part.get(verifier), dict) else None for verifier in VERIFIERS]
     if all(isinstance(ok, bool) for ok in oks) and part.get("ok") is not all(oks):
         problems.append(f"{key}.ok must be true exactly when {', '.join(VERIFIERS)} are ok")
+    return problems
+
+
+# Each verify part and the counts report of the same restored database, read before anything connected: verify and the
+# target (Tier C: the compare instance), Tier C's backup_verify and backup_target (the scratch instance).
+VERIFIED_SIDES = {"verify": "target", "backup_verify": "backup_target"}
+
+
+def _chains_stated(part: Any) -> bool:
+    """Whether a verify part states the ledger's and the security log's ok and every field of theirs, well formed."""
+    return isinstance(part, dict) and all(
+        isinstance(part.get(verifier), dict) and isinstance(part[verifier].get("ok"), bool)
+        and all(field in part[verifier] and check(part[verifier][field]) for field, check in VERIFIER_FIELDS[verifier])
+        for verifier in CHAIN_COUNTS)
+
+
+def verify_counts_problems(report: dict[str, Any]) -> list[str]:
+    """A verify part read the database its counts report counted: verify the target, Tier C's backup_verify the
+    backup_target. The security log's events equal that report's security_events rows; the ledger's records never
+    exceed its response_ledger rows and equal them when the ledger is ok (it walks the records up to the chain head, so
+    a record past the head is a problem it does not count). A table the counts report lacks holds 0 rows. Not compared
+    while either part is malformed (_verify_problems and counts_report_problems report that)."""
+    problems: list[str] = []
+    for part, side in VERIFIED_SIDES.items():
+        if part not in report or side not in report or (part == "backup_verify" and report.get("tier") != "C"):
+            continue
+        if not _chains_stated(report[part]) or counts_report_problems(report, side):
+            continue
+        counts, found = report[side]["counts"], report[part]
+        ledger, security = found["ledger"], found["security_log"]
+        rows = counts.get("response_ledger", 0)
+        if ledger["records"] > rows or (ledger["ok"] and ledger["records"] != rows):
+            problems.append(f"{part}.ledger.records must equal {side}.counts.response_ledger ({rows}) when the ledger is ok, "
+                            "and never exceed it")
+        events = counts.get("security_events", 0)
+        if security["events"] != events:
+            problems.append(f"{part}.security_log.events must equal {side}.counts.security_events ({events})")
     return problems
 
 
@@ -646,7 +701,8 @@ def teardown_problems(report: dict[str, Any]) -> list[str]:
     """The teardown proves its own ok: `created` lists what the drill created (Tier L: one drill_source_ and one
     drill_restore_ database; Tier C: three distinct scratch instances, never qcai-db), and teardown.ok is true exactly
     when everything created was dropped and none of it is still in the listing. A Tier C teardown never drops qcai-db.
-    A missing teardown, dropped or listing is reported by report_problems."""
+    A missing teardown, or a dropped or listing that is not a list of names, is reported by report_problems, which then
+    refuses the report."""
     teardown = report.get("teardown")
     if not isinstance(teardown, dict) or not _names(teardown.get("listing")) or not _names(teardown.get("dropped")):
         return []
@@ -721,8 +777,8 @@ def connect_problems(report: dict[str, Any]) -> list[str]:
 def part_problems(report: dict[str, Any]) -> list[str]:
     """Each part holds its own shape, and its ok follows from the data the same report carries
     (drill_report_format.md): the counts reports (counts_report_problems), compare against source and target
-    (compare_problems), verify and Tier C's backup_verify against their three verifiers (_verify_problems), the
-    teardown against what it created (teardown_problems), Tier L's triggers and connect (triggers_problems,
+    (compare_problems), verify and Tier C's backup_verify against their three verifiers (_verify_problems) and
+    against the counts of the database they read (verify_counts_problems), the teardown against what it created (teardown_problems), Tier L's triggers and connect (triggers_problems,
     connect_problems), and a Tier C backup_target with at least one table."""
     problems: list[str] = []
     for side in ("source", "target", "backup_target"):
@@ -731,6 +787,7 @@ def part_problems(report: dict[str, Any]) -> list[str]:
     for key in ("verify", *(["backup_verify"] if report.get("tier") == "C" else [])):
         if key in report:
             problems += _verify_problems(report, key)
+    problems += verify_counts_problems(report)
     problems += teardown_problems(report)
     problems += triggers_problems(report)
     problems += connect_problems(report)
@@ -764,8 +821,8 @@ def report_problems(report: dict[str, Any]) -> list[str]:
         problems += tier_c_backup_problems(report)
     problems += part_problems(report)
     teardown = report.get("teardown")
-    if not isinstance(teardown, dict) or not isinstance(teardown.get("listing"), list) or not isinstance(teardown.get("dropped"), list):
-        problems.append("the teardown must list what was deleted and the listing read afterwards")
+    if not isinstance(teardown, dict) or not _names(teardown.get("listing")) or not _names(teardown.get("dropped")):
+        problems.append("the teardown must list what was deleted and the listing read afterwards, by name")
     lifetime = report.get("lifetime_s")
     if isinstance(lifetime, bool) or not isinstance(lifetime, (int, float)) or lifetime < 0:
         problems.append("the report must state the drill's lifetime in seconds")
