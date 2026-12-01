@@ -8,7 +8,10 @@ Run: python scripts/validate_corpus.py --check-public-assets   (AC-1-5; task 1.8
 
 --check-hashes accepts a Git LFS pointer's oid as the content hash (CI checks out without LFS) and recomputes
 each item's span count and span-set digest and the corpus_version. --video-hash size checks a pointer by oid and
-size and a hydrated video by size only, for quick in-suite runs; CI runs the full check.
+size and a hydrated video by size only, for quick in-suite runs; CI runs the full check. A media-store video (V-1,
+storage "media-store": never in the repository) is checked against corpus/public/media_provenance.json, the
+committed record of its sha256, size and duration, and every repository entry of that file must name its item's
+sha256.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ for path in (REPO_ROOT, API_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings  # noqa: E402
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, Settings  # noqa: E402
 from app.core.config_package import get_config_package  # noqa: E402
 from app.core.corpus_governance import (  # noqa: E402
     CorpusGovernanceError,
@@ -39,7 +42,7 @@ DEFAULT_REGISTER = REPO_ROOT / "corpus" / "license-register.csv"
 
 def check_hashes(registry: CorpusRegistry, root: Path, video_hash: str) -> tuple[list[str], list[str]]:
     """(problems, report lines) for AC-2-6."""
-    from app.core.manifest_v2 import file_sha256_and_size
+    from app.core.manifest_v2 import ManifestError, file_sha256_and_size, load_media_provenance
     from app.services.content_assembler import DOCUMENT_TITLE_MAP, MODULE_BLUEPRINTS
     from app.services.spans import (
         authored_canonical_bytes,
@@ -60,7 +63,28 @@ def check_hashes(registry: CorpusRegistry, root: Path, video_hash: str) -> tuple
     check_library_versions(package)
     splitter = make_splitter(package)
     resolver = Settings(source_assets_root=str(root))
+    try:
+        provenance = load_media_provenance(REPO_ROOT)
+    except ManifestError as exc:
+        return [f"media provenance: {exc}"], lines
+    by_id = {item.item_id: item for item in registry.items}
+    for entry in provenance.values():
+        if entry["storage"] != "git-lfs":
+            continue
+        owner = next((item for item in by_id.values() if entry["filename"] in item.asset_filenames), None)
+        if owner is None or owner.sha256 != entry["sha256"]:
+            problems.append(f"media provenance: {entry['filename']} names a sha256 that is not its manifest item's")
     for item in registry.items:
+        if item.storage == "media-store":
+            # V-1: never on disk in the repository; the committed provenance is its record (sha256, size, duration).
+            entry = provenance.get(item.sha256)
+            if entry is None or entry["storage"] != "media-store" or entry["filename"] not in item.asset_filenames:
+                problems.append(f"{item.item_id}: media-store item has no media_provenance entry with its sha256")
+            elif entry["size_bytes"] != item.size_bytes or float(entry["duration_s"]) != item.media_duration_s:
+                problems.append(f"{item.item_id}: size or duration differs from its media_provenance entry")
+            lines.append(f"{item.item_id}: ok (media-provenance)" if not any(p.startswith(f"{item.item_id}:") for p in problems)
+                         else f"{item.item_id}: MISMATCH (media-provenance)")
+            continue
         if item.kind == "authored":
             digest = authored_sha256(MODULE_BLUEPRINTS)
             size = len(authored_canonical_bytes(MODULE_BLUEPRINTS))
@@ -139,12 +163,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Source metadata is malformed (Phase 7 spec 5.4):\n" + "\n".join(f"- {problem}" for problem in metadata), file=sys.stderr)
     if args.check_public_assets:
         # The served catalogue is the manifest (Decision P1-D-07, D-31): an empty one is valid and serves nothing.
-        problems = review_problems(registry, load_license_register(args.register), [*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES])
+        problems = review_problems(registry, load_license_register(args.register), [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES])
         if problems:
             print("Public corpus is not ready to serve:\n" + "\n".join(f"- {problem}" for problem in problems), file=sys.stderr)
             return 1
         approved = sorted({name for item in registry.approved_items for name in item.asset_filenames})
-        withheld = len({*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES} - set(approved))
+        withheld = len({*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES} - set(approved))
         print(f"Approved for public service: {len(approved)} asset(s); withheld: {withheld} of the application's source assets")
     if args.check_hashes:
         problems, lines = check_hashes(registry, args.root.resolve(), args.video_hash)

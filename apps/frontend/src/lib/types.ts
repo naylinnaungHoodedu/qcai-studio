@@ -6,6 +6,11 @@ export type SourceAsset = {
   size_bytes?: number | null;
   download_url?: string | null;
   description?: string | null;
+  // V-1 (W-1 label): a served video's AI-generation disclosure and content hash; absent on documents.
+  ai_generated?: boolean | null;
+  disclosure?: string | null;
+  generation_tool?: string | null;
+  sha256?: string | null;
 };
 
 export type ModuleSummary = {
@@ -90,6 +95,8 @@ export type LessonDetail = {
   sections: LessonSection[];
   source_assets: SourceAsset[];
   video_asset?: SourceAsset | null;
+  // V-1: companion videos (the documentaries) beside the lesson's primary video; absent when there is none.
+  companion_videos?: SourceAsset[];
   chapters: VideoChapter[];
   flashcards: Flashcard[];
   quiz_questions: QuizQuestion[];

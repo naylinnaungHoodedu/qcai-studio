@@ -8,6 +8,7 @@ import { QAPanel } from "@/components/qa-panel";
 import { StructuredData } from "@/components/structured-data";
 import { VideoPanel } from "@/components/video-panel";
 import { fetchCourseOverview, fetchLesson, getClientApiBaseUrl } from "@/lib/api";
+import { mediaDisclosure, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
 import { buildPageMetadata } from "@/lib/metadata";
 import { SITE_URL } from "@/lib/site";
@@ -127,7 +128,14 @@ export default async function LessonPage({ params }: LessonPageProps) {
       </section>
 
       <div className="lesson-layout-grid">
-        <VideoPanel chapters={lesson.chapters} videoAsset={lesson.video_asset} />
+        <div className="stack">
+          {lesson.video_asset || !lesson.companion_videos?.length ? (
+            <VideoPanel chapters={lesson.chapters} videoAsset={lesson.video_asset} />
+          ) : null}
+          {(lesson.companion_videos ?? []).map((companion) => (
+            <VideoPanel chapters={[]} eyebrow="Documentary" key={companion.id} videoAsset={companion} />
+          ))}
+        </div>
         <section className="panel">
           <div className="panel-header">
             <div>
@@ -198,14 +206,21 @@ export default async function LessonPage({ params }: LessonPageProps) {
             </div>
             {lesson.source_assets.length ? (
               <ul className="source-list compact">
-                {lesson.source_assets.map((asset) => (
-                  <li key={asset.id}>
-                    <span>{asset.kind}</span>
-                    <a href={`${assetBaseUrl}${asset.download_url}`}>
-                      {asset.title}
-                    </a>
-                  </li>
-                ))}
+                {lesson.source_assets.map((asset) => {
+                  // V-1 (G5.2): a video's AI-generation label and SHA-256 prefix in the source panel too.
+                  const disclosure = mediaDisclosure(asset);
+                  const sha = shaPrefix(asset);
+                  return (
+                    <li key={asset.id}>
+                      <span>{asset.kind}</span>
+                      <a href={`${assetBaseUrl}${asset.download_url}`}>
+                        {asset.title}
+                      </a>
+                      {disclosure ? <p className="media-disclosure">{disclosure}</p> : null}
+                      {sha ? <p className="muted">SHA-256 {sha}…</p> : null}
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="muted">No source asset for this lesson is approved for public download yet.</p>

@@ -7,6 +7,11 @@ size, a content-derived version, its plane, whether it is bound to lessons, and 
 from the existing manifest. corpus_version (plan 11.1) hashes the sorted (item_id, item_version, sha256) of the
 built items plus the span scheme, so a content or membership change, partial approval included, yields a new
 version and a membership-neutral licence edit does not. The manifest records the governed value.
+
+V-1 (owner decisions P2-12-D-14, P2-12-D-15): corpus/public/media_provenance.json, keyed by sha256, is the single
+source of (a) the AI-generation fields of every approved video, copied into the item's media.generation, and (b) the
+size and duration of the media-store videos (MEDIA_STORE_VIDEO_NAMES), which are never on disk in the repository: they
+become items with storage "media-store" and no asset_paths. A run with or without LFS content gives the same manifest.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ import re
 import struct
 from typing import Any
 
-from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES
+from app.core.config import MEDIA_STORE_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES
 from app.core.config_package import ConfigPackage, canonical_json
 from app.core.source_assets import source_asset_id
 
@@ -85,6 +90,69 @@ def _existing_source_metadata(existing: dict[str, Any] | None, item_id: str) -> 
 
 class ManifestError(RuntimeError):
     """The manifest cannot be generated or checked from what is on disk."""
+
+
+MEDIA_PROVENANCE_PATH = Path("corpus") / "public" / "media_provenance.json"
+MEDIA_PROVENANCE_SCHEMA = "1.0"
+MEDIA_STORAGES = ("git-lfs", "media-store")
+GENERATION_FIELDS = ("ai_generated", "tool", "narration", "summarises", "disclosure_basis")
+NARRATION_VALUES = ("synthesized", "not_stated")
+
+
+def load_media_provenance(root: Path) -> dict[str, dict[str, Any]]:
+    """corpus/public/media_provenance.json under root, keyed by sha256; {} when the file does not exist.
+
+    Each entry: sha256, filename, storage ("git-lfs" or "media-store") and generation {ai_generated, tool, narration,
+    summarises, disclosure_basis}; a media-store entry also carries size_bytes and duration_s (V-1)."""
+    path = Path(root) / MEDIA_PROVENANCE_PATH
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ManifestError(f"{MEDIA_PROVENANCE_PATH.as_posix()}: unreadable ({type(exc).__name__})") from exc
+    if not isinstance(payload, dict) or payload.get("schema_version") != MEDIA_PROVENANCE_SCHEMA or not isinstance(payload.get("videos"), list):
+        raise ManifestError(f"{MEDIA_PROVENANCE_PATH.as_posix()}: needs schema_version {MEDIA_PROVENANCE_SCHEMA} and a videos array")
+    entries: dict[str, dict[str, Any]] = {}
+    filenames: set[str] = set()
+    for index, entry in enumerate(payload["videos"]):
+        where = f"{MEDIA_PROVENANCE_PATH.as_posix()} entry {index}"
+        if not isinstance(entry, dict):
+            raise ManifestError(f"{where}: is not an object")
+        sha, name, storage = entry.get("sha256"), entry.get("filename"), entry.get("storage")
+        if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)):
+            raise ManifestError(f"{where}: needs a sha256 of 64 lowercase hex characters")
+        if not isinstance(name, str) or not name or storage not in MEDIA_STORAGES:
+            raise ManifestError(f"{where}: needs a filename and a storage of git-lfs or media-store")
+        if sha in entries or name in filenames:
+            raise ManifestError(f"{where}: repeats a sha256 or a filename")
+        generation = entry.get("generation")
+        if not isinstance(generation, dict) or set(generation) != set(GENERATION_FIELDS):
+            raise ManifestError(f"{where}: generation needs exactly {', '.join(GENERATION_FIELDS)}")
+        if generation["ai_generated"] is not True or generation["narration"] not in NARRATION_VALUES:
+            raise ManifestError(f"{where}: generation needs ai_generated true and narration synthesized or not_stated")
+        for field in ("tool", "disclosure_basis"):
+            if not isinstance(generation[field], str) or not generation[field].strip():
+                raise ManifestError(f"{where}: generation needs a non-empty {field}")
+        summarises = generation["summarises"]
+        if summarises is not None and not (isinstance(summarises, str) and summarises.strip()):
+            raise ManifestError(f"{where}: generation summarises is a non-empty string or null")
+        if storage == "media-store":
+            if name not in MEDIA_STORE_VIDEO_NAMES:
+                raise ManifestError(f"{where}: {name} is not a media-store video (MEDIA_STORE_VIDEO_NAMES)")
+            size, duration = entry.get("size_bytes"), entry.get("duration_s")
+            if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+                raise ManifestError(f"{where}: a media-store entry needs size_bytes, a positive integer")
+            if not isinstance(duration, (int, float)) or isinstance(duration, bool) or duration <= 0:
+                raise ManifestError(f"{where}: a media-store entry needs duration_s, a positive number")
+        elif name not in SOURCE_VIDEO_NAMES:
+            raise ManifestError(f"{where}: {name} is not a repository video (SOURCE_VIDEO_NAMES)")
+        entries[sha] = entry
+        filenames.add(name)
+    stored = {entry["filename"] for entry in entries.values() if entry["storage"] == "media-store"}
+    if entries and stored != set(MEDIA_STORE_VIDEO_NAMES):
+        raise ManifestError(f"{MEDIA_PROVENANCE_PATH.as_posix()}: the media-store entries must be exactly MEDIA_STORE_VIDEO_NAMES")
+    return entries
 
 
 def read_lfs_pointer(path: Path) -> dict[str, Any] | None:
@@ -273,6 +341,8 @@ def build_manifest(root: Path, existing: dict[str, Any] | None, package: ConfigP
     check_library_versions(package)
     splitter = make_splitter(package)
     root = Path(root).resolve()
+    provenance = load_media_provenance(root)
+    provenance_by_name = {entry["filename"]: entry for entry in provenance.values()}
     items: list[dict[str, Any]] = []
     for kind, names in (("document", SOURCE_DOCUMENT_NAMES), ("video", SOURCE_VIDEO_NAMES)):
         for name in names:
@@ -304,6 +374,14 @@ def build_manifest(root: Path, existing: dict[str, Any] | None, package: ConfigP
                     media = previous["media"]
                 else:
                     warnings.append(f"{name}: duration unknown (LFS pointer with no earlier manifest entry)")
+                # V-1: the AI-generation fields come from the committed sidecar only, never from an earlier manifest.
+                if media is not None:
+                    media = {key: value for key, value in media.items() if key != "generation"}
+                entry = provenance_by_name.get(name)
+                if entry is not None and entry["sha256"] != sha:
+                    raise ManifestError(f"{name}: media_provenance sha256 differs from the asset")
+                if entry is not None:
+                    media = {**(media or {}), "generation": dict(entry["generation"])}
             item = {
                 "id": item_id,
                 "kind": kind,
@@ -323,6 +401,31 @@ def build_manifest(root: Path, existing: dict[str, Any] | None, package: ConfigP
             item.update(_existing_licence(existing, item_id, [name], DEFAULT_LICENCE))
             item.update(_existing_source_metadata(existing, item_id))
             items.append(item)
+    for entry in provenance.values():
+        if entry["storage"] != "media-store":
+            continue
+        # V-1: a media-store video is never on disk in the repository; its item comes from the sidecar alone.
+        name, sha = entry["filename"], entry["sha256"]
+        item_id = source_asset_id(name, "video")
+        item = {
+            "id": item_id,
+            "kind": "video",
+            "plane": "public",
+            "asset_filenames": [name],
+            "asset_paths": [],
+            "storage": "media-store",
+            "sha256": sha,
+            "hash_basis": "content-sha256",
+            "size_bytes": entry["size_bytes"],
+            "version": "sha256:" + sha[:16],
+            "bound": True,
+            "unbound_reason": None,
+            "spans": None,
+            "media": {"duration_s": float(entry["duration_s"]), "basis": "mp4-mvhd-v1", "generation": dict(entry["generation"])},
+        }
+        item.update(_existing_licence(existing, item_id, [name], DEFAULT_LICENCE))
+        item.update(_existing_source_metadata(existing, item_id))
+        items.append(item)
     authored_hash = authored_sha256(MODULE_BLUEPRINTS)
     authored_version = "sha256:" + authored_hash[:16]
     authored_spans = [record.span_id for record in build_spans(canonical_authored(MODULE_BLUEPRINTS, item_version=authored_version), splitter)]
@@ -357,9 +460,40 @@ def build_manifest(root: Path, existing: dict[str, Any] | None, package: ConfigP
     }
 
 
+def _recomputed(manifest: dict[str, Any]) -> dict[str, Any]:
+    manifest["corpus_version"] = compute_corpus_version(manifest.get("items", []), str(manifest.get("span_scheme") or "span-v2"))
+    return manifest
+
+
+def repository_view(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The manifest without its media-store items (V-1), corpus_version recomputed.
+
+    A media-store video is never in a repository checkout, carries no spans and is served only under ASSET_SOURCE=mount,
+    so the fixture and calibration runs over a checkout (with_all_public_approved, span_corpus_view) build without it:
+    their measured bodies, recalls and versions stay those of the repository corpus they run on."""
+    view = copy.deepcopy(manifest)
+    view["items"] = [item for item in view.get("items", []) if item.get("storage") != "media-store"]
+    return _recomputed(view)
+
+
+def span_corpus_view(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The repository view with every video's approval withdrawn, corpus_version recomputed (calibration only).
+
+    Videos carry no spans (task 2.7), so approving one for playback (V-1, P2-12-D-14) changes no retrieval result over
+    the span index; the Phase 2 calibration of the span-index gate and its frozen Phase 1 baseline measure the
+    span-bearing items (documents and the authored curriculum) the manifest approves."""
+    view = repository_view(manifest)
+    for item in view["items"]:
+        if item.get("kind") == "video":
+            item["public_service"] = False
+    return _recomputed(view)
+
+
 def with_all_public_approved(manifest: dict[str, Any]) -> dict[str, Any]:
-    """A temporary manifest approving every public-plane, bound item (tests and calibration only, never committed)."""
-    approved = copy.deepcopy(manifest)
+    """A temporary manifest approving every public-plane, bound item (tests and calibration only, never committed).
+
+    It is built over the repository view: the media-store videos (V-1), never in a checkout, are left out."""
+    approved = repository_view(manifest)
     for item in approved.get("items", []):
         if item.get("plane") == "public" and item.get("bound", True):
             item["public_service"] = True

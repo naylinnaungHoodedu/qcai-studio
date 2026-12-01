@@ -32,6 +32,12 @@ class SourceAsset(BaseModel):
     size_bytes: int | None = None
     download_url: str | None = None
     description: str | None = None
+    # V-1 (W-1 label; P2-12-D-14, P2-12-D-15): a served video's AI-generation disclosure and content hash. Omitted when
+    # None, so a document's body (and every body before V-1) keeps its keys byte for byte.
+    ai_generated: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    disclosure: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    generation_tool: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Citation(BaseModel):
@@ -166,6 +172,9 @@ class LessonDetail(BaseModel):
     sections: list[LessonSection]
     source_assets: list[SourceAsset]
     video_asset: SourceAsset | None = None
+    # V-1: the lesson's companion videos (the documentaries V13-V15), beside its one primary video_asset. Omitted when
+    # empty, so a lesson body without one keeps its keys.
+    companion_videos: list[SourceAsset] = Field(default_factory=list, exclude_if=lambda value: not value)
     chapters: list[VideoChapter] = Field(default_factory=list)
     flashcards: list[Flashcard] = Field(default_factory=list)
     quiz_questions: list[QuizQuestion] = Field(default_factory=list)

@@ -37,6 +37,15 @@ SOURCE_VIDEO_NAMES = [
     "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
     "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
 ]
+# Videos that exist only in the private media store (V-1, P2-12-D-15): never in the repository, the image or Git LFS. They
+# are the three 15-minute documentaries V13-V15; the manifest carries them from corpus/public/media_provenance.json.
+# SOURCE_VIDEO_NAMES keeps its meaning (the 12 Git LFS files of the checkout).
+MEDIA_STORE_VIDEO_NAMES = [
+    "QC_AI_2026_Workshop_Proceedings_15minutes.mp4",
+    "QC_AI_2025_Workshop_Proceedings_15minutes.mp4",
+    "Quantum_AI_Industry_Use_Cases_15minutes.mp4",
+]
+ALL_VIDEO_NAMES = [*SOURCE_VIDEO_NAMES, *MEDIA_STORE_VIDEO_NAMES]
 SQLITE_URL_PREFIX = "sqlite:///"
 # Signs guest tokens in development and tests only; every other environment must set GUEST_TOKEN_SECRET.
 # The frontend's guest-session.ts falls back to the same value outside production.
@@ -129,9 +138,11 @@ class Settings(BaseSettings):
     # Lecture transcripts (design E12): "strict" serves timestamps and excerpts only from a validated transcript;
     # "legacy" is the rollback and logs config.override outside development. Declared here; slice 11-B adds its reader.
     transcript_policy: Literal["strict", "legacy"] = "strict"
-    # Media delivery (design E14a): "checkout" serves from SOURCE_ASSETS_ROOT, today's behaviour; "mount" would serve
-    # approved items from SOURCE_MEDIA_ROOT. Both are declared only: "mount" is refused in every environment until
-    # slice 11-D adds the reader, so a declared but unread value can never silently serve checkout.
+    # Media delivery (design E14a; V-1 under P2-12-D-15): "checkout" serves from SOURCE_ASSETS_ROOT, today's behaviour;
+    # "mount" serves the approved videos from the read-only media mount, each at
+    # SOURCE_MEDIA_ROOT/media/sha256/<lowercase sha256> (app.core.media_store), never from SOURCE_ASSETS_ROOT. "mount"
+    # needs an absolute SOURCE_MEDIA_ROOT and a governed build; start-up refuses a root that is not a directory, an
+    # approved document and an object whose size differs from the manifest. Slice 11-D generalises it.
     asset_source: Literal["checkout", "mount"] = "checkout"
     source_media_root: str | None = None
     # Design E22e: lets RATE_LIMIT_STORAGE=memory start outside development (per-process limits); it logs
@@ -324,9 +335,12 @@ class Settings(BaseSettings):
             # deployment fails closed until its corpus manifest has been reviewed.
             self.enforce_corpus_governance = self.environment.lower() != "development"
         if self.asset_source == "mount":
-            # Phase 11 spec conflict (build plan C5): no reader exists before slice 11-D, which replaces this refusal
-            # with design E14's rule (a governed build with SOURCE_MEDIA_ROOT set).
-            raise ValueError("ASSET_SOURCE=mount has no reader before slice 11-D; use checkout.")
+            # Design E14's rule, built ahead of slice 11-D as V-1 (P2-12-D-15): a governed build with an absolute
+            # SOURCE_MEDIA_ROOT. Whether the root is a directory is checked at start-up (app.core.media_store).
+            if not self.source_media_root or not Path(self.source_media_root).is_absolute():
+                raise ValueError("ASSET_SOURCE=mount needs SOURCE_MEDIA_ROOT, an absolute path to the read-only media mount.")
+            if not self.enforce_corpus_governance:
+                raise ValueError("ASSET_SOURCE=mount needs a governed build (ENFORCE_CORPUS_GOVERNANCE true).")
         if self.environment.lower() != "development" and self.rate_limit_storage == "memory" and not self.rate_limit_storage_override:
             # Design E22e, AC-11-8: shared limits never fall back to per-process counters silently.
             raise ValueError("RATE_LIMIT_STORAGE=memory is refused outside development (the limits would be per process); "
@@ -508,6 +522,13 @@ class Settings(BaseSettings):
                 return candidate
 
         return config_path.parents[min(3, len(config_path.parents) - 1)]
+
+    @property
+    def media_root(self) -> Path | None:
+        """The media mount's root under ASSET_SOURCE=mount (V-1), else None; never consulted under checkout."""
+        if self.asset_source != "mount" or not self.source_media_root:
+            return None
+        return Path(self.source_media_root).resolve()
 
     @property
     def source_documents(self) -> list[Path]:

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { getClientApiBaseUrl } from "@/lib/api";
+import { mediaDisclosure } from "@/lib/media-disclosure";
 import { SourceAsset, VideoChapter } from "@/lib/types";
 
 function formatTimestamp(seconds: number): string {
@@ -16,11 +17,14 @@ function formatTimestamp(seconds: number): string {
 export function VideoPanel({
   videoAsset,
   chapters,
+  eyebrow = "Video Lesson",
 }: {
   videoAsset?: SourceAsset | null;
   chapters: VideoChapter[];
+  eyebrow?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const labelId = useId();
   const [activeChapterId, setActiveChapterId] = useState(chapters[0]?.id ?? "");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<"preparing" | "ready" | "error">("preparing");
@@ -86,7 +90,7 @@ export function VideoPanel({
         }
         setStreamState("error");
         setStreamMessage(
-          "We couldn't load the video here. You can retry or open it directly — or just keep going: the chapter summaries and transcript below are available now.",
+          "We couldn't load the video here. You can retry or open it directly, or keep going: the lesson text below is available now.",
         );
       }
     }
@@ -123,15 +127,24 @@ export function VideoPanel({
     setActiveChapterId(chapter.id);
   }
 
+  // V-1 (W-1, VERIFIER_RELEASE_PLAN G5): visible text beside the player, before playback; never a tooltip.
+  const disclosure = mediaDisclosure(videoAsset);
+  const hasChapters = chapters.length > 0;
+
   return (
     <section className="panel">
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Video Lesson</p>
+          <p className="eyebrow">{eyebrow}</p>
           <h2>{videoAsset.title}</h2>
         </div>
       </div>
-      <div className="video-panel-grid">
+      {disclosure ? (
+        <p className="media-disclosure" id={labelId} role="note">
+          {disclosure}
+        </p>
+      ) : null}
+      <div className={hasChapters ? "video-panel-grid" : "stack"}>
         <div className="stack">
           {showStreamRecoveryControls ? (
             <div className={`video-status-banner ${streamState}`}>
@@ -156,13 +169,14 @@ export function VideoPanel({
             </div>
           )}
           <video
+            aria-describedby={disclosure ? labelId : undefined}
             aria-label={`Video lesson: ${videoAsset.title}`}
             className="lesson-video"
             controls
             onError={() => {
               setStreamState("error");
               setStreamMessage(
-                "The video ran into a playback problem. Retry, open it directly, or use the chapter summaries and transcript below.",
+                "The video ran into a playback problem. Retry, open it directly, or keep going with the lesson text below.",
               );
             }}
             onLoadedData={() => {
@@ -173,8 +187,11 @@ export function VideoPanel({
             ref={videoRef}
           >
             {videoUrl ? <source src={videoUrl} type="video/mp4" /> : null}
-            <track kind="captions" />
           </video>
+          {hasChapters ? null : (
+            <p className="muted">No transcript or caption track is available for this video in the app.</p>
+          )}
+          {hasChapters ? (
           <div className="chapter-list">
             {chapters.map((chapter) => (
               <article className="chapter-card" key={chapter.id}>
@@ -192,13 +209,16 @@ export function VideoPanel({
               </article>
             ))}
           </div>
+          ) : null}
         </div>
 
+        {hasChapters ? (
         <aside className="transcript-panel">
           <div className="panel-header">
             <div>
-              <p className="eyebrow">Transcript</p>
-              <h3>Navigable segments</h3>
+              {/* Authored chapter outlines, not a transcript of the narration (VERIFIER_RELEASE_PLAN G5.4). */}
+              <p className="eyebrow">Outline (not a transcript)</p>
+              <h3>Chapter outline</h3>
             </div>
           </div>
           <ol className="transcript-list">
@@ -219,6 +239,7 @@ export function VideoPanel({
             ))}
           </ol>
         </aside>
+        ) : null}
       </div>
     </section>
   );

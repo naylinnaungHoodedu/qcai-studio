@@ -53,7 +53,7 @@ EVENTS: dict[str, frozenset[str]] = {
     "vitals.legacy_refused": frozenset({"metric_name"}),
     "vitals.unmapped_path_rejected": frozenset({"metric_name"}),
     # Start-up: what the instance started with (the environment and main._build_fields, the /ready fields).
-    "startup": frozenset({"abstention_floor", "abstention_margin", "bm25f_v1_calibrated", "commit",
+    "startup": frozenset({"abstention_floor", "abstention_margin", "asset_source", "bm25f_v1_calibrated", "commit",
         "config_package_sha256", "config_package_version", "config_version", "corpus_version", "duplicate_span_ids",
         "ehmf", "ehmf_mode", "ehmf_setting", "environment", "evidence_panel_enabled", "gateway",
         "governance_enforced", "index_version", "learner_identity", "learner_identity_setting", "learner_planner",
@@ -80,8 +80,12 @@ EVENTS: dict[str, frozenset[str]] = {
     # Citations.
     "citations.delivered": frozenset({"delivered", "dropped_unresolved", "surface", "withheld_unapproved"}),
     "citations.unresolved_on_read": frozenset(),
-    # Source assets.
+    # Source assets. Under ASSET_SOURCE=mount (V-1): an object whose size changed after start-up is not served.
     "assets.source_unavailable": frozenset(),
+    "assets.media_size_changed": frozenset({"item_id"}),
+    # The media store (ASSET_SOURCE=mount, V-1): the start-up counts and each approved object that is missing.
+    "media.store_checked": frozenset({"approved", "missing", "present"}),
+    "media.object_missing": frozenset({"item_id"}),
     # Analytics.
     "analytics.consent_withheld": frozenset({"reason"}),
     # Guest sessions: the event and the reason only, never a reference to the guest (design E18).

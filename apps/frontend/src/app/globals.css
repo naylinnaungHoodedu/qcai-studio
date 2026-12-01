@@ -988,6 +988,17 @@ select option:focus {
   gap: 16px;
 }
 
+/* V-1 (W-1, G5): the AI-generated video label, visible text beside the player and in the source panel. */
+.media-disclosure {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-left: 3px solid rgba(255, 196, 87, 0.85);
+  border-radius: 10px;
+  background: rgba(255, 196, 87, 0.08);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 .lesson-video {
   width: 100%;
   border-radius: 18px;

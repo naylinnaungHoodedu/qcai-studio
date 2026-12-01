@@ -1,0 +1,195 @@
+{
+  "schema_version": "1.0",
+  "decision": "P2-12-D-14",
+  "note": "AI-generation provenance of the owner-approved videos V01-V05 and V07-V15 (never V06), keyed by sha256. scripts/generate_manifest.py copies each generation block into the manifest item's media.generation and builds the media-store items (V13-V15, never in the repository or the image) from size_bytes and duration_s. Videos are learning resources, never ground truth.",
+  "videos": [
+    {
+      "label": "V01",
+      "sha256": "7202ffc000e552f9f2ef616f9c4c17dc59f8ed9704d7aa7c6facff9a2a262acd",
+      "filename": "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V02",
+      "sha256": "2c969076258b7e8890d663b9367ed2fac99a9f186a693b4f1d6f820e09411c71",
+      "filename": "Industry Use Cases.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V03",
+      "sha256": "a4bcc7bbcc7d479eaf484c8e8e403750b3bfe7846708805ece4e9acbb85a5355",
+      "filename": "Intermediate_Quantum_Programming_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V04",
+      "sha256": "c7f7b6fad085f584b7339f444c22ca398a380f5c313cad8e8bd677c33da50c59",
+      "filename": "Introduction_to_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V05",
+      "sha256": "31310664d882084d20fa5c92c8aea5ffc801d3b4f2fc7511c66b2e524c3e9310",
+      "filename": "Quantum Computing and Artificial Intelligence 2025.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V07",
+      "sha256": "644e7a9507b0c83180d64a0ec916a746ae8a92edea8bb26125d24ad301595dd4",
+      "filename": "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V08",
+      "sha256": "8c6c5e060d243be71010f09801530d4588aa2c9913df58cb929b4fc0640ab9d3",
+      "filename": "The Hardware-First Imperative in Quantum Machine LearningHardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence_Models.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V09",
+      "sha256": "26e93bd8eda0091ff657acc1683fa0326ba5687a5ebcea88be84eacf91a91fe6",
+      "filename": "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V10",
+      "sha256": "0b1692931bff0df4c2e87f587e9c775540ff32cd27ebaf72787f3611f8624738",
+      "filename": "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V11",
+      "sha256": "8f571fbc2d43adf6ba9e792596411b8396076b09766de2d746a17ac70a6f00da",
+      "filename": "Module4_Expressive Bottlenecks Compression, Language, and Explanation.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V12",
+      "sha256": "2e1beba533733267c0e7b9dd3eafdaf41f115bd13b29956df9ffd985db189be7",
+      "filename": "Module6_From Algorithmic Novelty to Sustainable Hybrid Systems.mp4",
+      "storage": "git-lfs",
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 (owner-reported)",
+        "narration": "not_stated",
+        "summarises": null,
+        "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+      }
+    },
+    {
+      "label": "V13",
+      "sha256": "7fc4f38f4b9afd2bde1e592783b06a062f078f2a2fa4b9828d2ab650bcae5ce1",
+      "filename": "QC_AI_2026_Workshop_Proceedings_15minutes.mp4",
+      "storage": "media-store",
+      "size_bytes": 279368127,
+      "duration_s": 900.0,
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 inserts; synthesized narration",
+        "narration": "synthesized",
+        "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2026 Proceedings",
+        "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
+      }
+    },
+    {
+      "label": "V14",
+      "sha256": "ca2967923dc9b756346aa4f45e611bbbab50c590b4436f2aef841b4cd9728ba3",
+      "filename": "QC_AI_2025_Workshop_Proceedings_15minutes.mp4",
+      "storage": "media-store",
+      "size_bytes": 288429606,
+      "duration_s": 900.0,
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 inserts; synthesized narration",
+        "narration": "synthesized",
+        "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings",
+        "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
+      }
+    },
+    {
+      "label": "V15",
+      "sha256": "554554712fc8f076623bcdc3d3c702f408acf3b20a11c63d27ec413ceab67fd0",
+      "filename": "Quantum_AI_Industry_Use_Cases_15minutes.mp4",
+      "storage": "media-store",
+      "size_bytes": 294985045,
+      "duration_s": 900.0,
+      "generation": {
+        "ai_generated": true,
+        "tool": "LTX 2.5 Fast imagery; synthesized narration (inferred)",
+        "narration": "synthesized",
+        "summarises": "Raj et al. (Eds.), Quantum Computing and Artificial Intelligence: The Industry Use Cases",
+        "disclosure_basis": "imagery declared (A07, A09, A10 LTX 2.5 Fast); synthesized narration inferred from the production script, not declared"
+      }
+    }
+  ]
+}

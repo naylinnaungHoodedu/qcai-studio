@@ -42,7 +42,7 @@ for path in (REPO_ROOT, API_ROOT):
 from app.core.config import Settings  # noqa: E402
 from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, get_config_package  # noqa: E402
 from app.core.corpus_governance import get_corpus_registry  # noqa: E402
-from app.core.manifest_v2 import dumps_manifest, with_all_public_approved  # noqa: E402
+from app.core.manifest_v2 import dumps_manifest, span_corpus_view, with_all_public_approved  # noqa: E402
 from app.services.content_assembler import MODULE_BLUEPRINTS, CourseStore, _module_lessons  # noqa: E402
 from app.services.retrieval_legacy_p1 import LEGACY_ALGORITHM, build_legacy_chunks, legacy_search  # noqa: E402
 from evaluation.qcai_eval.statistics import wilson_interval  # noqa: E402
@@ -185,12 +185,17 @@ def compute(workdir: Path) -> dict:
     manifest = json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))
     approved_path = workdir / "all_public_approved_manifest.json"
     approved_path.write_text(dumps_manifest(with_all_public_approved(manifest)), encoding="utf-8")
+    # V-1 (P2-12-D-14, P2-12-D-15): the committed manifest approves videos for playback only. Videos carry no spans (task
+    # 2.7), so the governed configuration calibrates over the manifest's span-bearing view (span_corpus_view: no video
+    # approved, no media-store item); its approved documents, none under D-31, are unchanged.
+    governed_path = workdir / "governed_span_view_manifest.json"
+    governed_path.write_text(dumps_manifest(span_corpus_view(manifest)), encoding="utf-8")
     base = {"environment": "production", "enforce_corpus_governance": True}
     configurations = [
         Configuration(
             "governed_as_configured",
             "committed manifest, D-31: zero approved; authored spans only",
-            Settings(**base, corpus_manifest_path=str(REPO_MANIFEST)),
+            Settings(**base, corpus_manifest_path=str(governed_path)),
             queries,
         ),
         Configuration(
