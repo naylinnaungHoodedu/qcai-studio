@@ -2,14 +2,16 @@
 # Run: gcloud builds submit --config infra/cloudbuild/api-image.yaml --substitutions _GIT_SHA=<40-char commit> .
 # The image is tagged with that commit, never :latest, and stamped with it (/health reports it). Cloud Build
 # records the pushed digest; deploy that digest with scripts/deploy_by_digest.py (infra/cloudrun/deployment.md).
+# Step images are pinned by multi-arch index digest (values from CI run 46641387439, job supply-chain-discovery);
+# scripts/check_supply_chain_pins.py --prove re-proves on every CI run that each digest exists in its repository.
 steps:
   - id: require-commit
-    name: bash
+    name: bash@sha256:589adbc588d8ef3c1ec3c68333faf4baf5dccb65d3cb50f6cf3d78cad2d6e1b0
     args:
       - -c
       - '[[ "${_GIT_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "_GIT_SHA must be a full 40-character commit"; exit 1; }'
   - id: build
-    name: gcr.io/cloud-builders/docker
+    name: gcr.io/cloud-builders/docker@sha256:99f0e932c7c728e3443ee75c89a23acebf6e4bb8a79062b9fb92d1e5c7e72cf1
     args:
       - build
       - -f

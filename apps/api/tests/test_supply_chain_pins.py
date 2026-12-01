@@ -4,16 +4,18 @@ Planted fixture trees under tmp_path prove each rule fails (a tag pin, a SHA pin
 FROM, service image or Cloud Build step image, a docker:// reference without a digest, a :latest image reference under
 infra/) and that what the rules allow passes (a local action, a stage alias and scratch, Cloud Build `images:` outputs,
 Markdown, comments, secret version aliases, the quarantined infra/k8s/). The checker never opens an environment or secret
-file. The real tree passes with exactly the pinned exemption list, CI runs the check in a required job, every tracked
-Dockerfile is checked, and every workflow's `docker run` runs its job's service image. Engineering default (not E17a
-coverage): no workflow, not only ci.yml, names a path outside the checkout or a narrative phrase.
+file. The real tree passes with an empty exemption list (slice 11-E's pin rewrite, E17h), each action and tag has one
+SHA in every workflow, no Cloud Build step image carries `:latest` text, CI runs the check in a required job, every
+tracked Dockerfile is checked, and every workflow's `docker run` runs its job's service image, digest included.
+Engineering default (not E17a coverage): no workflow, not only ci.yml, names a path outside the checkout or a narrative
+phrase.
 
 --prove and --discover (E17b, E17g) run against recorded `git ls-remote` and `docker buildx imagetools inspect` output
 (the process call replaced; no test touches the network): the proof accepts the peeled commit of an annotated tag and
 fails on another commit, a missing tag or a missing digest, and inspects every digest-pinned image; discovery reports
 named references with no exemption list and writes no file; every process argv is on the two-prefix allow-list and
 --check starts none; the cloud-write gate classes the script as execute-capable with no cloud write; CI runs the proof
-after the pin check and the one-off discovery job names every exempted reference.
+after the pin check, and no workflow keeps the one-off discovery job or any other `--discover` run.
 """
 
 import builtins
@@ -43,40 +45,10 @@ CI_WORKFLOW = WORKFLOWS / "ci.yml"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 DIGEST = "sha256:" + "ab" * 32
 README = "# quarantined\n\nThese manifests are not a deploy path.\n"
-PINNED_BY_11E = "slice 11-E pin rewrite (values from CI)"
-# Every reference floating at slice 11-E's base (pre-build checks P-3 and P-4): 16 `uses:` lines, the postgres service
-# image, four FROM lines and four Cloud Build step images; and the three `uses:` lines of the one-off
-# supply-chain-discovery job, which the pin rewrite deletes.
-EXPECTED_EXEMPTIONS = (
-    (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-image-boundary-scan", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-image-boundary-scan", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "image: postgres:16", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "frontend", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "frontend", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
-    ("apps/api/Dockerfile", "stage 1", "FROM python:3.13-slim", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "deps", "FROM node:24-alpine AS deps", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "builder", "FROM node:24-alpine AS builder", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "runner", "FROM node:24-alpine AS runner", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/api-image.yaml", "steps", "name: bash", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/api-image.yaml", "steps", "name: gcr.io/cloud-builders/docker", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/frontend-image.yaml", "steps", "name: bash", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/frontend-image.yaml", "steps", "name: gcr.io/cloud-builders/docker", 1, PINNED_BY_11E),
-)
+# Slice 11-E's pin rewrite (values from CI run 46641387439) pinned every reference present at its base (pre-build checks
+# P-3 and P-4: 16 `uses:` lines, the postgres service image, four FROM lines and four Cloud Build step images) and deleted
+# the one-off supply-chain-discovery job; nothing floats, and no later slice adds an entry (E17h).
+EXPECTED_EXEMPTIONS = ()
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -373,9 +345,59 @@ def test_the_real_tree_passes_the_checker(capsys):
     assert "0 problem(s)" in capsys.readouterr().out
 
 
-def test_the_exemption_list_is_exactly_the_pinned_list():
-    assert checker.EXEMPTIONS == EXPECTED_EXEMPTIONS
-    assert checker.PINNED_BY_11E == PINNED_BY_11E
+def test_the_exemption_list_is_exactly_the_pinned_list(capsys):
+    assert checker.EXEMPTIONS == EXPECTED_EXEMPTIONS == ()
+    # With nothing exempted, every reference is pinned: the summary counts no floating line.
+    assert checker.main(["--check"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "supply-chain pins: 0 problem(s); 0 floating line(s) exempted in 0 entries"
+
+
+def _shas_by_action_and_tag(pins) -> dict[tuple[str, str], set[str]]:
+    shas: dict[tuple[str, str], set[str]] = {}
+    for pin in pins:
+        if pin.kind == "action":
+            name, _, sha = pin.reference.partition("@")
+            shas.setdefault((name, pin.version), set()).add(sha)
+    return shas
+
+
+def test_every_use_of_one_action_and_tag_has_one_sha(tmp_path):
+    pins = checker.pins(REPO_ROOT)
+    shas = _shas_by_action_and_tag(pins)
+    assert {action for action, _tag in shas} >= {"actions/checkout", "actions/setup-python", "actions/setup-node",
+                                                 "actions/upload-artifact"}
+    assert {key: sorted(found) for key, found in shas.items() if len(found) != 1} == {}
+    # Every workflow `uses:` is a pinned action (no local or docker:// action at the base), so all of them were counted.
+    uses = sum(1 for path in WORKFLOWS.glob("*.y*ml") for entry, _section, kind in checker._workflow_references(
+        path.read_text(encoding="utf-8")) if kind == "uses")
+    assert uses == sum(1 for pin in pins if pin.kind == "action")
+    # Control: the same action and tag at another SHA, in another job, is found.
+    steps = f"      - uses: actions/checkout@{SHA} # v7.0.1\n"
+    other = f"  other:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@{SHA_B} # v7.0.1\n"
+    root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(steps) + other})
+    assert checker.check(root, exemptions=(), dockerfiles=()) == []
+    assert _shas_by_action_and_tag(checker.pins(root, dockerfiles=())) == {("actions/checkout", "v7.0.1"): {SHA, SHA_B}}
+
+
+def test_cloud_build_step_images_carry_no_latest_text():
+    configs = sorted((REPO_ROOT / "infra" / "cloudbuild").glob("*.yaml"))
+    assert len(configs) == 2
+    digests: dict[str, set[str]] = {}
+    for path in configs:
+        steps = [entry for entry in checker.yaml_entries(path.read_text(encoding="utf-8"))
+                 if entry.key == "name" and entry.parents == ("steps",)]
+        assert len(steps) == 2, path.name
+        for entry in steps:
+            repository, tag, digest = checker.split_image(entry.value)
+            # Pinned by digest alone: no tag at all, so never `...:latest@sha256:...` (and no other moving tag).
+            assert tag is None and digest and re.fullmatch(r"sha256:[0-9a-f]{64}", digest), entry.text
+            assert "latest" not in entry.text, entry.text
+            digests.setdefault(repository, set()).add(digest)
+    # One digest per step image across both configs.
+    assert sorted(digests) == ["bash", "gcr.io/cloud-builders/docker"]
+    assert all(len(found) == 1 for found in digests.values()), digests
+    # Control: a `:latest` tag in front of the digest is refused by this test's own reading.
+    assert checker.split_image(f"bash:latest@{DIGEST}") == ("bash", "latest", DIGEST)
 
 
 def test_the_k8s_exclusion_is_exactly_infra_k8s():
@@ -433,9 +455,12 @@ def test_every_docker_run_in_a_workflow_runs_its_job_s_service_image(tmp_path):
     planted = _tree(tmp_path, {"x.yaml": _workflow("      - run: docker run --rm alpine:3.20 true\n")})
     assert _workflow_docker_runs(planted) == (1, ["x.yaml build: docker run ['alpine:3.20'] outside the job's services []"])
     ci = CI_WORKFLOW.read_text(encoding="utf-8")
-    assert "postgres:16 %s" in ci
-    assert _docker_run_problems(yaml.safe_load(ci.replace("postgres:16 %s", "postgres:17 %s")), "ci.yml")
-    assert _docker_run_problems(yaml.safe_load(ci.replace("postgres:16 %s", "%s")), "ci.yml")
+    service = yaml.safe_load(ci)["jobs"]["api-postgres-driver"]["services"]["postgres"]["image"]
+    assert re.fullmatch(r"postgres:16@sha256:[0-9a-f]{64}", service)
+    assert f"{service} %s" in ci
+    # Another major, the bare tag without the service's digest, another digest, or no image at all each fail.
+    for wrapper in ("postgres:17 %s", "postgres:16 %s", f"postgres:16@{DIGEST} %s", "%s"):
+        assert _docker_run_problems(yaml.safe_load(ci.replace(f"{service} %s", wrapper)), "ci.yml"), wrapper
 
 
 # --- workflow-wide text (engineering default) ------------------------------------------------------------------------
@@ -771,23 +796,11 @@ def test_ci_runs_the_proof_after_the_pin_check():
     assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: " + re.escape(prove) + "$", text)
 
 
-def test_the_one_off_discovery_job_names_every_exempted_reference():
-    jobs = _ci_jobs()
-    names = list(jobs)
-    assert names.index("supply-chain-discovery") > names.index("frontend") > names.index("api-postgres-driver")
-    job = jobs["supply-chain-discovery"]
-    assert set(job) == {"runs-on", "steps"}  # no needs, no condition, no name or strategy: it runs on every push
-    assert not any("supply-chain-discovery" in (other.get("needs") or []) for other in jobs.values())
-    runs = [step["run"] for step in job["steps"] if "run" in step]
-    (discover,) = [run for run in runs if "--discover" in run]
-    named = discover.split("--discover", 1)[1].split()
-    expected = list(dict.fromkeys(checker.reference_of(text) for _path, _section, text, _count, _owner in EXPECTED_EXEMPTIONS))
-    assert sorted(named) == sorted(expected) and len(named) == len(set(named))
-    node = next(step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
-    assert node["with"]["node-version"] == "24"
-    versions = next(run for run in runs if "pip-audit --version" in run)
-    for command in ("python -m pip install -r apps/api/requirements.txt pip-audit", "pip-audit --version",
-                    "python -m pip show pip-audit cyclonedx-python-lib", "node --version", "npm --version"):
-        assert command in versions, command
-    text = CI_WORKFLOW.read_text(encoding="utf-8")
-    assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  supply-chain-discovery:$", text)
+def test_the_one_off_discovery_job_is_deleted():
+    # The pin rewrite deleted the one-off supply-chain-discovery job: no workflow keeps a job of that name or runs
+    # --discover (a refresh or a later slice's values come from its own one-off job, deleted before its PR).
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert "supply-chain-discovery" not in workflow["jobs"], path.name
+        runs = [str(step.get("run", "")) for job in workflow["jobs"].values() for step in job.get("steps", [])]
+        assert not [run for run in runs if "--discover" in run], path.name

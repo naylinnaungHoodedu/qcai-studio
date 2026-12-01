@@ -19,10 +19,10 @@
 
 A file whose name matches `*.env*` or `secret*` is never opened, wherever it lies. Every path printed is POSIX.
 
-EXEMPTIONS names each reference that still floats: (file, job or section, exact line text, count, who pins it). The
-number of floating lines matching an entry must equal its count exactly: more fail as floating, fewer (none included)
-fail as a stale entry. Slice 11-E's pin rewrite pins every entry from values its CI run produces; no later slice adds
-an entry (E17h).
+EXEMPTIONS names each reference that still floats: (file, job or section, exact line text, count, owner and blocker).
+The number of floating lines matching an entry must equal its count exactly: more fail as floating, fewer (none
+included) fail as a stale entry. The list is empty: every reference is pinned, and no later slice adds an entry
+(E17h); a slice that adds an action or image pins it, with values from a one-off CI discovery run.
 
 --prove re-proves every pinned value in the same file set (it needs the network, so it runs in CI):
   actions        `git ls-remote https://github.com/<owner>/<repo> refs/tags/<vX.Y.Z> refs/tags/<vX.Y.Z>^{}`: the peeled
@@ -73,38 +73,9 @@ QUARANTINE_PHRASE = "not a deploy path"
 # Names never opened: environment files and their templates, and secret manifests.
 NEVER_OPENED = ("*.env*", "secret*")
 
-# Who pins every entry: slice 11-E's pin rewrite, with the values its CI discovery run prints.
-PINNED_BY_11E = "slice 11-E pin rewrite (values from CI)"
-EXEMPTIONS: tuple[tuple[str, str, str, int, str], ...] = (
-    (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-image-boundary-scan", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-image-boundary-scan", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "image: postgres:16", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "api-postgres-driver", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "frontend", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "frontend", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/domain-monitor.yml", "check", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
-    (".github/workflows/synthetic-probe.yml", "probe", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
-    ("apps/api/Dockerfile", "stage 1", "FROM python:3.13-slim", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "deps", "FROM node:24-alpine AS deps", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "builder", "FROM node:24-alpine AS builder", 1, PINNED_BY_11E),
-    ("apps/frontend/Dockerfile", "runner", "FROM node:24-alpine AS runner", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/api-image.yaml", "steps", "name: bash", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/api-image.yaml", "steps", "name: gcr.io/cloud-builders/docker", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/frontend-image.yaml", "steps", "name: bash", 1, PINNED_BY_11E),
-    ("infra/cloudbuild/frontend-image.yaml", "steps", "name: gcr.io/cloud-builders/docker", 1, PINNED_BY_11E),
-)
+# Every reference that still floats, as (file, job or section, exact line text, count, owner and blocker). Empty: slice
+# 11-E pinned every reference present at its base (values from CI run 46641387439), and no later slice adds one (E17h).
+EXEMPTIONS: tuple[tuple[str, str, str, int, str], ...] = ()
 
 SHA_PIN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^v\d+\.\d+\.\d+\b")

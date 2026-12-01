@@ -11,8 +11,8 @@ jobs:
   api-and-evaluation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
@@ -112,8 +112,8 @@ jobs:
       - run: pip-audit -r apps/api/requirements.txt
       # Phase 11 (supply chain): every workflow action is pinned to a commit SHA with its version comment, every
       # Dockerfile FROM, service image and Cloud Build step image to an @sha256 digest, and no image reference under
-      # infra/ is :latest outside the quarantined infra/k8s/. A reference that still floats is named, with its count, in
-      # the script's exemption list; any other, or a stale entry, fails (exit 1).
+      # infra/ is :latest outside the quarantined infra/k8s/. The script's exemption list is empty: any floating
+      # reference fails (exit 1).
       - run: python scripts/check_supply_chain_pins.py --check
       # Phase 11 (supply chain): every pinned action SHA is the commit of its commented tag (git ls-remote, the peeled
       # commit of an annotated tag) and every pinned image digest exists in its repository (docker buildx imagetools
@@ -126,8 +126,8 @@ jobs:
   api-image-boundary-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
@@ -154,7 +154,7 @@ jobs:
         driver: [psycopg, pg8000]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_DB: qcai_test
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -168,8 +168,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+${{ matrix.driver }}://postgres@localhost:5432/qcai_test
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
@@ -183,7 +183,7 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/pg16bin"
           for tool in pg_dump pg_restore; do
-            printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16 %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"
+            printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"
             chmod +x "$RUNNER_TEMP/pg16bin/$tool"
           done
           echo "$RUNNER_TEMP/pg16bin" >> "$GITHUB_PATH"
@@ -215,8 +215,8 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           cache: npm
@@ -233,40 +233,15 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/frontend
 
-  # Phase 11 (supply chain): one-off value discovery for slice 11-E's pin rewrite, which deletes this job. It prints the
-  # commit and vX.Y.Z tags of every floating action tag and the index digest of every floating image (the exemption
-  # list's references), then the pip-audit, cyclonedx-python-lib, Node and npm versions the SBOM and Node 24 steps use.
-  # It writes no file and is not a required check.
-  supply-chain-discovery:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      # Phase 11 (supply chain): the values the pin rewrite writes, one line per reference (exit 1 if any is unreadable).
-      - run: python scripts/check_supply_chain_pins.py --discover actions/checkout@v7 actions/setup-python@v7 actions/setup-node@v7 actions/upload-artifact@v7 postgres:16 python:3.13-slim node:24-alpine bash gcr.io/cloud-builders/docker
-      # Phase 11 (supply chain): the tool versions this install resolves (the api-and-evaluation install line) and Node 24's.
-      - run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r apps/api/requirements.txt pip-audit
-          pip-audit --version
-          python -m pip show pip-audit cyclonedx-python-lib
-          node --version
-          npm --version
-
   # Release bundles exist only when a version is cut; packaging refuses unapproved public assets.
   release-artifacts:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip
