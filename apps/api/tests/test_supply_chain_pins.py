@@ -18,11 +18,13 @@ named references with no exemption list and writes no file; every process argv i
 after the pin check, and no workflow keeps the one-off discovery job or any other `--discover` run.
 """
 
+import ast
 import builtins
 import importlib.util
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -875,3 +877,112 @@ def test_every_ci_node_version_equals_the_frontend_image_node_major():
                               "steps": [{"with": {"node-version": "lts/*"}}]}}}
     assert sorted(_node_version_majors(planted), key=str) == sorted(["22", "24", None], key=str)
     assert [match["major"] for match in NODE_FROM.finditer("FROM node:22-alpine AS deps\nFROM node:lts-alpine\n")] == ["22", "lts"]
+
+
+# --- Test tooling out of the runtime set (E17c) ----------------------------------------------------------------------
+
+API_DIR = REPO_ROOT / "apps" / "api"
+RUNTIME_FILE, DEV_FILE = "apps/api/requirements.txt", "apps/api/requirements-dev.txt"
+PYTEST_RUN = re.compile(r"(?:^|[\s;&|(])(?:python3?\s+-m\s+)?pytest(?=\s|$)")
+
+
+def _requirement_names(text: str) -> list[str]:
+    # The distribution name of every requirement line (comments, blank lines and pip options skipped), PEP 503 form.
+    names = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line and not line.startswith("-"):
+            names.append(re.sub(r"[-_.]+", "-", re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", line)[0]).lower())
+    return names
+
+
+def test_runtime_requirements_hold_no_test_tooling():
+    # The API image installs requirements.txt only (Dockerfile), so no pytest or pytest plugin is in it; the dev file
+    # holds exactly the pytest pin, additive to requirements.txt (no -r include, no runtime package repeated).
+    runtime = _requirement_names((API_DIR / "requirements.txt").read_text(encoding="utf-8"))
+    assert len(runtime) >= 20 and [name for name in runtime if name == "pytest" or name.startswith("pytest-")] == []
+    dev = (API_DIR / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert [line.strip() for line in dev.splitlines() if line.strip() and not line.strip().startswith("#")] == ["pytest==9.0.3"]
+    assert set(_requirement_names(dev)).isdisjoint(runtime)
+    dockerfile = (API_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "requirements-dev" not in dockerfile and "pytest" not in dockerfile
+    # Control: a pytest plugin and a pip option line are read as named.
+    assert _requirement_names("-r other.txt\npytest_asyncio==1.0  # plugin\nPyJWT==2.15.1\n") == ["pytest-asyncio", "pyjwt"]
+
+
+def _workflow_jobs() -> dict[str, dict]:
+    jobs = {}
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            jobs[f"{path.name}:{name}"] = job
+    return jobs
+
+
+def _install_problems(jobs: dict[str, dict]) -> tuple[set[str], list[str]]:
+    # Every job that runs pytest installs requirements.txt and the dev file before its first pytest step; no other job
+    # installs the dev file (the image-boundary-scan job builds what ships); no step installs pytest by name.
+    problems, runners = [], set()
+    for name, job in jobs.items():
+        runs = [str(step.get("run", "")) for step in job.get("steps", [])]
+        installs = [index for index, run in enumerate(runs) if re.search(r"\bpip\s+install\b", run)]
+        dev = [index for index in installs if f"-r {DEV_FILE}" in runs[index]]
+        tests = [index for index, run in enumerate(runs) if index not in installs and PYTEST_RUN.search(run)]
+        problems += [f"{name}: installs pytest by name" for index in installs if PYTEST_RUN.search(runs[index])]
+        if tests:
+            runners.add(name)
+            if not [index for index in dev if index < tests[0] and f"-r {RUNTIME_FILE}" in runs[index]]:
+                problems.append(f"{name}: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first")
+        elif dev:
+            problems.append(f"{name}: installs {DEV_FILE} but runs no pytest")
+    return runners, problems
+
+
+def test_every_ci_job_that_runs_pytest_installs_the_dev_file():
+    runners, problems = _install_problems(_workflow_jobs())
+    assert problems == []
+    assert runners == {"ci.yml:api-and-evaluation", "ci.yml:api-postgres-driver", "ci.yml:release-artifacts"}
+    boundary = [str(step.get("run", "")) for step in _ci_jobs()["api-image-boundary-scan"]["steps"]]
+    assert f"python -m pip install -r {RUNTIME_FILE}" in boundary
+    # Controls: a pytest job without the dev file, a dev install in a job without pytest, a pytest install by name.
+    planted = {"a": {"steps": [{"run": f"python -m pip install -r {RUNTIME_FILE}"}, {"run": "python -m pytest -q x"}]},
+               "b": {"steps": [{"run": f"pip install -r {RUNTIME_FILE} -r {DEV_FILE}"}, {"run": "python tools/x.py"}]},
+               "c": {"steps": [{"run": "pip install pytest"}, {"run": "cd x && pytest"}]}}
+    assert _install_problems(planted) == ({"a", "c"}, [
+        f"a: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first", f"b: installs {DEV_FILE} but runs no pytest",
+        "c: installs pytest by name", f"c: runs pytest without installing {DEV_FILE} and {RUNTIME_FILE} first"])
+
+
+def test_pip_audit_gate_audits_both_requirement_files():
+    # SC-11E-3: the "any known vulnerability" gate audits the dev file too, so pytest stays audited after the move. The
+    # gate is the pip-audit run that writes no report (a later SBOM run with -f/-o is a separate invocation).
+    gates = []
+    for name, job in _ci_jobs().items():
+        for step in job.get("steps", []):
+            argv = shlex.split(str(step.get("run", "")))
+            if argv[:1] == ["pip-audit"] and not {"-f", "--format", "-o", "--output"} & set(argv):
+                gates.append((name, argv))
+    assert [name for name, _ in gates] == ["api-and-evaluation"], gates
+    argv = gates[0][1]
+    files = [argv[index + 1] for index, arg in enumerate(argv) if arg in {"-r", "--requirement"}]
+    assert sorted(files) == sorted([RUNTIME_FILE, DEV_FILE]) and len(argv) == 1 + 2 * len(files), argv
+
+
+def _pytest_imports(source: str, name: str) -> list[str]:
+    found = []
+    for node in ast.walk(ast.parse(source, filename=name)):
+        modules = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                   else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+        found += [f"{name}:{node.lineno}" for module in modules if module.split(".")[0] in {"pytest", "_pytest"}]
+    return found
+
+
+def test_no_app_script_or_tool_module_imports_pytest():
+    # What ships or runs outside the test suite (the API package, scripts, tools) never imports pytest, so moving it
+    # out of requirements.txt removes nothing they need.
+    paths = [path for top in ("apps/api/app", "scripts", "tools") for path in sorted((REPO_ROOT / top).rglob("*.py"))
+             if not SKIPPED_PARTS & set(path.relative_to(REPO_ROOT).parts)]
+    assert len(paths) > 100
+    found = [hit for path in paths
+             for hit in _pytest_imports(path.read_text(encoding="utf-8"), path.relative_to(REPO_ROOT).as_posix())]
+    assert found == []
+    assert sorted(_pytest_imports("import os\nif True:\n    import pytest\nfrom _pytest.monkeypatch import x\n", "x.py")) == ["x.py:3", "x.py:4"]

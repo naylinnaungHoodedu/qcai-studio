@@ -1,0 +1,2 @@
+# Test tooling for CI and development only, never installed in the API image; install it with requirements.txt.
+pytest==9.0.3

@@ -4885,7 +4885,19 @@
       "NODE_VERSION": "24e911f1627f2de28182a8a9cfaa8f01e6e04c8b257b9514e0c63449fe76fb9f",
       "_node_version_values": "6bf7314e28c931d853dbf8bf276ef3c952dd75d16883985a337c6b408b13028f",
       "_node_version_majors": "276151769de0354b0bb2d065007dc03084d9c3417674193ca6d1128cf987a0e3",
-      "test_every_ci_node_version_equals_the_frontend_image_node_major": "98c3acd829ffd91425272e1dd73045c46f5fede3d090dad3b75c531cb4061582"
+      "test_every_ci_node_version_equals_the_frontend_image_node_major": "98c3acd829ffd91425272e1dd73045c46f5fede3d090dad3b75c531cb4061582",
+      "API_DIR": "9eddf5733f45f3f506de0e816040897ac96aef91013489f49396d6e83fdfdbe4",
+      "RUNTIME_FILE": "33eca97bfd84eb42fd9045612e50b5f7a503393a185caf3b85b406aee32bc37a",
+      "DEV_FILE": "33eca97bfd84eb42fd9045612e50b5f7a503393a185caf3b85b406aee32bc37a",
+      "PYTEST_RUN": "787c0cb6ebda82b0c39f9f424a6924ab183bf77ac56cb7b041637fef542e84a3",
+      "_requirement_names": "a9e7065c11448291335c57fc37d3ebd012bfa74824f6cccf3f1ccd74d0a14777",
+      "test_runtime_requirements_hold_no_test_tooling": "f9af033367d0feb50a7d2e7a3a78460a0036ed2e63061b5b201b5312a12b0d79",
+      "_workflow_jobs": "dbcc159dbe63453799060d9f89d7cd082e6c9aa08f4d0e18e9cb7dfb6b394c8e",
+      "_install_problems": "c17dd6ec2ea1a0bbb6cbcfd58c09448dcb0d77f7fc2336c85c7fe2b326423f4c",
+      "test_every_ci_job_that_runs_pytest_installs_the_dev_file": "c7a146ed720d023053e081ad723bc82881cd47596fa480f945b80539696fcf09",
+      "test_pip_audit_gate_audits_both_requirement_files": "564d724efdf33e28a2b770c51e86c1398a9b9661666e9f278d68c96878547db4",
+      "_pytest_imports": "20801204573491ab8117b8c9c0403fee29dcabdd3a159bb7c795accb9a5acbde",
+      "test_no_app_script_or_tool_module_imports_pytest": "46561ad0912e121931c9e2fa5fd7b3f1757a90ccd9fa546b7aea2daff6de5d69"
     }
   },
   "removed_on_main": [],
