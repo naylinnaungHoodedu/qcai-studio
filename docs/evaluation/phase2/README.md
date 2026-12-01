@@ -58,9 +58,9 @@ BEP-0 recorded no recall@5 baseline. CI checks out one commit, so the pre-migrat
 
 Any failure, or an empty intersection, is a stop (plan Phase 2 L). The script then exits 3 and leaves the package unchanged.
 
-### Result (record v1; governed `corpus-a02930b08f2e9251`, all-approved `corpus-c658893abb6440dd`)
+### Result (record v1; governed `corpus-a02930b08f2e9251`, all-approved `corpus-294a2a45ad449ff1`)
 
-The record was first written under corpus-version-v2 (`corpus-f1fc2c12e7d9d01a`, every manifest item). After the review of 2026-11-19, corpus_version follows plan 11.1 (built items only), so the record was regenerated: the selection, sweeps, confirmation and every other measurement are identical; only the corpus and index versions changed, and each configuration now records its own `corpus_version`.
+The record was first written under corpus-version-v2 (`corpus-f1fc2c12e7d9d01a`, every manifest item). After the review of 2026-11-19, corpus_version follows plan 11.1 (built items only), so the record was regenerated: the selection, sweeps, confirmation and every other measurement are identical; only the corpus and index versions changed, and each configuration now records its own `corpus_version`. The Content Owner's R-18 correction of `Quantum Computing AI Research Synthesis 2026.docx` (2026-12-01) changed the all-approved corpus and index versions again (`corpus-c658893abb6440dd` before it); every measurement and the floor and margin are unchanged, and configuration package v10 pins the regenerated record.
 
 **Selection**
 
