@@ -4840,13 +4840,14 @@
       "test_ci_runs_the_pin_check_in_api_and_evaluation": "522a283890bd1c92ea3ab0fb77bf89960be924f5aec3f28ab2af311f1c7b73fe",
       "IMAGE_TOKEN": "dc6921dd5bebe060a132a3e1620df156153f0e6ca4540fdfd101e4723200be03",
       "_docker_run_problems": "321eacd00f18a787e79ebe9e2cab3b435d29b4c324bf3fe1edc2f875c63b28eb",
-      "test_every_docker_run_in_a_workflow_runs_its_job_s_service_image": "ce36689e1a6025e9554ad8a5c07f42dc96ec2a537a2b771330832f5a22a1439e",
+      "test_every_docker_run_in_a_workflow_runs_its_job_s_service_image": "43871424fa6f871eed768058d2ca2a09472e718fa5317cbefadce5e37a91b690",
       "_outside_words": "cb36e32cd07a2f878ce9312099782090969247c1ba95da5814d29605d4518f78",
       "test_no_workflow_names_an_outside_path": "7053ca94b5148f49aa864542e0605a372e33ac1a324f3e14f5ce8b9e8c65af2a",
       "test_the_outside_path_scan_catches_a_planted_name": "e7929b7e169cb042db5f7047331d9fcbf74c7566335df67e999e54ffb18d0b36",
       "test_no_workflow_matches_a_narrative_phrase": "3450789c86f810c1227878cf1ec3dcce382eb8ec344a604c01df514436352ea0",
       "test_the_narrative_scan_catches_a_planted_phrase": "b88ffb77346b3e14ceb3c2b90dd68beb0073f43dabc8468861f8b64a9290b7d2",
-      "test_a_quoted_or_commented_tag_pin_still_fails": "d1c1b67582df0779db1e854af4c9546c72b9dd3a7aa32c945431ab895da3b092"
+      "test_a_quoted_or_commented_tag_pin_still_fails": "d1c1b67582df0779db1e854af4c9546c72b9dd3a7aa32c945431ab895da3b092",
+      "_workflow_docker_runs": "825ab45b12f8e7a0ea374128b022b25c6b3b51a316b2ae2fdb3e00a3dbc7043f"
     }
   },
   "removed_on_main": [],

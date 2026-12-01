@@ -401,13 +401,22 @@ def _docker_run_problems(workflow: dict, name: str) -> list[str]:
     return problems
 
 
-def test_every_docker_run_in_a_workflow_runs_its_job_s_service_image():
-    runs = 0
-    for path in sorted(WORKFLOWS.glob("*.yml")):
+def _workflow_docker_runs(directory: Path) -> tuple[int, list[str]]:
+    """Count and check every `docker run` in a workflow directory, over both suffixes the checker reads."""
+    runs, problems = 0, []
+    for path in sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml")):
         text = path.read_text(encoding="utf-8")
         runs += text.count("docker run")
-        assert _docker_run_problems(yaml.safe_load(text), path.name) == []
+        problems += _docker_run_problems(yaml.safe_load(text), path.name)
+    return runs, problems
+
+
+def test_every_docker_run_in_a_workflow_runs_its_job_s_service_image(tmp_path):
+    runs, problems = _workflow_docker_runs(WORKFLOWS)
+    assert problems == []
     assert runs >= 1  # the api-postgres-driver pg_dump and pg_restore wrappers
+    planted = _tree(tmp_path, {"x.yaml": _workflow("      - run: docker run --rm alpine:3.20 true\n")})
+    assert _workflow_docker_runs(planted) == (1, ["x.yaml build: docker run ['alpine:3.20'] outside the job's services []"])
     ci = CI_WORKFLOW.read_text(encoding="utf-8")
     assert "postgres:16 %s" in ci
     assert _docker_run_problems(yaml.safe_load(ci.replace("postgres:16 %s", "postgres:17 %s")), "ci.yml")
