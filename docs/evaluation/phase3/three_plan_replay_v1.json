@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-01T05:25:24+00:00",
- "commit": "7a9812943c1507651ea669f08b27a0a8a34ffca2",
+ "created_at": "2026-12-01T17:47:12+00:00",
+ "commit": "6e4ef6fde4f351b9f58bc93c67ff11239e8d8c17-dirty",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -86,8 +86,8 @@
    "name": "all_public_approved",
    "gate": "bm25f-v1",
    "threshold_version": "abstention-p2-v1",
-   "corpus_version": "corpus-c658893abb6440dd",
-   "index_version": "index-473cb92221ea2165",
+   "corpus_version": "corpus-294a2a45ad449ff1",
+   "index_version": "index-c9a2efa99a8ec17a",
    "items": 299,
    "answered": 148,
    "answered_by_stratum": {
@@ -121,14 +121,14 @@
     "bound_claim_ratio": 1.0
    },
    "stop": false,
-   "items_digest": "a877d3f8ab124d6f44bf1a9d264086fbed6ae5d0f28cda5a3fa9ad2564954835"
+   "items_digest": "de4890519cda68346357029b0b04ef18e2db547ae8646afd7f3b4787d73861d3"
   },
   {
    "name": "all_public_approved",
    "gate": "p1-floor",
    "threshold_version": "score-floor-p1-v1",
-   "corpus_version": "corpus-c658893abb6440dd",
-   "index_version": "index-afc81543f34c17f8",
+   "corpus_version": "corpus-294a2a45ad449ff1",
+   "index_version": "index-70af46923977c2fe",
    "items": 299,
    "answered": 130,
    "answered_by_stratum": {
@@ -161,7 +161,7 @@
     "bound_claim_ratio": 1.0
    },
    "stop": false,
-   "items_digest": "6f1dd51d84b11aa38bbed1faafc45c4b4dd32a3ab6793fd9bd025bdaa36b26b8"
+   "items_digest": "206f224ba6c07dcc835e8e23d1b14340029ae27455b6799a12800284e202b5b0"
   }
  ],
  "result": "pass",
