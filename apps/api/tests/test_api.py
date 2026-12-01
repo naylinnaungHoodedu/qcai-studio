@@ -185,7 +185,7 @@ def test_lesson_lookup():
     assert data["module_slug"] == "ai-for-quantum-hardware"
     assert data["sections"]
     assert data["related_lessons"]
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
     assert data["video_asset"]["filename"] == "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.mp4"
     assert data["video_asset"]["title"] == "Routing, Graph Shrinking, and Logistics under Hardware Constraints"
     assert (
@@ -203,7 +203,7 @@ def test_hybrid_applications_lesson_lookup_uses_module3_source_pair():
     data = response.json()
     assert data["module_slug"] == "quantum-enhanced-applications"
     assert data["sections"]
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
     assert data["video_asset"]["filename"] == "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.mp4"
     assert data["video_asset"]["title"] == "Quantum Vision, GNN, and Few-Shot Hybrid Architectures"
     assert (
@@ -226,7 +226,7 @@ def test_representation_lesson_lookup_uses_module4_source_pair():
     data = response.json()
     assert data["module_slug"] == "representation-explainability"
     assert data["sections"]
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
     assert data["video_asset"]["filename"] == "Module4_Expressive Bottlenecks Compression, Language, and Explanation.mp4"
     assert data["video_asset"]["title"] == "Expressive Bottlenecks: Compression, Language, and Explanation"
     assert (
@@ -249,7 +249,7 @@ def test_thermodynamics_lesson_lookup_uses_module6_source_pair():
     data = response.json()
     assert data["module_slug"] == "thermodynamics-roadmap"
     assert data["sections"]
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
     assert data["video_asset"]["filename"] == "Module6_From Algorithmic Novelty to Sustainable Hybrid Systems.mp4"
     assert data["video_asset"]["title"] == "From Algorithmic Novelty to Sustainable Hybrid Systems"
     assert (
@@ -293,7 +293,7 @@ def test_industry_use_cases_lesson_lookup():
     assert data["video_asset"]["filename"] == "Industry Use Cases.mp4"
     assert data["video_asset"]["title"] == "Industry Use Cases"
     assert data["video_asset"]["download_url"] == "/source-assets/by-id/industry-use-cases"
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
     source_filenames = [asset["filename"] for asset in data["source_assets"]]
     assert "Quantum Computing and Artificial Intelligence Industry Use Cases.docx" in source_filenames
     assert "Industry Use Cases.mp4" in source_filenames
@@ -315,7 +315,7 @@ def test_intro_hardware_constrained_lesson_lookup():
     )
     assert data["video_asset"]["title"] == "Introduction to Hardware-Constrained QC+AI"
     assert data["video_asset"]["download_url"].endswith("-video")
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
 
 
 def test_intermediate_programming_lesson_lookup_uses_expanded_video_asset():
@@ -328,7 +328,7 @@ def test_intermediate_programming_lesson_lookup_uses_expanded_video_asset():
     )
     assert data["video_asset"]["title"] == "Intermediate Quantum Programming for Hardware-Constrained QC+AI"
     assert data["video_asset"]["download_url"].endswith("-video")
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
 
 
 def test_advanced_quantum_software_lesson_lookup_uses_expanded_video_asset():
@@ -341,7 +341,7 @@ def test_advanced_quantum_software_lesson_lookup_uses_expanded_video_asset():
     )
     assert data["video_asset"]["title"] == "Advanced Quantum Software Development for Hardware-Constrained QC+AI"
     assert data["video_asset"]["download_url"].endswith("-video")
-    assert data["chapters"]
+    assert data["chapters"] == []  # TRANSCRIPT_POLICY=strict, the default (V-1): no validated transcript, no outline
 
 
 def test_search_returns_results():
@@ -676,7 +676,7 @@ def test_full_video_get_uses_streaming_response(tmp_path: Path):
     video_path = tmp_path / "Quantum Computing and Artificial Intelligence 2025.mp4"
     video_path.write_bytes(payload)
 
-    response = assets._serve_source_asset(video_path, _build_asset_request())
+    response = assets._serve_source_asset((video_path, video_path.name, None), _build_asset_request())
 
     assert isinstance(response, StreamingResponse)
     assert response.status_code == 200
@@ -686,7 +686,7 @@ def test_full_video_get_uses_streaming_response(tmp_path: Path):
 
 def test_source_asset_returns_503_when_file_becomes_unavailable(tmp_path: Path):
     with pytest.raises(HTTPException) as excinfo:
-        assets._serve_source_asset(tmp_path / "missing-video.mp4", _build_asset_request())
+        assets._serve_source_asset((tmp_path / "missing-video.mp4", "missing-video.mp4", None), _build_asset_request())
 
     assert excinfo.value.status_code == 503
     assert excinfo.value.detail == "Source asset temporarily unavailable."
