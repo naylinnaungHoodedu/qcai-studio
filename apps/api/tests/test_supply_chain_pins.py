@@ -829,3 +829,49 @@ def test_the_one_off_discovery_job_is_deleted():
         assert "supply-chain-discovery" not in workflow["jobs"], path.name
         runs = [str(step.get("run", "")) for job in workflow["jobs"].values() for step in job.get("steps", [])]
         assert not [run for run in runs if "--discover" in run], path.name
+
+
+# --- Node major (E17g) -----------------------------------------------------------------------------------------------
+
+NODE_FROM = re.compile(r"(?im)^FROM\s+node:(?P<major>[^-@\s:]+)-alpine(?:@sha256:[0-9a-f]{64})?(?:\s|$)")
+NODE_VERSION = re.compile(r"^(?P<major>\d+)(?:\.(?:\d+|x|\*))*$")
+
+
+def _node_version_values(value) -> list:
+    # Every value of a node-version key anywhere in a parsed workflow: a setup-node step's with:, a matrix, an env.
+    if isinstance(value, dict):
+        found = [item for key, item in value.items() if key == "node-version"]
+        return found + [nested for item in value.values() for nested in _node_version_values(item)]
+    if isinstance(value, list):
+        return [nested for item in value for nested in _node_version_values(item)]
+    return []
+
+
+def _node_version_majors(workflow: dict) -> list[str | None]:
+    values = []
+    for value in _node_version_values(workflow):
+        values.extend(value if isinstance(value, list) else [value])
+    return [match["major"] if (match := NODE_VERSION.match(str(value))) else None for value in values]
+
+
+def test_every_ci_node_version_equals_the_frontend_image_node_major():
+    # E17g: CI tests the Node major the frontend image ships. Every node:<major>-alpine FROM in the checked Dockerfiles
+    # names one major, and every node-version in every workflow (11-C's frontend-browser job included) is that major;
+    # no workflow reads the version from a file instead.
+    majors = [match["major"] for path in checker.DOCKERFILES
+              for match in NODE_FROM.finditer((REPO_ROOT / path).read_text(encoding="utf-8"))]
+    assert len(majors) == 3 and len(set(majors)) == 1 and majors[0].isdigit(), majors
+    found = {}
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        assert "node-version-file" not in text, path.name
+        found[path.name] = _node_version_majors(yaml.safe_load(text))
+    assert found["ci.yml"], "the frontend job sets no node-version"
+    assert {name: versions for name, versions in found.items() if set(versions) - {majors[0]}} == {}
+    setup = [step for step in _ci_jobs()["frontend"]["steps"] if str(step.get("uses", "")).startswith("actions/setup-node@")]
+    assert len(setup) == 1 and str(setup[0]["with"]["node-version"]) == majors[0]
+    # Control: a matrix value, an older major and a non-numeric alias are all found and refused.
+    planted = {"jobs": {"x": {"strategy": {"matrix": {"node-version": ["22", "24.x"]}},
+                              "steps": [{"with": {"node-version": "lts/*"}}]}}}
+    assert sorted(_node_version_majors(planted), key=str) == sorted(["22", "24", None], key=str)
+    assert [match["major"] for match in NODE_FROM.finditer("FROM node:22-alpine AS deps\nFROM node:lts-alpine\n")] == ["22", "lts"]

@@ -4880,7 +4880,12 @@
       "test_cloud_build_step_images_carry_no_latest_text": "e31e8c3ce817163d8ffce0ccbd5f68f824f7cad4925fdc1eb60569ebae0a9151",
       "test_the_one_off_discovery_job_is_deleted": "21f11219f7e6cb3667ec2f0cf08d14d2bc1d986a8d43284d4751e5be7db34a44",
       "test_every_image_and_tag_has_one_digest": "427649d7f76e42f5372fb0a6e33e71f5bff1df7184de11728b999c13706649d5",
-      "_digests_by_image": "3d8ad0425bc9721a7cc847d62ba37b148b10fe44743866eeeb92bfe870f91ec6"
+      "_digests_by_image": "3d8ad0425bc9721a7cc847d62ba37b148b10fe44743866eeeb92bfe870f91ec6",
+      "NODE_FROM": "54284860d54439f96db1a64afb6072ae198b0fed2be7cf3018cd47636155ffbc",
+      "NODE_VERSION": "24e911f1627f2de28182a8a9cfaa8f01e6e04c8b257b9514e0c63449fe76fb9f",
+      "_node_version_values": "6bf7314e28c931d853dbf8bf276ef3c952dd75d16883985a337c6b408b13028f",
+      "_node_version_majors": "276151769de0354b0bb2d065007dc03084d9c3417674193ca6d1128cf987a0e3",
+      "test_every_ci_node_version_equals_the_frontend_image_node_major": "98c3acd829ffd91425272e1dd73045c46f5fede3d090dad3b75c531cb4061582"
     }
   },
   "removed_on_main": [],
