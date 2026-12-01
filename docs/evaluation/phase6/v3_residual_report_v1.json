@@ -1,13 +1,13 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-01T18:45:43+00:00",
- "commit": "32662baa4f27cc7022e3b8bbfe65686a4cd3bdfb",
+ "created_at": "2026-12-01T20:04:51+00:00",
+ "commit": "ca4b7a62504eec6f75f97ca0aa1d429ffc69faab",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
-  "version": "9.0.0",
-  "sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467"
+  "version": "10.0.0",
+  "sha256": "f19fe0d1cca57ededb46006548a8f21a0d60c0cfe91f943818788013f1bdbb21"
  },
  "deliveries": {
   "count": 6070,
@@ -78,7 +78,7 @@
   "rows": 323,
   "verified": true,
   "head_seq": 323,
-  "head_record_hash": "295e83468eb5cdaa326ce25dc1188992ff7bdc11cc7874619a4d9a4df3121f1e"
+  "head_record_hash": "7a465ce5ed28453bf6b73f813a2de56a6885d5a27f2963e2a71b988e6d30cece"
  },
  "ledger_unchanged": true,
  "result": "pass",
@@ -89,7 +89,7 @@
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "e57250d32f77e1918486617efe7f7c1efd9e4d955ff250a0e52c1075ba73ea3b",
-   "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+   "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
    "apps/api/app/core/corpus_governance.py": "39153061b8d613ca0298a5210b4d9abeb4da2298608b1b471c0cf659a7f9a4fd",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -173,6 +173,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "3a1faf344c153cc2328ea230ac480fb6888a8be48b2d971fa57c2787a2ad152d"
+  "sha256": "9a6e491e97dab5af1d3f8183bb84dffd674a3e73e25cc6f5c77d5f4968b0f2ee"
  }
 }
