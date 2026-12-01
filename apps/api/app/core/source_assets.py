@@ -2,7 +2,7 @@ from collections import Counter
 from pathlib import Path
 import re
 
-from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES
 
 
 def legacy_source_asset_id(filename: str) -> str:
@@ -21,7 +21,7 @@ def source_asset_kind(filename: str) -> str:
 
 
 _DUPLICATE_CANONICAL_IDS = Counter(
-    canonical_source_asset_stem(name) for name in [*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES]
+    canonical_source_asset_stem(name) for name in [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES]
 )
 
 

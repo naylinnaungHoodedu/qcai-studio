@@ -67,6 +67,9 @@ class CorpusItem:
     spans_count: int | None = None
     spans_set_sha256: str | None = None
     media_duration_s: float | None = None
+    # V-1 (W-1 label): the manifest's media.generation block of a video (ai_generated, tool, narration, summarises,
+    # disclosure_basis), copied by the generator from corpus/public/media_provenance.json; None when absent.
+    media_generation: dict | None = field(default=None, compare=False, hash=False)
 
 
 @dataclass(frozen=True)
@@ -237,6 +240,7 @@ class CorpusRegistry:
                     spans_count=spans.get("count"),
                     spans_set_sha256=spans.get("set_sha256"),
                     media_duration_s=media.get("duration_s"),
+                    media_generation=dict(media["generation"]) if isinstance(media.get("generation"), dict) else None,
                 )
             )
         if sum(1 for item in parsed if item.kind == "authored") != 1:
@@ -370,8 +374,12 @@ class CorpusRegistry:
         """The catalogue: the given source files this deployment may serve or derive content from."""
         return [path for path in paths if self.is_public_asset(path.name)]
 
-    def drift_report(self, root: Path, mode: str, *, settings: Settings) -> DriftReport:
-        """Compare manifest 2.0 hashes with the files present (D11). Absent files are counted, never drift."""
+    def drift_report(self, root: Path, mode: str, *, settings: Settings, media_store=None) -> DriftReport:
+        """Compare manifest 2.0 hashes with the files present (D11). Absent files are counted, never drift.
+
+        With a media store (ASSET_SOURCE=mount, V-1), an approved video is checked in the store instead of the checkout
+        (by size in fast mode, basis "media-size"; by content in full mode, basis "media-content"), and a video that is
+        not approved is skipped: it is never served under mount."""
         from app.core.manifest_v2 import file_sha256_and_size, read_lfs_pointer
 
         if mode == "off" or self.schema_version != "2.0":
@@ -380,6 +388,7 @@ class CorpusRegistry:
         checked = absent = 0
         drifted: list[tuple[str, str]] = []
         basis: dict[str, str] = {}
+        approved_ids = {approved.item_id for approved in self.approved_items}
         for item in self.items:
             if item.kind == "authored":
                 from app.services.content_assembler import MODULE_BLUEPRINTS
@@ -389,6 +398,24 @@ class CorpusRegistry:
                 basis[item.item_id] = "canonical-json-authored-v1"
                 if authored_sha256(MODULE_BLUEPRINTS) != item.sha256:
                     drifted.append((item.item_id, "the authored curriculum differs from the manifest (regenerate it)"))
+                continue
+            if media_store is not None and item.kind == "video":
+                if item.item_id not in approved_ids:
+                    continue
+                media = media_store.lookup(item.asset_filenames[0]) if item.asset_filenames else None
+                if media is None:
+                    absent += 1
+                    continue
+                checked += 1
+                if mode == "fast":
+                    basis[item.item_id] = "media-size"
+                    if media.path.stat().st_size != item.size_bytes:
+                        drifted.append((item.item_id, "media object size differs"))
+                    continue
+                basis[item.item_id] = "media-content"
+                sha, size, _ = file_sha256_and_size(media.path)
+                if (sha, size) != (item.sha256, item.size_bytes):
+                    drifted.append((item.item_id, "media object content sha256 or size differs"))
                 continue
             paths = resolver._resolve_source_assets(list(item.asset_filenames[:1]))
             if not paths:
@@ -488,6 +515,12 @@ def review_problems(registry: CorpusRegistry, register: list[dict[str, str]], kn
         for field_name, value in (("license", item.license), ("permitted_use", item.permitted_use)):
             if row.get(field_name) != value:
                 problems.append(f"{item.item_id}: register {field_name} differs from the manifest")
+        if item.kind == "video":
+            # V-1 (W-1): an approved video carries the AI-generation fields its label is built from (P2-12-D-14).
+            generation = item.media_generation or {}
+            if not (generation.get("ai_generated") is True and str(generation.get("tool") or "").strip()
+                    and str(generation.get("disclosure_basis") or "").strip()):
+                problems.append(f"{item.item_id}: approved video needs media.generation (W-1 label)")
         registered = {name.strip() for name in row.get("asset_filenames", "").split(";") if name.strip()}
         for filename in item.asset_filenames:
             if filename not in registered:

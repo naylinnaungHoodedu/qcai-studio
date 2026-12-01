@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import AuthUser, get_current_user
 from app.core.corpus_governance import get_corpus_registry
-from app.core.config import Settings, get_settings
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, Settings, get_settings
 from app.core.data_planes import PrivatePlaneAccessError, assert_public_plane_path
 from app.core.db import get_db
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
@@ -71,23 +71,56 @@ def _public_plane(path: Path, settings: Settings) -> Path:
     return path
 
 
-def _resolve_asset_path(filename: str) -> Path:
+# A resolved asset: the file to read, its logical filename (which gives the media type: a content-addressed object has
+# no extension) and, under ASSET_SOURCE=mount, the manifest size the file must still have (None under checkout).
+ResolvedAsset = tuple[Path, str, int | None]
+
+
+def _resolve_from_media_store(name: str, settings: Settings) -> ResolvedAsset:
+    """ASSET_SOURCE=mount (V-1, P2-12-D-15): an approved, present video from the media store; SOURCE_ASSETS_ROOT is never
+    consulted. An unapproved item (V06 included) is the same 404 as under checkout; a missing object is "not found"."""
+    from app.core.media_store import get_media_store
+
+    get_corpus_registry(settings).require_public_asset(name)
+    store = get_media_store(settings)
+    media = store.lookup(name)
+    if media is None:
+        raise HTTPException(status_code=404, detail="Source asset not found.")
+    try:
+        assert_public_plane_path(media.path, store.root)
+    except PrivatePlaneAccessError:
+        raise HTTPException(status_code=404, detail="Source asset not found.") from None
+    return media.path, name, media.size_bytes
+
+
+def _known_name(matches) -> str:
+    name = next((name for name in [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES] if matches(name)), None)
+    if name is None:
+        raise HTTPException(status_code=404, detail="Source asset not found.")
+    return name
+
+
+def _resolve_asset_path(filename: str) -> ResolvedAsset:
     settings = get_settings()
+    if settings.asset_source == "mount":
+        return _resolve_from_media_store(_known_name(lambda name: name == filename), settings)
     get_corpus_registry(settings).require_public_asset(filename)
     allowed_paths = settings.source_documents + settings.source_videos
     for path in allowed_paths:
         if path.name == filename and path.exists():
-            return _public_plane(path, settings)
+            return _public_plane(path, settings), path.name, None
     raise HTTPException(status_code=404, detail="Source asset not found.")
 
 
-def _resolve_asset_path_by_id(asset_id: str) -> Path:
+def _resolve_asset_path_by_id(asset_id: str) -> ResolvedAsset:
     settings = get_settings()
+    if settings.asset_source == "mount":
+        return _resolve_from_media_store(_known_name(lambda name: asset_id in source_asset_lookup_ids(name)), settings)
     allowed_paths = settings.source_documents + settings.source_videos
     for path in allowed_paths:
         if asset_id in source_asset_lookup_ids(path.name) and path.exists():
             get_corpus_registry(settings).require_public_asset(path.name)
-            return _public_plane(path, settings)
+            return _public_plane(path, settings), path.name, None
     raise HTTPException(status_code=404, detail="Source asset not found.")
 
 
@@ -148,15 +181,23 @@ def _resolve_media_type(path: Path) -> str:
 
 
 def _serve_source_asset(
-    path: Path,
+    resolved: ResolvedAsset,
     request: Request,
 ) -> Response:
+    path, media_name, expected_size = resolved
     try:
         file_size = path.stat().st_size
     except OSError:
         LOGGER.warning("Source asset temporarily unavailable", exc_info=True, extra={FIELDS: {"event": "assets.source_unavailable"}})
         raise HTTPException(status_code=503, detail="Source asset temporarily unavailable.")
-    media_type = _resolve_media_type(path)
+    if expected_size is not None and file_size != expected_size:
+        # V-1: a media object rewritten after start-up is not the approved bytes; it is not served (start-up refuses it).
+        from app.core.source_assets import source_asset_id
+
+        LOGGER.warning("Media object size changed", extra={FIELDS: {"event": "assets.media_size_changed", "item_id": source_asset_id(media_name)}})
+        raise HTTPException(status_code=503, detail="Source asset temporarily unavailable.")
+    # The logical filename gives the type: a content-addressed object has no extension.
+    media_type = _resolve_media_type(Path(media_name))
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(file_size)}
     range_header = request.headers.get("range")
 
