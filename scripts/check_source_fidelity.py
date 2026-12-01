@@ -3,7 +3,7 @@ Phase 11 task 3 and AC-11-3 brought forward; Phase 7 spec 4.12; PD-49).
 
 Run: python scripts/check_source_fidelity.py --write docs/evaluation/phase7/source_fidelity_report_v1.json
      python scripts/check_source_fidelity.py --check docs/evaluation/phase7/source_fidelity_report_v1.json
-     python scripts/check_source_fidelity.py --require-zero        (AC-11-3; not in CI until the Content Owner corrects the DOCX, DI-105)
+     python scripts/check_source_fidelity.py --require-zero        (AC-11-3; not yet a CI step, DI-105)
 
 The register (docs/evaluation/phase7/source_fidelity_register.json) is seeded only with the plan's measured facts (F-7,
 E-30): the QUEN row's External Sens. and External FP Rate, and the "perfectly aligned" wording where GEA = 0.40. Q-11
@@ -12,8 +12,9 @@ E-30): the QUEN row's External Sens. and External FP Rate, and the "perfectly al
 the cell at its table, row and column (after checking the row and column labels, else exit 2 "register location
 moved") with the source value as decimals; an absent_phrase entry requires its anchor in the paragraph and matches when
 the phrase is absent. It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell
-values the register names, and "present"/"absent". Engineering edits no DOCX (D-16, D-31): the correction at source is
-the Content Owner's, so the committed report states the mismatches.
+values the register names, and "present"/"absent". Engineering edits no DOCX on its own authority (D-16, D-31): the
+correction at source is the Content Owner's (applied 2026-12-01, DI-105), and the committed report states what the check
+finds (0 mismatches since that correction).
 Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, or a moved
 location; 7 mismatches under --require-zero.
 """
