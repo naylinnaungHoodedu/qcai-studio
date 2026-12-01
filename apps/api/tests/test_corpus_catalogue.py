@@ -20,7 +20,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE, issue_guest_token
 from app.core.source_assets import source_asset_id
 from app.services.content_assembler import CourseStore
@@ -118,7 +118,8 @@ def test_an_empty_manifest_passes_the_public_asset_check(tmp_path):
     completed = _validate(_manifest(tmp_path, []), [])
 
     assert completed.returncode == 0, completed.stderr
-    assert f"0 asset(s); withheld: {len(SOURCE_DOCUMENT_NAMES) + len(SOURCE_VIDEO_NAMES)}" in completed.stdout
+    # The application's source assets include the three media-store videos (V-1, MEDIA_STORE_VIDEO_NAMES): 12 + 15.
+    assert f"0 asset(s); withheld: {len(SOURCE_DOCUMENT_NAMES) + len(ALL_VIDEO_NAMES)}" in completed.stdout
 
 
 def test_an_approved_asset_with_a_reviewed_register_row_passes(tmp_path):
@@ -153,7 +154,8 @@ def test_release_packaging_still_refuses_unapproved_curated_assets():
     package_release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package_release)
 
-    assert len(package_release._unapproved_curated_assets()) == len(SOURCE_DOCUMENT_NAMES) + len(SOURCE_VIDEO_NAMES)
+    # V-1 (P2-12-D-14) approves 11 of the 12 repository videos; the 12 DOCX and V06 (the 2026 lecture) stay unapproved.
+    assert package_release._unapproved_curated_assets() == sorted([*SOURCE_DOCUMENT_NAMES, "Quantum Computing and Artificial Intelligence 2026.mp4"])
     with pytest.raises(RuntimeError, match="not approved for public release"):
         package_release._assert_public_release_assets_are_approved()
 

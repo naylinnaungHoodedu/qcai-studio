@@ -3,7 +3,7 @@
   "manifest_status": "generated_pending_rights_review",
   "generator": "manifest-gen-v1",
   "span_scheme": "span-v2",
-  "corpus_version": "corpus-a02930b08f2e9251",
+  "corpus_version": "corpus-d9e352a3488658b9",
   "items": [
     {
       "id": "advanced_programming_and_software_development_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-document",
@@ -54,12 +54,19 @@
       "spans": null,
       "media": {
         "duration_s": 589.01,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "analyzing-quantum-computing-and-ai-paper-2025",
@@ -165,12 +172,19 @@
       "spans": null,
       "media": {
         "duration_s": 604.11,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "intermediate_quantum_programming_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-document",
@@ -221,12 +235,19 @@
       "spans": null,
       "media": {
         "duration_s": 582.81,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "introduction_to_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-document",
@@ -277,12 +298,19 @@
       "spans": null,
       "media": {
         "duration_s": 684.51,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "module2_routing-graph-shrinking-and-logistics-under-hardware-constraints-document",
@@ -333,12 +361,19 @@
       "spans": null,
       "media": {
         "duration_s": 732.443,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "module3_quantum-vision-gnn-and-few-shot-hybrid-architectures-document",
@@ -389,12 +424,19 @@
       "spans": null,
       "media": {
         "duration_s": 632.276,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "module4_expressive-bottlenecks-compression-language-and-explanation-document",
@@ -445,12 +487,19 @@
       "spans": null,
       "media": {
         "duration_s": 681.343,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "module6_from-algorithmic-novelty-to-sustainable-hybrid-systems-document",
@@ -501,12 +550,83 @@
       "spans": null,
       "media": {
         "duration_s": 738.143,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
+    },
+    {
+      "id": "qc_ai_2025_workshop_proceedings_15minutes",
+      "kind": "video",
+      "plane": "public",
+      "asset_filenames": [
+        "QC_AI_2025_Workshop_Proceedings_15minutes.mp4"
+      ],
+      "asset_paths": [],
+      "storage": "media-store",
+      "sha256": "ca2967923dc9b756346aa4f45e611bbbab50c590b4436f2aef841b4cd9728ba3",
+      "hash_basis": "content-sha256",
+      "size_bytes": 288429606,
+      "version": "sha256:ca2967923dc9b756",
+      "bound": true,
+      "unbound_reason": null,
+      "spans": null,
+      "media": {
+        "duration_s": 900.0,
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 inserts; synthesized narration",
+          "narration": "synthesized",
+          "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings",
+          "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
+        }
+      },
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
+    },
+    {
+      "id": "qc_ai_2026_workshop_proceedings_15minutes",
+      "kind": "video",
+      "plane": "public",
+      "asset_filenames": [
+        "QC_AI_2026_Workshop_Proceedings_15minutes.mp4"
+      ],
+      "asset_paths": [],
+      "storage": "media-store",
+      "sha256": "7fc4f38f4b9afd2bde1e592783b06a062f078f2a2fa4b9828d2ab650bcae5ce1",
+      "hash_basis": "content-sha256",
+      "size_bytes": 279368127,
+      "version": "sha256:7fc4f38f4b9afd2b",
+      "bound": true,
+      "unbound_reason": null,
+      "spans": null,
+      "media": {
+        "duration_s": 900.0,
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 inserts; synthesized narration",
+          "narration": "synthesized",
+          "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2026 Proceedings",
+          "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
+        }
+      },
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "quantum-computing-ai-research-synthesis-2026",
@@ -557,12 +677,19 @@
       "spans": null,
       "media": {
         "duration_s": 575.176,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "quantum-computing-and-artificial-intelligence-2026",
@@ -621,6 +748,38 @@
       "public_service": false
     },
     {
+      "id": "quantum_ai_industry_use_cases_15minutes",
+      "kind": "video",
+      "plane": "public",
+      "asset_filenames": [
+        "Quantum_AI_Industry_Use_Cases_15minutes.mp4"
+      ],
+      "asset_paths": [],
+      "storage": "media-store",
+      "sha256": "554554712fc8f076623bcdc3d3c702f408acf3b20a11c63d27ec413ceab67fd0",
+      "hash_basis": "content-sha256",
+      "size_bytes": 294985045,
+      "version": "sha256:554554712fc8f076",
+      "bound": true,
+      "unbound_reason": null,
+      "spans": null,
+      "media": {
+        "duration_s": 900.0,
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 Fast imagery; synthesized narration (inferred)",
+          "narration": "synthesized",
+          "summarises": "Raj et al. (Eds.), Quantum Computing and Artificial Intelligence: The Industry Use Cases",
+          "disclosure_basis": "imagery declared (A07, A09, A10 LTX 2.5 Fast); synthesized narration inferred from the production script, not declared"
+        }
+      },
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
+    },
+    {
       "id": "quantum_finance_programming_and_optimization_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-document",
       "kind": "document",
       "plane": "public",
@@ -669,12 +828,19 @@
       "spans": null,
       "media": {
         "duration_s": 450.51,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     },
     {
       "id": "the-hardware-first-imperative-in-quantum-machine-learninghardware-constrained_learning_for_quantum_computing_and_artificial_intelligence_models",
@@ -696,12 +862,19 @@
       "spans": null,
       "media": {
         "duration_s": 467.71,
-        "basis": "mp4-mvhd-v1"
+        "basis": "mp4-mvhd-v1",
+        "generation": {
+          "ai_generated": true,
+          "tool": "LTX 2.5 (owner-reported)",
+          "narration": "not_stated",
+          "summarises": null,
+          "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
+        }
       },
-      "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",
-      "license": "UNDETERMINED",
-      "permitted_use": "none until rights review (Decision D-31)",
-      "public_service": false
+      "source": "QC+AI Studio AI-generated learning video (owner-produced; owner-asserted, P2-12-D-14)",
+      "license": "Owner-asserted: project-owner production approved for public course delivery (P2-12-D-14)",
+      "permitted_use": "public course delivery as AI-generated learning resource",
+      "public_service": true
     }
   ]
 }

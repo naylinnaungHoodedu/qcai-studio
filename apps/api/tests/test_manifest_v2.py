@@ -38,10 +38,12 @@ def item(payload: dict, filename: str) -> dict:
     return next(entry for entry in payload["items"] if filename in entry["asset_filenames"])
 
 
-def test_the_committed_manifest_is_schema_2_with_25_items_and_nothing_approved():
+def test_the_committed_manifest_is_schema_2_with_28_items_and_only_the_owner_approved_videos_approved():
+    # V-1 (P2-12-D-14): 25 repository items plus the three media-store documentaries; 14 videos approved, no document.
     registry = CorpusRegistry(Settings(environment="production", enforce_corpus_governance=True))
-    assert registry.schema_version == "2.0" and len(registry.items) == 25
-    assert registry.approved_items == () and registry.corpus_version == MANIFEST["corpus_version"]
+    assert registry.schema_version == "2.0" and len(registry.items) == 28
+    assert len(registry.approved_items) == 14 and {entry.kind for entry in registry.approved_items} == {"video"}
+    assert registry.corpus_version == MANIFEST["corpus_version"]
     assert sum(1 for entry in registry.items if entry.kind == "authored") == 1
     unbound = [entry for entry in registry.items if not entry.bound]
     assert [entry.asset_filenames for entry in unbound] == [(VIDEO_2026,)]
@@ -169,7 +171,8 @@ def test_the_drift_report_counts_absent_files_and_flags_changed_ones(tmp_path):
     settings = Settings(environment="production", enforce_corpus_governance=True)
     registry = CorpusRegistry(settings)
     report = registry.drift_report(root, "fast", settings=settings)
-    assert (report.checked, report.absent, report.drifted) == (3, 22, ())  # the document, the pointer, the authored item
+    # The document, the pointer, the authored item; the three media-store videos (V-1) are never in a checkout: absent.
+    assert (report.checked, report.absent, report.drifted) == (3, 25, ())
     assert report.basis[video["id"]] == "lfs-pointer"
     assert registry.drift_report(root, "off", settings=settings).checked == 0
     target = root / item(MANIFEST, DOCUMENT)["asset_paths"][0]
