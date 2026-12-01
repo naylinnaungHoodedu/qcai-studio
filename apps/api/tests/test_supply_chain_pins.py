@@ -400,6 +400,31 @@ def test_cloud_build_step_images_carry_no_latest_text():
     assert checker.split_image(f"bash:latest@{DIGEST}") == ("bash", "latest", DIGEST)
 
 
+def _digests_by_image(pins) -> dict[tuple[str, str | None], set[str]]:
+    digests: dict[tuple[str, str | None], set[str]] = {}
+    for pin in pins:
+        if pin.kind == "image":
+            repository, tag, digest = checker.split_image(pin.reference)
+            digests.setdefault((repository, tag), set()).add(digest)
+    return digests
+
+
+def test_every_image_and_tag_has_one_digest(tmp_path):
+    pins = checker.pins(REPO_ROOT)
+    digests = _digests_by_image(pins)
+    # Plan section 3 C3: the three frontend stages are node:24-alpine at one digest, so the build-time `npm ci` runs on the
+    # runtime stage's Node; the API FROM, the Postgres service and the Cloud Build step images hold the same rule.
+    frontend = [pin for pin in pins if pin.path == "apps/frontend/Dockerfile"]
+    assert len(frontend) == 3 and {checker.split_image(pin.reference)[:2] for pin in frontend} == {("node", "24-alpine")}
+    assert {("node", "24-alpine"), ("python", "3.13-slim"), ("postgres", "16"), ("bash", None),
+            ("gcr.io/cloud-builders/docker", None)} <= set(digests)
+    assert {key: sorted(found) for key, found in digests.items() if len(found) != 1} == {}
+    # Control: two stages of one image and tag at different digests are found.
+    root = _tree(tmp_path, {"Dockerfile": f"FROM node:24-alpine@{DIGEST} AS deps\nFROM node:24-alpine@{DIGEST_B} AS runner\n"})
+    assert checker.check(root, exemptions=(), dockerfiles=("Dockerfile",)) == []
+    assert _digests_by_image(checker.pins(root, dockerfiles=("Dockerfile",))) == {("node", "24-alpine"): {DIGEST, DIGEST_B}}
+
+
 def test_the_k8s_exclusion_is_exactly_infra_k8s():
     assert checker.QUARANTINED_DIRECTORY == "infra/k8s"
     assert checker.QUARANTINE_README == "infra/k8s/README.md" and checker.QUARANTINE_PHRASE == "not a deploy path"
