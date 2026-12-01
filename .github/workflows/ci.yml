@@ -233,6 +233,36 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/frontend
 
+  # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
+  # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
+  # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then
+  # pip check. Nothing in the repository installs from it.
+  requirements-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): resolve with pip install --dry-run --report, fetch each resolved package with pip
+      # download --no-deps and hash it with pip hash; a platform other than linux/x86_64 CPython 3.13, an input line
+      # outside its pin or range, or a hash that differs from the resolution writes nothing (exit 1).
+      - run: python scripts/make_requirements_lock.py --output "$RUNNER_TEMP/requirements-lock/requirements.lock"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: requirements-lock
+          path: ${{ runner.temp }}/requirements-lock/requirements.lock
+          if-no-files-found: error
+          retention-days: 90
+      # Phase 11 (supply chain): the uploaded lock installs on its own, every file matching its hash, and pip check
+      # finds every dependency met.
+      - run: |
+          python -m venv "$RUNNER_TEMP/lock-venv"
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/requirements-lock/requirements.lock"
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip check
+
   # Release bundles exist only when a version is cut; packaging refuses unapproved public assets.
   release-artifacts:
     if: startsWith(github.ref, 'refs/tags/v')

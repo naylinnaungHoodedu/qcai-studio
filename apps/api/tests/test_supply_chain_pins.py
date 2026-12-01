@@ -20,7 +20,9 @@ after the pin check, and no workflow keeps the one-off discovery job or any othe
 
 import ast
 import builtins
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -986,3 +988,208 @@ def test_no_app_script_or_tool_module_imports_pytest():
              for hit in _pytest_imports(path.read_text(encoding="utf-8"), path.relative_to(REPO_ROOT).as_posix())]
     assert found == []
     assert sorted(_pytest_imports("import os\nif True:\n    import pytest\nfrom _pytest.monkeypatch import x\n", "x.py")) == ["x.py:3", "x.py:4"]
+
+
+# --- Hashed lock generation (E17c; OD-5 option (a), pip only, P2-12-D-11) -------------------------------------------
+
+_lock_spec = importlib.util.spec_from_file_location("make_requirements_lock", REPO_ROOT / "scripts" / "make_requirements_lock.py")
+lock = importlib.util.module_from_spec(_lock_spec)
+sys.modules["make_requirements_lock"] = lock  # dataclasses looks the module up while building its classes
+_lock_spec.loader.exec_module(lock)
+
+LOCK_INPUT = "# runtime\nfastapi==0.137.2\nuvicorn[standard]==0.40.0\n# a floor\npydantic>=2.12.4,<3\n"
+LINUX_313 = {"implementation_name": "cpython", "platform_machine": "x86_64", "platform_system": "Linux",
+             "python_full_version": "3.13.18", "python_version": "3.13", "sys_platform": "linux"}
+# Name as the report spells it, version, and whether the report names the file's sha256.
+LOCK_RESOLUTION = (("fastapi", "0.137.2", True), ("uvicorn", "0.40.0", True), ("pydantic", "2.12.5", False),
+                   ("pydantic_core", "2.41.5", True), ("Typing.Extensions", "4.15.0", True))
+
+
+def _lock_file_bytes(spec: str) -> bytes:
+    return f"distribution {spec}\n".encode("utf-8")
+
+
+class _Pip:
+    """Recorded pip: `--version`, a `--dry-run --report` resolution, `download --no-deps` and `hash`. `files` maps a
+    `name==version` to the file names its download writes (one wheel by default)."""
+
+    def __init__(self, environment=None, resolution=LOCK_RESOLUTION, report_sha256=None, files=None):
+        self.environment = LINUX_313 if environment is None else environment
+        self.resolution = resolution
+        self.report_sha256 = report_sha256 or {}
+        self.files = files or {}
+        self.calls = []
+
+    def run(self, argv, **kwargs):
+        argv = list(argv)
+        self.calls.append(argv)
+        assert argv[:3] == ["python", "-m", "pip"], argv
+        if argv[3:4] == ["--version"]:
+            return subprocess.CompletedProcess(argv, 0, "pip 26.3 from /opt/python/site-packages/pip (python 3.13)\n", "")
+        if argv[3:5] == ["install", "--dry-run"]:
+            install = []
+            for name, version, named in self.resolution:
+                spec = f"{lock.canonical(name)}=={version}"
+                sha = self.report_sha256.get(spec, hashlib.sha256(_lock_file_bytes(spec)).hexdigest())
+                archive = {"hash": f"sha256={sha}", "hashes": {"sha256": sha}} if named else {}
+                install.append({"download_info": {"url": f"https://files.example.test/{name}-{version}.whl", "archive_info": archive},
+                                "is_direct": False, "requested": True, "metadata": {"name": name, "version": version}})
+            report = {"version": "1", "pip_version": "26.3", "install": install, "environment": self.environment}
+            Path(argv[argv.index("--report") + 1]).write_text(json.dumps(report), encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if argv[3:5] == ["download", "--no-deps"]:
+            destination, spec = Path(argv[argv.index("--dest") + 1]), argv[-1]
+            for name in self.files.get(spec, [spec.replace("==", "-") + "-py3-none-any.whl"]):
+                (destination / name).write_bytes(_lock_file_bytes(spec))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if argv[3:4] == ["hash"]:
+            assert argv[4:6] == ["--algorithm", "sha256"], argv
+            out = "".join(f"{path}:\n--hash=sha256:{hashlib.sha256(Path(path).read_bytes()).hexdigest()}\n" for path in argv[6:])
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        raise AssertionError(f"unexpected process {argv}")
+
+
+def _make_lock(root: Path, monkeypatch, pip: _Pip, text: str = LOCK_INPUT) -> tuple[int, Path]:
+    monkeypatch.setattr(lock, "subprocess", SimpleNamespace(run=pip.run, TimeoutExpired=subprocess.TimeoutExpired))
+    root.mkdir(parents=True, exist_ok=True)
+    requirements = root / "requirements.txt"
+    requirements.write_text(text, encoding="utf-8")
+    output = root / "out" / "requirements.lock"
+    return lock.main(["--requirements", str(requirements), "--output", str(output)]), output
+
+
+def test_lock_generator_writes_a_hashed_lock_from_a_recorded_resolution(tmp_path, monkeypatch, capsys):
+    pip = _Pip()
+    code, output = _make_lock(tmp_path, monkeypatch, pip)
+    assert code == 0
+    digest = {spec: hashlib.sha256(_lock_file_bytes(spec)).hexdigest() for spec in (
+        "fastapi==0.137.2", "pydantic==2.12.5", "pydantic-core==2.41.5", "typing-extensions==4.15.0", "uvicorn==0.40.0")}
+    body = "".join(f"{spec} \\\n    --hash=sha256:{value}\n" for spec, value in digest.items())
+    header = lock.render_lock([], {}, "requirements.txt", lock.lf_sha256(LOCK_INPUT))
+    assert output.read_bytes() == (header + body).encode("utf-8")  # LF, sorted by PEP 503 name, one hash per package
+    assert f"# Input: requirements.txt, sha256 of its LF text {hashlib.sha256(LOCK_INPUT.encode('utf-8')).hexdigest()}." in header
+    assert "linux/x86_64 CPython 3.13" in header and "--require-hashes --no-deps" in header
+    # The input digest is of the LF text: a CRLF checkout of the same file gives the same value.
+    assert lock.lf_sha256(LOCK_INPUT.replace("\n", "\r\n")) == lock.lf_sha256(LOCK_INPUT)
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "pip 26.3 (python 3.13)"
+    assert out[-1] == ("requirements lock: 0 problem(s); 5 package(s) locked with sha256 on linux/x86_64 CPython 3.13; "
+                       "written to requirements.lock")
+    # One resolution that installs nothing and ignores what is installed, one download per package, one hash call.
+    install = [call for call in pip.calls if call[3:5] == ["install", "--dry-run"]]
+    assert len(install) == 1 and "--ignore-installed" in install[0] and install[0][-2:] == ["-r", str(tmp_path / "requirements.txt")]
+    assert [call[-1] for call in pip.calls if call[3:4] == ["download"]] == list(digest)
+    assert [call[3] for call in pip.calls] == ["--version", "install", *["download"] * 5, "hash"]
+
+
+@pytest.mark.parametrize("key, value", [("sys_platform", "win32"), ("platform_machine", "aarch64"),
+                                        ("implementation_name", "pypy"), ("python_version", "3.14")])
+def test_lock_generator_refuses_another_platform(tmp_path, monkeypatch, capsys, key, value):
+    pip = _Pip(environment={**LINUX_313, key: value})
+    code, output = _make_lock(tmp_path, monkeypatch, pip)
+    assert code == 1 and not output.parent.exists()
+    out = capsys.readouterr().out
+    assert f"report: {key} is {value!r}, not {LINUX_313[key]!r}: the lock is made on linux/x86_64 CPython 3.13 only" in out
+    assert out.splitlines()[-1] == "requirements lock: 1 problem(s); nothing written"
+    assert not [call for call in pip.calls if call[3] in ("download", "hash")]  # refused before any fetch
+
+
+def test_lock_generator_fails_on_a_hash_mismatch_or_a_fetch_that_is_not_one_file(tmp_path, monkeypatch, capsys):
+    # The resolution names another sha256 for the file pip fetched: refused, nothing written.
+    code, output = _make_lock(tmp_path / "a", monkeypatch, _Pip(report_sha256={"uvicorn==0.40.0": "0" * 64}))
+    assert code == 1 and not output.parent.exists()
+    assert f"the resolution named sha256:{'0' * 64}" in capsys.readouterr().out
+    # A fetch that yields two files, or none, is refused.
+    files = {"fastapi==0.137.2": ["fastapi-0.137.2.tar.gz", "fastapi-0.137.2-py3-none-any.whl"], "pydantic==2.12.5": []}
+    code, output = _make_lock(tmp_path / "b", monkeypatch, _Pip(files=files))
+    out = capsys.readouterr().out
+    assert code == 1 and not output.parent.exists()
+    assert "fetch: fastapi==0.137.2: 2 files fetched, not one" in out and "fetch: pydantic==2.12.5: 0 files fetched, not one" in out
+
+
+def test_lock_generator_fails_when_a_requirement_is_not_resolved_at_its_pin(tmp_path, monkeypatch, capsys):
+    resolution = (("fastapi", "0.137.1", True), ("pydantic", "3.0.0", True), ("pydantic", "2.12.5", True))
+    code, output = _make_lock(tmp_path, monkeypatch, _Pip(resolution=resolution))
+    out = capsys.readouterr().out
+    assert code == 1 and not output.parent.exists()
+    assert "requirements:2: fastapi resolved to 0.137.1, outside ==0.137.2" in out
+    assert "requirements:3: uvicorn==0.40.0 is not in the resolution" in out
+    assert "report: pydantic resolves more than once" in out
+    # Each range bound is read: 3.0.0 is outside <3, 2.12.3 below the floor, 2.12.4 and 2.99 inside; a pre-release is
+    # not compared.
+    pydantic = ((">=", "2.12.4"), ("<", "3"))
+    assert [lock.satisfies(version, pydantic) for version in ("3.0.0", "2.12.3", "2.12.4", "2.99", "2.12.5rc1")] == [False, False, True, True, None]
+    # Input lines the lock does not read are refused, not skipped.
+    requirements, problems = lock.parse_requirements("-r other.txt\nx==1; python_version<'3.14'\ny @ https://h.test/y.whl\nz~=1.0\nw\n")
+    assert requirements == [] and len(problems) == 5
+
+
+def test_the_real_requirements_parse_for_the_lock():
+    # Every line of the real input is one the lock reads: a name with ==, or the pydantic range; no option or marker.
+    text = (API_DIR / "requirements.txt").read_text(encoding="utf-8")
+    requirements, problems = lock.parse_requirements(text)
+    assert problems == [] and [requirement.name for requirement in requirements] == _requirement_names(text)
+    ranges = {requirement.name: requirement.specifiers for requirement in requirements if requirement.specifiers[0][0] != "=="}
+    assert ranges == {"pydantic": ((">=", "2.12.4"), ("<", "3"))}
+    assert all(len(requirement.specifiers) == 1 for requirement in requirements if requirement.name not in ranges)
+
+
+def test_every_lock_process_is_on_the_argv_allow_list(tmp_path, monkeypatch):
+    assert lock.ALLOWED_PREFIXES == (("python", "-m", "pip", "--version"), ("python", "-m", "pip", "install", "--dry-run"),
+                                     ("python", "-m", "pip", "download", "--no-deps"), ("python", "-m", "pip", "hash"))
+    pip = _Pip()
+    assert _make_lock(tmp_path, monkeypatch, pip)[0] == 0
+    used = {prefix for call in pip.calls for prefix in lock.ALLOWED_PREFIXES if tuple(call[: len(prefix)]) == prefix}
+    assert all(any(tuple(call[: len(prefix)]) == prefix for prefix in lock.ALLOWED_PREFIXES) for call in pip.calls)
+    assert used == set(lock.ALLOWED_PREFIXES)
+    count = len(pip.calls)
+    for argv in (["python", "-m", "pip", "install", "-r", "x.txt"], ["python", "-m", "pip", "download", "x"], ["pip", "--version"],
+                 ["curl", "https://example.invalid"], ["gcloud", "auth", "list"]):
+        with pytest.raises(ValueError, match="not on the allow-list"):
+            lock.run_process(argv)
+    assert len(pip.calls) == count  # refused before any process starts
+
+
+def test_make_requirements_lock_is_classified_by_the_gate():
+    # 11-A's cloud-write gate: the script imports subprocess, so it is execute-capable by rule; every argv that reaches its
+    # process call resolves to the literal python, never a cloud CLI or an unreadable program; it names no cloud write.
+    source = (REPO_ROOT / "scripts" / "make_requirements_lock.py").read_text(encoding="utf-8")
+    script = Script("make_requirements_lock.py", source)
+    assert classify("make_requirements_lock.py", script) == "execute-capable"
+    invocations = script.invocations()
+    assert len(invocations) == 4 and {invocation.program for invocation in invocations} == {frozenset({"python"})}
+    assert not any(is_cloud_write(invocation) for invocation in invocations)
+    assert gate({"make_requirements_lock.py": source}) == [] and text_write_commands(source) == []
+
+
+def test_ci_generates_uploads_and_installs_the_requirements_lock():
+    # The requirements-lock job makes the lock on ubuntu-latest (x86_64) with CPython 3.13, uploads exactly that file
+    # with the upload-artifact SHA every workflow uses, then installs it into a fresh environment with
+    # --require-hashes --no-deps and runs pip check. No other job runs the generator or installs from a lock.
+    job = _ci_jobs()["requirements-lock"]
+    assert job["runs-on"] == "ubuntu-latest" and "needs" not in job and "if" not in job
+    steps = job["steps"]
+    setup = [step for step in steps if str(step.get("uses", "")).startswith("actions/setup-python@")]
+    assert len(setup) == 1 and str(setup[0]["with"]["python-version"]) == "3.13"
+    output = "$RUNNER_TEMP/requirements-lock/requirements.lock"
+    runs = [str(step.get("run", "")) for step in steps]
+    generate = runs.index(f'python scripts/make_requirements_lock.py --output "{output}"')
+    upload = [index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert upload == [generate + 1] and "if" not in steps[upload[0]]
+    assert steps[upload[0]]["with"] == {"name": "requirements-lock", "path": "${{ runner.temp }}/requirements-lock/requirements.lock",
+                                        "if-no-files-found": "error", "retention-days": 90}
+    assert runs[upload[0] + 1].splitlines() == [
+        'python -m venv "$RUNNER_TEMP/lock-venv"',
+        f'"$RUNNER_TEMP/lock-venv/bin/python" -m pip install --require-hashes --no-deps -r "{output}"',
+        '"$RUNNER_TEMP/lock-venv/bin/python" -m pip check']
+    jobs = _workflow_jobs()
+    uploads = {step["uses"] for other in jobs.values() for step in other.get("steps", [])
+               if str(step.get("uses", "")).startswith("actions/upload-artifact@")}
+    assert len(uploads) == 1, uploads
+    others = [f"{name}: {run}" for name, other in jobs.items() if name != "ci.yml:requirements-lock"
+              for run in (str(step.get("run", "")) for step in other.get("steps", []))
+              if "make_requirements_lock" in run or "requirements.lock" in run or "--require-hashes" in run]
+    assert others == []
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  requirements-lock:$", text)
+    assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: python scripts/make_requirements_lock\.py ", text)
