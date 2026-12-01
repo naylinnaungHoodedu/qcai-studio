@@ -25,7 +25,7 @@
   },
   {
    "path": "Quantum Computing AI Research Synthesis 2026.docx",
-   "sha256": "44a33c955e6ab78b544e15c716a51deaf1f0d9695786dd7bbcfda28c73d35df9"
+   "sha256": "7d96a4d8b95a92299e57dadbf24597a81277620c9bb6888e855f05b773f41999"
   },
   {
    "path": "Quantum Computing and Artificial Intelligence Industry Use Cases.docx",
@@ -55,24 +55,24 @@
  "entries": [
   {
    "id": "quen-external-sensitivity",
-   "docx_value": "1.143",
+   "docx_value": "0.828",
    "source_value": "0.828",
-   "match": false
+   "match": true
   },
   {
    "id": "quen-external-fp-rate",
-   "docx_value": "0.828",
+   "docx_value": "1.143",
    "source_value": "1.143",
-   "match": false
+   "match": true
   },
   {
    "id": "gea-alignment-wording",
-   "docx_value": "present",
+   "docx_value": "absent",
    "source_value": "GEA = 0.40",
-   "match": false
+   "match": true
   }
  ],
- "mismatches": 3,
- "result": "mismatches_present",
- "ac_11_3": "not met: correction at source is the Content Owner's (D-16; DI-105)"
+ "mismatches": 0,
+ "result": "zero_mismatches",
+ "ac_11_3": "met"
 }

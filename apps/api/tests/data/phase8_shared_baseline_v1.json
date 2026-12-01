@@ -3324,7 +3324,7 @@
       "test_plan_l_ehmf_defaults_and_refusals": "088c98d3d9bb41980fb1275777cb47373109eba9d8f65ef4418b0002b992521e",
       "test_plan_l_a_package_problem_stops_a_production_start_up_only_under_the_recorded_shadow_override": "3940459d2ae80a28b0c16b7fe88023adb00c00b30ce39f12c8f147e6804358b7",
       "test_plan_task_5_the_span_penalty_is_inert_outside_development_and_keeps_invariant_1": "ad54db458001292fcab20033d32073f3e90f64271d480de934bc07ee80dfd41c",
-      "test_plan_p_the_source_fidelity_check_reports_the_quen_transposition": "77ff2f03670056650f47962e6f186146260753f082ec68e7a8a436db8a278db3",
+      "test_plan_p_the_source_fidelity_check_reports_the_quen_transposition": "ea58febe6da82b2d6c73b5ba477fd9c7ccd994d87a04b88086aefb5ffc9b2862",
       "_norm": "09c34db2d2ca7f5d22ed1e2c2ea6745e43487f2791869c7a8a2594fdc82e5d5c",
       "_ulqs_overlap": "a5c01ac3704a0849b7a5d81d02145f171a4193214cd29623dd055e4685a10cc7",
       "test_golden_set_is_public_or_synthetic_and_disjoint_from_ulqs": "f55408ab63c90325a5c97fdd29654bb058839343479a98c85b55aa89f946a46f",
