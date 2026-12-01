@@ -110,6 +110,11 @@ jobs:
       - if: always()
         run: cat boundary-scan.json || true
       - run: pip-audit -r apps/api/requirements.txt
+      # Phase 11 (supply chain): every workflow action is pinned to a commit SHA with its version comment, every
+      # Dockerfile FROM, service image and Cloud Build step image to an @sha256 digest, and no image reference under
+      # infra/ is :latest outside the quarantined infra/k8s/. A reference that still floats is named, with its count, in
+      # the script's exemption list; any other, or a stale entry, fails (exit 1).
+      - run: python scripts/check_supply_chain_pins.py --check
 
   # Task 2.8 / AC-2-7, path half over a BUILT image (not only its build context): build the API image exactly as
   # Cloud Build does (apps/api/Dockerfile, repository root as context), then scan every layer of `docker save`.
