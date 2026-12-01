@@ -236,7 +236,9 @@ jobs:
   # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
   # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
   # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then
-  # pip check. Nothing in the repository installs from it.
+  # pip check. Nothing in the repository installs from it. It is not a required check (P1-D-12 names
+  # api-and-evaluation, api-postgres and frontend): until branch protection adds it (owner, E24; a C13 DI row,
+  # M E.63), a failure here does not block a merge.
   requirements-lock:
     runs-on: ubuntu-latest
     timeout-minutes: 20

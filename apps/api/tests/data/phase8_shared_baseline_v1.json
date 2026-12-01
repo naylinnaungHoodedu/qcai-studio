@@ -4904,7 +4904,7 @@
       "LINUX_313": "37ed972c9e5c51bd6e7d6cd52fbd461654dbb3ba5f0b5f5a343fa37b3d22f117",
       "LOCK_RESOLUTION": "f9b22e6f5e25ab308376ebc099d7d5c826efc6877aa9f30d54b45973083ae725",
       "_lock_file_bytes": "2008bbfdd9a2fbf1b6e94f495b24d222a8390c7292c7ce618994ac4fd7fc46a0",
-      "_Pip": "372a432fba172fa2b56e1bc62d1b66b7aa23a219a3a2f8828f19a2628ac6275f",
+      "_Pip": "22407e4d3a5091be82e98854ce902ed5a88a7e687f4e55900287d3e4823dd318",
       "_make_lock": "744bd2eb848cf421863f549900d8506875a6390e3f2d291778cdcd42b995d9f8",
       "test_lock_generator_writes_a_hashed_lock_from_a_recorded_resolution": "3fd3970cf00597fc20b081c1b8934884a03a57aa7fbae57063e4549608f31148",
       "test_lock_generator_refuses_another_platform": "5844dc640f8ae4d55ea4efa1acfa6554bf16e98b5683c4d9a6214314f2e2dcbd",
@@ -4913,7 +4913,10 @@
       "test_the_real_requirements_parse_for_the_lock": "37cace5291a35d87158b88cfe318b87213d015e70b3c074433fc67024092d046",
       "test_every_lock_process_is_on_the_argv_allow_list": "a78f11094fa60c017695bf39670b4437fc4b7862bfa1d7fd1d7eab016ced9317",
       "test_make_requirements_lock_is_classified_by_the_gate": "604ef388cb1ec88b5d655cd7593aad4dc0bad35975e6efcb66eb1fbf256f94f2",
-      "test_ci_generates_uploads_and_installs_the_requirements_lock": "91411afed6157dbafcf4cc415682a819506682fc650c81b13296702c49efd075"
+      "test_ci_generates_uploads_and_installs_the_requirements_lock": "91411afed6157dbafcf4cc415682a819506682fc650c81b13296702c49efd075",
+      "test_lock_generator_refuses_a_direct_reference_another_report_version_or_an_empty_resolution": "f88dee218fdbfaf9b4fd8341ee694cfe9d18dc8bfa58809ceae1bfb15b1dd184",
+      "test_lock_generator_stops_when_pip_version_fails": "a2cbe969f103f4c220f4fd34f9fd718ad6beae8bb841c88441a14ce7d6ebe0bf",
+      "test_the_requirements_lock_job_is_marked_as_not_a_required_check": "d234d3f1a0712221d6ed16c6c9762675c1a6f807625bb892df9539359cc2dd5f"
     }
   },
   "removed_on_main": [],

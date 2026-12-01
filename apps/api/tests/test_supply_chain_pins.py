@@ -1011,13 +1011,19 @@ def _lock_file_bytes(spec: str) -> bytes:
 
 class _Pip:
     """Recorded pip: `--version`, a `--dry-run --report` resolution, `download --no-deps` and `hash`. `files` maps a
-    `name==version` to the file names its download writes (one wheel by default)."""
+    `name==version` to the file names its download writes (one wheel by default). `direct` names the packages the
+    report marks is_direct (a URL or a path), `report_version` is the report's format version, and `version_result`
+    replaces `--version`'s (exit code, stdout, stderr)."""
 
-    def __init__(self, environment=None, resolution=LOCK_RESOLUTION, report_sha256=None, files=None):
+    def __init__(self, environment=None, resolution=LOCK_RESOLUTION, report_sha256=None, files=None, direct=(),
+                 report_version="1", version_result=None):
         self.environment = LINUX_313 if environment is None else environment
         self.resolution = resolution
         self.report_sha256 = report_sha256 or {}
         self.files = files or {}
+        self.direct = set(direct)
+        self.report_version = report_version
+        self.version_result = version_result or (0, "pip 26.3 from /opt/python/site-packages/pip (python 3.13)\n", "")
         self.calls = []
 
     def run(self, argv, **kwargs):
@@ -1025,7 +1031,7 @@ class _Pip:
         self.calls.append(argv)
         assert argv[:3] == ["python", "-m", "pip"], argv
         if argv[3:4] == ["--version"]:
-            return subprocess.CompletedProcess(argv, 0, "pip 26.3 from /opt/python/site-packages/pip (python 3.13)\n", "")
+            return subprocess.CompletedProcess(argv, *self.version_result)
         if argv[3:5] == ["install", "--dry-run"]:
             install = []
             for name, version, named in self.resolution:
@@ -1033,8 +1039,8 @@ class _Pip:
                 sha = self.report_sha256.get(spec, hashlib.sha256(_lock_file_bytes(spec)).hexdigest())
                 archive = {"hash": f"sha256={sha}", "hashes": {"sha256": sha}} if named else {}
                 install.append({"download_info": {"url": f"https://files.example.test/{name}-{version}.whl", "archive_info": archive},
-                                "is_direct": False, "requested": True, "metadata": {"name": name, "version": version}})
-            report = {"version": "1", "pip_version": "26.3", "install": install, "environment": self.environment}
+                                "is_direct": name in self.direct, "requested": True, "metadata": {"name": name, "version": version}})
+            report = {"version": self.report_version, "pip_version": "26.3", "install": install, "environment": self.environment}
             Path(argv[argv.index("--report") + 1]).write_text(json.dumps(report), encoding="utf-8")
             return subprocess.CompletedProcess(argv, 0, "", "")
         if argv[3:5] == ["download", "--no-deps"]:
@@ -1124,6 +1130,36 @@ def test_lock_generator_fails_when_a_requirement_is_not_resolved_at_its_pin(tmp_
     assert requirements == [] and len(problems) == 5
 
 
+@pytest.mark.parametrize("pip_options, expected, problems", [
+    ({"direct": ("uvicorn",)}, "report: uvicorn resolves from a URL or a path, not by name and version", 1),
+    ({"report_version": "2"}, "report: version '2', not '1'", 1),
+    # An empty resolution: refused as such, and each of the three input lines is reported as not resolved as well.
+    ({"resolution": ()}, "report: no package resolved", 4),
+], ids=["direct-reference", "report-version", "empty-resolution"])
+def test_lock_generator_refuses_a_direct_reference_another_report_version_or_an_empty_resolution(
+        tmp_path, monkeypatch, capsys, pip_options, expected, problems):
+    pip = _Pip(**pip_options)
+    code, output = _make_lock(tmp_path, monkeypatch, pip)
+    out = capsys.readouterr().out.splitlines()
+    assert code == 1 and not output.parent.exists()
+    assert expected in out
+    assert out[-1] == f"requirements lock: {problems} problem(s); nothing written"
+    assert [call[3] for call in pip.calls] == ["--version", "install"]  # refused before any fetch or hash
+
+
+@pytest.mark.parametrize("version_result, expected", [
+    ((2, "", "ERROR: pip is broken\n"), "pip --version failed (exit 2): ERROR: pip is broken"),
+    ((0, "not a pip version line\n", ""), "pip --version failed (exit 0): not a pip version line"),
+], ids=["nonzero-exit", "unreadable-output"])
+def test_lock_generator_stops_when_pip_version_fails(tmp_path, monkeypatch, capsys, version_result, expected):
+    pip = _Pip(version_result=version_result)
+    code, output = _make_lock(tmp_path, monkeypatch, pip)
+    out = capsys.readouterr().out.splitlines()
+    assert code == 1 and not output.parent.exists()
+    assert out == [expected, "requirements lock: 1 problem(s); nothing written"]
+    assert [call[3] for call in pip.calls] == ["--version"]  # nothing resolved, fetched or hashed
+
+
 def test_the_real_requirements_parse_for_the_lock():
     # Every line of the real input is one the lock reads: a name with ==, or the pydantic range; no option or marker.
     text = (API_DIR / "requirements.txt").read_text(encoding="utf-8")
@@ -1148,6 +1184,27 @@ def test_every_lock_process_is_on_the_argv_allow_list(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="not on the allow-list"):
             lock.run_process(argv)
     assert len(pip.calls) == count  # refused before any process starts
+
+
+def test_the_requirements_lock_job_is_marked_as_not_a_required_check():
+    # M E.63: a new job is not a required check unless branch protection adds it (owner item, E24). The lock job is
+    # none of P1-D-12's required checks and no required check needs it, so its header says so and names the owner item
+    # that C13 records as a DI row; a failure of the lock job alone does not block a merge.
+    required = ("api-and-evaluation", "api-postgres", "frontend")
+    jobs = _ci_jobs()
+    assert all(name in jobs for name in required) and "requirements-lock" not in required
+
+    def needs(name: str) -> set[str]:
+        value = jobs[name].get("needs", [])
+        direct = {value} if isinstance(value, str) else set(value)
+        return direct.union(*(needs(other) for other in direct))
+
+    assert not any("requirements-lock" in needs(name) for name in required)
+    header = re.search(r"(?m)((?:^  #[^\n]*\n)+)  requirements-lock:$", CI_WORKFLOW.read_text(encoding="utf-8"))
+    assert header is not None
+    text = " ".join(line.strip().removeprefix("#").strip() for line in header.group(1).splitlines())
+    assert ("It is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend): until branch "
+            "protection adds it (owner, E24; a C13 DI row, M E.63), a failure here does not block a merge.") in text
 
 
 def test_make_requirements_lock_is_classified_by_the_gate():
