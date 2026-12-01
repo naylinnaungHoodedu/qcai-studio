@@ -519,17 +519,17 @@
         "Quantum Computing AI Research Synthesis 2026.docx"
       ],
       "storage": "git",
-      "sha256": "44a33c955e6ab78b544e15c716a51deaf1f0d9695786dd7bbcfda28c73d35df9",
+      "sha256": "7d96a4d8b95a92299e57dadbf24597a81277620c9bb6888e855f05b773f41999",
       "hash_basis": "content-sha256",
-      "size_bytes": 4442020,
-      "version": "sha256:44a33c955e6ab78b",
+      "size_bytes": 4370712,
+      "version": "sha256:7d96a4d8b95a9229",
       "bound": true,
       "unbound_reason": null,
       "spans": {
         "scheme": "span-v2",
         "canonical_text": "sections-v1",
         "count": 75,
-        "set_sha256": "fde955123830ce6ff3a7364aabebfa592b24dda8fe31e60954b6af16728400b8"
+        "set_sha256": "35f091b13ddf6dbf9d6490a1db33033c9950ef1eed9dad2d9ce7898bf8fe950f"
       },
       "media": null,
       "source": "QC+AI Studio repository asset (rights review pending, Decision D-02)",

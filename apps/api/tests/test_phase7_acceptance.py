@@ -1170,16 +1170,31 @@ def test_plan_task_5_the_span_penalty_is_inert_outside_development_and_keeps_inv
 # ===================================================================================================== plan P (R-18)
 
 
-def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition():
+def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_path):
     fidelity = scripts_module("check_source_fidelity")
+    # R-18: the Content Owner's correction at source (2026-12-01) swapped the QUEN external cells back to the source's
+    # Sens. 0.828 / FP Rate 1.143 and replaced the "perfectly aligned" GEA wording, so the committed DOCX matches.
     report = fidelity.compute()
-    assert len(report["docx"]) == 12 and report["mismatches"] == 3
+    assert len(report["docx"]) == 12 and report["mismatches"] == 0 and report["result"] == "zero_mismatches"
     values = {entry["id"]: (entry["docx_value"], entry["source_value"]) for entry in report["entries"]}
-    assert values == {"quen-external-sensitivity": ("1.143", "0.828"), "quen-external-fp-rate": ("0.828", "1.143"),
-                      "gea-alignment-wording": ("present", "GEA = 0.40")}
+    assert values == {"quen-external-sensitivity": ("0.828", "0.828"), "quen-external-fp-rate": ("1.143", "1.143"),
+                      "gea-alignment-wording": ("absent", "GEA = 0.40")}
     committed = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_report_v1.json"
     assert fidelity.main(["--check", str(committed)]) == 0
-    assert fidelity.main(["--require-zero"]) == 7
+    assert fidelity.main(["--require-zero"]) == 0
+    # the check still reports the transposition and the wording on a copy that reintroduces them
+    import docx
+
+    name = "Quantum Computing AI Research Synthesis 2026.docx"
+    document = docx.Document(str(REPO_ROOT / name))
+    cells = document.tables[4].rows[2].cells
+    cells[4].text, cells[5].text = "1.143", "0.828"
+    paragraph = next(p for p in document.paragraphs if "Its GEA" in p.text)
+    paragraph.add_run(" It remained perfectly aligned.")
+    reverted = tmp_path / "reverted.docx"
+    document.save(str(reverted))
+    report = fidelity.compute(docx_paths={name: reverted})
+    assert report["mismatches"] == 3 and [entry["docx_value"] for entry in report["entries"]] == ["1.143", "0.828", "present"]
     for path in (committed, REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"):
         def strings(value, key=None):
             if isinstance(value, dict):
