@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-01T17:47:12+00:00",
- "commit": "6e4ef6fde4f351b9f58bc93c67ff11239e8d8c17-dirty",
+ "created_at": "2026-12-01T18:44:25+00:00",
+ "commit": "32662baa4f27cc7022e3b8bbfe65686a4cd3bdfb",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
