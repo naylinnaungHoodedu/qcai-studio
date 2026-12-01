@@ -1,4 +1,4 @@
-"""Supply-chain pin checker (Phase 11 design E17a, E17h; AC-11-6, plan task 5).
+"""Supply-chain pin checker (Phase 11 design E17a, E17b, E17g, E17h; AC-11-6, plan task 5).
 
 --check (the default) reads a fixed file set and fails on every reference that floats:
 
@@ -24,10 +24,30 @@ number of floating lines matching an entry must equal its count exactly: more fa
 fail as a stale entry. Slice 11-E's pin rewrite pins every entry from values its CI run produces; no later slice adds
 an entry (E17h).
 
-Exit 0 when nothing floats outside the exemptions, 1 on any violation, each printed as `path:line: rule`. Standard
-library only; it starts no process and makes no network call.
+--prove re-proves every pinned value in the same file set (it needs the network, so it runs in CI):
+  actions        `git ls-remote https://github.com/<owner>/<repo> refs/tags/<vX.Y.Z> refs/tags/<vX.Y.Z>^{}`: the peeled
+                 commit of the commented tag (the tag's own commit when it is not annotated) equals the pinned SHA.
+  images         `docker buildx imagetools inspect <repository>@sha256:<digest>` exits 0 for every digest-pinned FROM,
+                 workflow service, container or docker:// image and Cloud Build step image: the digest exists in that
+                 repository. It is not compared with the moving tag.
+  A missing tag, a different commit or a missing digest fails. Exempted lines are not proved; they are listed.
+
+--discover [REF ...] prints values and changes no file. With REFs (an action `owner/repo[/path]@<tag>` or an image
+`<repository>[:<tag>]`) it prints, for an action, the commit of the tag and every vX.Y.Z tag at that commit
+(`git ls-remote --tags`), and for an image its multi-arch index digest (`docker buildx imagetools inspect <ref>`).
+Without REFs it does the same for every exempted reference and reports every pinned line against its tag's current
+value (an action against its major tag, an image against its tag): the refresh report. It does not read EXEMPTIONS
+when REFs are given.
+
+Every process goes through run_process, whose argv must start with `git ls-remote` or `docker buildx imagetools
+inspect` (ALLOWED_PREFIXES); --check starts no process and makes no network call. Standard library only.
+
+Exit 0 when clean, 1 on any violation, failed proof or failed discovery (each printed as `path:line: rule` or a
+`prove:`/`discover:` line), 2 on a usage error.
 
 Run: python scripts/check_supply_chain_pins.py --check
+     python scripts/check_supply_chain_pins.py --prove
+     python scripts/check_supply_chain_pins.py --discover actions/checkout@v7 postgres:16
 """
 
 from __future__ import annotations
@@ -35,8 +55,10 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import fnmatch
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +87,9 @@ EXEMPTIONS: tuple[tuple[str, str, str, int, str], ...] = (
     (".github/workflows/ci.yml", "frontend", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
     (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
     (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
@@ -99,6 +124,14 @@ RULE_LATEST = ":latest image reference under infra/"
 RULE_README = f"{QUARANTINE_README} is missing or does not say '{QUARANTINE_PHRASE}'"
 RULE_MISSING = "listed Dockerfile is missing"
 
+# The only processes this script starts: a remote tag read and an image index read (both read-only).
+ALLOWED_PREFIXES = (("git", "ls-remote"), ("docker", "buildx", "imagetools", "inspect"))
+PROCESS_TIMEOUT_SECONDS = 120
+GITHUB = "https://github.com/"
+VERSION_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+ACTION_REFERENCE = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?)@(?P<tag>[A-Za-z0-9_.-]+)$")
+INDEX_DIGEST = re.compile(r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", re.MULTILINE)
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -122,6 +155,20 @@ class Violation:
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: {self.rule}"
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A pinned reference: an action at a commit SHA with its version comment, or an image at a digest."""
+
+    path: str
+    line: int
+    kind: str  # "action" or "image"
+    reference: str  # owner/repo[/path]@<sha>, or <repository>[:<tag>]@sha256:<digest>
+    version: str = ""  # the action's commented vX.Y.Z tag
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.reference}" + (f" # {self.version}" if self.version else "")
 
 
 def never_opened(name: str) -> bool:
@@ -194,28 +241,48 @@ def _code_part(line: str) -> str:
     return line[: match.start()] if match else line
 
 
-def check_workflow(path: str, text: str) -> list[Violation]:
-    found = []
+def _workflow_references(text: str):
+    """(entry, job or "workflow", "uses" or "image") for every `uses:` and every job service or container image."""
     for entry in yaml_entries(text):
         section = entry.parents[1] if len(entry.parents) > 1 and entry.parents[0] == "jobs" else "workflow"
         if entry.key == "uses":
-            value = entry.value
-            if value.startswith("./"):
-                continue
-            if value.startswith("docker://"):
-                if not DIGEST.search(value):
-                    found.append(Violation(path, entry.line, section, entry.text, RULE_USES_DOCKER))
-                continue
-            if not SHA_PIN.match(value):
-                found.append(Violation(path, entry.line, section, entry.text, RULE_USES_TAG))
-            elif not (entry.comment and VERSION_COMMENT.match(entry.comment)):
-                found.append(Violation(path, entry.line, section, entry.text, RULE_USES_COMMENT))
+            yield entry, section, "uses"
         elif entry.parents[:1] == ("jobs",) and (
             (entry.key == "image" and ("services" in entry.parents[2:] or "container" in entry.parents[2:]))
             or (entry.key == "container" and len(entry.parents) == 2 and entry.value)
         ):
-            if not DIGEST.search(entry.value):
+            yield entry, section, "image"
+
+
+def check_workflow(path: str, text: str) -> list[Violation]:
+    found = []
+    for entry, section, kind in _workflow_references(text):
+        value = entry.value
+        if kind == "image":
+            if not DIGEST.search(value):
                 found.append(Violation(path, entry.line, section, entry.text, RULE_SERVICE_IMAGE))
+        elif value.startswith("./"):
+            continue
+        elif value.startswith("docker://"):
+            if not DIGEST.search(value):
+                found.append(Violation(path, entry.line, section, entry.text, RULE_USES_DOCKER))
+        elif not SHA_PIN.match(value):
+            found.append(Violation(path, entry.line, section, entry.text, RULE_USES_TAG))
+        elif not (entry.comment and VERSION_COMMENT.match(entry.comment)):
+            found.append(Violation(path, entry.line, section, entry.text, RULE_USES_COMMENT))
+    return found
+
+
+def workflow_pins(path: str, text: str) -> list[Pin]:
+    found = []
+    for entry, _section, kind in _workflow_references(text):
+        value = entry.value
+        if kind == "image" and DIGEST.search(value):
+            found.append(Pin(path, entry.line, "image", value))
+        elif kind == "uses" and value.startswith("docker://") and DIGEST.search(value):
+            found.append(Pin(path, entry.line, "image", value[len("docker://"):]))
+        elif kind == "uses" and SHA_PIN.match(value) and entry.comment and VERSION_COMMENT.match(entry.comment):
+            found.append(Pin(path, entry.line, "action", value, VERSION_COMMENT.match(entry.comment).group(0)))
     return found
 
 
@@ -236,8 +303,10 @@ def _logical_lines(text: str) -> list[tuple[int, str]]:
     return lines
 
 
-def check_dockerfile(path: str, text: str) -> list[Violation]:
-    found, aliases, stage = [], set(), 0
+def _dockerfile_froms(text: str):
+    """(line, stage alias or "stage N", text, image, kind) for every FROM; kind is "arg" for an ARG-substituted image,
+    "stage" for scratch or an earlier stage alias, else "base"."""
+    aliases, stage = set(), 0
     for number, line in _logical_lines(text):
         words = line.split()
         if not words or words[0].upper() != "FROM":
@@ -246,14 +315,30 @@ def check_dockerfile(path: str, text: str) -> list[Violation]:
         arguments = [word for word in words[1:] if not word.startswith("--")]
         image = arguments[0] if arguments else ""
         alias = arguments[2] if len(arguments) >= 3 and arguments[1].upper() == "AS" else None
-        section = alias or f"stage {stage}"
         if "$" in image:
-            found.append(Violation(path, number, section, line.strip(), RULE_FROM_ARG))
-        elif image.lower() != "scratch" and image.lower() not in aliases and not DIGEST.search(image):
-            found.append(Violation(path, number, section, line.strip(), RULE_FROM))
+            kind = "arg"
+        elif image.lower() == "scratch" or image.lower() in aliases:
+            kind = "stage"
+        else:
+            kind = "base"
+        yield number, alias or f"stage {stage}", line.strip(), image, kind
         if alias:
             aliases.add(alias.lower())
+
+
+def check_dockerfile(path: str, text: str) -> list[Violation]:
+    found = []
+    for number, section, line, image, kind in _dockerfile_froms(text):
+        if kind == "arg":
+            found.append(Violation(path, number, section, line, RULE_FROM_ARG))
+        elif kind == "base" and not DIGEST.search(image):
+            found.append(Violation(path, number, section, line, RULE_FROM))
     return found
+
+
+def dockerfile_pins(path: str, text: str) -> list[Pin]:
+    return [Pin(path, number, "image", image) for number, _section, _line, image, kind in _dockerfile_froms(text)
+            if kind == "base" and DIGEST.search(image)]
 
 
 def check_infra_yaml(path: str, text: str) -> list[Violation]:
@@ -272,6 +357,11 @@ def check_infra_yaml(path: str, text: str) -> list[Violation]:
         if number not in flagged and LATEST_IMAGE_TOKEN.search(_code_part(raw)):
             found.append(Violation(path, number, "document", raw.strip(), RULE_LATEST))
     return found
+
+
+def cloud_build_pins(path: str, text: str) -> list[Pin]:
+    return [Pin(path, entry.line, "image", entry.value) for entry in yaml_entries(text)
+            if entry.key == "name" and entry.parents == ("steps",) and DIGEST.search(entry.value)]
 
 
 def _quarantine_holds(root: Path) -> bool:
@@ -310,6 +400,20 @@ def violations(root: Path, dockerfiles: tuple[str, ...] = DOCKERFILES) -> list[V
     return found
 
 
+def pins(root: Path, dockerfiles: tuple[str, ...] = DOCKERFILES) -> list[Pin]:
+    """Every pinned action and image in the workflows, the Dockerfile tuple and the Cloud Build configs under `root`."""
+    found: list[Pin] = []
+    for path in _files(root / WORKFLOW_DIRECTORY, ("*.yml", "*.yaml"), recursive=False):
+        found += workflow_pins(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+    for name in dockerfiles:
+        path = root / name
+        if not never_opened(path.name) and path.is_file():
+            found += dockerfile_pins(Path(name).as_posix(), path.read_text(encoding="utf-8"))
+    for path in _files(root / CLOUD_BUILD_DIRECTORY, ("*.yaml", "*.yml"), recursive=False):
+        found += cloud_build_pins(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+    return found
+
+
 def apply_exemptions(found: list[Violation], exemptions) -> list[str]:
     """The problems left once each exemption absorbs exactly its count of floating lines; a line is one reference
     however many rules it breaks. An entry whose count differs from the lines it matches is a problem either way."""
@@ -342,11 +446,197 @@ def check(root: Path | None = None, exemptions=None, dockerfiles: tuple[str, ...
     return apply_exemptions(violations(root, DOCKERFILES if dockerfiles is None else dockerfiles), exemptions)
 
 
+# --- processes -------------------------------------------------------------------------------------------------------
+
+
+def run_process(argv: list[str]) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) of one allowed read-only command. Any other argv is refused before it starts."""
+    if not any(tuple(argv[: len(prefix)]) == prefix for prefix in ALLOWED_PREFIXES):
+        raise ValueError(f"process not on the allow-list: {' '.join(argv[:4])}")
+    environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        completed = subprocess.run(argv, capture_output=True, text=True, timeout=PROCESS_TIMEOUT_SECONDS, check=False, env=environment)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 127, "", f"{type(error).__name__}: {error}"
+    return completed.returncode, completed.stdout or "", completed.stderr or ""
+
+
+def _first_line(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[0][:200] if lines else "(no output)"
+
+
+def _remote_tags(output: str) -> dict[str, str]:
+    """`git ls-remote` output as {ref name: object id}."""
+    refs = {}
+    for line in output.splitlines():
+        sha, _, ref = line.strip().partition("\t")
+        if ref:
+            refs[ref] = sha
+    return refs
+
+
+def _tag_commit(refs: dict[str, str], tag: str) -> str | None:
+    """The commit a tag names: the peeled entry of an annotated tag, else the tag's own entry."""
+    return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
+
+
+def _repository_url(action: str) -> str:
+    return GITHUB + "/".join(action.split("/")[:2])
+
+
+def split_image(reference: str) -> tuple[str, str | None, str | None]:
+    """(repository, tag or None, digest or None) of an image reference."""
+    name, _, digest = reference.partition("@")
+    slash, colon = name.rfind("/"), name.rfind(":")
+    if colon > slash:
+        return name[:colon], name[colon + 1 :], digest or None
+    return name, None, digest or None
+
+
+def prove_action(pin: Pin) -> str | None:
+    """None when the pinned SHA is the commit of its commented tag, else the problem."""
+    name, _, sha = pin.reference.partition("@")
+    code, out, err = run_process(["git", "ls-remote", _repository_url(name), f"refs/tags/{pin.version}", f"refs/tags/{pin.version}^{{}}"])
+    if code != 0:
+        return f"{pin}: prove: git ls-remote failed (exit {code}): {_first_line(err)}"
+    commit = _tag_commit(_remote_tags(out), pin.version)
+    if commit is None:
+        return f"{pin}: prove: tag {pin.version} not found in {_repository_url(name)}"
+    if commit != sha:
+        return f"{pin}: prove: tag {pin.version} is commit {commit}, not the pinned {sha}"
+    return None
+
+
+def prove_image(pin: Pin) -> str | None:
+    """None when the pinned digest exists in its repository, else the problem."""
+    repository, _tag, digest = split_image(pin.reference)
+    code, _out, err = run_process(["docker", "buildx", "imagetools", "inspect", f"{repository}@{digest}"])
+    if code != 0:
+        return f"{pin}: prove: digest not found in {repository} (exit {code}): {_first_line(err)}"
+    return None
+
+
+def _exemption_lines(exemptions) -> list[str]:
+    return [f"exempt (not proved): {path} ({section}) {text!r} x{count}" for path, section, text, count, _owner in exemptions]
+
+
+def prove(root: Path | None = None, exemptions=None, dockerfiles: tuple[str, ...] | None = None) -> tuple[list[str], list[str]]:
+    """(report lines, problems): every pin under `root` proved, every exempted line listed."""
+    root = REPO_ROOT if root is None else root
+    exemptions = EXEMPTIONS if exemptions is None else exemptions
+    lines, problems = [], []
+    for pin in pins(root, DOCKERFILES if dockerfiles is None else dockerfiles):
+        problem = prove_action(pin) if pin.kind == "action" else prove_image(pin)
+        if problem:
+            problems.append(problem)
+        else:
+            lines.append(f"proved {pin}")
+    return lines + _exemption_lines(exemptions), problems
+
+
+def discover_action(reference: str) -> tuple[str | None, str | None]:
+    """(commit, report line) of `owner/repo[/path]@<tag>`, or (None, problem)."""
+    match = ACTION_REFERENCE.match(reference)
+    if not match:
+        return None, f"discover: {reference}: not an action reference owner/repo[/path]@<tag>"
+    name, tag = match["name"], match["tag"]
+    code, out, err = run_process(["git", "ls-remote", "--tags", _repository_url(name)])
+    if code != 0:
+        return None, f"discover: {reference}: git ls-remote failed (exit {code}): {_first_line(err)}"
+    refs = _remote_tags(out)
+    commit = _tag_commit(refs, tag)
+    if commit is None:
+        return None, f"discover: {reference}: tag {tag} not found in {_repository_url(name)}"
+    versions = sorted({ref.removeprefix("refs/tags/").removesuffix("^{}") for ref in refs if ref.startswith("refs/tags/")}, key=_version_key)
+    at_commit = [version for version in versions if VERSION_TAG.match(version) and _tag_commit(refs, version) == commit]
+    comment = f" # {at_commit[-1]}" if at_commit else " # (no vX.Y.Z tag at that commit)"
+    return commit, f"action {reference} -> {name}@{commit}{comment} (vX.Y.Z tags at that commit: {', '.join(at_commit) or 'none'})"
+
+
+def _version_key(version: str) -> tuple:
+    return tuple(int(part) if part.isdigit() else -1 for part in version.lstrip("v").split("."))
+
+
+def discover_image(reference: str) -> tuple[str | None, str | None]:
+    """(index digest, report line) of an image reference, or (None, problem)."""
+    code, out, err = run_process(["docker", "buildx", "imagetools", "inspect", reference])
+    if code != 0:
+        return None, f"discover: {reference}: imagetools inspect failed (exit {code}): {_first_line(err)}"
+    match = INDEX_DIGEST.search(out)
+    if not match:
+        return None, f"discover: {reference}: no top-level Digest line in the inspect output: {_first_line(out)}"
+    repository, tag, _digest = split_image(reference)
+    shown = f"{repository}:{tag}" if tag else repository
+    return match.group(1), f"image {reference} -> {shown}@{match.group(1)}"
+
+
+def _is_action(reference: str) -> bool:
+    return "@" in reference and "@sha256:" not in reference and bool(ACTION_REFERENCE.match(reference))
+
+
+def reference_of(text: str) -> str:
+    """The action or image an exempted line names (its `uses:`, `image:` or step `name:` value, or its FROM image)."""
+    words = text.lstrip("- ").split()
+    if words and words[0].upper() == "FROM":
+        return next(word for word in words[1:] if not word.startswith("--"))
+    return _unquote(text.lstrip("- ").partition(":")[2].strip())
+
+
+def discover(references: list[str] | None = None, root: Path | None = None, exemptions=None,
+             dockerfiles: tuple[str, ...] | None = None) -> tuple[list[str], list[str]]:
+    """(report lines, problems). With `references`, only those; else every exempted reference and every pinned line."""
+    lines, problems = [], []
+    seen: dict[str, str | None] = {}
+
+    def one(reference: str):
+        if reference not in seen:  # each reference is read and reported once
+            value, line = discover_action(reference) if _is_action(reference) else discover_image(reference)
+            (lines if value else problems).append(line)
+            seen[reference] = value
+        return seen[reference]
+
+    if references:
+        for reference in references:
+            one(reference)
+        return lines, problems
+    root = REPO_ROOT if root is None else root
+    exemptions = EXEMPTIONS if exemptions is None else exemptions
+    for reference in dict.fromkeys(reference_of(text) for _path, _section, text, _count, _owner in exemptions):
+        one(reference)
+    for pin in pins(root, DOCKERFILES if dockerfiles is None else dockerfiles):
+        if pin.kind == "action":
+            name, _, sha = pin.reference.partition("@")
+            current = one(f"{name}@{pin.version.split('.')[0]}")
+            pinned = sha
+        else:
+            repository, tag, pinned = split_image(pin.reference)
+            current = one(f"{repository}:{tag}" if tag else repository)
+        if current:
+            lines.append(f"pinned {pin}: {'current' if current == pinned else 'differs from its tag now (' + current + ')'}")
+    return lines, problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fail on any tag-pinned action, floating image or :latest image under infra/.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check the pins (the default)")
-    parser.parse_args(argv)
+    mode.add_argument("--prove", action="store_true", help="prove every pinned SHA (git ls-remote) and digest (imagetools)")
+    mode.add_argument("--discover", action="store_true", help="print the current values of REFs (or of every exempted and pinned line)")
+    parser.add_argument("refs", nargs="*", metavar="REF", help="--discover only: owner/repo[/path]@<tag> or <image>[:<tag>]")
+    args = parser.parse_args(argv)
+    if args.refs and not args.discover:
+        parser.error("REF arguments are read only with --discover")
+    if args.prove or args.discover:
+        lines, problems = prove() if args.prove else discover(args.refs)
+        for line in lines + problems:
+            print(line)
+        if args.prove:
+            proved = sum(line.startswith("proved ") for line in lines)
+            print(f"supply-chain proof: {len(problems)} problem(s); {proved} pin(s) proved; {len(lines) - proved} exempted entries listed, not proved")
+        else:
+            print(f"supply-chain discovery: {len(problems)} problem(s); {len(lines)} line(s) reported")
+        return 1 if problems else 0
     problems = check()
     for problem in problems:
         print(problem)

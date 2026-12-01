@@ -115,6 +115,10 @@ jobs:
       # infra/ is :latest outside the quarantined infra/k8s/. A reference that still floats is named, with its count, in
       # the script's exemption list; any other, or a stale entry, fails (exit 1).
       - run: python scripts/check_supply_chain_pins.py --check
+      # Phase 11 (supply chain): every pinned action SHA is the commit of its commented tag (git ls-remote, the peeled
+      # commit of an annotated tag) and every pinned image digest exists in its repository (docker buildx imagetools
+      # inspect); exempted lines are listed, not proved. A missing tag, another commit or a missing digest fails (exit 1).
+      - run: python scripts/check_supply_chain_pins.py --prove
 
   # Task 2.8 / AC-2-7, path half over a BUILT image (not only its build context): build the API image exactly as
   # Cloud Build does (apps/api/Dockerfile, repository root as context), then scan every layer of `docker save`.
@@ -228,6 +232,31 @@ jobs:
       # What ships must carry no high or critical advisory, as pip-audit holds the API; dev tooling is not shipped.
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/frontend
+
+  # Phase 11 (supply chain): one-off value discovery for slice 11-E's pin rewrite, which deletes this job. It prints the
+  # commit and vX.Y.Z tags of every floating action tag and the index digest of every floating image (the exemption
+  # list's references), then the pip-audit, cyclonedx-python-lib, Node and npm versions the SBOM and Node 24 steps use.
+  # It writes no file and is not a required check.
+  supply-chain-discovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      # Phase 11 (supply chain): the values the pin rewrite writes, one line per reference (exit 1 if any is unreadable).
+      - run: python scripts/check_supply_chain_pins.py --discover actions/checkout@v7 actions/setup-python@v7 actions/setup-node@v7 actions/upload-artifact@v7 postgres:16 python:3.13-slim node:24-alpine bash gcr.io/cloud-builders/docker
+      # Phase 11 (supply chain): the tool versions this install resolves (the api-and-evaluation install line) and Node 24's.
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r apps/api/requirements.txt pip-audit
+          pip-audit --version
+          python -m pip show pip-audit cyclonedx-python-lib
+          node --version
+          npm --version
 
   # Release bundles exist only when a version is cut; packaging refuses unapproved public assets.
   release-artifacts:

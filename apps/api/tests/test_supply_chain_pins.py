@@ -7,17 +7,28 @@ Markdown, comments, secret version aliases, the quarantined infra/k8s/). The che
 file. The real tree passes with exactly the pinned exemption list, CI runs the check in a required job, every tracked
 Dockerfile is checked, and every workflow's `docker run` runs its job's service image. Engineering default (not E17a
 coverage): no workflow, not only ci.yml, names a path outside the checkout or a narrative phrase.
+
+--prove and --discover (E17b, E17g) run against recorded `git ls-remote` and `docker buildx imagetools inspect` output
+(the process call replaced; no test touches the network): the proof accepts the peeled commit of an annotated tag and
+fails on another commit, a missing tag or a missing digest, and inspects every digest-pinned image; discovery reports
+named references with no exemption list and writes no file; every process argv is on the two-prefix allow-list and
+--check starts none; the cloud-write gate classes the script as execute-capable with no cloud write; CI runs the proof
+after the pin check and the one-off discovery job names every exempted reference.
 """
 
+import builtins
 import importlib.util
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
+from test_cloud_write_gate import Script, classify, gate, is_cloud_write, text_write_commands
 from test_phase3_docs import NARRATIVE
 from test_python_sources import OUTSIDE_NAMES, SKIPPED_PARTS, _names_a_path_outside
 
@@ -34,7 +45,8 @@ DIGEST = "sha256:" + "ab" * 32
 README = "# quarantined\n\nThese manifests are not a deploy path.\n"
 PINNED_BY_11E = "slice 11-E pin rewrite (values from CI)"
 # Every reference floating at slice 11-E's base (pre-build checks P-3 and P-4): 16 `uses:` lines, the postgres service
-# image, four FROM lines and four Cloud Build step images.
+# image, four FROM lines and four Cloud Build step images; and the three `uses:` lines of the one-off
+# supply-chain-discovery job, which the pin rewrite deletes.
 EXPECTED_EXEMPTIONS = (
     (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
     (".github/workflows/ci.yml", "api-and-evaluation", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
@@ -47,6 +59,9 @@ EXPECTED_EXEMPTIONS = (
     (".github/workflows/ci.yml", "frontend", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
     (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
     (".github/workflows/ci.yml", "release-artifacts", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
+    (".github/workflows/ci.yml", "supply-chain-discovery", "- uses: actions/setup-node@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "- uses: actions/checkout@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "- uses: actions/setup-python@v7", 1, PINNED_BY_11E),
     (".github/workflows/domain-monitor.yml", "check", "uses: actions/upload-artifact@v7", 1, PINNED_BY_11E),
@@ -458,3 +473,321 @@ def test_the_narrative_scan_catches_a_planted_phrase():
 def test_a_quoted_or_commented_tag_pin_still_fails(tmp_path, line):
     root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(line + "\n")})
     assert _problems(root) == [f".github/workflows/x.yml:8: {checker.RULE_USES_TAG}"]
+
+
+# --- --prove and --discover (E17b, E17g) -----------------------------------------------------------------------------
+
+SHA_B = "fedcba9876543210fedcba9876543210fedcba98"
+TAG_OBJECT = "1111111111111111111111111111111111111111"
+DIGEST_B = "sha256:" + "cd" * 32
+PLATFORM_DIGEST = "sha256:" + "ef" * 32
+CHECKOUT = "https://github.com/actions/checkout"
+CODEQL = "https://github.com/github/codeql-action"
+# actions/checkout: v7 and v7.0.1 lightweight at SHA, v7.0.0 annotated (its tag object peels to SHA), v6.0.0 at SHA_B.
+# github/codeql-action: v3.29.1 lightweight at SHA_B.
+TAGS = {
+    CHECKOUT: {"refs/tags/v6.0.0": SHA_B, "refs/tags/v7": SHA, "refs/tags/v7.0.0": TAG_OBJECT, "refs/tags/v7.0.0^{}": SHA,
+               "refs/tags/v7.0.1": SHA, "refs/heads/main": SHA},
+    CODEQL: {"refs/tags/v3.29.1": SHA_B},
+}
+FIXTURE_DOCKERFILES = ("apps/api/Dockerfile", "apps/frontend/Dockerfile")
+# Every digest-pinned image of the pinned fixture, as --prove inspects it (repository@digest, the tag dropped).
+INSPECTED = sorted([f"alpine@{DIGEST}", f"postgres@{DIGEST}", f"python@{DIGEST}", f"node@{DIGEST_B}", f"gcr.io/cloud-builders/docker@{DIGEST}",
+                    f"registry.example.test:5000/team/tool@{DIGEST}"])
+
+
+class _Processes:
+    """Recorded `git ls-remote` and `docker buildx imagetools inspect` output: tags by repository URL, index digests by
+    image reference. A repository or image it does not know fails as the real command does."""
+
+    def __init__(self, tags=None, images=None):
+        self.tags = TAGS if tags is None else tags
+        self.images = {reference: DIGEST for reference in INSPECTED} if images is None else images
+        self.calls = []
+
+    def run(self, argv, **kwargs):
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[:2] == ["git", "ls-remote"]:
+            words = [word for word in argv[2:] if not word.startswith("--")]
+            refs = self.tags.get(words[0])
+            if refs is None:
+                return subprocess.CompletedProcess(argv, 128, "", "fatal: repository not found\n")
+            shown = [f"{sha}\t{ref}" for ref, sha in refs.items()
+                     if (ref in words[1:] or not words[1:]) and ("--tags" not in argv or ref.startswith("refs/tags/"))]
+            return subprocess.CompletedProcess(argv, 0, "".join(line + "\n" for line in shown), "")
+        if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+            digest = self.images.get(argv[4])
+            if digest is None:
+                return subprocess.CompletedProcess(argv, 1, "", f"ERROR: {argv[4]}: not found\n")
+            out = (f"Name:      {argv[4]}\nMediaType: application/vnd.oci.image.index.v1+json\nDigest:    {digest}\n\n"
+                   f"Manifests:\n  Name:      {argv[4]}@{PLATFORM_DIGEST}\n  Digest:    {PLATFORM_DIGEST}\n  Platform:  linux/amd64\n")
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        raise AssertionError(f"unexpected process {argv}")
+
+
+def _processes(monkeypatch, processes: _Processes) -> _Processes:
+    monkeypatch.setattr(checker, "subprocess", SimpleNamespace(run=processes.run, TimeoutExpired=subprocess.TimeoutExpired))
+    return processes
+
+
+def _no_process(*args, **kwargs):
+    raise AssertionError("a process was started")
+
+
+def _pinned_tree(root: Path, checkout: str = f"{SHA} # v7.0.0") -> Path:
+    steps = (f"      - uses: actions/checkout@{checkout}\n      - uses: github/codeql-action/init@{SHA_B} # v3.29.1\n"
+             f"      - uses: ./.github/actions/local\n      - uses: docker://alpine:3.20@{DIGEST}\n      - run: echo ok\n")
+    services = f"    services:\n      postgres:\n        image: postgres:16@{DIGEST}\n"
+    images = "images:\n  - us-central1-docker.pkg.dev/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
+    return _tree(root, {
+        ".github/workflows/x.yml": _workflow(steps, services),
+        "apps/api/Dockerfile": f"FROM python:3.13-slim@{DIGEST}\nRUN true\n",
+        "apps/frontend/Dockerfile": f"FROM node:24-alpine@{DIGEST_B} AS deps\nFROM deps AS runner\nFROM scratch\n",
+        "infra/cloudbuild/x.yaml": _cloud_build(f"gcr.io/cloud-builders/docker@{DIGEST}", images),
+        "infra/cloudbuild/y.yaml": _cloud_build(f"registry.example.test:5000/team/tool:1.2@{DIGEST}"),
+    })
+
+
+def _prove(root: Path, exemptions=()):
+    return checker.prove(root, exemptions=exemptions, dockerfiles=FIXTURE_DOCKERFILES)
+
+
+def test_prove_accepts_a_matching_peeled_sha(tmp_path, monkeypatch):
+    processes = _processes(monkeypatch, _Processes())
+    lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == []
+    # The annotated tag: its own entry is the tag object; the peeled entry is the commit, which the pin equals.
+    assert f"proved .github/workflows/x.yml:11: actions/checkout@{SHA} # v7.0.0" in lines
+    assert ["git", "ls-remote", CHECKOUT, "refs/tags/v7.0.0", "refs/tags/v7.0.0^{}"] in processes.calls
+    # The lightweight tag: no peeled entry, so the tag's own entry is the commit. A path action reads its repository.
+    assert f"proved .github/workflows/x.yml:12: github/codeql-action/init@{SHA_B} # v3.29.1" in lines
+    assert ["git", "ls-remote", CODEQL, "refs/tags/v3.29.1", "refs/tags/v3.29.1^{}"] in processes.calls
+    assert sum(line.startswith("proved ") for line in lines) == 2 + len(INSPECTED)
+
+
+def test_prove_fails_on_a_mismatched_sha(tmp_path, monkeypatch, capsys):
+    _processes(monkeypatch, _Processes())
+    root = _pinned_tree(tmp_path, checkout=f"{SHA_B} # v7.0.0")
+    _lines, problems = _prove(root)
+    assert problems == [f".github/workflows/x.yml:11: actions/checkout@{SHA_B} # v7.0.0: prove: tag v7.0.0 is commit {SHA}, "
+                        f"not the pinned {SHA_B}"]
+    # The tag object of an annotated tag is not its commit: a pin of the tag object fails too.
+    _lines, problems = _prove(_pinned_tree(tmp_path / "object", checkout=f"{TAG_OBJECT} # v7.0.0"))
+    assert len(problems) == 1 and f"is commit {SHA}, not the pinned {TAG_OBJECT}" in problems[0]
+    for name, value in (("REPO_ROOT", root), ("EXEMPTIONS", ()), ("DOCKERFILES", FIXTURE_DOCKERFILES)):
+        monkeypatch.setattr(checker, name, value)
+    assert checker.main(["--prove"]) == 1
+    assert "supply-chain proof: 1 problem(s)" in capsys.readouterr().out
+
+
+def test_prove_fails_on_a_missing_tag(tmp_path, monkeypatch):
+    tags = {CHECKOUT: {"refs/tags/v7": SHA}, CODEQL: TAGS[CODEQL]}
+    _processes(monkeypatch, _Processes(tags=tags))
+    _lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == [f".github/workflows/x.yml:11: actions/checkout@{SHA} # v7.0.0: prove: tag v7.0.0 not found in {CHECKOUT}"]
+    # A repository ls-remote cannot read is a failed proof, not a skipped one.
+    _processes(monkeypatch, _Processes(tags={CODEQL: TAGS[CODEQL]}))
+    _lines, problems = _prove(_pinned_tree(tmp_path / "gone"))
+    assert len(problems) == 1 and "prove: git ls-remote failed (exit 128): fatal: repository not found" in problems[0]
+
+
+def test_prove_fails_on_a_missing_digest(tmp_path, monkeypatch):
+    images = {reference: DIGEST for reference in INSPECTED if not reference.startswith("python@")}
+    _processes(monkeypatch, _Processes(images=images))
+    _lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == [f"apps/api/Dockerfile:1: python:3.13-slim@{DIGEST}: prove: digest not found in python (exit 1): "
+                        f"ERROR: python@{DIGEST}: not found"]
+
+
+def test_prove_inspects_every_digest_pinned_image(tmp_path, monkeypatch):
+    processes = _processes(monkeypatch, _Processes())
+    _lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == []
+    # Each digest-pinned FROM, service image, docker:// action and Cloud Build step image, by repository and digest (a
+    # registry port is part of the repository); the stage alias, scratch and the images: output are not inputs.
+    inspected = sorted(call[4] for call in processes.calls if call[:4] == ["docker", "buildx", "imagetools", "inspect"])
+    assert inspected == INSPECTED
+    assert checker.split_image(f"registry.example.test:5000/team/tool:1.2@{DIGEST}") == ("registry.example.test:5000/team/tool", "1.2", DIGEST)
+    assert checker.split_image("registry.example.test:5000/team/tool") == ("registry.example.test:5000/team/tool", None, None)
+
+
+def test_prove_lists_every_exemption_and_proves_only_pins_on_the_real_tree(monkeypatch, capsys):
+    processes = _processes(monkeypatch, _Processes(tags={}, images={}))
+    lines, _problems = checker.prove()
+    for path, section, text, count, _owner in EXPECTED_EXEMPTIONS:
+        assert f"exempt (not proved): {path} ({section}) {text!r} x{count}" in lines
+    # One process per pinned line, none for an exempted one.
+    assert len(processes.calls) == len(checker.pins(checker.REPO_ROOT))
+    if not checker.pins(checker.REPO_ROOT):
+        assert checker.main(["--prove"]) == 0
+        assert capsys.readouterr().out.splitlines()[-1] == (
+            f"supply-chain proof: 0 problem(s); 0 pin(s) proved; {len(EXPECTED_EXEMPTIONS)} exempted entries listed, not proved")
+
+
+def test_discover_reports_named_refs_with_an_empty_exemption_list(monkeypatch, capsys):
+    processes = _processes(monkeypatch, _Processes(images={"node:24-alpine": DIGEST_B, "bash": DIGEST}))
+    monkeypatch.setattr(checker, "EXEMPTIONS", ())
+    lines, problems = checker.discover(["actions/checkout@v7", "node:24-alpine", "bash"])
+    assert problems == []
+    assert lines == [
+        f"action actions/checkout@v7 -> actions/checkout@{SHA} # v7.0.1 (vX.Y.Z tags at that commit: v7.0.0, v7.0.1)",
+        f"image node:24-alpine -> node:24-alpine@{DIGEST_B}",  # the index digest, not a platform manifest's
+        f"image bash -> bash@{DIGEST}",
+    ]
+    assert processes.calls == [["git", "ls-remote", "--tags", CHECKOUT], ["docker", "buildx", "imagetools", "inspect", "node:24-alpine"],
+                               ["docker", "buildx", "imagetools", "inspect", "bash"]]
+    assert checker.main(["--discover", "actions/checkout@v7"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "supply-chain discovery: 0 problem(s); 1 line(s) reported"
+    # An unknown tag or image is a problem and exit 1.
+    assert checker.main(["--discover", "actions/checkout@v9", "python:9-slim"]) == 1
+    out = capsys.readouterr().out
+    assert f"discover: actions/checkout@v9: tag v9 not found in {CHECKOUT}" in out
+    assert "discover: python:9-slim: imagetools inspect failed (exit 1)" in out
+
+
+def test_discover_without_refs_reports_every_exempted_reference_and_every_pinned_line(tmp_path, monkeypatch):
+    root = _pinned_tree(tmp_path)
+    tool = "registry.example.test:5000/team/tool:1.2"
+    images = {"setup:1": DIGEST, "postgres:16": DIGEST, "alpine:3.20": DIGEST_B, "python:3.13-slim": DIGEST, "node:24-alpine": DIGEST_B,
+              "gcr.io/cloud-builders/docker": DIGEST, tool: DIGEST}
+    processes = _processes(monkeypatch, _Processes(images=images))
+    exemptions = ((".github/workflows/x.yml", "build", "- uses: actions/checkout@v7", 2, "test"),
+                  ("apps/api/Dockerfile", "stage 1", "FROM --platform=linux/amd64 setup:1", 1, "test"),
+                  ("infra/cloudbuild/x.yaml", "steps", "name: postgres:16", 1, "test"))
+    lines, problems = checker.discover(root=root, exemptions=exemptions, dockerfiles=FIXTURE_DOCKERFILES)
+    assert lines == [
+        f"action actions/checkout@v7 -> actions/checkout@{SHA} # v7.0.1 (vX.Y.Z tags at that commit: v7.0.0, v7.0.1)",
+        f"image setup:1 -> setup:1@{DIGEST}",
+        f"image postgres:16 -> postgres:16@{DIGEST}",
+        f"pinned .github/workflows/x.yml:9: postgres:16@{DIGEST}: current",
+        f"pinned .github/workflows/x.yml:11: actions/checkout@{SHA} # v7.0.0: current",
+        f"image alpine:3.20 -> alpine:3.20@{DIGEST_B}",
+        f"pinned .github/workflows/x.yml:14: alpine:3.20@{DIGEST}: differs from its tag now ({DIGEST_B})",
+        f"image python:3.13-slim -> python:3.13-slim@{DIGEST}",
+        f"pinned apps/api/Dockerfile:1: python:3.13-slim@{DIGEST}: current",
+        f"image node:24-alpine -> node:24-alpine@{DIGEST_B}",
+        f"pinned apps/frontend/Dockerfile:1: node:24-alpine@{DIGEST_B}: current",
+        f"image gcr.io/cloud-builders/docker -> gcr.io/cloud-builders/docker@{DIGEST}",
+        f"pinned infra/cloudbuild/x.yaml:4: gcr.io/cloud-builders/docker@{DIGEST}: current",
+        f"image {tool} -> {tool}@{DIGEST}",
+        f"pinned infra/cloudbuild/y.yaml:4: {tool}@{DIGEST}: current",
+    ]
+    # github/codeql-action has no v3 major tag in the recording: that pin's refresh read is a problem, not a guess.
+    assert problems == [f"discover: github/codeql-action/init@v3: tag v3 not found in {CODEQL}"]
+    # Each reference is read once, however many lines name it.
+    assert len(processes.calls) == len({tuple(call) for call in processes.calls}) == 9
+
+
+def test_discover_writes_no_file(tmp_path, monkeypatch):
+    root = _pinned_tree(tmp_path)
+    before = {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+    processes = _processes(monkeypatch, _Processes())
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a file was written")
+
+    original_open, original_path_open = builtins.open, Path.open
+
+    def guarded_open(file, mode="r", *args, **kwargs):
+        if any(flag in mode for flag in "wax+"):
+            raise AssertionError(f"opened {file} for writing")
+        return original_open(file, mode, *args, **kwargs)
+
+    def guarded_path_open(self, mode="r", *args, **kwargs):
+        if any(flag in mode for flag in "wax+"):
+            raise AssertionError(f"opened {self} for writing")
+        return original_path_open(self, mode, *args, **kwargs)
+
+    for name in ("write_text", "write_bytes", "touch", "mkdir", "unlink", "rename", "replace"):
+        monkeypatch.setattr(Path, name, refuse)
+    monkeypatch.setattr(builtins, "open", guarded_open)
+    monkeypatch.setattr(Path, "open", guarded_path_open)
+    for name, value in (("REPO_ROOT", root), ("EXEMPTIONS", ()), ("DOCKERFILES", FIXTURE_DOCKERFILES)):
+        monkeypatch.setattr(checker, name, value)
+    checker.main(["--discover"])
+    checker.main(["--discover", "actions/checkout@v7", "postgres:16"])
+    calls = len(processes.calls)
+    monkeypatch.undo()
+    assert calls > 0  # both forms ran their reads
+    assert {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()} == before
+
+
+def test_every_process_call_is_on_the_argv_allow_list(tmp_path, monkeypatch):
+    assert checker.ALLOWED_PREFIXES == (("git", "ls-remote"), ("docker", "buildx", "imagetools", "inspect"))
+    processes = _processes(monkeypatch, _Processes())
+    root = _pinned_tree(tmp_path)
+    exemptions = ((".github/workflows/x.yml", "build", "- uses: actions/setup-node@v7", 1, "test"),)
+    checker.check(root, exemptions=(), dockerfiles=FIXTURE_DOCKERFILES)
+    checker.prove(root, exemptions=exemptions, dockerfiles=FIXTURE_DOCKERFILES)
+    checker.discover(["actions/checkout@v7", "postgres:16"])
+    checker.discover(root=root, exemptions=exemptions, dockerfiles=FIXTURE_DOCKERFILES)
+    used = {prefix for call in processes.calls for prefix in checker.ALLOWED_PREFIXES if tuple(call[: len(prefix)]) == prefix}
+    assert all(any(tuple(call[: len(prefix)]) == prefix for prefix in checker.ALLOWED_PREFIXES) for call in processes.calls)
+    assert used == set(checker.ALLOWED_PREFIXES)
+    count = len(processes.calls)
+    for argv in (["curl", "https://example.invalid"], ["git", "fetch", "origin"], ["docker", "pull", "alpine"], ["gcloud", "auth", "list"]):
+        with pytest.raises(ValueError, match="not on the allow-list"):
+            checker.run_process(argv)
+    assert len(processes.calls) == count  # refused before any process starts
+
+
+def test_check_mode_makes_no_process_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(checker, "subprocess", SimpleNamespace(run=_no_process, TimeoutExpired=subprocess.TimeoutExpired))
+    assert checker.main(["--check"]) == 0 and checker.main([]) == 0
+    assert checker.check(_pinned_tree(tmp_path), exemptions=(), dockerfiles=FIXTURE_DOCKERFILES) == []
+    assert "0 problem(s)" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as raised:  # a REF outside --discover is a usage error (exit 2)
+        checker.main(["--check", "actions/checkout@v7"])
+    assert raised.value.code == 2
+
+
+def test_check_supply_chain_pins_is_classified_by_the_gate():
+    # 11-A's cloud-write gate: the script imports subprocess, so it is execute-capable by rule; every argv that reaches its
+    # process call resolves to the literal git or docker, never a cloud CLI or an unreadable program, and it names no
+    # gcloud or gsutil write.
+    source = (REPO_ROOT / "scripts" / "check_supply_chain_pins.py").read_text(encoding="utf-8")
+    script = Script("check_supply_chain_pins.py", source)
+    assert classify("check_supply_chain_pins.py", script) == "execute-capable"
+    invocations = script.invocations()
+    assert invocations and {invocation.program for invocation in invocations} == {frozenset({"git"}), frozenset({"docker"})}
+    assert not any(is_cloud_write(invocation) for invocation in invocations)
+    assert gate({"check_supply_chain_pins.py": source}) == []
+    assert text_write_commands(source) == []
+
+
+def _ci_jobs() -> dict:
+    return yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+
+def test_ci_runs_the_proof_after_the_pin_check():
+    jobs = _ci_jobs()
+    check, prove = "python scripts/check_supply_chain_pins.py --check", "python scripts/check_supply_chain_pins.py --prove"
+    found = {name: [step.get("run") for step in job.get("steps", [])].count(prove) for name, job in jobs.items()}
+    assert found["api-and-evaluation"] == 1 and sum(found.values()) == 1, found
+    runs = [step.get("run") for step in jobs["api-and-evaluation"]["steps"]]
+    assert runs.index(prove) == runs.index(check) + 1
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: " + re.escape(prove) + "$", text)
+
+
+def test_the_one_off_discovery_job_names_every_exempted_reference():
+    jobs = _ci_jobs()
+    names = list(jobs)
+    assert names.index("supply-chain-discovery") > names.index("frontend") > names.index("api-postgres-driver")
+    job = jobs["supply-chain-discovery"]
+    assert set(job) == {"runs-on", "steps"}  # no needs, no condition, no name or strategy: it runs on every push
+    assert not any("supply-chain-discovery" in (other.get("needs") or []) for other in jobs.values())
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    (discover,) = [run for run in runs if "--discover" in run]
+    named = discover.split("--discover", 1)[1].split()
+    expected = list(dict.fromkeys(checker.reference_of(text) for _path, _section, text, _count, _owner in EXPECTED_EXEMPTIONS))
+    assert sorted(named) == sorted(expected) and len(named) == len(set(named))
+    node = next(step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
+    assert node["with"]["node-version"] == "24"
+    versions = next(run for run in runs if "pip-audit --version" in run)
+    for command in ("python -m pip install -r apps/api/requirements.txt pip-audit", "pip-audit --version",
+                    "python -m pip show pip-audit cyclonedx-python-lib", "node --version", "npm --version"):
+        assert command in versions, command
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  supply-chain-discovery:$", text)
