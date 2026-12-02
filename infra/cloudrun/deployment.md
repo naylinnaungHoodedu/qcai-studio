@@ -20,22 +20,24 @@ Source assets are not part of the build: `.gcloudignore` and `.dockerignore` kee
 
 ## 2. Deploy by digest, check, then move traffic
 ```bash
-python scripts/deploy_by_digest.py --service qcai-api --commit <commit>             # the plan only
-python scripts/deploy_by_digest.py --service qcai-api --commit <commit> --execute --no-pin --update-secret GUEST_TOKEN_SECRET=qcai-guest-token-secret:1
-python scripts/deploy_by_digest.py --service qcai-frontend --commit <commit> --execute --no-pin --update-secret GUEST_TOKEN_SECRET=qcai-guest-token-secret:1
+python scripts/deploy_by_digest.py --service qcai-api --commit <commit> --allow-unbound-provenance --owner-exception <owner approval reference> --provenance-out <api result file>             # the plan only
+python scripts/deploy_by_digest.py --service qcai-api --commit <commit> --execute --no-pin --update-secret GUEST_TOKEN_SECRET=qcai-guest-token-secret:1 --allow-unbound-provenance --owner-exception <owner approval reference> --provenance-out <api result file>
+python scripts/deploy_by_digest.py --service qcai-frontend --commit <commit> --execute --no-pin --update-secret GUEST_TOKEN_SECRET=qcai-guest-token-secret:1 --allow-unbound-provenance --owner-exception <owner approval reference> --provenance-out <frontend result file>
 ```
+
+Every run, the plan included, first reads the digest's provenance and builds no deploy command unless it verifies; a refusal exits 3 (Phase 11, "Supply chain", below). An image built as section 1 builds it comes from an uploaded archive, so while OD-3 is open each command carries `--allow-unbound-provenance --owner-exception <owner approval reference>`, the owner's approval of that exception for this release: an owner-approved exception, never a pass. `--provenance-out` keeps the result for the record.
 
 `--update-secret` binds a secret by name and version, never by value. `--no-pin` stops before traffic moves, so the tagged URLs can be checked first; the script then prints the `update-traffic` command. Without it, the script moves traffic as soon as `/health` reports the commit.
 
 With `--execute`, the script:
-1. resolves the image digest;
+1. resolves the image digest and passes the provenance gate;
 2. deploys it with no traffic and a `c-<commit[:12]>` tag;
 3. checks that the tagged URL's `/health` reports the commit. If it does not, it stops with no traffic moved;
 4. pins 100% of traffic to that named revision, so traffic no longer follows "latest".
 
 ## 3. Record, and commit the record
 ```bash
-python scripts/deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records
+python scripts/deployment_record.py --commit <commit> --backup-id <backup id> --provenance-result <api result file> --provenance-result <frontend result file> --sbom-digest qcai-api=sha256:<python sbom sha256> --sbom-digest qcai-frontend=sha256:<npm sbom sha256> --sbom-ci-run <CI run id> --write deploy/records
 ```
 
 The record names, for each service:
@@ -43,7 +45,7 @@ The record names, for each service:
 - the public `/health` response;
 - the public `/ready` versions (Phase 11: commit, Cloud Run revision, corpus_version, configuration package version and sha256, governance and the asset counts on the API; status and api_status on the frontend).
 
-It also names the backup id taken immediately before the rollout (`FREEZE.md`; the operator supplies it) and its `record_version` (2; a record without one is version 1). It exits 1 if traffic follows "latest", a digest is missing, `/health` does not report the commit, `/ready` cannot be read, is not ready or reports another commit, or no backup id is given. Commit a passing record by pull request. That record, plus the `/health` it shows, is the AC-1-7 evidence.
+It also names the backup id taken immediately before the rollout (`FREEZE.md`; the operator supplies it), each service's provenance result and SBOM digest (Phase 11, "Supply chain", below) and its `record_version` (3; a record without one is version 1). It exits 1 if traffic follows "latest", a digest is missing, `/health` does not report the commit, `/ready` cannot be read, is not ready or reports another commit, no backup id is given, a serving digest has no provenance result for the commit or a refused one, or a service has no SBOM digest. Commit a passing record by pull request. That record, plus the `/health` it shows, is the AC-1-7 evidence.
 
 ## Rollback
 Route traffic back to the previous revision by name, then record again:
@@ -346,6 +348,38 @@ The first stop returns `inserted` and its stored reason. A repeat stop returns `
 
 - Its `/analytics/public-web-vitals/summary` sorts the stored paths. Every row the 11-A ingest writes, strict and legacy alike, stores its route template in `path` (never NULL, never a raw path), so the earlier summary keeps working over 11-A rows and lists route templates where the earlier code listed raw paths. No downgrade is needed for it. Do not run the downgrade of `20261128_phase11_operations` with `-x allow_phase11_drop=true` for this: it drops the `build_sha`, `form_factor` and `route` columns (the AC-11-1 field-window data), `gateway_budget_days.exhausted` and the `gateway_budget_windows` table (the spend windows), and fixes nothing.
 - Its ingest checks for a repeated `metric_id` before inserting, so two concurrent posts of one id now meet the unique index: one of them answers 500 where the earlier schema stored a duplicate.
+
+### Supply chain
+
+Slice 11-E (Phase 11 design E17, E25). Each `gcloud` line below is marked as a cloud read or as a cloud write that needs D-05 approval.
+
+**Pins.** Every workflow action is pinned to a 40-hex commit SHA followed by its `# vX.Y.Z` comment. Every `FROM` in `apps/api/Dockerfile` and `apps/frontend/Dockerfile`, the CI `postgres:16` service image and every Cloud Build step image is pinned by `@sha256:<64 hex>`, the multi-arch index digest. No image reference under `infra/` ends in `:latest`, except under `infra/k8s/`, which is not a deploy path (`infra/k8s/README.md`). `python scripts/check_supply_chain_pins.py --check` fails `api-and-evaluation` on any tag pin or floating image, and its exemption list is empty. `--prove` then shows on every CI run that each action SHA is the commit of its commented tag (`git ls-remote`) and that each pinned digest exists in its repository (`docker buildx imagetools inspect`); it does not compare a digest with the moving tag. A slice or phase that adds an action or an image pins it in the same change.
+
+**Refresh.** Monthly, or on a security advisory for a pinned action or image, `python scripts/check_supply_chain_pins.py --discover` with no refs reports every pinned line against its tag's current commit or index digest; `--discover <ref>` (for example `--discover actions/checkout@v7 node:24-alpine`) prints the values for a new one. It runs in a one-off discovery job on the change's branch: read the values from that job's log, delete the job before the pull request and cite its run id in the commit. The build makes no registry or `docker` call from a workstation. The next CI run's `--prove` proves every value again.
+
+**Dependencies and SBOMs.** The API image and CI install the runtime set only from `apps/api/requirements.lock`, with `pip install --require-hashes --no-deps` and then `pip check` (OD-5 option (a), pip only, P2-12-D-11; options (b) and (c) stay the owner's). The lock is made in CI by `scripts/make_requirements_lock.py` (job `requirements-lock`, artifact `requirements-lock`) and committed byte for byte with that run's id; a refresh commits a newer artifact. Test tools are in `apps/api/requirements-dev.txt`, never in the image. `pip-audit` audits `requirements.txt` and `requirements-dev.txt` (any known advisory fails), and `npm audit --omit=dev --audit-level=high` holds the frontend. On every CI run `scripts/check_sbom.py` checks two CycloneDX dependency SBOMs, the Python one of exactly the lock and the npm one of the tree `npm ci` installed on the runner (each dev package marked as development), prints `sbom-sha256 python <hex>` and `sbom-sha256 npm <hex>`, and the files are kept as the `sbom-python` and `sbom-npm` artifacts for 90 days. The npm SBOM describes the dependencies as resolved on the glibc runner, not the image's contents (the alpine image installs `-musl` binaries). An image OS-package SBOM and an image vulnerability scan wait on OD-3.
+
+**Provenance gate.** Both Cloud Build configs request `requestedVerifyOption: VERIFIED` beside `substitutionOption: MUST_MATCH`. What that does to a manual `gcloud builds submit` is INFERRED until the owner's next approved build (a cloud write, D-05 approval). Once the digest is known, `scripts/deploy_by_digest.py` reads its provenance on every path (the plan, `--execute`, `--digest` and the `--update-env` repoint):
+
+```bash
+gcloud artifacts docker images describe <image>@<digest> --project <project> --show-provenance --format=json   # cloud read
+```
+
+It builds no deploy command unless the builder is Cloud Build and the source is a git source naming the repository section 1 clones, branch `main` and the commit `--commit` names. The document shape and the builder id are INFERRED from Google's documented format until an owner-run read (D-05). It refuses with one of seven reasons: `missing_provenance` (a failed or unparsable read included), `unknown_shape`, `wrong_builder`, `wrong_repository`, `wrong_branch`, `wrong_commit` and `archive_source`. A refusal prints `refused: provenance (<reason>)` and exits 3, with no deploy command built. Every other run prints "signatures: not verified (OD-3)."
+
+**The result.** Every run prints `provenance result: <JSON>` and, with `--provenance-out <path>`, writes the same object, a refusal included. Its keys: `digest`; `commit`; `verification` (`fields_verified` or `refused`); `refusal_reason` (one of the seven, or null); `binding` (`bound`, `unbound_owner_exception`, or null when refused); `owner_exception` (the reference, or null); `signature` (`not_verified_od3` while OD-3 is open); `builder`; and `source` (`kind` `git` or `archive`, `uri`, `branch`, `commit`). Phase 12 reads this contract.
+
+**Owner exception.** An image built as section 1 builds it comes from an uploaded archive, which cannot be bound to `main` at the commit, so it is refused as `archive_source`. `--allow-unbound-provenance --owner-exception <reference>` admits that one reason and never overrides any other refusal. The two flags go together, and the reference is the owner's approval record id or an incident reference (letters, digits and `. _ # -`, never a path). The run then prints "commit binding unverified" and the result says `binding: unbound_owner_exception`: an owner-approved exception, never a pass. While OD-3 is open every real deploy (section 2), every rollback redeploy and the disaster-recovery repoint need it, each with the owner's exception for that run.
+
+**A refusal is recorded before any retry.** The refusal goes into a committed deployment record before any retry:
+
+```bash
+python scripts/deployment_record.py --commit <serving commit> --provenance-result <refusal result file> --write deploy/records
+```
+
+`--commit` is the commit the services serve now, never the refused one. The refused result goes into the record's `attempts` list, and a record whose every result is an attempt is `kind: refused_attempt`. Its checks fail (the serving digests have no provenance result in it, for one), so it is committed by pull request as the refusal's record, never as a deployment's evidence. `scripts/rollback_by_digest.py` skips `refused_attempt` records when it picks the previous release.
+
+**Record fields (record version 3).** Each service entry adds `provenance` (the result for the digest it serves, else null), `verification`, `binding`, `binding_note` ("commit binding unverified" under an owner exception, else null), `owner_exception`, `signature` and `sbom_digest`. The record adds `kind` (`deployment` or `refused_attempt`; a record without `kind` reads as `deployment`), `attempts` (each result whose digest no service serves) and `sbom_ci_run`. `--sbom-digest <service>=sha256:<hex>` (`qcai-api` from the `sbom-sha256 python` line, `qcai-frontend` from `sbom-sha256 npm`) and `--sbom-ci-run <run id>` go together and are copied from the CI run of the deployed commit; the record reads no CI output itself. A record of version 1 or 2 has none of these fields, and a reader reads them as "not recorded", never as a failure. `ok` says that the record's checks hold; it says nothing about signatures, which are not verified (OD-3).
 
 ## Phase 11: disaster recovery and the migrations in the image (slice 11-A)
 

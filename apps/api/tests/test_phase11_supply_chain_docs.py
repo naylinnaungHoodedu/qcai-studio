@@ -3,16 +3,32 @@
 The disaster-recovery repoint and the 11-A deployment runbook's repoint line pass the provenance gate of
 scripts/deploy_by_digest.py: while OD-3 is open every image is built from an uploaded archive, so each repoint command
 carries --allow-unbound-provenance with an owner-exception reference, and the runbook says the exception is never a pass.
+
+docs/security/threat-model.md's supply-chain row states the controls in place and the ones that wait on OD-3, and
+infra/cloudrun/deployment.md's "### Supply chain" subsection (inside 11-A's operations-core section) states the pin rule,
+the refresh path, the provenance gate with its refusal reasons and exit code read from the script, the result contract,
+the owner exception and the recorded refusal; sections 2 and 3 carry the flags and inputs the scripts now require.
 """
 
 import importlib.util
 from pathlib import Path
 import re
+import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DR_RUNBOOK = REPO_ROOT / "infra" / "cloudrun" / "disaster-recovery.md"
 DEPLOYMENT = REPO_ROOT / "infra" / "cloudrun" / "deployment.md"
 OWNER_FLAGS = "--allow-unbound-provenance --owner-exception <incident reference>"
+THREAT_MODEL = REPO_ROOT / "docs" / "security" / "threat-model.md"
+OPERATIONS_HEADING = "## Phase 11 operations core (slice 11-A): defaults, refusals, start-up and rollback\n"
+SUPPLY_CHAIN_HEADING = "### Supply chain\n"
+RELEASE_FLAGS = "--allow-unbound-provenance --owner-exception <owner approval reference>"
+# A positive claim that signatures verify: "signatures verify", "signature is verified", "verified signatures", ...
+# ("signatures: not verified" and "signatures are not verified" do not match).
+SIGNATURE_CLAIM = re.compile(
+    r"\bsignatures? (?:are |is |were |was |have been |has been )?(?:verified|verify|verifies|checked)\b|\bverified signatures?\b",
+    re.IGNORECASE,
+)
 
 
 def _deploy_module():
@@ -22,11 +38,42 @@ def _deploy_module():
     return module
 
 
+def _record_module():
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    try:
+        spec = importlib.util.spec_from_file_location("deployment_record_for_docs", REPO_ROOT / "scripts" / "deployment_record.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(REPO_ROOT / "scripts"))
+    return module
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def _supply_chain_row() -> str:
+    (row,) = [line for line in _text(THREAT_MODEL).splitlines() if line.startswith("| Supply chain |")]
+    return row
+
+
+def _supply_chain_section() -> str:
+    operations = _text(DEPLOYMENT).split(OPERATIONS_HEADING, 1)[1].split("\n## ", 1)[0]
+    return operations.split(SUPPLY_CHAIN_HEADING, 1)[1]
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
 def _filled(command: str) -> list[str]:
     """A runbook command with its placeholders filled by synthetic values, as argv after the script path."""
     values = {"<serving commit>": "1" * 40, "<commit>": "1" * 40, "<serving digest>": "sha256:" + "a" * 64,
               "<digest>": "sha256:" + "a" * 64, "<project>": "example-project", "<restored-instance>": "qcai-db-restored",
-              "<instance>": "qcai-db-restored", "<incident reference>": "INC-2026-12-01"}
+              "<instance>": "qcai-db-restored", "<incident reference>": "INC-2026-12-01",
+              "<owner approval reference>": "INC-2026-12-01", "<api result file>": "api-provenance.json",
+              "<frontend result file>": "frontend-provenance.json"}
     for placeholder, value in values.items():
         command = command.replace(placeholder, value)
     assert "<" not in command, command
@@ -57,3 +104,171 @@ def test_dr_repoint_line_carries_the_owner_exception_flags():
     (command,) = re.findall(r"`(python scripts/deploy_by_digest\.py [^`]+)`", line)
     assert OWNER_FLAGS in command and "passes the provenance gate of every deploy" in line
     assert deploy.build_parser().parse_args(_filled(command)).owner_exception == "INC-2026-12-01"
+
+
+# --- C11: the threat model's supply-chain row and deployment.md's supply-chain subsection ---
+
+
+def test_threat_model_names_the_hashed_python_lock_built_under_p2_12_d_11():
+    # OD-5 option (a), pip only, was built (P2-12-D-11), so the row names each lock as it exists, never a generic
+    # "locked dependencies" claim, and the lock it names is the one the API image installs with --require-hashes.
+    row = _supply_chain_row()
+    assert "locked dependencies" not in row.lower()
+    in_place = row.split("In place:", 1)[1].split("Not yet in place:", 1)[0]
+    for needed in ("`apps/frontend/package-lock.json`, integrity hashes", "`apps/api/requirements.lock`",
+                   "`--require-hashes --no-deps` then `pip check`", "OD-5 option (a), pip only, P2-12-D-11",
+                   "options (b) and (c) stay the owner's"):
+        assert needed in in_place, needed
+    dockerfile = _text(REPO_ROOT / "apps" / "api" / "Dockerfile")
+    assert "RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock\nRUN pip check\n" in dockerfile
+    assert (REPO_ROOT / "apps" / "api" / "requirements.lock").read_text(encoding="utf-8").count("--hash=sha256:") > 0
+    assert (REPO_ROOT / "apps" / "frontend" / "package-lock.json").read_text(encoding="utf-8").count('"integrity": "sha512-') > 0
+
+
+def test_threat_model_names_the_unmet_controls_with_their_decisions():
+    row = _supply_chain_row()
+    cells = [cell.strip() for cell in row.strip("|").split("|")]
+    assert len(cells) == 4 and cells[0] == "Supply chain", cells
+    in_place, not_yet = cells[2].split("In place:", 1)[1].split("Not yet in place:", 1)
+    # What waits names its decision: signatures and commit binding (OD-3), the image SBOM and scan (OD-3), and the two
+    # facts only an owner-run read or build shows (D-05).
+    for needed in ("signature verification of provenance or image, and commit binding through a trigger-built path (OD-3;",
+                   "\"commit binding unverified\", never a pass", "image OS-package SBOM and an image vulnerability scan (OD-3)",
+                   "builder id, INFERRED until an owner-run read (D-05)",
+                   "step-image digests inside Cloud Build, shown only by the owner's next approved build (D-05)"):
+        assert needed in not_yet, needed
+    # What is in place is what the code has: the checker, the proof, the audits, the SBOM check, VERIFIED and the gate.
+    for needed in ("`scripts/check_supply_chain_pins.py --check`", "`git ls-remote`", "`--prove`", "`npm audit --omit=dev --audit-level=high`",
+                   "`scripts/check_sbom.py`", "`requestedVerifyOption: VERIFIED`", "`scripts/deploy_by_digest.py`", "exits 3"):
+        assert needed in in_place, needed
+    assert "signature" not in in_place.lower() and "image/SBOM evidence" not in row
+    deploy = _deploy_module()
+    assert deploy.PROVENANCE_REFUSED == 3
+    for name in ("test_supply_chain_pins.py", "test_check_sbom.py", "test_deployment_pipeline.py", "test_phase11_supply_chain_docs.py"):
+        assert f"`{name}`" in cells[3] and (REPO_ROOT / "apps" / "api" / "tests" / name).is_file(), name
+
+
+def test_deployment_md_names_every_refusal_reason_and_the_exit_code():
+    deploy = _deploy_module()
+    record = _record_module()
+    section = _flat(_supply_chain_section())
+    for reason in deploy.REFUSAL_REASONS:
+        assert section.count(f"`{reason}`") >= 1, reason
+    assert f"one of {['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][len(deploy.REFUSAL_REASONS)]} reasons" in section
+    assert f"A refusal prints `refused: provenance (<reason>)` and exits {deploy.PROVENANCE_REFUSED}, with no deploy command built." in section
+    assert "refused: provenance (" in (REPO_ROOT / "scripts" / "deploy_by_digest.py").read_text(encoding="utf-8")
+    # The result contract: every key the script writes, and every value of its enumerations, as the record checks them.
+    result = deploy.provenance_result("sha256:" + "a" * 64, "1" * 40, None, None)
+    contract = section.split("**The result.**", 1)[1].split("**Owner exception.**", 1)[0]
+    for key in result:
+        assert f"`{key}`" in contract, key
+    assert set(result) == set(record.PROVENANCE_RESULT_KEYS)
+    for value in (*record.VERIFICATIONS, *record.BINDINGS, record.SIGNATURE_NOT_VERIFIED):
+        assert f"`{value}`" in contract, value
+    assert deploy.REFUSAL_REASONS == record.REFUSAL_REASONS
+    # The read is marked a cloud read, with the verb the script runs.
+    read = next(line for line in _supply_chain_section().splitlines() if line.startswith("gcloud "))
+    assert read.endswith("# cloud read") and "artifacts docker images describe <image>@<digest>" in read and "--show-provenance --format=json" in read
+
+
+def test_deployment_md_requires_a_recorded_refusal_before_any_retry(monkeypatch, capsys):
+    deploy = _deploy_module()
+    section = _supply_chain_section()
+    rule = _flat(section.split("**A refusal is recorded before any retry.**", 1)[1].split("**Record fields", 1)[0])
+    command = "python scripts/deployment_record.py --commit <serving commit> --provenance-result <refusal result file> --write deploy/records"
+    assert command in rule
+    for needed in ("The refusal goes into a committed deployment record before any retry",
+                   "`--commit` is the commit the services serve now, never the refused one", "`attempts` list",
+                   "`kind: refused_attempt`", "never as a deployment's evidence", "skips `refused_attempt` records"):
+        assert needed in rule, needed
+    # The instruction a refusal prints is the runbook's command, up to the result file it names.
+    monkeypatch.setattr(deploy, "read_provenance", lambda image, digest, project: None)
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: (_ for _ in ()).throw(AssertionError(arguments)))
+    code = deploy.main(["--service", "qcai-api", "--commit", "1" * 40, "--digest", "sha256:" + "a" * 64])
+    (instruction,) = [line for line in capsys.readouterr().err.splitlines() if line.startswith("Record the refusal before any retry: ")]
+    printed = instruction.removeprefix("Record the refusal before any retry: ")
+    assert code == deploy.PROVENANCE_REFUSED
+    assert printed.split(" --provenance-result ", 1)[0] == command.split(" --provenance-result ", 1)[0]
+    assert printed.endswith(" --write deploy/records")
+
+
+def test_deployment_md_says_the_owner_exception_is_never_a_pass():
+    deploy = _deploy_module()
+    section = _flat(_supply_chain_section())
+    exception = section.split("**Owner exception.**", 1)[1].split("**A refusal is recorded", 1)[0]
+    for needed in ("refused as `archive_source`", "admits that one reason and never overrides any other refusal",
+                   "The two flags go together", "\"commit binding unverified\"", "`binding: unbound_owner_exception`",
+                   "an owner-approved exception, never a pass",
+                   "every real deploy (section 2), every rollback redeploy and the disaster-recovery repoint need it"):
+        assert needed in exception, needed
+    # Section 2's commands are what the operator runs: while OD-3 is open each carries the exception and its result file,
+    # and the script accepts each as written.
+    runbook = _text(DEPLOYMENT)
+    deploys = runbook.split("## 2. Deploy by digest, check, then move traffic\n", 1)[1].split("\n## ", 1)[0]
+    commands = [line.split("  #", 1)[0].strip() for line in deploys.splitlines() if line.startswith("python scripts/deploy_by_digest.py ")]
+    assert len(commands) == 3 and sum("--execute" in command for command in commands) == 2, commands
+    for command in commands:
+        assert RELEASE_FLAGS in command and "--provenance-out <" in command, command
+        parsed = deploy.build_parser().parse_args(_filled(command))
+        assert parsed.allow_unbound_provenance and deploy.OWNER_EXCEPTION_PATTERN.fullmatch(parsed.owner_exception)
+        assert parsed.provenance_out is not None
+    assert "an owner-approved exception, never a pass" in _flat(deploys)
+    # Section 3's record command names every input a version-3 record needs, for both services.
+    record = _record_module()
+    records = runbook.split("## 3. Record, and commit the record\n", 1)[1].split("\n## ", 1)[0]
+    (line,) = [line for line in records.splitlines() if line.startswith("python scripts/deployment_record.py ")]
+    for needed in ("--backup-id <backup id>", "--provenance-result <api result file>", "--provenance-result <frontend result file>",
+                   "--sbom-digest qcai-api=sha256:<python sbom sha256>", "--sbom-digest qcai-frontend=sha256:<npm sbom sha256>",
+                   "--sbom-ci-run <CI run id>", "--write deploy/records"):
+        assert needed in line, needed
+    assert f"`record_version` ({record.RECORD_VERSION}; a record without one is version 1)" in _flat(records)
+
+
+def test_deployment_md_names_the_refresh_path():
+    section = _flat(_supply_chain_section())
+    refresh = section.split("**Refresh.**", 1)[1].split("**Dependencies and SBOMs.**", 1)[0]
+    for needed in ("Monthly, or on a security advisory", "`python scripts/check_supply_chain_pins.py --discover` with no refs reports every pinned line",
+                   "`--discover <ref>`", "one-off discovery job on the change's branch", "delete the job before the pull request",
+                   "cite its run id in the commit", "no registry or `docker` call from a workstation", "`--prove` proves every value again"):
+        assert needed in refresh, needed
+    assert "workstation has no docker" not in section.lower()
+    pins = (REPO_ROOT / "scripts" / "check_supply_chain_pins.py").read_text(encoding="utf-8")
+    assert '"--discover"' in pins and '"--prove"' in pins and "EXEMPTIONS: tuple[tuple[str, str, str, int, str], ...] = ()" in pins
+    rule = section.split("**Pins.**", 1)[1].split("**Refresh.**", 1)[0]
+    assert "its exemption list is empty" in rule and "`infra/k8s/README.md`" in rule and "not a deploy path" in rule
+
+
+def test_supply_chain_text_is_a_subsection_of_the_phase_11_section():
+    runbook = _text(DEPLOYMENT)
+    assert runbook.count(SUPPLY_CHAIN_HEADING) == 1 and runbook.count(OPERATIONS_HEADING) == 1
+    operations = runbook.split(OPERATIONS_HEADING, 1)[1].split("\n## ", 1)[0]
+    assert SUPPLY_CHAIN_HEADING in operations
+    # No new "##" section: the file's top-level sections after 11-A's operations core are 11-A's two, ending the file
+    # with the disaster-recovery section, so Phase 12's later "## Phase 12" and every "\n## " splitter are unaffected.
+    headings = re.findall(r"(?m)^## .+$", runbook)
+    assert headings[-2:] == [OPERATIONS_HEADING.strip(), "## Phase 11: disaster recovery and the migrations in the image (slice 11-A)"]
+    assert not any("supply chain" in heading.lower() for heading in headings)
+    assert re.findall(r"(?m)^#{3,} .+$", operations.split(SUPPLY_CHAIN_HEADING, 1)[1]) == []
+    # Every gcloud line in the subsection is marked a cloud read or a cloud write.
+    for line in _supply_chain_section().splitlines():
+        if line.startswith("gcloud "):
+            assert line.endswith(("# cloud read", "# cloud write, D-05 approval")), line
+
+
+def test_no_supply_chain_doc_says_signatures_verify():
+    texts = {
+        "threat-model.md supply-chain row": _supply_chain_row(),
+        "deployment.md supply chain": _supply_chain_section(),
+        "deployment.md section 2": _text(DEPLOYMENT).split("## 2. Deploy by digest", 1)[1].split("\n## ", 1)[0],
+        "disaster-recovery.md": _text(DR_RUNBOOK),
+    }
+    for name, text in texts.items():
+        assert not SIGNATURE_CLAIM.search(_flat(text)), (name, SIGNATURE_CLAIM.search(_flat(text)).group(0))
+    assert "signatures: not verified (OD-3)" in _flat(texts["deployment.md supply chain"])
+    assert "`not_verified_od3` while OD-3 is open" in _flat(texts["deployment.md supply chain"])
+    assert "it says nothing about signatures, which are not verified (OD-3)" in _flat(texts["deployment.md supply chain"])
+    # The guard sees each positive form.
+    for sample in ("Signatures verify on every deploy", "the signature is verified", "verified signatures", "signatures were checked"):
+        assert SIGNATURE_CLAIM.search(sample), sample
+    for sample in ("signatures: not verified (OD-3)", "signatures are not verified", "signature verification waits on OD-3"):
+        assert not SIGNATURE_CLAIM.search(sample), sample
