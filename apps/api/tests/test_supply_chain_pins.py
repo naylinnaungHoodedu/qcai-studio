@@ -1585,7 +1585,7 @@ def test_ci_generates_uploads_and_installs_the_requirements_lock():
 
 
 # --- The committed hashed lock (E17c; OD-5 option (a), pip only, P2-12-D-11) -----------------------------------------
-# apps/api/requirements.lock is the requirements-lock artifact of CI run 46713872428, committed byte for byte.
+# apps/api/requirements.lock is the requirements-lock artifact of CI run 46982678610, committed byte for byte.
 
 LOCK_PATH = API_DIR / "requirements.lock"
 LOCK_HEADER_LINES = 5

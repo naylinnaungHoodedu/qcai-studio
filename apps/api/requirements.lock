@@ -1,7 +1,7 @@
 # Hashed lock of apps/api/requirements.txt (design E17c): every package pip resolves from it, each with the sha256 of the
 # one file pip fetches on linux/x86_64 CPython 3.13. Written by scripts/make_requirements_lock.py (OD-5 option (a),
 # pip only, P2-12-D-11) in CI; never edited by hand.
-# Input: apps/api/requirements.txt, sha256 of its LF text f40cac014c682fe23bdebc07bef722c53fb3acb86b0b30bf40b075cc0d22c913.
+# Input: apps/api/requirements.txt, sha256 of its LF text f5c31799625140e14024b7cfbfce7673fceb34ad8d62fab16e61c4da2f28e0ea.
 # Install: pip install --require-hashes --no-deps -r requirements.lock, then pip check.
 aiofiles==25.1.0 \
     --hash=sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
@@ -17,6 +17,8 @@ annotated-doc==0.0.7 \
     --hash=sha256:6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6
 annotated-types==0.8.0 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
+anthropic==2.16.0 \
+    --hash=sha256:fda498e294f8e29cda37862d8cdfa9721dd8ac9489b1c6d5fefadcd6f01d3b33
 anyio==4.16.0 \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
 asn1crypto==1.5.1 \
@@ -33,20 +35,22 @@ click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
 cloud-sql-python-connector==1.20.1 \
     --hash=sha256:c00f9d81205eb658fe06f9f353e00646eb3f55d2d86de01dc1222eec1f5f2fc9
-cryptography==50.0.2 \
-    --hash=sha256:9dab55f57c74c3cad24c323bacbbd04be4705ba6eb0d92e920b1fc4837ed5079
+cryptography==51.0.0 \
+    --hash=sha256:f757462a434cacd8ce84f669b6ff375bf4dcf15588bbba66fa8fd0ddb8b6483d
 deprecated==3.0.1 \
     --hash=sha256:eda314c115e8bc0fe52b90a6869e19240ac3cedb7449adfdba5981cf9ef693e1
 distro==1.9.0 \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
 dnspython==2.9.2 \
     --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
+docstring-parser==0.18.0 \
+    --hash=sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b
 fastapi==0.137.2 \
     --hash=sha256:791d36261e916a98b25ac85ee591bc3db159394070f6d3d096d94fb378f60ce2
 frozenlist==1.8.0 \
     --hash=sha256:fb30f9626572a76dfe4293c7194a09fb1fe93ba94c7d4f720dfae3b646b45027
-google-auth==2.63.1 \
-    --hash=sha256:3c977ca57114a302c2589f3a24be7ca1b6862d30da7619f4230a78809f58a0e9
+google-auth==2.63.2 \
+    --hash=sha256:8852a13253101ef232337e143f1b1cf6d8e8c7b6c445bf72c08ed982063f1708
 greenlet==3.5.6 \
     --hash=sha256:f98e8215e172f567ce80eeaed9107fb4d32b6c44f26983d9b8334658136a205a
 h11==0.16.0 \
@@ -87,8 +91,8 @@ langgraph-prebuilt==1.1.3 \
     --hash=sha256:7b55eb1c2004348b73b9af9e2f81e5f3eda47dcf13d885ccb4195538426c55ce
 langgraph-sdk==0.4.6 \
     --hash=sha256:57122b02bda41d37a97a5e09eb018aa8c9b3dc85c433880073779bd9324b7eea
-langsmith==0.16.3 \
-    --hash=sha256:2df8fa8250733a449081896f239f071f6c861a59e7c904cfd5e74ca738f2778c
+langsmith==0.16.6 \
+    --hash=sha256:664591228dcf9a155ee48c7ba293e7f9e9aa7af2ff16520473f8760e9f36d05f
 limits==5.8.0 \
     --hash=sha256:ae1b008a43eb43073c3c579398bd4eb4c795de60952532dc24720ab45e1ac6b8
 lxml==6.2.1 \
@@ -101,6 +105,8 @@ multidict==7.2.1 \
     --hash=sha256:cd69c99affd1b4debc1f9a53058ea6e3a9b34f2e733840bb45891666cd8ede0a
 openai==2.54.0 \
     --hash=sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b
+opentelemetry-api==1.45.3 \
+    --hash=sha256:7b9fcabfdfda5167446caa86641f085915fc1eb7ea9cbd23038c861f6a3c02bf
 orjson==3.13.0 \
     --hash=sha256:cbed5f4c4b88d94bcc36115f4c3bb3aa25da1563a5c3328aa3acebce2b083040
 ormsgpack==1.13.1 \
@@ -141,8 +147,8 @@ python-dotenv==1.2.4 \
     --hash=sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc
 pyyaml==6.0.4 \
     --hash=sha256:50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794
-regex==2026.11.30 \
-    --hash=sha256:9318839b4b73b2a487aeab3c9f4533ad427e06c66edfc373d247c48a6380ef6b
+regex==2026.12.2 \
+    --hash=sha256:6bcc7d206a1f28730167d7802f43408788c020281035cf15bec2f29289d64907
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
 requests-toolbelt==1.0.0 \
