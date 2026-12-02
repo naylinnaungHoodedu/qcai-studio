@@ -45,3 +45,19 @@ A search embedding is the one gateway payload that would carry learner text, whi
 In a claim or alignment item: the resolved question and the learner's own text, learner identifiers (user, guest, account, thread, turn, message or response ids, emails), history or any prior turn, mastery or other learner state, the generator identity (its id, model or family), other votes of the panel, other claims of the response in a claim item (the alignment item's `rendered_text` is the whole rendering, so it carries every claim the rendering shows), private-plane or unapproved spans, and any rationale text a verifier returns (an adapter keeps only `verdict`, `ehmf_type` and `span_id`, or `rating` and `leakage`).
 
 The HTTP envelope of a provider-neutral adapter (`HttpJsonAdapter`) is `{model, model_version, max_tokens, instructions, input}`: the adapter's own `model`, `model_version` and `max_tokens`, `instructions`, the fixed instruction text of the request's `prompt_id` (`VERIFIER_INSTRUCTIONS` or `ALIGNMENT_INSTRUCTIONS`, Phase 5 spec 4.7; public, fixed, naming no model, learner or vote; the adapter refuses a request whose `prompt_hash` is not that text's), and `input`, the request contract above. The key travels in a header, never in the URL or the body. A reply carries `output` and `usage.cost_units`; a cost above the call's reservation stops the gateway (`budget_breach`).
+
+## Claude tutor item (`app/gateway/claude_tutor.py`; owner decision P2-12-D-18, grounded only)
+
+A recorded exception to the payload policy, outside the gateway registry: it is sent only while `TUTOR_CLAUDE_MODE` is `grounded` and every gate of the module holds (`MODEL_EGRESS_PROVIDERS` names `anthropic`, the kill switch is `none`, `claude-tutor` is not a disabled adapter, the key is bound, the expiry has not passed, and the daily caps are not spent). With the default `off` nothing below leaves the process. Unlike the items above it carries the learner's question text, which P2-12-D-18 accepts for this path only; the owner's review of this section is part of enabling it.
+
+| Field | Source | Plane | Bound |
+|---|---|---|---|
+| `model` | `TUTOR_CLAUDE_MODEL`, pinned to `claude-opus-5-5` (D-07) | none | fixed |
+| `max_tokens` | `TUTOR_CLAUDE_MAX_OUTPUT_TOKENS` | none | 256-8000 (default 1500) |
+| `betas`, `fallbacks` | constants `server-side-fallback-2026-07-01` and `default` | none | fixed |
+| `output_config` | `effort` (`TUTOR_CLAUDE_EFFORT`, default `low`) and the fixed JSON schema `{decision, answer, cited_span_ids}` | none | fixed per setting |
+| `system` | the fixed tutor instructions (`STABLE_SYSTEM_PROMPT`), marked for caching | none | fixed |
+| `messages[0]` passages | the retrieved passages that are eligible: authored lesson passages and quotable approved documents, never a video chapter; each as the span's own text with its course and section titles, under a local id `S1`, `S2`, ... (never the span id) | public | at most the retrieval's top 4, each at most 2400 characters |
+| `messages[0]` question | the sanitised resolved question: the learner's message, or for a short follow-up "Previous question: ... Follow-up question: ..." | learner text | at most 2400 characters |
+
+Never sent on this path: learner identifiers (user, guest, account, thread, turn, message or response ids, emails, names), history beyond the resolved question, mastery, progress or other learner state, private-plane, unapproved or licensed spans, ULQS items, and any thinking, sampling parameter or assistant prefill. The key travels in the `Authorization` header only. Nothing Claude returns is logged; the `claude_tutor.call` line holds counts, the decision, the model and the estimated cost.
