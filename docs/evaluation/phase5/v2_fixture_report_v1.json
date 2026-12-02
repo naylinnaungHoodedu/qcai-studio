@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-01T18:18:57+00:00",
- "commit": "a09f4c0d471662beaba5005f7ba9de5cee55da90",
+ "created_at": "2026-12-02T05:32:46+00:00",
+ "commit": "51448a179cf975230b78ca887d05e6ef70037c86",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.017,
-   "panel": 3.023
+   "gateway_call": 0.023,
+   "panel": 3.672
   }
  },
  "result": "pass",
@@ -262,9 +262,9 @@
    "apps/api/app/gateway/policy.py": "0b43adf39a3b8f0ca64e7f284a3e3823325ceff8566db611193a0534a1929e1b",
    "apps/api/app/gateway/registry.py": "98d6f094cf40503bf5053c2112d793150adb5fa9dbe293e8eaa07ec32bb3bb38",
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
-   "apps/api/app/gateway/secrets.py": "a173c7fd21226b1e4d28d5abc1349986502be8e873a32bae0ec14ca350161f5e",
+   "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/schemas.py": "c15de5b26ed0e42848f63647623dbf4daa9eed3649721caa3fa23b8d4ed7939d",
+   "apps/api/app/schemas.py": "99e72176afd2972d85c21016db3a166689e6cd00f5b423e5254ed5dc8d78c699",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
    "apps/api/app/services/content_assembler.py": "d38cba0ea4c8b6f833e3129c04610369042c067dc32e6529ab30d1a88bab1b57",
@@ -336,6 +336,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "868d9a22661bfc81b2c29d35f1bea2e1078216e3f60ab468fb5923193bf22717"
+  "sha256": "a869020364218778c3b9451bde4a191d9ee768bf04691ddf6dfb9492754ba870"
  }
 }

@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-01T18:19:32+00:00",
- "commit": "a09f4c0d471662beaba5005f7ba9de5cee55da90",
+ "created_at": "2026-12-02T05:32:22+00:00",
+ "commit": "51448a179cf975230b78ca887d05e6ef70037c86",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -110,7 +110,7 @@
    "apps/api/app/gateway/pinning.py": "287551250014af40b3655c83a02e57998515422fd05f55b112351b9bbe2b4594",
    "apps/api/app/gateway/registry.py": "98d6f094cf40503bf5053c2112d793150adb5fa9dbe293e8eaa07ec32bb3bb38",
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
-   "apps/api/app/schemas.py": "c15de5b26ed0e42848f63647623dbf4daa9eed3649721caa3fa23b8d4ed7939d",
+   "apps/api/app/schemas.py": "99e72176afd2972d85c21016db3a166689e6cd00f5b423e5254ed5dc8d78c699",
    "apps/api/app/services/citation_migration.py": "15968f9b4d25c3d5fe16dd93d4bb2c58c5a6ce8be78e221262bb2fa29a6d357e",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
@@ -173,6 +173,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "eddc5bdd5e1604afd96d2f989a3dbf386b27dac3953b5abd2f33378cb948d84a"
+  "sha256": "936f813ab112fbb9f7b49c7b38c34a5713fc3dbb8ed578e5f155be946c1d7970"
  }
 }

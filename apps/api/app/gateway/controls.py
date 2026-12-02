@@ -42,7 +42,7 @@ from datetime import UTC, date, datetime
 import logging
 from typing import Any
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -224,6 +224,21 @@ class DatabaseBudget:
                            extra={FIELDS: {"event": "gateway.budget_alert", "share": f"{numerator}/{denominator}",
                                            "daily_units": self.daily_units, "spent": int(alerted)}})
         return True
+
+    def release(self, units: int) -> None:
+        """Give back units a reservation did not use (the Claude tutor settles its worst-case reservation to the
+        reported usage; app.gateway.claude_tutor): the registry's day row only, never below 0. A budget with package
+        windows never releases (their reservations are exact), so this refuses one."""
+        if self.windows is not None:
+            raise ValueError("a budget with windows does not release units")
+        units = int(units)
+        if units <= 0:
+            return
+        table = _budget_table()
+        where = self._windows_for(None)[0].where()
+        with _engine().begin() as connection:
+            connection.execute(update(table).where(*where)
+                               .values(spent=case((table.c.spent > units, table.c.spent - units), else_=0)))
 
     def mark_exhausted(self, cost: int, provider: str | None = None) -> int:
         """An eligibility check found a remainder below cost: set the exhausted flag of each window with units > 0 that

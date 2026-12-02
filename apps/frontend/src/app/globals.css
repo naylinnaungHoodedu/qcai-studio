@@ -2976,6 +2976,14 @@ button:disabled,
   color: var(--muted);
 }
 
+/* P2-12-D-18: the label on a reply Claude wrote from the course passages. */
+.assistant-ai-label {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 /* Phase 3 (task 3.8): the evidence panel of a contained answer, labels only. */
 .assistant-evidence-panel {
   display: grid;
