@@ -19,10 +19,12 @@ Gates, in order; the first that fails makes no call and returns None:
   6. ANTHROPIC_API_KEY is set (read per call from the environment, never a setting, never logged);
   7. at least one eligible passage was selected (checked before the counters, so a turn that makes no call spends
      nothing): authored lesson text only, never a document span or a video chapter (P2-12-D-13, P2-12-D-18), chosen by
-     app.services.tutor_passages (the lessons whose authored text holds at least two of the question's distinctive
-     words, its only one when it has one, the learner's current lesson first when it is a strong match; a question with
-     no course word, or sharing only one course word with any lesson, selects none and makes no call, while an
-     off-topic question sharing two may make one and the prompt makes Claude abstain), each passage one lesson's authored text of at most MAX_PASSAGE_CHARS,
+     app.services.tutor_passages (for a course question, one with a lesson holding two of its distinctive words, its
+     only one when it has one, the lessons that hold one of them and score high enough, the learner's current lesson
+     first when it is a strong match; a question with no course word, or sharing only one course word with any lesson,
+     selects none and makes no call, as does a short off-topic follow-up in a thread, which is decided on its own
+     words; an off-topic question sharing two may make one and the prompt makes Claude abstain), each passage one
+     lesson's authored text of at most MAX_PASSAGE_CHARS,
      and at most MAX_PASSAGES (4) of them are sent whatever top_k the request asked for;
   8. the learner's daily Claude turns (TUTOR_CLAUDE_PRINCIPAL_DAILY_TURNS) and the shared daily cost cap
      (TUTOR_CLAUDE_DAILY_USD_CAP) are not spent: the worst-case cost is reserved before the call

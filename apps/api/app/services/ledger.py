@@ -1015,7 +1015,9 @@ def legacy_delivery_for(
 ) -> LegacyDelivery:
     """The LegacyDelivery of a contained answer (contained_answers.ContainedAnswer) and the retrieval behind it.
     generator_id names a delivered answer's generator when it is not the extractive containment (a grounded Claude
-    answer: claude-grounded-v1, with model the Claude model that answered).
+    answer: claude-grounded-v1, with model the Claude model that answered). Its retrieval is then the passages sent to
+    the generator, which no gate scored: each of those spans is stored with no score (None, the contract's unscored
+    span), never a gate score.
 
     Every EvidenceSpan is built from the span record by retrieve.evidence_span_for, so its license_class is derived
     from the record's plane and the manifest, never labelled: a span that is not public is left out (fail closed),
@@ -1048,7 +1050,8 @@ def legacy_delivery_for(
             record = store.span_registry.get(result.span_id or result.chunk_id)
             if record is None:
                 continue
-            span = evidence_span_for(record, registry, score=result.score, near_floor=bool(result.near_floor), surface=metric_surface)
+            score = None if generator_id is not None else result.score
+            span = evidence_span_for(record, registry, score=score, near_floor=bool(result.near_floor), surface=metric_surface)
             if span is not None:
                 spans.append(span)
         retrieved = tuple(spans)

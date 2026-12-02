@@ -378,6 +378,9 @@ class AssistantChatResponse(BaseModel):
     # Never serialised: the validated Claude outcome behind a provider "anthropic" candidate (P2-12-D-18). The
     # orchestrator delivers such a candidate only when this is set and TUTOR_CLAUDE_MODE is grounded.
     _claude: Any = PrivateAttr(default=None)
+    # Never serialised: the retrieval view of the passages sent to Claude (P2-12-D-18), the ledger's evidence only when
+    # the Claude answer is delivered; any other delivery of the candidate is ledgered with _retrieval (the gate's).
+    _sent_retrieval: Any = PrivateAttr(default=None)
 
 
 class TutorTurnRequest(BaseModel):

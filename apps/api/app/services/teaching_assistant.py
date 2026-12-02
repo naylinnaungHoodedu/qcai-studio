@@ -153,19 +153,22 @@ class TeachingAssistantService:
             decision_reason=outcome.reason,
             claims=[],
         )
-        # Not serialised: the evidence for the ledger, and the validated outcome the orchestrator delivers only while
-        # the mode is grounded. The ledger's evidence is every span sent to Claude (so every span it cited), not the
-        # quotation gate's retrieval, which the Claude path does not use (review F2).
-        response._retrieval = self._sent_evidence(retrieval, selected)
+        # Not serialised: the validated outcome the orchestrator delivers only while the mode is grounded, and the
+        # evidence for the ledger. A delivered Claude answer's record holds every span sent to Claude (so every span it
+        # cited; review F2); a candidate the orchestrator contains instead (a citation that no longer resolves, the
+        # mode switched off) is today's path and is recorded with the quotation gate's retrieval (second review F3).
+        response._retrieval = retrieval
+        response._sent_retrieval = self._sent_evidence(retrieval, selected)
         response._claude = outcome
         return response
 
     @staticmethod
     def _sent_evidence(retrieval: RetrievalResponse, selected) -> RetrievalResponse:
         """The retrieval view of what was sent to Claude: one result per span of each sent passage, in the order sent,
-        under the gate's own labels (mode, gate, index version, floor, margin). It carries no gate score (the passages
-        were not chosen by the gate), so its sufficiency is an answer with no score: the evidence the answer was
-        written from."""
+        under the gate's own labels (mode, gate, index version, floor, margin). The gate scored none of them (the
+        passages were not chosen by the gate): its sufficiency is an answer with no score, and the ledger stores each
+        span with no score (ledger.legacy_delivery_for, for a delivered generator's answer), never the 0.0 a
+        SearchResult needs here."""
         results = [SearchResult(chunk_id=citation.span_id, title=citation.section_title, source_kind=citation.source_kind,
                                 source_title=citation.source_title, excerpt=citation.excerpt, score=0.0, span_id=citation.span_id,
                                 item_id=citation.item_id, item_version=citation.item_version, start=citation.start,

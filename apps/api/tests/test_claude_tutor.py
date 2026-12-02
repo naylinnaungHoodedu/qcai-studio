@@ -1330,6 +1330,7 @@ GOVERNED = Settings(environment="production", enforce_corpus_governance=True, re
                     corpus_manifest_path=str(REPO_ROOT / "corpus" / "public" / "manifest.json"),
                     allowed_origins=["https://qantumlearn.academy"], model_egress_providers=["anthropic"])
 ROUTING_LESSON = "ai4qc-routing-and-optimization"
+FINANCE_LESSON = "quantum-finance-programming-and-optimization"
 # A core course question, the lesson that answers it, and text that must reach Claude for an answer to be possible.
 CORE_QUESTIONS = [
     ("What is qubit routing and why do hardware constraints make it hard?", ROUTING_LESSON,
@@ -1346,6 +1347,12 @@ CORE_QUESTIONS = [
       "fidelity-style overlap between encoded quantum states"]),
     ("How does graph shrinking help routing?", ROUTING_LESSON,
      ["learning-based graph shrinking", "graph shrinking, routing, subset selection"]),
+    # Second review F2: short phrasings. The routing lesson holds "routing" but not "qubit"; "computing" is only the
+    # course's subject; "gates" and "gate" are one word.
+    ("What is qubit routing?", ROUTING_LESSON, ["Routing remains a physical compilation bottleneck", "nested routing"]),
+    ("How is quantum computing used in finance?", FINANCE_LESSON,
+     ["Near-term finance utility comes from hardware-native hybrid workflows"]),
+    ("Why does routing add SWAP gates?", ROUTING_LESSON, ["Routing remains a physical compilation bottleneck"]),
 ]
 OFF_TOPIC = ["What is the capital of France?", "Write me a poem about cats", "How do I bake a quantum cake?"]
 
@@ -1379,7 +1386,7 @@ def test_core_questions_send_the_lesson_text_that_answers_them(question, lesson,
     client = FakeAnthropicClient(final_message(answer_payload("S1")))
     service = _governed_service(client)
     store = service.retrieval_engine.store
-    response = service.chat(question, lesson_slug=slug, principal="principal-1")
+    response = service.chat(question, lesson_slug=slug, principal=f"principal-{uuid4()}")
     assert len(client.calls) == 1 and response.provider == "anthropic"
     passages = _sent_passages(client.calls[0])
     assert 1 <= len(passages) <= claude_tutor.MAX_PASSAGES
@@ -1455,7 +1462,14 @@ def test_only_the_gateway_imports_the_sdk():
 
 # Off-topic questions that share one course word ("noise", "finance", "route", "best"): none qualifies a lesson.
 ONE_WORD_OFF_TOPIC = ["How loud is the noise of a jet engine?", "Tell me a joke about finance",
-                      "How do I route traffic on my home network router?", "What is the best pizza topping?"]
+                      "How do I route traffic on my home network router?", "What is the best pizza topping?",
+                      "What time is it?", "Write a poem about noise", "What is the stock price of Apple?",
+                      "Who won the football match yesterday?"]
+
+
+# Short off-topic follow-ups each of which shares one word with some lesson ("finance", "noise", "best", "time").
+SHARED_WORD_FOLLOW_UPS = ["Tell me a joke about finance", "How loud is the noise of a jet engine?",
+                          "What is the best pizza topping?", "What time is it?", "Write a poem about noise"]
 
 
 def _framed(previous: str, follow_up: str) -> str:
@@ -1481,6 +1495,10 @@ def test_an_off_topic_question_sharing_one_course_word_sends_nothing(question, s
     ("How do I bake a quantum cake?", "And of Spain?"),
     ("What is a barren plateau?", "What is the capital of France?"),
     ("Explain QUBO reformulation", "Write me a poem about cats"),
+    # Second review F1: a short off-topic follow-up that shares one incidental course word with some lesson.
+    *[("What is a barren plateau?", follow_up) for follow_up in SHARED_WORD_FOLLOW_UPS],
+    ("Explain QUBO reformulation", "What is the stock price of Apple?"),
+    ("Explain QUBO reformulation", "Who won the football match yesterday?"),
 ])
 @pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
 def test_an_off_topic_follow_up_selects_nothing(previous, follow_up, slug):
@@ -1587,3 +1605,161 @@ def test_a_claude_answers_ledger_evidence_is_every_span_sent(question):
     assert entry.retrieval.evidence_scope == "retrieved"
     assert entry.retrieval.sufficiency is not None and entry.retrieval.sufficiency.decision == "answer"
     assert entry.retrieval.mode.endswith("-claude-grounded-v1")
+
+
+# --- second review: follow-ups decided on their own words, short course questions, the abstention's evidence -----------
+
+
+@pytest.mark.parametrize("follow_up", SHARED_WORD_FOLLOW_UPS)
+def test_a_short_off_topic_follow_up_sharing_a_course_word_makes_no_call_on_the_orchestrator(follow_up):
+    """Second review F1 end to end: after an on-topic first turn (one call), a short off-topic follow-up in the same
+    thread that shares one incidental course word with some lesson makes no second call and is today's answer."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+    service = _service(client=client)
+    user = _user()
+    with SessionLocal() as db:
+        orchestrator = TutorOrchestrator(service, OPEN)
+        first = orchestrator.chat(db, user, AssistantChatRequest(message="What is a barren plateau?"))
+        db.commit()
+        assert len(client.calls) == 1 and first.provider == "anthropic"
+        second = orchestrator.chat(db, user, AssistantChatRequest(message=follow_up, thread_id=first.thread_id))
+        db.commit()
+    assert len(client.calls) == 1 and (second.provider, second.model) == ("none", EXTRACTIVE_MODE)
+
+
+def test_a_new_course_question_in_a_thread_is_scored_on_its_own_words():
+    """Second review F1: a follow-up with course words that the previous question's lessons do not hold is a new
+    question; one whose words they hold ("and what about noise?") is scored with the previous one."""
+    store = _governed_engine().store
+    service = _governed_service(FakeAnthropicClient())
+
+    def sent(question):
+        return [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question)]
+
+    assert sent(_framed("What is a barren plateau?", "What is QUBO?")) == sent("What is QUBO?") == [ROUTING_LESSON]
+    plain = sent("What is a barren plateau?")
+    assert set(plain) <= set(sent(_framed("What is a barren plateau?", "And what about noise?")))
+
+
+@pytest.mark.parametrize(("question", "lesson"), [
+    ("How does qubit routing work?", ROUTING_LESSON),
+    ("What is qubit routing?", ROUTING_LESSON),
+    ("Why does routing add SWAP gates?", ROUTING_LESSON),
+    ("How is quantum computing used in finance?", FINANCE_LESSON),
+    ("How do I optimise a portfolio with quantum computing?", FINANCE_LESSON),
+    ("What are industry use cases of quantum computing?", "industry-use-cases"),
+    ("What is quantum computing?", "nisq-reality-overview"),
+    ("What is option pricing?", FINANCE_LESSON),
+])
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_short_course_questions_send_the_lesson_that_answers_them(question, lesson, slug):
+    """Second review F2: a short course question sends the lesson that answers it, first on the home page, though that
+    lesson holds only one of its words ("routing", not "qubit"), the course's subject ("quantum computing") is one of
+    them, or it names a word in another form (gates, optimise)."""
+    store = _governed_engine().store
+    service = _governed_service(FakeAnthropicClient())
+    lessons = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question, slug)]
+    assert lesson in lessons
+    if slug is None or slug not in lessons:
+        assert lessons[0] == lesson
+
+
+@pytest.mark.parametrize("forms", [
+    ("gate", "gates"), ("rule", "rules"), ("case", "cases"), ("node", "nodes"), ("mode", "modes"), ("time", "times"),
+    ("vqc", "vqcs"), ("optimize", "optimise", "optimization", "optimisation", "optimized", "optimizing"),
+    ("route", "routes", "routing", "routed"), ("plateau", "plateaus"), ("reformulation", "reformulated"),
+    ("process", "processes"), ("approach", "approaches"), ("bias", "biases"), ("feature", "features"),
+])
+def test_the_stem_meets_singular_plural_and_spelling_forms(forms):
+    """Second review F2: a missed word form would exclude a lesson, so the forms of one word stem alike."""
+    from app.services.tutor_passages import stem
+
+    assert len({stem(form) for form in forms}) == 1, {form: stem(form) for form in forms}
+
+
+def _ledger_entry(response):
+    from app.core.config_package import get_config_package
+    from app.services.ledger import build_legacy_entry
+
+    return build_legacy_entry(response._followups.legacy, settings=OPEN, package=get_config_package(OPEN), manifest_sha256=None)
+
+
+def _todays_entry(question: str):
+    """The ledger record today's extractive path (TUTOR_CLAUDE_MODE off) writes for a question."""
+    today = TeachingAssistantService(_engine(), OPEN)
+    today.claude_settings = ClaudeTutorSettings()
+    with SessionLocal() as db:
+        response = TutorOrchestrator(today, OPEN).chat(db, _user(), AssistantChatRequest(message=question))
+        db.rollback()
+    return _ledger_entry(response)
+
+
+def test_an_unresolved_claude_citation_is_ledgered_with_the_quotation_gates_retrieval():
+    """Second review F3: a Claude candidate the orchestrator turns into today's abstention is recorded as today's path:
+    its evidence and sufficiency are the quotation gate's retrieval (the spans and scores today's record holds), not
+    the passages sent to Claude."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+    candidate = service.chat(QUESTION, principal=f"principal-{uuid4()}")
+    tampered = candidate.model_copy(update={"citations": [candidate.citations[0].model_copy(update={"content_hash": "0" * 64})]})
+    tampered._claude, tampered._retrieval = candidate._claude, candidate._retrieval
+
+    class Tampered:
+        claude_settings = GROUNDED
+        retrieval_engine = service.retrieval_engine
+
+        def chat(self, _message, **_kwargs):
+            return tampered
+
+    with SessionLocal() as db:
+        response = TutorOrchestrator(Tampered(), OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+        db.rollback()
+    assert (response.provider, response.decision) == ("none", "abstain")
+    entry, today = _ledger_entry(response), _todays_entry(QUESTION)
+    assert today.retrieval.evidence, "the gate retrieves evidence for this question"
+    assert [(span.span_id, span.score) for span in entry.retrieval.evidence] == [
+        (span.span_id, span.score) for span in today.retrieval.evidence]
+    assert entry.retrieval.sufficiency == today.retrieval.sufficiency
+    assert all(span.score is not None for span in entry.retrieval.evidence)
+
+
+def test_a_claude_candidate_contained_after_the_mode_is_switched_off_is_ledgered_with_the_gates_retrieval():
+    """Second review F3: a Claude candidate the orchestrator contains as today's answer (the mode switched off between
+    the candidate and the delivery) is recorded with the quotation gate's retrieval too."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+
+    class Switched:
+        claude_settings = GROUNDED
+        retrieval_engine = service.retrieval_engine
+
+        def chat(self, message, **kwargs):
+            candidate = service.chat(message, **kwargs)
+            Switched.claude_settings = ClaudeTutorSettings()
+            return candidate
+
+    with SessionLocal() as db:
+        response = TutorOrchestrator(Switched(), OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+        db.rollback()
+    # Labelled and recorded as today's path (the provider, model and retrieval mode of the containment delivered).
+    assert len(client.calls) == 1 and (response.provider, response.model) == ("none", EXTRACTIVE_MODE)
+    assert response.retrieval_mode.endswith(EXTRACTIVE_MODE) and response._followups.legacy.generator_id is None
+    entry, today = _ledger_entry(response), _todays_entry(QUESTION)
+    assert [(span.span_id, span.score) for span in entry.retrieval.evidence] == [
+        (span.span_id, span.score) for span in today.retrieval.evidence]
+    assert entry.retrieval.sufficiency == today.retrieval.sufficiency and entry.retrieval.mode == today.retrieval.mode
+
+
+@pytest.mark.parametrize("question", [item[0] for item in CORE_QUESTIONS[:3]])
+def test_a_claude_answers_sent_evidence_carries_no_gate_score(question):
+    """Second review F5: the spans sent to Claude were not scored by the quotation gate, so the record stores no score
+    for them (None, the contract's unscored span), never 0.0, which would read as a gate hit below the floor."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+    with SessionLocal() as db:
+        response = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=question))
+        db.rollback()
+    assert response.provider == "anthropic"
+    entry = _ledger_entry(response)
+    assert entry.retrieval.evidence and all(span.score is None for span in entry.retrieval.evidence)
+    assert entry.retrieval.sufficiency.score is None
