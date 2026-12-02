@@ -5067,7 +5067,7 @@
       "CALIBRATION_RECORD": "edba8cbde4c2ed2aa24fa252be92935bcaa40a450bf2d4f924740317dc54479e",
       "_calibration_script": "bfb31d8d9c018a825480afafc55d86f05b1ca83e0e3f182559c5d2b7344afa38",
       "test_calibration_script_writes_the_span_view_description": "1feeac66a663a2687c810a2d2fe115782266f561512e9b604bf650e774049ed4",
-      "test_calibration_check_accepts_only_the_legacy_governed_string": "e2d2d8b61d1d4802967debd6ce47e723647dc79fc0ee2d55cee1d7e07a744f3e"
+      "test_calibration_record_and_check_carry_only_the_span_view_description": "4d898be016a4dca09b51706863199a5da100efc2cadf5f07ad2544ebb90d24c9"
     },
     "test_claude_tutor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
