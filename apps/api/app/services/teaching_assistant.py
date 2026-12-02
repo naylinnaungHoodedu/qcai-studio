@@ -65,9 +65,10 @@ class TeachingAssistantService:
     ) -> AssistantChatResponse:
         # page_path and history are accepted for interface stability; contained answers do not use them, and neither
         # does the Claude path (no learner state leaves the platform; AC-1-14, R-41). principal only keys the learner's
-        # daily Claude turn count; it is never sent. learner_message (the message without the orchestrator's follow-up
-        # framing; the message itself by default) and previous_messages (the learner's earlier messages of the thread,
-        # latest first) only choose the lesson passages; the question sent is the sanitised message.
+        # daily Claude turn count; it is never sent. learner_message is the message without the orchestrator's follow-up
+        # framing (the message itself by default) and previous_messages the learner's earlier messages of the thread,
+        # latest first: they choose the lesson passages, and the question Claude is sent is the sanitised learner_message
+        # with the one earlier message it refers back to, if any (P2-12-D-27).
         clean_message = sanitize_user_text(message)
 
         store = self.retrieval_engine.store
@@ -77,7 +78,7 @@ class TeachingAssistantService:
 
         if principal is not None and claude_tutor.mode_enabled(self.claude_settings):
             generated = self._claude_answer(
-                clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval,
+                lesson_slug=lesson_slug, principal=principal, retrieval=retrieval,
                 learner_message=clean_message if learner_message is None else sanitize_user_text(learner_message),
                 previous_messages=previous_messages,
             )
@@ -137,12 +138,15 @@ class TeachingAssistantService:
         )
         return native_citation(result, corpus_version=store.corpus_version, settings=self.settings)
 
-    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval, learner_message: str,
+    def _claude_answer(self, *, lesson_slug: str | None, principal: str, retrieval, learner_message: str,
                        previous_messages: Sequence[str]) -> AssistantChatResponse | None:
         selected = self.claude_passages(learner_message, lesson_slug, previous_messages)
+        earlier = tutor_passages.lesson_index(self.retrieval_engine.store).earlier_question(
+            learner_message, lesson_slug, previous_messages)
         outcome = claude_tutor.answer(
-            question,
+            " ".join(learner_message.split()),
             [passage for _, passage in selected],
+            earlier=sanitize_user_text(earlier) if earlier is not None else "",
             principal=principal,
             settings=self.settings,
             claude=self.claude_settings,

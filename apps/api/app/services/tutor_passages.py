@@ -27,9 +27,12 @@ answers from them or abstains.
     "is it safe?") selects what the previous question selects, or, when that selects nothing, what its own words select.
     One that shares a course word ("does noise make it worse?") keeps the previous topic and adds its own: the lessons
     of both in turn, the previous question's best first.
-    Any other ("and Germany?", "is it raining?"), and one about this lesson, is a new question. The previous questions
-    only decide the selection: the question sent is the orchestrator's resolved one. No lesson is stored with a message,
-    so "this lesson" in a previous question is the lesson the learner is on now.
+    Any other ("and Germany?", "is it raining?"), and one about this lesson, is a new question. No lesson is stored with a
+    message, so "this lesson" in a previous question is the lesson the learner is on now;
+  * the earlier question sent (P2-12-D-27, earlier_question): that same previous question, the only one, and only when
+    its lessons were selected and the message refers back to it: it only refers back, or it shares a course word and
+    speaks of something said before (points_back: "does noise make it worse?", "and on noisy hardware?"). A course
+    question that names its own subject ("What is QUBO?", "What is routing and why is it hard?") carries none.
 
 Each selected lesson is sent as one passage: its authored text, rebuilt from its span registry records in order
 (overlaps merged, never a character that is not in a verified span), each record checked first (public plane, authored
@@ -168,6 +171,26 @@ def refers_back(text: str) -> bool:
     return all(stem(word) in _GENERIC_STEMS for word in words(_ANSWER_LANGUAGE.sub(" ", text)))
 
 
+# What points at something said before, for a message with course words of its own (P2-12-D-27). "that" after a word that
+# is no function word or generic word joins a clause ("gates that commute"), as it does after the words named here.
+_POINTERS = re.compile(
+    r"\b(?:it|its|itself|they|them|their|theirs|this|these|those|same|instead|previous|previously|earlier|former|latter)\b"
+    r"|\b(?:that|ones?|too|as\s+well)(?=\s*(?:[.?!,;]|$))|\bthere\s+one\b|\b(?:you|your)\s+(?:just\s+)?(?:said|mean|meant|mentioned|told|wrote|answer|explanation|example)\b"
+    r"|\beven\s+(?:more|less|worse|better|\w+er)\b(?!\s+than)", flags=re.I)
+_THAT = re.compile(r"(?:(\w+)\s+)?\bthat\b", flags=re.I)
+_THAT_JOINS = frozenset("anything everything fact idea know mean means one say show so something such sure think thing true".split())
+# No pointer: "is it true that ...", "this course".
+_NO_POINTER = re.compile(r"\bit\s+(?:is\s+)?\w+\s+that\b|\b(?:this|these)\s+(?:app|course|platform|semester|site|term|tutor"
+                         r"|website|week|year)\b", flags=re.I)
+# An opening that continues ("what about noise?", "and on noisy hardware?"), not one that asks anew ("and what is MLIR?").
+_CONTINUES = re.compile(
+    r"^\W*(?:(?:ok|okay|so|and|but)\W+)*(?:(?:what|how)\s+about\b"
+    r"|(?:and|but|or)\W+(?!(?:what|who|whom|whose|which|how|why|when|where|is|are|was|were|do|does|did|can|could|will|would"
+    r"|should|has|have|also|now|then|explain|tell|define|describe|give|show|list|compare|please)\b))", flags=re.I)
+# Where a new clause starts; "and" right before a pointer joins two names ("QUBO and this"), unless it is a possessive.
+_CLAUSE = re.compile(r"\b(?:and|but)\b(?!\s+(?:it|itself|they|them|this|that|these|those|ones?)\b)|[.;?!]", flags=re.I)
+
+
 def terms(text: str) -> list[str]:
     """The stemmed words of a text that can be course words (two or more characters)."""
     return [stem(word) for word in words(text) if len(word) >= 2]
@@ -282,13 +305,47 @@ class LessonPassageIndex:
         return (refers_back(message) and _THIS_LESSON.search(message) is None
                 and self.title_terms.isdisjoint(terms(message)))
 
+    def _topic(self, question: str, previous: Sequence[str]) -> str | None:
+        """The earlier message a follow-up's topic is read from, None for a message about this lesson."""
+        if _THIS_LESSON.search(question) is not None:
+            return None
+        return next((message for message in previous if not self._only_refers_back(message)), None)
+
+    def points_back(self, message: str) -> bool:
+        """Whether a message with course words of its own speaks of something said before it: it opens as a continuation,
+        or a word of it points back and does not stand, after "and", "but" or a new sentence, for a course word the
+        message itself named ("What is routing and why is it hard?")."""
+        if _CONTINUES.search(message):
+            return True
+        # Blanked to the same length, so positions stay those of the message.
+        text = _NO_POINTER.sub(lambda match: " " * len(match.group(0)), message)
+        pointers = [match.start() for match in _POINTERS.finditer(text)]
+        pointers += [match.end() - len("that") for match in _THAT.finditer(text)
+                     if (before := (match.group(1) or "").casefold()) not in _THAT_JOINS and refers_back(before)]
+        for start in pointers:
+            clause = max((match.end() for match in _CLAUSE.finditer(text) if match.end() <= start), default=0)
+            named = any(term in self.idf for term in terms(text[:clause]))
+            if not named or any(stem(word) not in _GENERIC_STEMS for word in words(text[clause:start])):
+                return True
+        return False
+
+    def earlier_question(self, question: str, lesson_slug: str | None = None, previous: Sequence[str] = ()) -> str | None:
+        """The one earlier message of the thread sent with this one (P2-12-D-27): the topic select() reads, when its
+        lessons were selected and this message refers back to it; else None."""
+        topic = self._topic(question, previous)
+        if topic is None or not self._ranked(topic, lesson_slug):
+            return None
+        if self._only_refers_back(question) or (self._ranked(question, lesson_slug) and self.points_back(question)):
+            return topic
+        return None
+
     def select(self, question: str, lesson_slug: str | None = None, previous: Sequence[str] = (),
                limit: int = claude_tutor.MAX_PASSAGES) -> list[LessonPassage]:
         """The lessons to send for the learner's message, at most claude_tutor.MAX_PASSAGES. previous is the learner's
         earlier messages of the thread, latest first."""
         lessons = self._ranked(question, lesson_slug)
-        topic = next((message for message in previous if not self._only_refers_back(message)), None)
-        if topic is not None and _THIS_LESSON.search(question) is None:
+        topic = self._topic(question, previous)
+        if topic is not None:
             if self._only_refers_back(question):
                 lessons = self._ranked(topic, lesson_slug) or lessons
             elif lessons:

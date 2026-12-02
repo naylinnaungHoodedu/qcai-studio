@@ -241,8 +241,8 @@ class TutorOrchestrator:
         # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41). P2-12-D-18: only
         # while TUTOR_CLAUDE_MODE is grounded does the assistant also get the learner's id, which keys their daily Claude
         # turn count and is never sent.
-        # The learner's own message and their earlier ones of the thread choose the lesson passages of that call; the
-        # question it sends is resolved_query.
+        # The learner's own message and their earlier ones of the thread choose the lesson passages of that call; it sends
+        # that message, with the one earlier question it refers back to, if any (P2-12-D-27), never resolved_query.
         extra = {
             "principal": user.user_id,
             "learner_message": payload.message,
