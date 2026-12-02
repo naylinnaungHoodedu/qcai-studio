@@ -117,6 +117,8 @@ EVENTS: dict[str, frozenset[str]] = {
         "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
         "reason", "refusal_category", "requested_model", "stop_reason"}),
     "claude_tutor.failed": frozenset({"error"}),
+    # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
+    "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),
     "gateway.stop_unshared": frozenset({"reason"}),
     "gateway.stopped": frozenset({"origin", "reason"}),

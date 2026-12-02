@@ -1,8 +1,10 @@
 // P2-12-D-18: whether the API reports the grounded Claude tutor, read by the backend proxy before it forwards a tutor
 // turn. The API's /health carries "claude_tutor": "grounded" only while a tutor turn may wait for Claude (the mode is
 // grounded and not expired); with the mode off the field is absent and /health is what it was before. The report is
-// read at most once per CLAUDE_TUTOR_STATUS_TTL_MS, each read bounded by CLAUDE_TUTOR_STATUS_TIMEOUT_MS; a failed read
-// keeps the last report, and with none the tutor is taken as not grounded (the proxy's default 8 s, as before).
+// read at most once per CLAUDE_TUTOR_STATUS_TTL_MS, each read bounded by CLAUDE_TUTOR_STATUS_TIMEOUT_MS, whether it
+// succeeds or fails: a failed read (unreachable, slow, not JSON) keeps the last report, or with none takes the tutor as
+// not grounded (the proxy's default 8 s, as before), and is cached for the same TTL, so while /health is degraded at
+// most one tutor turn a minute waits for a status read and the rest are forwarded at once.
 
 export const CLAUDE_TUTOR_STATUS_TTL_MS = 60000;
 export const CLAUDE_TUTOR_STATUS_TIMEOUT_MS = 2000;
@@ -26,7 +28,9 @@ export async function claudeTutorReportedGrounded(apiBaseUrl: string, now: numbe
     claudeTutorStatus = { grounded, checkedAt: now };
     return grounded;
   } catch {
-    return claudeTutorStatus?.grounded ?? false;
+    const grounded = claudeTutorStatus?.grounded ?? false;
+    claudeTutorStatus = { grounded, checkedAt: now };
+    return grounded;
   } finally {
     clearTimeout(timeout);
   }

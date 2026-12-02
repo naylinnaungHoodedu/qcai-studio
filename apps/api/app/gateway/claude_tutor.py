@@ -30,9 +30,11 @@ Gates, in order; the first that fails makes no call and returns None:
 
 What is sent: the resolved question and the eligible passages (each under a local id S1, S2, ..., with its course and
 section titles). Never a user id, email, thread id, lesson progress or history. The question (and the previous
-question the follow-up rule puts into it) passes redact_identifiers at this boundary: e-mail addresses, phone and other
-long identifying numbers, web addresses carrying credentials, IP addresses and API-key-like tokens are replaced by a
-placeholder before anything leaves. A personal name typed as free text cannot be recognised reliably and is not
+question the follow-up rule puts into it) passes redact_identifiers at this boundary, on its NFKC-normalised text:
+e-mail addresses (internationalised and full-width forms included), phone and other long identifying numbers, web
+addresses carrying credentials, query parameters named as credentials, IPv4 and IPv6 addresses, and API keys and tokens
+of the formats redact_identifiers lists are replaced by a placeholder before anything leaves. A personal name typed as
+free text, an address spelled out in words and a token of an unlisted format cannot be recognised reliably and are not
 removed; the disclosures say so. The request: client.beta.messages.stream with model claude-opus-5-5, output_config
 {effort, format: the JSON schema below}, the server-side fallback beta with fallbacks "default", and one stable system
 prompt marked for caching. No thinking, temperature, top_p, top_k or prefill (Claude Opus 5.5 thinks adaptively; effort
@@ -46,7 +48,8 @@ whole reservation. A reported cost above the reservation is an accounting overru
 charged day, that day is closed for the registry (DatabaseBudget.overrun), and the turn abstains instead of delivering.
 
 The whole call runs in a worker thread that the caller waits for at most until the overall deadline
-(STREAM_DEADLINE_SECONDS after the turn's gates began, under the web proxy's 45 s): a stream that blocks before or
+(STREAM_DEADLINE_SECONDS after the API received the turn's request, turn_clock, so retrieval and thread work before the
+call shorten the wait; under the web proxy's 45 s for the whole turn): a stream that blocks before or
 between events is abandoned when the deadline passes (closed when possible; a late result is discarded), whatever the
 SDK's own timeouts (20 s per read, 5 s to connect, no retry) would have allowed. The response is read in this order:
 stop_reason "refusal" (the whole fallback chain declined; stop_details.category is logged) abstains, "max_tokens"
@@ -62,15 +65,19 @@ off from the application's handlers and given a null handler (quiet_sdk_loggers)
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
+import ipaddress
 import json
 import logging
 import re
 import threading
 import time
+import unicodedata
 from typing import Any, Literal
 
 from app.core.claude_tutor_settings import FALLBACK_PRICES, PRICES, ClaudeTutorSettings, get_claude_tutor_settings
@@ -94,8 +101,11 @@ SDK_MAX_RETRIES = 0
 MAX_ATTEMPTS = 3
 # The models a call can be answered by (the pin and those fallback targets): what a Claude turn's ledger record may name.
 ANSWERING_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8")
-# The overall deadline of a turn's Claude call, measured from the start of its gates: the worker thread running the
-# call is waited for at most this long, blocked or not. The web proxy waits 45 s for a tutor turn (apps/frontend route.ts).
+# The overall deadline of a turn's Claude call, measured from the moment the API received the turn's request (turn_clock;
+# the start of the call's gates when no turn clock is set): the worker thread running the call is waited for at most
+# until then, blocked or not. The web proxy waits 45 s for the whole tutor turn (apps/frontend route.ts), so retrieval,
+# thread and database work before the call count against the 40 s, and the 5 s left cover the commit and the legacy
+# ledger write after it.
 STREAM_DEADLINE_SECONDS = 40.0
 # Bounds on what one call sends and accepts.
 MAX_PASSAGES = 4
@@ -133,6 +143,18 @@ OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+def claims_are_cited_evidence(entry: Any) -> bool:
+    """Whether a ledger entry's claim rows are a Claude answer's cited evidence, not bound claims: its
+    versions.generator_id is claude-grounded-v1. The ledger-entry contract (tutor_pipeline/contracts.py, reserved for
+    Codex Phase 12) requires an answer to have claims, so a Claude answer's legacy record carries one row per cited
+    passage, counted in counts.proposed_claims and counts.bound_claims. Carrying cited evidence apart from claims, with
+    bound_claims 0, is open for Codex Phase 12 (blocked by contracts.py, LedgerEntry's "an answer has claims" rule; see
+    infra/cloudrun/deployment.md). Until then every count or audit of bound claims excludes these records (V3's draw,
+    exposure key and review items: app.services.v3)."""
+    versions = getattr(entry, "versions", None)
+    return getattr(versions, "generator_id", None) == GENERATOR_ID
+
+
 # The evidential prompt of a Claude turn as its ledger record names it: the system prompt and the output schema.
 PROMPT_SHA256 = hashlib.sha256(
     json.dumps({"system": STABLE_SYSTEM_PROMPT, "schema": OUTPUT_SCHEMA}, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -142,11 +164,47 @@ PROMPT_SHA256 = hashlib.sha256(
 # --- what leaves -------------------------------------------------------------------------------------------------------
 
 _CREDENTIAL_URL = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s/@]+@\S*")
-_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+# A query or fragment parameter whose name says it carries a credential: the name stays, the value goes.
+_CREDENTIAL_PARAM = re.compile(
+    r"(?i)([?&;#][\w.\-]*(?:token|key|password|passwd|pwd|secret|auth|signature|sig|session|credential)[\w.\-]*=)[^&\s#]+")
+# An e-mail address: Unicode word characters in the local part and the domain (an internationalised address); the
+# domain dotted labels or "localhost"; spaces around the "@" only before a dotted domain whose last label is two or more
+# letters not followed by "(" (user @ example.invalid, but not the matrix product "H @ state.conj()"). The text is
+# NFKC-normalised first, so a full-width at sign (U+FF20) is an "@". A matrix product written without spaces, "A@B.T",
+# is taken for an address: over-removal is the safe side.
+_EMAIL = re.compile(
+    r"[\w.%+\-]+@(?:[\w\-]+(?:\.[\w\-]+)+|localhost\b)"
+    r"|[\w.%+\-]*\w\s+@\s+[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}\b(?!\()"
+)
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]?\d)")
-_KEY_LIKE = re.compile(r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_\-]{16,}")
+# An IPv6 candidate (validated by the ipaddress module in _ipv6): two to seven colons between hex groups.
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_KEY_LIKE = re.compile(
+    r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_\-]{16,}"            # sk-..., pk_..., rk_... secret and publishable keys
+    r"|\bgh[pousr]_[A-Za-z0-9]{20,}"                     # GitHub tokens (ghp_, gho_, ghu_, ghs_, ghr_)
+    r"|\bgithub_pat_[A-Za-z0-9_]{20,}"                   # GitHub fine-grained tokens
+    r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"                    # AWS access key ids
+    r"|\bAIza[A-Za-z0-9_\-]{35}"                         # Google API keys
+    r"|\bxox[abprs]-[A-Za-z0-9\-]{10,}"                  # Slack tokens
+    r"|\bglpat-[A-Za-z0-9_\-]{20,}"                      # GitLab tokens
+    r"|\beyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}"  # a JWT (its header always begins eyJ)
+    r"|(?<![\w.\-])[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}(?![\w.\-])"  # other xxx.yyy.zzz tokens
+)
 # A number-like run: an optional +, then digits joined by spaces, hyphens, dots or parentheses (_number decides).
 _NUMBER = re.compile(r"(?<![\w.])(?:\+\s?)?\(?\d[\d ().\-]*\d\)?(?!\w)")
+
+
+def _ipv6(match: re.Match) -> str:
+    """An IPv6 address becomes a placeholder: a valid address (in full or compressed) with at least two groups, one of
+    three or more hex digits (2001:db8::1, fe80::1, ::ffff:c000:211). A slice such as 1::2, a ratio such as
+    1:2:3:4:5:6:7:8, a time such as 12:30:45 and the loopback ::1 stay."""
+    text = match.group(0)
+    try:
+        ipaddress.IPv6Address(text)
+    except ValueError:
+        return text
+    groups = [group for group in text.split(":") if group]
+    return "[address removed]" if len(groups) >= 2 and any(len(group) >= 3 for group in groups) else text
 
 
 def _number(match: re.Match) -> str:
@@ -167,15 +225,30 @@ def _number(match: re.Match) -> str:
     return "[number removed]" if plus or joined or contiguous else text
 
 
-def redact_identifiers(text: str) -> str:
-    """The question as it may leave: e-mail addresses, web addresses carrying credentials, IP addresses, API-key-like
-    tokens and phone or other long identifying numbers replaced by placeholders. Formulas, decimals, years, short
-    numbers and bit strings are kept. A personal name in free text is not recognisable and is not removed."""
+def _redact(text: str) -> str:
     text = _CREDENTIAL_URL.sub("[link removed]", text)
+    text = _CREDENTIAL_PARAM.sub(r"\1[credential removed]", text)
     text = _EMAIL.sub("[email removed]", text)
-    text = _IPV4.sub("[address removed]", text)
     text = _KEY_LIKE.sub("[key removed]", text)
+    text = _IPV4.sub("[address removed]", text)  # first, so ::ffff:192.0.2.1 keeps no IPv4 part
+    text = _IPV6.sub(_ipv6, text)
     return _NUMBER.sub(_number, text)
+
+
+def redact_identifiers(text: str) -> str:
+    """The question as it may leave, with these replaced by placeholders: e-mail addresses (internationalised ones, a
+    single-label domain, spaces around the "@" and a full-width "@" included), web addresses carrying credentials,
+    query parameters named as credentials (token, key, password, secret, auth, signature, session and the like), IPv4
+    and IPv6 addresses, API keys and tokens of the listed formats (sk-/pk-/rk-, GitHub, AWS access key ids, Google API
+    keys, Slack, GitLab, JWTs and other xxx.yyy.zzz tokens of 16+ characters per part) and phone or other long
+    identifying numbers. Detection runs on the NFKC-normalised text, so full-width and other compatibility forms are
+    caught; when something is removed the normalised text is what leaves, otherwise the question leaves exactly as
+    typed (a superscript in a formula is kept). Formulas, decimals, years, short numbers and bit strings are kept. A
+    personal name in free text, an address spelled out ("user at example dot org") and a token of another format are
+    not recognised and are not removed."""
+    normalised = unicodedata.normalize("NFKC", text)
+    redacted = _redact(normalised)
+    return text if redacted == normalised else redacted
 
 
 def quiet_sdk_loggers() -> None:
@@ -191,6 +264,24 @@ def quiet_sdk_loggers() -> None:
 
 
 quiet_sdk_loggers()
+
+
+# --- the turn's clock --------------------------------------------------------------------------------------------------
+
+_turn_started: ContextVar[float | None] = ContextVar("claude_tutor_turn_started", default=None)
+
+
+@contextmanager
+def turn_clock(started: float | None = None) -> Iterator[float]:
+    """Within this block, a Claude call measures its deadline from started (a time.monotonic() value: when the API
+    received the turn's request), or from entry to the block when none is given. The tutor routes wrap a turn in it, so
+    the whole turn, not only the call, stays under the web proxy's 45 s."""
+    value = started if started is not None else time.monotonic()
+    token = _turn_started.set(value)
+    try:
+        yield value
+    finally:
+        _turn_started.reset(token)
 
 
 @dataclass(frozen=True)
@@ -223,10 +314,34 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+_settings_warned = False
+
+
+def current_settings(claude: ClaudeTutorSettings | None = None) -> ClaudeTutorSettings | None:
+    """The tutor's settings, or None when the TUTOR_CLAUDE_* environment does not validate (an unknown mode, an
+    out-of-range cap and the like). Invalid settings fail closed: every gate reads None as off, so a stray or invalid
+    variable leaves the tutor and /health exactly as with the mode off. One warning per process names the error type,
+    never a value."""
+    global _settings_warned
+    if claude is not None:
+        return claude
+    try:
+        return get_claude_tutor_settings()
+    except Exception as exc:  # noqa: BLE001 - invalid settings are the mode off, never a failed request
+        if not _settings_warned:
+            _settings_warned = True
+            LOGGER.warning("Claude tutor settings are invalid; the tutor runs as with the mode off", extra={FIELDS: {
+                "event": "claude_tutor.settings_invalid", "error": type(exc).__name__}})
+        return None
+
+
 def closed_reason(settings: Any, claude: ClaudeTutorSettings | None = None, *, now: datetime | None = None,
                   secrets: SecretStore | None = None) -> str | None:
-    """The first of gates 1-6 that is closed, or None when all are open. Pure: no counter, no row, no call."""
-    claude = claude or get_claude_tutor_settings()
+    """The first of gates 1-6 that is closed, or None when all are open. Pure: no counter, no row, no call. Settings
+    that do not validate close gate 1 ("settings_invalid")."""
+    claude = current_settings(claude)
+    if claude is None:
+        return "settings_invalid"
     if claude.mode != "grounded":
         return "mode_off"
     if (now or _utc_now()) >= claude.expires_at:
@@ -249,15 +364,22 @@ def is_enabled(settings: Any, claude: ClaudeTutorSettings | None = None, *, now:
 
 def mode_enabled(claude: ClaudeTutorSettings | None = None) -> bool:
     """Whether the setting allows Claude answers at all (gate 1). The orchestrator delivers a Claude candidate only while
-    this holds; switching the mode off restores containment of every candidate at once."""
-    return (claude or get_claude_tutor_settings()).mode == "grounded"
+    this holds; switching the mode off restores containment of every candidate at once. Invalid settings are off."""
+    claude = current_settings(claude)
+    return claude is not None and claude.mode == "grounded"
 
 
 def health_report(claude: ClaudeTutorSettings | None = None, *, now: datetime | None = None) -> dict[str, str]:
     """What /health adds for the web proxy: {"claude_tutor": "grounded"} while the mode is grounded and the expiry has
     not passed (a tutor turn may then wait for Claude, so the proxy waits 45 s for it); nothing otherwise, so with the
-    mode off /health is what it was before P2-12-D-18."""
-    claude = claude or get_claude_tutor_settings()
+    mode off /health is what it was before P2-12-D-18.
+
+    Fails closed and never raises: settings that do not validate (an invalid TUTOR_CLAUDE_* value) report nothing, so
+    /health keeps its pre-P2-12-D-18 body and status and the deploy procedure's /health check is unaffected; the tutor
+    itself then runs as with the mode off (current_settings), so reporting nothing matches what it does."""
+    claude = current_settings(claude)
+    if claude is None:
+        return {}
     return {"claude_tutor": "grounded"} if claude.mode == "grounded" and (now or _utc_now()) < claude.expires_at else {}
 
 
@@ -459,20 +581,27 @@ def answer(
     budget: Any = None,
     turns: PrincipalTurns | None = None,
     now: datetime | None = None,
+    started: float | None = None,
 ) -> ClaudeOutcome | None:
-    """One grounded call, or None for today's path. Never raises."""
+    """One grounded call, or None for today's path. Never raises. started (a time.monotonic() value) is when the turn's
+    request arrived; by default the enclosing turn_clock's, else now: the deadline is STREAM_DEADLINE_SECONDS after it."""
     try:
         return _answer(question, passages, principal=principal, settings=settings, claude=claude, secrets=secrets,
-                       client_factory=client_factory, budget=budget, turns=turns, now=now)
+                       client_factory=client_factory, budget=budget, turns=turns, now=now, started=started)
     except Exception as exc:  # noqa: BLE001 - the tutor falls back to today's path on any fault
         LOGGER.warning("Claude tutor failed before or after the call", extra={FIELDS: {
             "event": "claude_tutor.failed", "error": type(exc).__name__}})
         return None
 
 
-def _answer(question, passages, *, principal, settings, claude, secrets, client_factory, budget, turns, now):
+def _answer(question, passages, *, principal, settings, claude, secrets, client_factory, budget, turns, now, started):
     began = time.monotonic()
-    claude = claude or get_claude_tutor_settings()
+    if started is None:
+        started = _turn_started.get()
+    turn_began = min(started, began) if started is not None else began
+    claude = current_settings(claude)
+    if claude is None:
+        return None
     clock_given = now is not None
     now = now or _utc_now()
     secrets = secrets or EnvironmentSecretStore()
@@ -480,6 +609,10 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         return None
     passages = list(passages)[:MAX_PASSAGES]
     if not passages or not principal or not question.strip():
+        return None
+    if began >= turn_began + STREAM_DEADLINE_SECONDS:
+        # The turn's work before the call used up its time: no counter is taken and nothing is sent.
+        _log({"mode": claude.mode, "decision": "none", "reason": "deadline"})
         return None
     request = build_request(question, passages, claude)
     turns = turns if turns is not None else PrincipalTurns(claude.principal_daily_turns)
@@ -500,7 +633,7 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
     reason = closed_reason(settings, claude, now=current, secrets=secrets)
     key = secrets.get(SECRET_REF)
-    deadline = began + STREAM_DEADLINE_SECONDS
+    deadline = turn_began + STREAM_DEADLINE_SECONDS
     if reason is None and key is None:
         reason = "no_key"
     if reason is None and time.monotonic() >= deadline:

@@ -16,6 +16,7 @@ from fractions import Fraction
 import hashlib
 from typing import Any
 
+from app.gateway import claude_tutor
 from app.services.v3.rules import DRAW_PURPOSE
 
 
@@ -39,7 +40,9 @@ def draw_trigger(seed: str, response_id: str, *, base: Fraction, elevated: Fract
 
 
 def claim_set_key(entry: Any) -> str | None:
-    if entry is None or entry.decision != "answer" or not entry.claims:
+    # A Claude answer's claim rows are its cited evidence, not claims (claude_tutor.claims_are_cited_evidence): no key,
+    # so they never add to the exposure of an extractive answer that quotes the same passages.
+    if entry is None or entry.decision != "answer" or not entry.claims or claude_tutor.claims_are_cited_evidence(entry):
         return None
     ids = sorted({claim.claim_id for claim in entry.claims})
     return hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest()

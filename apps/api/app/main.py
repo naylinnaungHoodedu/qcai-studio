@@ -593,6 +593,8 @@ async def log_http_request(request: Request, call_next):
     # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
     # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
     started = time.perf_counter()
+    # P2-12-D-18: when the API received the request, for a tutor turn's Claude deadline (claude_tutor.turn_clock).
+    request.state.monotonic_started = time.monotonic()
     status = 500
     try:
         response = await call_next(request)

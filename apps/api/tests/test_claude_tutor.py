@@ -29,6 +29,7 @@ from sqlalchemy import select
 from app.core.auth import AuthUser
 from app.core.claude_tutor_settings import CLAUDE_TUTOR_MODEL, ClaudeTutorSettings
 from app.core.config import Settings
+from app.core.structured_logging import FIELDS
 from app.core.db import SessionLocal, engine as db_engine
 from app.db_models import GatewayBudgetDay, TutorTurn
 from app.gateway import claude_tutor
@@ -478,6 +479,82 @@ def test_a_call_blocked_before_the_stream_opens_is_abandoned_at_the_deadline(mon
     assert outcome is None and elapsed < 2.0
 
 
+def _blocking_client(released: threading.Event) -> FakeAnthropicClient:
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+
+    def blocking(**kwargs):
+        client.calls.append(kwargs)
+        return BlockingStream(client.outcomes.pop(0), released)
+
+    client.beta.messages.stream = blocking
+    return client
+
+
+def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
+    """N5: the deadline counts from when the turn's request arrived (turn_clock), not from the call's gates, so time
+    spent in retrieval before the call is taken off the wait for Claude."""
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 1.0)
+    released = threading.Event()
+    client = _blocking_client(released)
+    service = _service(client=client)
+    search = service.retrieval_engine.search
+
+    def slow_search(*args, **kwargs):
+        time.sleep(0.8)
+        return search(*args, **kwargs)
+
+    monkeypatch.setattr(service.retrieval_engine, "search", slow_search)
+    try:
+        with claude_tutor.turn_clock() as started:
+            response = service.chat(QUESTION, principal="principal-1")
+        elapsed = time.monotonic() - started
+    finally:
+        released.set()
+    # Retrieval (0.8 s) and the Claude wait together end at the 1 s deadline, not 0.8 s + 1 s.
+    assert response.provider == "none" and len(client.calls) == 1
+    assert elapsed < 1.5
+
+    # With the whole budget spent before the call, nothing is sent and no counter is taken.
+    turns = MemoryTurns()
+    late = FakeAnthropicClient(final_message(answer_payload("S1")))
+    budget = MemoryBudget()
+    outcome = claude_tutor.answer(QUESTION, PASSAGES, principal="principal-1", settings=OPEN, claude=GROUNDED,
+                                  secrets=Secrets(), client_factory=late.factory, budget=budget, turns=turns, now=NOW,
+                                  started=time.monotonic() - 1.5)
+    assert outcome is None and late.calls == [] and budget.reserved == []
+
+
+def test_the_tutor_route_starts_the_turn_clock_when_the_request_arrives(monkeypatch):
+    """N5: /assistant/chat runs the orchestrator inside turn_clock, started by the HTTP middleware at request arrival."""
+    from fastapi.testclient import TestClient
+
+    from app.api.routes import assistant as assistant_route
+    from app.main import app
+
+    seen: list[float | None] = []
+    real = assistant_route.get_tutor_orchestrator
+
+    class Spy:
+        def __init__(self, inner) -> None:
+            self.inner = inner
+
+        def chat(self, db, user, payload, **kwargs):
+            seen.append(claude_tutor._turn_started.get())
+            seen.append(time.monotonic())
+            return self.inner.chat(db, user, payload, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: Spy(real()))
+    before = time.monotonic()
+    response = TestClient(app).post("/assistant/chat", json={"message": QUESTION})
+    assert response.status_code == 200
+    started, entered = seen
+    assert started is not None and before <= started <= entered
+    assert claude_tutor._turn_started.get() is None  # reset after the turn
+
+
 def test_the_gates_are_read_again_just_before_dispatch():
     """Finding 6: a turn whose budget step crossed the expiry sends nothing and gives its reservation back."""
 
@@ -754,6 +831,35 @@ def test_an_accounting_overrun_abstains_and_closes_the_day():
         ("see https://user:secret@host.example.invalid/x", "see [link removed]"),
         ("from 192.0.2.17 today", "from [address removed] today"),
         ("key sk-ant-abcdefghijklmnop0123", "key [key removed]"),
+        # N1: internationalised, full-width, single-label and spaced e-mail addresses.
+        ("write to user@exämple.invalid", "write to [email removed]"),
+        ("write to usér@example.invalid", "write to [email removed]"),
+        ("write to user＠example.invalid", "write to [email removed]"),
+        ("write to user@localhost", "write to [email removed]"),
+        ("write to user @ example.invalid", "write to [email removed]"),
+        # N1: IPv6 addresses (an IPv4-mapped one loses its IPv4 part).
+        ("from 2001:db8::1 today", "from [address removed] today"),
+        ("from fe80::1 today", "from [address removed] today"),
+        ("from 2001:0db8:0000:0000:0000:ff00:0042:8329", "from [address removed]"),
+        ("from ::ffff:192.0.2.1", "from ::ffff:[address removed]"),
+        # N1: credentials in query strings; the parameter name stays.
+        ("see http://host.invalid/?token=abc123def456ghi789", "see http://host.invalid/?token=[credential removed]"),
+        ("see https://host.invalid/p?x=1&api_key=XYZ987&y=2", "see https://host.invalid/p?x=1&api_key=[credential removed]&y=2"),
+        ("see https://host.invalid/p?password=hunter2", "see https://host.invalid/p?password=[credential removed]"),
+        # N1: common token formats.
+        ("token ghp_abcdefghijklmnopqrstuvwxyz0123456789", "token [key removed]"),
+        ("token gho_abcdefghijklmnopqrstuvwxyz0123456789", "token [key removed]"),
+        ("token AKIAIOSFODNN7EXAMPLE", "token [key removed]"),
+        ("token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl", "token [key removed]"),
+        ("token xoxb-0000000000-abcdefghij", "token [key removed]"),
+        # N1: full-width digits are normalised and caught; when anything is removed the normalised text leaves.
+        ("id １２３４５６７８９０", "id [number removed]"),
+        ("x² and user＠example.invalid", "x2 and [email removed]"),
+        # Course content stays (as typed when nothing is removed).
+        ("x² + y² = r²", "x² + y² = r²"),
+        ("Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1", "Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1"),
+        ("Is H @ state.conj() the same as U@psi?", "Is H @ state.conj() the same as U@psi?"),
+        ("Import qiskit.circuit.library and numpy.linalg", "Import qiskit.circuit.library and numpy.linalg"),
         # Course content stays.
         ("Is pi 3.14159265 here?", "Is pi 3.14159265 here?"),
         ("Measure 1011001101 and 0000000000", "Measure 1011001101 and 0000000000"),
@@ -873,6 +979,54 @@ def test_health_reports_the_claude_tutor_only_while_grounded(monkeypatch):
         get_claude_tutor_settings.cache_clear()
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("TUTOR_CLAUDE_MODE", "on"),
+        ("TUTOR_CLAUDE_MAX_OUTPUT_TOKENS", "99999"),
+        ("TUTOR_CLAUDE_DAILY_USD_CAP", "500"),
+        ("TUTOR_CLAUDE_PRINCIPAL_DAILY_TURNS", "-1"),
+        ("TUTOR_CLAUDE_EXPIRES_AT", "not-a-time"),
+        ("TUTOR_CLAUDE_MODEL", "another-model"),
+    ],
+)
+def test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off(monkeypatch, caplog, name, value):
+    """N2: an invalid TUTOR_CLAUDE_* value never fails /health (the deploy procedure moves traffic on it) nor a tutor
+    turn: /health returns 200 with its pre-P2-12-D-18 body, the tutor answers as with the mode off, no call is made,
+    and the one warning names the error type, never the value."""
+    from fastapi.testclient import TestClient
+
+    from app.core.claude_tutor_settings import get_claude_tutor_settings
+    from app.main import app
+
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(claude_tutor, "_settings_warned", False)
+    get_claude_tutor_settings.cache_clear()
+    try:
+        with pytest.raises(ValidationError):
+            get_claude_tutor_settings()
+        with caplog.at_level(logging.WARNING, logger="qcai.gateway"):
+            response = TestClient(app).get("/health")
+            assert claude_tutor.health_report() == {}
+            assert claude_tutor.mode_enabled() is False
+            assert claude_tutor.closed_reason(OPEN, secrets=Secrets()) == "settings_invalid"
+            client = FakeAnthropicClient(final_message(answer_payload("S1")))
+            service = _service(client=client, claude=None)
+            today = TeachingAssistantService(_engine(), OPEN)
+            assert service.chat(QUESTION, principal="principal-1").model_dump() == today.chat(QUESTION).model_dump()
+            with SessionLocal() as db:
+                turn = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+                db.rollback()
+        assert response.status_code == 200
+        assert set(response.json()) == {"status", "app", "environment", "commit"}
+        assert (turn.provider, turn.model) == ("none", EXTRACTIVE_MODE) and client.calls == []
+        warnings = [record for record in caplog.records if record.getMessage().startswith("Claude tutor settings are invalid")]
+        assert len(warnings) == 1  # once per process, not once per /health read or turn
+        assert getattr(warnings[0], FIELDS) == {"event": "claude_tutor.settings_invalid", "error": "ValidationError"}
+    finally:
+        get_claude_tutor_settings.cache_clear()
+
+
 def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     client = FakeAnthropicClient(final_message(answer_payload("S2"), model="claude-opus-5"))
     service = _service(client=client)
@@ -926,6 +1080,54 @@ def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     assert ledger_module._provenance_problems(1, record, params, package.v1, ledger_module.phase5_blocks(package)) == []
     forged = {**record, "provenance": {**record["provenance"], "generator_model_id": "some-other-model"}}
     assert ledger_module._provenance_problems(1, forged, params, package.v1, ledger_module.phase5_blocks(package))
+
+
+def test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims():
+    """N3: a Claude answer's legacy record still holds its cited passages as claim rows (the ledger contract, reserved
+    for Codex Phase 12, requires an answer to have claims; open there). Until that changes, every audit that counts
+    bound claims excludes it: V3 gives it no claim-set key, makes no review item of its rows, and neither draws nor
+    queues it, while an extractive record of the same retrieval is considered as before."""
+    import v3_fakes
+
+    from app.core.config_package import get_config_package
+    from app.db_models import V3Draw, V3QueueItem
+    from app.services.ledger import build_legacy_entry
+    from app.services.v3.draw import claim_set_key
+    from app.services.v3.queue import subject_claims
+    from app.services.v3.scan import run_scan
+
+    entries = []
+    for service in (_service(client=FakeAnthropicClient(final_message(answer_payload("S1")))), _service(claude=ClaudeTutorSettings())):
+        with SessionLocal() as db:
+            response = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+            db.commit()
+        entries.append(build_legacy_entry(response._followups.legacy, settings=OPEN, package=get_config_package(OPEN), manifest_sha256=None))
+    claude_entry, extractive_entry = entries
+    assert claude_entry.versions.generator_id == claude_tutor.GENERATOR_ID and claude_entry.claims
+    assert extractive_entry.versions.generator_id != claude_tutor.GENERATOR_ID
+    # The residual this fix does not remove (open for Codex Phase 12): the rows are still counted as bound claims.
+    assert claude_entry.counts.bound_claims == len(claude_entry.claims)
+
+    assert claude_tutor.claims_are_cited_evidence(claude_entry) is True
+    assert claude_tutor.claims_are_cited_evidence(extractive_entry) is False
+    assert claim_set_key(claude_entry) is None
+    response_item = SimpleNamespace(subject="response", claim_key="response")
+    claim_item = SimpleNamespace(subject="claim", claim_key=claude_entry.claims[0].claim_id)
+    assert subject_claims(response_item, claude_entry) is None and subject_claims(claim_item, claude_entry) is None
+    if extractive_entry.decision == "answer" and extractive_entry.claims:
+        assert claim_set_key(extractive_entry) is not None
+    assert subject_claims(response_item, extractive_entry) is not None
+
+    settings = Settings(environment="development", v3_queue="shadow")
+    package = get_config_package(settings)
+    with v3_fakes.fresh_v3_sessions() as (factory, _engine):
+        v3_fakes.append_all(factory, [claude_entry, extractive_entry])
+        run_scan(settings=settings, package=package, session_factory=factory, now=v3_fakes.FIXED_NOW)
+        with factory() as db:
+            considered = db.scalars(select(V3Draw.ledger_seq).order_by(V3Draw.ledger_seq)).all()
+            queued = db.scalars(select(V3QueueItem.ledger_seq)).all()
+    assert considered == [2]  # the extractive record (seq 2) only; the Claude record (seq 1) is never drawn
+    assert 1 not in queued
 
 
 def test_the_payload_holds_no_user_id_email_or_thread_id():

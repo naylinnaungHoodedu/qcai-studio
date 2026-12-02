@@ -46,7 +46,7 @@ test("the composer says before the first send what is sent to Anthropic, what is
   assert.match(note, /^\s*Ask me about qubits, gates, algorithms, or our course materials\. I cite approved course evidence/);
   assert.match(note, /When AI answers are switched on, your question and the course passages that match it are sent to Anthropic/);
   assert.match(note, /Your account details are never sent/);
-  assert.match(note, /email addresses, phone numbers and similar identifiers in a question are removed before it is sent/);
+  assert.match(note, /email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent/);
   assert.match(note, /please leave names and other personal details out of your questions/);
   // It no longer promises what the server cannot guarantee for free text.
   assert.doesNotMatch(note, /Your name, email and account id are never sent/);
@@ -95,9 +95,25 @@ test("the grounded report comes from the API's /health, is cached for a minute, 
     assert.equal(requested.length, 2);
     // A failed read keeps the last report; with none, the tutor is taken as not grounded.
     fail = true;
-    assert.equal(await claudeTutorReportedGrounded("http://api.test/", 1000 + 3 * CLAUDE_TUTOR_STATUS_TTL_MS), true);
+    const failedAt = 1000 + 3 * CLAUDE_TUTOR_STATUS_TTL_MS;
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", failedAt), true);
+    assert.equal(requested.length, 3);
+    // A failed read is cached for the TTL too: the next turns within it make no read and keep the last report.
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", failedAt + 1), true);
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", failedAt + CLAUDE_TUTOR_STATUS_TTL_MS - 1), true);
+    assert.equal(requested.length, 3);
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", failedAt + CLAUDE_TUTOR_STATUS_TTL_MS), true);
+    assert.equal(requested.length, 4);
+    // With no report yet, a failure takes the tutor as not grounded, and two calls within the TTL make one read.
     resetClaudeTutorStatus();
+    requested.length = 0;
     assert.equal(await claudeTutorReportedGrounded("http://api.test/", 0), false);
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", CLAUDE_TUTOR_STATUS_TTL_MS - 1), false);
+    assert.equal(requested.length, 1);
+    // Once /health answers again, the next read after the TTL sees it.
+    fail = false;
+    assert.equal(await claudeTutorReportedGrounded("http://api.test/", CLAUDE_TUTOR_STATUS_TTL_MS), true);
+    assert.equal(requested.length, 2);
   } finally {
     global.fetch = originalFetch;
     resetClaudeTutorStatus();
@@ -113,9 +129,9 @@ test("the privacy page names Anthropic as the processor and says which identifie
   assert.match(entry.personalData, /Your account's name, email and id, your thread id, progress and other history are not sent\./);
   assert.match(
     entry.personalData,
-    /Email addresses, phone numbers, web addresses carrying credentials and similar identifiers typed into a question are removed before it is sent/,
+    /Email addresses, phone numbers, IP addresses, web addresses carrying credentials, credential parameters in a web address \(such as token= or password=\) and API keys and access tokens in common formats typed into a question are removed before it is sent/,
   );
-  assert.match(entry.personalData, /such as a name, cannot be removed reliably and are sent as typed/);
+  assert.match(entry.personalData, /such as a name, an address written out in words or a key in an unusual format, cannot be removed reliably and are sent as typed/);
   assert.doesNotMatch(entry.personalData, /No name, email/);
   assert.match(entry.retention, /data processing addendum/);
   assert.ok(PRIVACY_IMPLEMENTATION_NOTES.some((note) => /Anthropic's Claude/.test(note)));
@@ -123,6 +139,7 @@ test("the privacy page names Anthropic as the processor and says which identifie
   const page = read("app/privacy/page.tsx");
   assert.match(page, /Anthropic \(the Claude API\) processes, as our processor/);
   assert.match(page, /Your account&apos;s name, email and id are\s+never sent/);
-  assert.match(page, /such as a name, are sent as typed/);
+  assert.match(page, /email addresses, phone numbers, IP addresses, credentials in web addresses and API keys and access\s+tokens in common formats typed into a question are removed/);
+  assert.match(page, /such as a name or an address written out in words, are sent as typed/);
   assert.doesNotMatch(page, /no name, email or account id is sent/);
 });

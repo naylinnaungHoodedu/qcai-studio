@@ -5062,21 +5062,26 @@
       "test_the_reservation_bounds_every_attempt_a_call_can_bill": "c16c146a7a16f254af89d67f7ad0ff248c09a5dca6416052c83c8188953e94e4",
       "test_a_message_without_usage_keeps_the_whole_reservation": "1e5b0d767ad605c77076ca7b5361fa35ad5441495584784e30e18cf159b69d50",
       "test_an_accounting_overrun_abstains_and_closes_the_day": "b04145dfe676ff87509a0a8cab6efd6befc7398f01384d2b998b5edb1186706c",
-      "test_identifiers_are_redacted_before_egress": "c2b70e082e9532159aecb6da25d6163db7116e7af5b866ddf53daf42ac9ab056",
+      "test_identifiers_are_redacted_before_egress": "20e526820dbee8da54a73ac4dd599d07bd4b13beabefdefc3e04438252cca781",
       "test_the_outgoing_payload_holds_no_identifier_typed_in_a_question_or_its_previous_question": "85ec998bf0d3a7cc7bb87a706d487648a3d8d5a0e7142608ae2a0d0646f45a0d",
       "test_at_most_four_passages_are_sent_whatever_top_k_asks": "28e79347252fb6e2506a3e62bf446a3be3de922d884fbf37817f3c67898e0048",
       "_engine": "ea9da1cc34cc4958053bb24805acb9f023db8ea8fc4d7ba2096cd0a8229dc49c",
       "test_health_reports_the_claude_tutor_only_while_grounded": "c8196093ba285af63e74e3e7aad690a217cb60f26b17e6a693ccccd1010498bb",
-      "test_only_authored_lesson_passages_are_eligible_never_a_document_or_video": "0bd24be78b4b5011f996a33d56055781d763662d14d6e5892a7dc16c292eb664"
+      "test_only_authored_lesson_passages_are_eligible_never_a_document_or_video": "0bd24be78b4b5011f996a33d56055781d763662d14d6e5892a7dc16c292eb664",
+      "_blocking_client": "4fd99a66a82449bb2febe27fe8d92f8b1d80e2cc38bf756f8e165c27d62daab4",
+      "test_slow_retrieval_shortens_the_claude_wait": "6bb979a085d51962f3eb45f2a6f05902f72f32ed94beaa92fa28210cb2b88dfe",
+      "test_the_tutor_route_starts_the_turn_clock_when_the_request_arrives": "2245eeca5f3bee84839a6df25d3d96dd6df80c950a235ee71b8ef77a72e8d002",
+      "test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off": "6004e6cbb8ddfe9d41c87d0fd0acaacefaa7118a74f4c49819edc208522db727",
+      "test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims": "c68950301aa2ced6e6838dd61d2fa9acc6ccbbcf68d812cc304128d3dda9e0f8"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
       "the chat labels a live or stored Claude answer and only that": "1a9a71025326cc0974542a5b05c788286bfbae603bb7be42a843c3fcca20ca1a",
       "with the tutor off the chat's welcome and waiting copy are what they were before P2-12-D-18": "a4ceff89a892cdb101d5760dad2c79ef5c44d2a3b76b9386bd0731319ae5d6b5",
-      "the composer says before the first send what is sent to Anthropic, what is removed and what is not": "eb87b077b0253cac909928fc4833a46a24d1b5a23edc83ad8d48dafb4ce28010",
+      "the composer says before the first send what is sent to Anthropic, what is removed and what is not": "aaacaa4c1ba5d64c482785c74f94d58b927112c34fe81ad82cea3defd8732715",
       "the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once": "8f0b52d4a5989685ac204ef257fbbda3f65d25a615476822232bd9315d191cf8",
-      "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "a46857ac5abc75a247eeb3baeeb9038ee587128a9e35c734bedf8995633030d2",
-      "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "e168cc6e8be67c1bf21dc12c71ccf915929f1b6f4b85c67d2b4d37efa443412e"
+      "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "ecd01d352c11494b27dc9a3474d340ede4f2ca9a03eee4542e0876fd11551869",
+      "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "3e30a969d4a7645d570d4a6211d8c367f5bd7e2e01f7abd64adbb375b7d09c73"
     }
   },
   "removed_on_main": [],
