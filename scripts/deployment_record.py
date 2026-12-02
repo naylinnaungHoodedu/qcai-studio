@@ -22,10 +22,12 @@ verification result (M 5.8), from files the operator passes; it adds no gcloud r
   - --provenance-result <path> (repeatable): the JSON object scripts/deploy_by_digest.py prints and writes with
     --provenance-out. A result whose digest a service serves is copied into that service's entry (provenance, verification,
     binding, owner_exception, signature); binding unbound_owner_exception is written with the note "commit binding
-    unverified", an owner-approved exception, never a pass. A result whose digest no service serves is a deploy attempt
-    (a refused one, as a rule) and goes into the top-level attempts list, so a refusal is recorded (E25). It is recorded with
-    --commit equal to the commit the services serve, never the refused commit. A record whose every result is an attempt is
-    kind "refused_attempt"; any other record is kind "deployment" (a record without kind reads as "deployment").
+    unverified", an owner-approved exception, never a pass. A refused result whose digest no service serves is a deploy
+    attempt and goes into the top-level attempts list, so a refusal is recorded (E25). It is recorded with --commit equal
+    to the commit the services serve, never the refused commit. A verified result whose digest no service serves is the
+    operator's wrong file, never an attempt: the run stops with a usage error (exit 2) and writes nothing (the pure
+    add_supply_chain records it as a failed check). A record whose every result is a refused attempt is kind
+    "refused_attempt"; any other record is kind "deployment" (a record without kind reads as "deployment").
   - --sbom-digest <service>=sha256:<64 hex> (repeatable) and --sbom-ci-run <run id>: the SBOM digests check_sbom.py prints
     in CI ("sbom-sha256 ..."), copied by the operator; the record reads no CI output itself.
   It adds the checks: every serving digest has a recorded provenance result naming the record's commit, that result was
@@ -293,8 +295,15 @@ def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, 
         if entry["sbom_digest"] is None:
             entry["problems"].append("sbom digest not recorded")
     attempts = [result for result in results if result["digest"] not in served]
+    for result in attempts:
+        if result["verification"] != "refused":
+            record["problems"].append(f"provenance result for {result['digest']} is {result['verification']}, but no recorded "
+                                      "service serves that digest (only a refused result records an attempt)")
+    # A refused deploy moved nothing: a record of refusals only. A verified result for a digest nothing serves is the
+    # operator's wrong file (a failed check above), never a reason to read a release as a refusal.
+    refusals_only = bool(results) and len(attempts) == len(results) and all(result["verification"] == "refused" for result in attempts)
     record.update(
-        kind="refused_attempt" if results and len(attempts) == len(results) else "deployment",
+        kind="refused_attempt" if refusals_only else "deployment",
         attempts=attempts,
         sbom_ci_run=sbom_ci_run,
     )
@@ -363,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
 
     record = build_record(args.commit, args.project, args.region, services, datetime.now(UTC), args.backup_id)
     add_supply_chain(record, results, sbom_digests, args.sbom_ci_run)
+    for result in record["attempts"]:  # nothing is written for an operator's wrong file: only a refusal is an attempt
+        if result["verification"] != "refused":
+            parser.error(f"--provenance-result names {result['digest']} ({result['verification']}), which no recorded service "
+                         "serves: only a refused result may name a digest that does not serve (a refused deploy's attempt)")
     text = json.dumps(record, indent=2, sort_keys=True)
     print(text)
     if args.write:

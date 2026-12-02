@@ -8,8 +8,8 @@ release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollbac
 
 The target is, for --service, the previous release in deploy/records/: the newest record before the latest one whose
 serving image digest for that service differs from the latest's. A record of kind "refused_attempt" (slice 11-E: it
-records a refused deploy, written with the commit the services were serving) is never a target; a record without kind
-is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
+records a refused deploy, written with the commit the services were serving) is never a target, and the plan names each
+one it skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
 (from its /ready versions; a record before slice 11-A has none, and the plan says "not recorded") and its provenance
 verification and binding (a record before slice 11-E has none: "not recorded"). Every record version from 1 (no
 record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
@@ -122,6 +122,12 @@ def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str,
     raise RollbackRefused(f"no record before {records[-1][0]} serves another digest of {service}")
 
 
+def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[str]:
+    """The refused_attempt records between the target and the latest, which previous_record skipped: the plan names them."""
+    names = [name for name, _record in records]
+    return [name for name, record in records[names.index(target_name) + 1 : -1] if record_kind(name, record) == "refused_attempt"]
+
+
 def load_withdrawals(path: Path) -> list[dict]:
     """corpus/public/withdrawals.json: a list of {"item_id": ..., "sha256": ...} entries (at least one of the two), or an
     object holding that list under "withdrawals". Missing: an empty list until slice 11-D adds the file."""
@@ -181,6 +187,9 @@ def plan(
         f"  config package sha256: {config_sha or 'not recorded (a record before slice 11-A)'}",
         f"  provenance: {provenance_state(target_name, target, service)}",
     ]
+    skipped = skipped_attempts(records, target_name)
+    if skipped:
+        lines.append(f"  skipped refused_attempt record(s): {', '.join(skipped)} (each records a refusal, not a release)")
     if service == "qcai-api":
         if manifest is None:
             raise RollbackRefused("qcai-api needs --manifest: the target commit's corpus/public/manifest.json")

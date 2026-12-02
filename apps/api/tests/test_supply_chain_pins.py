@@ -836,7 +836,7 @@ def test_the_one_off_discovery_job_is_deleted():
 
 
 # --- Transient read retries (CI run 46892547227) ---------------------------------------------------------------------
-# One `git ls-remote` timed out after 120 s in that run and failed --prove while 30 of 31 pins proved. A read that times
+# Three `git ls-remote` reads of one tag timed out after 120 s in that run and failed --prove while 28 of 31 pins proved. A read that times
 # out or fails with a network error is retried, a bounded number of times within a bounded time; a read that answered
 # (a wrong SHA, a missing tag, a missing digest, an unknown repository) is never retried, so a retry never turns a
 # mismatch into a pass.
@@ -1435,12 +1435,13 @@ def test_ci_generates_uploads_and_installs_the_requirements_lock():
     uploads = {step["uses"] for other in jobs.values() for step in other.get("steps", [])
                if str(step.get("uses", "")).startswith("actions/upload-artifact@")}
     assert len(uploads) == 1, uploads
-    # The one other reader of the committed lock is api-and-evaluation's SBOM run (PYTHON_SBOM), which installs nothing.
+    # The other readers of the committed lock install nothing: api-and-evaluation's SBOM run (PYTHON_SBOM), and in each
+    # tools-installing job the constraints step and the lock-still-installed check (SC-11E-46).
     others = [f"{name}: {run}" for name, other in jobs.items() if name != "ci.yml:requirements-lock"
               for run in (str(step.get("run", "")).strip() for step in other.get("steps", []))
               if "make_requirements_lock" in run or "requirements-lock/" in run
               or (("requirements.lock" in run or "--require-hashes" in run) and run != LOCK_INSTALL
-                  and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM))]
+                  and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM) and not _reads_the_lock_only(run))]
     assert others == []
     text = CI_WORKFLOW.read_text(encoding="utf-8")
     assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  requirements-lock:$", text)
@@ -1546,13 +1547,15 @@ def test_image_installs_only_from_the_lock_with_require_hashes():
                if line.strip() and not line.startswith("#")]
     assert not [pattern for pattern in ignored if fnmatch.fnmatch(LOCK_FILE, pattern.lstrip("/").removeprefix("**/"))]
     # CI installs the runtime set the same way: every step outside the requirements-lock job that names the lock is
-    # LOCK_INSTALL, followed by pip check in its job, in exactly the jobs that install the API's dependencies; the one
-    # exception is api-and-evaluation's SBOM run (PYTHON_SBOM), which reads the lock and installs nothing.
+    # LOCK_INSTALL, followed by pip check in its job, in exactly the jobs that install the API's dependencies; the
+    # exceptions read the lock and install nothing: api-and-evaluation's SBOM run (PYTHON_SBOM), and the constraints step
+    # and the lock-still-installed check of each tools-installing job (SC-11E-46).
     installing = set()
     for name, job in _workflow_jobs().items():
         runs = [str(step.get("run", "")).strip() for step in job.get("steps", [])]
         for index, run in enumerate(runs):
-            if "requirements.lock" in run and name != "ci.yml:requirements-lock" and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM):
+            if ("requirements.lock" in run and name != "ci.yml:requirements-lock" and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM)
+                    and not _reads_the_lock_only(run)):
                 assert run == LOCK_INSTALL and PIP_CHECK in runs[index + 1:], (name, run)
                 installing.add(name)
     assert installing == {"ci.yml:api-and-evaluation", "ci.yml:api-image-boundary-scan", "ci.yml:api-postgres-driver",
@@ -1672,3 +1675,194 @@ def test_ci_generates_checks_and_uploads_both_sboms():
         "frontend: Python 3.13 is not set up before the npm check"]
     assert broken(lambda planted: planted["api-postgres"]["steps"].append(
         {"run": 'python scripts/check_sbom.py npm "$RUNNER_TEMP/x.json"'})) == ["api-postgres: runs check_sbom.py"]
+
+
+# --- Review fixes after C13 (SC-11E-41, SC-11E-42) -------------------------------------------------------------------
+# The reader fails closed on flow-style YAML (F1); a Dockerfile's COPY/ADD --from, RUN --mount from= and `# syntax=`
+# images are pinned like a FROM (F2, CI-3); a `docker run|create|pull` in a workflow run: script names an @sha256 image,
+# which --prove inspects (F3, CI-3).
+
+
+def test_a_flow_style_workflow_reference_fails_closed(tmp_path):
+    # Valid YAML the block reader cannot turn into an entry is a violation, never skipped: a flow-mapping step, a flow
+    # step with a flow `with:`, a quoted flow key, a flow-mapping service, a flow container and a flow services map.
+    for number, (steps, extra, line) in enumerate((
+        ("      - {uses: actions/checkout@v4}\n", "", 8),
+        ("      - { uses: actions/setup-python@main, with: {python-version: '3.13'} }\n", "", 8),
+        (f"      - {{\"uses\": \"actions/checkout@{SHA}\"}} # v7.0.0\n", "", 8),
+        ("      - run: echo\n", "    services:\n      pg: {image: postgres:16}\n", 8),
+        ("      - run: echo\n", "    container: {image: node:24-alpine}\n", 7),
+        ("      - run: echo\n", "    services: {pg: {image: postgres:16}}\n", 7),
+    )):
+        root = _tree(tmp_path / str(number), {".github/workflows/x.yml": _workflow(steps, extra)})
+        assert _problems(root) == [f".github/workflows/x.yml:{line}: {checker.RULE_UNPARSED}"], (steps, extra)
+    # Controls: block style passes, and a quoted step name or run value that mentions "image:" is not a reference.
+    steps = (f"      - name: 'Build the image: api'\n        uses: actions/checkout@{SHA} # v7.0.0\n"
+             "      - run: \"echo image: none\"\n")
+    services = f"    services:\n      pg:\n        image: postgres:16@{DIGEST}\n"
+    root = _tree(tmp_path / "block", {".github/workflows/x.yml": _workflow(steps, services)})
+    assert _problems(root) == []
+
+
+def test_a_flow_style_cloud_build_step_fails_closed(tmp_path):
+    text = ("steps:\n  - {name: bash, args: ['-c', 'true']}\n"
+            f"  - {{id: build, name: 'gcr.io/cloud-builders/docker@{DIGEST}', args: [build, .]}}\n")
+    root = _tree(tmp_path, {"infra/cloudbuild/x.yaml": text})
+    assert _problems(root) == [f"infra/cloudbuild/x.yaml:2: {checker.RULE_UNPARSED}", f"infra/cloudbuild/x.yaml:3: {checker.RULE_UNPARSED}"]
+    # A flow sequence in a step's args stays allowed when the step name is block style.
+    root = _tree(tmp_path / "block", {"infra/cloudbuild/x.yaml": f"steps:\n  - name: bash@{DIGEST}\n    args: ['-c', 'name: x']\n"})
+    assert _problems(root) == []
+
+
+def test_a_dockerfile_copy_add_or_mount_from_an_external_image_needs_a_digest(tmp_path):
+    base = f"FROM python:3.13-slim@{DIGEST} AS build\n"
+    cases = (
+        ("COPY --from=busybox:latest /bin/busybox /bin/busybox\n", checker.RULE_COPY_FROM),
+        ("ADD --chown=1:1 --from=alpine:3 /etc/os-release /x\n", checker.RULE_COPY_FROM),
+        ("COPY --from=python:3.13-slim /etc/os-release /tmp/x\n", checker.RULE_COPY_FROM),
+        ("RUN --mount=type=bind,from=alpine:3,target=/x true\n", checker.RULE_MOUNT_FROM),
+        ("RUN --mount=type=cache,target=/c --mount=from=alpine,target=/x true\n", checker.RULE_MOUNT_FROM),
+        ("ONBUILD COPY --from=alpine:3 /x /x\n", checker.RULE_COPY_FROM),
+        ("COPY --from=${TOOLS} /x /x\n", checker.RULE_IMAGE_ARG),
+        ("COPY --from=later /x /x\nFROM alpine AS later\n", checker.RULE_COPY_FROM),
+    )
+    for number, (line, rule) in enumerate(cases):
+        root = _tree(tmp_path / str(number), {"Dockerfile": base + line})
+        assert _problems(root, dockerfiles=("Dockerfile",))[:1] == [f"Dockerfile:2: {rule}"], line
+    # A stage alias (any case), a stage index, a pinned image and a mount without from= are allowed; the pinned images
+    # are pins for --prove.
+    allowed = (base + "COPY --from=BUILD /a /a\nCOPY --from=0 /b /b\nRUN --mount=type=cache,target=/root/.cache true\n"
+               f"COPY --from=busybox:1.36@{DIGEST_B} /bin/busybox /bin/busybox\n"
+               f"RUN --mount=type=bind,from=alpine:3@{DIGEST},target=/x true\n")
+    root = _tree(tmp_path / "allowed", {"Dockerfile": allowed})
+    assert _problems(root, dockerfiles=("Dockerfile",)) == []
+    assert [pin.reference for pin in checker.pins(root, dockerfiles=("Dockerfile",))] == [
+        f"python:3.13-slim@{DIGEST}", f"busybox:1.36@{DIGEST_B}", f"alpine:3@{DIGEST}"]
+
+
+def test_a_dockerfile_syntax_directive_needs_a_digest(tmp_path):
+    for number, header in enumerate(("# syntax=docker/dockerfile:1\n", "#syntax = docker/dockerfile:1.7\n", "# SYNTAX=docker/dockerfile\n")):
+        root = _tree(tmp_path / str(number), {"Dockerfile": header + f"FROM python:3.13-slim@{DIGEST}\n"})
+        assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:1: {checker.RULE_SYNTAX}"], header
+    pinned = f"# syntax=docker/dockerfile:1@{DIGEST_B}\n# a comment\nFROM python:3.13-slim@{DIGEST}\n# syntax=not-a-directive-here\n"
+    root = _tree(tmp_path / "pinned", {"Dockerfile": pinned})
+    assert _problems(root, dockerfiles=("Dockerfile",)) == []
+    assert [pin.reference for pin in checker.pins(root, dockerfiles=("Dockerfile",))] == [
+        f"docker/dockerfile:1@{DIGEST_B}", f"python:3.13-slim@{DIGEST}"]
+
+
+def test_a_docker_image_in_a_workflow_run_script_needs_a_digest(tmp_path):
+    pinned = f"postgres:16@{DIGEST}"
+    for number, (steps, line, rule) in enumerate((
+        ("      - run: |\n          docker run --rm postgres:16 pg_dump --version\n", 9, checker.RULE_RUN_IMAGE),
+        ("      - run: docker pull alpine:3.20\n", 8, checker.RULE_RUN_IMAGE),
+        ("      - run: docker container create --name x -e A=1 alpine\n", 8, checker.RULE_RUN_IMAGE),
+        ("      - run: |\n          echo start\n          docker run --rm \\\n            -v /tmp:/tmp \\\n            postgres:17 psql\n",
+         10, checker.RULE_RUN_IMAGE),
+        ("      - run: docker run --rm \"$IMAGE\" true\n", 8, checker.RULE_RUN_ARG),
+        (f"      - run: docker run --some-new-flag value {pinned} true\n", 8, checker.RULE_RUN_UNPARSED),
+        ("      - run: docker run --rm\n", 8, checker.RULE_RUN_UNPARSED),
+    )):
+        root = _tree(tmp_path / str(number), {".github/workflows/x.yml": _workflow(steps)})
+        assert _problems(root) == [f".github/workflows/x.yml:{line}: {rule}"], steps
+    # The CI wrapper's form passes and is a pin: quoted option values, -e and -v values, the printf string, a pull with
+    # --platform, and docker build and save (no image pulled by name) are not flagged, nor is a shell comment.
+    steps = ("      - run: |\n          for tool in pg_dump; do\n            printf '#!/bin/sh\\nexec docker run --rm --network host "
+             f"--user \"$(id -u):$(id -g)\" -e PGHOST -v /tmp:/tmp -v \"$RUNNER_TEMP:$RUNNER_TEMP\" {pinned} %s \"$@\"\\n' \"$tool\" > x\n"
+             f"          done\n      - run: docker pull --platform linux/amd64 {pinned} && docker build -t a:ci . && docker save a:ci -o a.tar\n"
+             "      - run: |\n          echo ok # docker run alpine:3 is a comment\n")
+    root = _tree(tmp_path / "ok", {".github/workflows/x.yml": _workflow(steps)})
+    assert _problems(root) == []
+    assert [str(pin) for pin in checker.pins(root, dockerfiles=())] == [
+        f".github/workflows/x.yml:10: {pinned}", f".github/workflows/x.yml:12: {pinned}"]
+
+
+def test_the_ci_wrapper_digest_is_checked_and_proved():
+    # CI-3's mutation: dropping the wrapper's digest from ci.yml is a --check failure, and the wrapper's image is one of
+    # the pins --prove inspects.
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    service = yaml.safe_load(text)["jobs"]["api-postgres-driver"]["services"]["postgres"]["image"]
+    assert [pin.reference for pin in checker.workflow_pins(".github/workflows/ci.yml", text)].count(service) == 2
+    floating = checker.check_workflow(".github/workflows/ci.yml", text.replace(f"{service} %s", "postgres:16 %s"))
+    assert [violation.rule for violation in floating] == [checker.RULE_RUN_IMAGE]
+
+
+# --- Review fixes after C13: the tools install and pip itself (SC-11E-46) ---------------------------------------------
+# CI-1: the test and audit tools install with the lock's name==version pins as constraints, so a tools requirement that
+# would replace a locked package fails the install instead; then a step fails unless every lock pin is still installed.
+# CI-5: pip itself is installed at one version, never upgraded to whatever is newest.
+
+LOCK_CONSTRAINTS = "$RUNNER_TEMP/lock-constraints.txt"
+CONSTRAINTS_STEP = f"grep -oE '^[A-Za-z0-9._-]+==[^ ]+' {LOCK_FILE} > \"{LOCK_CONSTRAINTS}\""
+PIP_PIN = "pip==26.3"  # the pip every CI job had (CI run 46892547227: "Requirement already satisfied: pip ... (26.3)")
+
+
+def _lock_still_installed_script(run: str) -> str | None:
+    match = re.fullmatch(r"python - <<'PY'\n(?P<body>.*)\nPY\n?", run, re.DOTALL)
+    return match["body"] if match and LOCK_FILE in match["body"] else None
+
+
+def _reads_the_lock_only(run: str) -> bool:
+    """The constraints step or the lock-still-installed check: each reads the committed lock and installs nothing."""
+    return run.strip() == CONSTRAINTS_STEP or _lock_still_installed_script(run) is not None
+
+
+def _tools_install_problems(jobs: dict[str, dict]) -> list[str]:
+    problems = []
+    for name, job in jobs.items():
+        runs = [str(step.get("run", "")) for step in job.get("steps", [])]
+        for index, run in enumerate(runs):
+            if not (re.search(r"\bpip\s+install\b", run) and f"-r {DEV_FILE}" in run):
+                continue
+            if f'-c "{LOCK_CONSTRAINTS}"' not in run:
+                problems.append(f"{name}: installs {DEV_FILE} without the lock's constraints")
+            if index == 0 or runs[index - 1].strip() != CONSTRAINTS_STEP:
+                problems.append(f"{name}: the constraints are not written from {LOCK_FILE} just before the tools install")
+            later = [_lock_still_installed_script(after) for after in runs[index + 1:]]
+            if not any(later):
+                problems.append(f"{name}: no step after the tools install checks that every lock pin is still installed")
+    return problems
+
+
+def test_every_tools_install_is_constrained_by_the_lock_and_checked(tmp_path):
+    jobs = _ci_jobs()
+    assert _tools_install_problems(jobs) == []
+    assert {name for name, job in jobs.items() if any(f"-r {DEV_FILE}" in str(step.get("run", "")) for step in job["steps"])} == {
+        "api-and-evaluation", "api-postgres-driver", "release-artifacts"}
+    # The grep of the constraints step keeps exactly the lock's name==version pins.
+    lock = (REPO_ROOT / LOCK_FILE).read_text(encoding="utf-8")
+    pins = re.findall(r"(?m)^[A-Za-z0-9._-]+==[^ \n]+", lock)
+    assert len(pins) == lock.count("--hash=sha256:") == len(_lock_entries(lock)[1]) and all("\\" not in pin for pin in pins)
+    # The check runs: a lock whose pins are installed passes, one naming another version fails and names it.
+    script = next(found for step in jobs["api-and-evaluation"]["steps"] if (found := _lock_still_installed_script(str(step.get("run", "")))))
+    version = __import__("importlib.metadata").metadata.version("PyYAML")
+    for number, (text, code) in enumerate(((f"PyYAML=={version} \\\n    --hash=sha256:{'0' * 64}\n", 0),
+                                           (f"pyyaml==0.0.1 \\\n    --hash=sha256:{'0' * 64}\n", 1))):
+        work = tmp_path / str(number)
+        (work / "apps" / "api").mkdir(parents=True)
+        (work / LOCK_FILE).write_text(text, encoding="utf-8")
+        completed = subprocess.run([sys.executable, "-c", script], cwd=work, capture_output=True, text=True, timeout=120)
+        assert completed.returncode == code, completed.stdout + completed.stderr
+        assert ("pyyaml==0.0.1" in completed.stdout) == (code == 1)
+    # Controls: an unconstrained install, a missing constraints step and a missing check are each found.
+    planted = {"x": {"steps": [{"run": LOCK_INSTALL}, {"run": f"python -m pip install -r {DEV_FILE}"}, {"run": PIP_CHECK}]}}
+    assert _tools_install_problems(planted) == [
+        f"x: installs {DEV_FILE} without the lock's constraints",
+        f"x: the constraints are not written from {LOCK_FILE} just before the tools install",
+        "x: no step after the tools install checks that every lock pin is still installed"]
+
+
+def test_every_workflow_installs_one_pinned_pip():
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            for step in job.get("steps", []):
+                run = str(step.get("run", ""))
+                for command in re.findall(r"\bpip\s+install\b[^\n;&|]*", run):
+                    targets = command.split()[2:]
+                    if "--upgrade" in targets or "-U" in targets or any(word == "pip" or word.startswith("pip=") for word in targets):
+                        found.append((path.name, name, command.strip()))
+    assert found, "no job installs pip"
+    assert {command for _path, _name, command in found} == {f"pip install {PIP_PIN}"}, found
+    jobs = {name for path, name, _command in found if path == "ci.yml"}
+    assert jobs == {"api-and-evaluation", "api-image-boundary-scan", "api-postgres-driver", "requirements-lock", "release-artifacts"}

@@ -15,14 +15,34 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
       # Phase 11 (supply chain): the runtime set from the hashed lock only, as the API image installs it (every file
       # must match its sha256, nothing resolved), then the test and audit tools, then pip check over the environment.
       - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
       # Phase 11 (supply chain): pip-audit and the CycloneDX library that writes its SBOM are pinned to the versions CI
-      # resolved in run 46641387439 (pip-audit requires cyclonedx-python-lib <12,>=5, a range, so both are pinned).
-      - run: python -m pip install -r apps/api/requirements-dev.txt pip-audit==2.10.1 cyclonedx-python-lib==11.14.0
+      # resolved in run 46641387439 (pip-audit requires cyclonedx-python-lib <12,>=5, a range, so both are pinned). The
+      # tools install with the lock's name==version pins as constraints, so a tool that needs another version of a
+      # locked package fails the install instead of replacing it.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt pip-audit==2.10.1 cyclonedx-python-lib==11.14.0
       - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       - run: python -m pytest -q -m "not release_artifacts" apps/api/tests evaluation/tests
       # --check-recall-stop: plan Phase 2 L, spec conflict 29 (no approved document under the p1-floor gate).
       - run: python scripts/validate_corpus.py --check-public-assets --check-recall-stop
@@ -150,7 +170,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
       # Phase 11 (supply chain): the runtime set from the hashed lock only, then pip check, as the image below does.
       - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
       - run: python -m pip check
@@ -194,11 +216,31 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
       # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
       - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
-      - run: python -m pip install -r apps/api/requirements-dev.txt
+      # Phase 11 (supply chain): the test tools with the lock's name==version pins as constraints (no locked package
+      # replaced), then pip check, then a check that every lock pin is still installed.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt
       - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       - run: psql -h localhost -U postgres -d qcai_test -c "SELECT version();" -c "SHOW TimeZone;"
       # Phase 11 (C12 fix after branch run 46343749276): pg_dump and pg_restore at the service's major version. The
       # runner's own clients are newer, and a newer pg_restore sent SET transaction_timeout, which a 16 server rejects;
@@ -291,7 +333,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
       # Phase 11 (supply chain): resolve with pip install --dry-run --report, fetch each resolved package with pip
       # download --no-deps and hash it with pip hash; a platform other than linux/x86_64 CPython 3.13, an input line
       # outside its pin or range, or a hash that differs from the resolution writes nothing (exit 1).
@@ -320,11 +364,31 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
       # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
       - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
-      - run: python -m pip install -r apps/api/requirements-dev.txt
+      # Phase 11 (supply chain): the test tools with the lock's name==version pins as constraints (no locked package
+      # replaced), then pip check, then a check that every lock pin is still installed.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt
       - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       # The packager excludes private-plane, licensed and secret-like paths and scans its own bundles; this step
       # records the release scan as CI evidence (task 2.8: "licensed-passage scans of images and releases").
       - run: python tools/package_release.py

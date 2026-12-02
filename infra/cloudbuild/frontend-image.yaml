@@ -2,7 +2,8 @@
 # Run: gcloud builds submit --config infra/cloudbuild/frontend-image.yaml --substitutions _GIT_SHA=<40-char commit> .
 # The image is tagged with that commit, never :latest, and stamped with it (/health reports it). Cloud Build
 # records the pushed digest; deploy that digest with scripts/deploy_by_digest.py (infra/cloudrun/deployment.md).
-# Step images are pinned by multi-arch index digest (values from CI run 46641387439, job supply-chain-discovery);
+# Step images are pinned by the tag's digest, a multi-arch index where the repository publishes one (values from CI
+# run 46641387439, job supply-chain-discovery; gcr.io/cloud-builders/docker's is a single-platform manifest);
 # scripts/check_supply_chain_pins.py --prove re-proves on every CI run that each digest exists in its repository.
 steps:
   - id: require-commit
