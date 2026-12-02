@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 
 import pytest
@@ -74,6 +75,32 @@ def test_cloud_build_tags_and_stamps_the_commit_and_never_latest(config):
     assert "substitutionOption: MUST_MATCH" in text
     assert "^[0-9a-f]{40}$" in text, "the build must refuse a missing or short commit"
     assert not any(line.strip().startswith("_GIT_SHA:") for line in lines), "_GIT_SHA must have no default"
+
+
+def _top_level_block(lines: list[str], key: str) -> list[str]:
+    # The indented lines under one top-level YAML key, up to the next top-level line.
+    start = lines.index(f"{key}:") + 1
+    block = []
+    for line in lines[start:]:
+        if line and not line[0].isspace():
+            break
+        block.append(line)
+    return block
+
+
+@pytest.mark.parametrize("config", ["infra/cloudbuild/api-image.yaml", "infra/cloudbuild/frontend-image.yaml"])
+def test_cloud_build_requests_verified_provenance_and_pins_step_images(config):
+    # Phase 11 (design E17e): each build requests verified provenance beside MUST_MATCH, and every step image is pinned
+    # by digest. Comment lines are dropped first, so a commented-out option does not count.
+    lines = [line for line in (REPO_ROOT / config).read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
+
+    options = [line.strip() for line in _top_level_block(lines, "options")]
+    assert "requestedVerifyOption: VERIFIED" in options
+    assert "substitutionOption: MUST_MATCH" in options
+
+    names = [match.group(1) for line in _top_level_block(lines, "steps") if (match := re.fullmatch(r"\s*(?:- )?name: (\S+)", line))]
+    assert len(names) == 2
+    assert all(re.search(r"@sha256:[0-9a-f]{64}$", name) for name in names), names
 
 
 # --- The deployment record (fixtures shaped like real `gcloud --format=json` output) ---

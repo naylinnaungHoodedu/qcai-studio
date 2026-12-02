@@ -25,5 +25,8 @@ steps:
 images:
   - us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-api:${_GIT_SHA}
 
+# requestedVerifyOption VERIFIED requests verified build provenance for the pushed image; whether a manual
+# `gcloud builds submit` then fails or only records provenance is shown by the next owner-approved build.
 options:
   substitutionOption: MUST_MATCH
+  requestedVerifyOption: VERIFIED

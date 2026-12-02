@@ -44,5 +44,8 @@ substitutions:
   _COOKIE_DOMAIN: .qantumlearn.academy
   _SITE_URL: https://qantumlearn.academy
 
+# requestedVerifyOption VERIFIED requests verified build provenance for the pushed image; whether a manual
+# `gcloud builds submit` then fails or only records provenance is shown by the next owner-approved build.
 options:
   substitutionOption: MUST_MATCH
+  requestedVerifyOption: VERIFIED
