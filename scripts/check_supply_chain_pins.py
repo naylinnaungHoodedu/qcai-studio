@@ -31,6 +31,13 @@ included) fail as a stale entry. The list is empty: every reference is pinned, a
                  workflow service, container or docker:// image and Cloud Build step image: the digest exists in that
                  repository. It is not compared with the moving tag.
   A missing tag, a different commit or a missing digest fails. Exempted lines are not proved; they are listed.
+  Transient reads: a read that times out (exit 124) or exits non-zero with a network error on stderr (a name that does
+  not resolve, a refused or reset connection, a TLS or i/o timeout, an HTTP 5xx or 429) is retried, at most
+  PROCESS_ATTEMPTS times in all, after waits of RETRY_WAIT_SECONDS, and every attempt and wait of one read fits in
+  PROCESS_BUDGET_SECONDS; each retry prints one `retry:` line on stderr. A read that answered is never retried: a wrong
+  commit, a missing tag (exit 0), and any `not found`, 404, `manifest unknown` or authorization error are judged at once,
+  so a retry never turns a mismatch into a pass. A read still failing after its attempts or its budget fails as before.
+  (CI run 46892547227 failed on one `git ls-remote` timeout while 30 of 31 pins proved.)
 
 --discover [REF ...] prints values and changes no file. With REFs (an action `owner/repo[/path]@<tag>` or an image
 `<repository>[:<tag>]`) it prints, for an action, the commit of the tag and every vX.Y.Z tag at that commit
@@ -40,7 +47,7 @@ value (an action against its major tag, an image against its tag): the refresh r
 when REFs are given.
 
 Every process goes through run_process, whose argv must start with `git ls-remote` or `docker buildx imagetools
-inspect` (ALLOWED_PREFIXES); --check starts no process and makes no network call. Standard library only.
+inspect` (ALLOWED_PREFIXES), and --prove and --discover read through read_process, the bounded retry above; --check starts no process and makes no network call. Standard library only.
 
 Exit 0 when clean, 1 on any violation, failed proof or failed discovery (each printed as `path:line: rule` or a
 `prove:`/`discover:` line), 2 on a usage error.
@@ -60,6 +67,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,6 +106,21 @@ RULE_MISSING = "listed Dockerfile is missing"
 # The only processes this script starts: a remote tag read and an image index read (both read-only).
 ALLOWED_PREFIXES = (("git", "ls-remote"), ("docker", "buildx", "imagetools", "inspect"))
 PROCESS_TIMEOUT_SECONDS = 120
+# A transient read is retried (CI run 46892547227): PROCESS_ATTEMPTS attempts in all, RETRY_WAIT_SECONDS before the second
+# and the third, and every attempt and wait of one read within PROCESS_BUDGET_SECONDS (an attempt's timeout is cut to
+# what is left; no attempt starts with less than MIN_ATTEMPT_SECONDS left after its wait).
+PROCESS_ATTEMPTS = 3
+RETRY_WAIT_SECONDS = (5, 15)
+PROCESS_BUDGET_SECONDS = 300
+MIN_ATTEMPT_SECONDS = 10
+TIMED_OUT = 124  # run_process's exit code for a process killed at its timeout (127: the program could not start)
+# An answer, never retried: the repository, tag or digest is not there, or the read is not allowed.
+ANSWERED = re.compile(r"not found|manifest unknown|\b404\b|unauthori[sz]ed|denied|forbidden|could not read username", re.IGNORECASE)
+NETWORK_ERROR = re.compile(
+    r"could not resolve host|temporary failure in name resolution|failed to connect|connection (?:timed out|reset|refused)"
+    r"|operation timed out|i/o timeout|tls handshake timeout|ssl_error|gnutls|rpc failed|early eof|remote end hung up"
+    r"|returned error: 5\d\d|\b50[234]\b|service unavailable|bad gateway|gateway time-?out|\b429\b|too many requests"
+    r"|toomanyrequests", re.IGNORECASE)
 GITHUB = "https://github.com/"
 VERSION_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 ACTION_REFERENCE = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?)@(?P<tag>[A-Za-z0-9_.-]+)$")
@@ -420,16 +443,53 @@ def check(root: Path | None = None, exemptions=None, dockerfiles: tuple[str, ...
 # --- processes -------------------------------------------------------------------------------------------------------
 
 
-def run_process(argv: list[str]) -> tuple[int, str, str]:
-    """(exit code, stdout, stderr) of one allowed read-only command. Any other argv is refused before it starts."""
+def run_process(argv: list[str], timeout: float = PROCESS_TIMEOUT_SECONDS) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) of one allowed read-only command. Any other argv is refused before it starts. A
+    process killed at its timeout is exit TIMED_OUT; one that could not start is exit 127."""
     if not any(tuple(argv[: len(prefix)]) == prefix for prefix in ALLOWED_PREFIXES):
         raise ValueError(f"process not on the allow-list: {' '.join(argv[:4])}")
     environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        completed = subprocess.run(argv, capture_output=True, text=True, timeout=PROCESS_TIMEOUT_SECONDS, check=False, env=environment)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=environment)
+    except subprocess.TimeoutExpired as error:
+        return TIMED_OUT, "", f"{type(error).__name__}: {error}"
+    except OSError as error:
         return 127, "", f"{type(error).__name__}: {error}"
     return completed.returncode, completed.stdout or "", completed.stderr or ""
+
+
+def transient(code: int, err: str) -> bool:
+    """True when a failed read may succeed if repeated: a timeout, or a network error exit. An exit 0, a program that
+    could not start (127) and an answer (ANSWERED: not found, 404, unauthorized ...) are never transient."""
+    if code == 0 or code == 127:
+        return False
+    if code == TIMED_OUT and err.startswith("TimeoutExpired"):
+        return True
+    return not ANSWERED.search(err) and bool(NETWORK_ERROR.search(err))
+
+
+def read_process(argv: list[str]) -> tuple[int, str, str]:
+    """run_process with the bounded retry of a transient failure (module docstring): the last attempt's result."""
+    start = time.monotonic()
+    shown = " ".join(argv)
+    attempt = 1
+    while True:
+        left = PROCESS_BUDGET_SECONDS - (time.monotonic() - start)
+        code, out, err = run_process(argv, timeout=min(PROCESS_TIMEOUT_SECONDS, left))
+        if not transient(code, err):
+            return code, out, err
+        failed = f"retry: {shown}: attempt {attempt}/{PROCESS_ATTEMPTS} failed (exit {code}: " + (
+            "TimeoutExpired" if code == TIMED_OUT else _first_line(err)) + ")"
+        if attempt == PROCESS_ATTEMPTS:
+            print(f"{failed}; giving up", file=sys.stderr, flush=True)
+            return code, out, err
+        wait = RETRY_WAIT_SECONDS[attempt - 1]
+        if PROCESS_BUDGET_SECONDS - (time.monotonic() - start) - wait < MIN_ATTEMPT_SECONDS:
+            print(f"{failed}; giving up (the read's time budget is spent)", file=sys.stderr, flush=True)
+            return code, out, err
+        attempt += 1
+        print(f"{failed}; attempt {attempt} in {wait} s", file=sys.stderr, flush=True)
+        time.sleep(wait)
 
 
 def _first_line(text: str) -> str:
@@ -468,7 +528,7 @@ def split_image(reference: str) -> tuple[str, str | None, str | None]:
 def prove_action(pin: Pin) -> str | None:
     """None when the pinned SHA is the commit of its commented tag, else the problem."""
     name, _, sha = pin.reference.partition("@")
-    code, out, err = run_process(["git", "ls-remote", _repository_url(name), f"refs/tags/{pin.version}", f"refs/tags/{pin.version}^{{}}"])
+    code, out, err = read_process(["git", "ls-remote", _repository_url(name), f"refs/tags/{pin.version}", f"refs/tags/{pin.version}^{{}}"])
     if code != 0:
         return f"{pin}: prove: git ls-remote failed (exit {code}): {_first_line(err)}"
     commit = _tag_commit(_remote_tags(out), pin.version)
@@ -482,7 +542,7 @@ def prove_action(pin: Pin) -> str | None:
 def prove_image(pin: Pin) -> str | None:
     """None when the pinned digest exists in its repository, else the problem."""
     repository, _tag, digest = split_image(pin.reference)
-    code, _out, err = run_process(["docker", "buildx", "imagetools", "inspect", f"{repository}@{digest}"])
+    code, _out, err = read_process(["docker", "buildx", "imagetools", "inspect", f"{repository}@{digest}"])
     if code != 0:
         return f"{pin}: prove: digest not found in {repository} (exit {code}): {_first_line(err)}"
     return None
@@ -512,7 +572,7 @@ def discover_action(reference: str) -> tuple[str | None, str | None]:
     if not match:
         return None, f"discover: {reference}: not an action reference owner/repo[/path]@<tag>"
     name, tag = match["name"], match["tag"]
-    code, out, err = run_process(["git", "ls-remote", "--tags", _repository_url(name)])
+    code, out, err = read_process(["git", "ls-remote", "--tags", _repository_url(name)])
     if code != 0:
         return None, f"discover: {reference}: git ls-remote failed (exit {code}): {_first_line(err)}"
     refs = _remote_tags(out)
@@ -531,7 +591,7 @@ def _version_key(version: str) -> tuple:
 
 def discover_image(reference: str) -> tuple[str | None, str | None]:
     """(index digest, report line) of an image reference, or (None, problem)."""
-    code, out, err = run_process(["docker", "buildx", "imagetools", "inspect", reference])
+    code, out, err = read_process(["docker", "buildx", "imagetools", "inspect", reference])
     if code != 0:
         return None, f"discover: {reference}: imagetools inspect failed (exit {code}): {_first_line(err)}"
     match = INDEX_DIGEST.search(out)

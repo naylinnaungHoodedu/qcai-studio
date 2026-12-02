@@ -835,6 +835,171 @@ def test_the_one_off_discovery_job_is_deleted():
         assert not [run for run in runs if "--discover" in run], path.name
 
 
+# --- Transient read retries (CI run 46892547227) ---------------------------------------------------------------------
+# One `git ls-remote` timed out after 120 s in that run and failed --prove while 30 of 31 pins proved. A read that times
+# out or fails with a network error is retried, a bounded number of times within a bounded time; a read that answered
+# (a wrong SHA, a missing tag, a missing digest, an unknown repository) is never retried, so a retry never turns a
+# mismatch into a pass.
+
+
+class _Clock:
+    """A fake monotonic clock: a timed-out process and a backoff wait each advance it by their seconds."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class _FlakyProcesses(_Processes):
+    """_Processes whose first `failures[argv]` runs of an argv fail transiently: a timeout (the TimeoutExpired the real
+    subprocess.run raises after `timeout` seconds) or a network error exit with its stderr."""
+
+    def __init__(self, clock: _Clock, failures: dict, error=None, **kwargs):
+        super().__init__(**kwargs)
+        self.clock, self.failures, self.error, self.timeouts = clock, dict(failures), error, []
+
+    def run(self, argv, **kwargs):
+        key = tuple(argv)
+        if self.failures.get(key, 0) > 0:
+            self.failures[key] -= 1
+            self.calls.append(list(argv))
+            self.timeouts.append(kwargs["timeout"])
+            if self.error is None:
+                self.clock.now += kwargs["timeout"]
+                raise subprocess.TimeoutExpired(list(argv), kwargs["timeout"])
+            self.clock.now += 1
+            return subprocess.CompletedProcess(list(argv), self.error[0], "", self.error[1])
+        return super().run(argv, **kwargs)
+
+
+CHECKOUT_READ = ("git", "ls-remote", CHECKOUT, "refs/tags/v7.0.0", "refs/tags/v7.0.0^{}")
+PYTHON_READ = ("docker", "buildx", "imagetools", "inspect", f"python@{DIGEST}")
+
+
+def _flaky(monkeypatch, failures: dict, error=None, **kwargs) -> _FlakyProcesses:
+    clock = _Clock()
+    monkeypatch.setattr(checker, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep))
+    return _processes(monkeypatch, _FlakyProcesses(clock, failures, error, **kwargs))
+
+
+def test_prove_retries_a_timed_out_read_and_then_proves(tmp_path, monkeypatch, capsys):
+    processes = _flaky(monkeypatch, {CHECKOUT_READ: 1})
+    lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == []
+    assert f"proved .github/workflows/x.yml:11: actions/checkout@{SHA} # v7.0.0" in lines
+    assert processes.calls.count(list(CHECKOUT_READ)) == 2
+    assert processes.clock.sleeps == [checker.RETRY_WAIT_SECONDS[0]]
+    # One log line per retry, on stderr, naming the read, the attempt, the failure and the wait; the report is unchanged.
+    err = capsys.readouterr().err.splitlines()
+    assert err == [f"retry: git ls-remote {CHECKOUT} refs/tags/v7.0.0 refs/tags/v7.0.0^{{}}: attempt 1/{checker.PROCESS_ATTEMPTS} "
+                   f"failed (exit {checker.TIMED_OUT}: TimeoutExpired); attempt 2 in {checker.RETRY_WAIT_SECONDS[0]} s"]
+
+
+def test_prove_retries_a_network_error_exit_and_the_image_probe(tmp_path, monkeypatch, capsys):
+    failures = {CHECKOUT_READ: 2, PYTHON_READ: 2}
+    processes = _flaky(monkeypatch, failures, error=(128, "fatal: unable to access 'x': Could not resolve host: github.com\n"))
+    _lines, problems = _prove(_pinned_tree(tmp_path))
+    assert problems == []
+    assert processes.calls.count(list(CHECKOUT_READ)) == 3 and processes.calls.count(list(PYTHON_READ)) == 3
+    assert len(capsys.readouterr().err.splitlines()) == 4
+    # A registry error of the same shape on the digest probe is retried the same way.
+    processes = _flaky(monkeypatch, {PYTHON_READ: 1}, error=(1, "ERROR: failed to do request: Head x: net/http: TLS handshake timeout\n"))
+    _lines, problems = _prove(_pinned_tree(tmp_path / "tls"))
+    assert problems == [] and processes.calls.count(list(PYTHON_READ)) == 2
+
+
+def test_prove_fails_after_three_timed_out_reads(tmp_path, monkeypatch, capsys):
+    processes = _flaky(monkeypatch, {CHECKOUT_READ: 99})
+    root = _pinned_tree(tmp_path)
+    _lines, problems = _prove(root)
+    assert checker.PROCESS_ATTEMPTS == 3
+    assert processes.calls.count(list(CHECKOUT_READ)) == 3
+    assert problems == [f".github/workflows/x.yml:11: actions/checkout@{SHA} # v7.0.0: prove: git ls-remote failed (exit "
+                        f"{checker.TIMED_OUT}): TimeoutExpired: Command '{list(CHECKOUT_READ)}' timed out after "
+                        f"{processes.timeouts[-1]} seconds"]
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) == 3 and err[-1].startswith(f"retry: git ls-remote {CHECKOUT} ") and err[-1].endswith(
+        f"attempt 3/3 failed (exit {checker.TIMED_OUT}: TimeoutExpired); giving up")
+    for name, value in (("REPO_ROOT", root), ("EXEMPTIONS", ()), ("DOCKERFILES", FIXTURE_DOCKERFILES)):
+        monkeypatch.setattr(checker, name, value)
+    _flaky(monkeypatch, {CHECKOUT_READ: 99})
+    assert checker.main(["--prove"]) == 1
+    assert "supply-chain proof: 1 problem(s)" in capsys.readouterr().out
+
+
+def test_a_read_that_answered_is_never_retried(tmp_path, monkeypatch):
+    # A wrong SHA (exit 0, another commit), a missing tag (exit 0, no entry), an unknown repository (exit 128, not found),
+    # a missing digest (exit 1, not found) and a missing program (exit 127) each fail at once: one call, no wait.
+    processes = _flaky(monkeypatch, {})
+    _lines, problems = _prove(_pinned_tree(tmp_path, checkout=f"{SHA_B} # v7.0.0"))
+    assert len(problems) == 1 and "not the pinned" in problems[0]
+    assert processes.calls.count(list(CHECKOUT_READ)) == 1 and processes.clock.sleeps == []
+    tags = {CHECKOUT: {"refs/tags/v7": SHA}, CODEQL: TAGS[CODEQL]}
+    processes = _flaky(monkeypatch, {}, tags=tags)
+    _lines, problems = _prove(_pinned_tree(tmp_path / "tag"))
+    assert len(problems) == 1 and "tag v7.0.0 not found" in problems[0] and processes.calls.count(list(CHECKOUT_READ)) == 1
+    images = {reference: DIGEST for reference in INSPECTED if not reference.startswith("python@")}
+    processes = _flaky(monkeypatch, {}, tags={CODEQL: TAGS[CODEQL]}, images=images)
+    _lines, problems = _prove(_pinned_tree(tmp_path / "gone"))
+    assert len(problems) == 2 and processes.clock.sleeps == []
+    assert processes.calls.count(list(CHECKOUT_READ)) == 1 and processes.calls.count(list(PYTHON_READ)) == 1
+
+    def missing(argv, **kwargs):
+        processes.calls.append(list(argv))
+        raise FileNotFoundError(2, "No such file or directory", argv[0])
+
+    processes = _flaky(monkeypatch, {})
+    monkeypatch.setattr(checker, "subprocess", SimpleNamespace(run=missing, TimeoutExpired=subprocess.TimeoutExpired))
+    code, _out, err = checker.read_process(list(CHECKOUT_READ))
+    assert code == 127 and err.startswith("FileNotFoundError") and len(processes.calls) == 1 and processes.clock.sleeps == []
+
+
+def test_a_retry_never_turns_a_mismatch_into_a_pass(tmp_path, monkeypatch):
+    # A timeout, then an answer: the answer is judged exactly as a first answer is. A wrong SHA still fails.
+    processes = _flaky(monkeypatch, {CHECKOUT_READ: 1})
+    _lines, problems = _prove(_pinned_tree(tmp_path, checkout=f"{SHA_B} # v7.0.0"))
+    assert problems == [f".github/workflows/x.yml:11: actions/checkout@{SHA_B} # v7.0.0: prove: tag v7.0.0 is commit {SHA}, "
+                        f"not the pinned {SHA_B}"]
+    assert processes.calls.count(list(CHECKOUT_READ)) == 2
+    # A not-found answer is never transient, whatever else its stderr says.
+    for code, err in ((128, "fatal: repository 'x' not found\n"), (1, "ERROR: x: not found\n"), (1, "manifest unknown: i/o timeout\n"),
+                      (128, "fatal: unable to access 'x': The requested URL returned error: 404\n"), (127, "FileNotFoundError: git\n"),
+                      (0, ""), (1, "ERROR: unauthorized: authentication required\n")):
+        assert not checker.transient(code, err), (code, err)
+    for code, err in ((checker.TIMED_OUT, "TimeoutExpired: x"), (128, "fatal: unable to access 'x': Could not resolve host: github.com"),
+                      (128, "fatal: unable to access 'x': Failed to connect to github.com port 443"), (128, "error: RPC failed; curl 56"),
+                      (128, "fatal: the remote end hung up unexpectedly"), (128, "fatal: unable to access 'x': The requested URL returned error: 503"),
+                      (1, "ERROR: x: dial tcp: lookup registry-1.docker.io: i/o timeout"), (1, "ERROR: x: connection reset by peer"),
+                      (1, "ERROR: x: 429 Too Many Requests"), (1, "ERROR: x: toomanyrequests: rate limit")):
+        assert checker.transient(code, err), (code, err)
+
+
+def test_the_retries_keep_within_the_time_bound(tmp_path, monkeypatch, capsys):
+    # Every attempt's timeout fits in what is left of the read's budget, and the attempts and waits of one read never
+    # exceed PROCESS_BUDGET_SECONDS: with every attempt timing out, the read ends within the budget.
+    assert checker.PROCESS_BUDGET_SECONDS < checker.PROCESS_ATTEMPTS * checker.PROCESS_TIMEOUT_SECONDS + sum(checker.RETRY_WAIT_SECONDS)
+    processes = _flaky(monkeypatch, {CHECKOUT_READ: 99})
+    code, _out, _err = checker.read_process(list(CHECKOUT_READ))
+    assert code == checker.TIMED_OUT and processes.clock.now <= checker.PROCESS_BUDGET_SECONDS
+    assert all(0 < timeout <= checker.PROCESS_TIMEOUT_SECONDS for timeout in processes.timeouts) and len(processes.timeouts) == 3
+    assert processes.timeouts[-1] == checker.PROCESS_BUDGET_SECONDS - 2 * checker.PROCESS_TIMEOUT_SECONDS - sum(checker.RETRY_WAIT_SECONDS)
+    # A budget too small for another attempt after the wait stops early instead of overrunning.
+    monkeypatch.setattr(checker, "PROCESS_BUDGET_SECONDS", checker.PROCESS_TIMEOUT_SECONDS + 10)
+    processes = _flaky(monkeypatch, {CHECKOUT_READ: 99})
+    capsys.readouterr()
+    code, _out, _err = checker.read_process(list(CHECKOUT_READ))
+    assert code == checker.TIMED_OUT and len(processes.timeouts) == 1 and processes.clock.sleeps == []
+    assert processes.clock.now <= checker.PROCESS_BUDGET_SECONDS
+    assert capsys.readouterr().err.strip().endswith("giving up (the read's time budget is spent)")
+
+
 # --- Node major (E17g) -----------------------------------------------------------------------------------------------
 
 NODE_FROM = re.compile(r"(?im)^FROM\s+node:(?P<major>[^-@\s:]+)-alpine(?:@sha256:[0-9a-f]{64})?(?:\s|$)")

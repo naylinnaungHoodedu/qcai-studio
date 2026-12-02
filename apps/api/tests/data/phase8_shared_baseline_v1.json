@@ -4981,7 +4981,18 @@
       "NPM_SBOM": "93442d3df155ab882598fbcb9af2a228a42a9371af4a0706ace8f0f4eff4ab24",
       "SBOM_TOOLS": "f098c963b49ebed568949c0e5531d6c2a2171647a77cb744d57c4ce3abdc4c60",
       "_sbom_wiring_problems": "df8d0bb94da5ea836028bab78e5458442f1aac7134fc4192c56b3a62577d58e1",
-      "test_ci_generates_checks_and_uploads_both_sboms": "380586bda4844fb4f6b51970fcf08c933cb698d6f554a6ef72fa56f98acf9a3e"
+      "test_ci_generates_checks_and_uploads_both_sboms": "380586bda4844fb4f6b51970fcf08c933cb698d6f554a6ef72fa56f98acf9a3e",
+      "_Clock": "f3edf874c528c42a8b59f9143c0d92b0b40c2a684c2978ff41f8812bb40462f9",
+      "_FlakyProcesses": "8f9ab35244465ee8dfef418c50f6b24e95e33a2f3ef6ba5eb8387f4de52fdc6d",
+      "CHECKOUT_READ": "77b88ed834cbed6db1a0a120ebc57b12066055c169d386152da00e6c868335a7",
+      "PYTHON_READ": "7d7d08ee460bab2592e80b4f8569a3f50eba0a3e61f6238c43123d7a76b3ebcd",
+      "_flaky": "fe9498f5c6cb2e8e584387bae233171667e7224170999adc1061bd349d3bdb4c",
+      "test_prove_retries_a_timed_out_read_and_then_proves": "2bb7649430bea5a360865f3883cd9f18b460408790a8199996c79561f9f9268c",
+      "test_prove_retries_a_network_error_exit_and_the_image_probe": "ae184b0903bbba2f9c9d15562f1f061671994e486ba8c57f16f8b66074ad77e8",
+      "test_prove_fails_after_three_timed_out_reads": "579c8389407de5cf3f811f8c7adf417075c3eaaa19d55b43af181fee76353742",
+      "test_a_read_that_answered_is_never_retried": "39a18953677f25272f79f36387636745dfd219da42609579a55dc4e150035d74",
+      "test_a_retry_never_turns_a_mismatch_into_a_pass": "04f37a089394e85fa05cafcf3bf62726d0edf807db5b99807d501a09be07ad82",
+      "test_the_retries_keep_within_the_time_bound": "f337e647b5362e4f037c13fadefcc11afbc1c43bb133724c3dd783e4ecbe4408"
     },
     "test_check_sbom.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
