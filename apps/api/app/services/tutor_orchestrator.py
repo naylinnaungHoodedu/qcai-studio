@@ -11,11 +11,18 @@ decision for V1's comparison. Conflicting quotations (V1.7) are labelled by the 
 the package's conflict policy is disclose, and otherwise withheld by the guard (AC-4-6). A stored reply that
 read_thread shows again carries the V1.7 labels the package in force at read time gives its turn's citations, whether
 or not the panel is on (Phase 4 spec 4.15 item 3; nothing stores the labels shown at delivery, DI-68).
+
+P2-12-D-18 (grounded only; an owner override of D-19 for the tutor surface, effective only while TUTOR_CLAUDE_MODE is
+grounded): a candidate that the assistant built from a validated Claude outcome (provider "anthropic") is delivered as
+Claude wrote it, after its citations are re-checked against the span registry; the legacy guard's V1.2 verbatim binding
+is not applied to it. Every other candidate is contained and guarded exactly as above. With the mode off (the default)
+this module behaves as before.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import dataclasses
 import logging
 from uuid import uuid4
 
@@ -34,12 +41,14 @@ from app.schemas import (
     AssistantChatRequest,
     AssistantChatResponse,
     EvidenceConflict,
+    GroundedClaim,
     TutorMessageRead,
     TutorThreadDetail,
     TutorThreadRead,
 )
 from app.services.answer_history import WITHDRAWN_ANSWER, stored_before_containment
-from app.services.contained_answers import ContainedAnswer, contain_answer
+from app.gateway import claude_tutor
+from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, ContainedAnswer, contain_answer
 from app.services.evidence_panel import build_evidence_panel, panel_conflicts, stored_conflicts
 from app.services.ledger import LegacyDelivery, LegacyPreparationFailed, legacy_delivery_for, preparation_failed
 from app.services.retrieval_metrics import record_citations
@@ -96,7 +105,8 @@ def _withdrawn(message: TutorMessage) -> bool:
     return message.role == "assistant" and stored_before_containment(message.created_at)
 
 
-def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | None = None) -> TutorMessageRead:
+def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | None = None,
+                  generated_by: str | None = None) -> TutorMessageRead:
     # A reply the uncontained build stored is withheld; the learner's own messages stay (R-16).
     withdrawn = _withdrawn(message)
     return TutorMessageRead(
@@ -106,7 +116,43 @@ def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | Non
         created_at=message.created_at,
         withdrawn=withdrawn,
         conflicts=None if withdrawn else conflicts,
+        generated_by=None if withdrawn else generated_by,
     )
+
+
+def _claude_ledger_view(contained: ContainedAnswer) -> ContainedAnswer:
+    """What the legacy ledger record of a delivered Claude answer holds as claims (P2-12-D-18; the ledger-entry-v1
+    contract, which this module does not own, requires an answer to have claims): one row per cited passage, that
+    passage's own corpus text (the excerpt) bound to its span id. These rows are the CITED EVIDENCE, not claims Claude
+    made and nothing verified: none is marked supported, and the record names the Claude generator (claude-grounded-v1),
+    its prompt hash and the model that answered (ledger.build_legacy_entry), so no reader takes them for the extractive
+    generator's quotations. Claude's text is never ledgered (only its sha256); the learner's response and the turn row
+    keep no claims."""
+    if contained.decision != "answer":
+        return contained
+    claims = [GroundedClaim(text=" ".join(citation.excerpt.split()), cited_span_ids=[citation.span_id], supported=False)
+              for citation in contained.citations if citation.span_id and citation.excerpt.strip()]
+    return dataclasses.replace(contained, claims=claims)
+
+
+def _reply_generators(db: Session, thread_id: str, messages: list[TutorMessage]) -> dict[str, str]:
+    """P2-12-D-18: the id of each stored reply that Claude generated, mapped to "anthropic", so the thread read labels it
+    as the live reply was labelled. A reply's turn is found as _reply_conflicts finds it; only turns with provider
+    "anthropic" are read, so a thread without one costs one empty query."""
+    replies = [message for message in messages if message.role == "assistant" and not _withdrawn(message)]
+    if not replies:
+        return {}
+    stamps = db.scalars(
+        select(TutorTurn.created_at)
+        .where(TutorTurn.thread_id == thread_id, TutorTurn.provider == claude_tutor.PROVIDER, TutorTurn.decision == "answer")
+        .limit(THREAD_TURNS)
+    ).all()
+    generated = {_as_utc(stamp) for stamp in stamps}
+    return {
+        reply.id: claude_tutor.PROVIDER
+        for reply in replies
+        if _as_utc(reply.created_at) - MESSAGE_TICK in generated
+    }
 
 
 def _reply_conflicts(db: Session, thread_id: str, messages: list[TutorMessage], package) -> dict[str, list[EvidenceConflict]]:
@@ -171,41 +217,68 @@ class TutorOrchestrator:
         ).all())
         # AC-4-6 where a reply is shown again: its V1.7 labels, whatever EVIDENCE_PANEL_ENABLED says (spec 4.15).
         conflicts = _reply_conflicts(db, thread.id, messages, get_config_package(self.settings))
+        generators = _reply_generators(db, thread.id, messages)
         return TutorThreadDetail(
             **self._thread_read(thread).model_dump(),
-            messages=[_message_read(message, conflicts.get(message.id)) for message in messages],
+            messages=[_message_read(message, conflicts.get(message.id), generators.get(message.id)) for message in messages],
         )
 
     def chat(
         self, db: Session, user: AuthUser, payload: AssistantChatRequest, *, presentation_plan: str | None = None
     ) -> AssistantChatResponse:
+        # P2-12-D-18: while TUTOR_CLAUDE_MODE is grounded the assistant may call Claude, so a new thread is written only
+        # after the candidate exists: the turn's transaction holds no pending write during that call.
+        generating = claude_tutor.mode_enabled(getattr(self.assistant, "claude_settings", None))
         thread = self._require_thread(db, user, payload.thread_id) if payload.thread_id else None
-        if thread is None:
+        new_thread = thread is None
+        if new_thread:
             thread = TutorThread(id=f"thread-{uuid4()}", user_id=user.user_id, title=_thread_title(payload.message))
-            db.add(thread)
-            db.flush()
+            if not generating:
+                db.add(thread)
+                db.flush()
 
         resolved_query, history = self._resolve_query(db, thread, payload.message, payload.history)
-        # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41).
+        # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41). P2-12-D-18: only
+        # while TUTOR_CLAUDE_MODE is grounded does the assistant also get the learner's id, which keys their daily Claude
+        # turn count and is never sent.
+        extra = {"principal": user.user_id} if generating else {}
         candidate = self.assistant.chat(
             resolved_query,
             lesson_slug=payload.lesson_slug,
             page_path=payload.page_path,
             history=history,
             top_k=payload.top_k,
+            **extra,
         )
+        if new_thread and generating:
+            db.add(thread)
+            db.flush()
 
-        # Decision D-19, enforced here whatever the assistant returned: only verbatim approved spans or
-        # an abstention reach the learner, never candidate.answer itself.
         registry = get_corpus_registry(self.settings)
-        contained = contain_answer(candidate.citations, registry, self._span_registry(), settings=self.settings)
-        # Plan Phase 4 L: V1.1 and V1.2 stay enforced on every delivery path, in every V1_PIPELINE mode (no flag).
-        # AC-4-6: conflicting quotations are labelled by the evidence panel when it is shown and the package's conflict
-        # policy is disclose, else withheld (V1.7); when read_thread shows the stored reply again, and the ledger route
-        # its record, each labels it by the package in force at read time.
         package = get_config_package(self.settings)
-        contained = guard_contained(contained, store=self._store(), package=package, surface="tutor",
-                                    disclosure_shown=self.settings.evidence_panel_enabled).contained
+        generated = self._claude_candidate(candidate)
+        # The provider, model and retrieval mode follow the decision delivered: a Claude candidate whose citations no
+        # longer resolve is today's abstention and is labelled as one.
+        provider, model, retrieval_mode = candidate.provider, candidate.model, candidate.retrieval_mode
+        if generated:
+            # P2-12-D-18 (an owner override of D-19 for the tutor surface while TUTOR_CLAUDE_MODE is grounded): a
+            # validated grounded Claude answer is delivered as written. Its citations are re-checked against the span
+            # registry (the V1.1 idea); V1.2 verbatim binding, which a paraphrase always fails, is not applied to it.
+            contained = self._claude_contained(candidate)
+            if contained.decision != "answer":
+                generated = False
+                provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
+        else:
+            # Decision D-19, enforced here whatever the assistant returned: only verbatim approved spans or
+            # an abstention reach the learner, never candidate.answer itself.
+            contained = contain_answer(candidate.citations, registry, self._span_registry(), settings=self.settings)
+            # Plan Phase 4 L: V1.1 and V1.2 stay enforced on every contained delivery, in every V1_PIPELINE mode (no
+            # flag); P2-12-D-18 overrides this only for a validated Claude answer, above. AC-4-6: conflicting
+            # quotations are labelled by the evidence panel when it is shown and the package's conflict policy is
+            # disclose, else withheld (V1.7); when read_thread shows the stored reply again, and the ledger route its
+            # record, each labels it by the package in force at read time.
+            contained = guard_contained(contained, store=self._store(), package=package, surface="tutor",
+                                        disclosure_shown=self.settings.evidence_panel_enabled).contained
         record_citations("tutor", len(contained.citations), contained.dropped_unresolved, 0)
         turn_id = f"turn-{uuid4()}"
         user_message_id = f"message-{uuid4()}"
@@ -229,9 +302,9 @@ class TutorOrchestrator:
                 thread_id=thread.id,
                 user_id=user.user_id,
                 resolved_query=resolved_query,
-                retrieval_mode=candidate.retrieval_mode,
-                provider=candidate.provider,
-                model=candidate.model,
+                retrieval_mode=retrieval_mode,
+                provider=provider,
+                model=model,
                 decision=contained.decision,
                 decision_reason=contained.reason,
                 citations=[citation.model_dump() for citation in contained.citations],
@@ -251,9 +324,9 @@ class TutorOrchestrator:
         response = AssistantChatResponse(
             answer=contained.answer,
             citations=contained.citations,
-            retrieval_mode=candidate.retrieval_mode,
-            provider=candidate.provider,
-            model=candidate.model,
+            retrieval_mode=retrieval_mode,
+            provider=provider,
+            model=model,
             grounded=contained.grounded,
             thread_id=thread.id,
             turn_id=turn_id,
@@ -261,34 +334,88 @@ class TutorOrchestrator:
             decision_reason=contained.reason,
             claims=contained.claims,
         )
-        if self.settings.evidence_panel_enabled:
+        # The evidence panel describes a contained answer (extractive only); a Claude answer has none.
+        if self.settings.evidence_panel_enabled and not generated:
             response.evidence = build_evidence_panel(
-                decision=contained.decision, citations=contained.citations, retrieval_mode=candidate.retrieval_mode, settings=self.settings,
+                decision=contained.decision, citations=contained.citations, retrieval_mode=retrieval_mode, settings=self.settings,
                 conflicts=panel_conflicts(contained, package),
             )
         response._followups = TurnFollowups(
-            legacy=self._legacy_followup(turn_id, candidate, contained, registry),
+            legacy=self._legacy_followup(turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
+                                         provider=provider, model=model, retrieval_mode=retrieval_mode,
+                                         generator_id=claude_tutor.GENERATOR_ID if generated else None),
             shadow=self._shadow_followup(turn_id, thread.id, user_message_id, payload.lesson_slug, presentation_plan,
                                          legacy_decision=contained.decision, db=db, learner=user),
         )
         return response
 
+    # --- P2-12-D-18: a grounded Claude answer ---
+
+    def _claude_candidate(self, candidate: AssistantChatResponse) -> bool:
+        """Whether this candidate is a validated Claude answer to deliver: provider "anthropic", the outcome the gateway
+        module validated attached (never serialised, so no request can forge it), and TUTOR_CLAUDE_MODE grounded now.
+        Any other candidate, a provider-labelled one included, is contained as before."""
+        outcome = getattr(candidate, "_claude", None)
+        return (
+            candidate.provider == claude_tutor.PROVIDER
+            and outcome is not None
+            and outcome.decision == "answer"
+            and claude_tutor.mode_enabled(getattr(self.assistant, "claude_settings", None))
+        )
+
+    @staticmethod
+    def _extractive_mode(candidate: AssistantChatResponse) -> str:
+        """The retrieval mode today's path labels a turn with (TeachingAssistantService.chat): the retrieval's mode and
+        the extractive generator, in place of a Claude candidate's generator id."""
+        mode = getattr(getattr(candidate, "_retrieval", None), "mode", None)
+        if not isinstance(mode, str) or not mode:
+            suffix = f"-{claude_tutor.GENERATOR_ID}"
+            mode = candidate.retrieval_mode.removesuffix(suffix)
+        return f"{mode}-{EXTRACTIVE_MODE}"
+
+    def _claude_contained(self, candidate: AssistantChatResponse) -> ContainedAnswer:
+        """The delivered form of a Claude answer: its text as written and its cited passages, each of which must still
+        resolve in the span registry (it exists, the hash matches, it is public, it is not a video chapter) and be one
+        the outcome cited; else today's abstention."""
+        outcome = candidate._claude
+        spans = self._span_registry()
+        cited = set(outcome.cited_span_ids)
+        citations = list(candidate.citations)
+        resolved = bool(citations) and all(
+            citation.source_kind != "video"
+            and citation.span_id in cited
+            and (record := spans.get(citation.span_id)) is not None
+            and record.content_hash == citation.content_hash
+            and record.plane == "public"
+            for citation in citations
+        )
+        if not resolved or not candidate.answer.strip():
+            return ContainedAnswer(answer=ABSTENTION, decision="abstain", reason="claude_citation_unresolved")
+        return ContainedAnswer(answer=candidate.answer, decision="answer", reason=outcome.reason, citations=citations,
+                               claims=[], grounded=False)
+
     # --- Phase 3 follow-ups: prepared here, run by the route after the commit (tutor_followups) ---
 
     def _legacy_followup(
-        self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry
+        self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry, *,
+        provider: str | None = None, model: str | None = None, retrieval_mode: str | None = None, generator_id: str | None = None,
     ) -> LegacyDelivery | LegacyPreparationFailed | None:
         """The turn's legacy record, prepared before the commit. Nothing is counted here: the route's
         run_turn_followups counts the attempt (and a preparation failure) only once the turn has committed, so a turn
-        that rolls back never lowers the ledger coverage SLI (spec 18.7 E5)."""
+        that rolls back never lowers the ledger coverage SLI (spec 18.7 E5). provider, model and retrieval_mode are the
+        delivered decision's (the candidate's when not given); generator_id names a delivered Claude answer's generator
+        (claude-grounded-v1), None on today's contained path."""
         if not self.settings.tutor_ledger_enabled:
             return None
         try:
-            return self._legacy_delivery(turn_id, candidate, contained, registry)
+            return self._legacy_delivery(turn_id, candidate, contained, registry, provider=provider, model=model,
+                                         retrieval_mode=retrieval_mode, generator_id=generator_id)
         except Exception as exc:  # noqa: BLE001 - a lost record is counted after the commit (plan L stop); the answer is unchanged
             return preparation_failed(exc, contained=contained, retrieval=getattr(candidate, "_retrieval", None), surface="tutor")
 
-    def _legacy_delivery(self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry) -> LegacyDelivery:
+    def _legacy_delivery(self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry, *,
+                         provider: str | None = None, model: str | None = None, retrieval_mode: str | None = None,
+                         generator_id: str | None = None) -> LegacyDelivery:
         store = self._store()
         retrieval = getattr(candidate, "_retrieval", None)
         return legacy_delivery_for(
@@ -297,11 +424,12 @@ class TutorOrchestrator:
             retrieval=retrieval if retrieval is not None and isinstance(getattr(retrieval, "results", None), list) else None,
             store=store,
             registry=registry,
-            retrieval_mode=candidate.retrieval_mode,
-            provider=candidate.provider,
-            model=candidate.model,
+            retrieval_mode=retrieval_mode if retrieval_mode is not None else candidate.retrieval_mode,
+            provider=provider if provider is not None else candidate.provider,
+            model=model if model is not None else candidate.model,
             policy_version=self.settings.grounding_policy_version,
             surface="legacy",
+            generator_id=generator_id,
         )
 
     def _shadow_followup(

@@ -21,6 +21,7 @@ from app.core.config_package import ConfigPackageError, get_config_package
 from app.core.corpus_governance import CorpusGovernanceError, DriftReport, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
+from app.gateway import claude_tutor
 from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
 from app.core.rate_limit import limiter
@@ -592,6 +593,8 @@ async def log_http_request(request: Request, call_next):
     # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
     # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
     started = time.perf_counter()
+    # P2-12-D-18: when the API received the request, for a tutor turn's Claude deadline (claude_tutor.turn_clock).
+    request.state.monotonic_started = time.monotonic()
     status = 500
     try:
         response = await call_next(request)
@@ -677,7 +680,10 @@ async def database_error_handler(request: Request, exc: DBAPIError):
 @app.get("/health")
 def healthcheck():
     # `commit` lets a deployment record be checked against what actually serves (AC-1-7).
-    return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha}
+    # P2-12-D-18: "claude_tutor": "grounded" only while a tutor turn may wait for Claude (the web proxy then waits 45 s
+    # for a tutor turn); absent otherwise, so with the mode off this body is unchanged.
+    return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha,
+            **claude_tutor.health_report()}
 
 
 def _build_fields() -> dict:

@@ -379,6 +379,9 @@ class AssistantChatResponse(BaseModel):
     # Never serialised: the turn's ledger and shadow follow-ups, and the retrieval behind a contained answer.
     _followups: Any = PrivateAttr(default=None)
     _retrieval: Any = PrivateAttr(default=None)
+    # Never serialised: the validated Claude outcome behind a provider "anthropic" candidate (P2-12-D-18). The
+    # orchestrator delivers such a candidate only when this is set and TUTOR_CLAUDE_MODE is grounded.
+    _claude: Any = PrivateAttr(default=None)
 
 
 class TutorTurnRequest(BaseModel):
@@ -479,6 +482,9 @@ class TutorMessageRead(BaseModel):
     # Phase 4 (V1.7, AC-4-6): on a stored reply whose quoted passages conflict, their labels (the evidence panel's
     # rule over the reply's turn's citations); omitted otherwise, so the message keeps its keys.
     conflicts: list[EvidenceConflict] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # P2-12-D-18: "anthropic" on a stored reply that Claude generated (its turn's provider), so the thread read labels it
+    # again; omitted otherwise, so every other message keeps its keys.
+    generated_by: Literal["anthropic"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TutorThreadDetail(TutorThreadRead):

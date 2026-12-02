@@ -42,7 +42,7 @@ from datetime import UTC, date, datetime
 import logging
 from typing import Any
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -146,6 +146,16 @@ class _Crossed(Exception):
     """A window cannot cover the reservation: the transaction rolls back, so no window is spent."""
 
 
+@dataclass(frozen=True)
+class BudgetCharge:
+    """What one reservation charged (DatabaseBudget.reserve_charge): the registry and the UTC day whose row it spent.
+    Every later release or overrun of that reservation names this day, so a call that settles after midnight gives back
+    to (or charges) the day it reserved from, never the day it settles on."""
+
+    registry: str
+    day: date
+
+
 class DatabaseBudget:
     """A daily budget shared by every instance of one registry (the DailyBudget interface), with package v9's provider
     day and registry month windows when windows is given (the module docstring)."""
@@ -165,10 +175,10 @@ class DatabaseBudget:
         row = connection.execute(select(table.c.spent, table.c.alerted).where(table.c.registry == self.registry, table.c.day == day)).first()
         return (int(row.spent), bool(row.alerted)) if row else (0, False)
 
-    def _windows_for(self, provider: str | None) -> list[_Window]:
+    def _windows_for(self, provider: str | None, day: date | None = None) -> list[_Window]:
         """The windows a cost of this provider spends from: the registry's day, then (with windows) the provider's day
-        (when a provider is named) and the registry's month."""
-        day = self.today()
+        (when a provider is named) and the registry's month. day is the UTC day (today unless a charge names one)."""
+        day = day if day is not None else self.today()
         found = [_Window("day", None, _budget_table(), {"registry": self.registry, "day": day.isoformat()}, self.daily_units)]
         if self.windows is not None:
             windows = _window_table()
@@ -198,8 +208,17 @@ class DatabaseBudget:
     def reserve(self, cost: int, provider: str | None = None) -> bool:
         """Spend cost from every window of the provider's calls in one transaction, or from none: a window the cost
         would cross refuses the reservation (False), and its exhausted flag is set (mark_exhausted)."""
+        return self._reserve(cost, provider, self.today())
+
+    def reserve_charge(self, cost: int) -> BudgetCharge | None:
+        """reserve(cost) on the registry's day, returning the charge (the day it spent) or None when refused. A caller
+        that later releases or overruns part of the cost passes the charge, so the same day's row is adjusted."""
+        day = self.today()
+        return BudgetCharge(self.registry, day) if self._reserve(cost, None, day) else None
+
+    def _reserve(self, cost: int, provider: str | None, day: date) -> bool:
         table = _budget_table()
-        windows = self._windows_for(provider)
+        windows = self._windows_for(provider, day)
         numerator, denominator = self.alert
         where = windows[0].where()
         alerted = None
@@ -224,6 +243,51 @@ class DatabaseBudget:
                            extra={FIELDS: {"event": "gateway.budget_alert", "share": f"{numerator}/{denominator}",
                                            "daily_units": self.daily_units, "spent": int(alerted)}})
         return True
+
+    def _charged_day(self, charge: BudgetCharge | None) -> date:
+        if charge is None:
+            return self.today()
+        if charge.registry != self.registry:
+            raise ValueError("a charge is released only by its own registry's budget")
+        return charge.day
+
+    def release(self, units: int, charge: BudgetCharge | None = None) -> None:
+        """Give back units a reservation did not use (the Claude tutor settles its worst-case reservation to the
+        reported usage; app.gateway.claude_tutor): the registry's row of the charge's day (today when no charge is
+        named), never below 0. A budget with package windows never releases (their reservations are exact), so this
+        refuses one."""
+        if self.windows is not None:
+            raise ValueError("a budget with windows does not release units")
+        units = int(units)
+        day = self._charged_day(charge)
+        if units <= 0:
+            return
+        table = _budget_table()
+        where = self._windows_for(None, day)[0].where()
+        with _engine().begin() as connection:
+            connection.execute(update(table).where(*where)
+                               .values(spent=case((table.c.spent > units, table.c.spent - units), else_=0)))
+
+    def overrun(self, units: int, charge: BudgetCharge) -> None:
+        """Record units a call used beyond its reservation on the charge's day, whatever the cap, and close that day:
+        its spent becomes at least daily_units, so no further reservation of the day succeeds (the Claude tutor's
+        accounting-overrun stop). Logs gateway.budget_exhausted for the day."""
+        if self.windows is not None:
+            raise ValueError("a budget with windows does not record an overrun")
+        units = max(int(units), 0)
+        day = self._charged_day(charge)
+        table = _budget_table()
+        window = self._windows_for(None, day)[0]
+        with _engine().begin() as connection:
+            self._ensure(connection, window)
+            raised = table.c.spent + units
+            spent = connection.execute(update(table).where(*window.where())
+                                       .values(spent=case((raised > self.daily_units, raised), else_=self.daily_units),
+                                               exhausted=True)
+                                       .returning(table.c.spent)).scalar_one()
+        LOGGER.warning("A gateway budget window is spent; calls that it cannot cover are refused",
+                       extra={FIELDS: {"event": "gateway.budget_exhausted", "registry": self.registry, "window": "day",
+                                       "provider": None, "units": self.daily_units, "spent": int(spent)}})
 
     def mark_exhausted(self, cost: int, provider: str | None = None) -> int:
         """An eligibility check found a remainder below cost: set the exhausted flag of each window with units > 0 that

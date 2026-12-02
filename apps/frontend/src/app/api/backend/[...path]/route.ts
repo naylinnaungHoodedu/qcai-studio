@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { stringifyCookie } from "next/dist/server/web/spec-extension/cookies";
 
 import { getAuthorizationHeaderFromRequest } from "@/lib/auth";
+import { claudeTutorReportedGrounded } from "@/lib/claude-tutor-status";
 import {
   CLIENT_ADDRESS_HEADER_NAME,
   applyGuestSessionToHeaders,
@@ -29,6 +30,13 @@ const ENABLE_DEMO_AUTH =
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
 const SOURCE_ASSET_UPSTREAM_TIMEOUT_MS = 45000;
 const PUBLIC_WEB_VITALS_UPSTREAM_TIMEOUT_MS = 15000;
+// A tutor turn may wait for Claude (P2-12-D-18) only while the API reports the grounded Claude tutor on its /health
+// ("claude_tutor": "grounded"): the API then bounds that call at 40 s (a hard deadline on a worker thread, no SDK retry),
+// so the proxy waits a little longer for a tutor turn. Otherwise (the mode off, the field absent, or /health not
+// answering) a tutor turn has the default 8 s, exactly as before P2-12-D-18. The report is read at most once a minute,
+// with a 2 s bound; a failed read keeps the last report. Still one attempt: a turn is never re-posted.
+const TUTOR_TURN_UPSTREAM_TIMEOUT_MS = 45000;
+const TUTOR_TURN_PATHS = new Set(["/assistant/chat", "/tutor/turns"]);
 const RETRYABLE_UPSTREAM_STATUSES = new Set([500, 502, 503, 504]);
 const RETRYABLE_UPSTREAM_DELAY_MS = 150;
 const NO_STORE_HEADERS = {
@@ -43,12 +51,15 @@ function buildTargetUrl(pathParts: string[], request: NextRequest): string {
   return url.toString();
 }
 
-function resolveUpstreamTimeoutMs(path: string): number {
+async function resolveUpstreamTimeoutMs(path: string): Promise<number> {
   if (path.startsWith("/source-assets/")) {
     return SOURCE_ASSET_UPSTREAM_TIMEOUT_MS;
   }
   if (path === "/analytics/public-web-vitals") {
     return PUBLIC_WEB_VITALS_UPSTREAM_TIMEOUT_MS;
+  }
+  if (TUTOR_TURN_PATHS.has(path) && (await claudeTutorReportedGrounded(API_BASE_URL))) {
+    return TUTOR_TURN_UPSTREAM_TIMEOUT_MS;
   }
   return DEFAULT_UPSTREAM_TIMEOUT_MS;
 }
@@ -164,7 +175,7 @@ async function proxyRequest(
   }
 
   const targetUrl = buildTargetUrl(path, request);
-  const upstreamTimeoutMs = resolveUpstreamTimeoutMs(normalizedPath);
+  const upstreamTimeoutMs = await resolveUpstreamTimeoutMs(normalizedPath);
   const maxAttempts = resolveMaxUpstreamAttempts(normalizedPath, method);
   let lastError: unknown;
   let upstream: Response | null = null;
