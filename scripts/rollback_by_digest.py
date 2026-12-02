@@ -20,6 +20,11 @@ It refuses (exit 1, nothing printed as a plan) when:
     list arrives with slice 11-D; until then a missing file is an empty list. A file that cannot be read as a list of
     withdrawals is refused, never treated as empty.
 Rollback order: the API first, then the frontend (deployment.md, Phase 4).
+For qcai-api, a target whose record names no asset_source (every record before V-1, and a V-1 image always reports it)
+is a pre-V-1 image, which refuses ASSET_SOURCE=mount at start-up in every environment. Step 1 (`gcloud run deploy --image`)
+keeps the service's environment, so the plan puts a step 0 first: set ASSET_SOURCE=checkout on the service and confirm
+/ready, before the digest deploy (V1-R3-01). A revision-name rollback to a pre-V-1 revision keeps that revision's own
+environment and needs no step 0.
 
 Run: python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest.json> [--records deploy/records]
 """
@@ -153,8 +158,23 @@ def plan(
             f"  withdrawals: none of the {len(withdrawals)} listed is approved by the target manifest"
             + ("" if corpus_version else " (the record names no corpus_version: confirm the manifest is the target commit's)")
         )
+    pre_v1_api = service == "qcai-api" and not ready.get("asset_source")
+    if service == "qcai-api":
+        lines.append(
+            f"  asset_source: {ready['asset_source']}" if ready.get("asset_source")
+            else "  asset_source: not recorded (a pre-V-1 image: it refuses ASSET_SOURCE=mount, so step 0 comes first)"
+        )
+    lines.append("Steps (an operator runs each, after the approvals):")
+    if pre_v1_api:
+        lines += [
+            f"0. gcloud run services update {service} --update-env-vars ASSET_SOURCE=checkout --project {project} --region {region} "
+            f"--quiet  {WRITE_MARK}",
+            "   then confirm /ready shows asset_source checkout and source_assets 0 against source_assets_approved, before step 1."
+            " A pre-V-1 image refuses ASSET_SOURCE=mount at start-up and step 1 keeps the service's environment, so without"
+            " step 0 the rollback revision never starts (V1-R3-01). Routing traffic to the target revision by name (step 2's"
+            " second form) keeps that revision's own environment and needs no step 0.",
+        ]
     lines += [
-        "Steps (an operator runs each, after the approvals):",
         f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin  {WRITE_MARK}",
         f"   which runs: gcloud run deploy {service} --image {image}@{digest} --project {project} --region {region} --no-traffic "
         f"--tag c-{commit[:12]} --quiet  {WRITE_MARK}",

@@ -33,37 +33,54 @@ A missing object is logged as `media.object_missing` and is not served. It shows
 - `source_assets` drops below `source_assets_approved`;
 - `media_store.missing` counts it.
 
-Range requests return 206 as before. A request re-checks the object's size and answers 503 if it changed after start-up (`assets.media_size_changed`).
+Range requests return 206 for one satisfiable byte range. Following RFC 9110, a Range header with a unit other than `bytes`, or with several ranges (never served as multipart), is ignored and the whole video is sent with 200; an unsatisfiable range answers 416 with `Content-Range: bytes */<size>`. A request re-checks the object's size and answers 503 if it changed after start-up (`assets.media_size_changed`).
+
+A video is reached by its canonical id (`...-video`, the `download_url` the API sends) or by its legacy id. Eight approved videos share their legacy id with a same-stem, unapproved document; the lookup takes the approved video, so a legacy id resolves the same way in both modes.
 
 ### Under `ASSET_SOURCE=checkout`
 
-This is the default and the rollback. Approved videos are served from the checkout as before. The three media-store videos are never served, so `/ready` shows 11 against 14.
+This is the default and the rollback. Approved videos are served from the checkout, as before V-1, when their files are on disk.
+
+- **Production image (the rollback):** the image holds no MP4 (`.dockerignore` and `.gcloudignore` exclude `*.mp4`), so the checkout rollback serves no video at all, and `/ready` shows 0 against 14. This matches `infra/cloudrun/deployment.md`.
+- **Development checkout with the Git LFS files pulled:** V01-V12 are on disk and the three media-store videos never are, so `/ready` shows 11 against 14.
+
+**Never run a pre-V-1 frontend against an API with `ASSET_SOURCE=mount`** (V1-R2-03). The pre-V-1 frontend (`qcai-frontend-00062-sin` or older) has no AI-generated label: it plays the approved videos with no label, an empty captions track and a "Transcript" heading, and lists V13-V15 in the source panel by kind only, which breaks the labelling condition of P2-12-D-14 (G5.1-G5.3). So a frontend rollback goes with the API side first: set `ASSET_SOURCE=checkout` on the API (and, to take the image back too, then roll the API back by digest, or route it to a pre-V-1 revision by name), confirm `/ready` shows 0 served videos, then roll the frontend back. The V-1 frontend against an older or checkout API is safe: a video without a label from the API gets the generic AI-generated label (`GENERIC_AI_VIDEO_LABEL`). After any rollback, open a lesson page with a video and check that every playing video shows its AI-generated label. The runbook is `infra/cloudrun/deployment.md` "Video serving (V-1)", Rollback.
+
+**A digest rollback of the API to a pre-V-1 image needs `ASSET_SOURCE=checkout` first** (V1-R3-01). A pre-V-1 image refuses `ASSET_SOURCE=mount` at start-up in every environment, and a digest deploy keeps the service's environment, so the order is: set `ASSET_SOURCE=checkout` (cloud write, D-05 approval), confirm `/ready` shows `asset_source` `checkout` and 0 against 14, and only then run the `scripts/rollback_by_digest.py` plan (it prints the reset as step 0). The other way round, the rollback revision never starts and V-1 keeps serving. Routing traffic by name to a pre-V-1 revision (`qcai-api-00047-lor`) needs no environment change: that revision keeps its own environment.
 
 ### Integrity (deviation from E14, recorded)
 
 No object is hashed at start-up or when it is served. A network mount cannot hash about 3.9 GB at every instance start, so a substituted object of the same size would not be caught by the app. The mitigations are:
 
 - objects are named by their hash;
-- only the staging identity has write access;
+- write access to the bucket is meant to be held by the staging identity only. **Not verified for the deployed bucket:** the release record (`RELEASE_V1_2026-12-01.md`) records only the API service account's `roles/storage.objectViewer`, and no record names the bucket's write principals (project-level owner and editor roles normally carry storage write too). The owner records them from a cloud read of the bucket's IAM policy before this mitigation is relied on;
 - each request re-checks the size;
 - the owner's full-download SHA-256 probe covers each object (`scripts/stage_media.py --check` on a download).
 
 ## The label (W-1)
 
-The label follows the wording basis the owner approved in `VERIFIER_RELEASE_PLAN.md` G5. It is visible text: it sits beside the player before playback, and it appears again in the lesson's source panel with the SHA-256 prefix.
+The label follows the wording basis the owner approved in `VERIFIER_RELEASE_PLAN.md` G5. It is visible text: it sits beside the player before playback, and it appears again in the lesson's source panel with the SHA-256 prefix and the primary-source references (G5.2). The narration clause is used only for a declared narration (G5).
 
-- **V13-V15** (synthesized narration, declared or inferred): "AI-generated video. Narration and some visuals were produced with AI tools and reviewed by people. It summarises <source title>; it is not the source itself. Check facts against the source."
-- **V01-V12** (narration method not stated): "AI-generated video. It was produced with AI tools and reviewed by people. It summarises course source material for this lesson; it is not a source itself. Check facts against the lesson's sources."
+- **V13, V14** (synthesized narration, declared): "AI-generated video. Narration and some visuals were produced with AI tools and reviewed by people. It summarises <source title>; it is not the source itself. Check facts against the source."
+- **V15** (imagery declared; synthesized narration inferred from its production script, not declared, P2-12-D-13 section 3.3): "AI-generated video. Some visuals were produced with AI tools (LTX 2.5 Fast) and reviewed by people. It summarises <source title>; it is not the source itself. Check facts against the source." It asserts no narration method. It says "Some visuals": its record declares one five-second LTX 2.5 Fast plate per scene beside authored graphics, the same kind of declaration as the LTX inserts of V13 and V14 (`visuals_scope` `some`, V1-R2-01).
+- **V01-V12** (visuals by LTX 2.5 as the owner reported, P2-12-D-13 Q-3, not verified; narration method and summarised source not stated): "AI-generated video. Its visuals were produced with AI tools (LTX 2.5, as reported by the course owner) and reviewed by people. The narration method is not stated. It summarises course material; it is not a source itself, and which primary source it draws on is not stated. Check facts against the course's primary sources."
 
-The label's fields come from `corpus/public/media_provenance.json`, which is keyed by SHA-256. `scripts/generate_manifest.py` copies them into each item's `media.generation`, and `validate_corpus.py --check-public-assets` refuses an approved video that has none.
+**Primary-source references (G5.2).** Each video's entry in the lesson's source panel lists primary-source references (`SourceAsset.primary_sources`, with `primary_sources_basis`):
 
-For V01-V12, the tool "LTX 2.5 (owner-reported)" is owner-reported (P2-12-D-13 Q-3) and has not been verified.
+- **V13-V15:** the source the video summarises (`named`).
+- **V01-V12:** the course's three primary sources (Raj et al.; the QC+AI 2025 and 2026 proceedings), marked as the course's sources because the owner has not stated which one each video draws on (`course`), with a link to the full bibliography on `/syllabus`.
+
+**Deviation still open (G5.1 for V01-V12).** G5.1 asks the label to name the primary sources the video is derived from. For V01-V12 the owner has not stated them (P2-12-D-13 section 2), so the label says that the source is not stated and the panel lists the course's sources instead. When the owner states them, they go into `summarises` in `media_provenance.json`, and the manifest is regenerated with `scripts/generate_manifest.py`; the label then names them.
+
+The label's fields come from `corpus/public/media_provenance.json` (schema 1.2), which is keyed by SHA-256. Each `generation` block holds `tool`, `visuals_tool` (the visuals tool the label names), `visuals_scope` (`all` when the record declares the video's visuals AI-generated, V01-V12; `some` when it declares AI-generated inserts or plates only, V13-V15; the label then says "Some visuals"), `narration` (`synthesized` declared, `synthesized_inferred`, or `not_stated`), `summarises` and `disclosure_basis`. `scripts/generate_manifest.py` copies them into each item's `media.generation`; none of them enters `corpus_version`. `validate_corpus.py --check-public-assets` refuses an approved video that has none.
+
+**Elsewhere on the site.** The home, about, syllabus and lesson pages call the videos "AI-generated companion videos", learning resources and not sources. They are never counted as source assets or as the corpus that shapes the curriculum, and the syllabus list shows each video's label. The home page is grounded in curated research, the about page names no lecture media as an input, and the search page says videos are not indexed (V1-R3-02). The lesson page's downloads panel is headed "Course media and references" and lists source documents and AI-generated companion videos under separate headings (V1-R2-01). When the API sends no asset, or cannot be reached, the about page says that source documents and videos are withheld; it never counts a hard-coded list (V1-R2-02).
 
 ## Transcripts and captions
 
 - **`TRANSCRIPT_POLICY=strict`** (the default) serves no chapter timestamps or excerpts, because no validated transcript exists.
 - **`legacy`** brings the curated chapter outlines back. It is a rollback, and it is logged as `config.override`. The page labels the outlines "Outline (not a transcript)".
-- **No empty captions track is rendered.** The page says that no transcript or caption track is available.
+- **No empty captions track is rendered.** Under either policy, the page says that no transcript or caption track is available; under `legacy` the note sits above the chapter outline (V1-R3-01).
 - **Out of scope:** SRT caption ingestion (W-2) and the slice 11-D generalisation.
 
 ## Bindings
