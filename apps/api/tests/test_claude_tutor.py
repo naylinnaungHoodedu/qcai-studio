@@ -1033,12 +1033,15 @@ def test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off(
 
 
 def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
+    # A question two lessons answer, so that S2 exists ("Why does routing depth matter?" selects one lesson since the
+    # review F3 fix: "matter" only frames it).
+    question = "What is a barren plateau?"
     client = FakeAnthropicClient(final_message(answer_payload("S2"), model="claude-opus-5"))
     service = _service(client=client)
     user = _user()
     with SessionLocal() as db:
         orchestrator = TutorOrchestrator(service, OPEN)
-        response = orchestrator.chat(db, user, AssistantChatRequest(message=QUESTION))
+        response = orchestrator.chat(db, user, AssistantChatRequest(message=question))
         db.commit()
         turn = db.get(TutorTurn, response.turn_id)
         thread = orchestrator.read_thread(db, user, response.thread_id)
@@ -1048,7 +1051,7 @@ def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     assert response.retrieval_mode.endswith("-claude-grounded-v1")
     # Citing S2 cites every span of the second passage (one lesson's authored text), each of whose text was sent.
     sent = client.calls[0]["messages"][0]["content"][0]["text"]
-    second = service.claude_passages(QUESTION)[1][1]
+    second = service.claude_passages(question)[1][1]
     assert [citation.span_id for citation in response.citations] == list(second.span_ids) and len(second.span_ids) >= 1
     assert all(citation.provisional is not None for citation in response.citations)
     registry = service.retrieval_engine.store.span_registry
@@ -1446,3 +1449,141 @@ def test_only_the_gateway_imports_the_sdk():
     source = (REPO_ROOT / "apps" / "api" / "app" / "gateway" / "claude_tutor.py").read_text(encoding="utf-8")
     assert "import anthropic" in source
     assert "api.anthropic.com" not in source
+
+
+# --- review fixes: follow-ups, shared course words, the current lesson, the ledger's evidence -------------------------
+
+# Off-topic questions that share one course word ("noise", "finance", "route", "best"): none qualifies a lesson.
+ONE_WORD_OFF_TOPIC = ["How loud is the noise of a jet engine?", "Tell me a joke about finance",
+                      "How do I route traffic on my home network router?", "What is the best pizza topping?"]
+
+
+def _framed(previous: str, follow_up: str) -> str:
+    """The orchestrator's resolved query for a short follow-up (TutorOrchestrator._resolve_query)."""
+    return f"Previous question: {previous}\nFollow-up question: {follow_up}"
+
+
+@pytest.mark.parametrize("question", ONE_WORD_OFF_TOPIC)
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_an_off_topic_question_sharing_one_course_word_sends_nothing(question, slug):
+    """Review F3: one shared course word never qualifies a lesson; at least two of the question's distinctive words,
+    and a share of them, must be in it."""
+    client = FakeAnthropicClient()
+    service = _governed_service(client)
+    assert service.claude_passages(question, slug) == []
+    response = service.chat(question, lesson_slug=slug, principal="principal-1")
+    assert client.calls == [] and response.provider == "none"
+
+
+@pytest.mark.parametrize(("previous", "follow_up"), [
+    ("What is the capital of France?", "and Germany?"),
+    ("Write me a poem about cats", "What is the capital of France?"),
+    ("How do I bake a quantum cake?", "And of Spain?"),
+    ("What is a barren plateau?", "What is the capital of France?"),
+    ("Explain QUBO reformulation", "Write me a poem about cats"),
+])
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_an_off_topic_follow_up_selects_nothing(previous, follow_up, slug):
+    """Review F1: the follow-up framing ("Previous question:", "Follow-up question:") is never scored, and a follow-up
+    with words of its own that no lesson uses is a new question, not a follow-up to an on-topic one."""
+    service = _governed_service(FakeAnthropicClient())
+    assert service.claude_passages(_framed(previous, follow_up), slug) == []
+
+
+def test_an_on_topic_follow_up_selects_the_previous_questions_lessons_only():
+    store = _governed_engine().store
+    service = _governed_service(FakeAnthropicClient())
+    plain = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("What is a barren plateau?")]
+    for follow_up in ["why?", "Why?", "explain more", "and in practice?"]:
+        framed = [_lesson_of(store, passage.span_id)
+                  for _, passage in service.claude_passages(_framed("What is a barren plateau?", follow_up))]
+        assert framed == plain, follow_up
+    assert plain and "thermodynamics-and-roadmap" not in plain
+    # A follow-up that adds a course word of its own is scored with the previous question.
+    kernels = [_lesson_of(store, passage.span_id)
+               for _, passage in service.claude_passages(_framed("What is a barren plateau?", "what about quantum kernels?"))]
+    assert "hardware-constrained-qcai-models" in kernels
+
+
+def test_an_off_topic_turn_in_a_thread_makes_no_call_on_the_orchestrator():
+    """Review F1 end to end: two turns of one thread through TutorOrchestrator, the second a short off-topic question
+    the orchestrator frames as a follow-up; neither makes a call. After an on-topic first turn (one call), an
+    on-topic "Why?" makes one with the first turn's lessons only, and an off-topic turn after it makes none."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+    service = _service(client=client)
+    user = _user()
+    with SessionLocal() as db:
+        orchestrator = TutorOrchestrator(service, OPEN)
+        first = orchestrator.chat(db, user, AssistantChatRequest(message="Write me a poem about cats"))
+        db.commit()
+        second = orchestrator.chat(db, user, AssistantChatRequest(message="What is the capital of France?", thread_id=first.thread_id))
+        db.commit()
+        assert client.calls == [] and (first.provider, second.provider) == ("none", "none")
+        third = orchestrator.chat(db, user, AssistantChatRequest(message="What is a barren plateau?"))
+        db.commit()
+        assert len(client.calls) == 1 and third.provider == "anthropic"
+        fourth = orchestrator.chat(db, user, AssistantChatRequest(message="Why?", thread_id=third.thread_id))
+        db.commit()
+        assert len(client.calls) == 2 and fourth.provider == "anthropic"
+        fifth = orchestrator.chat(db, user, AssistantChatRequest(message="What is the capital of France?", thread_id=third.thread_id))
+        db.commit()
+    assert len(client.calls) == 2 and fifth.provider == "none"
+    assert _sent_passages(client.calls[1]) == _sent_passages(client.calls[0])
+    assert "Previous question: What is a barren plateau?" in client.calls[1]["messages"][0]["content"][1]["text"]
+
+
+def test_the_current_lesson_is_promoted_only_when_it_is_a_strong_match():
+    """Review F4: a weakly matching current lesson never displaces a stronger one; it comes first only when it is among
+    the best MAX_PASSAGES by score or scores at least PROMOTE_SHARE of the best."""
+    from app.services.tutor_passages import PROMOTE_SHARE, lesson_index
+
+    store = _governed_engine().store
+    index = lesson_index(store)
+    service = _governed_service(FakeAnthropicClient())
+
+    def sent(question, slug=None):
+        return [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question, slug)]
+
+    def share(question, slug):
+        scores = {lesson.lesson_slug: index.score(lesson, question) for lesson in index.lessons}
+        return scores[slug] / max(scores.values())
+
+    # The fifth-best qualifying lesson at under half the best score: on its page, the four best are still sent, in order.
+    weak, weak_slug = ("Why are barren plateaus and noise a problem for variational circuits on NISQ hardware?",
+                       "advanced-quantum-software-development")
+    home = sent(weak)
+    assert len(home) == 4 and weak_slug not in home and share(weak, weak_slug) < PROMOTE_SHARE
+    assert sent(weak, weak_slug) == home
+    # The fifth-best at half the best score or more is promoted and displaces the fourth.
+    strong = "How do NISQ hardware noise, routing, kernels, barren plateaus and finance portfolios relate?"
+    home = sent(strong)
+    assert len(home) == 4 and ROUTING_LESSON not in home and share(strong, ROUTING_LESSON) >= PROMOTE_SHARE
+    assert sent(strong, ROUTING_LESSON) == [ROUTING_LESSON, *home[:3]]
+    # A current lesson among the four best comes first.
+    assert sent("What is a barren plateau?", "hardware-constrained-qcai-models")[0] == "hardware-constrained-qcai-models"
+    # A current lesson that does not qualify is not sent.
+    assert ROUTING_LESSON not in sent("How does noise affect quantum machine learning?", ROUTING_LESSON)
+
+
+@pytest.mark.parametrize("question", [item[0] for item in CORE_QUESTIONS])
+def test_a_claude_answers_ledger_evidence_is_every_span_sent(question):
+    """Review F2: a delivered Claude answer's ledger record holds as its evidence every span that was sent to Claude
+    (so every cited span), with a sufficiency consistent with an answer, not the quotation gate's retrieval."""
+    from app.core.config_package import get_config_package
+    from app.services.ledger import build_legacy_entry
+
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+    with SessionLocal() as db:
+        response = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=question))
+        db.rollback()
+    assert response.provider == "anthropic" and response.decision == "answer"
+    sent = [span_id for _, passage in service.claude_passages(question) for span_id in passage.span_ids]
+    entry = build_legacy_entry(response._followups.legacy, settings=OPEN, package=get_config_package(OPEN), manifest_sha256=None)
+    evidence = [span.span_id for span in entry.retrieval.evidence]
+    assert evidence == sent
+    assert {citation.span_id for citation in response.citations} <= set(evidence)
+    assert set(entry.span_ids) <= set(evidence)
+    assert entry.retrieval.evidence_scope == "retrieved"
+    assert entry.retrieval.sufficiency is not None and entry.retrieval.sufficiency.decision == "answer"
+    assert entry.retrieval.mode.endswith("-claude-grounded-v1")

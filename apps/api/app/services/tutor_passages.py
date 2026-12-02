@@ -12,9 +12,17 @@ This selector ranks lessons instead, over the authored lesson spans only (never 
     against each lesson's title and authored text; "Learner question:" lines do not count, and no module boost;
   * weight: each matched term counts its inverse document frequency over the lessons (a word every lesson uses counts
     almost nothing), a little more when the lesson repeats it, and twice in the lesson's title;
-  * floor: a lesson qualifies only with a summed weight of at least MIN_LESSON_SCORE, so an off-topic question (no
-    course word, or only words every lesson uses) qualifies no lesson and makes no call;
-  * scope: the lesson the learner is on comes first whenever it qualifies;
+  * learner words only: a follow-up the orchestrator frames ("Previous question: ...", "Follow-up question: ...") is
+    scored on the two questions' own words, never the framing; a follow-up with words of its own that no lesson uses is
+    a new question and is scored alone (an off-topic second turn after an on-topic first one selects nothing);
+  * floor: a lesson qualifies only with a summed weight of at least MIN_LESSON_SCORE, holding at least two of the
+    question's distinctive words (its only one, when it has one). A word that (almost) every lesson uses ("quantum") or
+    that only frames a question ("stand for", "define", "example") is not distinctive; a word no lesson uses is. So a
+    question with no course word, or sharing only one course word with a lesson ("a joke about finance", "the noise of
+    a jet engine"), qualifies no lesson and makes no call; one that shares two may still make one, and the prompt then
+    makes Claude abstain;
+  * scope: the lesson the learner is on comes first when it qualifies and is a strong match (among the best
+    MAX_PASSAGES by score, or at least PROMOTE_SHARE of the best score); a weak one keeps its place in score order;
   * cut: at most claude_tutor.MAX_PASSAGES lessons, and only those scoring at least RELATIVE_CUT of the best one.
 
 Each selected lesson is sent as one passage: its authored text, rebuilt from its span registry records in order
@@ -42,6 +50,15 @@ from app.services.spans import content_hash
 MIN_LESSON_SCORE = 0.9
 # A selected lesson scores at least this share of the best lesson's score.
 RELATIVE_CUT = 0.3
+# A qualifying lesson holds at least this many of the question's distinctive words (its only one, when it has one).
+MIN_MATCHED_TERMS = 2
+# A word whose inverse document frequency is below this is used by (almost) every lesson: not distinctive.
+UBIQUITOUS_IDF = 0.15
+# The current lesson comes first when it scores at least this share of the best (or is among the best by score).
+PROMOTE_SHARE = 0.5
+# The orchestrator's framing of a follow-up (TutorOrchestrator._resolve_query); its labels are never scored.
+PREVIOUS_LABEL = "Previous question: "
+FOLLOW_UP_LABEL = "\nFollow-up question: "
 LEARNER_QUESTION_PREFIX = "Learner question:"
 # Short function words QUERY_STOPWORDS does not list (it drops nothing under three letters).
 _SHORT_STOPWORDS = frozenset("a an as at be by do if in is it me my of on or so to up us we".split())
@@ -57,6 +74,15 @@ def stem(word: str) -> str:
             word = word[: -len(suffix)] + replacement
             break
     return word[:-1] if len(word) >= 5 and word.endswith("e") else word
+
+
+# Words that frame a question rather than name its subject ("What does NISQ stand for?", "Define decoherence", "Give an
+# example of ..."): still scored, never counted as one of the question's distinctive words.
+FRAME_TERMS = frozenset(stem(word) for word in """
+    affect affects answer basic basically briefly call called concept context define defined definition detail details
+    difference differences example examples happen happens idea important meaning matter overview purpose refer refers
+    role simple simply stand stands summarise summarize summary term terms word words
+    """.split())
 
 
 def terms(text: str) -> list[str]:
@@ -97,6 +123,15 @@ def _merged_text(records: list[Any]) -> tuple[str, list[Any]]:
     return text, kept
 
 
+def learner_questions(question: str) -> tuple[str, str | None]:
+    """(the learner's question, the previous question or None): the orchestrator's follow-up framing taken apart, its
+    labels dropped; any other text is the learner's question as it is."""
+    if question.startswith(PREVIOUS_LABEL) and FOLLOW_UP_LABEL in question:
+        previous, _, follow_up = question[len(PREVIOUS_LABEL):].rpartition(FOLLOW_UP_LABEL)
+        return follow_up, previous
+    return question, None
+
+
 def _scoring_text(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.strip().startswith(LEARNER_QUESTION_PREFIX))
 
@@ -135,7 +170,9 @@ class LessonPassageIndex:
     def score(self, lesson: LessonPassage, question: str) -> float:
         """The lesson's weight for a question: each query word it holds (more if repeated, double in its title), plus
         each pair of consecutive query words it holds in the same order ("parameter shift", "barren plateau")."""
-        sequence = terms(question)
+        return self._score(lesson, terms(question))
+
+    def _score(self, lesson: LessonPassage, sequence: list[str]) -> float:
         total = 0.0
         for pair in set(zip(sequence, sequence[1:])):
             if pair in lesson.body_pairs:
@@ -149,15 +186,46 @@ class LessonPassageIndex:
                 total += weight
         return total
 
+    def distinctive(self, sequence: list[str]) -> set[str]:
+        """The distinctive words of a question: every word but those (almost) every lesson uses and those that only
+        frame a question; a word no lesson uses is distinctive (it is what makes "the noise of a jet engine" not a
+        course question)."""
+        return {term for term in sequence
+                if term not in FRAME_TERMS and (term not in self.idf or self.idf[term] >= UBIQUITOUS_IDF)}
+
+    @staticmethod
+    def _covers(lesson: LessonPassage, words: set[str]) -> bool:
+        matched = sum(1 for term in words if lesson.body_terms.get(term) or lesson.title_terms.get(term))
+        return bool(words) and matched >= min(MIN_MATCHED_TERMS, len(words))
+
+    def _sequence(self, question: str) -> list[str]:
+        """The words to score: the learner's own question; for a framed follow-up, the previous question's words then
+        the follow-up's, unless the follow-up has distinctive words of its own that no lesson uses (a new question)."""
+        follow_up, previous = learner_questions(question)
+        own = terms(follow_up)
+        if previous is None:
+            return own
+        fresh = self.distinctive(own)
+        if fresh and not any(term in self.idf for term in fresh):
+            return own
+        return terms(previous) + own
+
     def select(self, question: str, lesson_slug: str | None = None, limit: int = claude_tutor.MAX_PASSAGES) -> list[LessonPassage]:
-        scored = [(self.score(lesson, question), index, lesson) for index, lesson in enumerate(self.lessons)]
-        qualified = [(score, index, lesson) for score, index, lesson in scored if score >= MIN_LESSON_SCORE]
+        sequence = self._sequence(question)
+        words = self.distinctive(sequence)
+        scored = [(self._score(lesson, sequence), index, lesson) for index, lesson in enumerate(self.lessons)]
+        qualified = [(score, index, lesson) for score, index, lesson in scored
+                     if score >= MIN_LESSON_SCORE and self._covers(lesson, words)]
         if not qualified:
             return []
         best = max(score for score, _, _ in qualified)
         ranked = sorted(((score, index, lesson) for score, index, lesson in qualified if score >= RELATIVE_CUT * best),
-                        key=lambda item: (item[2].lesson_slug != lesson_slug, -item[0], item[1]))
-        return [lesson for _, _, lesson in ranked[: max(min(limit, claude_tutor.MAX_PASSAGES), 0)]]
+                        key=lambda item: (-item[0], item[1]))
+        cap = max(min(limit, claude_tutor.MAX_PASSAGES), 0)
+        current = next((position for position, item in enumerate(ranked) if item[2].lesson_slug == lesson_slug), None)
+        if current is not None and (current < cap or ranked[current][0] >= PROMOTE_SHARE * best):
+            ranked.insert(0, ranked.pop(current))
+        return [lesson for _, _, lesson in ranked[:cap]]
 
 
 _lock = threading.Lock()

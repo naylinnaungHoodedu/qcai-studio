@@ -5041,7 +5041,7 @@
       "_service": "a3043cf2861b2df9811bed8cf6d6f190807297dd9e3f949ae8059755a66e682c",
       "_user": "eb7b90339f57fcbc0ff6ac5f50eb8ff3474ca1df5725523e1455143cd0c7ea90",
       "test_off_equals_today_on_the_assistant_and_the_orchestrator": "f5295bd5ea7be7618285bdf2ae148766e46575240d2ed5d6145cbb591c787e0f",
-      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "f9be01edc1aaefef1d905f2c7524cfb885e08ea11c2468b945463b1a2af0b4bf",
+      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "73385cbb856874fbea951095b26ec5a769814a0e3f2ce6738ea34f5d67640a4d",
       "test_the_payload_holds_no_user_id_email_or_thread_id": "15b2aee3d440cfd02d0ef794032b67723f1a8f6973189143319f4a037173e503",
       "test_a_refusal_or_an_error_on_the_delivered_path_is_todays_answer": "e1daab75b3c11a241b7264d6eba81f1a11cd0e6238aa22627653bada195bb4a0",
       "test_the_orchestrator_contains_any_other_anthropic_labelled_candidate": "e6dbc8b218c634c5efc80313488f25f66dddafd292cce866aa1a340897d4ebc4",
@@ -5086,7 +5086,15 @@
       "test_core_questions_send_the_lesson_text_that_answers_them": "9a54732b7354e72d166fb1c75b05aa0c81d5feecf8b5adf3ce1d1190ba3b9692",
       "test_an_off_topic_question_sends_nothing_and_is_todays_answer": "02bb10dc596bfb2da1fc3b65a2925b74f5fa9839f9549b75a5c173384cc87ab7",
       "test_the_current_lesson_is_sent_only_when_the_question_matches_it": "d1cf91f0683d83786d3c85abb0ccf27d77faf4146fe2b32201b4fa72706fc694",
-      "test_the_worst_case_input_stays_within_the_reservation_bound": "f4bb4fe72cfb5243d5edfc5a2e812fafc71085a7a45668cbe5f75a0a9e143f99"
+      "test_the_worst_case_input_stays_within_the_reservation_bound": "f4bb4fe72cfb5243d5edfc5a2e812fafc71085a7a45668cbe5f75a0a9e143f99",
+      "ONE_WORD_OFF_TOPIC": "a615405af9449e18227828f5b895c6e3fbe6a343bee37637aa527b963b9e31a1",
+      "_framed": "3b9bc967ce13293303b20ccef88476dccaed772369e86f804b2be6b848dd362f",
+      "test_an_off_topic_question_sharing_one_course_word_sends_nothing": "2a4006596ea935313afad694a18e4f3821a5e7d38476b77a50e5624c71ed368b",
+      "test_an_off_topic_follow_up_selects_nothing": "77d7fb10d54c87e9a8a5f34bbb5a02780f90e59643f3f94e2c664cb82886212c",
+      "test_an_on_topic_follow_up_selects_the_previous_questions_lessons_only": "6202a257db087a4f226e72ef2d3f6c45e72aef69a3ef28532691f8c3a9b67257",
+      "test_an_off_topic_turn_in_a_thread_makes_no_call_on_the_orchestrator": "2972d6f881b1faa26557ca77f5c1c5cb45a4629d026b8242231fbea340f65b70",
+      "test_the_current_lesson_is_promoted_only_when_it_is_a_strong_match": "a44be98655d6ab55f3f16d76ae5f0836691c04434ccada0a01d7ce0662ebfa69",
+      "test_a_claude_answers_ledger_evidence_is_every_span_sent": "dc6b034d3424ab0dbdf796f851e9e8688f54db9483af2852e03a1a55d1db1ace"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
@@ -5096,7 +5104,7 @@
       "the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once": "8f0b52d4a5989685ac204ef257fbbda3f65d25a615476822232bd9315d191cf8",
       "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "ecd01d352c11494b27dc9a3474d340ede4f2ca9a03eee4542e0876fd11551869",
       "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "3e30a969d4a7645d570d4a6211d8c367f5bd7e2e01f7abd64adbb375b7d09c73",
-      "public copy about Q&A and the tutor is true with AI answers on or off": "99da00eb3074b43734650b9cd20ddd230cf3040acd70d4433748dfd1ed0cd6d4"
+      "public copy about Q&A and the tutor is true with AI answers on or off": "03b608e15dde07736b1aab2d4ee9bf75eb1c5c81bdfc79cd8bdcb87207b4184d"
     }
   },
   "removed_on_main": [],

@@ -20,6 +20,7 @@ an error) is today's containment, unchanged. With the mode off nothing here diff
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from functools import cached_property
 
@@ -31,7 +32,7 @@ from app.gateway import claude_tutor
 from app.schemas import Citation, SearchResult
 from app.services import tutor_passages
 from app.services.contained_answers import EXTRACTIVE_MODE, contain_answer
-from app.services.retrieval_engine import RetrievalEngine
+from app.services.retrieval_engine import RetrievalEngine, RetrievalResponse
 from app.services.provenance import native_citation
 from app.services.text_utils import sanitize_user_text, truncate_display_excerpt
 
@@ -152,11 +153,25 @@ class TeachingAssistantService:
             decision_reason=outcome.reason,
             claims=[],
         )
-        # Not serialised: the retrieval for the ledger, and the validated outcome the orchestrator delivers only while
-        # the mode is grounded.
-        response._retrieval = retrieval
+        # Not serialised: the evidence for the ledger, and the validated outcome the orchestrator delivers only while
+        # the mode is grounded. The ledger's evidence is every span sent to Claude (so every span it cited), not the
+        # quotation gate's retrieval, which the Claude path does not use (review F2).
+        response._retrieval = self._sent_evidence(retrieval, selected)
         response._claude = outcome
         return response
+
+    @staticmethod
+    def _sent_evidence(retrieval: RetrievalResponse, selected) -> RetrievalResponse:
+        """The retrieval view of what was sent to Claude: one result per span of each sent passage, in the order sent,
+        under the gate's own labels (mode, gate, index version, floor, margin). It carries no gate score (the passages
+        were not chosen by the gate), so its sufficiency is an answer with no score: the evidence the answer was
+        written from."""
+        results = [SearchResult(chunk_id=citation.span_id, title=citation.section_title, source_kind=citation.source_kind,
+                                source_title=citation.source_title, excerpt=citation.excerpt, score=0.0, span_id=citation.span_id,
+                                item_id=citation.item_id, item_version=citation.item_version, start=citation.start,
+                                end=citation.end, content_hash=citation.content_hash)
+                   for citations, _ in selected for citation in citations]
+        return replace(retrieval, results=results, abstained=False, reason="evidence", near_floor=0, gate_scores={})
 
     @cached_property
     def pipeline(self):

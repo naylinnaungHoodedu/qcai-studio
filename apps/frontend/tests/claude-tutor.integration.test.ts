@@ -163,6 +163,10 @@ test("public copy about Q&A and the tutor is true with AI answers on or off", as
     assert.match(text, /AI answers are switched on/);
     assert.match(text, /AI-generated answer \(Claude\)/);
     assert.match(text, /cannot answer/);
+    // With AI answers on, the tutor still quotes or says it cannot answer whenever Claude does not answer: the copy is
+    // additive ("may instead"), never "except ... then Claude, or cannot answer", which drops the quotations.
+    assert.match(text, /The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude/);
+    assert.doesNotMatch(text, /except while AI answers are switched on/);
   }
   assert.notEqual(searchAndQa.status, "Available, contained");
   assert.match(searchAndQa.detail, /No answer is marked as verified\./);
