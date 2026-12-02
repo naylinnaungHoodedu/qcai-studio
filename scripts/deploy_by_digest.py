@@ -3,7 +3,8 @@
 Without --execute this only prints the plan; it may still resolve the digest, which is a read. With --execute
 it makes Cloud Run writes, which need the Platform Owner's approval and a D-05 release approval.
 
-1. resolve <registry>/<service>:<commit> to its digest (or take --digest);
+1. resolve <registry>/<service>:<commit> to its digest (or take --digest), then read that digest's provenance and verify
+   it before any deploy command is built (below); a refusal exits 3;
 2. gcloud run deploy <service> --image <registry>/<service>@sha256:... --no-traffic --tag c-<commit[:12]>;
 3. check that the new revision's tagged URL reports the commit on /health (--no-pin stops here, for checks on
    the tagged URL before any traffic moves);
@@ -20,6 +21,18 @@ CLOUD_SQL_CONNECTION_NAME=<project>:<region>:<instance> redeploys the serving co
 variable changed (gcloud --update-env-vars), under its own tag c-<commit[:12]>-r<6 hex of the connection name>, so the
 repointed revision never shares the serving revision's tag (whether gcloud would move an existing tag is INFERRED).
 CLOUD_SQL_CONNECTION_NAME is the only key it accepts. As for every deploy, without --execute it only prints the plan.
+
+Provenance (Phase 11 design E17f, E25), on every path: the plan, --execute, --digest and the --update-env repoint. The
+script reads the digest's provenance (gcloud artifacts docker images describe --show-provenance, a read) and builds no
+deploy command unless the builder is Cloud Build and the source is a git source naming this repository (the one the build
+runbook, infra/cloudrun/deployment.md section 1, clones), branch main and commit equal to --commit. Missing provenance, an
+unknown shape, a wrong builder, a wrong repository, a wrong branch or a wrong commit are always refused. An image built
+from an uploaded archive (every manual `gcloud builds submit .`) cannot be bound to main@commit: it is refused too, unless
+--allow-unbound-provenance --owner-exception <reference> is given, which is an owner-approved exception, never a pass, and
+the result then says "commit binding unverified". The provenance shape and the builder id are INFERRED from Google's
+documented format until an owner-run read. Signatures are not verified (OD-3). The result is one JSON object, printed on
+every run and written with --provenance-out <path>; a refusal is recorded with
+deployment_record.py --provenance-result before any retry.
 
 Run: python scripts/deploy_by_digest.py --service qcai-api --commit <40-char commit> [--execute]
 """
@@ -47,6 +60,24 @@ SECRET_BINDING_PATTERN = re.compile(r"[A-Z][A-Z0-9_]*=[a-z][a-z0-9-]*:(latest|[0
 UPDATE_ENV_KEYS = ("CLOUD_SQL_CONNECTION_NAME",)
 CONNECTION_NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{4,61}[a-z0-9]:[a-z]+-[a-z]+[0-9]:[a-z][a-z0-9-]{0,96}[a-z0-9]")
 
+# Provenance (design E17f, E25). The document shape read below is Google's documented `--show-provenance` JSON for an
+# image Cloud Build pushed (an in-toto statement with a SLSA v0.1 predicate): INFERRED, as is the builder id, until an
+# owner-run read under D-05 (spec conflict SC-11E-21). Anything else is refused, never guessed.
+CLOUD_BUILD_BUILDER_ID = "https://cloudbuild.googleapis.com/GoogleHostedWorker@v0.3"  # INFERRED
+SOURCE_BRANCH = "main"
+ARCHIVE_SOURCE_PREFIXES = ("gs://", "https://storage.googleapis.com/")  # an uploaded build archive (INFERRED)
+REFUSAL_REASONS = (
+    "missing_provenance", "unknown_shape", "wrong_builder", "wrong_repository", "wrong_branch", "wrong_commit", "archive_source",
+)
+SIGNATURE_NOT_VERIFIED = "not_verified_od3"  # signature verification waits on OD-3
+PROVENANCE_REFUSED = 3  # the exit code of a refusal: a signature-gate stop (E25)
+# --owner-exception: a reference to the owner's approval record (a FREEZE.md release record id or an incident reference),
+# never a path or free prose.
+OWNER_EXCEPTION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._#-]{0,79}")
+# The repository the build runbook clones (deployment.md section 1): the only source a bound image may name.
+BUILD_RUNBOOK = Path(__file__).resolve().parents[1] / "infra" / "cloudrun" / "deployment.md"
+CLONE_LINE = re.compile(r"git clone (https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+?)(?:\.git)? build-src\b")
+
 
 def _gcloud(arguments: list[str]) -> str:
     completed = subprocess.run(
@@ -61,6 +92,95 @@ def resolve_digest(image: str, commit: str, project: str) -> str:
     if not DIGEST_PATTERN.fullmatch(digest):
         raise RuntimeError(f"{image}:{commit} did not resolve to a digest (got {digest!r})")
     return digest
+
+
+def source_repository() -> str:
+    """The repository URL the build runbook clones; exactly one, or the gate cannot run (fail closed)."""
+    found = set(CLONE_LINE.findall(BUILD_RUNBOOK.read_text(encoding="utf-8")))
+    if len(found) != 1:
+        raise RuntimeError(f"{BUILD_RUNBOOK.name} must name exactly one source repository to clone (found {len(found)})")
+    return found.pop()
+
+
+def read_provenance(image: str, digest: str, project: str) -> dict | None:
+    """The digest's provenance document (a cloud read). A failed read or an unparsable output is None, which the gate
+    refuses as missing provenance; it is never raised."""
+    try:
+        output = _gcloud(["artifacts", "docker", "images", "describe", f"{image}@{digest}", "--project", project, "--show-provenance", "--format=json"])
+        document = json.loads(output)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _field(value, *keys):
+    for key in keys:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
+
+def verify_provenance(document: dict | None, commit: str, allow_unbound: bool, repository: str | None = None) -> dict:
+    """Pure: the verdict on one provenance document. Keys: verification (fields_verified or refused), refusal_reason (one of
+    REFUSAL_REASONS, or None), binding (bound, unbound_owner_exception, or None when refused), builder, source.
+    allow_unbound admits only an archive source; it never overrides any other refusal."""
+
+    def refused(reason: str, builder=None, source=None) -> dict:
+        return {"verification": "refused", "refusal_reason": reason, "binding": None, "builder": builder, "source": source}
+
+    entries = _field(document, "provenance_summary", "provenance")
+    if not entries:
+        return refused("missing_provenance")
+    if not isinstance(entries, list) or len(entries) != 1:
+        return refused("unknown_shape")
+    statement = _field(entries[0], "build", "intotoStatement", "slsaProvenance")
+    builder = _field(statement, "builder", "id")
+    materials = _field(statement, "materials")
+    if not isinstance(builder, str) or not isinstance(materials, list) or len(materials) != 1:
+        return refused("unknown_shape", builder if isinstance(builder, str) else None)
+    uri, material_digest = _field(materials[0], "uri"), _field(materials[0], "digest")
+    if not isinstance(uri, str) or not isinstance(material_digest, dict):
+        return refused("unknown_shape", builder)
+    if uri.startswith("git+"):
+        kind = "git"
+    elif uri.startswith(ARCHIVE_SOURCE_PREFIXES):
+        kind = "archive"
+    else:
+        return refused("unknown_shape", builder)
+    source = {"kind": kind, "uri": uri, "branch": None, "commit": None}
+    if builder != CLOUD_BUILD_BUILDER_ID:
+        return refused("wrong_builder", builder, source)
+    if kind == "archive":
+        if not allow_unbound:
+            return refused("archive_source", builder, source)
+        return {"verification": "fields_verified", "refusal_reason": None, "binding": "unbound_owner_exception",
+                "builder": builder, "source": source}
+    branch = _field(statement, "recipe", "arguments", "substitutions", "BRANCH_NAME")
+    built_commit = material_digest.get("sha1")
+    if not isinstance(branch, str) or not isinstance(built_commit, str):
+        return refused("unknown_shape", builder, source)
+    source.update(branch=branch, commit=built_commit)
+    named = uri.removeprefix("git+")
+    if (named[:-4] if named.endswith(".git") else named) != (repository or source_repository()):
+        return refused("wrong_repository", builder, source)
+    if branch != SOURCE_BRANCH:
+        return refused("wrong_branch", builder, source)
+    if built_commit != commit:
+        return refused("wrong_commit", builder, source)
+    return {"verification": "fields_verified", "refusal_reason": None, "binding": "bound", "builder": builder, "source": source}
+
+
+def provenance_result(digest: str, commit: str, document: dict | None, owner_exception: str | None) -> dict:
+    """The result JSON (the contract deployment_record.py --provenance-result and Phase 12 read)."""
+    verdict = verify_provenance(document, commit, allow_unbound=owner_exception is not None)
+    return {
+        "digest": digest,
+        "commit": commit,
+        **verdict,
+        "owner_exception": owner_exception if verdict["binding"] == "unbound_owner_exception" else None,
+        "signature": SIGNATURE_NOT_VERIFIED,
+    }
 
 
 def revision_tag(commit: str) -> str:
@@ -118,7 +238,7 @@ def tagged_revision(service_description: dict, tag: str) -> tuple[str, str]:
     raise RuntimeError(f"no revision carries the tag {tag}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--service", required=True, choices=["qcai-api", "qcai-frontend"])
     parser.add_argument("--commit", required=True)
@@ -130,6 +250,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="CLOUD_SQL_CONNECTION_NAME=<project>:<region>:<instance>: repoint to a restored instance (the only key)")
     parser.add_argument("--no-pin", action="store_true", help="stop after the /health check, with no traffic moved")
     parser.add_argument("--execute", action="store_true", help="make the Cloud Run writes (needs owner and D-05 approval)")
+    parser.add_argument("--allow-unbound-provenance", action="store_true",
+                        help="admit an image built from an uploaded archive (commit binding unverified); needs --owner-exception")
+    parser.add_argument("--owner-exception", help="the owner's approval reference for --allow-unbound-provenance (never a pass)")
+    parser.add_argument("--provenance-out", type=Path, help="also write the provenance result JSON here (a refusal included)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if not COMMIT_PATTERN.fullmatch(args.commit):
         parser.error("--commit must be a full 40-character commit")
@@ -141,10 +270,29 @@ def main(argv: list[str] | None = None) -> int:
         env_vars = parse_update_env(args.update_env)
     except ValueError as exc:
         parser.error(str(exc))
+    if args.allow_unbound_provenance != (args.owner_exception is not None):
+        parser.error("--allow-unbound-provenance and --owner-exception <reference> go together: the exception is the owner's")
+    if args.owner_exception is not None and not OWNER_EXCEPTION_PATTERN.fullmatch(args.owner_exception):
+        parser.error("--owner-exception must be a reference (letters, digits, . _ # -), not a path or prose")
 
     image = f"{REGISTRY.format(project=args.project)}/{args.service}"
     digest = args.digest or resolve_digest(image, args.commit, args.project)
-    tag = repoint_tag(args.commit, env_vars[0][1]) if env_vars else revision_tag(args.commit)
+    # The provenance gate: after the digest is known, before any deploy command is built (design E17f).
+    result = provenance_result(digest, args.commit, read_provenance(image, digest, args.project), args.owner_exception)
+    print("provenance result:", json.dumps(result, sort_keys=True))
+    if args.provenance_out is not None:
+        args.provenance_out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if result["verification"] != "fields_verified":
+        saved = args.provenance_out.as_posix() if args.provenance_out is not None else "<the provenance result above, saved to a file>"
+        print(f"refused: provenance ({result['refusal_reason']}) for {image}@{digest}; no deploy command was built.", file=sys.stderr)
+        print("Record the refusal before any retry: python scripts/deployment_record.py --commit <serving commit> "
+              f"--provenance-result {saved} --write deploy/records", file=sys.stderr)
+        return PROVENANCE_REFUSED
+    if result["binding"] == "unbound_owner_exception":
+        print(f"commit binding unverified: {image}@{digest} was built from an uploaded archive; admitted only under the owner "
+              f"exception {args.owner_exception}, an owner-approved exception, never a pass.")
+    print("signatures: not verified (OD-3).")
+    tag =repoint_tag(args.commit, env_vars[0][1]) if env_vars else revision_tag(args.commit)
     deploy = deploy_command(args.service, image, digest, args.commit, args.project, args.region, tuple(args.update_secret), env_vars, tag)
     print("1. digest:", f"{image}@{digest}")
     print("2. deploy without traffic: gcloud", " ".join(deploy))

@@ -72,9 +72,11 @@ A restore brings back every account erased after the backup. The repoint is bloc
 The API reaches the database through the Cloud SQL connector named by `CLOUD_SQL_CONNECTION_NAME`, a plain variable. The repoint redeploys the serving commit's digest with that one variable changed. `--update-env` accepts only `CLOUD_SQL_CONNECTION_NAME`, and the repointed revision gets its own tag `c-<commit[:12]>-r<6 hex>`, never the serving revision's tag (whether the CLI moves an existing tag is INFERRED).
 
 ```bash
-python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance>             # the plan only
-python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --execute --no-pin
+python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --allow-unbound-provenance --owner-exception <incident reference>             # the plan only
+python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --allow-unbound-provenance --owner-exception <incident reference> --execute --no-pin
 ```
+
+The repoint passes the same provenance gate as every deploy (design E17f): the script reads the serving digest's provenance and builds no deploy command unless it verifies. While OD-3 is open every image is built from an uploaded archive, so the repoint needs `--allow-unbound-provenance --owner-exception <incident reference>`, the owner's approval of that exception; the result then says "commit binding unverified", which is never a pass. A refusal exits 3 before any deploy command and is recorded before any retry.
 
 The second command is a Cloud Run write (D-05 approval). It stops before traffic moves when the tagged URL's `/health` does not report the commit; the printed `update-traffic` command then moves traffic. The retention job, paused since order step 1, follows the API:
 

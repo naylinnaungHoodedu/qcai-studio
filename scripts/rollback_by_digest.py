@@ -155,8 +155,11 @@ def plan(
         )
     lines += [
         "Steps (an operator runs each, after the approvals):",
-        f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin  {WRITE_MARK}",
-        f"   which runs: gcloud run deploy {service} --image {image}@{digest} --project {project} --region {region} --no-traffic "
+        f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin "
+        f"--allow-unbound-provenance --owner-exception <owner approval reference>  {WRITE_MARK}",
+        "   (its provenance gate refuses an image built from an uploaded archive unless the owner approves that exception; "
+        "while OD-3 is open every image is one, and the exception is never a pass)",
+        f"   which runs, once its provenance gate passes: gcloud run deploy {service} --image {image}@{digest} --project {project} --region {region} --no-traffic "
         f"--tag c-{commit[:12]} --quiet  {WRITE_MARK}",
         f"2. gcloud run services update-traffic {service} --to-revisions <the revision step 1 printed>=100 --project {project} "
         f"--region {region} --quiet  {WRITE_MARK}",

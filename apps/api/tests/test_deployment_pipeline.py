@@ -1,5 +1,6 @@
 """Commit stamp, digest-pinned deploys and the deployment record (plan task 1.9, AC-1-7). Offline."""
 
+import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -254,6 +255,39 @@ def test_the_record_needs_a_full_commit():
 
 # --- Deploying by digest ---
 
+# Provenance fixtures (design E17f; build plan C9): Google's documented `--show-provenance` JSON for an image Cloud Build
+# pushed, an in-toto statement with a SLSA v0.1 predicate. The shape and the builder id are INFERRED (SC-11E-21).
+REPOSITORY = deploy.source_repository()
+ARCHIVE_URI = "gs://build-uploads/source/1764000000.123-abc.tgz#1764000000123456"
+
+
+def _provenance(*, builder: str = deploy.CLOUD_BUILD_BUILDER_ID, uri: str | None = None, branch: str = "main", commit: str = COMMIT) -> dict:
+    uri = f"git+{REPOSITORY}" if uri is None else uri
+    digest = {"sha1": commit} if uri.startswith("git+") else {"sha256": "1" * 64}
+    statement = {
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "predicateType": "https://slsa.dev/provenance/v0.1",
+        "slsaProvenance": {
+            "builder": {"id": builder},
+            "recipe": {"type": "https://cloudbuild.googleapis.com/CloudBuildYaml@v0.1",
+                       "arguments": {"substitutions": {"BRANCH_NAME": branch, "COMMIT_SHA": commit}}},
+            "materials": [{"uri": uri, "digest": digest}],
+        },
+    }
+    return {"image_summary": {"digest": DIGEST}, "provenance_summary": {"provenance": [{"kind": "BUILD", "build": {"intotoStatement": statement}}]}}
+
+
+def _provenance_seam(monkeypatch, document: dict | None | str = "bound", reads: list | None = None) -> None:
+    """Replace the one provenance read (never _gcloud): a bound document unless another is given (None: no provenance)."""
+    chosen = _provenance() if document == "bound" else document
+
+    def fake_read(image, digest, project):
+        if reads is not None:
+            reads.append((image, digest, project))
+        return chosen
+
+    monkeypatch.setattr(deploy, "read_provenance", fake_read)
+
 
 def test_the_deploy_uses_the_digest_without_traffic_and_pins_a_named_revision():
     command = deploy.deploy_command("qcai-api", IMAGE, DIGEST, COMMIT, "naylinnaung", "us-central1")
@@ -271,6 +305,7 @@ def test_without_execute_nothing_is_changed(monkeypatch, capsys):
         raise AssertionError(f"gcloud must not run: {arguments}")
 
     monkeypatch.setattr(deploy, "_gcloud", no_cloud)
+    _provenance_seam(monkeypatch)
 
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
     assert "Plan only. Nothing was changed" in capsys.readouterr().out
@@ -280,8 +315,9 @@ def test_the_deploy_plan_names_the_record_step_with_a_backup_id(monkeypatch, cap
     # A record without --backup-id fails (test_record_flags_missing_backup_id), so the deploy's own step 5, printed and in
     # its docstring, passes one; filled in, the printed command is one the record accepts.
     monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch)
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
-    step = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
+    step =next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
     assert step == f"5. record: python scripts/deployment_record.py --commit {COMMIT} --backup-id <backup id> --write deploy/records"
     assert "deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records" in deploy.__doc__
     arguments = step.removeprefix("5. record: python scripts/deployment_record.py ").replace("<backup id>", "1764000000000").split()
@@ -331,7 +367,8 @@ def _execute(monkeypatch, reported_commit: str, *extra: str) -> tuple[int, list[
 
     monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
     monkeypatch.setattr(deploy, "fetch_health", lambda url: {"status": "ok", "commit": reported_commit})
-    code = deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute", *extra])
+    _provenance_seam(monkeypatch)
+    code =deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute", *extra])
     return code, calls
 
 
@@ -407,6 +444,7 @@ def test_update_env_is_plan_only_without_execute(monkeypatch, capsys):
         raise AssertionError(f"gcloud must not run: {arguments}")
 
     monkeypatch.setattr(deploy, "_gcloud", no_cloud)
+    _provenance_seam(monkeypatch)
 
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
     out = capsys.readouterr().out
@@ -433,6 +471,7 @@ def test_a_repoint_runs_under_its_own_tag_and_changes_only_the_connection(monkey
 
     monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
     monkeypatch.setattr(deploy, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    _provenance_seam(monkeypatch)
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute",
                         "--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}"]) == 0
     command = calls[0]
@@ -441,3 +480,342 @@ def test_a_repoint_runs_under_its_own_tag_and_changes_only_the_connection(monkey
     assert command.count("--update-env-vars") == 1 and "--set-env-vars" not in command and f"{IMAGE}@{DIGEST}" in command
     # Traffic moves to the repointed revision found by its own tag, never the serving revision's.
     assert "qcai-api-00038-def=100" in calls[-1]
+
+
+# --- Provenance before any deploy command (Phase 11 design E17f, E25; build plan C9) ---
+
+
+def _run_refused(monkeypatch, tmp_path: Path, capsys, document: dict | None, *extra: str) -> list[tuple[str, int, str, str, dict]]:
+    """Run the gate on `document`, on the plan path and with --execute: (mode, exit code, stdout, stderr, result) for
+    each. deploy_command and pin_command raise when called, so a command built before the verification fails the test,
+    and every gcloud call fails too (the read is the replaced seam; --digest needs no resolve)."""
+    built: list[str] = []
+
+    def never(name):
+        def recorder(*args, **kwargs):
+            built.append(name)
+            raise AssertionError(f"{name} was built before the provenance verification")
+        return recorder
+
+    monkeypatch.setattr(deploy, "deploy_command", never("deploy_command"))
+    monkeypatch.setattr(deploy, "pin_command", never("pin_command"))
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch, document)
+    runs = []
+    for mode in ("plan", "execute"):
+        out_file = tmp_path / f"provenance-{mode}.json"
+        arguments = ["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--provenance-out", str(out_file), *extra]
+        code = deploy.main(arguments + (["--execute"] if mode == "execute" else []))
+        captured = capsys.readouterr()
+        result = json.loads(out_file.read_text(encoding="utf-8"))
+        printed = next(line for line in captured.out.splitlines() if line.startswith("provenance result: "))
+        assert json.loads(printed.removeprefix("provenance result: ")) == result
+        # Nothing deploys: no command was built, none printed, and the record instruction is named.
+        assert built == [], built
+        assert "gcloud run deploy" not in captured.out + captured.err and "2. deploy without traffic" not in captured.out
+        assert "update-traffic" not in captured.out + captured.err
+        record_step = ("Record the refusal before any retry: python scripts/deployment_record.py --commit <serving commit> "
+                       f"--provenance-result {out_file.as_posix()} --write deploy/records")
+        assert record_step in captured.err.splitlines(), captured.err
+        runs.append((mode, code, captured.out, captured.err, result))
+    return runs
+
+
+def _assert_refused(runs, reason: str) -> None:
+    assert reason in deploy.REFUSAL_REASONS
+    for mode, code, _, err, result in runs:
+        assert code == deploy.PROVENANCE_REFUSED == 3, mode
+        assert f"refused: provenance ({reason})" in err, (mode, err)
+        assert result["verification"] == "refused" and result["refusal_reason"] == reason, (mode, result)
+        assert result["binding"] is None and result["owner_exception"] is None
+        assert result["signature"] == "not_verified_od3" and (result["digest"], result["commit"]) == (DIGEST, COMMIT)
+
+
+def test_refuses_a_wrong_builder_before_any_deploy_command(monkeypatch, tmp_path, capsys):
+    # The builder id is test-pinned (INFERRED until an owner-run read, SC-11E-21).
+    assert deploy.CLOUD_BUILD_BUILDER_ID == "https://cloudbuild.googleapis.com/GoogleHostedWorker@v0.3"
+    runs = _run_refused(monkeypatch, tmp_path, capsys, _provenance(builder="https://github.com/actions/runner"))
+    _assert_refused(runs, "wrong_builder")
+    assert runs[0][4]["builder"] == "https://github.com/actions/runner"
+
+
+def test_refuses_a_wrong_commit_before_any_deploy_command(monkeypatch, tmp_path, capsys):
+    runs = _run_refused(monkeypatch, tmp_path, capsys, _provenance(commit=OTHER_COMMIT))
+    _assert_refused(runs, "wrong_commit")
+    assert runs[0][4]["source"] == {"kind": "git", "uri": f"git+{REPOSITORY}", "branch": "main", "commit": OTHER_COMMIT}
+
+
+def test_refuses_an_archive_source_before_any_deploy_command(monkeypatch, tmp_path, capsys):
+    for number, uri in enumerate((ARCHIVE_URI, "https://storage.googleapis.com/build-uploads/source/1764000000.123-abc.tgz")):
+        directory = tmp_path / f"case{number}"
+        directory.mkdir()
+        runs = _run_refused(monkeypatch, directory, capsys, _provenance(uri=uri))
+        _assert_refused(runs, "archive_source")
+        assert runs[0][4]["source"] == {"kind": "archive", "uri": uri, "branch": None, "commit": None}
+
+
+def test_refuses_missing_provenance_before_any_deploy_command(monkeypatch, tmp_path, capsys):
+    for number, document in enumerate((None, {}, {"image_summary": {"digest": DIGEST}}, {"provenance_summary": {}},
+                                       {"provenance_summary": {"provenance": []}})):
+        directory = tmp_path / f"case{number}"
+        directory.mkdir()
+        _assert_refused(_run_refused(monkeypatch, directory, capsys, document), "missing_provenance")
+
+
+def test_refuses_a_wrong_repository_or_branch(monkeypatch, tmp_path, capsys):
+    # The repository is the one the build runbook clones (deployment.md section 1), read from it, never typed here.
+    runbook = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    assert REPOSITORY.startswith("https://github.com/") and f"git clone {REPOSITORY}.git build-src" in runbook
+    for number, (document, reason) in enumerate((
+        (_provenance(uri="git+https://github.com/someone-else/qcai-studio"), "wrong_repository"),
+        (_provenance(uri=f"git+{REPOSITORY}-fork"), "wrong_repository"),
+        (_provenance(uri=f"git+{REPOSITORY}.git", branch="release"), "wrong_branch"),
+        (_provenance(branch="refs/heads/main-old"), "wrong_branch"),
+    )):
+        directory = tmp_path / f"case{number}"
+        directory.mkdir()
+        _assert_refused(_run_refused(monkeypatch, directory, capsys, document), reason)
+    # The runbook must name exactly one repository, or the gate cannot run (fail closed, before any deploy command).
+    for number, text in enumerate(("no clone line\n", f"git clone {REPOSITORY}.git build-src\ngit clone https://github.com/a/b.git build-src\n")):
+        fake = tmp_path / f"runbook{number}.md"
+        fake.write_text(text, encoding="utf-8")
+        monkeypatch.setattr(deploy, "BUILD_RUNBOOK", fake)
+        with pytest.raises(RuntimeError, match="exactly one source repository"):
+            deploy.verify_provenance(_provenance(), COMMIT, allow_unbound=False)
+
+
+def test_refuses_an_unknown_shape(monkeypatch, tmp_path, capsys):
+    bound = _provenance()
+    entry = bound["provenance_summary"]["provenance"][0]
+    statement = entry["build"]["intotoStatement"]["slsaProvenance"]
+    two_entries = {"provenance_summary": {"provenance": [entry, entry]}}
+    no_builder = json.loads(json.dumps(bound))
+    del no_builder["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]["slsaProvenance"]["builder"]
+    two_materials = json.loads(json.dumps(bound))
+    two_materials["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]["slsaProvenance"]["materials"] *= 2
+    no_branch = json.loads(json.dumps(bound))
+    del no_branch["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]["slsaProvenance"]["recipe"]
+    no_commit = _provenance()
+    no_commit["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]["slsaProvenance"]["materials"][0]["digest"] = {}
+    other_kind = _provenance(uri="https://example.org/source.tgz")
+    v1_statement = {"provenance_summary": {"provenance": [{"build": {"inTotoSlsaProvenanceV1": statement}}]}}
+    for number, document in enumerate((two_entries, no_builder, two_materials, no_branch, no_commit, other_kind, v1_statement,
+                                       {"provenance_summary": {"provenance": "yes"}})):
+        directory = tmp_path / f"case{number}"
+        directory.mkdir()
+        _assert_refused(_run_refused(monkeypatch, directory, capsys, document), "unknown_shape")
+
+
+def test_a_failed_provenance_read_is_a_recorded_refusal(monkeypatch, tmp_path, capsys):
+    import subprocess
+
+    built = []
+    monkeypatch.setattr(deploy, "deploy_command", lambda *args, **kwargs: built.append("deploy_command"))
+    for number, behaviour in enumerate(("fails", "not json", "a list")):
+        def fake_gcloud(arguments, behaviour=behaviour):
+            assert arguments[:4] == ["artifacts", "docker", "images", "describe"], arguments
+            if behaviour == "fails":
+                raise subprocess.CalledProcessError(1, ["gcloud", *arguments], stderr="permission denied")
+            return "not json" if behaviour == "not json" else "[]"
+
+        monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
+        out_file = tmp_path / f"refused{number}.json"
+        code = deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--provenance-out", str(out_file), "--execute"])
+        captured = capsys.readouterr()
+        assert code == 3 and built == []
+        assert json.loads(out_file.read_text(encoding="utf-8"))["refusal_reason"] == "missing_provenance"
+        assert "refused: provenance (missing_provenance)" in captured.err and "--provenance-result" in captured.err
+    # Without --provenance-out the instruction still names the record step, and the printed result is the file to save.
+    code = deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST])
+    assert code == 3 and "--provenance-result <the provenance result above, saved to a file> --write deploy/records" in capsys.readouterr().err
+
+
+def test_unbound_is_recorded_only_with_the_flag_and_an_owner_exception(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch, _provenance(uri=ARCHIVE_URI))
+    out_file = tmp_path / "unbound.json"
+    arguments = ["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--provenance-out", str(out_file)]
+    assert deploy.main(arguments + ["--allow-unbound-provenance", "--owner-exception", "FREEZE-R7"]) == 0
+    out = capsys.readouterr().out
+    result = json.loads(out_file.read_text(encoding="utf-8"))
+    assert set(result) == {"digest", "commit", "verification", "refusal_reason", "binding", "owner_exception", "signature", "builder", "source"}
+    assert (result["verification"], result["refusal_reason"], result["binding"], result["owner_exception"]) == (
+        "fields_verified", None, "unbound_owner_exception", "FREEZE-R7")
+    assert "commit binding unverified" in out and "never a pass" in out and "Plan only. Nothing was changed" in out
+    # The flag needs an owner exception, the exception needs the flag, and the exception is a reference, not a path or prose.
+    for extra in (["--allow-unbound-provenance"], ["--owner-exception", "FREEZE-R7"],
+                  ["--allow-unbound-provenance", "--owner-exception", "../approvals.md"],
+                  ["--allow-unbound-provenance", "--owner-exception", "the owner said yes"],
+                  ["--allow-unbound-provenance", "--owner-exception", ""]):
+        with pytest.raises(SystemExit):
+            deploy.main(arguments + extra)
+    # A bound image never reads as an exception, even when the flag is given.
+    _provenance_seam(monkeypatch, _provenance())
+    assert deploy.main(arguments + ["--allow-unbound-provenance", "--owner-exception", "FREEZE-R7"]) == 0
+    result = json.loads(out_file.read_text(encoding="utf-8"))
+    assert (result["binding"], result["owner_exception"]) == ("bound", None)
+    assert "commit binding unverified" not in capsys.readouterr().out
+
+
+def test_the_flag_never_overrides_a_wrong_commit_builder_or_missing_provenance(monkeypatch, tmp_path, capsys):
+    flags = ("--allow-unbound-provenance", "--owner-exception", "INC-2026-12-01")
+    for number, (document, reason) in enumerate((
+        (_provenance(commit=OTHER_COMMIT), "wrong_commit"),
+        (_provenance(builder="https://example.org/builder"), "wrong_builder"),
+        (_provenance(uri=ARCHIVE_URI, builder="https://example.org/builder"), "wrong_builder"),
+        (None, "missing_provenance"),
+        (_provenance(uri="git+https://github.com/someone-else/qcai-studio"), "wrong_repository"),
+        (_provenance(branch="release"), "wrong_branch"),
+        ({"provenance_summary": {"provenance": [{}]}}, "unknown_shape"),
+    )):
+        directory = tmp_path / f"case{number}"
+        directory.mkdir()
+        _assert_refused(_run_refused(monkeypatch, directory, capsys, document, *flags), reason)
+
+
+def test_provenance_is_read_on_the_digest_path_too(monkeypatch, capsys):
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    reads: list = []
+    _provenance_seam(monkeypatch, reads=reads)
+    # --digest given: nothing is resolved, and the given digest's provenance is still read.
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
+    # No --digest: the digest the commit tag resolves to is the one read.
+    monkeypatch.setattr(deploy, "resolve_digest", lambda image, commit, project: DIGEST)
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT]) == 0
+    assert reads == [(IMAGE, DIGEST, deploy.DEFAULT_PROJECT)] * 2
+    assert capsys.readouterr().out.count('"verification": "fields_verified"') == 2
+
+
+def test_update_env_repoint_passes_the_provenance_gate(monkeypatch, tmp_path, capsys):
+    repoint = ("--update-env", f"CLOUD_SQL_CONNECTION_NAME={CONNECTION}")
+    runs = _run_refused(monkeypatch, tmp_path, capsys, _provenance(uri=ARCHIVE_URI), *repoint)
+    _assert_refused(runs, "archive_source")
+    # With the owner exception the repoint is planned, under its own tag.
+    monkeypatch.undo()
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch, _provenance(uri=ARCHIVE_URI))
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, *repoint,
+                        "--allow-unbound-provenance", "--owner-exception", "INC-2026-12-01"]) == 0
+    out = capsys.readouterr().out
+    assert "commit binding unverified" in out and f"--tag {deploy.repoint_tag(COMMIT, CONNECTION)}" in out
+
+
+def test_read_provenance_uses_a_describe_read_only(monkeypatch):
+    calls = []
+
+    def fake_gcloud(arguments):
+        calls.append(arguments)
+        return json.dumps(_provenance())
+
+    monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
+    assert deploy.read_provenance(IMAGE, DIGEST, "a-project") == _provenance()
+    assert calls == [["artifacts", "docker", "images", "describe", f"{IMAGE}@{DIGEST}", "--project", "a-project",
+                      "--show-provenance", "--format=json"]]
+
+
+def test_signature_is_always_not_verified_while_od3_is_open(monkeypatch, capsys):
+    assert deploy.REFUSAL_REASONS == ("missing_provenance", "unknown_shape", "wrong_builder", "wrong_repository", "wrong_branch",
+                                      "wrong_commit", "archive_source")
+    assert deploy.SIGNATURE_NOT_VERIFIED == "not_verified_od3"
+    for document, exception in ((_provenance(), None), (_provenance(uri=ARCHIVE_URI), "FREEZE-R7"), (_provenance(commit=OTHER_COMMIT), None), (None, None)):
+        result = deploy.provenance_result(DIGEST, COMMIT, document, exception)
+        assert result["signature"] == "not_verified_od3", result
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch)
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
+    out = capsys.readouterr().out
+    assert "signatures: not verified (OD-3)." in out.splitlines() and "signature verified" not in out.lower()
+
+
+def _gcloud_argvs(source: str) -> list[tuple[str, ...]]:
+    """Every argv passed to _gcloud in a script, as its leading literal words: a list literal at the call, a name bound to
+    one, or a call of a module function that returns one. An argv it cannot read fails the test."""
+    tree = ast.parse(source)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+    def words(node: ast.expr) -> tuple[str, ...]:
+        out = []
+        for element in node.elts:
+            if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
+                break
+            out.append(element.value)
+        return tuple(out)
+
+    def resolve(node: ast.expr, scope: ast.FunctionDef) -> tuple[str, ...]:
+        if isinstance(node, ast.List):
+            return words(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in functions:
+            returns = [n.value for n in ast.walk(functions[node.func.id]) if isinstance(n, ast.Return) and n.value is not None]
+            assert len(returns) == 1, node.func.id
+            return resolve(returns[0], functions[node.func.id])
+        if isinstance(node, ast.Name):
+            bound = [n.value for n in ast.walk(scope) if isinstance(n, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == node.id for target in n.targets)]
+            assert len(bound) == 1, node.id
+            return resolve(bound[0], scope)
+        raise AssertionError(f"an argv the test cannot read: {ast.dump(node)}")
+
+    argvs = []
+    for scope in functions.values():
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_gcloud":
+                assert len(node.args) == 1 and not node.keywords
+                argvs.append(resolve(node.args[0], scope))
+    return argvs
+
+
+def test_the_gcloud_write_verbs_are_exactly_the_pinned_set():
+    # The provenance gate adds one read and no write: the writes stay the deploy and the traffic pin (the set Phase 12
+    # freezes at its base), and every other gcloud call is a describe.
+    source = (REPO_ROOT / "scripts" / "deploy_by_digest.py").read_text(encoding="utf-8")
+    argvs = _gcloud_argvs(source)
+    writes = sorted(argv[:2] if argv[:2] == ("run", "deploy") else argv[:3] for argv in argvs if "describe" not in argv[:4])
+    reads = sorted(argv[:4] for argv in argvs if "describe" in argv[:4])
+    assert writes == [("run", "deploy"), ("run", "services", "update-traffic")]
+    assert reads == [("artifacts", "docker", "images", "describe"), ("artifacts", "docker", "images", "describe"),
+                     ("run", "services", "describe")]
+    # The provenance read is the read_provenance describe: the only argv that asks for --show-provenance.
+    asks = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.List)
+            and any(isinstance(element, ast.Constant) and element.value == "--show-provenance" for element in node.elts)]
+    assert len(asks) == 1 and [element.value for element in asks[0].elts[:4]] == ["artifacts", "docker", "images", "describe"]
+    # Control: a planted write verb is seen.
+    planted = source.replace('"--show-provenance"', '"--show-provenance"]); _gcloud(["artifacts", "docker", "images", "delete"')
+    assert any(argv[:4] == ("artifacts", "docker", "images", "delete") for argv in _gcloud_argvs(planted))
+
+
+def test_rollback_prints_a_deploy_by_digest_invocation(monkeypatch, capsys):
+    # The rollback redeploy is a deploy_by_digest.py invocation, so it passes the same provenance gate (design E17f; build
+    # plan C9, SC-11E-10 (i)); while OD-3 is open it carries the owner-exception flags (SC-11E-20), and the raw gcloud line
+    # says it is what that script runs once the gate passes.
+    spec = importlib.util.spec_from_file_location("rollback_by_digest_for_deploy", REPO_ROOT / "scripts" / "rollback_by_digest.py")
+    rollback = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rollback)
+    frontend = IMAGE.replace("qcai-api", "qcai-frontend")
+
+    def release(commit: str, digest: str, revision: str) -> dict:
+        return {"record_version": 2, "commit": commit, "ok": True, "services": [{"service": "qcai-frontend", "problems": [], "traffic": [
+            {"revision": revision, "percent": 100, "image_digest": f"{frontend}@{digest}"}]}]}
+
+    target_digest = "sha256:" + "b" * 64
+    records = [("2026-11-17T000000Z.json", release(OTHER_COMMIT, target_digest, "qcai-frontend-00050-abc")),
+               ("2026-11-18T000000Z.json", release(COMMIT, DIGEST, "qcai-frontend-00051-def"))]
+    lines = rollback.plan(records, "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    (step,) = [line for line in lines if line.startswith("1. ")]
+    prefix, mark = "1. python scripts/deploy_by_digest.py ", f"  {rollback.WRITE_MARK}"
+    assert step.startswith(prefix) and step.endswith(mark)
+    invocation = step.removeprefix(prefix).removesuffix(mark)
+    assert invocation.endswith(" --allow-unbound-provenance --owner-exception <owner approval reference>")
+    raw = [line for line in lines if "gcloud run deploy" in line]
+    assert len(raw) == 1 and raw[0].startswith("   which runs, once its provenance gate passes: gcloud run deploy "), raw
+    # Filled in, deploy_by_digest.py accepts it and, on its plan path, runs the provenance gate on the target digest: an
+    # archive-built image is admitted only as the recorded owner exception.
+    arguments = invocation.replace("<owner approval reference>", "FREEZE-R7").split()
+    parsed = deploy.build_parser().parse_args(arguments)
+    assert (parsed.service, parsed.commit, parsed.digest, parsed.execute, parsed.no_pin) == ("qcai-frontend", OTHER_COMMIT, target_digest, True, True)
+    assert (parsed.allow_unbound_provenance, parsed.owner_exception) == (True, "FREEZE-R7")
+    reads: list = []
+    _provenance_seam(monkeypatch, _provenance(uri=ARCHIVE_URI), reads=reads)
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    assert deploy.main([argument for argument in arguments if argument != "--execute"]) == 0
+    assert reads == [(frontend, target_digest, deploy.DEFAULT_PROJECT)]
+    assert "commit binding unverified" in capsys.readouterr().out
