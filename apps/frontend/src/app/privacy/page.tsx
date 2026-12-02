@@ -153,8 +153,10 @@ export default function PrivacyPage() {
         <p>
           The public deployment runs on Google Cloud infrastructure for hosting, storage, and managed data services.
           Optional integrations may include Auth0 for federated sign-in and OpenAI or Pinecone for grounded AI
-          features when those integrations are explicitly configured. Those services are not required for every public
-          page view.
+          features when those integrations are explicitly configured. When the Teaching Assistant&apos;s AI-generated
+          answers are switched on, Anthropic (the Claude API) processes, as our processor, the text of each question
+          sent to the Teaching Assistant and the course passages that matched it; no name, email or account id is sent.
+          Those services are not required for every public page view.
         </p>
 
         <h2>Lawful basis and rights where applicable</h2>

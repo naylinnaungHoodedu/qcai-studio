@@ -39,7 +39,8 @@ export const RETENTION_SCHEDULE = [
     dataClass: "Rate-limit and sign-in lockout counters",
     personalData:
       "A keyed one-way digest of the account or guest ID, the network address or the sign-in email, with a request count. No raw ID, address or email is stored.",
-    retention: "Until the counting window ends: at most one hour, or 15 minutes for a sign-in lockout.",
+    retention:
+      "Until the counting window ends: at most one hour, 15 minutes for a sign-in lockout, or the end of the UTC day for the Teaching Assistant's daily count of AI-generated answers.",
     trigger: "A counter restarts when its window ends, and automatic retention cleanup removes ended windows.",
   },
   {
@@ -57,6 +58,15 @@ export const RETENTION_SCHEDULE = [
     retention: "Kept as an audit record; the retention period is an open owner decision.",
     trigger:
       "Deleting your account deletes your tutor turns and your Q&A history, so these records can no longer be tied to you; for a guest, automatic retention cleanup does the same for history older than one year. Records cannot be edited or deleted.",
+  },
+  {
+    dataClass: "Teaching Assistant (AI)",
+    personalData:
+      "Only while AI-generated answers are switched on: the text of your question (with your previous question when you ask a short follow-up) and the course passages that matched it are sent to Anthropic, which processes them as our processor to write the answer with its Claude model. No name, email, account id, thread id, progress or other history is sent. Answers it writes are labelled \"AI-generated answer (Claude)\".",
+    retention:
+      "Here: as your tutor turns (see the account and guest entries above). At Anthropic: only as its commercial terms and data processing addendum allow, which the operator confirms before switching the feature on.",
+    trigger:
+      "Deleting your account deletes your tutor turns here; what Anthropic already received follows its retention terms. Switching the feature off stops all sending.",
   },
 ] as const;
 
@@ -161,6 +171,7 @@ export const BROWSER_STORAGE_INVENTORY = [
 
 export const PRIVACY_IMPLEMENTATION_NOTES = [
   "The current public deployment does not rely on advertising cookies or third-party marketing trackers to deliver lessons.",
-  "If a future deployment enables optional federated identity or AI integrations, those providers may set their own provider-managed cookies only during the user-initiated flow that needs them.",
+  "If a future deployment enables optional federated identity, that provider may set its own provider-managed cookies only during the user-initiated sign-in that needs them.",
+  "The Teaching Assistant's AI-generated answers, when switched on, are written by Anthropic's Claude from the course passages that match your question; Anthropic sets no cookie in your browser, because the request is made by our server.",
   "Provider-managed infrastructure logs are controlled at the hosting layer and are not individually configurable from this public web app surface.",
 ] as const;

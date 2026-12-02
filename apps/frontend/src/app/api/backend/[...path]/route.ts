@@ -29,6 +29,10 @@ const ENABLE_DEMO_AUTH =
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
 const SOURCE_ASSET_UPSTREAM_TIMEOUT_MS = 45000;
 const PUBLIC_WEB_VITALS_UPSTREAM_TIMEOUT_MS = 15000;
+// A tutor turn may wait for Claude (P2-12-D-18): the API bounds that call at 40 s (a 20 s SDK timeout, one retry and a
+// 40 s deadline on the stream), so the proxy waits a little longer. Still one attempt: a turn is never re-posted.
+const TUTOR_TURN_UPSTREAM_TIMEOUT_MS = 45000;
+const TUTOR_TURN_PATHS = new Set(["/assistant/chat", "/tutor/turns"]);
 const RETRYABLE_UPSTREAM_STATUSES = new Set([500, 502, 503, 504]);
 const RETRYABLE_UPSTREAM_DELAY_MS = 150;
 const NO_STORE_HEADERS = {
@@ -49,6 +53,9 @@ function resolveUpstreamTimeoutMs(path: string): number {
   }
   if (path === "/analytics/public-web-vitals") {
     return PUBLIC_WEB_VITALS_UPSTREAM_TIMEOUT_MS;
+  }
+  if (TUTOR_TURN_PATHS.has(path)) {
+    return TUTOR_TURN_UPSTREAM_TIMEOUT_MS;
   }
   return DEFAULT_UPSTREAM_TIMEOUT_MS;
 }
