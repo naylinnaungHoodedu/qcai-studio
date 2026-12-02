@@ -8,16 +8,19 @@ path this class once held is retired with its settings (Phase 5 spec 4.18). pipe
 same retrieval engine, which runs in shadow only.
 
 P2-12-D-18 (grounded only): when the caller names the learner (principal; the orchestrator's tutor turn) and
-TUTOR_CLAUDE_MODE is grounded, the retrieved eligible passages (authored lesson passages only, at most
-claude_tutor.MAX_PASSAGES of them; never a document span or a video chapter) and the sanitised question go to
-app.gateway.claude_tutor. A validated grounded answer
-comes back as provider "anthropic", the model that answered, the cited passages as provisional citations, no claims and
+TUTOR_CLAUDE_MODE is grounded, the selected lesson passages (claude_passages: the authored text of the lessons that
+match the question, the learner's current lesson first, at most claude_tutor.MAX_PASSAGES of them; never a document span
+or a video chapter) and the sanitised question go to app.gateway.claude_tutor. The selection is its own
+(app.services.tutor_passages), not the quotation gate's: that gate is tuned for verbatim quotation and sends a model the
+wrong fragments. A validated grounded answer
+comes back as provider "anthropic", the model that answered, every span of each cited passage as a provisional citation, no claims and
 grounded false (no verifier has checked it). Anything else (a closed gate, a refusal, an abstention, an invalid answer,
 an error) is today's containment, unchanged. With the mode off nothing here differs from before: no call, no counter.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from functools import cached_property
 
@@ -26,9 +29,10 @@ from app.core.corpus_governance import get_corpus_registry
 from app.schemas import AssistantChatMessage, AssistantChatResponse
 from app.core.claude_tutor_settings import ClaudeTutorSettings
 from app.gateway import claude_tutor
-from app.schemas import Citation
+from app.schemas import Citation, SearchResult
+from app.services import tutor_passages
 from app.services.contained_answers import EXTRACTIVE_MODE, contain_answer
-from app.services.retrieval_engine import RetrievalEngine
+from app.services.retrieval_engine import RetrievalEngine, RetrievalResponse
 from app.services.provenance import native_citation
 from app.services.text_utils import sanitize_user_text, truncate_display_excerpt
 
@@ -67,7 +71,7 @@ class TeachingAssistantService:
         citations = [native_citation(hit, corpus_version=store.corpus_version, settings=self.settings) for hit in retrieval.results]
 
         if principal is not None and claude_tutor.mode_enabled(self.claude_settings):
-            generated = self._claude_answer(clean_message, citations, principal=principal, retrieval=retrieval)
+            generated = self._claude_answer(clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval)
             if generated is not None:
                 return generated
 
@@ -89,38 +93,45 @@ class TeachingAssistantService:
         response._retrieval = retrieval
         return response
 
-    def eligible_passages(self, citations: list[Citation]) -> list[tuple[Citation, claude_tutor.EvidencePassage]]:
-        """The retrieved passages Claude may read, in retrieval order, at most claude_tutor.MAX_PASSAGES: authored lesson
-        passages only (the owner's approval covers authored lesson text; P2-12-D-18). Each is checked against the span
-        registry (it exists, its hash and plane match, it is an authored span) and sent as the span's own text. A
-        document span, even an approved quotable one, and a video chapter (P2-12-D-13) are never sent."""
+    def claude_passages(self, question: str, lesson_slug: str | None = None) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
+        """The passages Claude may read for this question, best first, at most claude_tutor.MAX_PASSAGES: one per selected
+        lesson, that lesson's authored text (app.services.tutor_passages; the lesson the learner is on first when it
+        matches). Authored lesson text only (the owner's approval covers authored lesson text; P2-12-D-18): every span
+        a passage holds is a public authored span of the registry whose hash is recomputed, and its index entry is a
+        lesson entry. A document span, even an approved quotable one, and a video chapter (P2-12-D-13) are never sent.
+        Each passage comes with the citations of all its spans, which an answer citing the passage cites."""
         store = self.retrieval_engine.store
-        eligible: list[tuple[Citation, claude_tutor.EvidencePassage]] = []
-        for citation in citations:
-            if len(eligible) >= claude_tutor.MAX_PASSAGES:
-                break
-            if citation.source_kind != "lesson":
-                continue
-            record = store.span_registry.get(citation.span_id or citation.chunk_id)
-            if record is None or record.content_hash != citation.content_hash or record.plane != "public":
-                continue
-            if record.item_kind != "authored" or not record.text.strip():
-                continue
+        selected: list[tuple[list[Citation], claude_tutor.EvidencePassage]] = []
+        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug):
+            citations = [self._lesson_citation(store, record, lesson.lesson_slug) for record in lesson.records]
             passage = claude_tutor.EvidencePassage(
-                local_id=f"S{len(eligible) + 1}",
-                span_id=record.span_id,
-                source_title=citation.source_title,
-                section_title=citation.section_title,
-                text=record.text[: claude_tutor.MAX_PASSAGE_CHARS],
+                local_id=f"S{len(selected) + 1}",
+                span_id=lesson.records[0].span_id,
+                source_title=lesson.records[0].source_title,
+                section_title=lesson.title,
+                text=lesson.text[: claude_tutor.MAX_PASSAGE_CHARS],
+                span_ids=tuple(record.span_id for record in lesson.records),
             )
-            eligible.append((citation, passage))
-        return eligible
+            selected.append((citations, passage))
+            if len(selected) >= claude_tutor.MAX_PASSAGES:
+                break
+        return selected
 
-    def _claude_answer(self, question: str, citations: list[Citation], *, principal: str, retrieval) -> AssistantChatResponse | None:
-        eligible = self.eligible_passages(citations)
+    def _lesson_citation(self, store, record, lesson_slug: str) -> Citation:
+        entry = store.entry(record.span_id)
+        result = SearchResult(
+            chunk_id=record.span_id, title=record.section_title, source_kind="lesson", source_title=record.source_title,
+            excerpt=truncate_display_excerpt(record.text, 320), lesson_slug=lesson_slug, score=0.0, span_id=record.span_id,
+            item_id=record.item_id, item_version=record.item_version, start=record.start, end=record.end,
+            content_hash=record.content_hash, lesson_slugs=list(entry.lesson_slugs) if entry is not None else [lesson_slug],
+        )
+        return native_citation(result, corpus_version=store.corpus_version, settings=self.settings)
+
+    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval) -> AssistantChatResponse | None:
+        selected = self.claude_passages(question, lesson_slug)
         outcome = claude_tutor.answer(
             question,
-            [passage for _, passage in eligible],
+            [passage for _, passage in selected],
             principal=principal,
             settings=self.settings,
             claude=self.claude_settings,
@@ -129,12 +140,8 @@ class TeachingAssistantService:
         )
         if outcome is None or outcome.decision != "answer":
             return None
-        store = self.retrieval_engine.store
-        by_span = {passage.span_id: citation for citation, passage in eligible}
-        cited = [
-            by_span[span_id].model_copy(update={"excerpt": truncate_display_excerpt(store.span_registry.get(span_id).text, 320)})
-            for span_id in outcome.cited_span_ids
-        ]
+        by_span = {citation.span_id: citation for citations, _ in selected for citation in citations}
+        cited = [by_span[span_id] for span_id in outcome.cited_span_ids]
         response = AssistantChatResponse(
             answer=outcome.answer,
             citations=cited,
@@ -146,11 +153,25 @@ class TeachingAssistantService:
             decision_reason=outcome.reason,
             claims=[],
         )
-        # Not serialised: the retrieval for the ledger, and the validated outcome the orchestrator delivers only while
-        # the mode is grounded.
-        response._retrieval = retrieval
+        # Not serialised: the evidence for the ledger, and the validated outcome the orchestrator delivers only while
+        # the mode is grounded. The ledger's evidence is every span sent to Claude (so every span it cited), not the
+        # quotation gate's retrieval, which the Claude path does not use (review F2).
+        response._retrieval = self._sent_evidence(retrieval, selected)
         response._claude = outcome
         return response
+
+    @staticmethod
+    def _sent_evidence(retrieval: RetrievalResponse, selected) -> RetrievalResponse:
+        """The retrieval view of what was sent to Claude: one result per span of each sent passage, in the order sent,
+        under the gate's own labels (mode, gate, index version, floor, margin). It carries no gate score (the passages
+        were not chosen by the gate), so its sufficiency is an answer with no score: the evidence the answer was
+        written from."""
+        results = [SearchResult(chunk_id=citation.span_id, title=citation.section_title, source_kind=citation.source_kind,
+                                source_title=citation.source_title, excerpt=citation.excerpt, score=0.0, span_id=citation.span_id,
+                                item_id=citation.item_id, item_version=citation.item_version, start=citation.start,
+                                end=citation.end, content_hash=citation.content_hash)
+                   for citations, _ in selected for citation in citations]
+        return replace(retrieval, results=results, abstained=False, reason="evidence", near_floor=0, gate_scores={})
 
     @cached_property
     def pipeline(self):
