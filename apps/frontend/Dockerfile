@@ -1,4 +1,4 @@
-FROM node:24-alpine AS deps
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS deps
 
 WORKDIR /app
 
@@ -6,7 +6,7 @@ COPY package*.json ./
 RUN npm ci
 
 
-FROM node:24-alpine AS builder
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS builder
 
 WORKDIR /app
 
@@ -31,7 +31,7 @@ COPY . .
 RUN npm run build
 
 
-FROM node:24-alpine AS runner
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS runner
 
 WORKDIR /app
 

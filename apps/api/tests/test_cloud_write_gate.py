@@ -656,15 +656,18 @@ def test_every_cloud_write_verb_sits_behind_execute():
     scripts = _real_scripts()
     assert gate(scripts) == []
     # Not vacuous: the gate reads deploy_by_digest.py's two writes (the deploy and the traffic pin), built in helper list
-    # literals and passed to _gcloud, and finds each behind the early `if not args.execute: return` guard; its digest read
-    # needs no guard, and deployment_record.py's describes are reads.
+    # literals and passed to _gcloud, and finds each behind the early `if not args.execute: return` guard; its three reads
+    # (the digest, the digest's provenance, slice 11-E's gate, and the service) need no guard, and deployment_record.py's
+    # describes are reads.
     deploy = Script("deploy_by_digest.py", scripts["deploy_by_digest.py"])
     assert classify("deploy_by_digest.py", deploy) == "execute-capable"
     writes = [invocation for invocation in deploy.invocations() if is_cloud_write(invocation)]
     assert [tuple(sorted(item[1])[0] for item in invocation.items[1:3]) for invocation in writes] == [("run", "deploy"), ("run", "services")]
     assert all(deploy.guarded(invocation) for invocation in writes)
     reads = [invocation for invocation in deploy.invocations() if not is_cloud_write(invocation)]
-    assert len(reads) == 2 and all(invocation.program == {"gcloud"} for invocation in reads)
+    assert len(reads) == 3 and all(invocation.program == {"gcloud"} for invocation in reads)
+    read_verbs = sorted(tuple(sorted(item[1])[0] for item in invocation.items[1:5] if item[0] == "const") for invocation in reads)
+    assert read_verbs == [("artifacts", "docker", "images", "describe")] * 2 + [("run", "services", "describe")], read_verbs
     record = Script("deployment_record.py", scripts["deployment_record.py"])
     assert classify("deployment_record.py", record) == "execute-capable"
     assert len(record.invocations()) == 2 and not any(is_cloud_write(invocation) for invocation in record.invocations())
