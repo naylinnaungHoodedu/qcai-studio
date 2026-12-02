@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-02T19:35:17+00:00",
- "commit": "d76a04609dee025616ed90fb5f4e5572f6fc51e1",
+ "created_at": "2026-12-02T21:13:19+00:00",
+ "commit": "a73907021980a42dca1a01a17fe7b7c200a18a87",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.038,
-   "panel": 5.971
+   "gateway_call": 0.039,
+   "panel": 6.579
   }
  },
  "result": "pass",
@@ -243,7 +243,7 @@
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
-   "apps/api/app/core/manifest_v2.py": "a739dbf318efd6794a1487a10900fc72e48077bc4d72871e20dbd2924ffb9c30",
+   "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase8_settings.py": "36cc4fa73fdd1988637e97b0b713a0ed585a938bbc766a221e678b352078a74c",
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -264,10 +264,10 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/schemas.py": "48236bb438fa7b19c346493923c13642beb233c6745396673379cab5a072d95a",
+   "apps/api/app/schemas.py": "9c0379c1f79eaa499d42664fb2431b782c789c7fb32054985d74d51c6e1ceb8e",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
-   "apps/api/app/services/content_assembler.py": "d38cba0ea4c8b6f833e3129c04610369042c067dc32e6529ab30d1a88bab1b57",
+   "apps/api/app/services/content_assembler.py": "6066287b0bf5cc443083a4c4be05e4a5e5b63be40441dcd30120b17005bb26cc",
    "apps/api/app/services/docx_parser.py": "c0b549050d0381f0bf14a26052fa66d082e9d470ca284b35e9529ed872274bd1",
    "apps/api/app/services/ehmf/__init__.py": "e82e8b2e8fdc9423bc7d1deb3cf12aeadd002ae24a20a560975ecd7f29c940bd",
    "apps/api/app/services/ehmf/correction.py": "7bcd135de5216643a05daa956366e6fb129d2572e250c29af2cb65101502145c",
@@ -336,6 +336,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "080c6666af2d77c78c81daa9fe19e20182c2b9df66b2b35987c5b9f6ec457c34"
+  "sha256": "3169bb5bcbf94950e909e34d9bf0db9d2cdbe5399ddb72a3521d4b83e6843f06"
  }
 }
