@@ -1117,7 +1117,7 @@ def test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims():
     claude_entry, extractive_entry = entries
     assert claude_entry.versions.generator_id == claude_tutor.GENERATOR_ID and claude_entry.claims
     assert extractive_entry.versions.generator_id != claude_tutor.GENERATOR_ID
-    # The residual this fix does not remove (open for Codex Phase 12): the rows are still counted as bound claims.
+    # The shipped pre-v11 package still reads and writes the historical evidence-as-claims representation.
     assert claude_entry.counts.bound_claims == len(claude_entry.claims)
 
     assert claude_tutor.claims_are_cited_evidence(claude_entry) is True

@@ -86,6 +86,16 @@ def label_stored_citation(
         citation = Citation.model_validate(raw)
     except ValidationError:
         return None
+    if citation.source_kind == "approved_ebook":
+        from app.core.claude_tutor_settings import get_claude_tutor_settings
+        from app.services.tutor_ebooks import load_index
+
+        directory = get_claude_tutor_settings().ebook_directory
+        paper = load_index(directory).by_id.get(citation.span_id) if directory else None
+        if not paper or not paper.matches(citation):
+            return None
+        return citation.model_copy(update={"source_title": paper.book.title, "section_title": f"PDF page {paper.page}",
+                                           "excerpt": paper.locator, "provisional": True})
     if settings.enforce_corpus_governance and citation.source_filename and not registry.is_public_asset(citation.source_filename):
         return None
     if citation.citation_schema != CITATION_SCHEMA:

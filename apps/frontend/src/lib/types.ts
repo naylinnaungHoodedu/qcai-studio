@@ -176,6 +176,7 @@ export type AssistantChatMessage = {
 export type AssistantChatResponse = {
   answer: string;
   citations: Array<{
+    course_note?: string | null;
     chunk_id: string;
     span_id?: string | null;
     corpus_version?: string | null;
@@ -245,6 +246,7 @@ export type TutorThreadDetail = TutorThread & {
     conflicts?: EvidenceConflictPayload[] | null;
     // P2-12-D-18: "anthropic" on a stored reply Claude wrote; absent otherwise.
     generated_by?: "anthropic" | null;
+    course_note?: string | null;
   }>;
 };
 

@@ -155,7 +155,7 @@ export default function PrivacyPage() {
           Optional integrations may include Auth0 for federated sign-in and OpenAI or Pinecone for grounded AI
           features when those integrations are explicitly configured. When the Teaching Assistant&apos;s AI-generated
           answers are switched on, Anthropic (the Claude API) processes, as our processor, the text of each question
-          sent to the Teaching Assistant and the course passages that matched it. Your account&apos;s name, email and id are
+          sent to the Teaching Assistant and the course passages that matched it. Those sources can include authored lessons and paper excerpts cleared for Anthropic processing. Anthropic receives the book title and PDF page along with each ebook excerpt. A request can include up to four passages in total, each up to 2,400 characters. Your account&apos;s name, email and id are
           never sent; email addresses, phone numbers, IP addresses, credentials in web addresses and API keys and access
           tokens in common formats typed into a question are removed before it is sent, but other personal details typed
           into a question, such as a name or an address written out in words, are sent as typed.

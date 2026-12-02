@@ -202,9 +202,9 @@ const ENGINEERING_SURFACES = [
     eyebrow: "AI and retrieval",
     title: "Quoted answers, and labelled AI answers when switched on",
     description:
-      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from the course lesson text, labelled \"AI-generated answer (Claude)\" with that lesson text listed as its sources.",
+      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from authored lessons or matching pages of the three approved ebooks, labelled \"AI-generated answer (Claude)\" with its sources listed.",
     bullets: [
-      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the lesson text it was given, and is not verified either.",
+      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the source passages it was given, and is not verified either.",
       "Search is lexical over the authored course text. Pinecone-backed hybrid retrieval exists in the code but is not enabled in production.",
       "Adaptive insights, skill-gap reporting, and next-step recommendations extend the platform beyond static content delivery.",
     ],

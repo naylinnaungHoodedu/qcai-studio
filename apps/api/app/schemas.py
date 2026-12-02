@@ -41,6 +41,7 @@ class SourceAsset(BaseModel):
 
 
 class Citation(BaseModel):
+    course_note: str | None = Field(default=None, max_length=1000, exclude_if=lambda value: value is None)
     chunk_id: str
     span_id: str | None = None
     corpus_version: str | None = None
@@ -375,6 +376,7 @@ class AssistantChatResponse(BaseModel):
     # Never serialised: the turn's ledger and shadow follow-ups, and the retrieval behind a contained answer.
     _followups: Any = PrivateAttr(default=None)
     _retrieval: Any = PrivateAttr(default=None)
+    _quotation_retrieval: Any = PrivateAttr(default=None)
     # Never serialised: the validated Claude outcome behind a provider "anthropic" candidate (P2-12-D-18). The
     # orchestrator delivers such a candidate only when this is set and TUTOR_CLAUDE_MODE is grounded.
     _claude: Any = PrivateAttr(default=None)
@@ -469,6 +471,7 @@ class TutorThreadRead(BaseModel):
 
 
 class TutorMessageRead(BaseModel):
+    course_note: str | None = Field(default=None, max_length=1000, exclude_if=lambda value: value is None)
     id: str
     role: Literal["user", "assistant"]
     content: str

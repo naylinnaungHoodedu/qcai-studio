@@ -26,7 +26,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.core.config_package import EHMF_SCHEMA_VERSION, WIRED_GENERATORS, ConfigPackage, canonical_sha256
+from app.core.config_package import CLAUDE_EVIDENCE_SCHEMA_VERSION, EHMF_SCHEMA_VERSION, WIRED_GENERATORS, ConfigPackage, canonical_sha256
 
 
 def schema_path(package: ConfigPackage, relative: str) -> Path:
@@ -150,6 +150,8 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
     if version >= 3:
         named = list(((package.raw.get("tutor_pipeline") or {}).get("ledger") or {}).get("entry_schemas") or [])
         expected = ["ledger-entry-v1", "ledger-entry-v2", *(["ledger-entry-v3"] if version >= 4 else []), *(["ledger-entry-v4"] if version >= EHMF_SCHEMA_VERSION else [])]
+        if version >= CLAUDE_EVIDENCE_SCHEMA_VERSION:
+            expected.append("ledger-entry-v5")
         if named != expected:
             problems.append(f"tutor_pipeline.ledger.entry_schemas in the package ({', '.join(named)}) differ from the code's ({', '.join(expected)})")
     # The rule ids and names the package records must be the code's: a rule changed under its old id is a silent

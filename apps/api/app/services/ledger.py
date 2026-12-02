@@ -77,7 +77,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.config_package import ConfigPackage, TutorPipelineParams, canonical_sha256, get_config_package
+from app.core.config_package import CLAUDE_EVIDENCE_SCHEMA_VERSION, ConfigPackage, TutorPipelineParams, canonical_sha256, get_config_package
 from app.core.db import CONNECT_TIMEOUT_S, DEAD_PEER_BOUND_S, SessionLocal
 from app.core.structured_logging import FIELDS
 from app.db_models import ResponseLedgerHead, ResponseLedgerRecord, TutorTurn
@@ -85,6 +85,9 @@ from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, MAX_QUOT
 from app.services.tutor_pipeline.bind import claim_id_for
 from app.services.tutor_pipeline.contracts import (
     ENTRY_SCHEMAS,
+    ClaudeRetrievalRecord,
+    LedgerEntryV5,
+    LicensedExcerptEvidence,
     GATE_ABSTENTION_REASONS,
     LEGACY_ABSTENTION_REASON,
     LEGACY_NOT_PUBLIC,
@@ -864,7 +867,8 @@ def _restore_problem(line_number: int, row: dict[str, Any], previous: tuple[int,
         return f"seq {seq} entry does not match its entry_sha256"
     if record_hash_for(seq=seq, created_at=created_at, prev_hash=prev_hash, entry_sha256=entry_digest) != row.get("record_hash"):
         return f"seq {seq} does not match its record_hash"
-    model = ENTRY_SCHEMAS.get(str(row.get("entry_schema")))
+    schema = str(row.get("entry_schema"))
+    model = ENTRY_SCHEMAS.get(schema)
     try:
         parsed = json.loads(entry_text)
         if model is None or not isinstance(parsed, dict) or ledger_canonical(parsed) != raw:
@@ -1012,6 +1016,7 @@ def legacy_delivery_for(
     policy_version: str,
     surface: str,
     generator_id: str | None = None,
+    ebook_index=None,
 ) -> LegacyDelivery:
     """The LegacyDelivery of a contained answer (contained_answers.ContainedAnswer) and the retrieval behind it.
     generator_id names a delivered answer's generator when it is not the extractive containment (a grounded Claude
@@ -1023,9 +1028,19 @@ def legacy_delivery_for(
     floor, margin, threshold_version = store.index.thresholds
     metric_surface = "qa" if surface == "qa" else "legacy"
     quoted: list[EvidenceSpan] = []
+    def approved_excerpt(ref):
+        if ebook_index is None or generator_id != "claude-grounded-v1" or ref.source_kind != "approved_ebook":
+            return None
+        paper = ebook_index.by_id.get(ref.span_id)
+        if paper is None or not paper.matches(ref):
+            return None
+        return LicensedExcerptEvidence(span_id=paper.span_id, item_id=paper.item_id, item_version=paper.book.digest,
+                                      char_start=paper.start, char_end=paper.start + len(paper.text),
+                                      content_hash=paper.digest, score=None, near_floor=False)
+
     for citation in contained.citations:
         record = store.span_registry.get(citation.span_id) if citation.span_id else None
-        span = None
+        span = approved_excerpt(citation)
         if record is not None:
             span = evidence_span_for(record, registry, score=None, near_floor=bool(citation.near_floor), surface=metric_surface)
         if span is not None:
@@ -1045,6 +1060,10 @@ def legacy_delivery_for(
         sufficiency = sufficiency_of(retrieval, threshold_version=threshold_version)
         spans = []
         for result in retrieval.results:
+            paper_span = approved_excerpt(result)
+            if paper_span is not None:
+                spans.append(paper_span)
+                continue
             record = store.span_registry.get(result.span_id or result.chunk_id)
             if record is None:
                 continue
@@ -1082,8 +1101,7 @@ def legacy_delivery_for(
 def claude_generator_stamps(delivery: LegacyDelivery) -> tuple[str, str, str] | None:
     """(generator id, generator model id, evidential prompt hash) of a delivered grounded Claude answer (P2-12-D-18), or
     None for today's extractive delivery. A Claude answer's record names the Claude generator, the model that answered
-    and the Claude prompt's hash, never the extractive generator's pins; its claim rows are the cited passages' own text
-    (the cited evidence; nothing in them is a verified claim)."""
+    and the Claude prompt's hash. Pre-v11 records carried evidence as claim rows. DI-190 records cited IDs separately."""
     from app.gateway import claude_tutor
 
     if delivery.generator_id != claude_tutor.GENERATOR_ID:
@@ -1118,7 +1136,12 @@ def build_legacy_entry(delivery: LegacyDelivery, *, settings: Settings, package:
         dropped[LEGACY_UNRESOLVED] = int(delivery.dropped_unresolved)
     if delivery.dropped_not_public:
         dropped[LEGACY_NOT_PUBLIC] = int(delivery.dropped_not_public)
-    return LedgerEntry(
+    evidence_only = claude is not None and package.schema_version >= CLAUDE_EVIDENCE_SCHEMA_VERSION
+    entry_type = LedgerEntryV5 if evidence_only else LedgerEntry
+    retrieval_type = ClaudeRetrievalRecord if evidence_only else RetrievalRecord
+    citation_fields = {"cited_span_ids": tuple(span.span_id for span in delivery.quoted)} if evidence_only else {}
+    return entry_type(
+        **citation_fields,
         response_id=delivery.response_id,
         delivery="legacy",
         shadowed_response_id=None,
@@ -1126,7 +1149,7 @@ def build_legacy_entry(delivery: LegacyDelivery, *, settings: Settings, package:
         decision="abstain" if abstained else "answer",
         abstention_reason=delivery.reason if abstained else None,
         resolved_question=None,
-        retrieval=RetrievalRecord(
+        retrieval=retrieval_type(
             corpus_version=delivery.corpus_version,
             index_version=delivery.index_version,
             gate=delivery.gate,

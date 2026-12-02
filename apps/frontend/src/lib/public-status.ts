@@ -9,7 +9,7 @@ export const FEATURE_AVAILABILITY = [
     title: "Search and Q&A",
     status: "Available",
     detail:
-      "Search uses lexical retrieval over the course text. Q&A answers only by quoting approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"AI-generated answer (Claude)\", from the course lesson text it lists as sources. No answer is marked as verified.",
+      "Search uses lexical retrieval over the course text. Q&A answers only by quoting approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"AI-generated answer (Claude)\", using authored lessons or matching passages from the three approved ebooks, with sources listed. No answer is marked as verified.",
   },
   {
     title: "Practice surfaces",

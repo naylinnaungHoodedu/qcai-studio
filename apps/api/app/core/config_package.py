@@ -80,6 +80,7 @@ RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR
 LEARNER_SCHEMA_VERSION = 8
 # The first package schema with an operations block and the gateway's budget windows (Phase 11, design E4 and E22b-c).
 OPERATIONS_SCHEMA_VERSION = 9
+CLAUDE_EVIDENCE_SCHEMA_VERSION = 11
 LATEST_SCHEMA_VERSION = OPERATIONS_SCHEMA_VERSION
 V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
 V7_PACKAGE_PATH = PACKAGE_DIRECTORY / "v7.json"  # Phase 9 predecessor, retained under DI-317.
@@ -126,6 +127,8 @@ LEDGER_ENTRY_SCHEMAS_V4 = ("ledger-entry-v1", "ledger-entry-v2", "ledger-entry-v
 # Package v6 (Phase 7): the EHMF record (ledger-entry-v4) and its schema.
 TUTOR_SCHEMA_NAMES_V6 = (*TUTOR_SCHEMA_NAMES_V4, "LedgerEntryV4")
 LEDGER_ENTRY_SCHEMAS_V6 = (*LEDGER_ENTRY_SCHEMAS_V4, "ledger-entry-v4")
+TUTOR_SCHEMA_NAMES_V11 = (*TUTOR_SCHEMA_NAMES_V6, "LedgerEntryV5")
+LEDGER_ENTRY_SCHEMAS_V11 = (*LEDGER_ENTRY_SCHEMAS_V6, "ledger-entry-v5")
 V1_FAMILY_LIMIT = 20
 # The plan's EHMF types per check (plan Phase 4 D table), which package v3 v1.ehmf must repeat.
 from app.services.ehmf.vocabulary import PLAN_TYPES_BY_CHECK as V1_EHMF  # noqa: E402 - the one definition (Phase 7 spec 3.1)
@@ -492,7 +495,8 @@ def _schema_path(value: Any, name: str) -> str:
 def _parse_tutor_pipeline(raw: Mapping[str, Any], *, schema_version: int = 2) -> TutorPipelineParams:
     tutor = _mapping(raw, "tutor_pipeline")
     schemas_raw = _mapping(tutor, "schemas")
-    names = (TUTOR_SCHEMA_NAMES_V6 if schema_version >= EHMF_SCHEMA_VERSION else TUTOR_SCHEMA_NAMES_V4 if schema_version >= 4
+    names = (TUTOR_SCHEMA_NAMES_V11 if schema_version >= CLAUDE_EVIDENCE_SCHEMA_VERSION else
+             TUTOR_SCHEMA_NAMES_V6 if schema_version >= EHMF_SCHEMA_VERSION else TUTOR_SCHEMA_NAMES_V4 if schema_version >= 4
              else TUTOR_SCHEMA_NAMES_V3 if schema_version >= 3 else TUTOR_SCHEMA_NAMES)
     _require(set(schemas_raw) == set(names), f"tutor_pipeline.schemas must name exactly {', '.join(names)}")
     schemas: dict[str, SchemaPin] = {}
@@ -563,6 +567,9 @@ def _parse_tutor_pipeline(raw: Mapping[str, Any], *, schema_version: int = 2) ->
                                f"{ledger.get('entry_schema')}, fills every provenance field)")
         _require(ledger.get("legacy_entry_schema") == "ledger-entry-v1", "tutor_pipeline.ledger.legacy_entry_schema must be 'ledger-entry-v1'")
         expected = LEDGER_ENTRY_SCHEMAS_V6 if schema_version >= EHMF_SCHEMA_VERSION else LEDGER_ENTRY_SCHEMAS_V4
+        if schema_version >= CLAUDE_EVIDENCE_SCHEMA_VERSION:
+            expected = LEDGER_ENTRY_SCHEMAS_V11
+            _require(schemas["LedgerEntryV5"].version == "ledger-entry-v5", "LedgerEntryV5 must pin ledger-entry-v5")
         _require(ledger.get("entry_schemas") == list(expected), f"tutor_pipeline.ledger.entry_schemas must be [{', '.join(expected)}]")
     elif schema_version >= 3:
         # ledger.entry_schema is compared with the LedgerEntryV2 contract by package_check, as every rule id is.
@@ -2379,9 +2386,15 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
     _require(isinstance(raw, dict), "the file must hold a JSON object")
     _require(raw.get("package") == PACKAGE_NAME, f"'package' must be '{PACKAGE_NAME}'")
     schema_version = raw.get("schema_version")
-    _require(isinstance(schema_version, int) and not isinstance(schema_version, bool) and 1 <= schema_version <= LATEST_SCHEMA_VERSION,
-             f"'schema_version' must be an integer from 1 to {LATEST_SCHEMA_VERSION}")
+    # The v11 reader is reviewable before the new package ships. The shipped
+    # default and R-18's intervening version are advanced by their own records.
+    _require(type(schema_version) is int and (1 <= schema_version <= LATEST_SCHEMA_VERSION
+                                              or schema_version == CLAUDE_EVIDENCE_SCHEMA_VERSION),
+             f"'schema_version' must be an integer from 1 to {LATEST_SCHEMA_VERSION} or {CLAUDE_EVIDENCE_SCHEMA_VERSION}")
     package_version = _text(raw, "package_version")
+    if schema_version >= CLAUDE_EVIDENCE_SCHEMA_VERSION:
+        _require(package_version.partition(".")[0] == str(schema_version),
+                 "the package major version must match its schema_version")
 
     identity = _mapping(raw, "span_identity")
     _require(identity.get("scheme") == SPAN_SCHEME, f"span_identity.scheme must be '{SPAN_SCHEME}'")

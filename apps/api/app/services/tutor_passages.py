@@ -132,6 +132,17 @@ def learner_questions(question: str) -> tuple[str, str | None]:
     return question, None
 
 
+_AUDIENCE_REQUEST = re.compile(
+    r"(?:^|(?<=[?!.]))\s*(?:please\s+)?(?:explain|answer|write)"
+    r"\s+(?:(?:it|this)\s+)?(?:for\s+(?:a|an)\s+|at\s+(?:a|an)\s+)"
+    r"(?:beginner|intermediate|advanced|expert)(?:\s+(?:learner|reader|audience|level))?[.!]?\s*$", re.I)
+
+
+def evidence_question(question: str) -> str:
+    """A separate request for an explanation level affects wording only."""
+    return _AUDIENCE_REQUEST.sub("", question).strip()
+
+
 def _scoring_text(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.strip().startswith(LEARNER_QUESTION_PREFIX))
 

@@ -1,0 +1,53 @@
+[
+  {
+    "name": "QC_AI_2025_Workshop_Proceedings.jsonl",
+    "title": "2025 QC+AI Workshop Proceedings",
+    "identity": "qcai_2025",
+    "publication_ids": ["978-3-032-15930-4", "978-3-032-15931-1", "1865-0929", "1865-0937"],
+    "pages": 101,
+    "digest": "2914a05290aea1579e319b3fd7b1430cff1046501390c980a6fb5845c9799ccc",
+    "cue": "\\b2025\\b",
+    "cleared_pages": [
+      {
+        "first": 1,
+        "last": 101,
+        "licence_reference": "D-21 owner rights attestation, 2026-12-02; docs/security/payload-register.md",
+        "privacy_reference": "Product Owner reported the pre-use privacy check for the three ebooks, 2026-12-02; docs/security/payload-register.md"
+      }
+    ]
+  },
+  {
+    "name": "QC_AI_2026_Workshop_Proceedings.jsonl",
+    "title": "2026 QC+AI Workshop Proceedings",
+    "identity": "qcai_2026",
+    "publication_ids": ["978-3-032-17624-0", "978-3-032-17625-7", "1865-0929", "1865-0937"],
+    "pages": 126,
+    "digest": "e51cc1e96863ec6d1a3ab94441b9baf289184025d21645312bc346e60d51ef1e",
+    "cue": "\\b2026\\b",
+    "cleared_pages": [
+      {
+        "first": 1,
+        "last": 126,
+        "licence_reference": "D-21 owner rights attestation, 2026-12-02; docs/security/payload-register.md",
+        "privacy_reference": "Product Owner reported the pre-use privacy check for the three ebooks, 2026-12-02; docs/security/payload-register.md"
+      }
+    ]
+  },
+  {
+    "name": "QC_AI_Industry_Use_Cases.jsonl",
+    "title": "Quantum Computing and Artificial Intelligence: The Industry Use Cases",
+    "identity": "qcai_use_cases",
+    "publication_ids": ["978-1-394-24236-8", "9781394242399"],
+    "pages": 560,
+    "digest": "edfd6620b3290aae92acd090601ea5bc008bc15fc47cb861b8bf708130b5aafc",
+    "cue": "\\bindustry\\b",
+    "cleared_pages": [
+      {
+        "first": 1,
+        "last": 560,
+        "licence_reference": "D-21 owner rights attestation, 2026-12-02; docs/security/payload-register.md",
+        "privacy_reference": "Product Owner reported the pre-use privacy check for the three ebooks, 2026-12-02; docs/security/payload-register.md"
+      }
+    ]
+  }
+]

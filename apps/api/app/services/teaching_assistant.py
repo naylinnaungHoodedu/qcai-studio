@@ -7,15 +7,9 @@ no model provider itself: model egress belongs only to the gateway (app.gateway;
 path this class once held is retired with its settings (Phase 5 spec 4.18). pipeline is the two-pass pipeline over the
 same retrieval engine, which runs in shadow only.
 
-P2-12-D-18 (grounded only): when the caller names the learner (principal; the orchestrator's tutor turn) and
-TUTOR_CLAUDE_MODE is grounded, the selected lesson passages (claude_passages: the authored text of the lessons that
-match the question, the learner's current lesson first, at most claude_tutor.MAX_PASSAGES of them; never a document span
-or a video chapter) and the sanitised question go to app.gateway.claude_tutor. The selection is its own
-(app.services.tutor_passages), not the quotation gate's: that gate is tuned for verbatim quotation and sends a model the
-wrong fragments. A validated grounded answer
-comes back as provider "anthropic", the model that answered, every span of each cited passage as a provisional citation, no claims and
-grounded false (no verifier has checked it). Anything else (a closed gate, a refusal, an abstention, an invalid answer,
-an error) is today's containment, unchanged. With the mode off nothing here differs from before: no call, no counter.
+In grounded mode a named learner's question may use public authored lessons and approved ebook excerpts.
+The ebook policy pins each external JSONL by digest. The gateway receives at most four passages and the sanitised
+question. Citations identify the evidence sent. All other outcomes use the existing contained-answer path.
 """
 
 from __future__ import annotations
@@ -25,12 +19,14 @@ import logging
 from functools import cached_property
 
 from app.core.config import Settings
+from app.core.config_package import CLAUDE_EVIDENCE_SCHEMA_VERSION, get_config_package
 from app.core.corpus_governance import get_corpus_registry
 from app.schemas import AssistantChatMessage, AssistantChatResponse
 from app.core.claude_tutor_settings import ClaudeTutorSettings
 from app.gateway import claude_tutor
 from app.schemas import Citation, SearchResult
 from app.services import tutor_passages
+from app.services.tutor_ebooks import EbookIndex, load_index
 from app.services.contained_answers import EXTRACTIVE_MODE, contain_answer
 from app.services.retrieval_engine import RetrievalEngine, RetrievalResponse
 from app.services.provenance import native_citation
@@ -60,9 +56,8 @@ class TeachingAssistantService:
         top_k: int = 4,
         principal: str | None = None,
     ) -> AssistantChatResponse:
-        # page_path and history are accepted for interface stability; contained answers do not use them, and neither
-        # does the Claude path (no learner state leaves the platform; AC-1-14, R-41). principal only keys the learner's
-        # daily Claude turn count; it is never sent.
+        # A prior user question may identify the source of an elliptical follow-up locally.
+        # History is never added to the provider request here.
         clean_message = sanitize_user_text(message)
 
         store = self.retrieval_engine.store
@@ -71,7 +66,9 @@ class TeachingAssistantService:
         citations = [native_citation(hit, corpus_version=store.corpus_version, settings=self.settings) for hit in retrieval.results]
 
         if principal is not None and claude_tutor.mode_enabled(self.claude_settings):
-            generated = self._claude_answer(clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval)
+            prior = tuple(msg.content for msg in (history or ())[-8:] if msg.role == "user")
+            generated = self._claude_answer(clean_message, lesson_slug=lesson_slug, principal=principal,
+                                           retrieval=retrieval, prior_questions=prior)
             if generated is not None:
                 return generated
 
@@ -93,16 +90,29 @@ class TeachingAssistantService:
         response._retrieval = retrieval
         return response
 
-    def claude_passages(self, question: str, lesson_slug: str | None = None) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
-        """The passages Claude may read for this question, best first, at most claude_tutor.MAX_PASSAGES: one per selected
-        lesson, that lesson's authored text (app.services.tutor_passages; the lesson the learner is on first when it
-        matches). Authored lesson text only (the owner's approval covers authored lesson text; P2-12-D-18): every span
+    def claude_passages(self, question: str, lesson_slug: str | None = None, *,
+                        prior_questions: tuple[str, ...] = ()) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
+        """The passages Claude may read for this question, best first, at most claude_tutor.MAX_PASSAGES: from matched ebooks and authored lessons. An explicitly configured ebook directory also enables hash-pinned paper excerpts. Every lesson span
         a passage holds is a public authored span of the registry whose hash is recomputed, and its index entry is a
-        lesson entry. A document span, even an approved quotable one, and a video chapter (P2-12-D-13) are never sent.
+        lesson entry. Ordinary document spans and video chapters are excluded.
         Each passage comes with the citations of all its spans, which an answer citing the passage cites."""
         store = self.retrieval_engine.store
         selected: list[tuple[list[Citation], claude_tutor.EvidencePassage]] = []
-        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug):
+        question = tutor_passages.evidence_question(question)
+        books = self.ebook_index()
+        index = tutor_passages.lesson_index(store)
+        papers = (books.select(question, limit=books.passage_limit(question), prior_questions=prior_questions,
+                               lessons=index.lessons) if books else [])
+        for paper in papers:
+            citation = Citation(chunk_id=paper.span_id, span_id=paper.span_id, content_hash=paper.digest,
+                                source_kind="approved_ebook", source_title=paper.book.title,
+                                section_title=f"PDF page {paper.page}", excerpt=paper.locator, item_id=paper.item_id,
+                                item_version=paper.book.digest, start=paper.start, end=paper.start + len(paper.text),
+                                corpus_version=store.corpus_version, citation_schema=2, resolution="resolved",
+                                migration_status="native")
+            selected.append(([citation], claude_tutor.EvidencePassage(f"S{len(selected) + 1}", paper.span_id,
+                                                                       paper.book.title, citation.section_title, paper.text)))
+        for lesson in index.select(question, lesson_slug, limit=claude_tutor.MAX_PASSAGES - len(selected)):
             citations = [self._lesson_citation(store, record, lesson.lesson_slug) for record in lesson.records]
             passage = claude_tutor.EvidencePassage(
                 local_id=f"S{len(selected) + 1}",
@@ -117,6 +127,15 @@ class TeachingAssistantService:
                 break
         return selected
 
+    def ebook_index(self) -> EbookIndex | None:
+        config = claude_tutor.current_settings(self.claude_settings)
+        if not config or config.mode != "grounded" or not config.ebook_directory:
+            return None
+        package = get_config_package(self.settings)
+        if package.schema_version < CLAUDE_EVIDENCE_SCHEMA_VERSION or "LedgerEntryV5" not in package.tutor_pipeline.schemas:
+            return None
+        return load_index(config.ebook_directory)
+
     def _lesson_citation(self, store, record, lesson_slug: str) -> Citation:
         entry = store.entry(record.span_id)
         result = SearchResult(
@@ -127,8 +146,9 @@ class TeachingAssistantService:
         )
         return native_citation(result, corpus_version=store.corpus_version, settings=self.settings)
 
-    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval) -> AssistantChatResponse | None:
-        selected = self.claude_passages(question, lesson_slug)
+    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval,
+                       prior_questions: tuple[str, ...] = ()) -> AssistantChatResponse | None:
+        selected = self.claude_passages(question, lesson_slug, prior_questions=prior_questions)
         outcome = claude_tutor.answer(
             question,
             [passage for _, passage in selected],
@@ -142,6 +162,15 @@ class TeachingAssistantService:
             return None
         by_span = {citation.span_id: citation for citations, _ in selected for citation in citations}
         cited = [by_span[span_id] for span_id in outcome.cited_span_ids]
+        if any(c.source_kind == "approved_ebook" for c in cited):
+            books = self.ebook_index()
+            if books is not None:
+                lessons = tutor_passages.lesson_index(self.retrieval_engine.store).lessons
+                note = books.comparison_note(question, lessons, outcome.cited_span_ids)
+                if note:
+                    span_id, text = note
+                    cited = [c.model_copy(update={"course_note": text}) if c.span_id == span_id else c
+                             for c in cited]
         response = AssistantChatResponse(
             answer=outcome.answer,
             citations=cited,
@@ -156,6 +185,7 @@ class TeachingAssistantService:
         # Not serialised: the evidence for the ledger, and the validated outcome the orchestrator delivers only while
         # the mode is grounded. The ledger's evidence is every span sent to Claude (so every span it cited), not the
         # quotation gate's retrieval, which the Claude path does not use (review F2).
+        response._quotation_retrieval = retrieval
         response._retrieval = self._sent_evidence(retrieval, selected)
         response._claude = outcome
         return response

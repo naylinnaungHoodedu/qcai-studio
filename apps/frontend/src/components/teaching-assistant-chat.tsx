@@ -22,6 +22,7 @@ type ChatBubble = {
   // P2-12-D-18: true for a reply Claude wrote from the course passages (a live reply's provider, or a stored reply's
   // generated_by); the bubble carries the "AI-generated answer (Claude)" label.
   aiGenerated?: boolean;
+  courseNote?: string | null;
   isError?: boolean;
 };
 
@@ -146,6 +147,7 @@ export function TeachingAssistantChat() {
               createdAt: message.created_at,
               conflicts: message.conflicts ?? null,
               aiGenerated: message.generated_by === "anthropic",
+              courseNote: message.course_note,
             })),
           );
         }
@@ -226,6 +228,7 @@ export function TeachingAssistantChat() {
         citations: response.citations,
         evidence: response.evidence ?? null,
         aiGenerated: response.provider === "anthropic",
+        courseNote: response.citations.find((source) => source.course_note)?.course_note,
       };
       setMessages((current) => [...current, assistantBubble]);
       void postAnalyticsEvent("teaching_assistant_message", lessonSlug, {
@@ -317,6 +320,12 @@ export function TeachingAssistantChat() {
                 >
                   {message.aiGenerated ? <p className="assistant-ai-label">{AI_GENERATED_LABEL}</p> : null}
                   <p>{message.content}</p>
+                  {message.courseNote ? (
+                    <aside aria-label="Authored course note">
+                      <strong>Course note</strong>
+                      <p>{message.courseNote}</p>
+                    </aside>
+                  ) : null}
                   {message.citations?.length ? (
                     <div className="assistant-citation-list">
                       {message.citations.map((citation, index) => (
@@ -372,7 +381,7 @@ export function TeachingAssistantChat() {
               </button>
             </div>
             <p className="assistant-compose-note muted" id="assistant-compose-note">
-              Ask me about qubits, gates, algorithms, or our course materials. I cite approved course evidence and will say when the evidence is not strong enough to answer. When AI answers are switched on, your question and the course passages that match it are sent to Anthropic, whose Claude model writes the answer, labelled &quot;{AI_GENERATED_LABEL}&quot;. Your account details are never sent, and email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent; please leave names and other personal details out of your questions.
+              Ask me about qubits, gates, algorithms, or our course materials. I cite approved course evidence and will say when the evidence is not strong enough to answer. When AI answers are switched on, your question and the course passages that match it are sent to Anthropic, whose Claude model can write an answer labelled &quot;{AI_GENERATED_LABEL}&quot;. Sources can include authored lessons and paper excerpts cleared for Anthropic processing. For each ebook excerpt, we send Anthropic the book title and PDF page along with the excerpt. At most four passages are sent in total. Your account details are never sent, and email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent; please leave names and other personal details out of your questions.
             </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
           </form>

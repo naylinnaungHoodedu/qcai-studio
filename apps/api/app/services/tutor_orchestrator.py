@@ -30,7 +30,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config_package import get_config_package
+from app.core.config_package import CLAUDE_EVIDENCE_SCHEMA_VERSION, get_config_package
 from app.core.corpus_governance import CorpusRegistry, get_corpus_registry
 from app.core.config import Settings
 from app.core.auth import AuthUser
@@ -106,7 +106,7 @@ def _withdrawn(message: TutorMessage) -> bool:
 
 
 def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | None = None,
-                  generated_by: str | None = None) -> TutorMessageRead:
+                  generated_by: str | None = None, course_note: str | None = None) -> TutorMessageRead:
     # A reply the uncontained build stored is withheld; the learner's own messages stay (R-16).
     withdrawn = _withdrawn(message)
     return TutorMessageRead(
@@ -117,12 +117,13 @@ def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | Non
         withdrawn=withdrawn,
         conflicts=None if withdrawn else conflicts,
         generated_by=None if withdrawn else generated_by,
+        course_note=None if withdrawn else course_note,
     )
 
 
 def _claude_ledger_view(contained: ContainedAnswer) -> ContainedAnswer:
-    """What the legacy ledger record of a delivered Claude answer holds as claims (P2-12-D-18; the ledger-entry-v1
-    contract, which this module does not own, requires an answer to have claims): one row per cited passage, that
+    """What the legacy ledger record of a delivered Claude answer holds as claims (P2-12-D-18; the pre-v11
+    ledger-entry-v1 contract requires an answer to have claims): one row per cited passage, that
     passage's own corpus text (the excerpt) bound to its span id. These rows are the CITED EVIDENCE, not claims Claude
     made and nothing verified: none is marked supported, and the record names the Claude generator (claude-grounded-v1),
     its prompt hash and the model that answered (ledger.build_legacy_entry), so no reader takes them for the extractive
@@ -135,21 +136,26 @@ def _claude_ledger_view(contained: ContainedAnswer) -> ContainedAnswer:
     return dataclasses.replace(contained, claims=claims)
 
 
-def _reply_generators(db: Session, thread_id: str, messages: list[TutorMessage]) -> dict[str, str]:
+def _reply_generators(db: Session, thread_id: str, messages: list[TutorMessage]) -> dict[str, tuple[str, str | None]]:
     """P2-12-D-18: the id of each stored reply that Claude generated, mapped to "anthropic", so the thread read labels it
     as the live reply was labelled. A reply's turn is found as _reply_conflicts finds it; only turns with provider
     "anthropic" are read, so a thread without one costs one empty query."""
     replies = [message for message in messages if message.role == "assistant" and not _withdrawn(message)]
     if not replies:
         return {}
-    stamps = db.scalars(
-        select(TutorTurn.created_at)
+    rows = db.execute(
+        select(TutorTurn.created_at, TutorTurn.citations)
         .where(TutorTurn.thread_id == thread_id, TutorTurn.provider == claude_tutor.PROVIDER, TutorTurn.decision == "answer")
         .limit(THREAD_TURNS)
     ).all()
-    generated = {_as_utc(stamp) for stamp in stamps}
+    generated = {
+        _as_utc(stamp): (claude_tutor.PROVIDER, next((c["course_note"] for c in citations or ()
+            if isinstance(c, dict) and c.get("source_kind") == "approved_ebook"
+            and isinstance(c.get("course_note"), str) and len(c["course_note"]) <= 1000), None))
+        for stamp, citations in rows
+    }
     return {
-        reply.id: claude_tutor.PROVIDER
+        reply.id: generated[_as_utc(reply.created_at) - MESSAGE_TICK]
         for reply in replies
         if _as_utc(reply.created_at) - MESSAGE_TICK in generated
     }
@@ -220,7 +226,8 @@ class TutorOrchestrator:
         generators = _reply_generators(db, thread.id, messages)
         return TutorThreadDetail(
             **self._thread_read(thread).model_dump(),
-            messages=[_message_read(message, conflicts.get(message.id), generators.get(message.id)) for message in messages],
+            messages=[_message_read(message, conflicts.get(message.id), *generators.get(message.id, (None, None)))
+                      for message in messages],
         )
 
     def chat(
@@ -267,6 +274,8 @@ class TutorOrchestrator:
             contained = self._claude_contained(candidate)
             if contained.decision != "answer":
                 generated = False
+                if candidate._quotation_retrieval is not None:
+                    candidate._retrieval = candidate._quotation_retrieval
                 provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
         else:
             # Decision D-19, enforced here whatever the assistant returned: only verbatim approved spans or
@@ -340,8 +349,11 @@ class TutorOrchestrator:
                 decision=contained.decision, citations=contained.citations, retrieval_mode=retrieval_mode, settings=self.settings,
                 conflicts=panel_conflicts(contained, package),
             )
+        legacy_view = contained
+        if generated and package.schema_version < CLAUDE_EVIDENCE_SCHEMA_VERSION:
+            legacy_view = _claude_ledger_view(contained)
         response._followups = TurnFollowups(
-            legacy=self._legacy_followup(turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
+            legacy=self._legacy_followup(turn_id, candidate, legacy_view, registry,
                                          provider=provider, model=model, retrieval_mode=retrieval_mode,
                                          generator_id=claude_tutor.GENERATOR_ID if generated else None),
             shadow=self._shadow_followup(turn_id, thread.id, user_message_id, payload.lesson_slug, presentation_plan,
@@ -381,12 +393,17 @@ class TutorOrchestrator:
         spans = self._span_registry()
         cited = set(outcome.cited_span_ids)
         citations = list(candidate.citations)
+        def resolves(citation):
+            if citation.source_kind == "approved_ebook":
+                index = self.assistant.ebook_index()
+                paper = index.by_id.get(citation.span_id) if index else None
+                return paper is not None and paper.matches(citation)
+            record = spans.get(citation.span_id)
+            return (citation.source_kind == "lesson" and record is not None and record.item_kind == "authored"
+                    and record.content_hash == citation.content_hash and record.plane == "public")
+
         resolved = bool(citations) and all(
-            citation.source_kind != "video"
-            and citation.span_id in cited
-            and (record := spans.get(citation.span_id)) is not None
-            and record.content_hash == citation.content_hash
-            and record.plane == "public"
+            citation.span_id in cited and resolves(citation)
             for citation in citations
         )
         if not resolved or not candidate.answer.strip():
@@ -430,6 +447,7 @@ class TutorOrchestrator:
             policy_version=self.settings.grounding_policy_version,
             surface="legacy",
             generator_id=generator_id,
+            ebook_index=self.assistant.ebook_index() if generator_id == claude_tutor.GENERATOR_ID else None,
         )
 
     def _shadow_followup(

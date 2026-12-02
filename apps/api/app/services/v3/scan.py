@@ -186,7 +186,7 @@ def _scan_once(*, settings: Any, package: Any, session_factory: Callable[[], Ses
             entry = parse_entry(row)
             specs = []
             # A Claude answer's record (P2-12-D-18) holds its cited passages as claim rows: it is neither drawn nor queued,
-            # so V3's claim review and residual never count cited evidence as bound claims (open for Codex Phase 12). Its versions are still
+            # so V3's claim review and residual never count cited evidence as bound claims (including historical pre-v11 records). Its versions are still
             # sighted (X5).
             cited_evidence = entry is not None and claude_tutor.claims_are_cited_evidence(entry)
             if entry is None:

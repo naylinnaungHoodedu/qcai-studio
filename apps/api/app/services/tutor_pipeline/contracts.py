@@ -506,7 +506,7 @@ class LedgerEntry(Contract):
             problems.append("an abstention, and only an abstention, has an abstention_reason")
         if self.abstention_reason is not None and self.abstention_reason not in ACCEPTED_ABSTENTION_REASONS[self.entry_schema]:
             problems.append(f"unknown abstention_reason {self.abstention_reason!r}")
-        if self.decision == "answer" and (not self.claims or self.rendered_text_sha256 is None):
+        if self.decision == "answer" and (self.rendered_text_sha256 is None or (not self.claims and self.entry_schema != "ledger-entry-v5")):
             problems.append("an answer has claims and a rendered_text_sha256")
         union = sorted({span_id for claim in self.claims for span_id in claim.span_ids})
         if list(self.span_ids) != union:
@@ -1422,3 +1422,44 @@ class LedgerEntryV4(LedgerEntryV3):
 ACCEPTED_ABSTENTION_REASONS["ledger-entry-v4"] = (*ACCEPTED_ABSTENTION_REASONS["ledger-entry-v3"], *EHMF_FINAL_REASONS)
 SCHEMA_MODELS["LedgerEntryV4"] = LedgerEntryV4
 ENTRY_SCHEMAS["ledger-entry-v4"] = LedgerEntryV4
+
+
+class LicensedExcerptEvidence(EvidenceSpan):
+    kind: Literal["document"] = "document"
+    license_class: Literal["licensed_tutor"] = "licensed_tutor"
+    quotable: Literal[False] = False
+
+
+class ClaudeRetrievalRecord(RetrievalRecord):
+    evidence: tuple[EvidenceSpan | LicensedExcerptEvidence, ...]
+
+
+class LedgerEntryV5(LedgerEntry):
+    """DI-190. Evidence sent to Claude is in retrieval.evidence. Its cited subset is ordered separately."""
+    entry_schema: Literal["ledger-entry-v5"] = "ledger-entry-v5"
+    retrieval: ClaudeRetrievalRecord
+    cited_span_ids: tuple[str, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _claude_evidence(self) -> "LedgerEntryV5":
+        from app.core.config_package import CLAUDE_EVIDENCE_SCHEMA_VERSION
+
+        major = self.versions.config_package_version.partition(".")[0]
+        if not major.isdecimal() or int(major) < CLAUDE_EVIDENCE_SCHEMA_VERSION:
+            raise ValueError("a DI-190 record requires a supporting configuration package")
+        if (self.delivery != "legacy" or self.decision != "answer" or self.pipeline != "legacy-contained-v1"
+                or not self.response_id.startswith("turn-") or self.versions.generator_id != "claude-grounded-v1"):
+            raise ValueError("a v5 ledger entry requires a delivered grounded Claude tutor answer")
+        if self.claims or self.span_ids or self.claim_set_hash is not None or self.counts.proposed_claims or self.counts.bound_claims:
+            raise ValueError("Claude citations are evidence; proposed and bound claim counts must be zero")
+        evidence_ids = {span.span_id for span in self.retrieval.evidence}
+        if (self.retrieval.evidence_scope != "retrieved" or len(evidence_ids) != len(self.retrieval.evidence)
+                or len(set(self.cited_span_ids)) != len(self.cited_span_ids)
+                or not set(self.cited_span_ids) <= evidence_ids):
+            raise ValueError("Claude citations must be distinct members of the sent evidence")
+        return self
+
+
+ACCEPTED_ABSTENTION_REASONS["ledger-entry-v5"] = ()
+SCHEMA_MODELS["LedgerEntryV5"] = LedgerEntryV5
+ENTRY_SCHEMAS["ledger-entry-v5"] = LedgerEntryV5

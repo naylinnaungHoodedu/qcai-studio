@@ -179,6 +179,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
             ],
             key_notes=[
                 "Treat routing, noise, and qubit scarcity as primary design parameters.",
+                "Sharma and Lau cite four hardware examples to motivate graph shrinking: IBM Osprey (433 qubits), IBM Condor (1,121), Fujitsu–RIKEN (256), and Quantinuum Helios (98). These are the platform sizes cited in their 2026 workshop paper (printed p. 34, PDF p. 43).",
                 "Ask in every method: what is quantum, what stays classical, and where does the physical bottleneck move?",
             ],
             formulas=[
@@ -241,6 +242,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
                 "Routing remains a physical compilation bottleneck even after reformulation, so post-routing depth control still decides executable value.",
             ],
             key_notes=[
+                "In the 2026 workshop (PDF p. 10), Yoshida and colleagues formulate training-example selection as a QUBO. Their QUBISS objective rewards relevant examples and penalizes redundant ones when selecting data for vision–language model fine-tuning.",
                 "Q-ALM removes slack-variable blow-up, but poor penalty tuning can still produce infeasible routes or barren optimization landscapes.",
                 "The lesson treats hybrid quantum logistics as a full systems stack spanning preprocessing, optimization, routing, colocation, and thermal management.",
             ],
@@ -309,6 +311,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
                 ],
                 key_notes=[
                     "The Module 3 source repeatedly treats the quantum component as a bounded representational or decision stage embedded inside a larger classical pipeline.",
+                "In the 2025 workshop (PDF p. 10), Steck and colleagues first tested a quantum adversarial network on entanglement classification, then applied its discriminator to image classification. The two tasks test different uses of the same component.",
                     "Biomedical imaging, jet tagging, and few-shot generation all remain constrained by decoherence, bandwidth, and orchestration limits, so hardware-software co-design is part of the lesson rather than a deployment footnote.",
                 ],
                 formulas=[
@@ -493,6 +496,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
             key_notes=[
                 "Industry 5.0 is used as a strategic frame for resilient, sustainable, and human-centered deployment rather than automation for its own sake.",
                 "Commercial readiness varies sharply by vertical: some claims depend on near-term hybrid workflows, while others assume more mature quantum infrastructure.",
+                "The Industry volume describes Grover search as fourfold faster on printed p. 19 (PDF p. 49). Its detailed account on pp. 21 and 58–59 (PDF pp. 51 and 88–89) gives the general result: a quadratic speedup for unstructured search. Finding one marked item among N takes order √N quantum queries, compared with order N classical queries. The factor therefore depends on N.",
             ],
             formulas=[
                 "Use a workload map that pairs each vertical with its dominant QC+AI task class: optimization, simulation, secure communication, or personalization.",

@@ -46,6 +46,7 @@ class ClaudeTutorSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TUTOR_CLAUDE_", extra="ignore", case_sensitive=False)
 
     mode: Literal["off", "grounded"] = "off"
+    ebook_directory: str | None = None  # Read-only directory containing the three approved extraction files.
     model: Literal["claude-opus-5-5"] = CLAUDE_TUTOR_MODEL
     effort: Literal["low", "medium", "high"] = "low"
     max_output_tokens: int = Field(default=1500, ge=256, le=8000)
