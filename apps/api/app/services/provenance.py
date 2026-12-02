@@ -87,11 +87,12 @@ def label_stored_citation(
     except ValidationError:
         return None
     if citation.source_kind == "approved_ebook":
-        from app.core.claude_tutor_settings import get_claude_tutor_settings
+        from app.gateway.claude_tutor import current_settings
         from app.services.tutor_ebooks import load_index
 
-        directory = get_claude_tutor_settings().ebook_directory
-        paper = load_index(directory).by_id.get(citation.span_id) if directory else None
+        config = current_settings()
+        paper = (load_index(config.ebook_directory, config.disabled_ebooks).by_id.get(citation.span_id)
+                 if config and config.ebook_directory else None)
         if not paper or not paper.matches(citation):
             return None
         return citation.model_copy(update={"source_title": paper.book.title, "section_title": f"PDF page {paper.page}",

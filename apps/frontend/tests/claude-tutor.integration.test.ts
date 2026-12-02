@@ -44,9 +44,9 @@ test("the composer says before the first send what is sent to Anthropic, what is
   const chat = read("components/teaching-assistant-chat.tsx");
   const note = chat.match(/id="assistant-compose-note">([\s\S]*?)<\/p>/)?.[1] ?? "";
   assert.match(note, /^\s*Ask me about qubits, gates, algorithms, or our course materials\. I cite approved course evidence/);
-  assert.match(note, /When AI answers are switched on, your question and the course passages that match it are sent to Anthropic/);
-  assert.match(note, /paper excerpts cleared for Anthropic processing/);
-  assert.match(note, /send Anthropic the book title and PDF page along with the excerpt/);
+  assert.match(note, /When the tutor requests an AI answer, it sends your question and matching course passages to Anthropic/);
+  assert.match(note, /With ebook excerpts off, source passages come only from authored lessons/);
+  assert.match(note, /With excerpts on, Anthropic may also receive a matching excerpt from an enabled book, including the book title and PDF page/);
   assert.match(note, /Your account details are never sent/);
   assert.match(note, /email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent/);
   assert.match(note, /please leave names and other personal details out of your questions/);
@@ -123,12 +123,14 @@ test("the grounded report comes from the API's /health, is cached for a minute, 
 });
 
 test("the privacy page names Anthropic as the processor and says which identifiers are removed and which are not", () => {
-  assert.match(read("app/privacy/page.tsx"), /Anthropic receives the book title and PDF page along with each ebook excerpt/);
+  const privacy = read("app/privacy/page.tsx");
+  assert.match(privacy, /With ebook excerpts off, source passages come only from authored lessons/);
+  assert.match(privacy, /With excerpts on, Anthropic may also receive a matching excerpt from an enabled book, including the book title and PDF page/);
   const entry = RETENTION_SCHEDULE.find((item) => item.dataClass === "Teaching Assistant (AI)");
   assert.ok(entry);
-  assert.match(entry.personalData, /Only while AI-generated answers are switched on/);
+  assert.match(entry.personalData, /When the tutor requests an AI answer/);
   assert.match(entry.personalData, /the text of your question/);
-  assert.match(entry.personalData, /course passages that matched it are sent to Anthropic, which processes them as our processor/);
+  assert.match(entry.personalData, /With excerpts on, Anthropic may also receive a matching excerpt from an enabled book, including the book title and PDF page/);
   assert.match(entry.personalData, /Your account's name, email and id, your thread id, progress and other history are not sent\./);
   assert.match(
     entry.personalData,
@@ -165,7 +167,7 @@ test("public copy about Q&A and the tutor is true with AI answers on or off", as
     assert.match(text, /Q&A (only quotes|quotes|answers only by quoting) approved course sources word for word/);
     assert.match(text, /AI answers are switched on/);
     assert.match(text, /AI-generated answer \(Claude\)/);
-    assert.match(text, /three approved ebooks/);
+    assert.match(text, /if ebook excerpts are switched on, matching (?:pages|passages) from whichever of the three approved ebooks are enabled/);
     assert.match(text, /cannot answer/);
     // With AI answers on, the tutor still quotes or says it cannot answer whenever Claude does not answer: the copy is
     // additive ("may instead"), never "except ... then Claude, or cannot answer", which drops the quotations.

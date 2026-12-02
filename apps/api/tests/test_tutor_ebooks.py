@@ -121,6 +121,71 @@ def test_ebook_directory_is_optional_and_off_mode_skips_books(collection):
     assert not client.calls
 
 
+@pytest.mark.parametrize("folder", [None, "", "   "])
+def test_grounded_dispatch_without_folder_sends_only_authored_lessons(collection, monkeypatch, folder):
+    from app.core.claude_tutor_settings import ClaudeTutorSettings
+    from app.services import teaching_assistant
+    from app.services.tutor_passages import lesson_index
+
+    # Prove this even after a different configuration warmed the ebook index.
+    assert ebooks.load_index(str(collection)).by_id
+    monkeypatch.delenv("TUTOR_CLAUDE_EBOOK_DIRECTORY", raising=False)
+    if folder is not None:
+        monkeypatch.setenv("TUTOR_CLAUDE_EBOOK_DIRECTORY", folder)
+
+    def unexpected_read(*args):
+        pytest.fail("ebook index was accessed with no folder configured")
+
+    monkeypatch.setattr(teaching_assistant, "load_index", unexpected_read)
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client, claude=ClaudeTutorSettings(mode="grounded"))
+    response = service.chat("What is a barren plateau?", principal="test-learner")
+    assert response.provider == "anthropic" and len(client.calls) == 1
+    passages = _sent_passages(client.calls[0])
+    bodies = {lesson.text for lesson in lesson_index(service.retrieval_engine.store).lessons}
+    assert passages and all(text in bodies for text in passages)
+    payload = json.dumps(client.calls[0]["messages"])
+    assert all(book.title not in payload and book.identity not in payload for book in ebooks.BOOKS)
+
+
+@pytest.mark.parametrize("disabled", [0, 1, 2])
+def test_per_book_setting_excludes_only_that_book_before_read_and_dispatch(collection, monkeypatch, disabled):
+    from pathlib import Path
+    from app.core.claude_tutor_settings import ClaudeTutorSettings
+
+    book = ebooks.BOOKS[disabled]
+    assert {p.book.identity for p in ebooks.load_index(str(collection)).by_id.values()} == {b.identity for b in ebooks.BOOKS}
+    read_bytes = Path.read_bytes
+
+    def read_enabled(path):
+        assert path != collection / book.name, "disabled book was opened"
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_enabled)
+    monkeypatch.setenv("TUTOR_CLAUDE_DISABLED_EBOOKS", json.dumps([book.identity]))
+    config = ClaudeTutorSettings(mode="grounded", ebook_directory=str(collection))
+    client = FakeAnthropicClient(*[final_message(answer_payload("S1")) for _ in ebooks.BOOKS])
+    service = _service(client=client, claude=config)
+    active = {part.book.identity for part in service.ebook_index().by_id.values()}
+    assert active == {b.identity for b in ebooks.BOOKS if b != book}
+    for n, requested in enumerate(ebooks.BOOKS):
+        before = len(client.calls)
+        cue = ("2025 workshop", "2026 workshop", "Industry volume")[n]
+        service.chat(f"What does the {cue} say about energy landscapes and valleys?", principal=f"test-{n}")
+        if requested != book:
+            assert len(client.calls) == before + 1
+            assert requested.identity in _sent_passages(client.calls[-1])[0]
+    assert all(book.title not in json.dumps(call["messages"]) and book.identity not in json.dumps(call["messages"])
+               for call in client.calls)
+
+
+def test_unknown_disabled_book_id_is_refused(monkeypatch):
+    from app.core.claude_tutor_settings import ClaudeTutorSettings
+    monkeypatch.setenv("TUTOR_CLAUDE_DISABLED_EBOOKS", '["unknown"]')
+    with pytest.raises(ValidationError, match="approved_tutor_ebooks"):
+        ClaudeTutorSettings()
+
+
 @pytest.mark.parametrize("schemas,enabled", [(["ledger-entry-v1"], False),
                                            (["ledger-entry-v1", "ledger-entry-v5"], True)])
 def test_ebooks_require_the_production_package_pin(collection, monkeypatch, schemas, enabled):

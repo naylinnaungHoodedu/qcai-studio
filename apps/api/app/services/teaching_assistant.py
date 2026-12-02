@@ -134,7 +134,7 @@ class TeachingAssistantService:
         package = get_config_package(self.settings)
         if package.schema_version < CLAUDE_EVIDENCE_SCHEMA_VERSION or "LedgerEntryV5" not in package.tutor_pipeline.schemas:
             return None
-        return load_index(config.ebook_directory)
+        return load_index(config.ebook_directory, config.disabled_ebooks)
 
     def _lesson_citation(self, store, record, lesson_slug: str) -> Citation:
         entry = store.entry(record.span_id)

@@ -6,7 +6,9 @@ environment only (prefix TUTOR_CLAUDE_; no env file), like the Cloud Run service
 
   TUTOR_CLAUDE_MODE                 off (default) | grounded. Off is today's abstaining tutor exactly: no call, no counter,
                                     no row. "grounded" lets app.gateway.claude_tutor answer from the retrieved authored
-                                    lesson passages only. There is no general-knowledge mode (option B is not built).
+                                    lessons and, when configured, eligible ebook excerpts.
+  TUTOR_CLAUDE_EBOOK_DIRECTORY       Read-only folder of pinned extractions. Unset or blank selects lessons only.
+  TUTOR_CLAUDE_DISABLED_EBOOKS       JSON array of book IDs excluded from the excerpt channel. Defaults to [].
   TUTOR_CLAUDE_MODEL                claude-opus-5-5 only (the D-07 pin); the price constants below are its prices.
   TUTOR_CLAUDE_EFFORT               low (default) | medium | high: output_config.effort.
   TUTOR_CLAUDE_MAX_OUTPUT_TOKENS    1500 (256-8000): max_tokens, which covers the adaptive thinking and the answer.
@@ -29,6 +31,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.core.tutor_ebook_policy import BOOKS
 
 CLAUDE_TUTOR_MODEL = "claude-opus-5-5"
 DEFAULT_EXPIRES_AT = datetime(2026, 12, 25, tzinfo=UTC)
@@ -47,12 +50,25 @@ class ClaudeTutorSettings(BaseSettings):
 
     mode: Literal["off", "grounded"] = "off"
     ebook_directory: str | None = None  # Read-only directory containing the three approved extraction files.
+    disabled_ebooks: frozenset[str] = frozenset()
     model: Literal["claude-opus-5-5"] = CLAUDE_TUTOR_MODEL
     effort: Literal["low", "medium", "high"] = "low"
     max_output_tokens: int = Field(default=1500, ge=256, le=8000)
     daily_usd_cap: float = Field(default=7.00, ge=0, le=50)
     principal_daily_turns: int = Field(default=30, ge=0, le=500)
     expires_at: datetime = DEFAULT_EXPIRES_AT
+
+    @field_validator("ebook_directory")
+    @classmethod
+    def _optional_directory(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @field_validator("disabled_ebooks")
+    @classmethod
+    def _known_books(cls, value: frozenset[str]) -> frozenset[str]:
+        if value.difference(book.identity for book in BOOKS):
+            raise ValueError("disabled_ebooks must contain only IDs from approved_tutor_ebooks.json")
+        return value
 
     @field_validator("expires_at")
     @classmethod

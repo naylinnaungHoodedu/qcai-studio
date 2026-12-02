@@ -129,7 +129,7 @@ export const INDUSTRY_METHOD_NOTE =
 export const GUEST_MODE_NOTES = [
   "Public visitors can browse curriculum pages and use guest-mode study surfaces in the current browser session.",
   "Guest activity is stored per browser session. Cross-device continuity requires authenticated identity when Auth0 client configuration is enabled for the deployment.",
-  "Search uses lexical retrieval. Q&A only quotes approved course sources word for word or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"AI-generated answer (Claude)\", using authored lessons or matching passages from the three approved ebooks, with sources listed.",
+  "Search uses lexical retrieval. Q&A only quotes approved course sources word for word or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"AI-generated answer (Claude)\", using authored lessons and, if ebook excerpts are switched on, matching passages from whichever of the three approved ebooks are enabled, with sources listed.",
 ] as const;
 
 export const PROJECT_PREVIEW = [

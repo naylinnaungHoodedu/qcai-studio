@@ -318,10 +318,10 @@ class EbookIndex:
 
 
 @lru_cache(maxsize=2)
-def load_index(directory: str) -> EbookIndex:
+def load_index(directory: str, disabled_ebooks: frozenset[str] = frozenset()) -> EbookIndex:
     entries = []
     for book in BOOKS:
-        if not book.cleared_pages:
+        if book.identity in disabled_ebooks or not book.cleared_pages:
             continue
         try:
             data = (Path(directory) / book.name).read_bytes()
