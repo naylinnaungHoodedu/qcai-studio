@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-02T15:51:53+00:00",
- "commit": "71b7994358ab4128ffd078ac698cbdf5dc67dee2",
+ "created_at": "2026-12-02T22:06:18+00:00",
+ "commit": "9a2797c3e8af61b844953ba4a8b8ee5d6e006e91",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.021,
-   "panel": 3.394
+   "gateway_call": 0.026,
+   "panel": 3.777
   }
  },
  "result": "pass",
