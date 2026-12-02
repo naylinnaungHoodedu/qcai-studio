@@ -33,14 +33,16 @@ from starlette.requests import Request
 
 from app.core.config import ALL_VIDEO_NAMES, MEDIA_STORE_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings
 from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry, load_license_register, review_problems
-from app.core.manifest_v2 import build_manifest, compute_corpus_version, load_media_provenance, repository_view
+from app.core.manifest_v2 import ManifestError, build_manifest, compute_corpus_version, load_media_provenance, repository_view
 from app.core.media_store import MediaStore, object_path
-from app.core.source_assets import source_asset_id
+from app.core.source_assets import legacy_source_asset_id, source_asset_id
 from app.services.content_assembler import (
+    COURSE_PRIMARY_SOURCES,
     DISCLOSURE_NOT_STATED,
     MODULE_BLUEPRINTS,
     CourseStore,
     media_disclosure,
+    media_primary_sources,
 )
 from app.services.spans import authored_sha256
 
@@ -327,6 +329,89 @@ def test_content_addressed_object_is_served_as_video_mp4(tmp_path):
     assert refused.value.status_code == 503
 
 
+def _collect(response) -> bytes:
+    import asyncio
+
+    async def drain() -> bytes:
+        return b"".join([chunk async for chunk in response.body_iterator])
+
+    return asyncio.run(drain())
+
+
+def _object(tmp_path: Path) -> tuple[Path, bytes]:
+    data = _payload(V14)
+    path = tmp_path / hashlib.sha256(data).hexdigest()  # a media-store object, as served under mount
+    path.write_bytes(data)
+    return path, data
+
+
+def _ranged(method: str, header: str) -> Request:
+    return Request({"type": "http", "method": method, "path": "/", "headers": [(b"range", header.encode())]})
+
+
+@pytest.mark.parametrize("header", ["items=0-1", "bytes=0-1,2-3", "bytes=0-1, 4-5"])
+def test_an_unknown_unit_or_several_ranges_are_ignored_and_the_full_video_is_served(tmp_path, header):
+    """RFC 9110 14.2 (V1-R1-02): an unknown range unit MUST be ignored, and a multi-range request this server does not serve
+    as multipart is ignored too; never a 416 (which says no range is satisfiable)."""
+    from app.api.routes.assets import _serve_source_asset
+
+    path, data = _object(tmp_path)
+    response = _serve_source_asset((path, V14, len(data)), _ranged("GET", header))
+    assert (response.status_code, response.media_type) == (200, "video/mp4")
+    assert "content-range" not in response.headers
+    assert _collect(response) == data
+    head = _serve_source_asset((path, V14, len(data)), _ranged("HEAD", header))
+    assert (head.status_code, head.headers["content-length"]) == (200, str(len(data)))
+
+
+@pytest.mark.parametrize("header", ["bytes=99999-", "bytes=-0", "bytes=5-2", "bytes=x-y", "bytes=-"])
+def test_an_unsatisfiable_range_is_416_with_the_representation_length(tmp_path, header):
+    """RFC 9110 15.5.17 (V1-R1-02): a 416 carries Content-Range: bytes */<size>."""
+    from app.api.routes.assets import _serve_source_asset
+
+    path, data = _object(tmp_path)
+    with pytest.raises(HTTPException) as refused:
+        _serve_source_asset((path, V14, len(data)), _ranged("GET", header))
+    assert refused.value.status_code == 416
+    assert refused.value.headers == {"Content-Range": f"bytes */{len(data)}"}
+
+
+def test_a_satisfiable_single_range_is_still_206(tmp_path):
+    from app.api.routes.assets import _serve_source_asset
+
+    path, data = _object(tmp_path)
+    for header, expected in (("bytes=2-5", data[2:6]), ("Bytes=-3", data[-3:]), ("bytes=4-", data[4:])):
+        response = _serve_source_asset((path, V14, len(data)), _ranged("GET", header))
+        assert response.status_code == 206 and _collect(response) == expected, header
+        assert response.headers["content-range"].endswith(f"/{len(data)}")
+
+
+def test_mount_reaches_every_approved_video_by_its_legacy_id(tmp_path, monkeypatch):
+    """V1-R1-01: a legacy id is built from the stem, so eight approved videos share it with their unapproved companion
+    document; under mount it still reaches the approved video, and V06 (never approved) stays 404."""
+    import app.api.routes.assets as assets
+
+    approved = [name for name in ALL_VIDEO_NAMES if name != V06]
+    objects = {name: _payload(name) for name in approved}
+    settings = _mount_settings(_manifest(tmp_path, objects), _media_root(tmp_path, {**objects, V06: _payload(V06)}))
+    monkeypatch.setattr(assets, "get_settings", lambda: settings)
+    shared = [name for name in approved
+              if any(legacy_source_asset_id(name) == legacy_source_asset_id(document) for document in SOURCE_DOCUMENT_NAMES)]
+    assert len(shared) == 8
+    for name in approved:
+        for asset_id in {legacy_source_asset_id(name), source_asset_id(name, "video")}:
+            path, logical, size = assets._resolve_asset_path_by_id(asset_id)
+            assert (logical, size, path.read_bytes()) == (name, len(objects[name]), objects[name]), asset_id
+    for asset_id in (legacy_source_asset_id(V06), source_asset_id(V06, "video")):
+        with pytest.raises(HTTPException) as refused:
+            assets._resolve_asset_path_by_id(asset_id)
+        assert (refused.value.status_code, refused.value.detail) == (404, "Source asset is not approved for public service.")
+    # A document's filename stays the "not approved" 404 under mount, as under checkout.
+    with pytest.raises(HTTPException) as refused:
+        assets._resolve_asset_path(SOURCE_DOCUMENT_NAMES[3])
+    assert (refused.value.status_code, refused.value.detail) == (404, "Source asset is not approved for public service.")
+
+
 def _mount_store(tmp_path: Path, names: list[str], **extra) -> CourseStore:
     objects = {name: _payload(name) for name in names}
     return CourseStore(_mount_settings(_manifest(tmp_path, objects), _media_root(tmp_path, objects), **extra))
@@ -337,7 +422,9 @@ def test_governed_strict_lesson_video_has_label_and_no_curated_chapters(tmp_path
     lesson = store.lessons["nisq-reality-overview"]
     video = lesson.video_asset
     assert video is not None and video.filename == V05
-    assert video.ai_generated is True and video.disclosure == DISCLOSURE_NOT_STATED
+    assert video.ai_generated is True
+    assert video.disclosure == DISCLOSURE_NOT_STATED.format(visuals_tool="LTX 2.5, as reported by the course owner")
+    assert (video.primary_sources, video.primary_sources_basis) == (list(COURSE_PRIMARY_SOURCES), "course")
     assert video.disclosure.startswith("AI-generated video.") and video.generation_tool == "LTX 2.5 (owner-reported)"
     assert video.sha256 == hashlib.sha256(_payload(V05)).hexdigest()
     assert lesson.chapters == []  # TRANSCRIPT_POLICY=strict (the default): no validated transcript, no chapter
@@ -345,7 +432,9 @@ def test_governed_strict_lesson_video_has_label_and_no_curated_chapters(tmp_path
     assert documentary.disclosure == ("AI-generated video. Narration and some visuals were produced with AI tools and reviewed by "
                                       "people. It summarises Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings; it is not "
                                       "the source itself. Check facts against the source.")
-    # A document's body keeps exactly its keys: none of the four new fields appears.
+    assert (documentary.primary_sources, documentary.primary_sources_basis) == (
+        ["Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings"], "named")
+    # A document's body keeps exactly its keys: none of the new fields appears.
     from app.schemas import SourceAsset
 
     document = SourceAsset(id="d", title="t", kind="document", filename="d.docx", size_bytes=1, download_url="/x", description="y")
@@ -383,16 +472,126 @@ def test_ready_counts_media_store_names_as_approved(monkeypatch):
     assert main._approved_source_assets() == 14
 
 
+def _generation(narration: str, summarises: str | None, visuals_tool: str = "LTX 2.5", visuals_scope: str | None = None) -> dict:
+    generation = {"ai_generated": True, "tool": "t", "visuals_tool": visuals_tool, "narration": narration,
+                  "summarises": summarises, "disclosure_basis": "b"}
+    if visuals_scope is not None:
+        generation["visuals_scope"] = visuals_scope
+    return generation
+
+
 def test_media_disclosure_wording():
-    synthesized = media_disclosure({"ai_generated": True, "tool": "t", "narration": "synthesized", "summarises": "Raj et al. (Eds.), X",
-                                    "disclosure_basis": "b"})
+    synthesized = media_disclosure(_generation("synthesized", "Raj et al. (Eds.), X"))
     assert synthesized == ("AI-generated video. Narration and some visuals were produced with AI tools and reviewed by people. It "
                            "summarises Raj et al. (Eds.), X; it is not the source itself. Check facts against the source.")
-    not_stated = media_disclosure({"ai_generated": True, "tool": "t", "narration": "not_stated", "summarises": None, "disclosure_basis": "b"})
-    assert not_stated == ("AI-generated video. It was produced with AI tools and reviewed by people. It summarises course source "
-                          "material for this lesson; it is not a source itself. Check facts against the lesson's sources.")
+    not_stated = media_disclosure(_generation("not_stated", None, "LTX 2.5, as reported by the course owner"))
+    assert not_stated == ("AI-generated video. Its visuals were produced with AI tools (LTX 2.5, as reported by the course owner) and "
+                          "reviewed by people. The narration method is not stated. It summarises course material; it is not a source "
+                          "itself, and which primary source it draws on is not stated. Check facts against the course's primary sources.")
+    inferred = media_disclosure(_generation("synthesized_inferred", "Raj et al. (Eds.), X", "LTX 2.5 Fast"))
+    assert inferred == ("AI-generated video. Its visuals were produced with AI tools (LTX 2.5 Fast) and reviewed by people. It "
+                        "summarises Raj et al. (Eds.), X; it is not the source itself. Check facts against the source.")
     assert media_disclosure(None) is None and media_disclosure({"ai_generated": False}) is None
-    assert "@" not in synthesized + not_stated
+    assert "@" not in synthesized + not_stated + inferred
+
+
+def test_media_disclosure_states_the_declared_visuals_scope():
+    """V1-R2-01 (G5): a record that declares AI-generated inserts or plates only (visuals_scope "some") gets "Some
+    visuals"; only "all" says that the video's visuals were produced with AI tools."""
+    some = media_disclosure(_generation("synthesized_inferred", "Raj et al. (Eds.), X", "LTX 2.5 Fast", "some"))
+    assert some == ("AI-generated video. Some visuals were produced with AI tools (LTX 2.5 Fast) and reviewed by people. It "
+                    "summarises Raj et al. (Eds.), X; it is not the source itself. Check facts against the source.")
+    every = media_disclosure(_generation("not_stated", None, "LTX 2.5", "all"))
+    assert every.startswith("AI-generated video. Its visuals were produced with AI tools (LTX 2.5) and reviewed by people.")
+    assert media_disclosure(_generation("synthesized", "S", visuals_scope="some")).startswith(
+        "AI-generated video. Narration and some visuals were produced with AI tools")
+    assert media_disclosure(_generation("synthesized", "S", visuals_scope="all")).startswith(
+        "AI-generated video. Narration and visuals were produced with AI tools")
+    assert media_disclosure(_generation("not_stated", None, "", "some")).startswith(
+        "AI-generated video. Some visuals were produced with AI tools and reviewed by people.")
+
+
+def test_the_documentaries_declare_some_visuals_and_v01_to_v12_all():
+    """V1-R2-01: V13, V14 (LTX inserts) and V15 (one LTX plate per scene beside authored graphics) record visuals_scope
+    "some"; V01-V12 (visuals by LTX 2.5 as the owner reported) record "all"."""
+    entries = load_media_provenance(REPO_ROOT).values()
+    assert {entry["generation"]["visuals_scope"] for entry in entries if entry["storage"] == "media-store"} == {"some"}
+    assert {entry["generation"]["visuals_scope"] for entry in entries if entry["storage"] == "git-lfs"} == {"all"}
+    registry = CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True))
+    for item in registry.approved_items:
+        label = media_disclosure(item.media_generation)
+        if item.storage == "media-store":
+            assert "Its visuals" not in label and "some visuals" in label.lower(), item.item_id
+        else:
+            assert "Its visuals were produced" in label, item.item_id
+
+
+def test_media_provenance_refuses_a_missing_or_unknown_visuals_scope(tmp_path):
+    committed = json.loads(PROVENANCE.read_text(encoding="utf-8"))
+    target = tmp_path / "corpus" / "public" / "media_provenance.json"
+    target.parent.mkdir(parents=True)
+    for change in ("missing", "most"):
+        payload = json.loads(json.dumps(committed))
+        generation = payload["videos"][0]["generation"]
+        if change == "missing":
+            del generation["visuals_scope"]
+        else:
+            generation["visuals_scope"] = change
+        target.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ManifestError, match="visuals_scope"):
+            load_media_provenance(tmp_path)
+
+
+def test_only_a_declared_synthesized_narration_gets_the_narration_clause():
+    """G5 (V1-R1-03): the narration clause is used only once the method is stated; an inferred narration is not asserted."""
+    for narration in ("synthesized_inferred", "not_stated"):
+        for summarises in ("Raj et al. (Eds.), X", None):
+            label = media_disclosure(_generation(narration, summarises))
+            assert "Narration and some visuals" not in label, (narration, summarises)
+    assert "Narration and some visuals" in media_disclosure(_generation("synthesized", "Raj et al. (Eds.), X"))
+    v15 = next(entry for entry in load_media_provenance(REPO_ROOT).values() if entry["filename"] == V15)
+    assert v15["generation"]["narration"] == "synthesized_inferred"
+    assert "inferred" in v15["generation"]["disclosure_basis"]
+    label = media_disclosure(v15["generation"])
+    # V1-R2-01: V15's record declares one LTX plate per scene beside authored graphics, so "Some visuals", not "Its".
+    assert label.startswith("AI-generated video. Some visuals were produced with AI tools (LTX 2.5 Fast)")
+    assert "Narration" not in label and "narration" not in label
+
+
+def test_every_committed_label_names_the_visuals_method_and_a_primary_source():
+    """G5.1/G5.2 (V1R1-02, V1-R1-01): each approved video's label names its visuals tool or a declared narration, and its
+    panel entry carries named primary-source references; V01-V12 name the owner-reported LTX 2.5 method."""
+    registry = CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True))
+    assert len(registry.approved_items) == 14
+    for item in registry.approved_items:
+        generation = item.media_generation
+        label = media_disclosure(generation)
+        assert label.startswith("AI-generated video."), item.item_id
+        assert "not the source itself" in label or "not a source itself" in label, item.item_id
+        sources, basis = media_primary_sources(generation)
+        assert sources and all(source.strip() for source in sources), item.item_id
+        if item.storage == "git-lfs":
+            assert "LTX 2.5, as reported by the course owner" in label and "narration method is not stated" in label, item.item_id
+            assert basis == "course" and sources == list(COURSE_PRIMARY_SOURCES)
+        else:
+            assert basis == "named" and sources == [generation["summarises"]] and generation["summarises"] in label
+
+
+def test_every_served_video_in_a_lesson_carries_primary_sources(tmp_path):
+    """G5.2 (V1-R1-01): under mount, every video a lesson shows (player, companion, source panel) carries a named
+    primary-source reference, though no document is served."""
+    approved = [name for name in ALL_VIDEO_NAMES if name != V06]
+    store = _mount_store(tmp_path, approved)
+    seen = set()
+    for slug, lesson in store.lessons.items():
+        videos = [lesson.video_asset, *lesson.companion_videos, *(asset for asset in lesson.source_assets if asset.kind == "video")]
+        for asset in filter(None, videos):
+            seen.add(asset.filename)
+            assert asset.primary_sources and asset.primary_sources_basis in {"named", "course"}, (slug, asset.filename)
+            body = json.loads(asset.model_dump_json())
+            assert body["primary_sources"] == asset.primary_sources
+    assert seen and V06 not in seen
+    assert all(asset.primary_sources for asset in store.overview.source_assets)
 
 
 # --- data and records ---
@@ -417,6 +616,8 @@ def test_media_provenance_covers_every_approved_video_and_never_v06():
     assert all(entry["generation"]["ai_generated"] is True for entry in entries.values())
     assert sorted(entry["filename"] for entry in entries.values() if entry["storage"] == "media-store") == sorted(MEDIA_STORE_VIDEO_NAMES)
     assert all(entry["generation"]["tool"] == "LTX 2.5 (owner-reported)" for entry in entries.values() if entry["storage"] == "git-lfs")
+    assert all(entry["generation"]["visuals_tool"] == "LTX 2.5, as reported by the course owner"
+               for entry in entries.values() if entry["storage"] == "git-lfs")
     raw = PROVENANCE.read_text(encoding="utf-8")
     assert "@" not in raw
 
@@ -530,3 +731,26 @@ def test_stage_media_stages_approved_videos_only_and_checks_by_full_hash(tmp_pat
     (source / V14).write_bytes(THREE[V14] + b"x")
     assert stage_media.stage([source], tmp_path / "again", manifest) == [f"{source_asset_id(V14, 'video')}: size {len(THREE[V14]) + 1} differs from the manifest {len(THREE[V14])}"]
     assert "inside the repository" in stage_media.stage([source], REPO_ROOT / "staged-media", manifest)[0]
+
+
+def _doc_text(relative: str) -> str:
+    return " ".join((REPO_ROOT / relative).read_text(encoding="utf-8").split())
+
+
+def test_runbooks_reset_asset_source_before_a_digest_rollback_to_a_pre_v1_image():
+    # V1-R3-01: a pre-V-1 image refuses ASSET_SOURCE=mount at start-up and a digest deploy keeps the service's environment,
+    # so the runbooks never offer "by digest" as an alternative to the reset: the reset and its /ready check come first.
+    deployment = _doc_text("infra/cloudrun/deployment.md")
+    video = _doc_text("docs/operations/video-serving.md")
+    for text in (deployment, video):
+        assert "or roll back by digest." not in text and "(or roll the API back by digest to a pre-V-1 image)" not in text
+        assert "refuses `ASSET_SOURCE=mount` at start-up in every environment" in text
+        assert "rollback revision never starts" in text
+        assert "`qcai-api-00047-lor`" in text and "needs no environment change" in text
+    order = deployment.index("**A digest rollback of qcai-api to a pre-V-1 image resets `ASSET_SOURCE` first**")
+    section = deployment[order:]
+    reset = section.index("`gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout`")
+    ready = section.index("`/ready` shows `asset_source` `checkout` and 0 served videos against 14")
+    plan = section.index("only then run the plan of `scripts/rollback_by_digest.py`")
+    assert reset < ready < plan
+    assert "step 0" in deployment[deployment.index("**Rollback by digest (plan G, 13.6).**"):]

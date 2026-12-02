@@ -9,7 +9,9 @@ The Action 27 recall guard runs on the live code for both gates; p1-floor over a
 it (spec conflict 29), which is a strict xfail here and a stop enforced at start-up and in validate_corpus.
 """
 
+import copy
 from dataclasses import replace
+import importlib.util
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -197,3 +199,48 @@ def test_the_approved_floor_did_not_lower_recall_on_the_pre_migration_search():
 
     assert len(QUERIES["in_domain"]) == 174
     assert gated >= ungated
+
+
+# V1-R2-03: calibrate_abstention.py describes the governed configuration it measures (the span-bearing view of the
+# committed manifest), not the pre-V-1 manifest. The committed record keeps the pre-V-1 string until it is next
+# regenerated with a package bump; --check accepts exactly that string, for governed_as_configured only.
+CALIBRATION_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "calibrate_abstention.py"
+CALIBRATION_RECORD = Path(__file__).resolve().parents[3] / "docs" / "evaluation" / "phase2" / "calibration_record_v1.json"
+
+
+def _calibration_script():
+    spec = importlib.util.spec_from_file_location("calibrate_abstention_v1r203", CALIBRATION_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_calibration_script_writes_the_span_view_description():
+    script = _calibration_script()
+    source = CALIBRATION_SCRIPT.read_text(encoding="utf-8")
+    assert '"governed_as_configured",\n            GOVERNED_DESCRIPTION,' in source.replace("\r\n", "\n")
+    assert "span_corpus_view" in script.GOVERNED_DESCRIPTION and "no video approved" in script.GOVERNED_DESCRIPTION
+    assert "zero approved" not in script.GOVERNED_DESCRIPTION
+
+
+def test_calibration_check_accepts_only_the_legacy_governed_string():
+    script = _calibration_script()
+    committed = json.loads(CALIBRATION_RECORD.read_text(encoding="utf-8"))
+    governed = next(config for config in committed["configurations"] if config["name"] == "governed_as_configured")
+    assert governed["description"] == script.LEGACY_GOVERNED_DESCRIPTION
+
+    fresh = copy.deepcopy(committed)
+    next(config for config in fresh["configurations"] if config["name"] == "governed_as_configured")["description"] = (
+        script.GOVERNED_DESCRIPTION)
+    assert script._strip_volatile(committed) == script._strip_volatile(fresh)
+
+    other = copy.deepcopy(committed)
+    next(config for config in other["configurations"] if config["name"] == "governed_as_configured")["description"] = "x"
+    assert script._strip_volatile(other) != script._strip_volatile(fresh)
+
+    renamed = copy.deepcopy(committed)
+    for config in renamed["configurations"]:
+        if config["name"] != "governed_as_configured":
+            config["description"] = script.LEGACY_GOVERNED_DESCRIPTION
+    assert script._strip_volatile(renamed) != script._strip_volatile(committed)

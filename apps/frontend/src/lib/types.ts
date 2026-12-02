@@ -11,6 +11,10 @@ export type SourceAsset = {
   disclosure?: string | null;
   generation_tool?: string | null;
   sha256?: string | null;
+  // G5.2 (post-release review of V-1): the primary-source references beside a video's label; basis "named" (what the
+  // video summarises) or "course" (not stated for the video: the course's primary sources).
+  primary_sources?: string[] | null;
+  primary_sources_basis?: "named" | "course" | null;
 };
 
 export type ModuleSummary = {

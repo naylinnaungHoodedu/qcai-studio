@@ -5,7 +5,9 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageErrorState } from "@/components/page-state";
 import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
+import { assetKindLabel } from "@/lib/course-media";
 import { COURSE_REFERENCES } from "@/lib/course-references";
+import { mediaDisclosure } from "@/lib/media-disclosure";
 import { buildPageMetadata } from "@/lib/metadata";
 import { splitSyllabusAssets } from "@/lib/syllabus";
 import { SITE_URL } from "@/lib/site";
@@ -102,8 +104,8 @@ export default async function SyllabusPage() {
           <p className="eyebrow">Sources</p>
           <h2>References and course media</h2>
           <p>
-            The numbered bibliography below represents the curated document corpus. The supplemental asset list focuses on
-            non-document media so the same references are not rendered twice.
+            The numbered bibliography below represents the curated document corpus. The supplemental list holds the
+            AI-generated companion videos: learning resources, not sources, each with its AI-generated label.
           </p>
         </div>
         <ol className="reference-list">
@@ -121,13 +123,17 @@ export default async function SyllabusPage() {
         ) : null}
         {supplementalAssets.length ? (
           <ul className="source-list compact">
-            {supplementalAssets.map((asset) => (
-              <li key={asset.id}>
-                <span>{asset.kind}</span>
-                <strong>{asset.title}</strong>
-                <p className="muted">{asset.filename}</p>
-              </li>
-            ))}
+            {supplementalAssets.map((asset) => {
+              const disclosure = mediaDisclosure(asset);
+              return (
+                <li key={asset.id}>
+                  <span>{assetKindLabel(asset)}</span>
+                  <strong>{asset.title}</strong>
+                  {disclosure ? <p className="media-disclosure">{disclosure}</p> : null}
+                  <p className="muted">{asset.filename}</p>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="muted">No supplemental non-document assets were published for this syllabus snapshot.</p>

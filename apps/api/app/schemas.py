@@ -38,6 +38,10 @@ class SourceAsset(BaseModel):
     disclosure: str | None = Field(default=None, exclude_if=lambda value: value is None)
     generation_tool: str | None = Field(default=None, exclude_if=lambda value: value is None)
     sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # G5.2 (post-release review of V-1): the primary-source references shown beside a video's label in the source panel;
+    # basis "named" (what the video summarises) or "course" (not stated for the video: the course's primary sources).
+    primary_sources: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    primary_sources_basis: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Citation(BaseModel):
