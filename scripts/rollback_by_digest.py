@@ -7,9 +7,12 @@ printed command that changes Cloud Run is marked "cloud write, D-05 approval": i
 release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollback").
 
 The target is, for --service, the previous release in deploy/records/: the newest record before the latest one whose
-serving image digest for that service differs from the latest's. The plan names the target's digest, revision, commit,
-corpus_version and configuration package sha256 (from its /ready versions; a record before slice 11-A has none, and the
-plan says "not recorded").
+serving image digest for that service differs from the latest's. A record of kind "refused_attempt" (slice 11-E: it
+records a refused deploy, written with the commit the services were serving) is never a target; a record without kind
+is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
+(from its /ready versions; a record before slice 11-A has none, and the plan says "not recorded") and its provenance
+verification and binding (a record before slice 11-E has none: "not recorded"). Every record version from 1 (no
+record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
 
 It refuses (exit 1, nothing printed as a plan) when:
   - the target record has no serving image digest for the service (a digest is the only thing a rollback deploys);
@@ -41,6 +44,11 @@ SERVICES = ("qcai-api", "qcai-frontend")
 WRITE_MARK = "# cloud write, D-05 approval"
 SERVING_DIGEST = re.compile(r"(?P<image>[a-z0-9.-]+(?:/[a-z0-9._-]+)+)@(?P<digest>sha256:[0-9a-f]{64})")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
+# Record versions (scripts/deployment_record.py RECORD_VERSION): 1 has no record_version key, 2 adds slice 11-A's /ready
+# versions and backup id, 3 adds slice 11-E's provenance, binding, SBOM digest, kind and attempts. A later version keeps
+# these fields, so it reads without an edit here.
+PROVENANCE_RECORD_VERSION = 3
+RECORD_KINDS = ("deployment", "refused_attempt")
 
 
 class RollbackRefused(Exception):
@@ -72,10 +80,43 @@ def serving_digest(record: dict, service: str) -> str | None:
     return digest if isinstance(digest, str) and SERVING_DIGEST.fullmatch(digest) else None
 
 
+def record_version(name: str, record: dict) -> int:
+    """The record's version: 1 when it has no record_version (every record before slice 11-A)."""
+    version = record.get("record_version", 1)
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise RollbackRefused(f"{name} has record_version {version!r}, not a version number")
+    return version
+
+
+def record_kind(name: str, record: dict) -> str:
+    """"deployment" or "refused_attempt"; a record without kind (before slice 11-E) is a deployment."""
+    kind = record.get("kind", "deployment")
+    if kind not in RECORD_KINDS:
+        raise RollbackRefused(f"{name} has kind {kind!r}, not one of {', '.join(RECORD_KINDS)}")
+    return kind
+
+
+def provenance_state(name: str, record: dict, service: str) -> str:
+    """The service's recorded provenance verification and binding, or why there is none."""
+    if record_version(name, record) < PROVENANCE_RECORD_VERSION:
+        return "not recorded (a record before slice 11-E)"
+    entry = _entry(record, service) or {}
+    if not entry.get("verification"):
+        return "not recorded (the record names no provenance result for the serving digest)"
+    state = f"{entry['verification']}, binding {entry.get('binding') or 'none'}"
+    if entry.get("binding") == "unbound_owner_exception":
+        state += f" (commit binding unverified; owner exception {entry.get('owner_exception')})"
+    return state
+
+
 def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
-    """The newest record before the latest whose serving digest for `service` differs from the latest's."""
+    """The newest record before the latest whose serving digest for `service` differs from the latest's, skipping each
+    refused_attempt record (it records a refusal, not a release)."""
     latest_digest = serving_digest(records[-1][1], service)
     for name, record in reversed(records[:-1]):
+        record_version(name, record)
+        if record_kind(name, record) == "refused_attempt":
+            continue
         if serving_digest(record, service) != latest_digest or serving_digest(record, service) is None:
             return name, record
     raise RollbackRefused(f"no record before {records[-1][0]} serves another digest of {service}")
@@ -138,6 +179,7 @@ def plan(
         f"  the target record's own checks: {'passed' if target.get('ok') is True else 'FAILED (read its problems first)'}",
         f"  corpus_version: {corpus_version or 'not recorded (a record before slice 11-A)'}",
         f"  config package sha256: {config_sha or 'not recorded (a record before slice 11-A)'}",
+        f"  provenance: {provenance_state(target_name, target, service)}",
     ]
     if service == "qcai-api":
         if manifest is None:
@@ -165,7 +207,10 @@ def plan(
         f"--region {region} --quiet  {WRITE_MARK}",
         f"   or, while the target revision still exists: gcloud run services update-traffic {service} --to-revisions "
         f"{revision or '<target revision>'}=100 --project {project} --region {region} --quiet  {WRITE_MARK}",
-        f"3. python scripts/deployment_record.py --commit {commit} --backup-id <backup id> --write deploy/records, then commit the record by PR",
+        f"3. python scripts/deployment_record.py --commit {commit} --backup-id <backup id> --provenance-result <the provenance result "
+        "step 1 printed, saved to a file> --sbom-digest <service>=<sbom sha256> --sbom-ci-run <CI run id> --write deploy/records, then commit the "
+        "record by PR (one --provenance-result per serving digest and one --sbom-digest per service, from the check_sbom.py CI "
+        "output)",
         "Plan only. Nothing was run.",
     ]
     return lines

@@ -179,24 +179,27 @@ def test_a_tagged_revision_without_traffic_does_not_count_as_serving():
 
 def test_the_record_is_written_and_the_exit_code_follows_the_checks(monkeypatch, tmp_path):
     # Phase 11: fetch_ready is replaced beside fetch_health (the network guard would refuse it), and the run names the
-    # backup id the record now requires; the record's checks and exit code are otherwise as before.
+    # backup id the record now requires; the record's checks and exit code are otherwise as before. Slice 11-E (record
+    # version 3): the run also names the serving digest's provenance result and the SBOM digest the record now requires.
     monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
     monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
     monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+    supply_chain = _supply_chain_arguments(tmp_path / "inputs", [_bound_result()])
 
     assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
-                        "--write", str(tmp_path)]) == 0
+                        *supply_chain, "--write", str(tmp_path)]) == 0
     (written,) = tmp_path.glob("*.json")
     saved = json.loads(written.read_text(encoding="utf-8"))
     assert saved["ok"] is True and saved["commit"] == COMMIT
     assert saved["services"][0]["traffic"][0]["image_digest"] == f"{IMAGE}@{DIGEST}"
-    # Record version 2 (design C3): the /ready versions, without what a record does not keep, and the backup id.
-    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (2, "1764000000000", [])
+    # Record version 3 (design C3, E17f): the /ready versions, without what a record does not keep, and the backup id.
+    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (3, "1764000000000", [])
     assert saved["services"][0]["ready"] == {key: value for key, value in READY.items() if key not in ("lessons", "ledger")}
 
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok"})
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000"]) == 1
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        *supply_chain]) == 1
 
 
 def test_record_flags_missing_backup_id(monkeypatch, tmp_path, capsys):
@@ -205,8 +208,11 @@ def test_record_flags_missing_backup_id(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
     monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+    # Slice 11-E: the provenance result and SBOM digest are given, so the backup id is the one missing input.
+    supply_chain = _supply_chain_arguments(tmp_path / "inputs", [_bound_result()])
 
-    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--write", str(tmp_path)]) == 1
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", *supply_chain,
+                        "--write", str(tmp_path)]) == 1
     (written,) = tmp_path.glob("*.json")
     saved = json.loads(written.read_text(encoding="utf-8"))
     assert saved["ok"] is False and saved["backup_id"] is None and saved["services"][0]["problems"] == []
@@ -253,6 +259,244 @@ def test_fetch_ready_keeps_a_503_body(monkeypatch):
 def test_the_record_needs_a_full_commit():
     with pytest.raises(SystemExit):
         record.main(["--commit", COMMIT[:12]])
+
+
+# --- Record version 3: provenance, binding, SBOM digest and verification (Phase 11 design E17f, E25; build plan C10) ---
+
+OTHER_DIGEST = "sha256:" + "f" * 64
+SBOM_DIGEST = "sha256:" + "5" * 64
+SBOM_CI_RUN = "1764000000"
+
+
+def _bound_result(digest: str = DIGEST, commit: str = COMMIT) -> dict:
+    """The result deploy_by_digest.py writes for a bound image (the contract the record reads)."""
+    return deploy.provenance_result(digest, commit, _provenance(commit=commit), None)
+
+
+def _supply_chain_arguments(directory: Path, results: list[dict], sbom: bool = True) -> list[str]:
+    """--provenance-result per result (each written to a file) and, unless sbom is False, the API's SBOM digest and run."""
+    directory.mkdir(parents=True, exist_ok=True)
+    arguments = []
+    for number, result in enumerate(results):
+        path = directory / f"provenance-{number}.json"
+        path.write_text(json.dumps(result), encoding="utf-8")
+        arguments += ["--provenance-result", str(path)]
+    return arguments + (["--sbom-digest", f"qcai-api={SBOM_DIGEST}", "--sbom-ci-run", SBOM_CI_RUN] if sbom else [])
+
+
+def _record_run(monkeypatch, directory: Path, arguments: list[str]) -> tuple[int, dict]:
+    """deployment_record.main for qcai-api serving IMAGE@DIGEST at COMMIT, with the reads replaced: (exit code, record)."""
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+    code = record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        *arguments, "--write", str(directory / "records")])
+    (written,) = (directory / "records").glob("*.json")
+    return code, json.loads(written.read_text(encoding="utf-8"))
+
+
+def test_record_flags_missing_provenance(monkeypatch, tmp_path):
+    # TEST PLAN L1054: a serving digest with no provenance result is a failed check, never read as verified.
+    code, saved = _record_run(monkeypatch, tmp_path / "none", _supply_chain_arguments(tmp_path / "none", []))
+    entry = saved["services"][0]
+    assert (code, saved["ok"], entry["problems"]) == (1, False, ["provenance not recorded for qcai-api-00037-abc"])
+    assert [entry[key] for key in ("provenance", "verification", "binding", "binding_note", "owner_exception", "signature")] == [None] * 6
+    assert (saved["kind"], saved["attempts"]) == ("deployment", [])
+    # A result for a digest nothing serves does not cover the serving one: it is an attempt.
+    elsewhere = _bound_result(digest=OTHER_DIGEST)
+    code, saved = _record_run(monkeypatch, tmp_path / "elsewhere", _supply_chain_arguments(tmp_path / "elsewhere", [elsewhere]))
+    assert code == 1 and saved["services"][0]["problems"] == ["provenance not recorded for qcai-api-00037-abc"]
+    assert saved["services"][0]["verification"] is None and saved["attempts"] == [elsewhere]
+    # The serving digest's result, verified and bound, is copied into the entry and the record holds.
+    bound = _bound_result()
+    code, saved = _record_run(monkeypatch, tmp_path / "bound", _supply_chain_arguments(tmp_path / "bound", [bound]))
+    entry = saved["services"][0]
+    assert (code, saved["ok"], entry["problems"], saved["kind"], saved["attempts"]) == (0, True, [], "deployment", [])
+    assert entry["provenance"] == bound
+    assert (entry["verification"], entry["binding"], entry["binding_note"], entry["owner_exception"], entry["signature"]) == (
+        "fields_verified", "bound", None, None, "not_verified_od3")
+    # A refused result for the serving digest, and a verified result naming another commit, are failed checks.
+    refused = deploy.provenance_result(DIGEST, COMMIT, _provenance(builder="https://example.org/builder"), None)
+    code, saved = _record_run(monkeypatch, tmp_path / "refused", _supply_chain_arguments(tmp_path / "refused", [refused]))
+    assert (code, saved["services"][0]["problems"], saved["services"][0]["verification"]) == (
+        1, ["provenance refused (wrong_builder)"], "refused")
+    other = _bound_result(commit=OTHER_COMMIT)
+    code, saved = _record_run(monkeypatch, tmp_path / "other", _supply_chain_arguments(tmp_path / "other", [other]))
+    assert (code, saved["services"][0]["problems"]) == (1, [f"provenance result names commit {OTHER_COMMIT}, expected {COMMIT}"])
+    # Traffic split across two digests cannot be stated by one entry: a failed check, whatever results are given.
+    routes = [{"latestRevision": False, "percent": 50, "revisionName": "qcai-api-00037-abc"},
+              {"latestRevision": False, "percent": 50, "revisionName": "qcai-api-00038-def"}]
+    revisions = {"qcai-api-00037-abc": _revision(), "qcai-api-00038-def": _revision(f"{IMAGE}@{OTHER_DIGEST}")}
+    entry = record.service_entry("qcai-api", "https://api.qantumlearn.academy", _service(latest=False, routes=routes), revisions,
+                                 {"commit": COMMIT}, COMMIT, READY)
+    split = record.add_supply_chain({"commit": COMMIT, "services": [entry], "problems": []},
+                                    [bound, _bound_result(digest=OTHER_DIGEST)], {"qcai-api": SBOM_DIGEST}, SBOM_CI_RUN)
+    assert split["ok"] is False and entry["provenance"] is None and entry["problems"] == [
+        "provenance not recorded: 2 digests serve traffic (a record states one per service)"]
+
+
+def test_record_states_commit_binding_unverified_for_an_owner_exception(monkeypatch, tmp_path, capsys):
+    # An archive-built image admitted under the owner's exception (design E17f): recorded as unbound with the text "commit
+    # binding unverified"; the exception is an owner-approved exception, not a failed check and never a pass.
+    unbound = deploy.provenance_result(DIGEST, COMMIT, _provenance(uri=ARCHIVE_URI), "FREEZE-R7")
+    assert unbound["binding"] == "unbound_owner_exception"
+    code, saved = _record_run(monkeypatch, tmp_path, _supply_chain_arguments(tmp_path, [unbound]))
+    entry = saved["services"][0]
+    assert (code, entry["problems"]) == (0, [])
+    assert (entry["verification"], entry["binding"], entry["binding_note"], entry["owner_exception"], entry["signature"]) == (
+        "fields_verified", "unbound_owner_exception", "commit binding unverified", "FREEZE-R7", "not_verified_od3")
+    printed = capsys.readouterr().out
+    assert '"binding_note": "commit binding unverified"' in printed and "signature verified" not in printed.lower()
+    assert record.BINDING_UNVERIFIED_NOTE == "commit binding unverified"
+
+
+def test_record_records_a_refused_attempt(monkeypatch, tmp_path, capsys):
+    # E25: a refused deploy moves nothing, so the record is written with the commit the services serve (it checks /health
+    # against --commit), and the refusal goes into attempts; the record is kind refused_attempt. The record command is the
+    # one the refusal prints, filled in.
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch, _provenance(uri=ARCHIVE_URI, commit=OTHER_COMMIT))
+    out_file = tmp_path / "refused.json"
+    assert deploy.main(["--service", "qcai-api", "--commit", OTHER_COMMIT, "--digest", OTHER_DIGEST, "--provenance-out", str(out_file)]) == 3
+    (instruction,) = [line for line in capsys.readouterr().err.splitlines() if line.startswith("Record the refusal before any retry: ")]
+    command = instruction.removeprefix("Record the refusal before any retry: python scripts/deployment_record.py ")
+    arguments = command.replace("<serving commit>", COMMIT).split()
+    assert arguments[:2] == ["--commit", COMMIT] and arguments[-2:] == ["--write", "deploy/records"]
+    code, saved = _record_run(monkeypatch, tmp_path, arguments[2:-2] + _supply_chain_arguments(tmp_path, []))
+    refusal = json.loads(out_file.read_text(encoding="utf-8"))
+    assert saved["commit"] == COMMIT and saved["kind"] == "refused_attempt"
+    assert saved["attempts"] == [refusal]
+    assert (refusal["digest"], refusal["commit"], refusal["refusal_reason"]) == (OTHER_DIGEST, OTHER_COMMIT, "archive_source")
+    # The serving digest's own provenance is still unrecorded, and says so; the refusal itself is not a failed check.
+    assert code == 1 and saved["services"][0]["problems"] == ["provenance not recorded for qcai-api-00037-abc"]
+    # With the serving digest's result too, the record is a deployment record that also carries the attempt.
+    code, saved = _record_run(monkeypatch, tmp_path / "both", _supply_chain_arguments(tmp_path / "both", [refusal, _bound_result()]))
+    assert (code, saved["kind"], saved["attempts"]) == (0, "deployment", [refusal])
+
+
+def test_record_flags_a_missing_sbom_digest(monkeypatch, tmp_path):
+    code, saved = _record_run(monkeypatch, tmp_path / "none", _supply_chain_arguments(tmp_path / "none", [_bound_result()], sbom=False))
+    assert (code, saved["services"][0]["problems"]) == (1, ["sbom digest not recorded"])
+    assert saved["services"][0]["sbom_digest"] is None and saved["sbom_ci_run"] is None
+    code, saved = _record_run(monkeypatch, tmp_path / "given", _supply_chain_arguments(tmp_path / "given", [_bound_result()]))
+    assert (code, saved["services"][0]["sbom_digest"], saved["sbom_ci_run"]) == (0, SBOM_DIGEST, SBOM_CI_RUN)
+
+
+def test_record_refuses_a_malformed_sbom_digest_or_run_id(monkeypatch):
+    # The digests and the run id are the operator's copy of the check_sbom.py CI output: anything else is refused before
+    # any read.
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: pytest.fail("nothing may be read"))
+    base = ["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000"]
+    good = f"qcai-api={SBOM_DIGEST}"
+    for arguments in (
+        ["--sbom-digest", "qcai-api=sha256:short", "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", f"qcai-api={SBOM_DIGEST.upper()}", "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", f"qcai-api=md5:{'5' * 32}", "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", SBOM_DIGEST, "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", f"={SBOM_DIGEST}", "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", f"qcai-frontend={SBOM_DIGEST}", "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", good, "--sbom-digest", good, "--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", good],
+        ["--sbom-ci-run", SBOM_CI_RUN],
+        ["--sbom-digest", good, "--sbom-ci-run", "run-1764"],
+        ["--sbom-digest", good, "--sbom-ci-run", "0"],
+        ["--sbom-digest", good, "--sbom-ci-run", ""],
+        ["--sbom-digest", good, "--sbom-ci-run", "https://github.com/x/y/actions/runs/1"],
+    ):
+        with pytest.raises(SystemExit):
+            record.main(base + arguments)
+
+
+def test_record_refuses_a_malformed_provenance_result(monkeypatch, tmp_path):
+    # The record reads the result contract deploy_by_digest.py writes (Phase 12 reads it too): a file that does not match it
+    # is refused before any read, never guessed. The record's enumerations are the deploy script's.
+    assert (record.REFUSAL_REASONS, record.SIGNATURE_NOT_VERIFIED) == (deploy.REFUSAL_REASONS, deploy.SIGNATURE_NOT_VERIFIED)
+    for document, exception in ((_provenance(), None), (_provenance(uri=ARCHIVE_URI), "FREEZE-R7"), (None, None),
+                                (_provenance(commit=OTHER_COMMIT), None), (_provenance(branch="release"), None)):
+        result = deploy.provenance_result(DIGEST, COMMIT, document, exception)
+        assert record.provenance_result_problems(result) == [], result
+        assert set(result) == record.PROVENANCE_RESULT_KEYS
+        assert result["verification"] in record.VERIFICATIONS and result["binding"] in (*record.BINDINGS, None)
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: pytest.fail("nothing may be read"))
+    bound = _bound_result()
+    refused = deploy.provenance_result(DIGEST, COMMIT, None, None)
+    for number, broken in enumerate((
+        "{not json", "[]", {key: value for key, value in bound.items() if key != "signature"}, {**bound, "extra": 1},
+        {**bound, "signature": "verified"}, {**bound, "verification": "passed"}, {**bound, "binding": "trusted"},
+        {**bound, "digest": "latest"}, {**bound, "commit": COMMIT[:12]}, {**bound, "owner_exception": "FREEZE-R7"},
+        {**bound, "binding": "unbound_owner_exception"}, {**bound, "refusal_reason": "wrong_commit"},
+        {**refused, "refusal_reason": None}, {**refused, "refusal_reason": "looks_fine"}, {**refused, "binding": "bound"},
+        {**bound, "source": "git"}, {**bound, "builder": 7},
+    )):
+        path = tmp_path / f"broken-{number}.json"
+        path.write_text(broken if isinstance(broken, str) else json.dumps(broken), encoding="utf-8")
+        with pytest.raises(SystemExit):
+            record.main(["--commit", COMMIT, "--provenance-result", str(path)])
+    # A missing file, and two results for one digest, are refused too.
+    with pytest.raises(SystemExit):
+        record.main(["--commit", COMMIT, "--provenance-result", str(tmp_path / "absent.json")])
+    with pytest.raises(SystemExit):
+        record.main(["--commit", COMMIT, *_supply_chain_arguments(tmp_path / "twice", [bound, refused], sbom=False)])
+
+
+def test_record_makes_no_new_gcloud_call(monkeypatch, tmp_path):
+    # Slice 11-E's fields come from the operator's files: the record's reads stay the two describes and the two fetches
+    # (replaced here), and any other process or network call fails the test.
+    calls = []
+    monkeypatch.setattr(record, "gcloud_json", lambda arguments: pytest.fail(f"no other gcloud call: {arguments}"))
+    monkeypatch.setattr(record.subprocess, "run", lambda *args, **kwargs: pytest.fail("no process may run"))
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda *args, **kwargs: pytest.fail("no network call"))
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: calls.append(("service", name)) or _service(latest=False))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: calls.append(("revision", name)) or _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: calls.append(("health", url)) or {"status": "ok", "commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: calls.append(("ready", url)) or READY)
+    arguments = _supply_chain_arguments(tmp_path, [_bound_result(), _bound_result(digest=OTHER_DIGEST)])
+    assert record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        *arguments]) == 0
+    assert calls == [("service", "qcai-api"), ("revision", "qcai-api-00037-abc"), ("health", "https://api.qantumlearn.academy"),
+                     ("ready", "https://api.qantumlearn.academy")]
+
+
+def test_the_record_steps_name_the_provenance_and_sbom_inputs(monkeypatch, tmp_path, capsys):
+    # A record without the provenance result and the SBOM digest fails, so the deploy's step 5 and the rollback's step 3
+    # name them; filled in, each printed command is one the record accepts.
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    _provenance_seam(monkeypatch)
+    result_file = tmp_path / "result.json"
+    assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--provenance-out", str(result_file)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    step = lines[lines.index(next(line for line in lines if line.startswith("5. record: "))) + 1]
+    assert step.startswith(f"   with --provenance-result {result_file.as_posix()} ") and "--sbom-digest <service>=<sbom sha256>" in step
+    assert "--sbom-ci-run <CI run id>" in step and "without them the record fails" in step
+    assert "--sbom-digest <service>=sha256:<hex> per service and --sbom-ci-run <run id>" in " ".join(deploy.__doc__.split())
+    rollback = _load_rollback()
+    lines = rollback.plan([("2026-11-17T000000Z.json", _release(OTHER_COMMIT, "sha256:" + "b" * 64, "qcai-frontend-00050-abc")),
+                           ("2026-11-18T000000Z.json", _release(COMMIT, DIGEST, "qcai-frontend-00051-def"))],
+                          "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    (step3,) = [line for line in lines if line.startswith("3. ")]
+    command = step3.removeprefix("3. python scripts/deployment_record.py ").split(", then commit the record by PR")[0]
+    filled = (command.replace("<backup id>", "1764000000000").replace("<the provenance result step 1 printed, saved to a file>", str(result_file))
+              .replace("<service>=<sbom sha256>", f"qcai-frontend={SBOM_DIGEST}").replace("<CI run id>", SBOM_CI_RUN))
+    called = {}
+
+    class Stop(Exception):
+        pass
+
+    def no_read(commit, project, region, services, now, backup_id=None):
+        called.update(commit=commit, backup_id=backup_id)
+        return {}
+
+    def stop_with_the_inputs(built, results, sbom_digests, sbom_ci_run):
+        called.update(results=results, sbom_digests=sbom_digests, sbom_ci_run=sbom_ci_run)
+        raise Stop
+
+    monkeypatch.setattr(record, "build_record", no_read)
+    monkeypatch.setattr(record, "add_supply_chain", stop_with_the_inputs)
+    with pytest.raises(Stop):
+        record.main(filled.split())
+    assert called == {"commit": OTHER_COMMIT, "backup_id": "1764000000000", "results": [json.loads(result_file.read_text(encoding="utf-8"))],
+                      "sbom_digests": {"qcai-frontend": SBOM_DIGEST}, "sbom_ci_run": SBOM_CI_RUN}
 
 
 # --- Deploying by digest ---
@@ -845,3 +1089,115 @@ def test_rollback_prints_a_deploy_by_digest_invocation(monkeypatch, capsys):
     assert deploy.main([argument for argument in arguments if argument != "--execute"]) == 0
     assert reads == [(frontend, target_digest, deploy.DEFAULT_PROJECT)]
     assert "commit binding unverified" in capsys.readouterr().out
+
+
+# --- Rollback over record version 3 (build plan C10, SC-11E-10 (ii)) ---
+# In this module, not test_rollback_by_digest.py: slice 11-A's strategy-map test pins that module's test functions to
+# 11-A's "New tests" table (the C9 precedent).
+
+
+def _load_rollback():
+    spec = importlib.util.spec_from_file_location("rollback_by_digest_for_records", REPO_ROOT / "scripts" / "rollback_by_digest.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _release(commit: str, digest: str, revision: str, **fields) -> dict:
+    """A qcai-frontend deployment record serving `digest` (record version 2 unless `fields` say otherwise)."""
+    frontend = IMAGE.replace("qcai-api", "qcai-frontend")
+    entry = {"service": "qcai-frontend", "problems": [], "traffic": [{"revision": revision, "percent": 100, "image_digest": f"{frontend}@{digest}"}]}
+    return {"record_version": 2, "commit": commit, "ok": True, "services": [entry], **fields}
+
+
+def test_rollback_skips_a_refused_attempt_record(monkeypatch):
+    # A refused deploy is recorded with the serving commit and kind refused_attempt (E25): it records a refusal, not a
+    # release, so the rollback never targets it, wherever it sits; a record of an unknown kind is refused, never guessed.
+    rollback = _load_rollback()
+    digests = ["sha256:" + digit * 64 for digit in "abc"]
+    refusal = _release(OTHER_COMMIT, digests[1], "qcai-frontend-00051-def", record_version=3, kind="refused_attempt",
+                       attempts=[deploy.provenance_result(OTHER_DIGEST, COMMIT, None, None)])
+    records = [("2026-11-16T000000Z.json", _release("1" * 40, digests[0], "qcai-frontend-00050-abc")),
+               ("2026-11-17T000000Z.json", _release(OTHER_COMMIT, digests[1], "qcai-frontend-00051-def", record_version=3, kind="deployment")),
+               ("2026-11-17T120000Z.json", refusal),
+               ("2026-11-18T000000Z.json", _release(COMMIT, digests[2], "qcai-frontend-00052-ghi"))]
+    lines = rollback.plan(records, "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    assert lines[0] == "Rollback plan for qcai-frontend: target 2026-11-17T000000Z.json (the latest is 2026-11-18T000000Z.json)."
+    # Only refusals before the latest: the release before them is the target, never a refusal.
+    lines = rollback.plan(records[:2] + [records[2], ("2026-11-17T130000Z.json", refusal), records[3]], "qcai-frontend", None, [],
+                          deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    assert "target 2026-11-17T000000Z.json" in lines[0]
+    with pytest.raises(rollback.RollbackRefused, match="no record before"):
+        rollback.plan([("2026-11-17T120000Z.json", refusal), records[3]], "qcai-frontend", None, [], deploy.DEFAULT_PROJECT,
+                      deploy.DEFAULT_REGION)
+    for kind in ("refused", "", None):
+        odd = ("2026-11-17T120000Z.json", {**refusal, "kind": kind})
+        with pytest.raises(rollback.RollbackRefused, match="has kind"):
+            rollback.plan(records[:2] + [odd, records[3]], "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+
+
+def test_record_version_is_above_11a_and_every_version_reads():
+    # Slice 11-A wrote version 2; 11-E bumps it once. The reader reads every version from the first (no record_version) to
+    # the current one, so a later bump (Phase 12) needs no edit here, and refuses what is not a version number.
+    rollback = _load_rollback()
+    assert record.RECORD_VERSION > 2 and record.RECORD_VERSION >= rollback.PROVENANCE_RECORD_VERSION == 3
+    latest = ("2026-11-18T000000Z.json", _release(COMMIT, DIGEST, "qcai-frontend-00052-ghi"))
+    target_digest = "sha256:" + "b" * 64
+    for version in range(1, record.RECORD_VERSION + 2):
+        fields = {"record_version": version} if version > 1 else {}
+        target = _release(OTHER_COMMIT, target_digest, "qcai-frontend-00051-def", **fields)
+        if version == 1:
+            del target["record_version"]
+        if version >= rollback.PROVENANCE_RECORD_VERSION:
+            target["services"][0].update(verification="fields_verified", binding="bound")
+        lines = rollback.plan([("2026-11-17T000000Z.json", target), latest], "qcai-frontend", None, [], deploy.DEFAULT_PROJECT,
+                              deploy.DEFAULT_REGION)
+        assert f"  image digest: {IMAGE.replace('qcai-api', 'qcai-frontend')}@{target_digest}" in lines, version
+        expected = ("  provenance: fields_verified, binding bound" if version >= rollback.PROVENANCE_RECORD_VERSION
+                    else "  provenance: not recorded (a record before slice 11-E)")
+        assert expected in lines, (version, lines)
+    for version in (0, -1, "3", True, 2.0, None):
+        with pytest.raises(rollback.RollbackRefused, match="record_version"):
+            rollback.plan([("2026-11-17T000000Z.json", _release(OTHER_COMMIT, target_digest, "r", record_version=version)), latest],
+                          "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+
+
+def test_the_committed_2026_11_18_record_stays_readable():
+    # The four committed records (2026-11-17/18) predate record_version: they read as version 1, kind deployment, with
+    # slice 11-E's fields "not recorded", never as a failure, and the rollback still plans over them.
+    rollback = _load_rollback()
+    directory = REPO_ROOT / "deploy" / "records"
+    records = rollback.load_records(directory)
+    assert [name for name, _ in records] == ["2026-11-17T124046Z.json", "2026-11-17T144502Z.json", "2026-11-18T051305Z.json",
+                                             "2026-11-18T063307Z.json"]
+    name, newest = records[-1]
+    assert "record_version" not in newest and "kind" not in newest
+    assert (rollback.record_version(name, newest), rollback.record_kind(name, newest)) == (1, "deployment")
+    for service in ("qcai-api", "qcai-frontend"):
+        assert rollback.provenance_state(name, newest, service) == "not recorded (a record before slice 11-E)"
+        lines = rollback.plan(records, service, {"items": []} if service == "qcai-api" else None, [], deploy.DEFAULT_PROJECT,
+                              deploy.DEFAULT_REGION)
+        assert "target 2026-11-18T051305Z.json (the latest is 2026-11-18T063307Z.json)" in lines[0]
+        assert "  provenance: not recorded (a record before slice 11-E)" in lines
+
+
+def test_rollback_reads_the_new_record_version(monkeypatch, tmp_path):
+    # A record deployment_record.py writes now (version 3, an owner-exception deploy) is a rollback target whose provenance
+    # the plan states, "commit binding unverified" included; a version-3 record without a result says so.
+    rollback = _load_rollback()
+    unbound = deploy.provenance_result(DIGEST, COMMIT, _provenance(uri=ARCHIVE_URI), "FREEZE-R7")
+    code, written = _record_run(monkeypatch, tmp_path / "unbound", _supply_chain_arguments(tmp_path / "unbound", [unbound]))
+    assert code == 0 and written["record_version"] == record.RECORD_VERSION and written["kind"] == "deployment"
+    latest = ("2026-12-02T000000Z.json", {"record_version": record.RECORD_VERSION, "kind": "deployment", "commit": OTHER_COMMIT,
+                                          "services": [{"service": "qcai-api", "traffic": [
+                                              {"revision": "qcai-api-00038-def", "percent": 100, "image_digest": f"{IMAGE}@{OTHER_DIGEST}"}]}]})
+    lines = rollback.plan([("2026-12-01T000000Z.json", written), latest], "qcai-api", {"corpus_version": READY["corpus_version"]}, [],
+                          deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    assert f"  image digest: {IMAGE}@{DIGEST}" in lines and f"  commit: {COMMIT}" in lines
+    assert ("  provenance: fields_verified, binding unbound_owner_exception (commit binding unverified; owner exception FREEZE-R7)"
+            in lines), lines
+    code, unrecorded = _record_run(monkeypatch, tmp_path / "none", _supply_chain_arguments(tmp_path / "none", []))
+    lines = rollback.plan([("2026-12-01T000000Z.json", unrecorded), latest], "qcai-api", {"corpus_version": READY["corpus_version"]}, [],
+                          deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    assert "  provenance: not recorded (the record names no provenance result for the serving digest)" in lines
+    assert "  the target record's own checks: FAILED (read its problems first)" in lines

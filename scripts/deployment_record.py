@@ -15,10 +15,26 @@ Record version 2 (Phase 11 design E17f, the slice 11-A half; design C3: Phase 12
 entry keeps its /ready versions: the fields READY_VERSION_KEYS names that the response carries (the API's commit,
 Cloud Run revision, corpus_version and configuration package version and sha256, governance and the served and approved
 asset counts; the frontend's status and api_status). The record names the operator-supplied --backup-id: no gcloud read
-is added for it. Slice 11-E adds only provenance, binding state, SBOM digest and verification result (M 5.8). A record
-without record_version is version 1 (every record before slice 11-A).
+is added for it. A record without record_version is version 1 (every record before slice 11-A).
 
-Run: python scripts/deployment_record.py --commit <40-char commit> --backup-id <id> [--write deploy/records]
+Record version 3 (Phase 11 design E17f, the slice 11-E half; E25) adds only provenance, binding state, SBOM digest and
+verification result (M 5.8), from files the operator passes; it adds no gcloud read:
+  - --provenance-result <path> (repeatable): the JSON object scripts/deploy_by_digest.py prints and writes with
+    --provenance-out. A result whose digest a service serves is copied into that service's entry (provenance, verification,
+    binding, owner_exception, signature); binding unbound_owner_exception is written with the note "commit binding
+    unverified", an owner-approved exception, never a pass. A result whose digest no service serves is a deploy attempt
+    (a refused one, as a rule) and goes into the top-level attempts list, so a refusal is recorded (E25). It is recorded with
+    --commit equal to the commit the services serve, never the refused commit. A record whose every result is an attempt is
+    kind "refused_attempt"; any other record is kind "deployment" (a record without kind reads as "deployment").
+  - --sbom-digest <service>=sha256:<64 hex> (repeatable) and --sbom-ci-run <run id>: the SBOM digests check_sbom.py prints
+    in CI ("sbom-sha256 ..."), copied by the operator; the record reads no CI output itself.
+  It adds the checks: every serving digest has a recorded provenance result naming the record's commit, that result was
+  not refused, and every service has an SBOM digest. "ok" says the record's checks hold; it never means that provenance
+  signatures verify (they are not verified while OD-3 is open). A record of an earlier version has none of these fields;
+  a reader reads them as "not recorded", never as a failure (scripts/rollback_by_digest.py).
+
+Run: python scripts/deployment_record.py --commit <40-char commit> --backup-id <id> --provenance-result <path>
+         --sbom-digest <service>=sha256:<hex> --sbom-ci-run <run id> [--write deploy/records]
 """
 
 from __future__ import annotations
@@ -39,7 +55,7 @@ DEFAULT_REGION = "us-central1"
 DEFAULT_SERVICES = ("qcai-api=https://api.qantumlearn.academy", "qcai-frontend=https://qantumlearn.academy")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 DIGEST_PATTERN = re.compile(r".+@sha256:[0-9a-f]{64}")
-RECORD_VERSION = 2
+RECORD_VERSION = 3
 # The /ready fields a record keeps: versions and the AC-11-5 counts, never a URL, a count of learners or a ledger head.
 READY_VERSION_KEYS = (
     "status", "commit", "revision", "corpus_version", "config_package_version", "config_package_sha256",
@@ -48,6 +64,22 @@ READY_VERSION_KEYS = (
 # A Cloud SQL backup id as the operator copies it from the backup listing (INFERRED: numeric today); never a URL.
 BACKUP_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _TIMEOUT_SECONDS = 20
+# The provenance result contract (scripts/deploy_by_digest.py provenance_result; Phase 12 reads it). The enumerations
+# equal the deploy script's (a test pins them equal); a file that does not match is refused, never guessed.
+PROVENANCE_RESULT_KEYS = frozenset(
+    {"digest", "commit", "verification", "refusal_reason", "binding", "owner_exception", "signature", "builder", "source"}
+)
+VERIFICATIONS = ("fields_verified", "refused")
+BINDINGS = ("bound", "unbound_owner_exception")
+REFUSAL_REASONS = (
+    "missing_provenance", "unknown_shape", "wrong_builder", "wrong_repository", "wrong_branch", "wrong_commit", "archive_source",
+)
+SIGNATURE_NOT_VERIFIED = "not_verified_od3"
+BINDING_UNVERIFIED_NOTE = "commit binding unverified"
+RECORD_KINDS = ("deployment", "refused_attempt")
+RESULT_DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+SBOM_DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+CI_RUN_PATTERN = re.compile(r"[1-9][0-9]{0,19}")
 
 
 def gcloud_json(arguments: list[str]) -> dict:
@@ -181,6 +213,102 @@ def build_record(
     }
 
 
+def provenance_result_problems(result: object) -> list[str]:
+    """Why a provenance result does not match the contract (empty when it does). Pure."""
+    if not isinstance(result, dict):
+        return ["not a JSON object"]
+    if set(result) != PROVENANCE_RESULT_KEYS:
+        return [f"keys {sorted(set(result) ^ PROVENANCE_RESULT_KEYS)} differ from the provenance result contract"]
+    problems = []
+    if not isinstance(result["digest"], str) or not RESULT_DIGEST_PATTERN.fullmatch(result["digest"]):
+        problems.append("digest is not sha256:<64 hex>")
+    if not isinstance(result["commit"], str) or not COMMIT_PATTERN.fullmatch(result["commit"]):
+        problems.append("commit is not a full 40-character commit")
+    if result["signature"] != SIGNATURE_NOT_VERIFIED:
+        problems.append(f"signature is not {SIGNATURE_NOT_VERIFIED!r} (signatures are not verified while OD-3 is open)")
+    if result["verification"] == "refused":
+        if result["refusal_reason"] not in REFUSAL_REASONS:
+            problems.append("a refused result names no known refusal_reason")
+        if result["binding"] is not None or result["owner_exception"] is not None:
+            problems.append("a refused result has no binding and no owner_exception")
+    elif result["verification"] == "fields_verified":
+        if result["refusal_reason"] is not None:
+            problems.append("a verified result has no refusal_reason")
+        if result["binding"] not in BINDINGS:
+            problems.append("a verified result names no known binding")
+        exception = result["owner_exception"]
+        if (result["binding"] == "unbound_owner_exception") != (isinstance(exception, str) and bool(exception)):
+            problems.append("an owner_exception goes with binding unbound_owner_exception, and only with it")
+    else:
+        problems.append("verification is neither fields_verified nor refused")
+    if result["builder"] is not None and not isinstance(result["builder"], str):
+        problems.append("builder is not a string")
+    if result["source"] is not None and not isinstance(result["source"], dict):
+        problems.append("source is not an object")
+    return problems
+
+
+def serving_digests(entry: dict) -> list[str]:
+    """The distinct sha256 digests of a service entry's serving revisions (a route without a digest is already a problem)."""
+    return sorted({
+        route["image_digest"].rpartition("@")[2] for route in entry["traffic"]
+        if route["percent"] > 0 and route["image_digest"] and DIGEST_PATTERN.fullmatch(route["image_digest"])
+    })
+
+
+def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, str], sbom_ci_run: str | None) -> dict:
+    """Slice 11-E's fields and checks (record version 3), from the operator's files only: no read of any kind. Pure."""
+    by_digest = {result["digest"]: result for result in results}
+    served: set[str] = set()
+    for entry in record["services"]:
+        digests = serving_digests(entry)
+        served.update(digests)
+        result = by_digest.get(digests[0]) if len(digests) == 1 else None
+        if len(digests) > 1:
+            entry["problems"].append(f"provenance not recorded: {len(digests)} digests serve traffic (a record states one per service)")
+        for route in entry["traffic"]:
+            digest = (route["image_digest"] or "").rpartition("@")[2]
+            if route["percent"] > 0 and digest in digests and digest not in by_digest:
+                entry["problems"].append(f"provenance not recorded for {route['revision']}")
+        if result is not None and result["verification"] == "refused":
+            entry["problems"].append(f"provenance refused ({result['refusal_reason']})")
+        elif result is not None and result["commit"] != record["commit"]:
+            entry["problems"].append(f"provenance result names commit {result['commit']}, expected {record['commit']}")
+        unbound = result is not None and result["binding"] == "unbound_owner_exception"
+        entry.update(
+            provenance=result,
+            verification=result["verification"] if result else None,
+            binding=result["binding"] if result else None,
+            binding_note=BINDING_UNVERIFIED_NOTE if unbound else None,
+            owner_exception=result["owner_exception"] if result else None,
+            signature=result["signature"] if result else None,
+            sbom_digest=sbom_digests.get(entry["service"]),
+        )
+        if entry["sbom_digest"] is None:
+            entry["problems"].append("sbom digest not recorded")
+    attempts = [result for result in results if result["digest"] not in served]
+    record.update(
+        kind="refused_attempt" if results and len(attempts) == len(results) else "deployment",
+        attempts=attempts,
+        sbom_ci_run=sbom_ci_run,
+    )
+    record["ok"] = not record["problems"] and all(not entry["problems"] for entry in record["services"])
+    return record
+
+
+def _sbom_pair(value: str) -> tuple[str, str]:
+    name, separator, digest = value.partition("=")
+    if not separator or not name or not SBOM_DIGEST_PATTERN.fullmatch(digest):
+        raise argparse.ArgumentTypeError("expected SERVICE=sha256:<64 hex> (the check_sbom.py CI output)")
+    return name, digest
+
+
+def _ci_run(value: str) -> str:
+    if not CI_RUN_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError("expected the CI run id (digits)")
+    return value
+
+
 def _service_pair(value: str) -> tuple[str, str]:
     name, separator, url = value.partition("=")
     if not separator or not name or not url.startswith("https://"):
@@ -195,6 +323,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--region", default=DEFAULT_REGION)
     parser.add_argument("--service", action="append", type=_service_pair, help="SERVICE=https://public.host (repeatable)")
     parser.add_argument("--backup-id", help="the Cloud SQL backup taken immediately before the rollout (FREEZE.md)")
+    parser.add_argument("--provenance-result", action="append", type=Path, default=[],
+                        help="a deploy_by_digest.py provenance result JSON file (repeatable; a refusal included)")
+    parser.add_argument("--sbom-digest", action="append", type=_sbom_pair, default=[],
+                        help="SERVICE=sha256:<64 hex> from the check_sbom.py CI output (repeatable)")
+    parser.add_argument("--sbom-ci-run", type=_ci_run, help="the CI run id whose check_sbom.py output gave the SBOM digests")
     parser.add_argument("--write", type=Path, help="directory to write <recorded_utc>.json into")
     args = parser.parse_args(argv)
     if not COMMIT_PATTERN.fullmatch(args.commit):
@@ -202,8 +335,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.backup_id is not None and not BACKUP_ID_PATTERN.fullmatch(args.backup_id):
         parser.error("--backup-id must be the backup's id as the backup listing shows it")
     services = args.service or [_service_pair(value) for value in DEFAULT_SERVICES]
+    # Every input is checked before any read: a malformed file or value stops the run with nothing read or written.
+    results = []
+    for path in args.provenance_result:
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            parser.error(f"--provenance-result {path.name} cannot be read ({type(error).__name__})")
+        problems = provenance_result_problems(result)
+        if problems:
+            parser.error(f"--provenance-result {path.name} is not a provenance result: {'; '.join(problems)}")
+        if any(result["digest"] == seen["digest"] for seen in results):
+            parser.error(f"--provenance-result names {result['digest']} twice")
+        results.append(result)
+    names = [name for name, _ in services]
+    sbom_digests = dict(args.sbom_digest)
+    if len(sbom_digests) != len(args.sbom_digest) or not set(sbom_digests) <= set(names):
+        parser.error(f"--sbom-digest names each recorded service ({', '.join(names)}) at most once")
+    if bool(sbom_digests) != (args.sbom_ci_run is not None):
+        parser.error("--sbom-digest and --sbom-ci-run go together: the run id says where the digests come from")
 
     record = build_record(args.commit, args.project, args.region, services, datetime.now(UTC), args.backup_id)
+    add_supply_chain(record, results, sbom_digests, args.sbom_ci_run)
     text = json.dumps(record, indent=2, sort_keys=True)
     print(text)
     if args.write:

@@ -11,7 +11,9 @@ it makes Cloud Run writes, which need the Platform Owner's approval and a D-05 r
 4. gcloud run services update-traffic <service> --to-revisions <revision>=100: a named revision, so traffic
    no longer follows "latest";
 5. then run scripts/deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records (the Cloud SQL
-   backup taken immediately before, FREEZE.md; a record without one fails) and commit that record by PR.
+   backup taken immediately before, FREEZE.md; a record without one fails), with --provenance-result <this run's result>
+   per serving digest, --sbom-digest <service>=sha256:<hex> per service and --sbom-ci-run <run id> (record version 3; a
+   record without them fails), and commit that record by PR.
 
 Rollback: gcloud run services update-traffic <service> --to-revisions <previous revision>=100
 (infra/cloudrun/deployment.md).
@@ -282,8 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     print("provenance result:", json.dumps(result, sort_keys=True))
     if args.provenance_out is not None:
         args.provenance_out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    saved = args.provenance_out.as_posix() if args.provenance_out is not None else "<the provenance result above, saved to a file>"
     if result["verification"] != "fields_verified":
-        saved = args.provenance_out.as_posix() if args.provenance_out is not None else "<the provenance result above, saved to a file>"
         print(f"refused: provenance ({result['refusal_reason']}) for {image}@{digest}; no deploy command was built.", file=sys.stderr)
         print("Record the refusal before any retry: python scripts/deployment_record.py --commit <serving commit> "
               f"--provenance-result {saved} --write deploy/records", file=sys.stderr)
@@ -299,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"3. check /health on the {tag} tagged URL reports {args.commit}")
     print("4. pin traffic: gcloud", " ".join(pin_command(args.service, "<new revision>", args.project, args.region)))
     print(f"5. record: python scripts/deployment_record.py --commit {args.commit} --backup-id <backup id> --write deploy/records")
+    print(f"   with --provenance-result {saved} (and one for every other serving digest) --sbom-digest "
+          "<service>=<sbom sha256> per service --sbom-ci-run <CI run id> (the check_sbom.py CI output); without them the record fails")
     if not args.execute:
         print("Plan only. Nothing was changed; rerun with --execute to deploy.")
         return 0
