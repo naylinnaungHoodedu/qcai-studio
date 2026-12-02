@@ -1532,7 +1532,7 @@ def test_plan_p_the_public_payload_golden_states_the_r18_recapture(tmp_path, mon
     capture = scripts_module("capture_public_payloads")
     golden = json.loads((API_ROOT / "tests" / "data" / "phase4_public_payloads_v1.json").read_text(encoding="utf-8"))
     provenance = golden["configuration_provenance"]
-    assert "captured_on_app_tree" not in golden and provenance == capture.CONFIGURATION_PROVENANCE
+    assert golden["captured_on_app_tree"] == "98f7cc4" and provenance == capture.CONFIGURATION_PROVENANCE  # the first capture; provenance gives each configuration its own
     assert provenance["governed"] == {
         "captured_on_app_tree": "98f7cc4", "rows_sha256": "8d60245fb675596dfbd7f4fd6f39fec7edca9da18ded60040b4b9737af053481"}
     recaptured = provenance["all_approved"]

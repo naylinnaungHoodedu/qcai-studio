@@ -1,6 +1,7 @@
 {
  "golden": "qcai-public-payloads",
  "format_version": 1,
+ "captured_on_app_tree": "98f7cc4",
  "configuration_provenance": {
   "governed": {
    "captured_on_app_tree": "98f7cc4",

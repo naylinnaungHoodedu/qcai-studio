@@ -1302,7 +1302,7 @@ def test_plan_i_v2_metrics_report_completion_time_degraded_p95_cost_and_the_budg
 def test_freeze_public_payloads_with_shipped_non_development_settings_are_byte_identical_to_phase_4():
     capture = load_script("capture_public_payloads")
     committed = json.loads((API_ROOT / "tests" / "data" / "phase4_public_payloads_v1.json").read_text(encoding="utf-8"))
-    assert committed["configuration_provenance"]["governed"]["captured_on_app_tree"] == "98f7cc4" and committed["queries"]["count"] == 298
+    assert committed["captured_on_app_tree"] == "98f7cc4" and committed["queries"]["count"] == 298
     fresh_capture = capture.compute()
     assert capture.differences(committed, fresh_capture) == []
     assert Settings(environment="production", allowed_origins=["https://qantumlearn.academy"]).model_gateway == "off"

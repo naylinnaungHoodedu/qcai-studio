@@ -46,6 +46,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 QUERIES_PATH = API_ROOT / "tests" / "data" / "score_floor_queries.json"
 REPO_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
 DEFAULT_GOLDEN = API_ROOT / "tests" / "data" / "phase4_public_payloads_v1.json"
+CAPTURED_ON_APP_TREE = "98f7cc4"  # the first capture of the file; CONFIGURATION_PROVENANCE says what each configuration holds now
 CONFIGURATION_PROVENANCE = {
     "governed": {"captured_on_app_tree": "98f7cc4", "rows_sha256": "8d60245fb675596dfbd7f4fd6f39fec7edca9da18ded60040b4b9737af053481"},
     "all_approved": {
@@ -138,7 +139,8 @@ def compute(items: list[str] | None = None) -> dict:
         approved.write_text(json.dumps(with_all_public_approved(json.loads(REPO_MANIFEST.read_text(encoding="utf-8")))), encoding="utf-8")
         for name, manifest in (("governed", REPO_MANIFEST), ("all_approved", approved)):
             configurations[name] = _capture(_settings(manifest), items)
-    return {"golden": "qcai-public-payloads", "format_version": 1, "configuration_provenance": CONFIGURATION_PROVENANCE,
+    return {"golden": "qcai-public-payloads", "format_version": 1, "captured_on_app_tree": CAPTURED_ON_APP_TREE,
+            "configuration_provenance": CONFIGURATION_PROVENANCE,
             "queries": {"path": QUERIES_PATH.relative_to(REPO_ROOT).as_posix(), "count": len(items)},
             "configurations": configurations}
 
