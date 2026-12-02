@@ -6,21 +6,30 @@
                  `# vX.Y.Z` comment; a `./.github/workflows/<file>` reusable workflow is allowed (its file is checked too)
                  and any other `./` action is refused (its files are not read); a `docker://` reference needs
                  `@sha256:<64 hex>`. Every `image:` under a job's `services:` or `container:` (and an inline
-                 `container: <image>`) carries `@sha256:<64 hex>`.
+                 `container: <image>`) carries `@sha256:<64 hex>`. So does every image written in an input (`with:`) of an
+                 action or a reusable workflow: the value of a key whose name contains "image" is one image at a digest,
+                 and so is each `image=<image>` text in an input's value.
   Dockerfiles    every FROM of the fixed tuple DOCKERFILES carries `@sha256:<64 hex>`, except `FROM <an earlier stage
                  alias>` and `FROM scratch`; a FROM whose image is substituted from an ARG is refused. So does the image
                  of a COPY `--from=` (an earlier stage alias excepted, an ARG-substituted one refused) and of a
                  `# syntax=` parser directive. A slice that adds a Dockerfile adds it to the tuple (a test fails on any
                  tracked Dockerfile outside it).
   Cloud Build    every `steps[].name` in infra/cloudbuild/*.yaml carries `@sha256:<64 hex>`; a tagless name floats. The
-                 `images:` list holds the build's outputs, not inputs, and is not checked.
+                 `images:` list holds the build's outputs, not inputs, and is not checked. A step's arguments can name
+                 another image, so a step is one of the two forms the real configs use, laid out as they are: a `bash`
+                 image with `-c` and one script, or the `gcr.io/cloud-builders/docker` image with `build -f <a file of
+                 DOCKERFILES, under the step's dir> -t <an Artifact Registry tag> [--build-arg <a name of
+                 BUILD_ARGUMENTS>=<value>]... .`; any other step key, argument or image is refused.
+                 Every file in infra/cloudbuild/ is a .yaml or .yml file; a test fails on a Cloud Build config, Dockerfile
+                 or Containerfile elsewhere.
   accepted forms Nothing is parsed to find out whether it is safe: what is not a form below is refused (fail closed).
                  YAML (workflows and Cloud Build): each line outside a block scalar is blank, a comment, or dashes and then
                  `key:`, `key: value` or a scalar item, where a value is one line: plain, quoted without escapes, a flow
                  sequence of plain or quoted items, or a `|` or `>-` block header. So flow mappings, anchors, aliases,
                  tags, explicit, quoted or spaced keys, escapes and values that continue on another line are refused.
-                 Container tools: every line of those files that names docker, podman, nerdctl, buildah, skopeo or crane
-                 (CONTAINER_WORD: in any case, as part of a word, with quotes and backslashes dropped and
+                 Container tools: every line of those files that names docker, podman, nerdctl, buildah, skopeo, crane,
+                 kubectl, trivy, apptainer or kind
+                 (CONTAINER_WORD: in any case, as part of a word (kind only as a word), with quotes and backslashes dropped and
                  backslash-continued lines joined), wherever it stands (a script, its comment, an env value, a step name),
                  is an exact line of the reviewed list CONTAINER_LINES, in the file the list names, or is itself a checked
                  `uses:`, `image:`, `container:` or step `name:` reference. YAML comments are excepted.
@@ -39,10 +48,12 @@
 What --check does not claim: it guards against accidental floating references and makes a new container command or file
 form visible in review. It is no defence against a committer who obfuscates a command (a tool name built from variables,
 decoded or downloaded, a script or program that a workflow or a RUN starts, an action's own code) or who edits this
-checker. It does not read scripts, docker-compose.yml, the arguments of a Cloud Build step beyond the container-tool rule,
-or what a pinned image or action fetches when it runs.
+checker. It does not read scripts, docker-compose.yml, an action input that names an image in another way than `with:`
+above, or what a pinned image or action fetches when it runs.
 
-A file whose name matches `*.env*` or `secret*` is never opened, wherever it lies. Every path printed is POSIX.
+A file whose name matches `*.env*` or `secret*` is never opened, wherever it lies. In the two directories whose files run
+(.github/workflows and infra/cloudbuild) such a name, and one the check would not read there, is a violation, reported by
+name with the file unopened: rename it. Every path printed is POSIX.
 
 EXEMPTIONS names each reference that still floats: (file, job or section, exact line text, count, owner and blocker).
 The number of floating lines matching an entry must equal its count exactly: more fail as floating, fewer (none
@@ -53,7 +64,7 @@ included) fail as a stale entry. The list is empty: every reference is pinned, a
   actions        `git ls-remote https://github.com/<owner>/<repo> refs/tags/<vX.Y.Z> refs/tags/<vX.Y.Z>^{}`: the peeled
                  commit of the commented tag (the tag's own commit when it is not annotated) equals the pinned SHA.
   images         `docker buildx imagetools inspect <repository>@sha256:<digest>` exits 0 for every digest-pinned FROM,
-                 COPY --from or `# syntax=` image, workflow service, container or docker:// image, image of a
+                 action input image, COPY --from or `# syntax=` image, workflow service, container or docker:// image, image of a
                  CONTAINER_LINES line and Cloud Build step image: the digest exists in that
                  repository. It is not compared with the moving tag.
   A missing tag, a different commit or a missing digest fails. Exempted lines are not proved; they are listed.
@@ -126,7 +137,7 @@ FLOW_SEQUENCE = rf"\[ *(?:(?:{QUOTED_VALUE}|{PLAIN_ITEM})(?: *, *(?:{QUOTED_VALU
 PLAIN_VALUE = r"""(?![-?:](?: |$)|---|\.\.\.)[^\s\[\]{}&*!|>'"%@`,#](?:(?!:(?: |$)| #).)*"""
 VALUE = re.compile(rf"^(?:{QUOTED_VALUE}|{FLOW_SEQUENCE}|{PLAIN_VALUE})(?: +#.*)?$")
 ODD_CHARACTER = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
-CONTAINER_WORD = re.compile(r"docker|podman|nerdctl|buildah|skopeo|crane", re.IGNORECASE)
+CONTAINER_WORD = re.compile(r"docker|podman|nerdctl|buildah|skopeo|crane|kubectl|trivy|apptainer|(?<![a-z0-9])kind(?![a-z0-9])", re.IGNORECASE)
 # Every line of a workflow or Cloud Build config that names a container tool and is not a checked reference, reviewed, as
 # (file, exact line without its indentation); <digest> stands for 64 hex digits, and an image it ends is a pin.
 CONTAINER_LINES: tuple[tuple[str, str], ...] = (
@@ -139,6 +150,16 @@ CONTAINER_LINES: tuple[tuple[str, str], ...] = (
     ("infra/cloudbuild/frontend-image.yaml", "- Dockerfile"),
     ("infra/cloudbuild/frontend-image.yaml", "- us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-frontend:${_GIT_SHA}"),
 )
+# The accepted Cloud Build steps (module docstring, "Cloud Build"): the layout of their lines, and the arguments by image.
+STEP_KEY = re.compile(r"^(?P<first>  - |    )(?P<key>[a-z]+):(?: (?P<rest>\S.*))?$")
+STEP_ARGUMENT = re.compile(r"^      - (?P<rest>\S.*)$")
+STEP_TAG = re.compile(r"^us-central1-docker\.pkg\.dev/\$PROJECT_ID/qcai-repo/[a-z0-9-]+:\$\{_GIT_SHA\}$")
+BUILD_ARGUMENTS = frozenset(("GIT_SHA", "API_BASE_URL", "NEXT_PUBLIC_API_BASE_URL", "ENABLE_DEMO_AUTH",
+                             "NEXT_PUBLIC_ENABLE_DEMO_AUTH", "NEXT_PUBLIC_COOKIE_DOMAIN", "NEXT_PUBLIC_SITE_URL"))
+SCRIPT_STEP_IMAGE = "bash"
+BUILD_STEP_IMAGE = "gcr.io/cloud-builders/docker"
+PINNED_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?::\d+/)?[A-Za-z0-9._/-]*(?::[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$")
+INPUT_IMAGE = re.compile(r"image\s*=\s*(?P<image>[^\s,;]*)", re.IGNORECASE)
 DOCKERFILE_INSTRUCTIONS = frozenset(("FROM", "ARG", "ENV", "WORKDIR", "RUN", "COPY", "USER", "EXPOSE", "CMD"))
 FROM_LINE = re.compile(r"^FROM (?P<image>\S+)(?: AS (?P<alias>[a-z][a-z0-9_.-]*))?$")
 COPY_OPTION = re.compile(r"^--(?:chown=[A-Za-z0-9_:.-]+|from=(?P<image>[A-Za-z0-9_./:@${}-]+))$")
@@ -154,6 +175,9 @@ RULE_SERVICE_IMAGE = "image: service or container image without an @sha256 diges
 RULE_FROM = "FROM: base image without an @sha256 digest"
 RULE_FROM_ARG = "FROM: image substituted from an ARG"
 RULE_STEP_IMAGE = "Cloud Build step image without an @sha256 digest"
+RULE_INPUT_IMAGE = "with: image input of an action that is not one image at an @sha256 digest"
+RULE_STEP_FORM = "Cloud Build step outside the accepted forms (bash -c, or docker build of a checked Dockerfile)"
+RULE_NOT_READ = "workflow or Cloud Build file the checker does not read (its name is never opened or not YAML): rename it"
 RULE_LATEST = ":latest image reference under infra/"
 RULE_UNPARSED = "YAML line outside the accepted block-style forms"
 RULE_COPY_FROM = "COPY --from: external image without an @sha256 digest"
@@ -389,7 +413,8 @@ def _container_pins(path: str, text: str, checked: set[int]) -> list[Pin]:
 
 
 def _workflow_references(text: str):
-    """(entry, job or "workflow", "uses" or "image") for every `uses:` and every job service or container image."""
+    """(entry, job or "workflow", "uses", "image" or "input") for every `uses:`, every job service or container image and
+    every image key of an action's or reusable workflow's inputs."""
     for entry in yaml_entries(text):
         section = entry.parents[1] if len(entry.parents) > 1 and entry.parents[0] == "jobs" else "workflow"
         if entry.key == "uses":
@@ -399,14 +424,32 @@ def _workflow_references(text: str):
             or (entry.key == "container" and len(entry.parents) == 2 and entry.value and entry.value[0] not in "{[")
         ):
             yield entry, section, "image"
+        elif "with" in entry.parents and "image" in entry.key.lower():
+            yield entry, section, "input"
+
+
+def _input_images(text: str):
+    """(line, job or "workflow", line text, image) for every `image=<image>` text in the value of an input (`with:`)."""
+    blocks: dict[int, list[tuple[int, str]]] = {}
+    for entry in yaml_entries(text, blocks):
+        if "with" in entry.parents:
+            section = entry.parents[1] if len(entry.parents) > 1 and entry.parents[0] == "jobs" else "workflow"
+            for number, line in [(entry.line, entry.value), *blocks.get(entry.line, [])]:
+                for match in INPUT_IMAGE.finditer(line):
+                    yield number, section, line.strip(), match["image"].strip("\"'")
 
 
 def check_workflow(path: str, text: str) -> list[Violation]:
     checked = {entry.line for entry, _section, _kind in _workflow_references(text)}
     found = _form_violations(path, text, "workflow", checked)
+    found += [Violation(path, number, section, line, RULE_INPUT_IMAGE)
+              for number, section, line, image in _input_images(text) if not PINNED_IMAGE.match(image)]
     for entry, section, kind in _workflow_references(text):
         value = entry.value
-        if kind == "image":
+        if kind == "input":
+            if not PINNED_IMAGE.match(value):
+                found.append(Violation(path, entry.line, section, entry.text, RULE_INPUT_IMAGE))
+        elif kind == "image":
             if not DIGEST.search(value):
                 found.append(Violation(path, entry.line, section, entry.text, RULE_SERVICE_IMAGE))
         elif value.startswith("./"):
@@ -426,12 +469,13 @@ def workflow_pins(path: str, text: str) -> list[Pin]:
     found = []
     for entry, _section, kind in _workflow_references(text):
         value = entry.value
-        if kind == "image" and DIGEST.search(value):
+        if (kind == "image" and DIGEST.search(value)) or (kind == "input" and PINNED_IMAGE.match(value)):
             found.append(Pin(path, entry.line, "image", value))
         elif kind == "uses" and value.startswith("docker://") and DIGEST.search(value):
             found.append(Pin(path, entry.line, "image", value[len("docker://"):]))
         elif kind == "uses" and SHA_PIN.match(value) and entry.comment and VERSION_COMMENT.match(entry.comment):
             found.append(Pin(path, entry.line, "action", value, VERSION_COMMENT.match(entry.comment).group(0)))
+    found += [Pin(path, number, "image", image) for number, _section, _line, image in _input_images(text) if PINNED_IMAGE.match(image)]
     found += _container_pins(path, text, {entry.line for entry, _section, _kind in _workflow_references(text)})
     return sorted(found, key=lambda pin: pin.line)
 
@@ -526,12 +570,74 @@ def dockerfile_pins(path: str, text: str) -> list[Pin]:
             if kind == "base" and DIGEST.search(image)]
 
 
+def _step_arguments_accepted(step: dict[str, str], arguments: list[str]) -> bool:
+    """True when a Cloud Build step's keys and arguments are one of the two accepted forms."""
+    repository = split_image(step.get("name", ""))[0]
+    if repository == SCRIPT_STEP_IMAGE:
+        return set(step) <= {"id", "name", "args"} and len(arguments) == 2 and arguments[0] == "-c"
+    if repository != BUILD_STEP_IMAGE or not set(step) <= {"id", "name", "dir", "args"} or len(arguments) < 6:
+        return False
+    build, file_option, file, tag_option, tag, *rest = arguments
+    pairs, context = rest[:-1], rest[-1]
+    directory = step.get("dir", "")
+    return ((build, file_option, tag_option, context) == ("build", "-f", "-t", ".")
+            and (f"{directory}/{file}" if directory else file) in DOCKERFILES and bool(STEP_TAG.match(tag))
+            and len(pairs) % 2 == 0 and all(option == "--build-arg" for option in pairs[::2])
+            and all("=" in pair and pair.split("=", 1)[0] in BUILD_ARGUMENTS for pair in pairs[1::2]))
+
+
+def _step_violations(path: str, text: str) -> list[Violation]:
+    """The steps of a Cloud Build config outside the accepted forms, and a config without exactly one `steps:` list."""
+    found: list[Violation] = []
+    lines = text.split("\n")
+
+    def refuse(number: int) -> None:
+        found.append(Violation(path, number, "steps", lines[number - 1].strip(), RULE_STEP_FORM))
+
+    steps: list[tuple[int, dict[str, str], list[str]]] = []  # (first line, keys, arguments)
+    lists, inside, in_arguments = 0, False, False
+    for number, raw in enumerate(lines, start=1):
+        line = raw.rstrip("\r")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith((" ", "-")):
+            inside, in_arguments = line == "steps:", False
+            lists += inside
+            continue
+        if not inside:
+            continue
+        key, argument = STEP_KEY.match(line), STEP_ARGUMENT.match(line)
+        if key and key["first"].strip():
+            steps.append((number, {}, []))
+        if key and steps:
+            name, value = key["key"], _split_comment(key["rest"] or "")[0]
+            in_arguments = name == "args" and not value
+            if name in steps[-1][1] or (bool(value) == (name == "args")) or value.startswith(("|", ">", "[")):
+                refuse(number)
+            steps[-1][1][name] = _unquote(value)
+        elif argument and in_arguments:
+            value = _split_comment(argument["rest"])[0]
+            if value.startswith(("|", ">", "[", "- ")) or value == "-" or PLAIN_KEY.match(value):
+                refuse(number)
+            steps[-1][2].append(_unquote(value))
+        else:
+            refuse(number)
+    for number, step, arguments in steps:
+        if not _step_arguments_accepted(step, arguments):
+            refuse(number)
+    if lists != 1 or not (steps or found):
+        refuse(1)
+    return sorted(found, key=lambda violation: violation.line)
+
+
 def check_infra_yaml(path: str, text: str) -> list[Violation]:
     found = []
     cloud_build = path.startswith(CLOUD_BUILD_DIRECTORY + "/")
     if cloud_build:
         steps = {entry.line for entry in yaml_entries(text) if entry.key == "name" and entry.parents == ("steps",)}
         found += _form_violations(path, text, "steps", steps)
+        reported = {violation.line for violation in found}
+        found += [violation for violation in _step_violations(path, text) if violation.line not in reported]
     for entry in yaml_entries(text):
         if cloud_build and entry.key == "name" and entry.parents == ("steps",):
             if not DIGEST.search(entry.value):
@@ -564,9 +670,28 @@ def _files(directory: Path, patterns: tuple[str, ...], recursive: bool) -> list[
     return sorted(path for path in found if path.is_file() and not never_opened(path.name))
 
 
+def _not_read(root: Path) -> list[Violation]:
+    """The files of the two directories whose files run that the check does not read, by name (none is opened): a workflow
+    with a name never opened, and in infra/cloudbuild/ also any file that is not .yaml or .yml."""
+    found = []
+    workflows, cloud_build = root / WORKFLOW_DIRECTORY, root / CLOUD_BUILD_DIRECTORY
+    read = {*_files(workflows, ("*.yml", "*.yaml"), recursive=False), *_files(cloud_build, ("*.yaml", "*.yml"), recursive=True)}
+    for path in _entries(workflows, recursive=False):
+        if path not in read and path.suffix.lower() in (".yml", ".yaml"):
+            found.append(path)
+    found += [path for path in _entries(cloud_build, recursive=True) if path not in read]
+    return [Violation(path.relative_to(root).as_posix(), 0, "", "", RULE_NOT_READ) for path in found]
+
+
+def _entries(directory: Path, recursive: bool) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(path for path in (directory.rglob("*") if recursive else directory.iterdir()) if not path.is_dir())
+
+
 def violations(root: Path, dockerfiles: tuple[str, ...] = DOCKERFILES) -> list[Violation]:
     """Every floating reference in the checked file set under `root`, before exemptions."""
-    found: list[Violation] = []
+    found: list[Violation] = _not_read(root)
     for path in _files(root / WORKFLOW_DIRECTORY, ("*.yml", "*.yaml"), recursive=False):
         found += check_workflow(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
     for name in dockerfiles:
@@ -597,7 +722,7 @@ def pins(root: Path, dockerfiles: tuple[str, ...] = DOCKERFILES) -> list[Pin]:
         path = root / name
         if not never_opened(path.name) and path.is_file():
             found += dockerfile_pins(Path(name).as_posix(), path.read_text(encoding="utf-8"))
-    for path in _files(root / CLOUD_BUILD_DIRECTORY, ("*.yaml", "*.yml"), recursive=False):
+    for path in _files(root / CLOUD_BUILD_DIRECTORY, ("*.yaml", "*.yml"), recursive=True):
         found += cloud_build_pins(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
     return found
 

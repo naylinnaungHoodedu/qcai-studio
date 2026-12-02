@@ -71,9 +71,23 @@ def _workflow(steps: str, extra: str = "") -> str:
     return f"name: sample\non:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n{extra}    steps:\n{steps}"
 
 
-def _cloud_build(step_name: str, images: str = "") -> str:
-    return (f"# a comment\nsteps:\n  - id: build\n    name: {step_name}\n    args:\n      - build\n      - .\n{images}"
+STEP_TAG = "us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-api:${_GIT_SHA}"
+
+
+def _cloud_build(step_name: str, images: str = "", args: tuple[str, ...] | None = None) -> str:
+    if args is None:
+        args = ("build", "-f", "apps/api/Dockerfile", "-t", STEP_TAG, ".") if "docker" in step_name else ("-c", "'true'")
+    items = "".join(f"      - {item}\n" for item in args)
+    return (f"# a comment\nsteps:\n  - id: build\n    name: {step_name}\n    args:\n{items}{images}"
             "options:\n  substitutionOption: MUST_MATCH\n")
+
+
+@pytest.fixture(autouse=True)
+def _reviewed_fixture_lines(monkeypatch):
+    # The reviewed lines of the real Cloud Build config, in the fixture's file as well.
+    reviewed = tuple(("infra/cloudbuild/x.yaml", line) for line in ("- apps/api/Dockerfile", f"- {STEP_TAG}"))
+    monkeypatch.setattr(checker, "CONTAINER_LINES", (*checker.CONTAINER_LINES, *reviewed))
+    return reviewed
 
 
 # --- workflows -------------------------------------------------------------------------------------------------------
@@ -173,6 +187,31 @@ def test_every_tracked_dockerfile_is_in_the_checked_tuple():
     assert _tracked_dockerfiles() == sorted(checker.DOCKERFILES)
 
 
+def _is_build_file(name: str) -> bool:
+    """A file name an image build reads by convention: a Dockerfile, a Containerfile or a Cloud Build config."""
+    name = name.lower()
+    return any(name == word or name.startswith((word + ".", word + "-")) or name.endswith("." + word)
+               for word in ("dockerfile", "containerfile")) or ("cloudbuild" in name and name.endswith((".yaml", ".yml", ".json")))
+
+
+def _unchecked_build_files(root: Path) -> list[str]:
+    found = []
+    for directory, names, files in os.walk(root):
+        names[:] = [name for name in names if name not in SKIPPED_PARTS]
+        found += [(Path(directory) / name).relative_to(root).as_posix() for name in files if _is_build_file(name)]
+    return sorted(name for name in found if name not in checker.DOCKERFILES and not name.startswith("infra/cloudbuild/"))
+
+
+def test_no_build_file_lies_outside_the_checked_set(tmp_path):
+    # W4: infra/cloudbuild/ is checked whole (its other file names are violations), so a config anywhere else is not.
+    assert _unchecked_build_files(REPO_ROOT) == []
+    planted = ("Containerfile", "apps/api/Containerfile.dev", "apps/x/api.Dockerfile", "cloudbuild.json", "cloudbuild.yaml",
+               "infra/cloudrun/cloudbuild.yaml", "tools/api-cloudbuild.yml")
+    _tree(tmp_path, {name: "x\n" for name in (*planted, "infra/cloudbuild/x.yaml", "apps/api/Dockerfile", "docs/cloudbuild.md",
+                                              "scripts/containerfile_notes.py")})
+    assert _unchecked_build_files(tmp_path) == sorted(planted)
+
+
 # --- Cloud Build -----------------------------------------------------------------------------------------------------
 
 
@@ -187,6 +226,50 @@ def test_checker_ignores_cloud_build_images_outputs(tmp_path):
     images = "images:\n  - registry.example.test/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
     root = _tree(tmp_path, {"infra/cloudbuild/x.yaml": _cloud_build(f"gcr.io/cloud-builders/docker@{DIGEST}", images)})
     assert _problems(root) == []
+
+
+DOCKER_STEP = f"gcr.io/cloud-builders/docker@{DIGEST}"
+BUILD_ARGS = ("build", "-f", "apps/api/Dockerfile", "-t", STEP_TAG)
+
+
+@pytest.mark.parametrize("name, args", [
+    (DOCKER_STEP, ("run", "--rm", "postgres:16")), (DOCKER_STEP, ("pull", "python:3.13-slim")), (DOCKER_STEP, ("build", ".")),
+    (DOCKER_STEP, ("-c", "'true'")), (DOCKER_STEP, ("push", "x/y:1")), (DOCKER_STEP, ("buildx", *BUILD_ARGS, ".")),
+    (DOCKER_STEP, BUILD_ARGS), (DOCKER_STEP, (*BUILD_ARGS, "--pull", ".")), (DOCKER_STEP, (*BUILD_ARGS, ".", ".")),
+    (DOCKER_STEP, (*BUILD_ARGS, "https://example.test/x.git")), (DOCKER_STEP, (*BUILD_ARGS, "--cache-from", "x/y:1", ".")),
+    (DOCKER_STEP, (*BUILD_ARGS, "--build-context", "a=b", ".")), (DOCKER_STEP, (*BUILD_ARGS, "--build-arg=GIT_SHA=1", ".")),
+    (DOCKER_STEP, (*BUILD_ARGS, "--build-arg", "BUILDKIT_SYNTAX=x/y:1", ".")), (DOCKER_STEP, (*BUILD_ARGS, "--build-arg", "GIT_SHA", ".")),
+    (DOCKER_STEP, ("build", "-f", "apps/x/Containerfile", "-t", STEP_TAG, ".")), (DOCKER_STEP, ("build", "-t", STEP_TAG, ".")),
+    (DOCKER_STEP, ("build", "-f", "apps/api/Dockerfile", "-t", "x/y:1", ".")), (DOCKER_STEP, (*BUILD_ARGS, "|")),
+    (DOCKER_STEP, (*BUILD_ARGS, "a: .")), (DOCKER_STEP, (*BUILD_ARGS, "- .")), (DOCKER_STEP, (*BUILD_ARGS, "[.]")),
+    (DOCKER_STEP, ("push", *BUILD_ARGS[1:], ".")), (DOCKER_STEP, (*BUILD_ARGS, "--build-arg", ".")),
+    (DOCKER_STEP, (*BUILD_ARGS, "--cache-from", "GIT_SHA=x/y:1", ".")),
+    (f"bash@{DIGEST}", ("-c", "'true'", "x")), (f"bash@{DIGEST}", ("-c",)), (f"bash@{DIGEST}", ("script.sh",)),
+    (f"bash@{DIGEST}", ("-c", "[x]")), (f"gcr.io/kaniko-project/executor@{DIGEST}", ("--dockerfile=Dockerfile",)),
+    (f"gcr.io/x/pack@{DIGEST}", ("build", "x", "--builder", "y/z:1")), (f"gcr.io/x/pack@{DIGEST}", ("-c", "'true'")),
+])
+def test_a_cloud_build_step_takes_only_the_argument_forms_in_use(tmp_path, name, args):
+    # W2: a pinned step image can run or pull another image through its arguments, so those are an accepted form or refused.
+    root = _tree(tmp_path, {"infra/cloudbuild/x.yaml": _cloud_build(name, args=args)})
+    rules = {problem.split(": ", 1)[1] for problem in _problems(root)}
+    assert checker.RULE_STEP_FORM in rules or checker.RULE_UNPARSED in rules, rules
+
+
+@pytest.mark.parametrize("old, new", [
+    ("    args:\n", "    args:\n      - run\n    args:\n"), ("  - id: build\n", "  - id: build\n    entrypoint: bash\n"),
+    ("  - id: build\n", "  - id: build\n    script: echo ok\n"), ("  - id: build\n", "  - id: build\n    env:\n      - A=b\n"),
+    ("  - id: build\n", "  - id: build\n    dir: apps/frontend\n"), ("steps:\n", "steps:\nsteps:\n"), ("steps:\n", "other:\n"),
+    ("steps:\n", "steps: x\n"), (f"    name: {DOCKER_STEP}\n", ""),
+    (f"    name: {DOCKER_STEP}\n", f"    name: x/y@{DIGEST}\n    name: {DOCKER_STEP}\n"), ("  - id", "  -  id"), ("    args:\n", "    args: run\n"),
+    ("options:\n", "  - name: bash\noptions:\n"), ("options:\n", "  - name: bash@" + DIGEST + "\noptions:\n"),
+    ("options:\n", "- name: bash@" + DIGEST + "\noptions:\n"), ("options:\n", "  -\n    name: bash@" + DIGEST + "\noptions:\n"),
+])
+def test_a_cloud_build_step_is_laid_out_as_the_real_ones(tmp_path, old, new):
+    text = _cloud_build(DOCKER_STEP, args=(*BUILD_ARGS, "--build-arg", "GIT_SHA=${_GIT_SHA}", "."))
+    assert _problems(_tree(tmp_path / "ok", {"infra/cloudbuild/x.yaml": text})) == []
+    assert text.count(old) == 1
+    problems = _problems(_tree(tmp_path / "bad", {"infra/cloudbuild/x.yaml": text.replace(old, new)}))
+    assert any(problem.endswith(checker.RULE_STEP_FORM) for problem in problems), problems
 
 
 # --- :latest under infra/ --------------------------------------------------------------------------------------------
@@ -257,12 +340,34 @@ def test_checker_never_opens_an_env_file(tmp_path, monkeypatch):
 
     for method in ("read_text", "read_bytes", "open"):
         monkeypatch.setattr(Path, method, guard(getattr(Path, method)))
-    assert _problems(root, dockerfiles=("apps/api/.env",)) == []
+    assert _problems(root, dockerfiles=("apps/api/.env",)) == [f".github/workflows/deploy.env.yml:0: {checker.RULE_NOT_READ}"]
     assert sorted(set(opened)) == [".github/workflows/x.yml", "infra/k8s/README.md"]
     for name in planted:
         assert checker.never_opened(Path(name).name), name
     for name in ("ci.yml", "api-image.yaml", "Dockerfile", "README.md", "environment.yaml"):
         assert not checker.never_opened(name), name
+
+
+def test_a_build_file_the_checker_cannot_read_is_a_violation(tmp_path, monkeypatch):
+    # W1, W4: a workflow or Cloud Build file with a name never opened, or a Cloud Build file that is not YAML, is reported
+    # by name and stays unopened.
+    planted = {".github/workflows/secret-scan.yml": _workflow("      - uses: gitleaks/gitleaks-action@v2\n"),
+               ".github/workflows/Secrets.yaml": "x\n", ".github/workflows/check.env-drift.yml": "x\n",
+               "infra/cloudbuild/secret-rotate.yaml": _cloud_build("gcr.io/x"), "infra/cloudbuild/a.env.yml": "x\n",
+               "infra/cloudbuild/x.json": "{}\n", "infra/cloudbuild/nested/secret.yml": "x\n"}
+    allowed = {".github/workflows/local.yml": _workflow("      - run: echo ok\n"), ".github/workflows/README.md": "x\n",
+               ".github/workflows/secret-notes.md": "x\n", "infra/cloudrun/secret.yaml": "x\n",
+               "infra/cloudbuild/ok.yaml": _cloud_build(f"bash@{DIGEST}")}
+    root = _tree(tmp_path, {**planted, **allowed})
+    original = Path.read_text
+
+    def read(self, *args, **kwargs):
+        assert self.relative_to(root).as_posix() not in planted, self
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    assert sorted(_problems(root)) == sorted(f"{name}:0: {checker.RULE_NOT_READ}" for name in planted)
+    checker.pins(root, dockerfiles=())
 
 
 def test_the_real_tree_check_reads_only_the_fixed_file_set(monkeypatch):
@@ -793,7 +898,9 @@ def test_every_process_call_is_on_the_argv_allow_list(tmp_path, monkeypatch):
 def test_check_mode_makes_no_process_call(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(checker, "subprocess", SimpleNamespace(run=_no_process, TimeoutExpired=subprocess.TimeoutExpired))
     assert checker.main(["--check"]) == 0 and checker.main([]) == 0
-    assert checker.check(_pinned_tree(tmp_path), exemptions=(), dockerfiles=FIXTURE_DOCKERFILES) == []
+    # The fixture's tool step is a pin to prove, and not a step form the check accepts.
+    assert checker.check(_pinned_tree(tmp_path), exemptions=(), dockerfiles=FIXTURE_DOCKERFILES) == [
+        f"infra/cloudbuild/y.yaml:3: {checker.RULE_STEP_FORM}"]
     assert "0 problem(s)" in capsys.readouterr().out
     with pytest.raises(SystemExit) as raised:  # a REF outside --discover is a usage error (exit 2)
         checker.main(["--check", "actions/checkout@v7"])
@@ -1737,8 +1844,10 @@ def test_a_flow_style_cloud_build_step_fails_closed(tmp_path):
             f"  - {{id: build, name: 'gcr.io/cloud-builders/docker@{DIGEST}', args: [build, .]}}\n")
     root = _tree(tmp_path, {"infra/cloudbuild/x.yaml": text})
     assert _problems(root) == [f"infra/cloudbuild/x.yaml:2: {checker.RULE_UNPARSED}", f"infra/cloudbuild/x.yaml:3: {checker.RULE_UNPARSED}"]
-    # A flow sequence in a step's args stays allowed when the step name is block style.
-    root = _tree(tmp_path / "block", {"infra/cloudbuild/x.yaml": f"steps:\n  - name: bash@{DIGEST}\n    args: ['-c', 'name: x']\n"})
+    # So is a flow sequence in a step's args; the block form of the same arguments passes.
+    root = _tree(tmp_path / "args", {"infra/cloudbuild/x.yaml": f"steps:\n  - name: bash@{DIGEST}\n    args: ['-c', 'name: x']\n"})
+    assert _problems(root) == [f"infra/cloudbuild/x.yaml:{line}: {checker.RULE_STEP_FORM}" for line in (2, 3)]
+    root = _tree(tmp_path / "block", {"infra/cloudbuild/x.yaml": f"steps:\n  - name: bash@{DIGEST}\n    args:\n      - -c\n      - 'name: x'\n"})
     assert _problems(root) == []
 
 
@@ -1839,15 +1948,16 @@ def test_a_container_command_in_a_workflow_must_be_a_reviewed_line(tmp_path, mon
         assert len(problems) == 1 and problems[0].endswith(f": {checker.RULE_CONTAINER}"), (old, new, problems)
 
 
-def test_the_reviewed_container_lines_are_exactly_the_lines_in_use():
+def test_the_reviewed_container_lines_are_exactly_the_lines_in_use(_reviewed_fixture_lines):
     # No entry outlives its line, and every entry that names an image names it by digest.
     used = set()
     for path in sorted(WORKFLOWS.glob("*.y*ml")) + sorted((REPO_ROOT / "infra" / "cloudbuild").glob("*.yaml")):
         name, text = path.relative_to(REPO_ROOT).as_posix(), path.read_text(encoding="utf-8")
         used |= {(name, re.sub(r"@sha256:[0-9a-f]{64}", "@sha256:<digest>", line))
                  for _number, line, reviewed in checker.container_lines(name, text, set()) if reviewed}
-    assert used == set(checker.CONTAINER_LINES) and len(checker.CONTAINER_LINES) == 8
-    for _name, line in checker.CONTAINER_LINES:
+    real = [entry for entry in checker.CONTAINER_LINES if entry not in _reviewed_fixture_lines]
+    assert used == set(real) and len(real) == 8
+    for _name, line in real:
         assert not re.search(r"docker (?:run|pull|create)", line) or "@sha256:<digest>" in line, line
 
 
@@ -1865,6 +1975,9 @@ BYPASSES = (
     f"- run: docker pull a@{DIGEST} | docker load", f"- run: docker run a@{DIGEST} $(docker run postgres:16)",
     f"- run: docker run a@{DIGEST} & podman pull x", "- run: docker compose up", "- run: docker buildx build -t x .",
     "- run: skopeo copy docker://alpine dir:x", "- run: crane pull alpine x.tar", "- run: buildah from alpine",
+    # W2: container tools the repository does not use
+    "- run: kind create cluster --image x:1", "- run: KIND load x", "- run: kubectl run x --image=postgres:16",
+    "- run: trivy image postgres:16", "- run: apptainer pull x", "- run: /opt/kind create cluster", "- run: k''ind create",
     # V2: a value that spans lines
     "- run: echo\n          docker run postgres:16", "- run: 'echo\n          docker run postgres:16'",
     '- run: "echo\n          docker run postgres:16"', "- run:\n          docker run postgres:16", "- run: >\n          docker\n          run postgres:16",
@@ -1925,6 +2038,27 @@ def test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed(tmp_path
     assert _problems(root) == [f".github/workflows/x.yml:8: {checker.RULE_UNPARSED}"]
     root = _tree(tmp_path / "c", {"infra/cloudbuild/x.yaml": f"steps:\n  {step}\n"})
     assert _problems(root) == [f"infra/cloudbuild/x.yaml:2: {checker.RULE_UNPARSED}"]
+
+
+def test_an_image_passed_to_an_action_needs_a_digest(tmp_path):
+    # W3: an image named in an action's or a reusable workflow's inputs is in the workflow file, so it is pinned there.
+    uses = f"      - uses: a/b@{SHA} # v1.0.0\n        with:\n"
+    pinned = f"postgres:16@{DIGEST}"
+    floating = ("image: postgres:16", "Image: postgres:16", "base-image: x/y:1", "image-ref: x/y", "images: x/y:1", "images: |\n            x/y",
+                "driver-opts: image=moby/buildkit:master", "driver-opts: network=host,image=x/y:1", "args: --image=x/y:1", "args: --image =",
+                "opts: |\n            a=b\n            image=x/y:1", f"opts: |\n            image={pinned},image=x", f"image: docker://{pinned}",
+                f"image: {pinned},x/y:1", f"image: \"{pinned} x\"")
+    for number, line in enumerate(floating):
+        root = _tree(tmp_path / f"f{number}", {".github/workflows/x.yml": _workflow(f"{uses}          {line}\n")})
+        assert any(problem.endswith(checker.RULE_INPUT_IMAGE) for problem in _problems(root)), line
+    for number, line in enumerate((f"image: {pinned}", f"driver-opts: image={pinned}", f"opts: |\n            network=host\n            image={pinned}")):
+        root = _tree(tmp_path / f"p{number}", {".github/workflows/x.yml": _workflow(f"{uses}          {line}\n")})
+        assert _problems(root) == [], line
+        assert [pin.reference for pin in checker.pins(root, dockerfiles=())] == [f"a/b@{SHA}", pinned], line
+    # A job's inputs to a reusable workflow are read as well; a text outside `with:` is not an input.
+    job = f"  call:\n    uses: a/b/.github/workflows/c.yml@{SHA} # v1.0.0\n    with:\n      image: x/y:1\n"
+    root = _tree(tmp_path / "job", {".github/workflows/x.yml": _workflow("      - run: echo image=x\n") + job})
+    assert _problems(root) == [f".github/workflows/x.yml:12: {checker.RULE_INPUT_IMAGE}"]
 
 
 def test_the_ci_wrapper_digest_is_checked_and_proved():
