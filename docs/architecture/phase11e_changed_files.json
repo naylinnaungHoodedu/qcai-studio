@@ -1,0 +1,129 @@
+{
+  "description": "Slice 11-E's changed files (build plan C13): each path of git diff --name-only origin/main...HEAD at the slice's last commit, with the design list or the SC-11E row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-E; later slices never edit it.",
+  "slice": "11-E",
+  "base": "47d9213",
+  "branch": "phase11/11-E-supply-chain",
+  "recorded": "2026-12-02",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "source": "design list"
+    },
+    {
+      "path": ".github/workflows/domain-monitor.yml",
+      "source": "design list"
+    },
+    {
+      "path": ".github/workflows/synthetic-probe.yml",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/Dockerfile",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/requirements-dev.txt",
+      "source": "SC-11E-1"
+    },
+    {
+      "path": "apps/api/requirements.lock",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/requirements.txt",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/data/phase8_shared_baseline_v1.json",
+      "source": "SC-11E-11"
+    },
+    {
+      "path": "apps/api/tests/test_boundary_scan.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_check_sbom.py",
+      "source": "SC-11E-5"
+    },
+    {
+      "path": "apps/api/tests/test_cloud_write_gate.py",
+      "source": "SC-11E-30"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_pipeline.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_supply_chain_docs.py",
+      "source": "SC-11E-6"
+    },
+    {
+      "path": "apps/api/tests/test_supply_chain_pins.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/frontend/Dockerfile",
+      "source": "design list"
+    },
+    {
+      "path": "docs/architecture/phase11-implementation-spec.md",
+      "source": "SC-11E-14"
+    },
+    {
+      "path": "docs/architecture/phase11e_changed_files.json",
+      "source": "SC-11E-13"
+    },
+    {
+      "path": "docs/security/threat-model.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/testing/test-strategy.md",
+      "source": "SC-11E-14"
+    },
+    {
+      "path": "infra/cloudbuild/api-image.yaml",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudbuild/frontend-image.yaml",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/deployment.md",
+      "source": "design list"
+    },
+    {
+      "path": "infra/cloudrun/disaster-recovery.md",
+      "source": "SC-11E-23"
+    },
+    {
+      "path": "infra/k8s/README.md",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/check_sbom.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/check_supply_chain_pins.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/deploy_by_digest.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/deployment_record.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/make_requirements_lock.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/rollback_by_digest.py",
+      "source": "SC-11E-10"
+    }
+  ]
+}

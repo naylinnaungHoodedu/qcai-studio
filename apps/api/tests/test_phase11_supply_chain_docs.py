@@ -272,3 +272,162 @@ def test_no_supply_chain_doc_says_signatures_verify():
         assert SIGNATURE_CLAIM.search(sample), sample
     for sample in ("signatures: not verified (OD-3)", "signatures are not verified", "signature verification waits on OD-3"):
         assert not SIGNATURE_CLAIM.search(sample), sample
+
+
+# --- C13: the slice 11-E records (the Phase 11 spec's 11-E parts and the changed-file record) ---
+
+PHASE11_SPEC = REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md"
+CHANGED_FILES_11E = REPO_ROOT / "docs" / "architecture" / "phase11e_changed_files.json"
+# The design's slice 11-E file list (p11_design.txt, the 11-E block, as build plan section 1 corrects it), with the hashed
+# lock's three files, built under P2-12-D-11 (OD-5 option (a), pip only). A changed file outside it names an SC-11E row.
+DESIGN_LIST_11E = (
+    ".github/workflows/ci.yml", ".github/workflows/domain-monitor.yml", ".github/workflows/synthetic-probe.yml",
+    "apps/api/Dockerfile", "apps/frontend/Dockerfile", "apps/api/requirements.txt", "infra/cloudbuild/api-image.yaml",
+    "infra/cloudbuild/frontend-image.yaml", "infra/k8s/README.md", "scripts/check_supply_chain_pins.py", "scripts/check_sbom.py",
+    "scripts/deploy_by_digest.py", "scripts/deployment_record.py", "docs/security/threat-model.md", "infra/cloudrun/deployment.md",
+    "apps/api/tests/test_supply_chain_pins.py", "apps/api/tests/test_deployment_pipeline.py",
+    "apps/api/requirements.lock", "scripts/make_requirements_lock.py", "apps/api/tests/test_boundary_scan.py",
+)
+SC_ROW_11E = re.compile(r"^\| (SC-11E-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
+ACCEPTANCE_11E = "| AC or item | 11-E commits | In 11-E | Stays open after 11-E |"
+AC_PASSED = re.compile(r"\bAC-11-\d+[^.\n|]*\b(?:is |are |was |has )?(?:passed|met)\b", re.IGNORECASE)
+
+
+def _slice_11e_text(spec: str) -> str:
+    """Every part of the spec slice 11-E wrote: each block that starts with "**Slice 11-E" at the start of a line, up to
+    the next slice's block or the next heading."""
+    parts = re.findall(r"(?ms)^\*\*Slice 11-E\b.*?(?=^\*\*Slice 11-|^#{2,3} |\Z)", spec)
+    return "\n".join(parts)
+
+
+def _acceptance_11e(spec: str) -> list[list[str]]:
+    table = spec.split(ACCEPTANCE_11E, 1)[1].split("\n\n", 1)[0]
+    return [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in table.strip().splitlines()[1:]]
+
+
+def _never_passed_problems(spec: str) -> list[str]:
+    problems = []
+    text = _slice_11e_text(spec)
+    if not text:
+        return ["the spec has no slice 11-E part"]
+    for pattern in (AC_PASSED, re.compile(r"\bexit (?:gate )?(?:is |was )?passed\b", re.IGNORECASE), SIGNATURE_CLAIM):
+        found = pattern.search(text)
+        if found:
+            problems.append(f"the 11-E text claims: {found.group(0)}")
+    if "an owner-approved exception, never a pass" not in _flat(text):
+        problems.append("the 11-E text does not say the owner exception is never a pass")
+    rows = _acceptance_11e(spec)
+    if [row[0].split(" ", 1)[0] for row in rows if row[0].startswith("AC-11-6")] != ["AC-11-6"]:
+        problems.append("the 11-E acceptance table has no single AC-11-6 row")
+    for row in rows:
+        if len(row) != 4:
+            problems.append(f"{row[0][:40]}: not four cells")
+            continue
+        if not row[2].startswith(("Mechanism proven in CI", "Not served by 11-E")):
+            problems.append(f"{row[0][:40]}: the 11-E cell neither states a mechanism proven in CI nor says 11-E does not serve it")
+        if row[0].startswith("AC-11-") and not re.search(r"\bDI-\d+\b", row[3]):
+            problems.append(f"{row[0][:40]}: names no deferred item")
+    ac6 = next((row for row in rows if row[0].startswith("AC-11-6")), None)
+    if ac6 and "Signatures: UNMET in repository code until OD-3 is decided" not in ac6[3]:
+        problems.append("AC-11-6: the signatures clause is not stated UNMET")
+    return problems
+
+
+def test_the_11e_spec_section_never_says_an_ac_passed():
+    # Build plan C13 and scope fence 4: slice 11-E's parts of the spec never say an AC or the exit passed or that
+    # signatures verify; its acceptance table says, row by row, what is a mechanism proven in CI and which deferred item
+    # carries the rest, and states AC-11-6's signatures clause UNMET while OD-3 is open.
+    spec = _text(PHASE11_SPEC)
+    assert _never_passed_problems(spec) == []
+    assert "**Exit.** NOT passed (DI-150)." in spec
+    # Control: a claim that AC-11-6 passed, written into an 11-E paragraph, and the UNMET clause removed both fail.
+    planted = spec.replace("**Slice 11-E.** ", "**Slice 11-E.** AC-11-6 passed in CI. ", 1)
+    assert planted != spec and any("claims" in problem for problem in _never_passed_problems(planted))
+    unmet = spec.replace("Signatures: UNMET in repository code until OD-3 is decided", "Signatures: pending", 1)
+    assert "AC-11-6: the signatures clause is not stated UNMET" in _never_passed_problems(unmet)
+
+
+def _in_design_list_11e(path: str) -> bool:
+    return path in DESIGN_LIST_11E
+
+
+def _changed_file_problems_11e(record: dict, spec: str) -> list[str]:
+    """Each listed file is in the design list, or names an SC-11E row of the spec whose conflict cell names it in
+    backticks. No git call: the record is the dated list of this slice's changed files."""
+    rows = {match.group(1): match.group(3) for match in SC_ROW_11E.finditer(spec)}
+    problems = []
+    paths = [entry["path"] for entry in record["files"]]
+    if paths != sorted(set(paths)):
+        problems.append("the paths are not sorted and unique")
+    for own in (CHANGED_FILES_11E, PHASE11_SPEC):
+        if own.relative_to(REPO_ROOT).as_posix() not in paths:
+            problems.append(f"the record does not list {own.relative_to(REPO_ROOT).as_posix()}")
+    for entry in record["files"]:
+        path, source = entry["path"], entry["source"]
+        if source == "design list":
+            if not _in_design_list_11e(path):
+                problems.append(f"{path}: not in the design list and names no SC row")
+        elif source not in rows:
+            problems.append(f"{path}: {source} is not an SC-11E row of the spec")
+        elif path not in re.findall(r"`([^`]+)`", rows[source]):
+            problems.append(f"{path}: {source} does not name it")
+    return problems
+
+
+def test_every_11e_changed_file_is_in_the_design_list_or_has_an_sc_row():
+    import json
+
+    record = json.loads(_text(CHANGED_FILES_11E))
+    spec = _text(PHASE11_SPEC)
+    assert record["slice"] == "11-E" and re.fullmatch(r"[0-9a-f]{7,40}", record["base"])
+    assert _changed_file_problems_11e(record, spec) == []
+    numbers = [int(match.group(2)) for match in SC_ROW_11E.finditer(spec)]
+    assert numbers == list(range(1, len(numbers) + 1)), numbers
+    # Every listed file exists (a deletion would be listed with its SC row and checked here first).
+    for entry in record["files"]:
+        assert (REPO_ROOT / entry["path"]).is_file(), entry["path"]
+    # Control: a path outside the design list with no SC row, an unknown SC id and a row that does not name the file fail.
+    planted = {**record, "files": sorted([*record["files"], {"path": "zz/outside.py", "source": "design list"}],
+                                         key=lambda entry: entry["path"])}
+    assert any("zz/outside.py" in problem for problem in _changed_file_problems_11e(planted, spec))
+    unknown = {**record, "files": [*record["files"][:-1], {**record["files"][-1], "source": "SC-11E-999"}]}
+    assert any("SC-11E-999 is not an SC-11E row" in problem for problem in _changed_file_problems_11e(unknown, spec))
+    cited = next(entry for entry in record["files"] if entry["source"] != "design list")
+    other = next(key for key in (f"SC-11E-{n}" for n in numbers) if f"`{cited['path']}`" not in
+                 next(match.group(3) for match in SC_ROW_11E.finditer(spec) if match.group(1) == key))
+    renamed = {**record, "files": [entry if entry is not cited else {**entry, "source": other} for entry in record["files"]]}
+    assert any("does not name it" in problem for problem in _changed_file_problems_11e(renamed, spec))
+
+
+def _placeholder_pattern() -> re.Pattern:
+    # Built at run time so that this module never holds the placeholder text itself.
+    return re.compile(r"\b(?:PD-11-|DI-11-|SC-11E-)" + "n" + r"\b")
+
+
+def _placeholder_problems(paths: list[str], read) -> list[str]:
+    pattern = _placeholder_pattern()
+    problems = []
+    for path in paths:
+        name = path.rsplit("/", 1)[-1]
+        if ".env" in name or name.startswith("secret"):
+            continue
+        found = pattern.search(read(path))
+        if found:
+            problems.append(f"{path}: {found.group(0)}")
+    return problems
+
+
+def test_no_committed_file_keeps_a_pd_11_n_or_di_11_n_placeholder():
+    # Build plan scope fence 1: numbers are taken and the register rows written together at C13, so no file slice 11-E
+    # changed keeps a planning placeholder. Scoped to the changed-file record's paths; this module is excluded by path.
+    import json
+
+    own = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
+    paths = [entry["path"] for entry in json.loads(_text(CHANGED_FILES_11E))["files"] if entry["path"] != own]
+    assert len(paths) >= 20
+    assert _placeholder_problems(paths, lambda path: (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")) == []
+    # Control: each placeholder form planted in the spec is found.
+    spec = PHASE11_SPEC.relative_to(REPO_ROOT).as_posix()
+    for form in ("PD-11-", "DI-11-", "SC-11E-"):
+        planted = _text(PHASE11_SPEC) + f"\nA row numbered {form}" + "n later.\n"
+        assert _placeholder_problems([spec], lambda path: planted) == [f"{spec}: {form}n"], form
