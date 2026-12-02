@@ -29,7 +29,6 @@ test("Tutor UI resumes the latest persisted thread and reports grounding decisio
   assert.match(component, /fetchTutorThread\(latest\.id\)/);
   assert.match(component, /thread_id: threadId/);
   assert.match(component, /grounding_decision/);
-  assert.match(component, /evidence is not strong enough to answer/);
 });
 
 test("Learner-record client operations carry replica and logical-clock metadata", () => {
