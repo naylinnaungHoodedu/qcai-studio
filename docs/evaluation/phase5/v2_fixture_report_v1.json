@@ -1,13 +1,13 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-01T18:18:57+00:00",
- "commit": "a09f4c0d471662beaba5005f7ba9de5cee55da90",
+ "created_at": "2026-12-02T04:41:59+00:00",
+ "commit": "343beaa83415b827078e373f709212511267efd6",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
-  "version": "9.0.0",
-  "sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467"
+  "version": "10.0.0",
+  "sha256": "1f3292fa76ed258d1e79246e33a2b5d2e1a6f70195a750ed4fd75691542552d9"
  },
  "queries": {
   "path": "apps/api/tests/data/score_floor_queries.json",
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.017,
-   "panel": 3.023
+   "gateway_call": 0.034,
+   "panel": 4.78
   }
  },
  "result": "pass",
@@ -237,7 +237,7 @@
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "45ffbbeec307f2ccca85984fd3e14c52c356ed45e9aab09c6384dc98ed4eaf48",
-   "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+   "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
    "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -336,6 +336,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "868d9a22661bfc81b2c29d35f1bea2e1078216e3f60ab468fb5923193bf22717"
+  "sha256": "81b957e74c7eae647d11997f3a407db8f8632fe143c3e8ee28334dd79ac1c5d4"
  }
 }

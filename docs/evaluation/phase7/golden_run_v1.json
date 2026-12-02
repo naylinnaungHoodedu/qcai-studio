@@ -1,13 +1,13 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-01T18:19:42+00:00",
- "commit": "a09f4c0d471662beaba5005f7ba9de5cee55da90",
+ "created_at": "2026-12-02T04:43:00+00:00",
+ "commit": "343beaa83415b827078e373f709212511267efd6",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
-   "version": "9.0.0",
-   "sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467"
+   "version": "10.0.0",
+   "sha256": "1f3292fa76ed258d1e79246e33a2b5d2e1a6f70195a750ed4fd75691542552d9"
   },
   "misconception_library": {
    "version": "v1",
@@ -503,7 +503,7 @@
    "apps/api/app/core/authorization.py": "a43870667f9b18212820313b47c404f9f7929dbe9eb96cd5109d5bfff32926bb",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "45ffbbeec307f2ccca85984fd3e14c52c356ed45e9aab09c6384dc98ed4eaf48",
-   "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+   "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
    "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -700,6 +700,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "78ecb8903fddce10372e6108401904343ac42428eb5ad7d5c94882be16591b87"
+  "sha256": "92549f47b7968a0a99ab5249de6f4903444d31ee6406e0a2b581777af529cdff"
  }
 }

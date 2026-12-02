@@ -7,7 +7,7 @@
     "files": {
       "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
       "apps/api/app/core/config.py": "45ffbbeec307f2ccca85984fd3e14c52c356ed45e9aab09c6384dc98ed4eaf48",
-      "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+      "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
       "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
       "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -111,7 +111,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "88c8ad1ef23f5c55d61eb1fc0cb43fdf9ab92b45bdc552f409cca95e20598707"
+    "sha256": "9fcb59c1a1f40bac8426101abd815eaa54c8554663b6386b26a48f1dbb340957"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
@@ -123,9 +123,9 @@
     0.9
   ],
   "observation_sha256": [
-    "ad4a4c91b611d2a4b87febbf278ea8ac6ac6a5f949f89a611cdbd2af748a2927",
-    "ad4a4c91b611d2a4b87febbf278ea8ac6ac6a5f949f89a611cdbd2af748a2927",
-    "ad4a4c91b611d2a4b87febbf278ea8ac6ac6a5f949f89a611cdbd2af748a2927"
+    "c8ffaa397ebd6506d75fbc046086b5278d93acb153898ba5c6c42512258c8659",
+    "c8ffaa397ebd6506d75fbc046086b5278d93acb153898ba5c6c42512258c8659",
+    "c8ffaa397ebd6506d75fbc046086b5278d93acb153898ba5c6c42512258c8659"
   ],
   "plans": [
     "stepwise",
