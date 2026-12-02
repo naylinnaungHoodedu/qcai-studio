@@ -14,7 +14,8 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
 - a number entry compares the cell at its table, row and column (after checking the row and column labels, else exit 2
   "register location moved") with the source value as decimals;
 - an absent_phrase entry requires its anchor in the paragraph and matches when the phrase is absent, compared without
-  case and with every run of whitespace and hyphens read as one space ("perfectly-aligned" is "perfectly aligned");
+  case, whitespace, hyphens and characters that show nothing (visible_letters: "perfectly-aligned" is "perfectly
+  aligned"), in the paragraph with its hidden runs and in the paragraph without them;
 - a bound_statement entry requires its anchor in the paragraph (else exit 2) and binds each figure of one sentence to
   its metric, comparator and dataset. The statement is the whole sentence: its terms (whole words; a space in a term
   stands for any whitespace) and its figure slots in order, with only whitespace, commas, semicolons and parentheses
@@ -23,7 +24,7 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
   percent mark can enter, and "?" does not end it; each slot equals its value (a slot names a number entry, whose source
   value it takes, or gives a value of its own). The statement's first term must occur in the paragraph, and every
   occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
-Paragraph and cell text is what a reader sees with tracked changes accepted (visible_text): every run, also inside
+Paragraph and cell text is read with tracked changes accepted (visible_text): every run, also inside
 tracked insertions, content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not
 plain text (a symbol, drawing, equation, struck or hidden run) inside a bound sentence or registered cell never matches.
 It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register
@@ -46,6 +47,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import unicodedata
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"
@@ -60,9 +62,11 @@ AFTER_FIGURE = r"[,;]?\s+\(?"
 # starts after that or where the paragraph does.
 SENTENCE_END = r"\.(?=[0-9]*(?:\s|\Z))"
 SENTENCE_START = re.compile(r"(?:\A|(?<![0-9])\.[0-9]*\s+)\Z")
-# An absent phrase and its paragraph are compared without case, with each run of whitespace and hyphens read as one space.
-PHRASE_FOLD = re.compile(r"[\s\-­‐-—​-‍⁠﻿￼]+")
-INVISIBLE = re.compile(r"[­​-‍⁠﻿￼]+")
+# An absent phrase and its paragraph are compared without case and without what shows no glyph of its own: every separator
+# (Z), control, format or unassigned character (C; Cf holds the zero-width and bidirectional ones), mark (M; U+034F and
+# the variation selectors) and hyphen or dash (Pd), the blank letters and symbols named here, and OPAQUE.
+UNSEEN_CATEGORIES = ("Z", "C", "M", "Pd")
+BLANK_GLYPHS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 # Reading a paragraph's or cell's XML (visible_text).
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MATH_TEXT = "{http://schemas.openxmlformats.org/officeDocument/2006/math}t"
@@ -72,7 +76,8 @@ TRANSPARENT = frozenset({"ins", "moveTo", "sdt", "sdtContent", "smartTag", "cust
 SILENT = frozenset({"pPr", "rPr", "del", "moveFrom", "delText", "instrText", "delInstrText", "fldChar", "sdtPr", "sdtEndPr", "smartTagPr",
                     "customXmlPr", "tblPr", "tblGrid", "tblPrEx", "trPr", "tcPr", "bookmarkStart", "bookmarkEnd", "proofErr", "permStart",
                     "permEnd", "commentReference", "annotationRef", "lastRenderedPageBreak"})
-UNSEEN_RUN = frozenset({"vanish", "specVanish", "webHidden", "strike", "dstrike"})
+HIDDEN_RUN = frozenset({"vanish", "specVanish", "webHidden"})
+UNSEEN_RUN = HIDDEN_RUN | {"strike", "dstrike"}
 # What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105).
 AC_11_3_OPEN = (
     "register v2 (11-B)",
@@ -124,12 +129,13 @@ def check_entry(entry: dict, document, register_entries: dict | None = None) -> 
                 "match": value is not None and value == source}
     if entry["kind"] == "absent_phrase":
         try:
-            text = visible_text(document.paragraphs[location["paragraph"]]._p)
+            paragraph = document.paragraphs[location["paragraph"]]._p
         except IndexError as exc:
             raise FidelityError(f"register location moved: {entry['id']}") from exc
-        if location["anchor"] not in text:
+        texts = [visible_text(paragraph), visible_text(paragraph, hidden=False)]
+        if location["anchor"] not in texts[0]:
             raise FidelityError(f"register location moved: {entry['id']}")
-        present = phrase_in(entry["phrase"], text)
+        present = any(phrase_in(entry["phrase"], text) for text in texts)
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
     if entry["kind"] == "bound_statement":
         try:
@@ -157,13 +163,15 @@ def resolve_slot(item, entry: dict, register_entries: dict):
     raise FidelityError(f"{entry['id']}: malformed statement item")
 
 
-def fold_phrase(text: str) -> str:
-    return PHRASE_FOLD.sub(" ", text).lower()
+def visible_letters(text: str) -> str:
+    """The text in lower case without whitespace, hyphens, invisible characters, marks and OPAQUE."""
+    return "".join(char for char in text if not unicodedata.category(char).startswith(UNSEEN_CATEGORIES)
+                   and char not in BLANK_GLYPHS and char != OPAQUE).lower()
 
 
 def phrase_in(phrase: str, text: str) -> bool:
-    """Whether the phrase occurs, with each invisible character read as a space or as nothing."""
-    return fold_phrase(phrase) in fold_phrase(text) or fold_phrase(phrase) in fold_phrase(INVISIBLE.sub("", text))
+    """Whether the phrase occurs, however its letters are spaced, hyphenated or split by invisible characters."""
+    return visible_letters(phrase) in visible_letters(text)
 
 
 def _name(element) -> str:
@@ -171,10 +179,10 @@ def _name(element) -> str:
     return element.tag[len(_W):] if isinstance(element.tag, str) and element.tag.startswith(_W) else ""
 
 
-def _unseen(run) -> bool:
-    """Whether the run is struck or hidden."""
+def _marked(run, names: frozenset) -> bool:
+    """Whether one of the named run properties is set on the run."""
     properties = run.find(_W + "rPr")
-    return properties is not None and any(_name(child) in UNSEEN_RUN and child.get(_W + "val") not in ("0", "false", "off")
+    return properties is not None and any(_name(child) in names and child.get(_W + "val") not in ("0", "false", "off")
                                           for child in properties)
 
 
@@ -183,11 +191,12 @@ def _opaque(text: str) -> str:
     return OPAQUE + re.sub(r"\s", lambda match: match.group() + OPAQUE, text)
 
 
-def visible_text(element) -> str:
-    """What a reader sees of a paragraph or table cell with tracked changes accepted: the text of every descendant run,
+def visible_text(element, *, hidden: bool = True) -> str:
+    """The text of a paragraph or table cell with tracked changes accepted: every descendant run's,
     in tracked insertions, content controls, smart tags, hyperlinks and fields too, without tracked deletions. Where the
     content is not plain text (a symbol, drawing, equation, note reference, struck or hidden run, or an element not
-    named here) it holds OPAQUE, which no binding accepts, and the text inside."""
+    named here) it holds OPAQUE, which no binding accepts, and the text inside. With hidden=False the hidden runs are left
+    out (what a reader sees; a struck run is seen)."""
     parts: list[str] = []
     for child in element.iterchildren():
         name = _name(child)
@@ -196,14 +205,16 @@ def visible_text(element) -> str:
         elif name in RUN_CHARACTERS:
             parts.append(RUN_CHARACTERS[name])
         elif name == "r":
-            parts.append(_opaque(visible_text(child)) if _unseen(child) else visible_text(child))
+            if hidden or not _marked(child, HIDDEN_RUN):
+                inner = visible_text(child, hidden=hidden)
+                parts.append(_opaque(inner) if _marked(child, UNSEEN_RUN) else inner)
         elif name == "p":
-            parts.append(visible_text(child) + "\n")
+            parts.append(visible_text(child, hidden=hidden) + "\n")
         elif name in TRANSPARENT:
-            parts.append(visible_text(child))
+            parts.append(visible_text(child, hidden=hidden))
         elif name not in SILENT and not name.endswith(("RangeStart", "RangeEnd")):
             own = child.text if isinstance(child.tag, str) and child.tag == _MATH_TEXT else None
-            parts.append(_opaque((own or "") + visible_text(child)))
+            parts.append(_opaque((own or "") + visible_text(child, hidden=hidden)))
     return "".join(parts)
 
 

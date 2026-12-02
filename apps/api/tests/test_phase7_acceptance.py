@@ -1272,6 +1272,13 @@ PROSE_MUTATIONS = {
     # verifier F-2: an invisible character does not hide the absent phrase
     "gea-perfectly-aligned-soft-hyphen": ("Its GEA", [("incorrect node attributions.", "incorrect node attributions; it was per\u00adfectly aligned.")],
                                           {"gea-alignment-wording"}),
+    # recheck R-1: nor does any other character without a glyph, also several of them in one phrase
+    **{f"gea-perfectly-aligned-{name}": ("Its GEA", [("incorrect node attributions.", f"incorrect node attributions; it was {text}.")],
+                                         {"gea-alignment-wording"}) for name, text in {
+        "left-to-right-mark": "perfectly\u200e aligned", "mongolian-vowel-separator": "perfect\u180ely aligned",
+        "grapheme-joiner": "perfect\u034fly aligned", "bidi-isolate": "\u2066perfectly\u2069 aligned",
+        "tag-character": "perfectly\U000e0020 aligned", "variation-selector": "perfectly\ufe0e aligned",
+        "hangul-filler": "perfectly\u3164 aligned", "soft-hyphen-and-zero-width-space": "per\u00adfectly\u200baligned"}.items()},
 }
 
 
@@ -1386,6 +1393,34 @@ def test_plan_p_the_fidelity_check_refuses_content_it_cannot_read_as_plain_text(
     document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
     document.tables[4].rows[2].cells[5]._tc.append(_docx_xml("<w:sdt><w:sdtContent><w:p><w:r><w:t>not</w:t></w:r></w:p></w:sdtContent></w:sdt>"))
     assert _fidelity_failures(fidelity, document, tmp_path) == {"quen-external-fp-rate"}
+
+
+def test_plan_p_the_fidelity_check_finds_the_absent_phrase_with_and_without_hidden_runs(tmp_path):
+    # recheck R-1: a hidden run does not split the absent phrase, and the phrase inside a hidden run is still found; a struck run is seen
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    marked = "<w:r><w:rPr><w:{mark}/></w:rPr><w:t>{text}</w:t></w:r>"
+    plain = '<w:r><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+    def failures(*runs):
+        document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+        first = _split_runs(document.paragraphs[68], "GEA penalises")._r
+        for run in reversed(runs):
+            first.addnext(_docx_xml(run))
+        return _fidelity_failures(fidelity, document, tmp_path)
+
+    for mark in ("vanish", "specVanish", "webHidden"):
+        split = [plain.format(text="It was perfectly"), marked.format(mark=mark, text="X"), plain.format(text=" aligned. ")]
+        assert failures(*split) == {"gea-alignment-wording"}, mark
+        assert failures(f'<w:smartTag w:uri="u" w:element="e">{"".join(split)}</w:smartTag>') == {"gea-alignment-wording"}, mark
+        assert failures(marked.format(mark=mark, text="perfectly aligned"), plain.format(text=" ")) == {"gea-alignment-wording"}, mark
+        assert failures(plain.format(text="It was perfectly "), marked.format(mark=mark, text="aligned"),
+                        plain.format(text=". ")) == {"gea-alignment-wording"}, mark
+    # a struck run is read: it completes the phrase, or stands inside it and the phrase is not there
+    assert failures(plain.format(text="It was perfectly "), marked.format(mark="strike", text="aligned"),
+                    plain.format(text=". ")) == {"gea-alignment-wording"}
+    assert failures(plain.format(text="It was perfectly"), marked.format(mark="strike", text="un"), plain.format(text=" aligned. ")) == set()
 
 
 def test_plan_p_the_prose_bindings_derive_from_the_registered_source_values():
