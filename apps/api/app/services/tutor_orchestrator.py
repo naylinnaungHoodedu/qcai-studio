@@ -241,7 +241,13 @@ class TutorOrchestrator:
         # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41). P2-12-D-18: only
         # while TUTOR_CLAUDE_MODE is grounded does the assistant also get the learner's id, which keys their daily Claude
         # turn count and is never sent.
-        extra = {"principal": user.user_id} if generating else {}
+        # The learner's own message and their earlier ones of the thread choose the lesson passages of that call; the
+        # question it sends is resolved_query.
+        extra = {
+            "principal": user.user_id,
+            "learner_message": payload.message,
+            "previous_messages": self._previous_messages(db, thread),
+        } if generating else {}
         candidate = self.assistant.chat(
             resolved_query,
             lesson_slug=payload.lesson_slug,
@@ -542,6 +548,16 @@ class TutorOrchestrator:
         if previous_user and looks_like_follow_up:
             return f"Previous question: {previous_user}\nFollow-up question: {normalized}", history
         return normalized, history
+
+    @staticmethod
+    def _previous_messages(db: Session, thread: TutorThread) -> list[str]:
+        """The learner's earlier messages of the thread, latest first."""
+        return list(db.scalars(
+            select(TutorMessage.content)
+            .where(TutorMessage.thread_id == thread.id, TutorMessage.role == "user")
+            .order_by(TutorMessage.created_at.desc(), TutorMessage.id.desc())
+            .limit(THREAD_MESSAGES)
+        ).all())
 
     @staticmethod
     def _thread_read(thread: TutorThread) -> TutorThreadRead:

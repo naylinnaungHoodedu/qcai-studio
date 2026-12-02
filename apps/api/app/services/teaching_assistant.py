@@ -20,6 +20,7 @@ an error) is today's containment, unchanged. With the mode off nothing here diff
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 import logging
 from functools import cached_property
@@ -59,10 +60,14 @@ class TeachingAssistantService:
         history: list[AssistantChatMessage] | None = None,
         top_k: int = 4,
         principal: str | None = None,
+        learner_message: str | None = None,
+        previous_messages: Sequence[str] = (),
     ) -> AssistantChatResponse:
         # page_path and history are accepted for interface stability; contained answers do not use them, and neither
         # does the Claude path (no learner state leaves the platform; AC-1-14, R-41). principal only keys the learner's
-        # daily Claude turn count; it is never sent.
+        # daily Claude turn count; it is never sent. learner_message (the message without the orchestrator's follow-up
+        # framing; the message itself by default) and previous_messages (the learner's earlier messages of the thread,
+        # latest first) only choose the lesson passages; the question sent is the sanitised message.
         clean_message = sanitize_user_text(message)
 
         store = self.retrieval_engine.store
@@ -71,7 +76,11 @@ class TeachingAssistantService:
         citations = [native_citation(hit, corpus_version=store.corpus_version, settings=self.settings) for hit in retrieval.results]
 
         if principal is not None and claude_tutor.mode_enabled(self.claude_settings):
-            generated = self._claude_answer(clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval)
+            generated = self._claude_answer(
+                clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval,
+                learner_message=clean_message if learner_message is None else sanitize_user_text(learner_message),
+                previous_messages=previous_messages,
+            )
             if generated is not None:
                 return generated
 
@@ -93,7 +102,8 @@ class TeachingAssistantService:
         response._retrieval = retrieval
         return response
 
-    def claude_passages(self, question: str, lesson_slug: str | None = None) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
+    def claude_passages(self, question: str, lesson_slug: str | None = None,
+                        previous_messages: Sequence[str] = ()) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
         """The passages Claude may read for this question, best first, at most claude_tutor.MAX_PASSAGES: one per selected
         lesson, that lesson's authored text (app.services.tutor_passages; the lesson the learner is on first when it
         matches). Authored lesson text only (the owner's approval covers authored lesson text; P2-12-D-18): every span
@@ -102,7 +112,7 @@ class TeachingAssistantService:
         Each passage comes with the citations of all its spans, which an answer citing the passage cites."""
         store = self.retrieval_engine.store
         selected: list[tuple[list[Citation], claude_tutor.EvidencePassage]] = []
-        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug):
+        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug, previous_messages):
             citations = [self._lesson_citation(store, record, lesson.lesson_slug) for record in lesson.records]
             passage = claude_tutor.EvidencePassage(
                 local_id=f"S{len(selected) + 1}",
@@ -127,8 +137,9 @@ class TeachingAssistantService:
         )
         return native_citation(result, corpus_version=store.corpus_version, settings=self.settings)
 
-    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval) -> AssistantChatResponse | None:
-        selected = self.claude_passages(question, lesson_slug)
+    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval, learner_message: str,
+                       previous_messages: Sequence[str]) -> AssistantChatResponse | None:
+        selected = self.claude_passages(learner_message, lesson_slug, previous_messages)
         outcome = claude_tutor.answer(
             question,
             [passage for _, passage in selected],

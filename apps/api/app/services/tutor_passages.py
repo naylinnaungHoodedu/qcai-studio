@@ -13,21 +13,21 @@ answers from them or abstains.
 
   * course word: a word of an authored lesson (its title or text, the template's own labels such as "Key note:" not
     counted), lightly stemmed (singular and plural, -ing, -ed, -ation, -ise and -ize spellings meet), of two or more
-    characters, that is no function word and does not only ask for an explanation (FUNCTION_WORDS, FRAMING_WORDS);
+    characters, that is no function word (FUNCTION_WORDS);
   * rank: each course word of the question a lesson holds counts its inverse document frequency over the lessons (a word
     every lesson uses counts almost nothing), a little more when the lesson repeats it, again in the lesson's title, and
     again for each pair of consecutive question words it holds in that order; no module boost;
   * cut: at most claude_tutor.MAX_PASSAGES lessons, and only those scoring at least RELATIVE_CUT of the best one; the
-    lesson the learner is on comes first when it matches and is a strong match (among the best MAX_PASSAGES by score, or
-    at least PROMOTE_SHARE of the best score);
+    lesson the learner is on comes first when it scores at least PROMOTE_SHARE of the best one;
   * "this lesson", "this module", "this page" (or "the current ..."): the lesson the learner is on, sent first; the
     question's other words are judged as above. Without a current lesson such a question selects nothing;
-  * follow-up (the orchestrator's framing, "Previous question: ...", "Follow-up question: ..."; its labels are never
-    scored): decided on its own words. One that shares a course word ("does noise make it worse?") keeps the previous
-    topic and adds its own: the lessons of both in turn, the previous question's best first. One that only refers back
-    (refers_back: "why?", "give me an example", "is it safe?") selects what the previous question selects. Any other
-    ("and Germany?", "What is 2+2?"), and one about this lesson, is a new question. "Is it raining?" has the form of "Is
-    it safe?", so after a course question it selects that question's lessons, and Claude declines.
+  * follow-up (any message after another in the thread, whatever its length): decided on its own words, the previous
+    question being the thread's last one that does not itself only refer back. One that only refers back (refers_back:
+    pronouns, function words and generic words, none of them a word of a lesson title: "why?", "what are the benefits?",
+    "is it safe?") selects what the previous question selects. One that shares a course word ("does noise make it
+    worse?") keeps the previous topic and adds its own: the lessons of both in turn, the previous question's best first.
+    Any other ("and Germany?", "is it raining?"), and one about this lesson, is a new question. The previous questions
+    only decide the selection: the question sent is the orchestrator's resolved one.
 
 Each selected lesson is sent as one passage: its authored text, rebuilt from its span registry records in order
 (overlaps merged, never a character that is not in a verified span), each record checked first (public plane, authored
@@ -39,6 +39,7 @@ it cites exactly the text it was given.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import zip_longest
 import math
@@ -54,11 +55,8 @@ from app.services.spans import content_hash
 
 # A selected lesson scores at least this share of the best lesson's score.
 RELATIVE_CUT = 0.25
-# The current lesson comes first when it scores at least this share of the best (or is among the best by score).
-PROMOTE_SHARE = 0.5
-# The orchestrator's framing of a follow-up (TutorOrchestrator._resolve_query); its labels are never scored.
-PREVIOUS_LABEL = "Previous question: "
-FOLLOW_UP_LABEL = "\nFollow-up question: "
+# The current lesson comes first when it scores at least this share of the best.
+PROMOTE_SHARE = 2 / 3
 # The labels of the authored text template (spans.authored_body): not words of a lesson.
 _LABEL = re.compile(r"^(?:Key idea|Key note|Formula or diagram prompt|Learner question): ", flags=re.M)
 _LEARNER_QUESTION = re.compile(r"^Learner question: .*$", flags=re.M)
@@ -86,6 +84,8 @@ def stem(word: str) -> str:
     if len(word) == 4 and word.endswith("s") and word[2] not in _VOWELS and word[2] != "s":
         return word[:-1]
     for suffix, replacement in _SUFFIXES:
+        if suffix.startswith("ation") and word.endswith(suffix) and len(word) - len(suffix) < 3:
+            continue  # station, nation and ration are no forms of state or rate
         if len(word) >= 5 and word.endswith(suffix) and not word.endswith("ss"):
             if suffix == "es" and not word.endswith(_ES_PLURAL):
                 suffix, replacement = "s", ""
@@ -102,20 +102,49 @@ FUNCTION_WORDS = QUERY_STOPWORDS | frozenset("""
     several since though unless whether within
     cant couldn didnt doesnt dont hadn hasn haven im isnt ive shouldn thats wasn weren whats wouldn
     """.split())
-# Words that only ask for an explanation or speak about the one just given, a closed set in three kinds: what the learner
-# asks for, how it should be said, and how the learner took it. They name no subject, so a follow-up made of them and
-# function words refers back, and alone they make no course question. A word that can be a subject of the course
-# ("noise", "practice", "context") does not belong here; a lesson word outside the set keeps the topic by itself.
-FRAMING_WORDS = frozenset("""
-    answer clarify continue define definition detail details difference elaborate example examples expand explanation
-    meaning rephrase repeat show summarise summarize summary reason reasons word words
-    brief briefly deeper easier plain short shorter simple simpler simplify simply
-    confused understand understood sorry sure
+# Generic words, read only by refers_back: they name no subject, so a follow-up made of them and function words speaks of
+# what was just said. They are never taken out of a lesson's words or of a question's: a question on its own that uses one
+# a lesson uses ("How does explanation work?") shares a course word. Classes of general English, in order: what one asks
+# of a subject, how one judges it, what is done with it, the most common verbs, interjections and chat shorthand, and how the answer should be
+# said or was taken. No word for a person, place, thing, date or activity belongs here, so "is it raining?" and "who is
+# their king?" are new questions.
+GENERIC_WORDS = frozenset("""
+    advantage alternative analogy answer aspect basics benefit catch cause comparison conclusion consequence con cons
+    definition detail difference difficulty disadvantage downside drawback effect evidence example exception explanation
+    fact feature formula gist goal idea illustration impact implication importance insight interpretation intuition issue
+    key kind limitation limit meaning mistake notion objection origin outcome overview part picture point problem
+    pro pros proof purpose question reason relevance remedy result second sense significance solution
+    sort statement step strength summary takeaway term topic trick type upside variant version weakness word workaround
+
+    accurate actual actually bad beneficial best better big certain clear common complete complicated confusing correct
+    critical current dangerous different difficult easy effective essential exact exactly expensive false general
+    generally good great harmful hard harder helpful important impossible inevitable interesting large main major minor
+    necessary new normal obvious obviously particular permanent possible practical precise rare real relevant right risky
+    safe serious severe significant similar simple small special specific strange technical temporary true typical
+    unavoidable unusual useful useless usual usually valid worse worst worth wrong
+    already anymore currently forever recently today
+
+    affect apply arise avoid become begin change check come compare depend detect determine differ end exist fail find fix
+    follow go handle happen help improve increase involve look lower matter measure notice occur overcome
+    call leave feel seem take ask
+    prevent recognise reduce relate remove replace resolve solve start stop think try verify
+
+    ah aha alright awesome cool damn eh excellent exciting fascinating fine haha hm hmm huh lol neat nice nope
+    oops ooh omg perfect sorry sure uh um umm whoa wow yeah yep
+    btw eg etc idk ie imo tbh tldr wdym wtf pls plz thx
+
+    clarify continue define elaborate expand list outline repeat rephrase restate show simplify specify summarise translate
+    again bit brief briefly concise deeper easier elementary formal formally informal intuitive intuitively layman line
+    little longer lot paragraph plain previous sentence short shorter simpler simply slow slower slowly
+    beginner confused lost puzzled stuck unclear understand understood unsure
     """.split())
-
-
-# The pronouns that refer to what was just said.
-BACK_REFERENCES = frozenset("it its this that these those they them their".split())
+# "in English", "in plain French": the language of the answer.
+_ANSWER_LANGUAGE = re.compile(
+    r"\bin\s+(?:(?:plain|simple)\s+)?(?:arabic|bengali|burmese|cantonese|chinese|dutch|english|french|german|greek|hebrew"
+    r"|hindi|indonesian|italian|japanese|korean|malay|mandarin|persian|polish|portuguese|russian|spanish|swahili|swedish"
+    r"|tamil|thai|turkish|ukrainian|urdu|vietnamese)\b", flags=re.I)
+# With the forms of the function words themselves ("is it needed?").
+_GENERIC_STEMS = frozenset(stem(word) for word in GENERIC_WORDS | {word for word in FUNCTION_WORDS if len(word) >= 3})
 
 
 def _tokens(text: str) -> list[str]:
@@ -125,15 +154,14 @@ def _tokens(text: str) -> list[str]:
 
 
 def words(text: str) -> list[str]:
-    """The words of a text that are no function or framing words."""
-    return [word for word in _tokens(text) if word not in FUNCTION_WORDS and word not in FRAMING_WORDS]
+    """The words of a text that are no function words."""
+    return [word for word in _tokens(text) if word not in FUNCTION_WORDS]
 
 
 def refers_back(text: str) -> bool:
-    """Whether a follow-up with no course word is only about what was just said: it has no words of its own ("why?", "give
-    me an example"), or a pronoun and the one word said of it ("is it safe?", "how do I avoid that?")."""
-    own = words(text)
-    return not own or (len(own) == 1 and not BACK_REFERENCES.isdisjoint(_tokens(text)))
+    """Whether a follow-up is only about what was just said: every word of it is a pronoun or another function word, a
+    generic word or the language to answer in ("why?", "give me an example", "is it safe?", "in plain English?")."""
+    return all(stem(word) in _GENERIC_STEMS for word in words(_ANSWER_LANGUAGE.sub(" ", text)))
 
 
 def terms(text: str) -> list[str]:
@@ -173,15 +201,6 @@ def _merged_text(records: list[Any]) -> tuple[str, list[Any]]:
     return text, kept
 
 
-def learner_questions(question: str) -> tuple[str, str | None]:
-    """(the learner's question, the previous question or None): the orchestrator's follow-up framing taken apart, its
-    labels dropped; any other text is the learner's question as it is."""
-    if question.startswith(PREVIOUS_LABEL) and FOLLOW_UP_LABEL in question:
-        previous, _, follow_up = question[len(PREVIOUS_LABEL):].rpartition(FOLLOW_UP_LABEL)
-        return follow_up, previous
-    return question, None
-
-
 class LessonPassageIndex:
     """The authored lessons of one course store, ready to rank."""
 
@@ -210,6 +229,7 @@ class LessonPassageIndex:
             lessons.append(LessonPassage(slugs[key], title, tuple(kept), text, Counter(terms(title)), Counter([*body, *once]),
                                          frozenset(zip(body, body[1:]))))
         self.lessons = tuple(lessons)
+        self.title_terms = frozenset(term for lesson in lessons for term in lesson.title_terms)
         count = len(self.lessons)
         frequency = Counter(term for lesson in self.lessons for term in set(lesson.title_terms) | set(lesson.body_terms))
         # BM25's smoothed inverse document frequency: positive, and near zero for a word every lesson uses.
@@ -245,23 +265,30 @@ class LessonPassageIndex:
         best = max((score for score, _ in scored), default=0.0)
         ranked = sorted((item for item in scored if item[0] >= RELATIVE_CUT * best), key=lambda item: -item[0])
         position = next((place for place, item in enumerate(ranked) if item[1].lesson_slug == lesson_slug), None)
-        if position is not None and (position < claude_tutor.MAX_PASSAGES or ranked[position][0] >= PROMOTE_SHARE * best):
+        if position is not None and ranked[position][0] >= PROMOTE_SHARE * best:
             ranked.insert(0, ranked.pop(position))
         lessons = [lesson for _, lesson in ranked]
         if about_current:
             lessons = current + lessons
         return list(dict.fromkeys(lessons))[: claude_tutor.MAX_PASSAGES]
 
-    def select(self, question: str, lesson_slug: str | None = None, limit: int = claude_tutor.MAX_PASSAGES) -> list[LessonPassage]:
-        """The lessons to send for the orchestrator's resolved question, at most claude_tutor.MAX_PASSAGES."""
-        own, previous = learner_questions(question)
-        lessons = self._ranked(own, lesson_slug)
-        if previous is not None and not _THIS_LESSON.search(own):
-            if lessons:
-                pairs = zip_longest(self._ranked(previous, lesson_slug), lessons)
+    def _only_refers_back(self, message: str) -> bool:
+        """Whether a message only refers back; never one about this lesson or with a word of a lesson title."""
+        return (refers_back(message) and _THIS_LESSON.search(message) is None
+                and self.title_terms.isdisjoint(terms(message)))
+
+    def select(self, question: str, lesson_slug: str | None = None, previous: Sequence[str] = (),
+               limit: int = claude_tutor.MAX_PASSAGES) -> list[LessonPassage]:
+        """The lessons to send for the learner's message, at most claude_tutor.MAX_PASSAGES. previous is the learner's
+        earlier messages of the thread, latest first."""
+        lessons = self._ranked(question, lesson_slug)
+        topic = next((message for message in previous if not self._only_refers_back(message)), None)
+        if topic is not None and _THIS_LESSON.search(question) is None:
+            if self._only_refers_back(question):
+                lessons = self._ranked(topic, lesson_slug)
+            elif lessons:
+                pairs = zip_longest(self._ranked(topic, lesson_slug), lessons)
                 lessons = [lesson for pair in pairs for lesson in pair if lesson is not None]
-            elif refers_back(own):
-                lessons = self._ranked(previous, lesson_slug)
         return list(dict.fromkeys(lessons))[: max(min(limit, claude_tutor.MAX_PASSAGES), 0)]
 
 

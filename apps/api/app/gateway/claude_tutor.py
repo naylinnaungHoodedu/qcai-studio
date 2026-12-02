@@ -23,7 +23,8 @@ Gates, in order; the first that fails makes no call and returns None:
      authored lessons selects none and makes no call; one that shares at least one selects the best-matching lessons,
      so an off-topic question that shares one makes a call, in which the prompt makes Claude abstain; "this lesson"
      means the learner's current lesson, and a question about it without one selects none; a follow-up keeps the
-     previous question's lessons when it shares a course word or only refers back, else it is a new question),
+     previous question's lessons when it shares a course word or only refers back, whatever its length, else it is a
+     new question),
      each passage one lesson's authored text of at most MAX_PASSAGE_CHARS,
      and at most MAX_PASSAGES (4) of them are sent whatever top_k the request asked for;
   8. the learner's daily Claude turns (TUTOR_CLAUDE_PRINCIPAL_DAILY_TURNS) and the shared daily cost cap
