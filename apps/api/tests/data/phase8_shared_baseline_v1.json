@@ -3360,7 +3360,7 @@
       "_fidelity_failures": "381b15bae8f28c22d68b3f40f4109951a9f1f8bbcb11faa9b4228d3e7656228c",
       "test_plan_p_the_fidelity_check_reads_text_in_every_container": "1a22c22978117313a2c5c570171285ffd0da5807227ab62dbbebe3e9ac309a8b",
       "test_plan_p_the_fidelity_check_refuses_content_it_cannot_read_as_plain_text": "4385567eb718e79322922b546fc6bc384d4790de1c59f0b0124158d5686f953a",
-      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "a3fa62462db443c133d20dc830778c0895caa09995571146445d4bc2d11b0112"
+      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "4369cba2778c0e117d702ee28ab9d6c1ebbe854de522e0112d65b3e732c502b7"
     },
     "test_phase9_acceptance.py": {
       "API_ROOT": "3d09c5f54908832250e26f5bac405335d81b711a2a2507aa249f4024d2b862c8",
@@ -5257,7 +5257,7 @@
       "test_plan_d_five_tool_servers_have_versioned_contracts_and_the_learner_server_is_hidden": "eca64af351b5b9b5fbce5e2d0e20cb16a0e14c6d96c2609cad31c08e11d2fc9b",
       "test_plan_i_ready_reports_package_v4_and_the_gateway_state_and_no_per_run_outcome": "8678c8fac5514631f1e15880121e6fa47698be90d403b6b1fdcdc1a62143a03a",
       "test_plan_i_v2_metrics_report_completion_time_degraded_p95_cost_and_the_budget_event": "a81b597408423012a9446502ea659de8362524ce50c79b62d354e51888cc89fb",
-      "test_freeze_public_payloads_with_shipped_non_development_settings_are_byte_identical_to_phase_4": "9f1cbba9328c00a6bef2c5150fd1f7e52c03d935e1473347e4894f2b176ee6d4",
+      "test_freeze_public_payloads_with_shipped_non_development_settings_are_byte_identical_to_phase_4": "2672abd796fd29ee13f2c3c5cf15d5292c19775097fd50946f234361e699cca7",
       "test_invariant_3_v2_never_overwrites_a_v1_hard_fail": "ab7506740071be09dcee3823b6574f0fa1bd08d44d30458c3268e7bc4853f2c8",
       "test_invariant_4_distinct_families_equal_votes": "5cfb0debb01b8d189587257835f08d96f28998bd62373e27e230302b1faa0618",
       "test_invariant_6_no_v2_delivery_without_a_completed_passing_vote": "654e9585e2e24146bd672e9a6d332c1318afa720e93656bbdda44b452c435f0e",
