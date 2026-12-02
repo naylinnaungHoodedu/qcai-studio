@@ -1464,7 +1464,8 @@ def test_only_the_gateway_imports_the_sdk():
 ONE_WORD_OFF_TOPIC = ["How loud is the noise of a jet engine?", "Tell me a joke about finance",
                       "How do I route traffic on my home network router?", "What is the best pizza topping?",
                       "What time is it?", "Write a poem about noise", "What is the stock price of Apple?",
-                      "Who won the football match yesterday?"]
+                      "Who won the football match yesterday?", "What is the best paper?", "How do I fit my finance?",
+                      "Is industry hard?", "Which vision test is best?"]
 
 
 # Short off-topic follow-ups each of which shares one word with some lesson ("finance", "noise", "best", "time").
@@ -1512,7 +1513,8 @@ def test_an_on_topic_follow_up_selects_the_previous_questions_lessons_only():
     store = _governed_engine().store
     service = _governed_service(FakeAnthropicClient())
     plain = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("What is a barren plateau?")]
-    for follow_up in ["why?", "Why?", "explain more", "and in practice?"]:
+    for follow_up in ["why?", "Why?", "explain more", "and in practice?", "What causes it?", "How do we avoid it?",
+                      "Can you simplify that?"]:
         framed = [_lesson_of(store, passage.span_id)
                   for _, passage in service.claude_passages(_framed("What is a barren plateau?", follow_up))]
         assert framed == plain, follow_up
@@ -1650,6 +1652,7 @@ def test_a_new_course_question_in_a_thread_is_scored_on_its_own_words():
     ("What are industry use cases of quantum computing?", "industry-use-cases"),
     ("What is quantum computing?", "nisq-reality-overview"),
     ("What is option pricing?", FINANCE_LESSON),
+    ("What is coherence time?", "introduction-to-hardware-constrained-learning"),
 ])
 @pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
 def test_short_course_questions_send_the_lesson_that_answers_them(question, lesson, slug):

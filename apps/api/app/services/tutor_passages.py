@@ -19,13 +19,13 @@ This selector ranks lessons instead, over the authored lesson spans only (never 
     lesson the previous question selects holds ("what about noise?"); otherwise it is a new question, scored alone. So
     an off-topic follow-up selects nothing after an on-topic question too, even sharing a course word with some lesson;
   * course question: a question selects anything only when one lesson holds at least two of its distinctive words
-    (its only one, when it has one), or when every distinctive word is a course word and a lesson's title holds one of
-    them ("Why is routing hard?"). A word that (almost) every lesson uses ("quantum"), the course's subject
-    ("computing", when the question has another distinctive word), a word that only frames a question ("stand for",
-    "define", "example") and an everyday word the lessons use only in passing ("time", "best") are not distinctive; a
-    word no lesson uses is. So a question with no course word, or sharing only one course word with any lesson ("a joke
-    about finance", "the noise of a jet engine"), selects nothing and makes no call; an off-topic one that shares two
-    may still make one, and the prompt then makes Claude abstain;
+    (its only one, when it has one). A word that (almost) every lesson uses ("quantum"), the course's subject
+    ("computing", when the question has another distinctive word) and a word that only frames a question ("stand for",
+    "define", "what causes") are not distinctive; a word no lesson uses is, and so is an everyday word ("time", "best"),
+    which a lesson holds only beside another word of the question ("coherence time"). So a question with no course
+    word, or with several distinctive words of which no lesson holds two ("a joke about finance", "the noise of a jet
+    engine"), selects nothing and makes no call. An off-topic one that shares two with one lesson, or whose only
+    distinctive word is in a lesson ("Are you human?"), may still make one, and the prompt then makes Claude abstain;
   * floor: in a course question, a lesson qualifies with a summed weight of at least MIN_LESSON_SCORE and at least one
     of the question's distinctive words (the routing lesson holds "routing", not "qubit", and answers "What is qubit
     routing?");
@@ -100,12 +100,13 @@ def stem(word: str) -> str:
 # Words that frame a question rather than name its subject ("What does NISQ stand for?", "Define decoherence", "Give an
 # example of ..."): still scored, never counted as one of the question's distinctive words.
 FRAME_TERMS = frozenset(stem(word) for word in """
-    affect affects answer basic basically briefly call called concept context define defined definition detail details
+    affect affects answer avoid avoided basic basically briefly call called cause caused causes concept context define defined definition detail details
     difference differences example examples happen happens idea important meaning matter overview purpose refer refers
-    practice role simple simply stand stands summarise summarize summary term terms word words
+    practice role simpler simple simplify simply stand stands summarise summarize summary term terms word words
     """.split())
-# Everyday words the lessons use only in passing ("coherence time", "is best interpreted"): still scored, never
-# distinctive, and a follow-up that names one is not a continuation of the previous question ("What time is it?").
+# Everyday words the lessons use only in passing ("interaction time often matters", "is best interpreted"): distinctive,
+# but a lesson holds one only beside another word of the question ("coherence time"), so "What time is it?" and "What is
+# the best paper?" are not course questions.
 EVERYDAY_TERMS = frozenset(stem(word) for word in "best better time times".split())
 # The course's subject ("quantum computing"): distinctive only when a question has no other distinctive word ("What is
 # quantum computing?"); else it would make "How is quantum computing used in finance?" need a lesson that says both.
@@ -215,30 +216,25 @@ class LessonPassageIndex:
 
     def distinctive(self, sequence: list[str]) -> set[str]:
         """The distinctive words of a question: every word but those (almost) every lesson uses, those that only frame a
-        question, everyday words and, when another word is left, the course's subject; a word no lesson uses is
-        distinctive (it is what makes "the noise of a jet engine" not a course question)."""
+        question and, when another word is left, the course's subject; a word no lesson uses is distinctive (it is what
+        makes "the noise of a jet engine" not a course question)."""
         words = {term for term in sequence
-                 if term not in FRAME_TERMS and term not in EVERYDAY_TERMS
-                 and (term not in self.idf or self.idf[term] >= UBIQUITOUS_IDF)}
+                 if term not in FRAME_TERMS and (term not in self.idf or self.idf[term] >= UBIQUITOUS_IDF)}
         return words - SUBJECT_TERMS if words - SUBJECT_TERMS else words
 
-    @staticmethod
-    def _holds(lesson: LessonPassage, term: str) -> bool:
-        return bool(lesson.body_terms.get(term) or lesson.title_terms.get(term))
+    def _held(self, lesson: LessonPassage, sequence: list[str]) -> set[str]:
+        """The question's distinctive words that a lesson holds; an everyday word only beside another word of the
+        question, in the same order ("coherence time")."""
+        paired = {term for pair in zip(sequence, sequence[1:]) if pair in lesson.body_pairs for term in pair}
+        return {term for term in self.distinctive(sequence)
+                if (lesson.body_terms.get(term) or lesson.title_terms.get(term))
+                and (term not in EVERYDAY_TERMS or term in paired)}
 
     def is_course_question(self, sequence: list[str]) -> bool:
         """Whether one lesson holds at least MIN_MATCHED_TERMS of the question's distinctive words (its only one, when
-        it has one), or every distinctive word is a course word and a lesson's title holds one of them ("Why is routing
-        hard?"): one shared course word beside a word no lesson uses ("a joke about finance") is not a course
-        question."""
-        words = self.distinctive(sequence)
-        if not words:
-            return False
-        need = min(MIN_MATCHED_TERMS, len(words))
-        if any(sum(1 for term in words if self._holds(lesson, term)) >= need for lesson in self.lessons):
-            return True
-        return all(term in self.idf for term in words) and any(
-            lesson.title_terms.get(term) for lesson in self.lessons for term in words)
+        it has one): one shared course word among others ("a joke about finance") does not make a course question."""
+        need = min(MIN_MATCHED_TERMS, len(self.distinctive(sequence)))
+        return need > 0 and any(len(self._held(lesson, sequence)) >= need for lesson in self.lessons)
 
     def _sequence(self, question: str) -> list[str]:
         """The words to score: the learner's own question. A framed follow-up is decided on its own words: it is scored
@@ -252,11 +248,9 @@ class LessonPassageIndex:
         if previous is None:
             return own
         before = terms(previous)
-        words = self.distinctive(own)
-        if not words:
-            return own if any(term in EVERYDAY_TERMS for term in own) else before + own
-        if self.is_course_question(own) and any(
-                self._holds(lesson, term) for _, _, lesson in self._ranked(before) for term in words):
+        if not self.distinctive(own):
+            return before + own
+        if self.is_course_question(own) and any(self._held(lesson, own) for _, _, lesson in self._ranked(before)):
             return before + own
         return own
 
@@ -267,10 +261,9 @@ class LessonPassageIndex:
         rank the one lesson that says "quantum computing" first)."""
         if not self.is_course_question(sequence):
             return []
-        words = self.distinctive(sequence)
-        ignore = SUBJECT_TERMS - words
+        ignore = SUBJECT_TERMS - self.distinctive(sequence)
         qualified = [(score, index, lesson) for index, lesson in enumerate(self.lessons)
-                     if any(self._holds(lesson, term) for term in words)
+                     if self._held(lesson, sequence)
                      and (score := self._score(lesson, sequence, ignore)) >= MIN_LESSON_SCORE]
         if not qualified:
             return []
