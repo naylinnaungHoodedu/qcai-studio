@@ -202,8 +202,8 @@ def test_the_approved_floor_did_not_lower_recall_on_the_pre_migration_search():
 
 
 # V1-R2-03: calibrate_abstention.py describes the governed configuration it measures (the span-bearing view of the
-# committed manifest), not the pre-V-1 manifest. The committed record keeps the pre-V-1 string until it is next
-# regenerated with a package bump; --check accepts exactly that string, for governed_as_configured only.
+# committed manifest), not the pre-V-1 manifest. The record regenerated with package v10 (R-18) carries that description,
+# so --check no longer accepts the pre-V-1 string, nor any other.
 CALIBRATION_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "calibrate_abstention.py"
 CALIBRATION_RECORD = Path(__file__).resolve().parents[3] / "docs" / "evaluation" / "phase2" / "calibration_record_v1.json"
 
@@ -224,23 +224,14 @@ def test_calibration_script_writes_the_span_view_description():
     assert "zero approved" not in script.GOVERNED_DESCRIPTION
 
 
-def test_calibration_check_accepts_only_the_legacy_governed_string():
+def test_calibration_record_and_check_carry_only_the_span_view_description():
     script = _calibration_script()
     committed = json.loads(CALIBRATION_RECORD.read_text(encoding="utf-8"))
     governed = next(config for config in committed["configurations"] if config["name"] == "governed_as_configured")
-    assert governed["description"] == script.LEGACY_GOVERNED_DESCRIPTION
+    assert governed["description"] == script.GOVERNED_DESCRIPTION
 
-    fresh = copy.deepcopy(committed)
-    next(config for config in fresh["configurations"] if config["name"] == "governed_as_configured")["description"] = (
-        script.GOVERNED_DESCRIPTION)
-    assert script._strip_volatile(committed) == script._strip_volatile(fresh)
-
-    other = copy.deepcopy(committed)
-    next(config for config in other["configurations"] if config["name"] == "governed_as_configured")["description"] = "x"
-    assert script._strip_volatile(other) != script._strip_volatile(fresh)
-
-    renamed = copy.deepcopy(committed)
-    for config in renamed["configurations"]:
-        if config["name"] != "governed_as_configured":
-            config["description"] = script.LEGACY_GOVERNED_DESCRIPTION
-    assert script._strip_volatile(renamed) != script._strip_volatile(committed)
+    for description in ("committed manifest, D-31: zero approved; authored spans only", "x"):
+        other = copy.deepcopy(committed)
+        next(config for config in other["configurations"] if config["name"] == "governed_as_configured")["description"] = (
+            description)
+        assert script._strip_volatile(other) != script._strip_volatile(committed)

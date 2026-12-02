@@ -43,6 +43,86 @@
    "phrase": "perfectly aligned",
    "source_value": "GEA = 0.40",
    "authority": "plan F-7 (E-30): \"\\\"perfectly aligned\\\" where GEA = 0.40\""
+  },
+  {
+   "id": "quen-encoder-only-external-fp-rate",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "kind": "number",
+   "location": {
+    "table": 4,
+    "row": 1,
+    "column": 5
+   },
+   "row_label": "Quantum Encoder Only",
+   "column_label": "External FP Rate",
+   "source_value": "1.583",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the QUEN prose comparator; proceedings Table 3 (external, ADAM), Quantum Encoder Only FP rate 1.583"
+  },
+  {
+   "id": "qgshap-ba2motif-gea",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "kind": "number",
+   "location": {
+    "table": 6,
+    "row": 4,
+    "column": 5
+   },
+   "row_label": "QGSHAP (Proposed)",
+   "column_label": "GEA",
+   "source_value": "0.40",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): proceedings Table 1 (QGShap), BA2-Motif GEA 0.40, equal to SubgraphX"
+  },
+  {
+   "id": "quen-external-prose",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "kind": "bound_statement",
+   "location": {
+    "paragraph": 49,
+    "anchor": "QUEN"
+   },
+   "statement": [
+    "On the external ADAM dataset",
+    "QUEN's false positive rate was",
+    {
+     "entry": "quen-external-fp-rate"
+    },
+    "against",
+    {
+     "entry": "quen-encoder-only-external-fp-rate"
+    },
+    "for the Quantum Encoder Only variant",
+    "at a sensitivity of",
+    {
+     "entry": "quen-external-sensitivity"
+    }
+   ],
+   "source_value": "ADAM (external): QUEN FP rate 1.143 against 1.583 (Quantum Encoder Only), at sensitivity 0.828",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the prose under the QUEN table restated with FP rate 1.143 at sensitivity 0.828; proceedings Table 3 (external, ADAM)"
+  },
+  {
+   "id": "gea-measured-values",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "kind": "bound_statement",
+   "location": {
+    "paragraph": 68,
+    "anchor": "GEA"
+   },
+   "statement": [
+    "Its GEA",
+    "the Jaccard similarity between predicted and ground-truth important nodes",
+    "was",
+    {
+     "entry": "qgshap-ba2motif-gea"
+    },
+    "on BA2-Motif",
+    "equal to SubgraphX",
+    "on the Bridge dataset it was",
+    {
+     "value": "1.00"
+    }
+   ],
+   "source_value": "QGSHAP GEA 0.40 on BA2-Motif (equal to SubgraphX); 1.00 on Bridge",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the \"perfectly aligned\" GEA wording replaced by the measured GEA; proceedings Table 1 (QGShap): BA2-Motif 0.40, Bridge 1.00"
   }
  ]
 }
