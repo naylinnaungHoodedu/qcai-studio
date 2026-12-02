@@ -1171,11 +1171,14 @@ def test_record_version_is_above_11a_and_every_version_reads():
 
 
 def test_the_committed_2026_11_18_record_stays_readable():
-    # The four committed records (2026-11-17/18) predate record_version: they read as version 1, kind deployment, with
+    # The four records of 2026-11-17/18 predate record_version: they read as version 1, kind deployment, with
     # slice 11-E's fields "not recorded", never as a failure, and the rollback still plans over them.
     rollback = _load_rollback()
     directory = REPO_ROOT / "deploy" / "records"
-    records = rollback.load_records(directory)
+    committed = rollback.load_records(directory)
+    for name, entry in committed:  # every later release's record reads as well
+        assert rollback.record_version(name, entry) >= 1 and rollback.record_kind(name, entry) in rollback.RECORD_KINDS, name
+    records = [(name, entry) for name, entry in committed if name < "2026-11-19"]
     assert [name for name, _ in records] == ["2026-11-17T124046Z.json", "2026-11-17T144502Z.json", "2026-11-18T051305Z.json",
                                              "2026-11-18T063307Z.json"]
     name, newest = records[-1]

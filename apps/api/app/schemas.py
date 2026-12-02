@@ -32,6 +32,16 @@ class SourceAsset(BaseModel):
     size_bytes: int | None = None
     download_url: str | None = None
     description: str | None = None
+    # V-1 (W-1 label; P2-12-D-14, P2-12-D-15): a served video's AI-generation disclosure and content hash. Omitted when
+    # None, so a document's body (and every body before V-1) keeps its keys byte for byte.
+    ai_generated: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    disclosure: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    generation_tool: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # G5.2 (post-release review of V-1): the primary-source references shown beside a video's label in the source panel;
+    # basis "named" (what the video summarises) or "course" (not stated for the video: the course's primary sources).
+    primary_sources: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    primary_sources_basis: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Citation(BaseModel):
@@ -166,6 +176,9 @@ class LessonDetail(BaseModel):
     sections: list[LessonSection]
     source_assets: list[SourceAsset]
     video_asset: SourceAsset | None = None
+    # V-1: the lesson's companion videos (the documentaries V13-V15), beside its one primary video_asset. Omitted when
+    # empty, so a lesson body without one keeps its keys.
+    companion_videos: list[SourceAsset] = Field(default_factory=list, exclude_if=lambda value: not value)
     chapters: list[VideoChapter] = Field(default_factory=list)
     flashcards: list[Flashcard] = Field(default_factory=list)
     quiz_questions: list[QuizQuestion] = Field(default_factory=list)
@@ -366,6 +379,9 @@ class AssistantChatResponse(BaseModel):
     # Never serialised: the turn's ledger and shadow follow-ups, and the retrieval behind a contained answer.
     _followups: Any = PrivateAttr(default=None)
     _retrieval: Any = PrivateAttr(default=None)
+    # Never serialised: the validated Claude outcome behind a provider "anthropic" candidate (P2-12-D-18). The
+    # orchestrator delivers such a candidate only when this is set and TUTOR_CLAUDE_MODE is grounded.
+    _claude: Any = PrivateAttr(default=None)
 
 
 class TutorTurnRequest(BaseModel):
@@ -466,6 +482,9 @@ class TutorMessageRead(BaseModel):
     # Phase 4 (V1.7, AC-4-6): on a stored reply whose quoted passages conflict, their labels (the evidence panel's
     # rule over the reply's turn's citations); omitted otherwise, so the message keeps its keys.
     conflicts: list[EvidenceConflict] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # P2-12-D-18: "anthropic" on a stored reply that Claude generated (its turn's provider), so the thread read labels it
+    # again; omitted otherwise, so every other message keeps its keys.
+    generated_by: Literal["anthropic"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TutorThreadDetail(TutorThreadRead):

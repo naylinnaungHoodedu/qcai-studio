@@ -381,7 +381,9 @@ def _phase11_map_problems(strategy: str, modules: set[str]) -> list[str]:
             problems.append(f"{module}: no entry in the Phase 11 map")
             continue
         entry = added.split(f"`{module}` (", 1)[1].split("); `apps/", 1)[0].split("); `evaluation/", 1)[0]
-        if not re.match(r"slice 11-[0A-F]\b", entry) or len(entry) < 120:
+        # A module that no slice adds but an owner decision of the Phase 11 window does (the Claude tutor, P2-12-D-18)
+        # names that decision instead of a slice.
+        if not re.match(r"(?:slice 11-[0A-F]|owner decision P2-12-D-\d+)\b", entry) or len(entry) < 120:
             problems.append(f"{module}: its entry names no slice or does not say what it proves")
     return problems
 
@@ -459,7 +461,8 @@ def test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_
     from app.core import log_events
 
     config = (REPO_ROOT / "apps" / "api" / "app" / "core" / "config.py").read_text(encoding="utf-8")
-    assert "RATE_LIMIT_STORAGE=memory is refused outside development" in config and "ASSET_SOURCE=mount has no reader" in config
+    # V-1 (P2-12-D-15) replaced the 11-A refusal of every ASSET_SOURCE=mount with design E14's rule.
+    assert "RATE_LIMIT_STORAGE=memory is refused outside development" in config and "ASSET_SOURCE=mount needs SOURCE_MEDIA_ROOT" in config
     assert "db.schema.web_vitals_deduplicated" in log_events.EVENTS
     # The recovery summary pauses the retention job before the restore, as the DR runbook's order does.
     assert "Recovery follows `disaster-recovery.md`: pause the retention job first; restore to a new instance" in deployment

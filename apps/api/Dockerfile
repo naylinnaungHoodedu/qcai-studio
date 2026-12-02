@@ -27,9 +27,9 @@ COPY --chown=qcai:qcai docs/evaluation/phase7/golden_set_v1.json ./docs/evaluati
 # %(here)s/alembic, and alembic/env.py imports the app from /app (infra/cloudrun/disaster-recovery.md).
 COPY --chown=qcai:qcai apps/api/alembic ./alembic
 COPY --chown=qcai:qcai apps/api/alembic.ini ./alembic.ini
-# No source asset goes in the image: a governed build serves only what the manifest approves, and none is
-# approved (Decision P1-D-07, D-31; AC-1-5: "neither served nor packaged"). An approved asset gets a delivery
-# path when D-02 approves it (D-10).
+# No source asset goes in the image: a governed build serves only what the manifest approves (Decision P1-D-07,
+# D-31; AC-1-5: "neither served nor packaged"). Approved videos are served from the read-only media mount
+# (ASSET_SOURCE=mount, SOURCE_MEDIA_ROOT; V-1, P2-12-D-15), never from the image.
 
 # The commit this image was built from, reported by /health and /ready (AC-1-7). Last, so a new commit
 # rebuilds only this layer. Cloud Build passes it (infra/cloudbuild/api-image.yaml).

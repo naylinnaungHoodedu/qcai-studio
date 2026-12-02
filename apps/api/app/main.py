@@ -21,6 +21,7 @@ from app.core.config_package import ConfigPackageError, get_config_package
 from app.core.corpus_governance import CorpusGovernanceError, DriftReport, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
+from app.gateway import claude_tutor
 from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
 from app.core.rate_limit import limiter
@@ -145,11 +146,13 @@ def _response_headers_for_request(request: Request) -> dict[str, str]:
 
 # The start-up manifest drift report (plan Phase 2 I, "manifest drift (0)"); /ready and the start-up line report it.
 STARTUP_DRIFT: DriftReport | None = None
+# Under ASSET_SOURCE=mount (V-1, P2-12-D-15): the media store's start-up counts; /ready reports them. None under checkout.
+MEDIA_REPORT = None
 
 
 def _check_corpus_before_any_table() -> None:
     """Configuration package, manifest and drift: all fail closed before any database work (Phase 2 spec 6.1)."""
-    global STARTUP_DRIFT
+    global STARTUP_DRIFT, MEDIA_REPORT
     # The configuration package: a structural error always stops start-up, a hash mismatch in a governed build.
     package = get_config_package(settings)
     _check_tutor_pipeline_package(package)
@@ -158,8 +161,17 @@ def _check_corpus_before_any_table() -> None:
     # Every later log line carries these versions (design E18; plan 13.8).
     set_log_versions(_log_versions(package, registry))
     registry.assert_ready_to_serve()
-    # Only the files present are checked: the image holds none, so there it checks the authored item alone.
-    report = registry.drift_report(settings.project_root, settings.manifest_drift_check, settings=settings)
+    media_store = None
+    if settings.asset_source == "mount":
+        # V-1 (P2-12-D-15): the root is a directory, the manifest is 2.0, no document is approved, and every present
+        # approved object has the manifest's size, whatever MANIFEST_DRIFT_CHECK says (a size mismatch is drift).
+        from app.core.media_store import get_media_store
+
+        media_store = get_media_store(settings)
+        MEDIA_REPORT = media_store.open()
+    # Only the files present are checked: the image holds none, so there it checks the authored item alone. Under mount
+    # the approved videos are checked in the media store instead (by size in fast mode, by content in full mode).
+    report = registry.drift_report(settings.project_root, settings.manifest_drift_check, settings=settings, media_store=media_store)
     STARTUP_DRIFT = report
     if report.drifted:
         details = "; ".join(f"{item_id}: {reason}" for item_id, reason in report.drifted)
@@ -581,6 +593,8 @@ async def log_http_request(request: Request, call_next):
     # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
     # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
     started = time.perf_counter()
+    # P2-12-D-18: when the API received the request, for a tutor turn's Claude deadline (claude_tutor.turn_clock).
+    request.state.monotonic_started = time.monotonic()
     status = 500
     try:
         response = await call_next(request)
@@ -666,7 +680,10 @@ async def database_error_handler(request: Request, exc: DBAPIError):
 @app.get("/health")
 def healthcheck():
     # `commit` lets a deployment record be checked against what actually serves (AC-1-7).
-    return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha}
+    # P2-12-D-18: "claude_tutor": "grounded" only while a tutor turn may wait for Claude (the web proxy then waits 45 s
+    # for a tutor turn); absent otherwise, so with the mode off this body is unchanged.
+    return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha,
+            **claude_tutor.health_report()}
 
 
 def _build_fields() -> dict:
@@ -679,6 +696,8 @@ def _build_fields() -> dict:
     floor, margin, threshold_version = store.index.thresholds
     return {
         "governance_enforced": bool(settings.enforce_corpus_governance),
+        # V-1 (P2-12-D-15): where approved videos are served from, "checkout" or "mount".
+        "asset_source": settings.asset_source,
         "corpus_version": get_corpus_registry(settings).corpus_version,
         "commit": settings.git_sha,
         "config_package_version": package.package_version,
@@ -998,12 +1017,14 @@ def _approved_source_assets() -> int:
     "Approved" is CorpusRegistry.approved_items' rule, which is how the manifest records review: public_service on a
     public-plane, bound item (an unbound item waits on Q-10). Counted from the manifest alone, present or not, so a
     governed build that serves every approved asset reports source_assets == source_assets_approved, and a missing
-    approved file lowers source_assets only. Today no item is approved (D-31), so the invariant is 0 == 0 (vacuous).
+    approved file lowers source_assets only. The media-store videos (MEDIA_STORE_VIDEO_NAMES, V-1) count like the
+    others: under ASSET_SOURCE=mount with every object present the two counts agree (14 == 14 with the owner's
+    approval P2-12-D-14); under checkout the three media-store videos are never served, so the counts differ.
     """
-    from app.core.config import SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES
+    from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES
 
     approved = {name for item in get_corpus_registry(settings).approved_items for name in item.asset_filenames}
-    return len(approved & {*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES})
+    return len(approved & {*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES})
 
 
 @app.get("/ready")
@@ -1026,6 +1047,9 @@ def readiness_check():
         # Phase 11 (design E15): the approved count beside the served one; AC-11-5's in-repo half is their equality in a
         # governed build.
         "source_assets_approved": _approved_source_assets(),
+        # V-1: under ASSET_SOURCE=mount, the media store's start-up counts (counts only: no path and no hash).
+        **({"media_store": {"approved": MEDIA_REPORT.approved, "present": MEDIA_REPORT.present, "missing": len(MEDIA_REPORT.missing)}}
+           if settings.asset_source == "mount" and MEDIA_REPORT is not None else {}),
         **_build_fields(),
         "ledger": _ledger_head(),
         "slis": _slis(),

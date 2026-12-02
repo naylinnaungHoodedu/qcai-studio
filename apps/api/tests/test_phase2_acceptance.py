@@ -60,7 +60,13 @@ from app.core.config_package import (
     get_config_package,
     load_config_package,
 )
-from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry, get_corpus_registry, p1_floor_recall_stop
+from app.core.corpus_governance import (
+    CorpusGovernanceError,
+    CorpusRegistry,
+    compute_corpus_version_v2,
+    get_corpus_registry,
+    p1_floor_recall_stop,
+)
 from app.core.data_planes import PrivatePlaneAccessError, assert_public_plane_path
 from app.core.db import Base, SessionLocal
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE, guest_csrf_for, issue_guest_token
@@ -306,12 +312,19 @@ def test_ac_2_2_corpus_version_hashes_the_built_items_and_ignores_licence_fields
     manifest = json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))
     governed = CorpusRegistry(settings_for("governed_empty"))
     assert governed.corpus_version == manifest["corpus_version"]  # the manifest records the governed value
-    assert [item.item_id for item in governed.built_items] == ["authored-curriculum"]  # D-31: nothing approved
+    # D-31: no document approved; V-1 (P2-12-D-14) approves the 14 owner-approved videos, which carry no spans.
+    assert [item.item_id for item in governed.built_items if item.kind != "video"] == ["authored-curriculum"]
+    assert sum(1 for item in governed.built_items if item.kind == "video") == 14
     development = get_corpus_registry(Settings())
-    assert len(development.built_items) == 24  # every public-plane, bound item: 25 less the unbound 2026 video
+    # Every public-plane, bound item: 28 less the unbound 2026 video (the three media-store videos included).
+    assert len(development.built_items) == 27
     assert development.corpus_version != governed.corpus_version
     approved = CorpusRegistry(settings_for("all_public_approved"))
-    assert approved.corpus_version == development.corpus_version  # the same built set gives the same version
+    # The all-approved fixture manifest is the repository view (no media-store video, never in a checkout): its built set
+    # is development's without those three, and the same built set gives the same version.
+    repository_built = [item for item in development.built_items if item.storage != "media-store"]
+    assert [item.item_id for item in approved.built_items] == [item.item_id for item in repository_built] and len(repository_built) == 24
+    assert approved.corpus_version == compute_corpus_version_v2(repository_built, development.span_scheme)
     assert store_for("governed_empty").corpus_version == governed.corpus_version
 
     def relicense(payload):
@@ -651,7 +664,8 @@ def test_ac_2_6_every_manifest_hash_matches_disk():
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, env={**os.environ, "DATABASE_URL": "sqlite:///:memory:"},
     )
     assert completed.returncode == 0, completed.stderr
-    assert "Every manifest hash matches disk (AC-2-6): 25 items" in completed.stdout
+    # 25 repository items and the three media-store videos (V-1), checked against their committed provenance.
+    assert "Every manifest hash matches disk (AC-2-6): 28 items" in completed.stdout
 
 
 @pytest.fixture(scope="module")
@@ -1466,6 +1480,11 @@ def test_plan_l_validate_corpus_refuses_an_approved_document_under_the_p1_floor_
 
 def test_task_2_7_chapter_summaries_are_never_evidence():
     store = store_for("dev")
+    assert not [entry for entry in store.chunks if entry.source_kind not in {"document", "lesson"}]
+    # Under TRANSCRIPT_POLICY=strict (the default since V-1) no curated outline is served at all; legacy keeps them as
+    # lesson presentation, never as evidence.
+    assert not any(lesson.chapters for lesson in store.lessons.values())
+    store = CourseStore(Settings(transcript_policy="legacy"))
     assert not [entry for entry in store.chunks if entry.source_kind not in {"document", "lesson"}]
     assert any(lesson.chapters for lesson in store.lessons.values()), "chapters stay as lesson presentation"
     assert {chapter.transcript_status for lesson in store.lessons.values() for chapter in lesson.chapters} == {"curated_chapter_summary"}

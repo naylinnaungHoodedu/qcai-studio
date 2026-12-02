@@ -63,8 +63,8 @@ export function SearchPageView() {
         <p className="eyebrow">Grounded Search</p>
         <h1>Search the local QC+AI materials</h1>
         <p className="hero-text">
-          Search by concept, application area, or algorithm name. Results are grounded in indexed document sections,
-          curated video chapters, and lesson-authored scaffolding where the course adds prerequisite framing.
+          Search by concept, application area, or algorithm name. Results are grounded in indexed document sections and
+          lesson-authored scaffolding where the course adds prerequisite framing. Videos are not indexed.
         </p>
         <form className="stack" onSubmit={handleSearch}>
           <textarea

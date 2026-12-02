@@ -61,7 +61,7 @@ RECORD_VERSION = 3
 # The /ready fields a record keeps: versions and the AC-11-5 counts, never a URL, a count of learners or a ledger head.
 READY_VERSION_KEYS = (
     "status", "commit", "revision", "corpus_version", "config_package_version", "config_package_sha256",
-    "governance_enforced", "source_assets", "source_assets_approved", "api_status",
+    "governance_enforced", "source_assets", "source_assets_approved", "asset_source", "api_status",
 )
 # A Cloud SQL backup id as the operator copies it from the backup listing (INFERRED: numeric today); never a URL.
 BACKUP_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")

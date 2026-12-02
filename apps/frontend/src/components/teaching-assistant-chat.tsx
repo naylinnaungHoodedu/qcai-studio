@@ -19,8 +19,13 @@ type ChatBubble = {
   // Phase 4 (V1.7, AC-4-6): a stored reply's conflict labels, which the thread read returns with it; the bubble shows
   // them as its disclosure (a live reply's are in its panel).
   conflicts?: EvidenceConflictPayload[] | null;
+  // P2-12-D-18: true for a reply Claude wrote from the course passages (a live reply's provider, or a stored reply's
+  // generated_by); the bubble carries the "AI-generated answer (Claude)" label.
+  aiGenerated?: boolean;
   isError?: boolean;
 };
+
+const AI_GENERATED_LABEL = "AI-generated answer (Claude)";
 
 function buildWelcomeMessage(): ChatBubble {
   return {
@@ -140,6 +145,7 @@ export function TeachingAssistantChat() {
               content: message.content,
               createdAt: message.created_at,
               conflicts: message.conflicts ?? null,
+              aiGenerated: message.generated_by === "anthropic",
             })),
           );
         }
@@ -219,6 +225,7 @@ export function TeachingAssistantChat() {
         createdAt: new Date().toISOString(),
         citations: response.citations,
         evidence: response.evidence ?? null,
+        aiGenerated: response.provider === "anthropic",
       };
       setMessages((current) => [...current, assistantBubble]);
       void postAnalyticsEvent("teaching_assistant_message", lessonSlug, {
@@ -308,6 +315,7 @@ export function TeachingAssistantChat() {
                   className={`assistant-bubble assistant-bubble--${message.role}${message.isError ? " is-error" : ""}`}
                   key={message.id}
                 >
+                  {message.aiGenerated ? <p className="assistant-ai-label">{AI_GENERATED_LABEL}</p> : null}
                   <p>{message.content}</p>
                   {message.citations?.length ? (
                     <div className="assistant-citation-list">
@@ -364,7 +372,7 @@ export function TeachingAssistantChat() {
               </button>
             </div>
             <p className="assistant-compose-note muted" id="assistant-compose-note">
-              Ask me about qubits, gates, algorithms, or our course materials. I cite approved course evidence and will say when the evidence is not strong enough to answer.
+              Ask me about qubits, gates, algorithms, or our course materials.
             </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
           </form>

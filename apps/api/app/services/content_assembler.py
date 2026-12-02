@@ -79,7 +79,81 @@ ASSET_TITLE_MAP = {
     "Intermediate_Quantum_Programming_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4": "Intermediate Quantum Programming for Hardware-Constrained QC+AI",
     "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4": "Advanced Quantum Software Development for Hardware-Constrained QC+AI",
     "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4": "Quantum Finance Programming and Optimization for Hardware-Constrained QC+AI",
+    # The media-store documentaries (V13-V15; V-1, P2-12-D-15): companion videos, never in the repository or the image.
+    "QC_AI_2026_Workshop_Proceedings_15minutes.mp4": "Inside QC+AI 2026 (documentary)",
+    "QC_AI_2025_Workshop_Proceedings_15minutes.mp4": "Inside QC+AI 2025 (documentary)",
+    "Quantum_AI_Industry_Use_Cases_15minutes.mp4": "Quantum Computing and AI: The Industry Use Cases (documentary)",
 }
+
+# The W-1 label (VERIFIER_RELEASE_PLAN G5, the owner-approved wording basis under P2-12-D-14), composed from the
+# manifest's media.generation block (corpus/public/media_provenance.json, schema 1.2; post-release reviews of V-1):
+# - the narration clause only for a declared synthesized narration (V13, V14); an inferred one (V15) is not asserted and
+#   a not-stated one (V01-V12) is said to be not stated (G5: the narration clause is used only once the method is stated);
+# - otherwise the visuals tool, as recorded (V01-V12: LTX 2.5, owner-reported, P2-12-D-13 Q-3), for all of the visuals
+#   or for some of them as visuals_scope records (V1-R2-01: V15 declares one LTX plate per scene beside authored
+#   graphics, so its label says "Some visuals", as V13 and V14 do for their LTX inserts);
+# - the named source when the record names one; else that the source is not stated, pointing at the course's primary
+#   sources, which the source panel lists (G5.2; SourceAsset.primary_sources).
+DISCLOSURE_HEAD = "AI-generated video."
+DISCLOSURE_NARRATION = "Narration and some visuals were produced with AI tools and reviewed by people."
+DISCLOSURE_NARRATION_ALL_VISUALS = "Narration and visuals were produced with AI tools and reviewed by people."
+DISCLOSURE_VISUALS = "Its visuals were produced with AI tools ({visuals_tool}) and reviewed by people."
+DISCLOSURE_SOME_VISUALS = "Some visuals were produced with AI tools ({visuals_tool}) and reviewed by people."
+DISCLOSURE_NARRATION_NOT_STATED = "The narration method is not stated."
+DISCLOSURE_NAMED_SOURCE = "It summarises {summarises}; it is not the source itself. Check facts against the source."
+DISCLOSURE_COURSE_SOURCES = (
+    "It summarises course material; it is not a source itself, and which primary source it draws on is not stated. "
+    "Check facts against the course's primary sources."
+)
+DISCLOSURE_SYNTHESIZED = f"{DISCLOSURE_HEAD} {DISCLOSURE_NARRATION} {DISCLOSURE_NAMED_SOURCE}"
+DISCLOSURE_NOT_STATED = (
+    f"{DISCLOSURE_HEAD} {DISCLOSURE_VISUALS} {DISCLOSURE_NARRATION_NOT_STATED} {DISCLOSURE_COURSE_SOURCES}"
+)
+
+# The course's primary sources (the first three entries of the frontend bibliography, lib/course-references.ts), in the
+# short form media_provenance.json uses for summarises. A video whose record names no source lists these in the source
+# panel, marked as the course's sources and not as what the video summarises (G5.2; the owner has not stated the sources
+# of V01-V12, P2-12-D-13 section 2).
+COURSE_PRIMARY_SOURCES = (
+    "Raj et al. (Eds.), Quantum Computing and Artificial Intelligence: The Industry Use Cases",
+    "Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings",
+    "Ali, Chicano, and Moraglio (Eds.), QC+AI 2026 Proceedings",
+)
+
+
+def media_disclosure(generation: dict | None) -> str | None:
+    """The visible label of an AI-generated video from its manifest media.generation block; None without one."""
+    if not generation or generation.get("ai_generated") is not True:
+        return None
+    parts = [DISCLOSURE_HEAD]
+    narration = generation.get("narration")
+    # visuals_scope (schema 1.2): "some" for declared inserts or plates only, "all" for the whole picture. A block
+    # without it keeps the wording it had before schema 1.2.
+    scope = generation.get("visuals_scope")
+    if narration == "synthesized":
+        parts.append(DISCLOSURE_NARRATION_ALL_VISUALS if scope == "all" else DISCLOSURE_NARRATION)
+    else:
+        visuals_tool = str(generation.get("visuals_tool") or "").strip()
+        template = DISCLOSURE_SOME_VISUALS if scope == "some" else DISCLOSURE_VISUALS
+        parts.append(template.format(visuals_tool=visuals_tool) if visuals_tool else
+                     template.replace(" ({visuals_tool})", ""))
+        if narration != "synthesized_inferred":
+            parts.append(DISCLOSURE_NARRATION_NOT_STATED)
+    summarises = generation.get("summarises")
+    parts.append(DISCLOSURE_NAMED_SOURCE.format(summarises=summarises) if summarises else DISCLOSURE_COURSE_SOURCES)
+    return " ".join(parts)
+
+
+def media_primary_sources(generation: dict | None) -> tuple[list[str], str] | None:
+    """The primary-source references the source panel shows beside a video's label (G5.2), and their basis: "named" (the
+    record names what the video summarises) or "course" (it does not; the course's primary sources). None without a label."""
+    if not generation or generation.get("ai_generated") is not True:
+        return None
+    summarises = generation.get("summarises")
+    if summarises:
+        return [summarises], "named"
+    return list(COURSE_PRIMARY_SOURCES), "course"
+
 
 def _lesson_blueprint(
     slug: str,
@@ -94,7 +168,10 @@ def _lesson_blueprint(
     document_file: str | None = None,
     flashcards: list[tuple[str, str, str]] | None = None,
     quiz: list[dict[str, Any]] | None = None,
+    companion_video_files: list[str] | None = None,
 ) -> dict[str, Any]:
+    # companion_video_files (V-1): documentaries shown beside the lesson's primary video; authored_payload (spans.py)
+    # reads no video field, so they change neither the authored sha256 nor any span.
     return {
         "slug": slug,
         "title": title,
@@ -108,6 +185,7 @@ def _lesson_blueprint(
         "document_file": document_file,
         "flashcards": flashcards or [],
         "quiz": quiz or [],
+        "companion_video_files": list(companion_video_files or []),
     }
 
 
@@ -164,6 +242,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
                 "The Convergence of Quantum Mechanics and Computational Intelligence",
             ],
             video_file="Quantum Computing and Artificial Intelligence 2025.mp4",
+            companion_video_files=["QC_AI_2025_Workshop_Proceedings_15minutes.mp4"],
         ),
         "flashcards": [
             ("intro", "What does AI4QC mean in the course corpus?", "Using classical AI methods to make quantum hardware and quantum workflows more usable."),
@@ -351,6 +430,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
                     "Quantum Kernel Methods for High-Dimensional Biomedical Imaging",
                 ],
                 video_file="Quantum Computing and Artificial Intelligence 2026.mp4",
+                companion_video_files=["QC_AI_2026_Workshop_Proceedings_15minutes.mp4"],
                 flashcards=[
                     ("intro", "Why is QUEN interesting pedagogically?", "It ties a quantum kernel-style bottleneck to a concrete biomedical imaging task with explicit physical regularization ideas."),
                     ("intermediate", "Why should QC-DQN be taught carefully?", "Because it is an instructive hybrid design in a safety-critical setting, but not evidence that quantum RL broadly replaces classical control methods."),
@@ -484,6 +564,7 @@ MODULE_BLUEPRINTS: list[dict[str, Any]] = [
                 "Strategic Outlook and Future Trajectories",
             ],
             video_file="Industry Use Cases.mp4",
+            companion_video_files=["Quantum_AI_Industry_Use_Cases_15minutes.mp4"],
         ),
         "flashcards": [
             ("intro", "Which industry group in the document is most tightly tied to native molecular simulation?", "Healthcare, pharmaceuticals, and computational chemistry."),
@@ -949,14 +1030,22 @@ class CourseStore:
         settings = self.settings
         check_library_versions(self.package)
         registry = get_corpus_registry(settings)
-        documents = registry.served(settings.source_documents)
-        videos = registry.served(settings.source_videos)
-        doc_assets = [self._build_source_asset(path, "document") for path in documents]
-        video_assets = [self._build_source_asset(path, "video") for path in videos]
+        if settings.asset_source == "mount":
+            # V-1 (P2-12-D-15): the approved, present videos of the media store; the media store refuses start-up with an
+            # approved document, so there is none to build (D1).
+            from app.core.media_store import get_media_store
+
+            documents = []
+            video_entries = [(media.filename, media.size_bytes) for media in get_media_store(settings).present_objects()]
+        else:
+            documents = registry.served(settings.source_documents)
+            video_entries = [(path.name, path.stat().st_size if path.exists() else None) for path in registry.served(settings.source_videos)]
+        doc_assets = [self._build_source_asset(path.name, "document", path.stat().st_size if path.exists() else None, registry) for path in documents]
+        video_assets = [self._build_source_asset(name, "video", size, registry) for name, size in video_entries]
         assets = doc_assets + video_assets
         # An unbound item (Q-10) or a private-plane one never reaches a lesson, the index or a quotation, in any
         # mode; development still lists and serves the 2026 file as before (spec conflict 20).
-        bound_names = {path.name for path in [*documents, *videos] if registry.is_indexable(path.name)}
+        bound_names = {name for name in [*(path.name for path in documents), *(name for name, _ in video_entries)] if registry.is_indexable(name)}
         bound_assets = [asset for asset in assets if asset.filename in bound_names]
         bound_video_assets = [asset for asset in video_assets if asset.filename in bound_names]
 
@@ -1011,7 +1100,13 @@ class CourseStore:
                 )
                 lesson_sections = self._build_lesson_sections(matched_sections)
                 video_asset = next((asset for asset in bound_video_assets if asset.filename == lesson_blueprint["video_file"]), None)
-                chapters = load_video_chapters(settings.transcripts_dir, video_asset.filename) if video_asset else []
+                # Design E12 / V-1 (D4): under TRANSCRIPT_POLICY=strict (the default) only a validated transcript backs
+                # timestamps and excerpts, and none exists, so no chapter is served; legacy (the rollback, logged as a
+                # config.override outside development) keeps the curated chapter outlines.
+                chapters = (load_video_chapters(settings.transcripts_dir, video_asset.filename)
+                            if video_asset and settings.transcript_policy == "legacy" else [])
+                companion_files = lesson_blueprint.get("companion_video_files", [])
+                companion_videos = [asset for filename in companion_files for asset in bound_video_assets if asset.filename == filename]
                 questions, keys = self._build_quiz(lesson_slug, lesson_blueprint.get("quiz", []))
                 quiz_keys.extend(keys)
 
@@ -1030,8 +1125,10 @@ class CourseStore:
                         matched_sections,
                         lesson_blueprint["video_file"],
                         lesson_blueprint.get("document_file"),
+                        companion_files,
                     ),
                     video_asset=video_asset,
+                    companion_videos=companion_videos,
                     chapters=chapters,
                     flashcards=self._build_flashcards(lesson_slug, lesson_blueprint.get("flashcards", [])),
                     quiz_questions=questions,
@@ -1161,16 +1258,29 @@ class CourseStore:
             near_floor=scored.near_floor if self.gate == "bm25f-v1" else False,
         )
 
-    def _build_source_asset(self, path: Path, kind: str) -> SourceAsset:
-        asset_id = source_asset_id(path.name, kind)
+    def _build_source_asset(self, filename: str, kind: str, size_bytes: int | None, registry: CorpusRegistry) -> SourceAsset:
+        asset_id = source_asset_id(filename, kind)
+        extra: dict[str, Any] = {}
+        if kind == "video":
+            # V-1 (W-1): the label and the content hash of a served video, from its manifest item. Without a
+            # generation block ai_generated stays None and the frontend shows its generic AI-video label (fail-safe).
+            item = registry.item_for_filename(filename)
+            generation = item.media_generation if item is not None else None
+            if item is not None and item.sha256:
+                extra["sha256"] = item.sha256
+            if generation and generation.get("ai_generated") is True:
+                extra.update(ai_generated=True, generation_tool=generation.get("tool") or None, disclosure=media_disclosure(generation))
+                sources, basis = media_primary_sources(generation)
+                extra.update(primary_sources=sources, primary_sources_basis=basis)
         return SourceAsset(
             id=asset_id,
-            title=ASSET_TITLE_MAP.get(path.name, path.name),
+            title=ASSET_TITLE_MAP.get(filename, filename),
             kind=kind,
-            filename=path.name,
-            size_bytes=path.stat().st_size if path.exists() else None,
+            filename=filename,
+            size_bytes=size_bytes,
             download_url=f"/source-assets/by-id/{asset_id}",
             description="Local project source asset",
+            **extra,
         )
 
     def _load_sections(self, documents: list[Path]) -> list[SectionRecord]:
@@ -1266,6 +1376,7 @@ class CourseStore:
         sections: list[SectionRecord],
         video_file: str | None,
         document_file: str | None = None,
+        companion_video_files: list[str] | None = None,
     ) -> list[SourceAsset]:
         source_titles = {section.source_title for section in sections}
         selected = [asset for asset in assets if asset.title in source_titles]
@@ -1273,6 +1384,8 @@ class CourseStore:
             selected.extend(asset for asset in assets if asset.filename == document_file)
         if video_file:
             selected.extend(asset for asset in assets if asset.filename == video_file)
+        for filename in companion_video_files or []:
+            selected.extend(asset for asset in assets if asset.filename == filename)
         deduped: list[SourceAsset] = []
         seen: set[str] = set()
         for asset in selected:
