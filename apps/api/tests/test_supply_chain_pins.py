@@ -1740,6 +1740,15 @@ def test_a_dockerfile_copy_add_or_mount_from_an_external_image_needs_a_digest(tm
         f"python:3.13-slim@{DIGEST}", f"busybox:1.36@{DIGEST_B}", f"alpine:3@{DIGEST}"]
 
 
+def test_a_dockerfile_comment_never_hides_the_next_instruction(tmp_path):
+    # A comment ending in a backslash continues nothing, and a comment inside a continued instruction is dropped from it.
+    pinned = f"FROM python:3.13-slim@{DIGEST}\n"
+    root = _tree(tmp_path / "before", {"Dockerfile": pinned + "# note \\\nFROM alpine:3\n"})
+    assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:3: {checker.RULE_FROM}"]
+    root = _tree(tmp_path / "inside", {"Dockerfile": pinned + "COPY \\\n# note\n  --from=alpine:3 /a /a\n"})
+    assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:2: {checker.RULE_COPY_FROM}"]
+
+
 def test_a_dockerfile_syntax_directive_needs_a_digest(tmp_path):
     for number, header in enumerate(("# syntax=docker/dockerfile:1\n", "#syntax = docker/dockerfile:1.7\n", "# SYNTAX=docker/dockerfile\n")):
         root = _tree(tmp_path / str(number), {"Dockerfile": header + f"FROM python:3.13-slim@{DIGEST}\n"})
@@ -1770,11 +1779,33 @@ def test_a_docker_image_in_a_workflow_run_script_needs_a_digest(tmp_path):
     steps = ("      - run: |\n          for tool in pg_dump; do\n            printf '#!/bin/sh\\nexec docker run --rm --network host "
              f"--user \"$(id -u):$(id -g)\" -e PGHOST -v /tmp:/tmp -v \"$RUNNER_TEMP:$RUNNER_TEMP\" {pinned} %s \"$@\"\\n' \"$tool\" > x\n"
              f"          done\n      - run: docker pull --platform linux/amd64 {pinned} && docker build -t a:ci . && docker save a:ci -o a.tar\n"
-             "      - run: |\n          echo ok # docker run alpine:3 is a comment\n")
+             "      - run: |\n          # docker run alpine:3 is a comment\n")
     root = _tree(tmp_path / "ok", {".github/workflows/x.yml": _workflow(steps)})
     assert _problems(root) == []
     assert [str(pin) for pin in checker.pins(root, dockerfiles=())] == [
         f".github/workflows/x.yml:10: {pinned}", f".github/workflows/x.yml:12: {pinned}"]
+
+
+@pytest.mark.parametrize("step", [
+    '- {"uses":"actions/checkout@v4"}', '- {name: "a # b", uses: actions/checkout@v4}', '- &x {"uses":"a/b@v4"}', "- *x",
+    '- [{"uses":"a/b@v4"}]', '- "\\u0075ses": a/b@v4', "- ? uses",
+])
+def test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed(tmp_path, step):
+    # Compact JSON-style flow, a '#' inside a quoted flow value, an anchor, an alias, a nested flow sequence, an escaped
+    # key and an explicit key are refused wherever they stand, in a workflow and in a Cloud Build config.
+    root = _tree(tmp_path / "w", {".github/workflows/x.yml": _workflow(f"      {step}\n")})
+    assert _problems(root) == [f".github/workflows/x.yml:8: {checker.RULE_UNPARSED}"]
+    root = _tree(tmp_path / "c", {"infra/cloudbuild/x.yaml": f"steps:\n  {step}\n"})
+    assert _problems(root) == [f"infra/cloudbuild/x.yaml:2: {checker.RULE_UNPARSED}"]
+
+
+@pytest.mark.parametrize("command", [
+    "docker --context x run postgres:16", "/usr/bin/docker run postgres:16", "podman run postgres:16",
+    "docker --debug pull postgres:16", "nerdctl pull postgres:16", 'echo "a # b"; docker run postgres:16',
+])
+def test_a_container_command_with_a_path_global_options_or_another_client_is_read(tmp_path, command):
+    root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(f"      - run: |\n          {command}\n")})
+    assert _problems(root) == [f".github/workflows/x.yml:9: {checker.RULE_RUN_IMAGE}"]
 
 
 def test_the_ci_wrapper_digest_is_checked_and_proved():

@@ -5003,7 +5003,7 @@
       "test_a_flow_style_cloud_build_step_fails_closed": "9a3bbdd8ae865470302d31a6949c750d86229d3429317e9d615f28412708df1b",
       "test_a_dockerfile_copy_add_or_mount_from_an_external_image_needs_a_digest": "3f868b1876b382bb5a43fe31fe45f3085fe807e0cf8cbb2011b3a334ad8468e8",
       "test_a_dockerfile_syntax_directive_needs_a_digest": "77a596f2c78510cd1d37caeb41b13cd9420d3c7ef4015adb445eb585a8472fb1",
-      "test_a_docker_image_in_a_workflow_run_script_needs_a_digest": "950bf537c99ff47b2a48edd0a7f37161ca8b97a4f3fd5d475e62047aa9e223aa",
+      "test_a_docker_image_in_a_workflow_run_script_needs_a_digest": "36f6ea855939b5d2f2e22cc7317c43db67ecb682f0b3b32a77ddea6fa1de25c2",
       "test_the_ci_wrapper_digest_is_checked_and_proved": "2b4aa2ea06b02567e23c09af2db6da19ce80ddce803e846ebbdeeefd94212690",
       "LOCK_CONSTRAINTS": "e484205f62d386c4f638e136e1ec594607dbb8f543032feba9306790612ac28c",
       "CONSTRAINTS_STEP": "fa4dbca02e55109179d42a0463f783e7daa8bb3e45963cbb8fed16ce0fcfe661",
@@ -5012,7 +5012,10 @@
       "_reads_the_lock_only": "8481b75d44d769d3fe556120a0a4d2adaaaefee7a6a91cbdfdc3866402413b86",
       "_tools_install_problems": "120591553b57394bd74c04b99fe72270aad51370987a0d6f744ec3e507b9a8c5",
       "test_every_tools_install_is_constrained_by_the_lock_and_checked": "6625acb872b24bccec3353fd365ebf5321c897d92b50cb26d34fec2596b4310b",
-      "test_every_workflow_installs_one_pinned_pip": "ff30c750f96622ff391dd5bae41b9474d895b820b1585091b9e2a66b8571111e"
+      "test_every_workflow_installs_one_pinned_pip": "ff30c750f96622ff391dd5bae41b9474d895b820b1585091b9e2a66b8571111e",
+      "test_a_dockerfile_comment_never_hides_the_next_instruction": "152cad26be3b3c6dd5e9899c1247d41b289b6fa9b6629f8c42cde292f145b696",
+      "test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed": "4511945ddc8b8ec7037e3f8c9b1b0a290c23d531908a0996258f09f0d3b7b545",
+      "test_a_container_command_with_a_path_global_options_or_another_client_is_read": "d1d7eb222c52b4e114b732b9f273ebf310ba33bd4cac03ad17d19b9857ed040f"
     },
     "test_check_sbom.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

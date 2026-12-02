@@ -6,7 +6,7 @@
                  `# vX.Y.Z` comment; a `./` local action is allowed; a `docker://` reference needs `@sha256:<64 hex>`.
                  Every `image:` under a job's `services:` or `container:` (and an inline `container: <image>`) carries
                  `@sha256:<64 hex>`. Every `docker run`, `docker create` and `docker pull` (also `docker container
-                 run|create` and `docker image pull`) in a `run:` script names its image, the first word after the
+                 run|create`, `docker image pull`, by path, with global options, or by podman or nerdctl) in a `run:` script names its image, the first word after the
                  known options, with `@sha256:<64 hex>`; an image from a shell variable, an option the checker does not
                  know before the image, or no image is refused (fail closed).
   Dockerfiles    every FROM of the fixed tuple DOCKERFILES carries `@sha256:<64 hex>`, except `FROM <an earlier stage
@@ -17,8 +17,9 @@
   Cloud Build    every `steps[].name` in infra/cloudbuild/*.yaml carries `@sha256:<64 hex>`; a tagless name floats. The
                  `images:` list holds the build's outputs, not inputs, and is not checked.
   flow style     the reader reads block-style YAML. A line of a workflow (a `uses:` or `image:` key) or of a Cloud Build
-                 config (a `name:` key) that it cannot read as exactly that one block-style entry, such as a flow
-                 mapping `- {uses: ...}`, is refused as unparsed (fail closed), never skipped.
+                 config (a `name:` key) that it cannot read as exactly that one block-style entry is refused as
+                 unparsed (fail closed), never skipped; so is every flow mapping, flow sequence holding one or left
+                 open, anchor, alias, tag, explicit key and escaped key in those files, whatever it names.
   :latest        no `image:` value or Cloud Build step name in a YAML file under infra/, and no image-shaped
                  `<host>/<path>:latest` token on a non-comment line of those files, ends in `:latest`. Markdown is not
                  read for this rule, and a secret version alias (`NAME=secret:latest`) is not an image reference.
@@ -108,7 +109,8 @@ KEY_FOLLOWS = re.compile(r"\s*:")
 WORKFLOW_REFERENCE_KEYS = ("uses", "image")
 CLOUD_BUILD_REFERENCE_KEYS = ("name",)
 # A docker command in a workflow run: script that starts a container from an image or pulls one.
-DOCKER_COMMAND = re.compile(r"(?<![\w/.$-])docker\s+(?:(?:container|image)\s+)?(?P<verb>run|create|pull)(?=\s|$)(?P<rest>.*)")
+# (also by path, with global options before the verb, or by the docker-compatible podman and nerdctl)
+DOCKER_COMMAND = re.compile(r"(?<![\w.-])(?:docker|podman|nerdctl)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+(?:(?:container|image)\s+)?(?P<verb>run|create|pull)(?=\s|$)(?P<rest>.*)")
 SHELL_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|[^\s"])+""")
 SHELL_SEPARATORS = ("&&", "||", ";", "|", ">", "<", "&")
 # Options of docker run/create/pull: those that take the next word as their value, and those that take none. Any other
@@ -288,15 +290,39 @@ def _code_part(line: str) -> str:
     return line[: match.start()] if match else line
 
 
+def _unreadable(raw: str) -> bool:
+    """True when the line's item or value is a flow mapping, a flow sequence that holds one or does not close on the line,
+    an anchor, alias, tag or explicit key, or its key is a quoted one with an escape."""
+    content = raw.strip()
+    if not content or content.startswith("#"):
+        return False
+    while content.startswith("- "):
+        content = content[2:].lstrip(" ")
+    if content.startswith(("{", "&", "*", "!", "? ")):
+        return True
+    match = KEY.match(content)
+    if match and match["key"].startswith('"') and "\\" in match["key"]:
+        return True
+    value = (match["rest"] or "").strip() if match else content
+    if value.startswith("["):
+        code = QUOTED.sub("", value)
+        return "{" in value or "]" not in code
+    return value.startswith(("{", "&", "*", "!"))
+
+
 def unparsed_references(text: str, keys: tuple[str, ...]) -> list[tuple[int, str]]:
     """(line, text) of every line, outside block scalars and comments, that names one of `keys` as a key but is not read
-    as exactly one block-style entry of that key with a plain or quoted value (flow style, two keys on a line ...)."""
+    as exactly one block-style entry of that key with a plain or quoted value (flow style, two keys on a line ...), and
+    of every line, whatever it names, with YAML this reader cannot see into (_unreadable)."""
     blocks: dict[int, list[tuple[int, str]]] = {}
     by_line = {entry.line: entry for entry in yaml_entries(text, blocks)}
     inside = {number for lines in blocks.values() for number, _raw in lines}
     found = []
     for number, raw in enumerate(text.splitlines(), start=1):
         if number in inside:
+            continue
+        if _unreadable(raw):
+            found.append((number, raw.strip()))
             continue
         code = _code_part(raw)  # quoted text is dropped unless it is a key (read left to right, one quote at a time)
         code = QUOTED.sub(lambda quoted: quoted[0] if KEY_FOLLOWS.match(code, quoted.end()) else "", code).strip()
@@ -311,7 +337,8 @@ def unparsed_references(text: str, keys: tuple[str, ...]) -> list[tuple[int, str
 
 def _run_scripts(text: str):
     """(entry, job or "workflow", [(line, shell line)]) for every `run:` of a workflow: a one-line value, or the lines of
-    its block scalar with backslash-continued lines joined (each at its first line); shell comments are dropped."""
+    its block scalar with backslash-continued lines joined (each at its first line). Only a whole-line shell comment is
+    dropped: a '#' later in a line may stand inside quotes, so the rest of the line is read (fail closed)."""
     blocks: dict[int, list[tuple[int, str]]] = {}
     for entry in yaml_entries(text, blocks):
         if entry.key != "run":
@@ -320,7 +347,7 @@ def _run_scripts(text: str):
         raw_lines = blocks.get(entry.line, []) if BLOCK_SCALAR.match(entry.value) else [(entry.line, entry.value)]
         lines, pending, start = [], "", 0
         for number, raw in raw_lines:
-            code = _code_part(raw).rstrip()
+            code = "" if raw.lstrip().startswith("#") else raw.rstrip()
             if not pending:
                 start = number
             if code.endswith("\\"):
@@ -419,9 +446,11 @@ def _logical_lines(text: str) -> list[tuple[int, str]]:
     """Dockerfile instructions with their first line number; a trailing backslash joins the next line."""
     lines, pending, start = [], "", 0
     for number, raw in enumerate(text.splitlines(), start=1):
+        stripped = raw.rstrip()
+        if stripped.lstrip().startswith("#"):  # a comment continues nothing and ends no continued instruction
+            continue
         if not pending:
             start = number
-        stripped = raw.rstrip()
         if stripped.endswith("\\"):
             pending += stripped[:-1] + " "
             continue
