@@ -19,7 +19,9 @@ jobs:
       # Phase 11 (supply chain): the runtime set from the hashed lock only, as the API image installs it (every file
       # must match its sha256, nothing resolved), then the test and audit tools, then pip check over the environment.
       - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
-      - run: python -m pip install -r apps/api/requirements-dev.txt pip-audit
+      # Phase 11 (supply chain): pip-audit and the CycloneDX library that writes its SBOM are pinned to the versions CI
+      # resolved in run 46641387439 (pip-audit requires cyclonedx-python-lib <12,>=5, a range, so both are pinned).
+      - run: python -m pip install -r apps/api/requirements-dev.txt pip-audit==2.10.1 cyclonedx-python-lib==11.14.0
       - run: python -m pip check
       - run: python -m pytest -q -m "not release_artifacts" apps/api/tests evaluation/tests
       # --check-recall-stop: plan Phase 2 L, spec conflict 29 (no approved document under the p1-floor gate).
@@ -123,6 +125,19 @@ jobs:
       # commit of an annotated tag) and every pinned image digest exists in its repository (docker buildx imagetools
       # inspect); exempted lines are listed, not proved. A missing tag, another commit or a missing digest fails (exit 1).
       - run: python scripts/check_supply_chain_pins.py --prove
+      # Phase 11 (supply chain): the Python dependency SBOM (CycloneDX JSON) of exactly the hashed lock, the set the API
+      # image installs: --disable-pip reads the lock's pinned, hashed lines without resolving anything. check_sbom.py
+      # fails on a dropped, wrong or extra component against requirements.txt, requirements-dev.txt and the lock, and
+      # prints the file's sha256; the SBOM is uploaded even when a step fails and kept for 90 days.
+      - run: pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip -f cyclonedx-json -o "$RUNNER_TEMP/sbom-python.cdx.json"
+      - run: python scripts/check_sbom.py python "$RUNNER_TEMP/sbom-python.cdx.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-python
+          path: ${{ runner.temp }}/sbom-python.cdx.json
+          if-no-files-found: warn
+          retention-days: 90
 
   # Task 2.8 / AC-2-7, path half over a BUILT image (not only its build context): build the API image exactly as
   # Cloud Build does (apps/api/Dockerfile, repository root as context), then scan every layer of `docker save`.
@@ -241,6 +256,24 @@ jobs:
       # What ships must carry no high or critical advisory, as pip-audit holds the API; dev tooling is not shipped.
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/frontend
+      # Phase 11 (supply chain): the npm dependency SBOM (CycloneDX JSON) of the tree npm ci installed on this runner,
+      # each dev package marked cdx:npm:package:development (--omit dev would also drop production packages a dev
+      # package shares). check_sbom.py (Python 3.13 set up for it here) fails on a dropped or wrong production
+      # package, an unmarked dev or an unlocked component, and prints the file's sha256; the SBOM is uploaded even
+      # when a step fails and kept for 90 days.
+      - run: npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/sbom-npm.cdx.json"
+        working-directory: apps/frontend
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python scripts/check_sbom.py npm "$RUNNER_TEMP/sbom-npm.cdx.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-npm
+          path: ${{ runner.temp }}/sbom-npm.cdx.json
+          if-no-files-found: warn
+          retention-days: 90
 
   # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
   # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the

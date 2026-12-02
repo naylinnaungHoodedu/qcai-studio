@@ -1270,10 +1270,12 @@ def test_ci_generates_uploads_and_installs_the_requirements_lock():
     uploads = {step["uses"] for other in jobs.values() for step in other.get("steps", [])
                if str(step.get("uses", "")).startswith("actions/upload-artifact@")}
     assert len(uploads) == 1, uploads
+    # The one other reader of the committed lock is api-and-evaluation's SBOM run (PYTHON_SBOM), which installs nothing.
     others = [f"{name}: {run}" for name, other in jobs.items() if name != "ci.yml:requirements-lock"
               for run in (str(step.get("run", "")).strip() for step in other.get("steps", []))
               if "make_requirements_lock" in run or "requirements-lock/" in run
-              or (("requirements.lock" in run or "--require-hashes" in run) and run != LOCK_INSTALL)]
+              or (("requirements.lock" in run or "--require-hashes" in run) and run != LOCK_INSTALL
+                  and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM))]
     assert others == []
     text = CI_WORKFLOW.read_text(encoding="utf-8")
     assert re.search(r"(?m)^  # Phase 11 \(supply chain\):[^\n]*\n(?:  #[^\n]*\n)*  requirements-lock:$", text)
@@ -1379,12 +1381,13 @@ def test_image_installs_only_from_the_lock_with_require_hashes():
                if line.strip() and not line.startswith("#")]
     assert not [pattern for pattern in ignored if fnmatch.fnmatch(LOCK_FILE, pattern.lstrip("/").removeprefix("**/"))]
     # CI installs the runtime set the same way: every step outside the requirements-lock job that names the lock is
-    # LOCK_INSTALL, followed by pip check in its job, in exactly the jobs that install the API's dependencies.
+    # LOCK_INSTALL, followed by pip check in its job, in exactly the jobs that install the API's dependencies; the one
+    # exception is api-and-evaluation's SBOM run (PYTHON_SBOM), which reads the lock and installs nothing.
     installing = set()
     for name, job in _workflow_jobs().items():
         runs = [str(step.get("run", "")).strip() for step in job.get("steps", [])]
         for index, run in enumerate(runs):
-            if "requirements.lock" in run and name != "ci.yml:requirements-lock":
+            if "requirements.lock" in run and name != "ci.yml:requirements-lock" and (name, run) != ("ci.yml:api-and-evaluation", PYTHON_SBOM):
                 assert run == LOCK_INSTALL and PIP_CHECK in runs[index + 1:], (name, run)
                 installing.add(name)
     assert installing == {"ci.yml:api-and-evaluation", "ci.yml:api-image-boundary-scan", "ci.yml:api-postgres-driver",
@@ -1400,3 +1403,107 @@ def test_image_installs_only_from_the_lock_with_require_hashes():
     assert _image_install_problems(f"{IMAGE_LOCK_INSTALL}\nRUN pip check\n{tail}") == ["the lock is not copied before the install"]
     beside = f"COPY apps/api/requirements.txt ./\n{IMAGE_LOCK_COPY}\n{IMAGE_LOCK_INSTALL}\nRUN pip check\n{tail}"
     assert _image_install_problems(beside) == ["names requirements.txt"]
+
+
+# --- The dependency SBOMs (E17d; AC-11-6 "SBOMs checked in CI") ------------------------------------------------------
+# pip-audit and cyclonedx-python-lib are pinned to the versions CI resolved in run 46641387439 (SC-11E-4).
+
+PYTHON_SBOM = ('pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip -f cyclonedx-json '
+               '-o "$RUNNER_TEMP/sbom-python.cdx.json"')
+NPM_SBOM = 'npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/sbom-npm.cdx.json"'
+SBOM_TOOLS = ("pip-audit==2.10.1", "cyclonedx-python-lib==11.14.0")
+
+
+def _sbom_wiring_problems(jobs: dict[str, dict]) -> list[str]:
+    # In each job: the generator, then check_sbom.py on its output, then the upload of that file with if: always() and
+    # 90-day retention. api-and-evaluation installs pip-audit and cyclonedx-python-lib at exact versions before its
+    # generator; the frontend job runs npm sbom in apps/frontend and sets up Python 3.13 before its check. No other job
+    # runs check_sbom.py.
+    problems = []
+    for job_name, kind, generator in (("api-and-evaluation", "python", PYTHON_SBOM), ("frontend", "npm", NPM_SBOM)):
+        steps = jobs.get(job_name, {}).get("steps", [])
+        runs = [str(step.get("run", "")).strip() for step in steps]
+        check = f'python scripts/check_sbom.py {kind} "$RUNNER_TEMP/sbom-{kind}.cdx.json"'
+        if runs.count(generator) != 1 or runs.count(check) != 1:
+            problems.append(f"{job_name}: not one {kind} SBOM generator and one check")
+            continue
+        made, checked = runs.index(generator), runs.index(check)
+        if checked < made:
+            problems.append(f"{job_name}: the {kind} check runs before its generator")
+        uploads = [index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+                   and (step.get("with") or {}).get("name") == f"sbom-{kind}"]
+        if len(uploads) != 1 or uploads[0] < checked:
+            problems.append(f"{job_name}: no single upload of sbom-{kind} after its check")
+        else:
+            upload = steps[uploads[0]]
+            if upload.get("if") != "always()":
+                problems.append(f"{job_name}: the sbom-{kind} upload does not run if: always()")
+            settings = upload.get("with") or {}
+            if settings.get("retention-days") != 90 or settings.get("path") != "${{ runner.temp }}/sbom-" + kind + ".cdx.json":
+                problems.append(f"{job_name}: the sbom-{kind} upload is not of its file with retention-days 90")
+        if kind == "python":
+            installs = [index for index, run in enumerate(runs) if re.search(r"\bpip\s+install\b", run) and "pip-audit" in run]
+            if len(installs) != 1 or installs[0] > made or not set(SBOM_TOOLS) <= set(shlex.split(runs[installs[0]])):
+                problems.append(f"{job_name}: pip-audit and cyclonedx-python-lib are not installed at {', '.join(SBOM_TOOLS)} "
+                                "before the generator")
+        else:
+            if steps[made].get("working-directory") != "apps/frontend":
+                problems.append(f"{job_name}: npm sbom does not run in apps/frontend")
+            setup = [index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-python@")
+                     and str((step.get("with") or {}).get("python-version")) == "3.13"]
+            if not setup or setup[0] > checked:
+                problems.append(f"{job_name}: Python 3.13 is not set up before the npm check")
+    for job_name, job in jobs.items():
+        if job_name not in ("api-and-evaluation", "frontend") and any(
+                "check_sbom.py" in str(step.get("run", "")) for step in job.get("steps", [])):
+            problems.append(f"{job_name}: runs check_sbom.py")
+    return problems
+
+
+def test_ci_generates_checks_and_uploads_both_sboms():
+    import copy
+
+    jobs = _ci_jobs()
+    assert _sbom_wiring_problems(jobs) == []
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    for generator in (PYTHON_SBOM, NPM_SBOM):
+        assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: " + re.escape(generator) + "$", text)
+    # The SBOM run is not the vulnerability gate: the gate stays the report-free pip-audit run before it.
+    runs = [str(step.get("run", "")).strip() for step in jobs["api-and-evaluation"]["steps"]]
+    assert runs.index(f"pip-audit -r {RUNTIME_FILE} -r {DEV_FILE}") < runs.index(PYTHON_SBOM)
+
+    # Controls: each break of the wiring is found.
+    def broken(change) -> list[str]:
+        planted = copy.deepcopy(jobs)
+        change(planted)
+        return _sbom_wiring_problems(planted)
+
+    def without(job: str, keep):
+        return lambda planted: planted[job].__setitem__("steps", [step for step in planted[job]["steps"] if keep(step)])
+
+    def upload(planted, job: str) -> dict:
+        return next(step for step in planted[job]["steps"] if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+                    and step["with"]["name"].startswith("sbom-"))
+
+    assert broken(without("frontend", lambda step: "check_sbom.py" not in str(step.get("run", "")))) == [
+        "frontend: not one npm SBOM generator and one check"]
+    assert broken(without("api-and-evaluation", lambda step: str(step.get("run", "")) != PYTHON_SBOM)) == [
+        "api-and-evaluation: not one python SBOM generator and one check"]
+    assert broken(lambda planted: upload(planted, "frontend").pop("if")) == [
+        "frontend: the sbom-npm upload does not run if: always()"]
+    assert broken(lambda planted: upload(planted, "api-and-evaluation").pop("if")) == [
+        "api-and-evaluation: the sbom-python upload does not run if: always()"]
+    assert broken(lambda planted: upload(planted, "api-and-evaluation")["with"].__setitem__("retention-days", 30)) == [
+        "api-and-evaluation: the sbom-python upload is not of its file with retention-days 90"]
+    assert broken(without("frontend", lambda step: not str(step.get("uses", "")).startswith("actions/setup-python@"))) == [
+        "frontend: Python 3.13 is not set up before the npm check"]
+    assert broken(lambda planted: planted["api-and-evaluation"].__setitem__("steps", [
+        dict(step, run=step["run"].replace(SBOM_TOOLS[0], "pip-audit")) if "run" in step else step
+        for step in planted["api-and-evaluation"]["steps"]])) == [
+        "api-and-evaluation: pip-audit and cyclonedx-python-lib are not installed at pip-audit==2.10.1, "
+        "cyclonedx-python-lib==11.14.0 before the generator"]
+    assert broken(lambda planted: planted["frontend"]["steps"].reverse()) == [
+        "frontend: the npm check runs before its generator", "frontend: no single upload of sbom-npm after its check",
+        "frontend: Python 3.13 is not set up before the npm check"]
+    assert broken(lambda planted: planted["api-postgres"]["steps"].append(
+        {"run": 'python scripts/check_sbom.py npm "$RUNNER_TEMP/x.json"'})) == ["api-postgres: runs check_sbom.py"]
