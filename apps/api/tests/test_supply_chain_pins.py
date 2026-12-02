@@ -1789,6 +1789,7 @@ def test_a_docker_image_in_a_workflow_run_script_needs_a_digest(tmp_path):
 @pytest.mark.parametrize("step", [
     '- {"uses":"actions/checkout@v4"}', '- {name: "a # b", uses: actions/checkout@v4}', '- &x {"uses":"a/b@v4"}', "- *x",
     '- [{"uses":"a/b@v4"}]', '- "\\u0075ses": a/b@v4', "- ? uses",
+    '- a b: {"uses":"a/b@v4"}',
 ])
 def test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed(tmp_path, step):
     # Compact JSON-style flow, a '#' inside a quoted flow value, an anchor, an alias, a nested flow sequence, an escaped

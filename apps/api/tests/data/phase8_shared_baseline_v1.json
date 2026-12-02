@@ -5014,7 +5014,7 @@
       "test_every_tools_install_is_constrained_by_the_lock_and_checked": "6625acb872b24bccec3353fd365ebf5321c897d92b50cb26d34fec2596b4310b",
       "test_every_workflow_installs_one_pinned_pip": "ff30c750f96622ff391dd5bae41b9474d895b820b1585091b9e2a66b8571111e",
       "test_a_dockerfile_comment_never_hides_the_next_instruction": "152cad26be3b3c6dd5e9899c1247d41b289b6fa9b6629f8c42cde292f145b696",
-      "test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed": "4511945ddc8b8ec7037e3f8c9b1b0a290c23d531908a0996258f09f0d3b7b545",
+      "test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed": "3d49b9d8606f9293fce4ca80e2e8015decd7a5c209b2a6d5ee77d643670f72de",
       "test_a_container_command_with_a_path_global_options_or_another_client_is_read": "d1d7eb222c52b4e114b732b9f273ebf310ba33bd4cac03ad17d19b9857ed040f"
     },
     "test_check_sbom.py": {

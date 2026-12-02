@@ -303,6 +303,8 @@ def _unreadable(raw: str) -> bool:
     match = KEY.match(content)
     if match and match["key"].startswith('"') and "\\" in match["key"]:
         return True
+    if not match and content[0] not in "\"'" and re.search(r":\s+[{\[&*!]", content):  # a key this reader does not know
+        return True
     value = (match["rest"] or "").strip() if match else content
     if value.startswith("["):
         code = QUOTED.sub("", value)
