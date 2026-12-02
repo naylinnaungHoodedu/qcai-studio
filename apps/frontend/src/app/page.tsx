@@ -6,6 +6,7 @@ import { ModuleCard } from "@/components/module-card";
 import { PageErrorState } from "@/components/page-state";
 import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
+import { courseFootprintNote } from "@/lib/course-media";
 import { CORE_CONCEPTS } from "@/lib/glossary";
 import { OVERVIEW_COURSE_REFERENCES } from "@/lib/course-references";
 import { buildPageMetadata } from "@/lib/metadata";
@@ -31,7 +32,6 @@ export default async function HomePage() {
     );
   }
   const totalLessons = course.modules.reduce((count, module) => count + module.lesson_slugs.length, 0);
-  const videoCount = course.source_assets.filter((asset) => asset.kind === "video").length;
   const startHref = course.modules[0] ? `/modules/${course.modules[0].slug}` : "/modules";
   const structuredData = {
     "@context": "https://schema.org",
@@ -82,11 +82,7 @@ export default async function HomePage() {
             <h2>
               {course.modules.length} modules, {totalLessons} lessons
             </h2>
-            <p className="muted">
-              {course.source_assets.length
-                ? `${course.source_assets.length} source assets, including ${videoCount} video lessons and curated document synthesis.`
-                : "Source documents and videos are withheld until their rights review is complete."}
-            </p>
+            <p className="muted">{courseFootprintNote(course.source_assets)}</p>
           </div>
           <div className="hero-panel">
             <p className="eyebrow">Public access</p>

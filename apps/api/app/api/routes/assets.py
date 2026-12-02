@@ -93,17 +93,22 @@ def _resolve_from_media_store(name: str, settings: Settings) -> ResolvedAsset:
     return media.path, name, media.size_bytes
 
 
-def _known_name(matches) -> str:
-    name = next((name for name in [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES] if matches(name)), None)
-    if name is None:
+def _known_name(matches, settings: Settings) -> str:
+    """The known asset name a mount lookup refers to. A legacy id is built from the stem only, so a document and the video
+    of the same stem share it (eight approved videos do): the first match the registry approves wins, so an approved
+    video is reached by its legacy id under mount as it is under checkout (V1-R1-01). Without an approved match the first
+    match is kept, and require_public_asset answers it with the usual "not approved" 404."""
+    names = [name for name in [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES] if matches(name)]
+    if not names:
         raise HTTPException(status_code=404, detail="Source asset not found.")
-    return name
+    registry = get_corpus_registry(settings)
+    return next((name for name in names if registry.is_public_asset(name)), names[0])
 
 
 def _resolve_asset_path(filename: str) -> ResolvedAsset:
     settings = get_settings()
     if settings.asset_source == "mount":
-        return _resolve_from_media_store(_known_name(lambda name: name == filename), settings)
+        return _resolve_from_media_store(_known_name(lambda name: name == filename, settings), settings)
     get_corpus_registry(settings).require_public_asset(filename)
     allowed_paths = settings.source_documents + settings.source_videos
     for path in allowed_paths:
@@ -115,7 +120,7 @@ def _resolve_asset_path(filename: str) -> ResolvedAsset:
 def _resolve_asset_path_by_id(asset_id: str) -> ResolvedAsset:
     settings = get_settings()
     if settings.asset_source == "mount":
-        return _resolve_from_media_store(_known_name(lambda name: asset_id in source_asset_lookup_ids(name)), settings)
+        return _resolve_from_media_store(_known_name(lambda name: asset_id in source_asset_lookup_ids(name), settings), settings)
     allowed_paths = settings.source_documents + settings.source_videos
     for path in allowed_paths:
         if asset_id in source_asset_lookup_ids(path.name) and path.exists():
@@ -136,16 +141,30 @@ def _iter_file_range(path: Path, start: int, end: int, chunk_size: int = 1024 * 
             yield data
 
 
+class _IgnoredRange(Exception):
+    """A Range header the server ignores (RFC 9110 14.2): an unknown unit, or several ranges, which this server does not
+    serve as multipart. The full representation is sent with 200 instead (V1-R1-02)."""
+
+
+def _not_satisfiable(file_size: int, detail: str) -> HTTPException:
+    # RFC 9110 15.5.17: a 416 carries the current length of the representation.
+    return HTTPException(status_code=416, detail=detail, headers={"Content-Range": f"bytes */{file_size}"})
+
+
 def _parse_range(range_header: str, file_size: int) -> tuple[int, int]:
-    if not range_header.startswith("bytes="):
-        raise HTTPException(status_code=416, detail="Unsupported range unit.")
-    raw_range = range_header.removeprefix("bytes=").strip()
+    """One satisfiable byte range of the representation. Raises _IgnoredRange for a header to ignore (an unknown unit or
+    a multi-range request) and a 416 with Content-Range: bytes */<size> for a range that cannot be satisfied."""
+    unit, separator, raw_range = range_header.strip().partition("=")
+    if not separator or unit.strip().lower() != "bytes":
+        raise _IgnoredRange
+    raw_range = raw_range.strip()
     if "," in raw_range:
-        raise HTTPException(status_code=416, detail="Multiple byte ranges are not supported.")
+        raise _IgnoredRange
     start_text, _, end_text = raw_range.partition("-")
+    start_text, end_text = start_text.strip(), end_text.strip()
 
     if not start_text and not end_text:
-        raise HTTPException(status_code=416, detail="Invalid byte range.")
+        raise _not_satisfiable(file_size, "Invalid byte range.")
 
     try:
         if start_text:
@@ -154,26 +173,27 @@ def _parse_range(range_header: str, file_size: int) -> tuple[int, int]:
         else:
             suffix_length = int(end_text)
             if suffix_length <= 0:
-                raise HTTPException(status_code=416, detail="Invalid suffix byte range.")
+                raise _not_satisfiable(file_size, "Invalid suffix byte range.")
             start = max(file_size - suffix_length, 0)
             end = file_size - 1
     except ValueError as exc:
-        raise HTTPException(status_code=416, detail="Invalid byte range.") from exc
+        raise _not_satisfiable(file_size, "Invalid byte range.") from exc
 
     if start < 0 or start >= file_size or end < start:
-        raise HTTPException(status_code=416, detail="Requested range is not satisfiable.")
+        raise _not_satisfiable(file_size, "Requested range is not satisfiable.")
 
     return start, min(end, file_size - 1)
 
 
 def _is_open_ended_byte_range(range_header: str) -> bool:
-    if not range_header.startswith("bytes="):
+    unit, separator, raw_range = range_header.strip().partition("=")
+    if not separator or unit.strip().lower() != "bytes":
         return False
-    raw_range = range_header.removeprefix("bytes=").strip()
+    raw_range = raw_range.strip()
     if "," in raw_range:
         return False
     start_text, _, end_text = raw_range.partition("-")
-    return bool(start_text) and not end_text
+    return bool(start_text.strip()) and not end_text.strip()
 
 
 def _resolve_media_type(path: Path) -> str:
@@ -200,9 +220,15 @@ def _serve_source_asset(
     media_type = _resolve_media_type(Path(media_name))
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(file_size)}
     range_header = request.headers.get("range")
-
+    byte_range: tuple[int, int] | None = None
     if range_header:
-        start, end = _parse_range(range_header, file_size)
+        try:
+            byte_range = _parse_range(range_header, file_size)
+        except _IgnoredRange:
+            byte_range = None
+
+    if byte_range is not None:
+        start, end = byte_range
         if media_type.startswith("video/") and _is_open_ended_byte_range(range_header):
             end = min(start + VIDEO_OPEN_ENDED_RANGE_CHUNK_SIZE - 1, file_size - 1)
         content_length = end - start + 1
@@ -224,9 +250,10 @@ def _serve_source_asset(
     if request.method == "HEAD":
         return Response(status_code=200, media_type=media_type, headers=headers)
 
-    if media_type.startswith("video/"):
+    if media_type.startswith("video/") or range_header:
         # Large video assets need chunked streaming on Cloud Run; eager file responses
-        # can fail on full-body GETs even when ranged delivery is healthy.
+        # can fail on full-body GETs even when ranged delivery is healthy. A Range header this server ignored is
+        # never handed to FileResponse, which would parse it again and answer 400 or multipart.
         return StreamingResponse(
             _iter_file_range(path, 0, file_size - 1),
             status_code=200,

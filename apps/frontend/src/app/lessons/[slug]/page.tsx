@@ -8,7 +8,8 @@ import { QAPanel } from "@/components/qa-panel";
 import { StructuredData } from "@/components/structured-data";
 import { VideoPanel } from "@/components/video-panel";
 import { fetchCourseOverview, fetchLesson, getClientApiBaseUrl } from "@/lib/api";
-import { mediaDisclosure, shaPrefix } from "@/lib/media-disclosure";
+import { assetKindLabel } from "@/lib/course-media";
+import { mediaDisclosure, primarySourceReferences, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
 import { buildPageMetadata } from "@/lib/metadata";
 import { SITE_URL } from "@/lib/site";
@@ -207,17 +208,32 @@ export default async function LessonPage({ params }: LessonPageProps) {
             {lesson.source_assets.length ? (
               <ul className="source-list compact">
                 {lesson.source_assets.map((asset) => {
-                  // V-1 (G5.2): a video's AI-generation label and SHA-256 prefix in the source panel too.
+                  // V-1 (G5.2): a video's AI-generation label, SHA-256 prefix and primary-source references in the
+                  // source panel too.
                   const disclosure = mediaDisclosure(asset);
                   const sha = shaPrefix(asset);
+                  const primary = primarySourceReferences(asset);
                   return (
                     <li key={asset.id}>
-                      <span>{asset.kind}</span>
+                      <span>{assetKindLabel(asset)}</span>
                       <a href={`${assetBaseUrl}${asset.download_url}`}>
                         {asset.title}
                       </a>
                       {disclosure ? <p className="media-disclosure">{disclosure}</p> : null}
                       {sha ? <p className="muted">SHA-256 {sha}…</p> : null}
+                      {primary ? (
+                        <div className="media-primary-sources">
+                          <p className="muted">{primary.heading}:</p>
+                          <ul>
+                            {primary.references.map((reference) => (
+                              <li key={reference}>{reference}</li>
+                            ))}
+                          </ul>
+                          <p className="muted">
+                            <Link href="/syllabus">Full bibliography</Link>
+                          </p>
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}

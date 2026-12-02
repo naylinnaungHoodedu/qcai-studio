@@ -338,7 +338,7 @@ Owner decisions P2-12-D-14 and P2-12-D-15 (`BEP-2-12/00_meta/DECISIONS.md`); des
 
 **Staging (no cloud call).** On the owner's workstation, from a hydrated copy of V01-V12 (never `git lfs pull` in a worktree another build uses) and the CS595 documentary folders for V13-V15: `python scripts/stage_media.py --source <hydrated checkout> --source <documentary folder> --out <staging dir>`. It hashes every approved video in full, refuses any sha256 or size that differs from the manifest, never stages V06 or an unapproved item, and writes `<staging dir>/media/sha256/<sha256>`. Then `python scripts/stage_media.py --check <staging dir>` verifies the tree by full sha256.
 
-**Bucket (cloud write).** A private bucket with uniform bucket-level access in the API's region. Upload `<staging dir>/media/` to the bucket root, so each object is `media/sha256/<sha256>`. The API's service account gets object read on that bucket only; a separate staging identity holds write. Download the objects back and run `stage_media.py --check` on the download before any deploy.
+**Bucket (cloud write).** A private bucket with uniform bucket-level access in the API's region. Upload `<staging dir>/media/` to the bucket root, so each object is `media/sha256/<sha256>`. The API's service account gets object read on that bucket only; a separate staging identity is meant to hold write. The release record of 2026-12-01 records only the API's `roles/storage.objectViewer`; the bucket's actual write principals are not recorded, so the owner records them from a cloud read of the bucket IAM policy (not verified as of the post-release review of V-1). Download the objects back and run `stage_media.py --check` on the download before any deploy.
 
 **Cloud Run volume (cloud write).** A read-only Cloud Storage volume of that bucket mounted at `/mnt/media`, outside `/app/source-assets`, so the image's `transcripts/` stays image-only (E14a). Cloud Run's Cloud Storage volume support, the second-generation execution environment it needs, Range seeks over the FUSE mount and its stat caching are INFERRED; the Platform Owner confirms them before the deploy.
 
@@ -350,7 +350,7 @@ Owner decisions P2-12-D-14 and P2-12-D-15 (`BEP-2-12/00_meta/DECISIONS.md`); des
 
 **Rollback.** Set `ASSET_SOURCE=checkout` (a new revision: videos stop, and `/ready` shows 0 against 14), or roll back by digest.
 
-**Deviation recorded (E14b-e).** No object is hashed at start-up or when it is served, so a same-size substituted object is not caught by the app. Mitigations: objects are named by their hash, write access is the staging identity's only, each request re-checks the size (503 and `assets.media_size_changed` on a change), and the owner's full-download probe above.
+**Deviation recorded (E14b-e).** No object is hashed at start-up or when it is served, so a same-size substituted object is not caught by the app. Mitigations: objects are named by their hash, write access is meant to be the staging identity's only (not verified for the deployed bucket; see "Bucket" above), each request re-checks the size (503 and `assets.media_size_changed` on a change), and the owner's full-download probe above.
 
 ## Phase 11 operations core (slice 11-A): defaults, refusals, start-up and rollback
 

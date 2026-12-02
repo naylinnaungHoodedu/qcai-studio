@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  WITHHELD_SOURCES_NOTE,
+  assetKindLabel,
+  corpusCardNote,
+  countCourseMedia,
+  courseFootprintNote,
+} from "../src/lib/course-media";
+import type { SourceAsset } from "../src/lib/types";
+
+// Post-release review of V-1 (V1-R1-02): the AI-generated videos are companion learning resources, never "source assets"
+// or a corpus that shapes the curriculum, and every place that lists a video renders its AI-generated label.
+const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const source = (path: string) => readFileSync(resolve(TEST_DIR, "../src", path), "utf8");
+
+function video(id: string): SourceAsset {
+  return { id, title: id, kind: "video", filename: `${id}.mp4`, ai_generated: true };
+}
+
+function documentAsset(id: string): SourceAsset {
+  return { id, title: id, kind: "document", filename: `${id}.docx` };
+}
+
+const FOURTEEN_VIDEOS = Array.from({ length: 14 }, (_, index) => video(`v${index}`));
+
+test("the home footprint never calls videos source assets or invents a document synthesis", () => {
+  const note = courseFootprintNote(FOURTEEN_VIDEOS);
+  assert.equal(
+    note,
+    "Source documents are withheld until their rights review is complete. 14 AI-generated companion videos accompany the lessons as learning resources, not sources.",
+  );
+  assert.doesNotMatch(note, /source assets|curated document synthesis/);
+  assert.equal(courseFootprintNote([]), WITHHELD_SOURCES_NOTE);
+  assert.equal(
+    courseFootprintNote([documentAsset("d1"), video("v1")]),
+    "1 source document is published. 1 AI-generated companion video accompanies the lessons as learning resources, not sources.",
+  );
+});
+
+test("the about corpus card counts source documents only", () => {
+  const counts = countCourseMedia(FOURTEEN_VIDEOS);
+  assert.deepEqual(counts, { documents: 0, videos: 14 });
+  const note = corpusCardNote(counts);
+  assert.equal(
+    note,
+    "No source document is published yet. 14 AI-generated companion videos accompany the lessons as learning resources, not sources.",
+  );
+  assert.doesNotMatch(note, /videos shape/);
+  assert.equal(corpusCardNote({ documents: 2, videos: 0 }), "2 source documents shape the public curriculum.");
+});
+
+test("a video is labelled an AI-generated companion video", () => {
+  assert.equal(assetKindLabel(video("v")), "AI-generated companion video");
+  assert.equal(assetKindLabel(documentAsset("d")), "document");
+});
+
+test("every page that lists a video asset renders its AI-generated label", () => {
+  for (const path of ["app/lessons/[slug]/page.tsx", "app/syllabus/page.tsx", "components/video-panel.tsx"]) {
+    assert.match(source(path), /mediaDisclosure\(/, path);
+  }
+  const lesson = source("app/lessons/[slug]/page.tsx");
+  assert.match(lesson, /primarySourceReferences\(asset\)/);
+  assert.match(source("app/syllabus/page.tsx"), /supplementalAssets\.map\(\(asset\) => \{\s*const disclosure = mediaDisclosure\(asset\);/);
+});
+
+test("the home and about pages no longer describe videos as sources", () => {
+  const home = source("app/page.tsx");
+  const about = source("app/about/page.tsx");
+  assert.match(home, /courseFootprintNote\(course\.source_assets\)/);
+  assert.doesNotMatch(home, /source assets, including|curated document synthesis/);
+  assert.match(about, /corpusCardNote\(mediaCounts\)/);
+  assert.doesNotMatch(about, /videos shape the public curriculum|\|\| 8/);
+});

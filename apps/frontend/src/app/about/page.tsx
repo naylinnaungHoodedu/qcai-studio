@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
+import { corpusCardNote, countCourseMedia } from "@/lib/course-media";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
 import {
   ABOUT_AUDIENCE_GROUPS,
@@ -276,8 +277,8 @@ export default async function AboutPage() {
   const sourceAssets = course?.source_assets.length ? course.source_assets : FALLBACK_SOURCE_ASSETS;
   const moduleCount = course?.modules.length ?? 11;
   const lessonCount = course?.modules.reduce((count, module) => count + module.lesson_slugs.length, 0) ?? 12;
-  const videoCount = sourceAssets.filter((asset) => asset.kind.toLowerCase() === "video").length || 8;
-  const documentCount = Math.max(sourceAssets.length - videoCount, 0);
+  // Only source documents are the corpus; AI-generated companion videos are counted apart (V1-R1-02).
+  const mediaCounts = countCourseMedia(sourceAssets);
   const structuredData = [
     {
       "@context": "https://schema.org",
@@ -343,10 +344,8 @@ export default async function AboutPage() {
           </article>
           <article className="metric-card">
             <span className="eyebrow">Corpus</span>
-            <strong className="about-metric-value">{documentCount + videoCount}</strong>
-            <p>
-              {documentCount} documents and {videoCount} videos shape the public curriculum.
-            </p>
+            <strong className="about-metric-value">{mediaCounts.documents}</strong>
+            <p>{corpusCardNote(mediaCounts)}</p>
           </article>
         </div>
       </section>

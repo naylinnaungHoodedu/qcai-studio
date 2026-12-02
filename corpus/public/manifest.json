@@ -58,6 +58,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -176,6 +177,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -239,6 +241,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -302,6 +305,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -365,6 +369,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -428,6 +433,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -491,6 +497,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -554,6 +561,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -586,6 +594,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 inserts; synthesized narration",
+          "visuals_tool": "LTX 2.5",
           "narration": "synthesized",
           "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings",
           "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
@@ -618,6 +627,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 inserts; synthesized narration",
+          "visuals_tool": "LTX 2.5",
           "narration": "synthesized",
           "summarises": "Ali, Chicano, and Moraglio (Eds.), QC+AI 2026 Proceedings",
           "disclosure_basis": "declared in the documentary's source-traceability file (L50-51)"
@@ -681,6 +691,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -769,7 +780,8 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 Fast imagery; synthesized narration (inferred)",
-          "narration": "synthesized",
+          "visuals_tool": "LTX 2.5 Fast",
+          "narration": "synthesized_inferred",
           "summarises": "Raj et al. (Eds.), Quantum Computing and Artificial Intelligence: The Industry Use Cases",
           "disclosure_basis": "imagery declared (A07, A09, A10 LTX 2.5 Fast); synthesized narration inferred from the production script, not declared"
         }
@@ -832,6 +844,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"
@@ -866,6 +879,7 @@
         "generation": {
           "ai_generated": true,
           "tool": "LTX 2.5 (owner-reported)",
+          "visuals_tool": "LTX 2.5, as reported by the course owner",
           "narration": "not_stated",
           "summarises": null,
           "disclosure_basis": "owner-reported generation method (P2-12-D-13 Q-3); no file metadata evidence (Clipchamp encoder tag only)"

@@ -12,7 +12,8 @@ generalises this) and an object whose size differs from the manifest (drift: the
 this check runs whatever MANIFEST_DRIFT_CHECK says). A missing object is logged and not served, and /ready shows it as
 a count mismatch. Nothing is hashed at start-up: a network mount cannot hash about 3.9 GB at every instance start, so a
 same-size substituted object is not caught here (a recorded deviation from E14; the objects are named by hash, write
-access is limited to the staging identity, and the owner's full-download sha256 probe covers it).
+access is meant to be limited to the staging identity, which is not verified for the deployed bucket, and the owner's
+full-download sha256 probe covers it).
 """
 
 from __future__ import annotations
