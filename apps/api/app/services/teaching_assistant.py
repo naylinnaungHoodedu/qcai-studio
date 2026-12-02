@@ -8,8 +8,9 @@ path this class once held is retired with its settings (Phase 5 spec 4.18). pipe
 same retrieval engine, which runs in shadow only.
 
 P2-12-D-18 (grounded only): when the caller names the learner (principal; the orchestrator's tutor turn) and
-TUTOR_CLAUDE_MODE is grounded, the retrieved eligible passages (authored lesson passages and quotable approved
-documents, never a video chapter) and the sanitised question go to app.gateway.claude_tutor. A validated grounded answer
+TUTOR_CLAUDE_MODE is grounded, the retrieved eligible passages (authored lesson passages only, at most
+claude_tutor.MAX_PASSAGES of them; never a document span or a video chapter) and the sanitised question go to
+app.gateway.claude_tutor. A validated grounded answer
 comes back as provider "anthropic", the model that answered, the cited passages as provisional citations, no claims and
 grounded false (no verifier has checked it). Anything else (a closed gate, a refusal, an abstention, an invalid answer,
 an error) is today's containment, unchanged. With the mode off nothing here differs from before: no call, no counter.
@@ -26,7 +27,7 @@ from app.schemas import AssistantChatMessage, AssistantChatResponse
 from app.core.claude_tutor_settings import ClaudeTutorSettings
 from app.gateway import claude_tutor
 from app.schemas import Citation
-from app.services.contained_answers import EXTRACTIVE_MODE, contain_answer, is_quotable
+from app.services.contained_answers import EXTRACTIVE_MODE, contain_answer
 from app.services.retrieval_engine import RetrievalEngine
 from app.services.provenance import native_citation
 from app.services.text_utils import sanitize_user_text, truncate_display_excerpt
@@ -89,26 +90,21 @@ class TeachingAssistantService:
         return response
 
     def eligible_passages(self, citations: list[Citation]) -> list[tuple[Citation, claude_tutor.EvidencePassage]]:
-        """The retrieved passages Claude may read, in retrieval order: an authored lesson passage, or a document passage
-        contain_answer could quote (approved, public). Each is checked against the span registry (it exists, its hash
-        and plane match) and sent as the span's own text. A video chapter is never ground truth (P2-12-D-13)."""
+        """The retrieved passages Claude may read, in retrieval order, at most claude_tutor.MAX_PASSAGES: authored lesson
+        passages only (the owner's approval covers authored lesson text; P2-12-D-18). Each is checked against the span
+        registry (it exists, its hash and plane match, it is an authored span) and sent as the span's own text. A
+        document span, even an approved quotable one, and a video chapter (P2-12-D-13) are never sent."""
         store = self.retrieval_engine.store
-        registry = get_corpus_registry(self.settings)
         eligible: list[tuple[Citation, claude_tutor.EvidencePassage]] = []
         for citation in citations:
-            if citation.source_kind == "video":
+            if len(eligible) >= claude_tutor.MAX_PASSAGES:
+                break
+            if citation.source_kind != "lesson":
                 continue
             record = store.span_registry.get(citation.span_id or citation.chunk_id)
             if record is None or record.content_hash != citation.content_hash or record.plane != "public":
                 continue
-            lesson = citation.source_kind == "lesson" and record.item_kind == "authored"
-            document = (
-                record.item_kind == "document"
-                and is_quotable(citation, registry)
-                and record.source_filename == citation.source_filename
-                and registry.is_indexable(record.source_filename or "")
-            )
-            if not (lesson or document) or not record.text.strip():
+            if record.item_kind != "authored" or not record.text.strip():
                 continue
             passage = claude_tutor.EvidencePassage(
                 local_id=f"S{len(eligible) + 1}",
