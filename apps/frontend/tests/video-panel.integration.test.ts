@@ -40,6 +40,18 @@ test("the stream error messages no longer promise a transcript", () => {
   assert.doesNotMatch(VIDEO_PANEL_SOURCE, /transcript below/);
 });
 
+test("the player's accessible name carries the visible eyebrow, never a hard-coded content type (V1-R2-04)", () => {
+  assert.match(VIDEO_PANEL_SOURCE, /aria-label=\{`\$\{eyebrow\}: \$\{videoAsset\.title\}`\}/);
+  assert.doesNotMatch(VIDEO_PANEL_SOURCE, /aria-label=\{`Video lesson:/);
+});
+
+test("the lesson downloads panel never heads an AI-generated video as a source asset (V1-R2-01)", () => {
+  assert.doesNotMatch(LESSON_PAGE_SOURCE, /Source assets/);
+  assert.doesNotMatch(LESSON_PAGE_SOURCE, /No source asset for this lesson/);
+  assert.match(LESSON_PAGE_SOURCE, /groupLessonMedia\(lesson\.source_assets\)/);
+  assert.match(LESSON_PAGE_SOURCE, /LESSON_MEDIA_EMPTY_NOTE/);
+});
+
 test("the lesson page renders companion videos and the label with the SHA-256 prefix in the source list", () => {
   assert.match(LESSON_PAGE_SOURCE, /companion_videos/);
   assert.match(LESSON_PAGE_SOURCE, /eyebrow="Documentary"/);

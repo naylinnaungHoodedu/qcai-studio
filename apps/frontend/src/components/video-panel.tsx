@@ -170,7 +170,7 @@ export function VideoPanel({
           )}
           <video
             aria-describedby={disclosure ? labelId : undefined}
-            aria-label={`Video lesson: ${videoAsset.title}`}
+            aria-label={`${eyebrow}: ${videoAsset.title}`}
             className="lesson-video"
             controls
             onError={() => {

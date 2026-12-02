@@ -5,11 +5,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  LESSON_DOCUMENTS_HEADING,
+  LESSON_MEDIA_EMPTY_NOTE,
+  LESSON_VIDEOS_HEADING,
   WITHHELD_SOURCES_NOTE,
   assetKindLabel,
   corpusCardNote,
   countCourseMedia,
   courseFootprintNote,
+  groupLessonMedia,
 } from "../src/lib/course-media";
 import type { SourceAsset } from "../src/lib/types";
 
@@ -75,4 +79,33 @@ test("the home and about pages no longer describe videos as sources", () => {
   assert.doesNotMatch(home, /source assets, including|curated document synthesis/);
   assert.match(about, /corpusCardNote\(mediaCounts\)/);
   assert.doesNotMatch(about, /videos shape the public curriculum|\|\| 8/);
+});
+
+test("the about card says sources are withheld when the API sends no asset or fails, and counts no fallback (V1-R2-02)", () => {
+  const counts = countCourseMedia([]);
+  assert.deepEqual(counts, { documents: 0, videos: 0 });
+  assert.equal(corpusCardNote(counts), WITHHELD_SOURCES_NOTE);
+  assert.equal(corpusCardNote(countCourseMedia(null)), WITHHELD_SOURCES_NOTE);
+  const about = source("app/about/page.tsx");
+  assert.doesNotMatch(about, /FALLBACK_SOURCE_ASSETS/);
+  assert.doesNotMatch(about, /Quantum Computing and Artificial Intelligence 2026\.mp4/);
+  assert.doesNotMatch(about, /kind: "document"|kind: "video"/);
+  assert.match(about, /const sourceAssets = course\?\.source_assets \?\? \[\];/);
+});
+
+test("the lesson downloads panel lists documents and AI-generated videos under separate headings (V1-R2-01)", () => {
+  const { groups } = groupLessonMedia([video("v1"), documentAsset("d1"), video("v2")]);
+  assert.deepEqual(
+    groups.map((group) => [group.heading, group.assets.map((asset) => asset.id)]),
+    [
+      [LESSON_DOCUMENTS_HEADING, ["d1"]],
+      [LESSON_VIDEOS_HEADING, ["v1", "v2"]],
+    ],
+  );
+  assert.deepEqual(groupLessonMedia(FOURTEEN_VIDEOS).groups.map((group) => group.kind), ["video"]);
+  assert.deepEqual(groupLessonMedia([]).groups, []);
+  assert.doesNotMatch(LESSON_VIDEOS_HEADING, /source asset/i);
+  assert.doesNotMatch(LESSON_MEDIA_EMPTY_NOTE, /source asset/i);
+  const lesson = source("app/lessons/[slug]/page.tsx");
+  assert.doesNotMatch(lesson, /Source assets|No source asset/);
 });

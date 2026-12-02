@@ -33,7 +33,7 @@ from starlette.requests import Request
 
 from app.core.config import ALL_VIDEO_NAMES, MEDIA_STORE_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings
 from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry, load_license_register, review_problems
-from app.core.manifest_v2 import build_manifest, compute_corpus_version, load_media_provenance, repository_view
+from app.core.manifest_v2 import ManifestError, build_manifest, compute_corpus_version, load_media_provenance, repository_view
 from app.core.media_store import MediaStore, object_path
 from app.core.source_assets import legacy_source_asset_id, source_asset_id
 from app.services.content_assembler import (
@@ -472,9 +472,12 @@ def test_ready_counts_media_store_names_as_approved(monkeypatch):
     assert main._approved_source_assets() == 14
 
 
-def _generation(narration: str, summarises: str | None, visuals_tool: str = "LTX 2.5") -> dict:
-    return {"ai_generated": True, "tool": "t", "visuals_tool": visuals_tool, "narration": narration, "summarises": summarises,
-            "disclosure_basis": "b"}
+def _generation(narration: str, summarises: str | None, visuals_tool: str = "LTX 2.5", visuals_scope: str | None = None) -> dict:
+    generation = {"ai_generated": True, "tool": "t", "visuals_tool": visuals_tool, "narration": narration,
+                  "summarises": summarises, "disclosure_basis": "b"}
+    if visuals_scope is not None:
+        generation["visuals_scope"] = visuals_scope
+    return generation
 
 
 def test_media_disclosure_wording():
@@ -492,6 +495,53 @@ def test_media_disclosure_wording():
     assert "@" not in synthesized + not_stated + inferred
 
 
+def test_media_disclosure_states_the_declared_visuals_scope():
+    """V1-R2-01 (G5): a record that declares AI-generated inserts or plates only (visuals_scope "some") gets "Some
+    visuals"; only "all" says that the video's visuals were produced with AI tools."""
+    some = media_disclosure(_generation("synthesized_inferred", "Raj et al. (Eds.), X", "LTX 2.5 Fast", "some"))
+    assert some == ("AI-generated video. Some visuals were produced with AI tools (LTX 2.5 Fast) and reviewed by people. It "
+                    "summarises Raj et al. (Eds.), X; it is not the source itself. Check facts against the source.")
+    every = media_disclosure(_generation("not_stated", None, "LTX 2.5", "all"))
+    assert every.startswith("AI-generated video. Its visuals were produced with AI tools (LTX 2.5) and reviewed by people.")
+    assert media_disclosure(_generation("synthesized", "S", visuals_scope="some")).startswith(
+        "AI-generated video. Narration and some visuals were produced with AI tools")
+    assert media_disclosure(_generation("synthesized", "S", visuals_scope="all")).startswith(
+        "AI-generated video. Narration and visuals were produced with AI tools")
+    assert media_disclosure(_generation("not_stated", None, "", "some")).startswith(
+        "AI-generated video. Some visuals were produced with AI tools and reviewed by people.")
+
+
+def test_the_documentaries_declare_some_visuals_and_v01_to_v12_all():
+    """V1-R2-01: V13, V14 (LTX inserts) and V15 (one LTX plate per scene beside authored graphics) record visuals_scope
+    "some"; V01-V12 (visuals by LTX 2.5 as the owner reported) record "all"."""
+    entries = load_media_provenance(REPO_ROOT).values()
+    assert {entry["generation"]["visuals_scope"] for entry in entries if entry["storage"] == "media-store"} == {"some"}
+    assert {entry["generation"]["visuals_scope"] for entry in entries if entry["storage"] == "git-lfs"} == {"all"}
+    registry = CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True))
+    for item in registry.approved_items:
+        label = media_disclosure(item.media_generation)
+        if item.storage == "media-store":
+            assert "Its visuals" not in label and "some visuals" in label.lower(), item.item_id
+        else:
+            assert "Its visuals were produced" in label, item.item_id
+
+
+def test_media_provenance_refuses_a_missing_or_unknown_visuals_scope(tmp_path):
+    committed = json.loads(PROVENANCE.read_text(encoding="utf-8"))
+    target = tmp_path / "corpus" / "public" / "media_provenance.json"
+    target.parent.mkdir(parents=True)
+    for change in ("missing", "most"):
+        payload = json.loads(json.dumps(committed))
+        generation = payload["videos"][0]["generation"]
+        if change == "missing":
+            del generation["visuals_scope"]
+        else:
+            generation["visuals_scope"] = change
+        target.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ManifestError, match="visuals_scope"):
+            load_media_provenance(tmp_path)
+
+
 def test_only_a_declared_synthesized_narration_gets_the_narration_clause():
     """G5 (V1-R1-03): the narration clause is used only once the method is stated; an inferred narration is not asserted."""
     for narration in ("synthesized_inferred", "not_stated"):
@@ -503,7 +553,8 @@ def test_only_a_declared_synthesized_narration_gets_the_narration_clause():
     assert v15["generation"]["narration"] == "synthesized_inferred"
     assert "inferred" in v15["generation"]["disclosure_basis"]
     label = media_disclosure(v15["generation"])
-    assert label.startswith("AI-generated video. Its visuals were produced with AI tools (LTX 2.5 Fast)")
+    # V1-R2-01: V15's record declares one LTX plate per scene beside authored graphics, so "Some visuals", not "Its".
+    assert label.startswith("AI-generated video. Some visuals were produced with AI tools (LTX 2.5 Fast)")
     assert "Narration" not in label and "narration" not in label
 
 

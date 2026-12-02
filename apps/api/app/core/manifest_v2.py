@@ -93,19 +93,22 @@ class ManifestError(RuntimeError):
 
 
 MEDIA_PROVENANCE_PATH = Path("corpus") / "public" / "media_provenance.json"
-MEDIA_PROVENANCE_SCHEMA = "1.1"
+MEDIA_PROVENANCE_SCHEMA = "1.2"
 MEDIA_STORAGES = ("git-lfs", "media-store")
 # Schema 1.1 (post-release review of V-1): visuals_tool, the visuals tool the label names; narration synthesized_inferred,
 # a synthesized narration that is inferred and not declared, which the label does not assert (G5).
-GENERATION_FIELDS = ("ai_generated", "tool", "visuals_tool", "narration", "summarises", "disclosure_basis")
+# Schema 1.2 (V1-R2-01): visuals_scope, "all" when the record declares the video's visuals AI-generated, "some" when it
+# declares AI-generated inserts or plates only beside authored graphics; the label states no more than the record (G5).
+GENERATION_FIELDS = ("ai_generated", "tool", "visuals_tool", "visuals_scope", "narration", "summarises", "disclosure_basis")
 NARRATION_VALUES = ("synthesized", "synthesized_inferred", "not_stated")
+VISUALS_SCOPES = ("all", "some")
 
 
 def load_media_provenance(root: Path) -> dict[str, dict[str, Any]]:
     """corpus/public/media_provenance.json under root, keyed by sha256; {} when the file does not exist.
 
     Each entry: sha256, filename, storage ("git-lfs" or "media-store") and generation {ai_generated, tool, visuals_tool,
-    narration, summarises, disclosure_basis}; a media-store entry also carries size_bytes and duration_s (V-1)."""
+    visuals_scope, narration, summarises, disclosure_basis}; a media-store entry also carries size_bytes and duration_s (V-1)."""
     path = Path(root) / MEDIA_PROVENANCE_PATH
     if not path.exists():
         return {}
@@ -133,6 +136,8 @@ def load_media_provenance(root: Path) -> dict[str, dict[str, Any]]:
             raise ManifestError(f"{where}: generation needs exactly {', '.join(GENERATION_FIELDS)}")
         if generation["ai_generated"] is not True or generation["narration"] not in NARRATION_VALUES:
             raise ManifestError(f"{where}: generation needs ai_generated true and narration {', '.join(NARRATION_VALUES)}")
+        if generation["visuals_scope"] not in VISUALS_SCOPES:
+            raise ManifestError(f"{where}: generation needs a visuals_scope of {' or '.join(VISUALS_SCOPES)}")
         for field in ("tool", "visuals_tool", "disclosure_basis"):
             if not isinstance(generation[field], str) or not generation[field].strip():
                 raise ManifestError(f"{where}: generation needs a non-empty {field}")
