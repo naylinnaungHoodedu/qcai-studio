@@ -1,8 +1,8 @@
 {
  "record": "qcai-abstention-calibration",
  "format_version": 1,
- "created_at": "2026-12-01T19:56:43Z",
- "commit": "1e3c1752463cd5d0621be281272629b25d9a1156",
+ "created_at": "2026-12-02T04:39:11Z",
+ "commit": "624a7687e0a74d5c77e38027f4b54341a1452678",
  "config_package_version": "1.0.0",
  "retrieval_sha256": "1782e1b3c1c509857979bf84117b7c61614523737636234908ddb97d437baa7e",
  "corpus_version": "corpus-a02930b08f2e9251",
