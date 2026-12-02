@@ -1177,8 +1177,9 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     report = fidelity.compute()
     assert len(report["docx"]) == 12 and report["mismatches"] == 0 and report["result"] == "zero_mismatches"
     values = {entry["id"]: (entry["docx_value"], entry["source_value"]) for entry in report["entries"]}
-    assert values == {"quen-external-sensitivity": ("0.828", "0.828"), "quen-external-fp-rate": ("1.143", "1.143"),
-                      "gea-alignment-wording": ("absent", "GEA = 0.40")}
+    assert {key: values[key] for key in ("quen-external-sensitivity", "quen-external-fp-rate", "gea-alignment-wording")} == {
+        "quen-external-sensitivity": ("0.828", "0.828"), "quen-external-fp-rate": ("1.143", "1.143"),
+        "gea-alignment-wording": ("absent", "GEA = 0.40")}
     committed = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_report_v1.json"
     assert fidelity.main(["--check", str(committed)]) == 0
     assert fidelity.main(["--require-zero"]) == 0
@@ -1194,7 +1195,8 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     reverted = tmp_path / "reverted.docx"
     document.save(str(reverted))
     report = fidelity.compute(docx_paths={name: reverted})
-    assert report["mismatches"] == 3 and [entry["docx_value"] for entry in report["entries"]] == ["1.143", "0.828", "present"]
+    assert report["mismatches"] == 3 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
+    assert all(entry["match"] for entry in report["entries"][3:])
     for path in (committed, REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"):
         def strings(value, key=None):
             if isinstance(value, dict):
@@ -1206,6 +1208,134 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
             elif isinstance(value, str):
                 yield key, value
         assert all(len(text) <= 160 or key == "authority" for key, text in strings(json.loads(path.read_text(encoding="utf-8"))))
+
+
+FIDELITY_DOCX = "Quantum Computing AI Research Synthesis 2026.docx"
+# Each mutation of the corrected prose (P2-12-D-16) and the register entries it must break: (paragraph marker, [(old, new)]).
+PROSE_MUTATIONS = {
+    "quen-fp-value": ("external ADAM", [("rate was 1.143", "rate was 0.143")], {"quen-external-prose"}),
+    "quen-sensitivity-value": ("external ADAM", [("sensitivity of 0.828", "sensitivity of 0.928")], {"quen-external-prose"}),
+    "quen-comparator-value": ("external ADAM", [("against 1.583", "against 1.472")], {"quen-external-prose"}),
+    "quen-comparator-wording": ("external ADAM", [("Quantum Encoder Only variant", "Quantum Attention Block variant")],
+                                {"quen-external-prose"}),
+    "quen-dataset-wording": ("external ADAM", [("external ADAM dataset", "external Lausanne dataset")], {"quen-external-prose"}),
+    "quen-metrics-swapped": ("external ADAM", [("QUEN's false positive rate was", "QUEN's sensitivity was"),
+                                               ("at a sensitivity of", "at a false positive rate of")], {"quen-external-prose"}),
+    "quen-extra-figure": ("external ADAM", [("1.143 (against", "1.143 and 0.905 (against")], {"quen-external-prose"}),
+    "gea-both-values": ("Its GEA", [("0.40 on BA2-Motif", "0.99 on BA2-Motif"), ("it was 1.00", "it was 0.10")],
+                        {"gea-measured-values"}),
+    "gea-ba2motif-value": ("Its GEA", [("0.40 on BA2-Motif", "0.99 on BA2-Motif")], {"gea-measured-values"}),
+    "gea-bridge-value": ("Its GEA", [("it was 1.00", "it was 0.10")], {"gea-measured-values"}),
+    "gea-values-swapped": ("Its GEA", [("0.40 on BA2-Motif", "1.00 on BA2-Motif"), ("it was 1.00", "it was 0.40")],
+                           {"gea-measured-values"}),
+    "gea-datasets-swapped": ("Its GEA", [("on BA2-Motif,", "on Bridge,"), ("on the Bridge dataset", "on the BA2-Motif dataset")],
+                             {"gea-measured-values"}),
+    "gea-comparator-wording": ("Its GEA", [("equal to SubgraphX", "equal to GNNExplainer")], {"gea-measured-values"}),
+    "gea-perfectly-aligned": ("Its GEA", [("equal to SubgraphX;", "perfectly aligned;")], {"gea-alignment-wording", "gea-measured-values"}),
+    "gea-perfectly-aligned-after": ("Its GEA", [("incorrect node attributions.", "incorrect node attributions; it remained perfectly aligned.")],
+                                    {"gea-alignment-wording"}),
+}
+
+
+def _mutated_fidelity_copy(tmp_path, marker, replacements):
+    import docx
+
+    document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+    paragraph = next(p for p in document.paragraphs if marker in p.text)
+    text = "".join(run.text for run in paragraph.runs)
+    for old, new in replacements:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    paragraph.runs[0].text = text
+    for run in paragraph.runs[1:]:
+        run.text = ""
+    copy = tmp_path / "mutated.docx"
+    document.save(str(copy))
+    return copy
+
+
+@pytest.mark.parametrize("mutation", sorted(PROSE_MUTATIONS))
+def test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures(tmp_path, mutation):
+    # Codex review of 04da9bf, finding 2: the corrected QUEN prose and GEA sentence (P2-12-D-16) are bound to their
+    # metrics, comparators and datasets, so a wrong figure or a swapped term is a mismatch, not a silent pass.
+    fidelity = scripts_module("check_source_fidelity")
+    marker, replacements, failing = PROSE_MUTATIONS[mutation]
+    report = fidelity.compute(docx_paths={FIDELITY_DOCX: _mutated_fidelity_copy(tmp_path, marker, replacements)})
+    assert {entry["id"] for entry in report["entries"] if not entry["match"]} == failing
+    assert report["mismatches"] == len(failing) and report["registered_checks"] == "mismatch" and report["ac_11_3"] == "pending"
+
+
+def test_plan_p_the_prose_bindings_derive_from_the_registered_source_values():
+    fidelity = scripts_module("check_source_fidelity")
+    register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
+    entries = {entry["id"]: entry for entry in register["entries"]}
+    # the prose figures are the registered table values (the source's), not copies of the DOCX text
+    slots = {entry_id: [item for item in entries[entry_id]["statement"] if isinstance(item, dict)]
+             for entry_id in ("quen-external-prose", "gea-measured-values")}
+    assert slots["quen-external-prose"] == [{"entry": "quen-external-fp-rate"}, {"entry": "quen-encoder-only-external-fp-rate"},
+                                            {"entry": "quen-external-sensitivity"}]
+    assert slots["gea-measured-values"] == [{"entry": "qgshap-ba2motif-gea"}, {"value": "1.00"}]
+    assert {entries[key]["source_value"] for key in ("quen-external-fp-rate", "quen-encoder-only-external-fp-rate",
+                                                       "quen-external-sensitivity", "qgshap-ba2motif-gea")} == {"1.143", "1.583", "0.828", "0.40"}
+    assert all("P2-12-D-16" in entries[key]["authority"] for key in ("quen-external-prose", "gea-measured-values",
+                                                                      "quen-encoder-only-external-fp-rate", "qgshap-ba2motif-gea"))
+    report = fidelity.compute()
+    assert report["mismatches"] == 0 and {entry["id"]: entry["docx_value"] for entry in report["entries"]} == {
+        "quen-external-sensitivity": "0.828", "quen-external-fp-rate": "1.143", "gea-alignment-wording": "absent",
+        "quen-encoder-only-external-fp-rate": "1.583", "qgshap-ba2motif-gea": "0.40", "quen-external-prose": "bound",
+        "gea-measured-values": "bound"}
+    # a slot naming an entry the register does not hold, and a statement whose anchor left the paragraph, are usage faults
+    broken = json.loads(json.dumps(register))
+    next(e for e in broken["entries"] if e["id"] == "quen-external-prose")["statement"][2] = {"entry": "no-such-entry"}
+    with pytest.raises(fidelity.FidelityError):
+        fidelity.compute(register_path=_write_json(broken))
+    moved = json.loads(json.dumps(register))
+    next(e for e in moved["entries"] if e["id"] == "gea-measured-values")["location"]["paragraph"] = 49
+    with pytest.raises(fidelity.FidelityError, match="register location moved"):
+        fidelity.compute(register_path=_write_json(moved))
+
+
+def _write_json(value) -> Path:
+    import tempfile
+
+    path = Path(tempfile.mkdtemp()) / "register.json"
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work(capsys):
+    # Codex review of 04da9bf, finding 3: matching registered checks are not AC-11-3; the Phase 11 spec still assigns
+    # register v2, the inventory gate and the --require-zero CI step to 11-B, and Q-11 is open (DI-105).
+    fidelity = scripts_module("check_source_fidelity")
+    report = fidelity.compute()
+    assert report["format_version"] == 2 and report["registered_checks"] == "match" and report["ac_11_3"] == "pending"
+    open_items = " | ".join(report["ac_11_3_open"])
+    for requirement in ("register v2", "inventory gate", "--require-zero", "Q-11"):
+        assert requirement in open_items, requirement
+    assert not any("zero DOCX mismatches" in item for item in report["ac_11_3_open"])
+    committed = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_report_v1.json"
+    assert fidelity.main(["--check", str(committed)]) == 0
+    assert "registered checks match; AC-11-3 pending" in capsys.readouterr().out
+    spec11 = (REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md").read_text(encoding="utf-8")
+    assert "Gap: register v2, the inventory gate and the prepared `--require-zero` (11-B)" in spec11
+    spec7 = spec_text()
+    assert '"ac_11_3": "met"' not in spec7 and '"ac_11_3": "pending"' in spec7
+
+
+def test_phase7_records_state_the_applied_correction_and_the_remaining_work():
+    # Codex review of 04da9bf, finding 4: no active record still describes the correction at source as pending.
+    readme = (REPO_ROOT / "docs" / "evaluation" / "phase7" / "README.md").read_text(encoding="utf-8")
+    spec7 = spec_text()
+    adr = (REPO_ROOT / "docs" / "adr" / "ADR-010-ehmf-operationalization.md").read_text(encoding="utf-8")
+    strategy = (REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8")
+    pd49 = next(line for line in spec7.splitlines() if line.startswith("| PD-49 |"))
+    for text in (readme, pd49, adr, strategy):
+        flat = " ".join(text.split())
+        for stale in ("waits for the Content Owner's correction", "until the Content Owner corrects", "3 mismatches)",
+                      "carry 3 mismatches", "with 3 mismatches", "report (3 mismatches)"):
+            assert stale not in flat, stale
+    for text in (" ".join(readme.split()), pd49):
+        assert "2026-12-01" in text and "P2-12-D-16" in text and "DI-105" in text and "Q-11" in text and "--require-zero" in text
 
 
 # ===================================================================================================== golden set, routing

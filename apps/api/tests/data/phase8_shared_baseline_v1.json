@@ -2982,7 +2982,7 @@
       "test_v6_a_later_6_x_package_loads_and_v5_v4_still_parse": "08281c36bca6e084d9ebeac9f0df7a64ecb54325614c7b25b142ec9d8b77c284",
       "test_the_stop_fires_on_integers_at_its_boundary": "f5a0efa035308e4d5ead7140dc1bf87150b2cc74db45f30f2c23dde0fe8e7d8f",
       "test_the_golden_runner_exits_on_drift_dirty_and_unmet": "7c12593b31fa5e7b375879dd01e2c537ce52e3a4c931e039a6601abc0e929195",
-      "test_the_fidelity_checker_refuses_a_moved_location_and_matches_a_corrected_copy": "5b46ad2dc97154be01af17994a4a4d52a707635c7568285f9c353c308098d881"
+      "test_the_fidelity_checker_refuses_a_moved_location_and_matches_a_corrected_copy": "1be59f9ac84ba8f95990d21a5c447ee39698d2165a10ae5355b3d49152bbf81f"
     },
     "test_phase3_acceptance.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
@@ -3327,7 +3327,7 @@
       "test_plan_l_ehmf_defaults_and_refusals": "088c98d3d9bb41980fb1275777cb47373109eba9d8f65ef4418b0002b992521e",
       "test_plan_l_a_package_problem_stops_a_production_start_up_only_under_the_recorded_shadow_override": "3940459d2ae80a28b0c16b7fe88023adb00c00b30ce39f12c8f147e6804358b7",
       "test_plan_task_5_the_span_penalty_is_inert_outside_development_and_keeps_invariant_1": "ad54db458001292fcab20033d32073f3e90f64271d480de934bc07ee80dfd41c",
-      "test_plan_p_the_source_fidelity_check_reports_the_quen_transposition": "ea58febe6da82b2d6c73b5ba477fd9c7ccd994d87a04b88086aefb5ffc9b2862",
+      "test_plan_p_the_source_fidelity_check_reports_the_quen_transposition": "cca6c00bc4467c9c52c53a057801603b350bbf59e649fbb052c8a1ff81376b75",
       "_norm": "09c34db2d2ca7f5d22ed1e2c2ea6745e43487f2791869c7a8a2594fdc82e5d5c",
       "_ulqs_overlap": "a5c01ac3704a0849b7a5d81d02145f171a4193214cd29623dd055e4685a10cc7",
       "test_golden_set_is_public_or_synthetic_and_disjoint_from_ulqs": "f55408ab63c90325a5c97fdd29654bb058839343479a98c85b55aa89f946a46f",
@@ -3344,7 +3344,15 @@
       "test_phase7_docs_the_test_strategy_maps_every_test_module_the_phase_added": "f0b421abf07872ab7a0ad4472c94fd935d3f4770841756bde176d7a74a95e4af",
       "test_phase7_spec_section_3_lists_the_code_s_fields": "280ada6a7b174db131074175c23d9600daaacd80e4657140c3221f68a498230c",
       "test_phase7_docs_the_spec_ends_in_one_review_history_table": "6edff135f28ca0963b609827aae1f80ddd49646a062ad9bf6bc945bf7d5d104a",
-      "test_phase7_docs_the_records_name_the_merge_and_the_cited_main_run": "0373cf339928733793e44ea411bf3a297577e10820255d3e61059af4b98f073d"
+      "test_phase7_docs_the_records_name_the_merge_and_the_cited_main_run": "0373cf339928733793e44ea411bf3a297577e10820255d3e61059af4b98f073d",
+      "FIDELITY_DOCX": "ea30f9c2dcb69aecda84cbba47b7960a24f49465aa17804110c6f3252f1245e5",
+      "PROSE_MUTATIONS": "7a00ae9a54e36b3dd1b4e65fbfea9aee0cabf007db09a63f73695ec1dc40de85",
+      "_mutated_fidelity_copy": "76d1a3d8f1da9a7ee51900237e32f6b60950aad5980c19b79a4b355dbcbb46b5",
+      "test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures": "e71d938b60f89376a342a5d2ebd271c690566b35e6e6b642c4e712929dfa5b89",
+      "test_plan_p_the_prose_bindings_derive_from_the_registered_source_values": "cfe8a055752534a0748ed99e7873564f7df028e1acce66747ea4693218fd077e",
+      "_write_json": "0716c5dbb7a08dec3ef7c3084b877c39ea751c73cdbc73a86804bb4faa8a3fbb",
+      "test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work": "12402f18c34717ddbde37d9d3c0143b708e46b5284ecd414e6eefab9ad3f8947",
+      "test_phase7_records_state_the_applied_correction_and_the_remaining_work": "8fb98d31b30b0e909bf61de613f3e8f6ac54801a7f19fc105304171eeff4a32c"
     },
     "test_phase9_acceptance.py": {
       "API_ROOT": "3d09c5f54908832250e26f5bac405335d81b711a2a2507aa249f4024d2b862c8",

@@ -3,18 +3,27 @@ Phase 11 task 3 and AC-11-3 brought forward; Phase 7 spec 4.12; PD-49).
 
 Run: python scripts/check_source_fidelity.py --write docs/evaluation/phase7/source_fidelity_report_v1.json
      python scripts/check_source_fidelity.py --check docs/evaluation/phase7/source_fidelity_report_v1.json
-     python scripts/check_source_fidelity.py --require-zero        (AC-11-3; not yet a CI step, DI-105)
+     python scripts/check_source_fidelity.py --require-zero        (part of AC-11-3; not yet a CI step: 11-B, DI-105)
 
-The register (docs/evaluation/phase7/source_fidelity_register.json) is seeded only with the plan's measured facts (F-7,
-E-30): the QUEN row's External Sens. and External FP Rate, and the "perfectly aligned" wording where GEA = 0.40. Q-11
-(other DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker lists the DOCX with
-`git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx: a number entry compares
-the cell at its table, row and column (after checking the row and column labels, else exit 2 "register location
-moved") with the source value as decimals; an absent_phrase entry requires its anchor in the paragraph and matches when
-the phrase is absent. It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell
-values the register names, and "present"/"absent". Engineering edits no DOCX on its own authority (D-16, D-31): the
-correction at source is the Content Owner's (applied 2026-12-01, DI-105), and the committed report states what the check
-finds (0 mismatches since that correction).
+The register (docs/evaluation/phase7/source_fidelity_register.json) holds only established source facts: the plan's
+measured facts (F-7, E-30: the QUEN row's External Sens. and External FP Rate, and the "perfectly aligned" wording where
+GEA = 0.40) and the source values of the Content Owner's correction at source of 2026-12-01 (P2-12-D-16: the Quantum
+Encoder Only External FP Rate, the QGSHAP BA2-Motif GEA, the corrected QUEN prose and the GEA sentence). Q-11 (other
+DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker lists the DOCX with
+`git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx:
+- a number entry compares the cell at its table, row and column (after checking the row and column labels, else exit 2
+  "register location moved") with the source value as decimals;
+- an absent_phrase entry requires its anchor in the paragraph and matches when the phrase is absent;
+- a bound_statement entry requires its anchor in the paragraph (else exit 2) and binds each figure of one sentence to
+  its metric, comparator and dataset: the sentence starts at the statement's first term, its terms must occur in order,
+  each figure slot must be the next decimal after the previous term and equal its value (a slot names a number entry,
+  whose source value it takes, or gives a value of its own), and the sentence holds no other decimal.
+It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register
+names, "present"/"absent" and "bound"/"not bound". Engineering edits no DOCX on its own authority (D-16, D-31): the
+correction at source is the Content Owner's (applied 2026-12-01, P2-12-D-16, DI-105), and the committed report states
+what the check finds (0 mismatches since that correction). "registered_checks" is "match" when every entry matches;
+"ac_11_3" stays "pending", and "ac_11_3_open" names what AC-11-3 still needs (Phase 11 spec, AC-11-3 row: register v2,
+the inventory gate and the --require-zero CI step, all 11-B; Q-11, DI-105).
 Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, or a moved
 location; 7 mismatches under --require-zero.
 """
@@ -26,6 +35,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -33,6 +43,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"
 DOCX_COUNT = 12
 EXIT_OK, EXIT_DIFFERS, EXIT_USAGE, EXIT_MISMATCH = 0, 1, 2, 7
+REPORT_FORMAT_VERSION = 2
+DECIMAL_FIGURE = re.compile(r"\d+\.\d+")
+# What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105).
+AC_11_3_OPEN = (
+    "register v2 (11-B)",
+    "the inventory gate (11-B)",
+    "check_source_fidelity.py --require-zero as a CI step (11-B; DI-105)",
+    "Q-11: other DOCX-source discrepancies are not known (DI-105)",
+)
+AC_11_3_MISMATCHES = "zero DOCX mismatches: the correction at source is the Content Owner's (D-16; DI-105)"
 
 
 class FidelityError(RuntimeError):
@@ -57,7 +77,7 @@ def _decimal(text: str) -> Decimal | None:
         return None
 
 
-def check_entry(entry: dict, document) -> dict:
+def check_entry(entry: dict, document, register_entries: dict | None = None) -> dict:
     location = entry["location"]
     if entry["kind"] == "number":
         try:
@@ -83,7 +103,65 @@ def check_entry(entry: dict, document) -> dict:
             raise FidelityError(f"register location moved: {entry['id']}")
         present = entry["phrase"].lower() in text.lower()
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
+    if entry["kind"] == "bound_statement":
+        try:
+            text = document.paragraphs[location["paragraph"]].text
+        except IndexError as exc:
+            raise FidelityError(f"register location moved: {entry['id']}") from exc
+        if location["anchor"] not in text:
+            raise FidelityError(f"register location moved: {entry['id']}")
+        bound = statement_is_bound(text, [resolve_slot(item, entry, register_entries or {}) for item in entry["statement"]])
+        return {"id": entry["id"], "docx_value": "bound" if bound else "not bound", "source_value": entry["source_value"], "match": bound}
     raise FidelityError(f"unknown register entry kind {entry['kind']!r}")
+
+
+def resolve_slot(item, entry: dict, register_entries: dict):
+    """A statement term (a string) as it is; a figure slot as its Decimal: the named number entry's source value, or its own."""
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict) and set(item) == {"entry"}:
+        named = register_entries.get(item["entry"])
+        if named is None or named["kind"] != "number":
+            raise FidelityError(f"{entry['id']}: slot names no number entry {item['entry']!r}")
+        return Decimal(named["source_value"])
+    if isinstance(item, dict) and set(item) == {"value"} and _decimal(item["value"]) is not None:
+        return Decimal(item["value"])
+    raise FidelityError(f"{entry['id']}: malformed statement item")
+
+
+def sentence_from(text: str, start: int) -> str:
+    """text from start to the first full stop that is not inside a decimal figure (a footnote mark may follow it)."""
+    figures = [match.span() for match in DECIMAL_FIGURE.finditer(text, start)]
+    for index in range(start, len(text)):
+        if text[index] in ".!?" and not any(low <= index < high for low, high in figures):
+            return text[start:index]
+    return text[start:]
+
+
+def statement_is_bound(text: str, statement: list) -> bool:
+    """Whether the sentence starting at the statement's first term holds its terms in order and exactly its figures."""
+    if not statement or not isinstance(statement[0], str):
+        raise FidelityError("a statement starts with a term")
+    start = text.find(statement[0])
+    if start < 0:
+        return False
+    sentence = sentence_from(text, start)
+    figures = list(DECIMAL_FIGURE.finditer(sentence))
+    if len(figures) != sum(1 for item in statement if not isinstance(item, str)):
+        return False
+    position = 0
+    for item in statement:
+        if isinstance(item, str):
+            found = sentence.find(item, position)
+            if found < 0:
+                return False
+            position = found + len(item)
+            continue
+        following = next((match for match in figures if match.start() >= position), None)
+        if following is None or Decimal(following.group()) != item:
+            return False
+        position = following.end()
+    return True
 
 
 def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, docx_paths: dict[str, Path] | None = None) -> dict:
@@ -101,19 +179,22 @@ def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, d
         hashes.append({"path": relative, "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()})
     documents: dict = {}
     entries = []
+    register_entries = {entry["id"]: entry for entry in register["entries"]}
     for entry in register["entries"]:
         name = entry["docx"]
         if name not in listed:
             raise FidelityError(f"register DOCX {name} is not tracked")
         if name not in documents:
             documents[name] = docx.Document(str(overrides.get(name, root / name)))
-        entries.append(check_entry(entry, documents[name]))
+        entries.append(check_entry(entry, documents[name], register_entries))
     mismatches = sum(1 for entry in entries if not entry["match"])
     return {
-        "report": "qcai-source-fidelity-report", "format_version": 1, "register_sha256": canonical_sha256(register),
-        "docx": hashes, "entries": entries, "mismatches": mismatches,
+        "report": "qcai-source-fidelity-report", "format_version": REPORT_FORMAT_VERSION,
+        "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "mismatches": mismatches,
         "result": "mismatches_present" if mismatches else "zero_mismatches",
-        "ac_11_3": "not met: correction at source is the Content Owner's (D-16; DI-105)" if mismatches else "met",
+        "registered_checks": "mismatch" if mismatches else "match",
+        "ac_11_3": "pending",
+        "ac_11_3_open": ([AC_11_3_MISMATCHES] if mismatches else []) + list(AC_11_3_OPEN),
     }
 
 
@@ -143,7 +224,8 @@ def main(argv: list[str] | None = None) -> int:
         if committed != fresh:
             print("source fidelity: the committed report differs from a fresh run (rerun --write)", file=sys.stderr)
             return EXIT_DIFFERS
-        print(f"source-fidelity report is current: {fresh['mismatches']} mismatch(es); AC-11-3 {fresh['ac_11_3']}")
+        print(f"source-fidelity report is current: {fresh['mismatches']} mismatch(es); registered checks {fresh['registered_checks']}; "
+              f"AC-11-3 {fresh['ac_11_3']} ({len(fresh['ac_11_3_open'])} open)")
         return EXIT_OK
     if fresh["mismatches"]:
         print(f"source fidelity: {fresh['mismatches']} DOCX mismatch(es) against the source (AC-11-3 needs zero)", file=sys.stderr)
