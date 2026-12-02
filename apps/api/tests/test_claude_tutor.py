@@ -903,13 +903,18 @@ def test_at_most_four_passages_are_sent_whatever_top_k_asks():
     assert call(client, passages=many).decision == "answer"
     assert json.dumps(client.calls[0]["messages"]).count("<passage id=") == 4 and "S5" not in json.dumps(client.calls[0]["messages"])
 
+    # The delivered path: whatever top_k asks, at most four passages of at most MAX_PASSAGE_CHARS each, even when more
+    # than four lessons match the question.
+    broad = "How do NISQ hardware noise, routing, kernels, barren plateaus and finance portfolios relate?"
     delivered = FakeAnthropicClient(final_message(answer_payload("S1")))
     service = _service(client=delivered)
-    retrieval = service.retrieval_engine.search(QUESTION, top_k=8, surface="assistant")
-    lessons = [hit for hit in retrieval.results if getattr(hit, "source_kind", "lesson") == "lesson"]
-    service.chat(QUESTION, principal="principal-1", top_k=8)
-    sent = json.dumps(delivered.calls[0]["messages"]).count("<passage id=")
-    assert 1 <= sent <= 4 and (len(lessons) <= 4 or sent == 4)
+    from app.services.tutor_passages import MIN_LESSON_SCORE, lesson_index
+
+    index = lesson_index(service.retrieval_engine.store)
+    assert sum(index.score(lesson, broad) >= MIN_LESSON_SCORE for lesson in index.lessons) > 4
+    service.chat(broad, principal="principal-1", top_k=8)
+    passages = _sent_passages(delivered.calls[0])
+    assert len(passages) == 4 and all(len(text) <= claude_tutor.MAX_PASSAGE_CHARS for text in passages)
 
 
 # --- the delivered path -------------------------------------------------------------------------------------------------
@@ -1028,12 +1033,15 @@ def test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off(
 
 
 def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
+    # A question two lessons answer, so that S2 exists ("Why does routing depth matter?" selects one lesson since the
+    # review F3 fix: "matter" only frames it).
+    question = "What is a barren plateau?"
     client = FakeAnthropicClient(final_message(answer_payload("S2"), model="claude-opus-5"))
     service = _service(client=client)
     user = _user()
     with SessionLocal() as db:
         orchestrator = TutorOrchestrator(service, OPEN)
-        response = orchestrator.chat(db, user, AssistantChatRequest(message=QUESTION))
+        response = orchestrator.chat(db, user, AssistantChatRequest(message=question))
         db.commit()
         turn = db.get(TutorTurn, response.turn_id)
         thread = orchestrator.read_thread(db, user, response.thread_id)
@@ -1041,11 +1049,15 @@ def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     assert response.decision == "answer" and response.grounded is False and response.claims == []
     assert response.answer.startswith("Routing depth adds SWAP layers")
     assert response.retrieval_mode.endswith("-claude-grounded-v1")
-    assert len(response.citations) == 1 and all(citation.provisional is not None for citation in response.citations)
+    # Citing S2 cites every span of the second passage (one lesson's authored text), each of whose text was sent.
     sent = client.calls[0]["messages"][0]["content"][0]["text"]
-    assert response.citations[0].excerpt.split()[0] in sent
+    second = service.claude_passages(question)[1][1]
+    assert [citation.span_id for citation in response.citations] == list(second.span_ids) and len(second.span_ids) >= 1
+    assert all(citation.provisional is not None for citation in response.citations)
+    registry = service.retrieval_engine.store.span_registry
+    assert all(registry.get(citation.span_id).text in sent for citation in response.citations)
     assert (turn.provider, turn.model, turn.decision) == ("anthropic", "claude-opus-5", "answer")
-    assert [citation["span_id"] for citation in turn.citations] == [response.citations[0].span_id]
+    assert [citation["span_id"] for citation in turn.citations] == [citation.span_id for citation in response.citations]
     assert response.evidence is None
     reply, question = thread.messages[-1], thread.messages[-2]
     assert reply.generated_by == "anthropic" and question.generated_by is None
@@ -1060,8 +1072,8 @@ def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     entry = build_legacy_entry(delivery, settings=OPEN, package=get_config_package(OPEN), manifest_sha256=None)
     assert entry.decision == "answer" and entry.retrieval.mode.endswith("-claude-grounded-v1")
     assert entry.rendered_text_sha256 == sha256_hex(response.answer)
-    assert [claim.span_ids for claim in entry.claims] == [(response.citations[0].span_id,)]
-    assert entry.claims[0].text == " ".join(response.citations[0].excerpt.split())
+    assert [claim.span_ids for claim in entry.claims] == [(citation.span_id,) for citation in response.citations]
+    assert [claim.text for claim in entry.claims] == [" ".join(citation.excerpt.split()) for citation in response.citations]
     assert response.answer.encode("utf-8") not in entry_bytes(entry)
     # Finding 7: the record names the Claude generator, its prompt and the model that answered, never the extractive
     # generator's; the claim rows are the cited passages' own text, not claims marked supported or verified.
@@ -1223,49 +1235,211 @@ def test_a_claude_citation_that_no_longer_resolves_abstains():
     assert (delivery.provider, delivery.model, delivery.generator_id) == ("none", EXTRACTIVE_MODE, None)
 
 
-def test_only_authored_lesson_passages_are_eligible_never_a_document_or_video():
-    """Finding 4: the owner's approval covers authored lesson text only; an approved quotable document span is not sent."""
-    engine = get_retrieval_engine()  # the development corpus, which holds document spans as well as lesson spans
-    service = TeachingAssistantService(engine, Settings(model_egress_providers=["anthropic"]))
-    records = [engine.store.span_registry.get(hit.span_id) for hit in engine.search(QUESTION, top_k=8, surface="assistant").results]
-    spans = list(engine.store.span_registry.records)
-    document_record = next((record for record in [*records, *spans] if record is not None and record.item_kind == "document"), None)
-    lesson_record = next(record for record in [*records, *spans] if record is not None and record.item_kind == "authored")
-    assert document_record is not None, "the development corpus has a document span to refuse"
+def _sent_passages(request: dict) -> list[str]:
+    """The text of each passage one request sent, in order (without its id, course and section lines)."""
+    import re
 
-    def cite(record, kind):
-        return Citation(chunk_id=record.span_id, span_id=record.span_id, content_hash=record.content_hash, source_title="T",
-                        source_kind=kind, section_title="Sec", excerpt="x", source_filename=record.source_filename)
-
-    document = cite(document_record, "document")
-    lesson = cite(lesson_record, "lesson")
-    video = lesson.model_copy(update={"source_kind": "video"})
-    forged = lesson.model_copy(update={"content_hash": "f" * 64})
-    unknown = lesson.model_copy(update={"span_id": "span-unknown", "chunk_id": "span-unknown"})
-    lesson_kind = cite(document_record, "lesson")  # a lesson label on a document span is refused
-    eligible = service.eligible_passages([document, video, forged, unknown, lesson_kind, lesson])
-    assert [(citation.source_kind, passage.local_id, passage.text) for citation, passage in eligible] == [
-        ("lesson", "S1", lesson_record.text[: claude_tutor.MAX_PASSAGE_CHARS])]
-    assert len(service.eligible_passages([lesson] * 7)) == claude_tutor.MAX_PASSAGES
+    evidence = request["messages"][0]["content"][0]["text"]
+    blocks = re.findall(r'<passage id="S\d+">\nCourse: [^\n]*\nSection: [^\n]*\n(.*?)\n</passage>', evidence, flags=re.S)
+    assert len(blocks) == evidence.count("<passage id=")
+    return blocks
 
 
-def test_governed_lesson_passages_are_eligible():
-    """What production serves under D-31: authored lesson passages only; each is eligible and sent as its own text."""
-    governed = Settings(environment="production", enforce_corpus_governance=True, retrieval_gate="p1-floor",
-                        corpus_manifest_path=str(REPO_ROOT / "corpus" / "public" / "manifest.json"),
-                        allowed_origins=["https://qantumlearn.academy"], model_egress_providers=["anthropic"])
-    from app.services.content_assembler import CourseStore
-    from app.services.retrieval_engine import RetrievalEngine
-    from app.services.provenance import native_citation
+def _record(span_id, *, item_kind="authored", plane="public", text="Routing adds SWAP gates on sparse hardware.", start=0,
+            item_id="authored", ordinal=1, content_hash=None):
+    from app.services.spans import content_hash as digest
 
-    store = CourseStore(governed)
-    service = TeachingAssistantService(RetrievalEngine(store, governed), governed)
-    retrieval = service.retrieval_engine.search(QUESTION, top_k=4, surface="assistant")
-    citations = [native_citation(hit, corpus_version=store.corpus_version, settings=governed) for hit in retrieval.results]
-    eligible = service.eligible_passages(citations)
-    assert citations and {citation.source_kind for citation in citations} == {"lesson"}
-    assert len(eligible) == len(citations)
-    assert all(passage.text == store.span_registry.get(passage.span_id).text[: claude_tutor.MAX_PASSAGE_CHARS] for _, passage in eligible)
+    return SimpleNamespace(span_id=span_id, item_kind=item_kind, plane=plane, text=text, start=start, end=start + len(text),
+                           item_id=item_id, section_ordinal=ordinal, section_title="Routing lesson", source_title="Routing lesson",
+                           content_hash=content_hash or digest(text), item_version="v1")
+
+
+def test_only_authored_lesson_text_is_sent_never_a_document_or_video():
+    """Finding 4: the owner's approval covers authored lesson text only; an approved quotable document span is not sent,
+    even on the development corpus, which serves document spans that match the question (and no lesson entries, so
+    nothing at all is sent there); on the governed corpus every span sent is a public authored lesson span."""
+    engine = get_retrieval_engine()  # the development corpus: document spans are served, authored spans are not indexed
+    assert any(record.item_kind == "document" for record in engine.store.span_registry.records)
+    development = TeachingAssistantService(engine, Settings(model_egress_providers=["anthropic"]))
+    questions = (QUESTION, "What is qubit routing and why do hardware constraints make it hard?", "What are quantum kernels?")
+    assert any(hit.source_kind == "document" for hit in engine.search(QUESTION, top_k=8, surface="assistant").results)
+    assert all(development.claude_passages(question) == [] for question in questions)
+    service = TeachingAssistantService(_governed_engine(), GOVERNED)
+    engine = service.retrieval_engine
+    for question in questions:
+        selected = service.claude_passages(question)
+        assert 1 <= len(selected) <= claude_tutor.MAX_PASSAGES
+        for citations, passage in selected:
+            records = [engine.store.span_registry.get(span_id) for span_id in passage.span_ids]
+            assert records and all(record.item_kind == "authored" and record.plane == "public" for record in records)
+            assert all(record.text in passage.text for record in records) and len(passage.text) <= claude_tutor.MAX_PASSAGE_CHARS
+            assert [citation.span_id for citation in citations] == list(passage.span_ids)
+            assert {citation.source_kind for citation in citations} == {"lesson"}
+
+
+def test_the_lesson_index_refuses_any_span_it_cannot_verify():
+    """Fail closed: a document span, a span of another plane, a span whose text no longer matches its hash, a span whose
+    index entry is missing or is not a lesson entry, or whose entry hash differs, never becomes passage text."""
+    from app.services.tutor_passages import LessonPassageIndex
+
+    good = _record("span-good")
+    bad = [
+        _record("span-document", item_kind="document", text="Routing SWAP document text.", item_id="doc"),
+        _record("span-plane", plane="private", text="Routing SWAP private text.", ordinal=2),
+        _record("span-forged", text="Routing SWAP forged text.", content_hash="0" * 64, ordinal=3),
+        _record("span-unindexed", text="Routing SWAP unindexed text.", ordinal=4),
+        _record("span-video", text="Routing SWAP video text.", ordinal=5),
+        _record("span-stale", text="Routing SWAP stale text.", ordinal=6),
+    ]
+    entries = {
+        "span-good": SimpleNamespace(source_kind="lesson", lesson_slugs=("routing",), content_hash=good.content_hash),
+        "span-document": SimpleNamespace(source_kind="document", lesson_slugs=("routing",), content_hash=bad[0].content_hash),
+        "span-plane": SimpleNamespace(source_kind="lesson", lesson_slugs=("routing",), content_hash=bad[1].content_hash),
+        "span-forged": SimpleNamespace(source_kind="lesson", lesson_slugs=("routing",), content_hash="0" * 64),
+        "span-video": SimpleNamespace(source_kind="video", lesson_slugs=("routing",), content_hash=bad[4].content_hash),
+        "span-stale": SimpleNamespace(source_kind="lesson", lesson_slugs=("routing",), content_hash="1" * 64),
+    }
+    store = SimpleNamespace(span_registry=SimpleNamespace(records=(good, *bad)), entry=entries.get)
+    index = LessonPassageIndex(store)
+    assert [(lesson.lesson_slug, lesson.text, [record.span_id for record in lesson.records]) for lesson in index.lessons] == [
+        ("routing", good.text, ["span-good"])]
+    assert [lesson.lesson_slug for lesson in index.select("Why does routing need SWAP gates?")] == ["routing"]
+
+
+def test_a_lesson_passage_is_its_spans_merged_and_never_longer_than_the_bound():
+    from app.services.tutor_passages import LessonPassageIndex
+
+    first = _record("span-a", text="Routing summary line. Overlap here.", start=0)
+    second = _record("span-b", text="Overlap here. Key note on SWAP gates.", start=22)
+    third = _record("span-c", text="Learner question: Why route?", start=70)
+    long = [_record(f"span-l{index}", text="SWAP " * 200, start=index * 1000, ordinal=2) for index in range(4)]
+    entries = {record.span_id: SimpleNamespace(source_kind="lesson", lesson_slugs=("lesson-" + str(record.section_ordinal),),
+                                               content_hash=record.content_hash) for record in (first, second, third, *long)}
+    store = SimpleNamespace(span_registry=SimpleNamespace(records=(third, second, first, *long)), entry=entries.get)
+    lessons = {lesson.lesson_slug: lesson for lesson in LessonPassageIndex(store).lessons}
+    assert lessons["lesson-1"].text == "Routing summary line. Overlap here. Key note on SWAP gates.\n\nLearner question: Why route?"
+    assert [record.span_id for record in lessons["lesson-1"].records] == ["span-a", "span-b", "span-c"]
+    # Whole spans only, up to MAX_PASSAGE_CHARS: two 1000-character spans fit, the third would not.
+    assert len(lessons["lesson-2"].text) <= claude_tutor.MAX_PASSAGE_CHARS
+    assert [record.span_id for record in lessons["lesson-2"].records] == ["span-l0", "span-l1"]
+
+
+# --- production: the governed corpus (D-31), the questions learners ask ---------------------------------------------------
+
+GOVERNED = Settings(environment="production", enforce_corpus_governance=True, retrieval_gate="p1-floor",
+                    corpus_manifest_path=str(REPO_ROOT / "corpus" / "public" / "manifest.json"),
+                    allowed_origins=["https://qantumlearn.academy"], model_egress_providers=["anthropic"])
+ROUTING_LESSON = "ai4qc-routing-and-optimization"
+# A core course question, the lesson that answers it, and text that must reach Claude for an answer to be possible.
+CORE_QUESTIONS = [
+    ("What is qubit routing and why do hardware constraints make it hard?", ROUTING_LESSON,
+     ["Routing remains a physical compilation bottleneck", "post-routing depth control",
+      "sparse topologies force large SWAP overheads", "Treat routing, noise, and qubit scarcity as primary design parameters"]),
+    ("What is a barren plateau?", "hardware-constrained-qcai-models",
+     ["VQCs fail when depth and noise drive gradients into barren plateaus", "Noise-induced barren plateaus"]),
+    ("Explain QUBO reformulation", ROUTING_LESSON, ["logistics QUBO reformulation"]),
+    ("What does NISQ mean?", "nisq-reality-overview", ["NISQ hardware forces algorithmic modesty and systems discipline"]),
+    ("What is the parameter-shift rule?", "intermediate-quantum-programming-patterns",
+     ["parameter-shift and shot-frugal methods are essential on real hardware"]),
+    ("What are quantum kernels?", "hardware-constrained-qcai-models",
+     ["Quantum kernels are framed as compact similarity mechanisms", "Quantum kernels become useless when concentration collapses",
+      "fidelity-style overlap between encoded quantum states"]),
+    ("How does graph shrinking help routing?", ROUTING_LESSON,
+     ["learning-based graph shrinking", "graph shrinking, routing, subset selection"]),
+]
+OFF_TOPIC = ["What is the capital of France?", "Write me a poem about cats", "How do I bake a quantum cake?"]
+
+
+@lru_cache(maxsize=1)
+def _governed_engine() -> RetrievalEngine:
+    return RetrievalEngine(CourseStore(GOVERNED), GOVERNED)
+
+
+def _governed_service(client: FakeAnthropicClient) -> TeachingAssistantService:
+    service = TeachingAssistantService(_governed_engine(), GOVERNED)
+    service.claude_settings, service.claude_secrets, service.claude_client_factory = GROUNDED, Secrets(), client.factory
+    return service
+
+
+def _lesson_of(store, span_id: str) -> str:
+    return store.entry(span_id).lesson_slugs[0]
+
+
+@pytest.mark.parametrize(("question", "lesson", "evidence"), CORE_QUESTIONS, ids=[item[0] for item in CORE_QUESTIONS])
+@pytest.mark.parametrize("page", ["home", "routing lesson", "answering lesson"])
+def test_core_questions_send_the_lesson_text_that_answers_them(question, lesson, evidence, page):
+    """Production (the governed public manifest: authored lesson spans only, the p1-floor gate): each core question
+    reaches Claude with the authored lesson text that answers it, on the home page (no lesson) and on a lesson page;
+    the lesson the learner is on comes first when it matches. Before this fix three of these made no call at all
+    (below the quotation floor) and the rest sent learner-question lines and fragments of other modules' lessons."""
+    from app.services.content_assembler import MODULE_BLUEPRINTS, _module_lessons
+    from app.services.spans import authored_body
+
+    slug = {"home": None, "routing lesson": ROUTING_LESSON, "answering lesson": lesson}[page]
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _governed_service(client)
+    store = service.retrieval_engine.store
+    response = service.chat(question, lesson_slug=slug, principal="principal-1")
+    assert len(client.calls) == 1 and response.provider == "anthropic"
+    passages = _sent_passages(client.calls[0])
+    assert 1 <= len(passages) <= claude_tutor.MAX_PASSAGES
+    assert all(len(text) <= claude_tutor.MAX_PASSAGE_CHARS for text in passages)
+    sent = "\n".join(passages)
+    missing = [phrase for phrase in evidence if phrase not in sent]
+    assert not missing, f"{question!r} ({page}) did not send {missing}"
+    selected = service.claude_passages(question, slug)
+    lessons = [_lesson_of(store, passage.span_id) for _, passage in selected]
+    assert lesson in lessons
+    if slug is not None and slug in lessons:
+        assert lessons[0] == slug
+    if page == "answering lesson":
+        assert lessons[0] == lesson
+    # Each passage is that lesson's whole authored text, exactly as authored (every lesson fits the bound).
+    bodies = {item["slug"]: authored_body(item) for blueprint in MODULE_BLUEPRINTS for item in _module_lessons(blueprint)}
+    assert passages == [bodies[name] for name in lessons]
+    # The answer cites S1: every span of the first lesson, each a governed authored lesson span whose text was sent.
+    assert [citation.span_id for citation in response.citations] == list(selected[0][1].span_ids)
+    assert all(store.span_registry.get(citation.span_id).item_kind == "authored" for citation in response.citations)
+
+
+@pytest.mark.parametrize("question", OFF_TOPIC)
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_an_off_topic_question_sends_nothing_and_is_todays_answer(question, slug):
+    client = FakeAnthropicClient()
+    service = _governed_service(client)
+    assert service.claude_passages(question, slug) == []
+    response = service.chat(question, lesson_slug=slug, principal="principal-1")
+    today = TeachingAssistantService(_governed_engine(), GOVERNED).chat(question, lesson_slug=slug)
+    assert client.calls == [] and response.model_dump() == today.model_dump()
+    assert (response.provider, response.decision) == ("none", "abstain")
+
+
+def test_the_current_lesson_is_sent_only_when_the_question_matches_it():
+    store = _governed_engine().store
+    service = _governed_service(FakeAnthropicClient())
+    finance = "quantum-finance-programming-and-optimization"
+    qubo = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("Explain QUBO reformulation", finance)]
+    assert qubo == [ROUTING_LESSON]
+    intro = "introduction-to-hardware-constrained-learning"
+    plateau = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("What is a barren plateau?", intro)]
+    assert plateau[0] == intro and "hardware-constrained-qcai-models" in plateau
+
+
+def test_the_worst_case_input_stays_within_the_reservation_bound():
+    """Four passages of MAX_PASSAGE_CHARS and the longest question: the reservation still counts every byte (the cost
+    bound the daily cap relies on), and no governed lesson passage exceeds MAX_PASSAGE_CHARS."""
+    from app.core.claude_tutor_settings import FALLBACK_PRICES
+    from app.services.tutor_passages import lesson_index
+
+    big = [EvidencePassage(f"S{index}", f"span-{index}", "Course", "Lesson", "x" * claude_tutor.MAX_PASSAGE_CHARS)
+           for index in range(1, 5)]
+    request = claude_tutor.build_request("q" * claude_tutor.MAX_QUESTION_CHARS, big, GROUNDED)
+    user_turn = sum(len(block["text"].encode("utf-8")) for block in request["messages"][0]["content"])
+    assert user_turn >= 4 * claude_tutor.MAX_PASSAGE_CHARS + claude_tutor.MAX_QUESTION_CHARS
+    per_attempt_input = (user_turn + len(claude_tutor.STABLE_SYSTEM_PROMPT.encode("utf-8"))) * max(
+        FALLBACK_PRICES["input"], FALLBACK_PRICES["cache_write"])
+    assert claude_tutor.reservation_micro_usd(request) >= claude_tutor.MAX_ATTEMPTS * per_attempt_input
+    assert all(len(lesson.text) <= claude_tutor.MAX_PASSAGE_CHARS for lesson in lesson_index(_governed_engine().store).lessons)
 
 
 def test_only_the_gateway_imports_the_sdk():
@@ -1275,3 +1449,141 @@ def test_only_the_gateway_imports_the_sdk():
     source = (REPO_ROOT / "apps" / "api" / "app" / "gateway" / "claude_tutor.py").read_text(encoding="utf-8")
     assert "import anthropic" in source
     assert "api.anthropic.com" not in source
+
+
+# --- review fixes: follow-ups, shared course words, the current lesson, the ledger's evidence -------------------------
+
+# Off-topic questions that share one course word ("noise", "finance", "route", "best"): none qualifies a lesson.
+ONE_WORD_OFF_TOPIC = ["How loud is the noise of a jet engine?", "Tell me a joke about finance",
+                      "How do I route traffic on my home network router?", "What is the best pizza topping?"]
+
+
+def _framed(previous: str, follow_up: str) -> str:
+    """The orchestrator's resolved query for a short follow-up (TutorOrchestrator._resolve_query)."""
+    return f"Previous question: {previous}\nFollow-up question: {follow_up}"
+
+
+@pytest.mark.parametrize("question", ONE_WORD_OFF_TOPIC)
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_an_off_topic_question_sharing_one_course_word_sends_nothing(question, slug):
+    """Review F3: one shared course word never qualifies a lesson; at least two of the question's distinctive words,
+    and a share of them, must be in it."""
+    client = FakeAnthropicClient()
+    service = _governed_service(client)
+    assert service.claude_passages(question, slug) == []
+    response = service.chat(question, lesson_slug=slug, principal="principal-1")
+    assert client.calls == [] and response.provider == "none"
+
+
+@pytest.mark.parametrize(("previous", "follow_up"), [
+    ("What is the capital of France?", "and Germany?"),
+    ("Write me a poem about cats", "What is the capital of France?"),
+    ("How do I bake a quantum cake?", "And of Spain?"),
+    ("What is a barren plateau?", "What is the capital of France?"),
+    ("Explain QUBO reformulation", "Write me a poem about cats"),
+])
+@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
+def test_an_off_topic_follow_up_selects_nothing(previous, follow_up, slug):
+    """Review F1: the follow-up framing ("Previous question:", "Follow-up question:") is never scored, and a follow-up
+    with words of its own that no lesson uses is a new question, not a follow-up to an on-topic one."""
+    service = _governed_service(FakeAnthropicClient())
+    assert service.claude_passages(_framed(previous, follow_up), slug) == []
+
+
+def test_an_on_topic_follow_up_selects_the_previous_questions_lessons_only():
+    store = _governed_engine().store
+    service = _governed_service(FakeAnthropicClient())
+    plain = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("What is a barren plateau?")]
+    for follow_up in ["why?", "Why?", "explain more", "and in practice?"]:
+        framed = [_lesson_of(store, passage.span_id)
+                  for _, passage in service.claude_passages(_framed("What is a barren plateau?", follow_up))]
+        assert framed == plain, follow_up
+    assert plain and "thermodynamics-and-roadmap" not in plain
+    # A follow-up that adds a course word of its own is scored with the previous question.
+    kernels = [_lesson_of(store, passage.span_id)
+               for _, passage in service.claude_passages(_framed("What is a barren plateau?", "what about quantum kernels?"))]
+    assert "hardware-constrained-qcai-models" in kernels
+
+
+def test_an_off_topic_turn_in_a_thread_makes_no_call_on_the_orchestrator():
+    """Review F1 end to end: two turns of one thread through TutorOrchestrator, the second a short off-topic question
+    the orchestrator frames as a follow-up; neither makes a call. After an on-topic first turn (one call), an
+    on-topic "Why?" makes one with the first turn's lessons only, and an off-topic turn after it makes none."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+    service = _service(client=client)
+    user = _user()
+    with SessionLocal() as db:
+        orchestrator = TutorOrchestrator(service, OPEN)
+        first = orchestrator.chat(db, user, AssistantChatRequest(message="Write me a poem about cats"))
+        db.commit()
+        second = orchestrator.chat(db, user, AssistantChatRequest(message="What is the capital of France?", thread_id=first.thread_id))
+        db.commit()
+        assert client.calls == [] and (first.provider, second.provider) == ("none", "none")
+        third = orchestrator.chat(db, user, AssistantChatRequest(message="What is a barren plateau?"))
+        db.commit()
+        assert len(client.calls) == 1 and third.provider == "anthropic"
+        fourth = orchestrator.chat(db, user, AssistantChatRequest(message="Why?", thread_id=third.thread_id))
+        db.commit()
+        assert len(client.calls) == 2 and fourth.provider == "anthropic"
+        fifth = orchestrator.chat(db, user, AssistantChatRequest(message="What is the capital of France?", thread_id=third.thread_id))
+        db.commit()
+    assert len(client.calls) == 2 and fifth.provider == "none"
+    assert _sent_passages(client.calls[1]) == _sent_passages(client.calls[0])
+    assert "Previous question: What is a barren plateau?" in client.calls[1]["messages"][0]["content"][1]["text"]
+
+
+def test_the_current_lesson_is_promoted_only_when_it_is_a_strong_match():
+    """Review F4: a weakly matching current lesson never displaces a stronger one; it comes first only when it is among
+    the best MAX_PASSAGES by score or scores at least PROMOTE_SHARE of the best."""
+    from app.services.tutor_passages import PROMOTE_SHARE, lesson_index
+
+    store = _governed_engine().store
+    index = lesson_index(store)
+    service = _governed_service(FakeAnthropicClient())
+
+    def sent(question, slug=None):
+        return [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question, slug)]
+
+    def share(question, slug):
+        scores = {lesson.lesson_slug: index.score(lesson, question) for lesson in index.lessons}
+        return scores[slug] / max(scores.values())
+
+    # The fifth-best qualifying lesson at under half the best score: on its page, the four best are still sent, in order.
+    weak, weak_slug = ("Why are barren plateaus and noise a problem for variational circuits on NISQ hardware?",
+                       "advanced-quantum-software-development")
+    home = sent(weak)
+    assert len(home) == 4 and weak_slug not in home and share(weak, weak_slug) < PROMOTE_SHARE
+    assert sent(weak, weak_slug) == home
+    # The fifth-best at half the best score or more is promoted and displaces the fourth.
+    strong = "How do NISQ hardware noise, routing, kernels, barren plateaus and finance portfolios relate?"
+    home = sent(strong)
+    assert len(home) == 4 and ROUTING_LESSON not in home and share(strong, ROUTING_LESSON) >= PROMOTE_SHARE
+    assert sent(strong, ROUTING_LESSON) == [ROUTING_LESSON, *home[:3]]
+    # A current lesson among the four best comes first.
+    assert sent("What is a barren plateau?", "hardware-constrained-qcai-models")[0] == "hardware-constrained-qcai-models"
+    # A current lesson that does not qualify is not sent.
+    assert ROUTING_LESSON not in sent("How does noise affect quantum machine learning?", ROUTING_LESSON)
+
+
+@pytest.mark.parametrize("question", [item[0] for item in CORE_QUESTIONS])
+def test_a_claude_answers_ledger_evidence_is_every_span_sent(question):
+    """Review F2: a delivered Claude answer's ledger record holds as its evidence every span that was sent to Claude
+    (so every cited span), with a sufficiency consistent with an answer, not the quotation gate's retrieval."""
+    from app.core.config_package import get_config_package
+    from app.services.ledger import build_legacy_entry
+
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+    with SessionLocal() as db:
+        response = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=question))
+        db.rollback()
+    assert response.provider == "anthropic" and response.decision == "answer"
+    sent = [span_id for _, passage in service.claude_passages(question) for span_id in passage.span_ids]
+    entry = build_legacy_entry(response._followups.legacy, settings=OPEN, package=get_config_package(OPEN), manifest_sha256=None)
+    evidence = [span.span_id for span in entry.retrieval.evidence]
+    assert evidence == sent
+    assert {citation.span_id for citation in response.citations} <= set(evidence)
+    assert set(entry.span_ids) <= set(evidence)
+    assert entry.retrieval.evidence_scope == "retrieved"
+    assert entry.retrieval.sufficiency is not None and entry.retrieval.sufficiency.decision == "answer"
+    assert entry.retrieval.mode.endswith("-claude-grounded-v1")

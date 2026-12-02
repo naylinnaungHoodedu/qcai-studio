@@ -30,11 +30,11 @@ const ENGINEERING_SURFACES = [
   },
   {
     eyebrow: "AI and retrieval",
-    title: "Contained answers instead of generated chat",
+    title: "Quoted answers, and labelled AI answers when switched on",
     description:
-      "QC+AI Studio does not let a model write answers. Q&A and the tutor quote approved course sources word for word, or say they cannot answer.",
+      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from the course lesson text, labelled \"AI-generated answer (Claude)\" with that lesson text listed as its sources.",
     bullets: [
-      "No language model generates an answer. Quotations are matched to the question by retrieval and are not verified, so no answer is marked as checked.",
+      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the lesson text it was given, and is not verified either.",
       "Search is lexical over the authored course text. Pinecone-backed hybrid retrieval exists in the code but is not enabled in production.",
       "Adaptive insights, skill-gap reporting, and next-step recommendations extend the platform beyond static content delivery.",
     ],

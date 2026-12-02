@@ -143,3 +143,41 @@ test("the privacy page names Anthropic as the processor and says which identifie
   assert.match(page, /such as a name or an address written out in words, are sent as typed/);
   assert.doesNotMatch(page, /no name, email or account id is sent/);
 });
+
+test("public copy about Q&A and the tutor is true with AI answers on or off", async () => {
+  // While the grounded tutor is on, the Teaching Assistant can deliver an answer Claude wrote; no public page may say
+  // that nothing is generated or that the tutor only quotes. Every description names both modes and the label.
+  const { GUEST_MODE_NOTES } = await import("../src/lib/public-course");
+  const { FEATURE_AVAILABILITY } = await import("../src/lib/public-status");
+  const searchAndQa = FEATURE_AVAILABILITY.find((item) => item.title === "Search and Q&A");
+  assert.ok(searchAndQa);
+  const guestNote = GUEST_MODE_NOTES.find((note) => note.startsWith("Search uses lexical retrieval."));
+  assert.ok(guestNote);
+  const about = read("app/about/page.tsx");
+  for (const text of [searchAndQa.detail, guestNote, about]) {
+    assert.doesNotMatch(text, /nothing is generated/i);
+    assert.doesNotMatch(text, /no language model generates/i);
+    assert.doesNotMatch(text, /does not let a model write answers/i);
+    assert.doesNotMatch(text, /Q&A and the tutor (only )?quote/i);
+    assert.match(text, /Q&A (only quotes|quotes|answers only by quoting) approved course sources word for word/);
+    assert.match(text, /AI answers are switched on/);
+    assert.match(text, /AI-generated answer \(Claude\)/);
+    assert.match(text, /cannot answer/);
+    // With AI answers on, the tutor still quotes or says it cannot answer whenever Claude does not answer: the copy is
+    // additive ("may instead"), never "except ... then Claude, or cannot answer", which drops the quotations.
+    assert.match(text, /The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude/);
+    assert.doesNotMatch(text, /except while AI answers are switched on/);
+  }
+  assert.notEqual(searchAndQa.status, "Available, contained");
+  assert.match(searchAndQa.detail, /No answer is marked as verified\./);
+  // The pages render these shared notes; none restates the old claim in its own copy.
+  for (const page of ["app/page.tsx", "app/status/page.tsx", "app/whats-new/page.tsx", "app/modules/page.tsx", "app/syllabus/page.tsx"]) {
+    let source = "";
+    try {
+      source = read(page);
+    } catch {
+      continue;
+    }
+    assert.doesNotMatch(source, /nothing is generated|only quote approved course sources/i, page);
+  }
+});
