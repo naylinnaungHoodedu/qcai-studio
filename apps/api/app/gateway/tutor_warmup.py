@@ -9,10 +9,13 @@ key only builds the client object a turn would build (claude_tutor.default_clien
 Where it runs. Cloud Run gives a container CPU while it starts (before it listens) and, by default, next to none outside
 requests afterwards, so a thread left for after start-up may not progress. uvicorn opens its socket only after the
 lifespan's start-up, so the work runs in a thread begun before the database step (whose waits it overlaps) and the end of
-start-up waits for it, at most STARTUP_WAIT_SECONDS more. The bound limits what a cold start costs every other page (the
-web proxy's default wait is 8 s, and first turns of about 33 s have been seen) and is far under the start-up probes
-(Cloud Run's default 240 s; infra/k8s 300 s). Work unfinished at the bound goes on in the thread while requests give it
-CPU; a turn that needs the SDK before then waits on Python's import lock for what is left of it.
+start-up waits for it, at most until STARTUP_WAIT_SECONDS after start(): the time the other steps took is not waited again.
+The bound limits what a cold start costs every other page: the whole cold start (container, application import and
+start-up) must fit the web proxy's default 8 s, and one attempt of its /ready 6.5 s, so a slow import is never waited out
+here. It limits the wait, not all of the preparation's effect: both threads share the CPU, and a main-thread import waits
+on Python's global import lock while the preparation looks a module up on disk (reading a module found does not hold it).
+Work unfinished at the bound goes on in the thread while requests give it CPU; a turn that needs the SDK before then waits
+for what is left of it, and one whose deadline passes in that wait sends nothing (claude_tutor._call).
 
 A failure leaves the process as it was: a failed import or client is not cached, so the turn does the work itself and
 fails, or not, exactly as before. /health and /ready never read this module.
@@ -34,8 +37,8 @@ from app.gateway.secrets import EnvironmentSecretStore, SecretStore
 LOGGER = logging.getLogger("qcai.gateway")
 
 EVENT = "claude_tutor.warmup"
-# How long the end of start-up waits for the preparation.
-STARTUP_WAIT_SECONDS = 10.0
+# The preparation's time at start-up, counted from start(): under half of the shortest wait a cold-start page has.
+STARTUP_WAIT_SECONDS = 3.0
 # How long the thread waits for the course store: a start-up that stops on the way never gives it one.
 _STORE_WAIT_SECONDS = 120.0
 
@@ -61,6 +64,7 @@ class _Warmup(threading.Thread):
     def __init__(self, key: str) -> None:
         super().__init__(name="claude-tutor-warmup", daemon=True)
         self._key = key
+        self._began = time.monotonic()
         self.store: Any = None
         self.store_ready = threading.Event()
         self._phases: dict[str, int] = {}
@@ -71,6 +75,10 @@ class _Warmup(threading.Thread):
             step(*args)
         finally:
             self._phases[name] = int((time.monotonic() - began) * 1000)
+
+    def remaining(self, bound: float) -> float:
+        """What is left of bound seconds counted from the preparation's start."""
+        return max(self._began + bound - time.monotonic(), 0.0)
 
     def run(self) -> None:
         error: str | None = None
@@ -109,12 +117,13 @@ def start(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: 
 
 
 def finish(warmup: _Warmup | None, store: Any, *, bound: float = STARTUP_WAIT_SECONDS) -> None:
-    """Hand over the course store and wait for the preparation, at most bound seconds. Never raises."""
+    """Hand over the course store and wait for the preparation, at most until bound seconds after it began. Never
+    raises."""
     if warmup is None:
         return
     try:
         warmup.store = store
         warmup.store_ready.set()
-        warmup.join(bound)
+        warmup.join(warmup.remaining(bound))
     except Exception:  # noqa: BLE001 - never stops start-up
         return

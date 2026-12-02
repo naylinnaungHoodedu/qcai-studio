@@ -664,6 +664,8 @@ def _stream_final(client_factory, key, request, cancelled: threading.Event, hold
     exception). Stops between events once cancelled; never raises."""
     try:
         client = client_factory(key)
+        if cancelled.is_set():  # the turn gave up while the client was being built: nothing is sent
+            raise _DeadlinePassed()
         with client.beta.messages.stream(**request) as stream:
             holder["stream"] = stream
             if cancelled.is_set():
@@ -719,6 +721,11 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     fields: dict[str, Any] = {"mode": claude.mode, "requested_model": request["model"], "passages": len(passages),
                               "before_gates_ms": before_gates_ms, "budget_ms": budget_ms,
                               "sdk_ms": int((started - entered) * 1000)}
+    if started >= deadline:
+        # The import (or the wait for a preparation still importing it) used up the turn's time: nothing was sent.
+        budget.release(reserved, charge)
+        _log({**fields, "decision": "none", "reason": "deadline"})
+        return None
     error: str | None = None
     refund = False
     message = None

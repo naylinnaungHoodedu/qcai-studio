@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import importlib.machinery
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import textwrap
@@ -146,8 +148,37 @@ def test_a_start_up_that_never_builds_the_store_leaves_no_index(steps, monkeypat
     assert not warmup.is_alive() and steps == ["import", "client"]
 
 
-def test_the_bound_is_far_under_the_start_up_probes_and_the_turn_deadline():
-    assert 0 < tutor_warmup.STARTUP_WAIT_SECONDS <= 10 < claude_tutor.STREAM_DEADLINE_SECONDS
+def _milliseconds(source: str, name: str) -> int:
+    text = (API_ROOT.parents[1] / "apps" / "frontend" / "src" / source).read_text(encoding="utf-8")
+    found = re.findall(rf"^(?:export )?const {name} = (\d+);", text, re.MULTILINE)
+    assert len(found) == 1, f"{source} no longer holds one {name}"
+    return int(found[0])
+
+
+def test_the_bound_is_at_most_half_of_every_wait_a_cold_start_page_has():
+    """F1: the web proxy's default wait and one /ready attempt cover the whole cold start, of which this is one part."""
+    waits = [_milliseconds("app/api/backend/[...path]/route.ts", "DEFAULT_UPSTREAM_TIMEOUT_MS"),
+             _milliseconds("app/ready/route.ts", "API_READY_TIMEOUT_MS")]
+    assert 0 < tutor_warmup.STARTUP_WAIT_SECONDS * 1000 <= min(waits) / 2
+    assert tutor_warmup.STARTUP_WAIT_SECONDS < claude_tutor.STREAM_DEADLINE_SECONDS
+
+
+def test_the_bound_counts_from_the_start_of_the_preparation(steps, monkeypatch):
+    """F3: time the rest of start-up takes, or waits behind the preparation's imports, is not added to the wait."""
+    release = threading.Event()
+    monkeypatch.setattr(tutor_warmup, "_import_sdk", lambda: release.wait(30))
+    waits: list[float] = []
+    try:
+        warmup = _start()
+        real_join = warmup.join
+        monkeypatch.setattr(warmup, "join", lambda timeout=None: waits.append(timeout))
+        time.sleep(0.3)
+        tutor_warmup.finish(warmup, STORE, bound=10)
+        tutor_warmup.finish(warmup, STORE, bound=0.1)
+    finally:
+        release.set()
+        real_join(10)
+    assert 0 < waits[0] <= 9.75 and waits[1] == 0.0
 
 
 def test_the_prepared_client_and_index_are_the_ones_a_turn_uses():
@@ -189,7 +220,7 @@ def test_the_lifespan_starts_before_the_database_and_finishes_before_serving(mon
 
 
 FRESH = textwrap.dedent('''
-    import asyncio, json, os, socket, sys
+    import asyncio, json, os, socket, sys, threading
     attempts = []
 
     def refuse(*args, **kwargs):
@@ -214,6 +245,10 @@ FRESH = textwrap.dedent('''
     async def serve():
         async with main.lifespan(main.app):
             from app.services import tutor_passages
+            # Start-up's wait is bounded, and a slow machine's import outlasts it: let the preparation end first.
+            for thread in threading.enumerate():
+                if thread.name == "claude-tutor-warmup":
+                    thread.join(120)
             out["modules"] = [name for name in ("anthropic", "httpx2") if sys.modules.get(name)]
             out["clients"] = len(claude_tutor._client_cache)
             out["indexes"] = len(tutor_passages._indexes)
@@ -290,3 +325,95 @@ def test_the_call_line_tells_where_the_time_before_the_call_went(caplog):
                                    started=time.monotonic() - 2) is None
     (line,) = _lines(caplog, "claude_tutor.call")
     assert 2000 <= line["before_gates_ms"] < 10_000 and 80 <= line["budget_ms"] < 10_000 and line["sdk_ms"] >= 0
+
+
+class _Counters:
+    """A budget and a principal's turns that record what was reserved and given back."""
+
+    def __init__(self) -> None:
+        self.reserved: list[int] = []
+        self.released: list[int] = []
+
+    def reserve_charge(self, cost):
+        self.reserved.append(cost)
+        return "day"
+
+    def release(self, cost, _charge):
+        self.released.append(cost)
+
+    def available(self, *_args):
+        return True
+
+    take = available
+
+
+PASSAGE = claude_tutor.EvidencePassage("S1", "span", "Course", "Lesson", "Routing depth adds SWAP layers.")
+
+
+class _SlowSdk:
+    """An import hook under which `import anthropic` takes a while, as behind a preparation still importing it."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+
+    def find_spec(self, name, *_args):
+        if name == "anthropic":
+            time.sleep(self.seconds)
+            return importlib.machinery.ModuleSpec("anthropic", self)
+        return None
+
+    def create_module(self, _spec):
+        return self.module
+
+    def exec_module(self, _module):
+        return None
+
+
+def test_a_turn_whose_deadline_passes_in_the_sdk_import_sends_nothing_and_pays_nothing(monkeypatch, caplog):
+    """F2: the deadline is read again after the import: no worker starts and the reservation is given back."""
+    import anthropic
+
+    hook = _SlowSdk(0.6)
+    hook.module = anthropic
+    spec = anthropic.__spec__
+    built: list = []
+    counters = _Counters()
+    monkeypatch.delitem(sys.modules, "anthropic")
+    monkeypatch.setattr(sys, "meta_path", [hook, *sys.meta_path])
+    monkeypatch.setattr(claude_tutor, "quiet_sdk_loggers", lambda: None)
+    try:
+        with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+            assert claude_tutor.answer(
+                "Why does routing depth matter?", [PASSAGE], principal="p", settings=OPEN, claude=_open_at(),
+                secrets=Secrets(), client_factory=built.append, budget=counters, turns=counters,
+                started=time.monotonic() - claude_tutor.STREAM_DEADLINE_SECONDS + 0.4) is None
+    finally:
+        anthropic.__spec__ = spec
+    (line,) = _lines(caplog, "claude_tutor.call")
+    assert built == []
+    assert len(counters.reserved) == 1 and counters.released == counters.reserved
+    assert (line["decision"], line["reason"]) == ("none", "deadline") and "error" not in line
+    assert line["sdk_ms"] >= 400 and set(line) - {"event"} <= log_events.EVENTS["claude_tutor.call"]
+
+
+def test_a_worker_past_the_deadline_when_its_client_is_ready_never_opens_the_stream():
+    """F2: cancelled is read between the client and the request, not only inside the opened stream."""
+    cancelled = threading.Event()
+    opened: list = []
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kwargs: opened.append(1))))
+
+    def slow_factory(_key):
+        cancelled.set()  # the waiting turn gave up while the client was being built
+        return client
+
+    holder: dict = {}
+    claude_tutor._stream_final(slow_factory, FAKE_KEY, {}, cancelled, holder)
+    assert opened == [] and isinstance(holder["error"], claude_tutor._DeadlinePassed) and "message" not in holder
+
+
+def test_the_operator_text_says_what_the_bound_costs_a_cold_start():
+    text = (API_ROOT.parents[1] / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    paragraph = next(row for row in text.splitlines() if row.startswith("**Start-up preparation"))
+    assert f"{tutor_warmup.STARTUP_WAIT_SECONDS:g} s" in paragraph and "10 s" not in paragraph
+    for part in ("504", "8 s", "6.5 s", "import lock", "counted from the thread's start", "**Measured cost:**"):
+        assert part in paragraph, part
