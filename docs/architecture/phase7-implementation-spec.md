@@ -34,7 +34,7 @@ Sections 0-17 describe the behaviour the code has. They are authoritative and ke
 **Freeze (D-05, P1-D-18; E11)**
 - Outside development, `EHMF` is `off`, and every learner-facing path behaves exactly as in Phase 6.
 - In development under the default (`shadow`), the learner-facing path is also unchanged: no retrieval change and no change to any learner-visible output. Only shadow records gain the `ehmf` block.
-- The public-payload golden passes unchanged and is never re-written: `scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`.
+- The public-payload golden passes unchanged and is never re-written (one exception: R-18, owner decision P2-12-D-16, re-captured the all-approved configuration on the corrected DOCX; 4.12): `scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`.
 - No frontend file changes. No learner-facing control, banner or text changes anywhere, including the learner-reachable ledger route (9).
 - The conflict disclosure (template v2) exists only in development shadow records.
 - `/ready` is an operations route. It gains static EHMF fields and, only when EHMF's effective mode is not `off`, one stop-state read (10.2), as Phase 5 added the gateway state.
@@ -389,7 +389,9 @@ Under `EHMF=on`, `V1Track._guard` wraps `check_v1_1`, `check_v1_2`, `check_v1_3`
 
 ### 4.12 Source fidelity (`scripts/check_source_fidelity.py`; PD-49)
 
-Lists the DOCX with `git ls-files '*.docx'` (exit 2 unless 12) and reads each read-only with python-docx. A number entry compares the cell as decimals after checking the row and column labels (else exit 2, "register location moved"); an absent_phrase entry requires its anchor and matches when the phrase is absent. `--check` compares with the committed report (exit 1); `--require-zero` exits 7 on mismatches. It never prints or stores other DOCX text.
+Lists the DOCX with `git ls-files '*.docx'` (exit 2 unless 12) and reads each read-only with python-docx. A number entry compares the cell as decimals after checking the row and column labels (else exit 2, "register location moved"); an absent_phrase entry requires its anchor and matches when the phrase is absent. A bound_statement entry binds one whole sentence: its terms and figures in order, only whitespace, commas, semicolons and parentheses between terms, only whitespace beside a figure (after it also a comma or semicolon, and "(" before the next term), the sentence's own start and its full stop; so no word, other figure, sign, comparison, approximation or percent mark can enter. Paragraph and cell text is every run a reader sees with tracked changes accepted (tracked insertions, content controls, smart tags, hyperlinks and fields included, tracked deletions excluded); a symbol, drawing, equation, or struck or hidden run in a bound sentence or registered cell is a mismatch. `--check` compares with the committed report (exit 1); `--require-zero` exits 7 on mismatches. It never prints or stores other DOCX text.
+
+**The public-payload golden (R-18; P2-12-D-16).** The corrected DOCX changes the all-approved corpus, so on 2026-12-01 that configuration of `phase4_public_payloads_v1.json` was re-captured, on the application tree of main `7b5e340`: 292 of its 596 body hashes changed. The governed configuration (the shipped D-31 build) keeps the 596 hashes captured on `98f7cc4`, so no body it serves changed. The file's `configuration_provenance` records each configuration's capture and its rows' sha256 (and the replaced capture's); `--check` verifies it and `--write` refuses rows that are not the recorded capture's. This is the one exception to "never re-written" (freeze, Phases 6, 7 and 9).
 
 ### 4.13 Mode and start-up
 
@@ -519,7 +521,7 @@ No change. `apps/frontend` is untouched.
 
 ### 12.2 Records re-written at the last code commit
 
-`docs/evaluation/phase3/three_plan_replay_v1.json`, `phase4/v1_fixture_report_v1.json`, `phase5/v2_fixture_report_v1.json` and `phase6/v3_residual_report_v1.json` carry the package and the imported-module `inputs`; they are re-written with their own scripts. Decisions, classes, finals, rates, counts, draws and the residual are unchanged; a count that changes is a regression to investigate. `apps/api/tests/data/phase4_public_payloads_v1.json` is never re-written; its `--check` passes unchanged.
+`docs/evaluation/phase3/three_plan_replay_v1.json`, `phase4/v1_fixture_report_v1.json`, `phase5/v2_fixture_report_v1.json` and `phase6/v3_residual_report_v1.json` carry the package and the imported-module `inputs`; they are re-written with their own scripts. Decisions, classes, finals, rates, counts, draws and the residual are unchanged; a count that changes is a regression to investigate. `apps/api/tests/data/phase4_public_payloads_v1.json` is never re-written (one exception: R-18, P2-12-D-16; 4.12); its `--check` passes unchanged.
 
 ---
 
@@ -565,7 +567,10 @@ No change. `apps/frontend` is untouched.
 | `test_plan_l_ehmf_defaults_and_refusals` | defaults, `on` refused outside development, off when MODEL_GATEWAY is off, the package names the defaults, the overrides |
 | `test_plan_task_5_the_span_penalty_is_inert_outside_development_and_keeps_invariant_1` | no penalty in any shipped configuration; an empty mapping equals no mapping under both gates; a penalised span is demoted with the same reason and scores; the loader refuses a staging factor of 1/2 |
 | `test_plan_p_the_source_fidelity_check_reports_the_quen_transposition` | 12 DOCX, every entry matches the corrected DOCX (0 mismatches), `--check` 0, `--require-zero` 0; a copy reintroducing the transposition and the wording gives 3 mismatches; short strings only |
-| `test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures` | one mutated copy per case: the QUEN FP rate, sensitivity or comparator value changed, the comparator, dataset or metrics swapped, a figure added; the GEA values changed (each and both), swapped between datasets, the datasets or comparator swapped, "perfectly aligned" reintroduced: each breaks exactly the named entries |
+| `test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures` | one mutated copy per case: the QUEN FP rate, sensitivity or comparator value changed, the comparator, dataset or metrics swapped, a figure added; the GEA values changed (each and both), swapped between datasets, the datasets or comparator swapped, "perfectly aligned" reintroduced; a sign, comparison, approximation or percent mark beside a figure, a sentence that does not end with a full stop or does not start at the term: each breaks exactly the named entries |
+| `test_plan_p_the_fidelity_check_reads_text_in_every_container` | text in a tracked insertion or move, content control, smart tag, hyperlink or field breaks the statement, phrase or cell it enters; tracked deletions do not |
+| `test_plan_p_the_fidelity_check_refuses_content_it_cannot_read_as_plain_text` | a symbol, drawing, note reference, bidirectional override or non-breaking hyphen, or a struck or hidden run, in a bound sentence is a mismatch; so is a block content control in a registered cell |
+| `test_plan_p_the_public_payload_golden_states_the_r18_recapture` | per-configuration provenance and row digests; governed unchanged; `--write` refuses unrecorded rows; the "never re-written" sentences name the exception |
 | `test_plan_p_the_prose_bindings_derive_from_the_registered_source_values` | the statements' figure slots name the registered number entries (the Bridge GEA is its own source value); every new entry cites P2-12-D-16; an unknown slot entry and a moved anchor are usage faults |
 | `test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work` | report format 2: `registered_checks` match, `ac_11_3` pending with register v2, the inventory gate, `--require-zero` and Q-11 open; `--check` prints both |
 | `test_phase7_records_state_the_applied_correction_and_the_remaining_work` | the README, PD-49, ADR-010 and the test strategy record the correction of 2026-12-01 and no longer describe it as pending |

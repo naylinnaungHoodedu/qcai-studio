@@ -1,7 +1,23 @@
 {
  "golden": "qcai-public-payloads",
  "format_version": 1,
- "captured_on_app_tree": "98f7cc4",
+ "configuration_provenance": {
+  "governed": {
+   "captured_on_app_tree": "98f7cc4",
+   "rows_sha256": "8d60245fb675596dfbd7f4fd6f39fec7edca9da18ded60040b4b9737af053481"
+  },
+  "all_approved": {
+   "captured_on_app_tree": "7b5e340",
+   "recaptured_on": "2026-12-01",
+   "reason": "R-18 (P2-12-D-16): the corrected DOCX changes the all-approved corpus",
+   "rows_changed": 292,
+   "rows_sha256": "ac49b3856d736960620b5fe2c7d87310c79209d40855c2d5e0690a5ff2eb70e7",
+   "previous": {
+    "captured_on_app_tree": "98f7cc4",
+    "rows_sha256": "cc999abbb82de280d471d494a7a6949b3578eea23011e74fb0a8d448d73477ac"
+   }
+  }
+ },
  "queries": {
   "path": "apps/api/tests/data/score_floor_queries.json",
   "count": 298

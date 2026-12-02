@@ -17,11 +17,15 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
   case and with every run of whitespace and hyphens read as one space ("perfectly-aligned" is "perfectly aligned");
 - a bound_statement entry requires its anchor in the paragraph (else exit 2) and binds each figure of one sentence to
   its metric, comparator and dataset. The statement is the whole sentence: its terms (whole words; a space in a term
-  stands for any whitespace) and its figure slots in order, with only punctuation and whitespace between them and after
-  the last, so no word ("not", "unlike Lausanne where") and no other figure can enter; each slot equals its value (a
-  slot names a number entry, whose source value it takes, or gives a value of its own). The statement's first term must
-  occur in the paragraph, and every sentence that starts at an occurrence of it (found without case) must bind, so a
-  second, contradictory copy is a mismatch.
+  stands for any whitespace) and its figure slots in order, with only whitespace, commas, semicolons and parentheses
+  between terms, and beside a figure only whitespace (after it also a comma or semicolon, and "(" before the next term),
+  up to its full stop. So no word ("not", "unlike Lausanne where"), other figure, sign, comparison, approximation or
+  percent mark can enter, and "?" does not end it; each slot equals its value (a slot names a number entry, whose source
+  value it takes, or gives a value of its own). The statement's first term must occur in the paragraph, and every
+  occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
+Paragraph and cell text is what a reader sees with tracked changes accepted (visible_text): every run, also inside
+tracked insertions, content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not
+plain text (a symbol, drawing, equation, struck or hidden run) inside a bound sentence or registered cell never matches.
 It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register
 names, "present"/"absent" and "bound"/"not bound". Engineering edits no DOCX on its own authority (D-16, D-31): the
 correction at source is the Content Owner's (applied 2026-12-01, P2-12-D-16, DI-105), and the committed report states
@@ -48,11 +52,27 @@ DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fideli
 DOCX_COUNT = 12
 EXIT_OK, EXIT_DIFFERS, EXIT_USAGE, EXIT_MISMATCH = 0, 1, 2, 7
 REPORT_FORMAT_VERSION = 2
-DECIMAL_FIGURE = re.compile(r"\d+\.\d+")
-# Between a statement's items, and after its last: punctuation and whitespace only (no letter, digit or underscore).
-STATEMENT_GAP = r"\W*"
+# The separators of a statement's sentence. Beside a figure nothing else may stand (no sign, comparison, approximation,
+# percent or other mark): whitespace before it; whitespace after it, with a comma or semicolon before and "(" after that.
+TERM_GAP = r"[\s,;()]+"
+AFTER_FIGURE = r"[,;]?\s+\(?"
+# A sentence ends with a full stop, then at most a footnote number, then whitespace or the paragraph's end; the next one
+# starts after that or where the paragraph does.
+SENTENCE_END = r"\.(?=[0-9]*(?:\s|\Z))"
+SENTENCE_START = re.compile(r"(?:\A|(?<![0-9])\.[0-9]*\s+)\Z")
 # An absent phrase and its paragraph are compared without case, with each run of whitespace and hyphens read as one space.
-PHRASE_FOLD = re.compile(r"[\s\-\u00ad\u2010-\u2014]+")
+PHRASE_FOLD = re.compile(r"[\s\-­‐-—​-‍⁠﻿￼]+")
+INVISIBLE = re.compile(r"[­​-‍⁠﻿￼]+")
+# Reading a paragraph's or cell's XML (visible_text).
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MATH_TEXT = "{http://schemas.openxmlformats.org/officeDocument/2006/math}t"
+OPAQUE = "￼"
+RUN_CHARACTERS = {"tab": "\t", "ptab": "\t", "br": "\n", "cr": "\n", "noBreakHyphen": "-", "softHyphen": "­"}
+TRANSPARENT = frozenset({"ins", "moveTo", "sdt", "sdtContent", "smartTag", "customXml", "hyperlink", "fldSimple", "tbl", "tr", "tc"})
+SILENT = frozenset({"pPr", "rPr", "del", "moveFrom", "delText", "instrText", "delInstrText", "fldChar", "sdtPr", "sdtEndPr", "smartTagPr",
+                    "customXmlPr", "tblPr", "tblGrid", "tblPrEx", "trPr", "tcPr", "bookmarkStart", "bookmarkEnd", "proofErr", "permStart",
+                    "permEnd", "commentReference", "annotationRef", "lastRenderedPageBreak"})
+UNSEEN_RUN = frozenset({"vanish", "specVanish", "webHidden", "strike", "dstrike"})
 # What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105).
 AC_11_3_OPEN = (
     "register v2 (11-B)",
@@ -91,9 +111,9 @@ def check_entry(entry: dict, document, register_entries: dict | None = None) -> 
         try:
             table = document.tables[location["table"]]
             row = table.rows[location["row"]]
-            cell = row.cells[location["column"]].text.strip()
-            row_label = row.cells[0].text.strip()
-            column_label = table.rows[0].cells[location["column"]].text.strip()
+            cell = visible_text(row.cells[location["column"]]._tc).strip()
+            row_label = visible_text(row.cells[0]._tc).strip()
+            column_label = visible_text(table.rows[0].cells[location["column"]]._tc).strip()
         except IndexError as exc:
             raise FidelityError(f"register location moved: {entry['id']}") from exc
         if row_label != entry["row_label"] or column_label != entry["column_label"]:
@@ -104,16 +124,16 @@ def check_entry(entry: dict, document, register_entries: dict | None = None) -> 
                 "match": value is not None and value == source}
     if entry["kind"] == "absent_phrase":
         try:
-            text = document.paragraphs[location["paragraph"]].text
+            text = visible_text(document.paragraphs[location["paragraph"]]._p)
         except IndexError as exc:
             raise FidelityError(f"register location moved: {entry['id']}") from exc
         if location["anchor"] not in text:
             raise FidelityError(f"register location moved: {entry['id']}")
-        present = fold_phrase(entry["phrase"]) in fold_phrase(text)
+        present = phrase_in(entry["phrase"], text)
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
     if entry["kind"] == "bound_statement":
         try:
-            text = document.paragraphs[location["paragraph"]].text
+            text = visible_text(document.paragraphs[location["paragraph"]]._p)
         except IndexError as exc:
             raise FidelityError(f"register location moved: {entry['id']}") from exc
         if location["anchor"] not in text:
@@ -137,17 +157,54 @@ def resolve_slot(item, entry: dict, register_entries: dict):
     raise FidelityError(f"{entry['id']}: malformed statement item")
 
 
-def sentence_from(text: str, start: int) -> str:
-    """text from start to the first full stop that is not inside a decimal figure (a footnote mark may follow it)."""
-    figures = [match.span() for match in DECIMAL_FIGURE.finditer(text, start)]
-    for index in range(start, len(text)):
-        if text[index] in ".!?" and not any(low <= index < high for low, high in figures):
-            return text[start:index]
-    return text[start:]
-
-
 def fold_phrase(text: str) -> str:
     return PHRASE_FOLD.sub(" ", text).lower()
+
+
+def phrase_in(phrase: str, text: str) -> bool:
+    """Whether the phrase occurs, with each invisible character read as a space or as nothing."""
+    return fold_phrase(phrase) in fold_phrase(text) or fold_phrase(phrase) in fold_phrase(INVISIBLE.sub("", text))
+
+
+def _name(element) -> str:
+    """The element's WordprocessingML name; "" for another namespace's element, a comment or an instruction."""
+    return element.tag[len(_W):] if isinstance(element.tag, str) and element.tag.startswith(_W) else ""
+
+
+def _unseen(run) -> bool:
+    """Whether the run is struck or hidden."""
+    properties = run.find(_W + "rPr")
+    return properties is not None and any(_name(child) in UNSEEN_RUN and child.get(_W + "val") not in ("0", "false", "off")
+                                          for child in properties)
+
+
+def _opaque(text: str) -> str:
+    """Text that no binding accepts, also in part: OPAQUE before it and at each whitespace."""
+    return OPAQUE + re.sub(r"\s", lambda match: match.group() + OPAQUE, text)
+
+
+def visible_text(element) -> str:
+    """What a reader sees of a paragraph or table cell with tracked changes accepted: the text of every descendant run,
+    in tracked insertions, content controls, smart tags, hyperlinks and fields too, without tracked deletions. Where the
+    content is not plain text (a symbol, drawing, equation, note reference, struck or hidden run, or an element not
+    named here) it holds OPAQUE, which no binding accepts, and the text inside."""
+    parts: list[str] = []
+    for child in element.iterchildren():
+        name = _name(child)
+        if name == "t":
+            parts.append(child.text or "")
+        elif name in RUN_CHARACTERS:
+            parts.append(RUN_CHARACTERS[name])
+        elif name == "r":
+            parts.append(_opaque(visible_text(child)) if _unseen(child) else visible_text(child))
+        elif name == "p":
+            parts.append(visible_text(child) + "\n")
+        elif name in TRANSPARENT:
+            parts.append(visible_text(child))
+        elif name not in SILENT and not name.endswith(("RangeStart", "RangeEnd")):
+            own = child.text if isinstance(child.tag, str) and child.tag == _MATH_TEXT else None
+            parts.append(_opaque((own or "") + visible_text(child)))
+    return "".join(parts)
 
 
 def _whole_term(term: str) -> str:
@@ -157,23 +214,28 @@ def _whole_term(term: str) -> str:
 
 
 def statement_pattern(statement: list) -> re.Pattern:
-    """The whole sentence: the terms and figure slots in order, only punctuation and whitespace between and after them."""
+    """The whole sentence: the terms and figure slots in order, the separators between them and its full stop."""
     if not statement or not isinstance(statement[0], str):
         raise FidelityError("a statement starts with a term")
-    parts = [_whole_term(item) if isinstance(item, str) else r"(?<![\w.])(\d+\.\d+)(?![\w]|\.\d)" for item in statement]
-    return re.compile(STATEMENT_GAP.join(parts) + STATEMENT_GAP)
+    pattern = _whole_term(statement[0])
+    for previous, item in zip(statement, statement[1:]):
+        if not isinstance(item, str):
+            pattern += r"\s+([0-9]+\.[0-9]+)"
+        else:
+            pattern += (TERM_GAP if isinstance(previous, str) else AFTER_FIGURE) + _whole_term(item)
+    return re.compile(pattern + SENTENCE_END)
 
 
 def statement_is_bound(text: str, statement: list) -> bool:
-    """Whether the first term occurs and every sentence starting at one of its occurrences is exactly the statement."""
+    """Whether the first term occurs and every occurrence of it starts a sentence that is exactly the statement."""
     pattern = statement_pattern(statement)
     slots = [item for item in statement if not isinstance(item, str)]
     starts = [match.start() for match in re.finditer(_whole_term(statement[0]), text, re.IGNORECASE)]
     if not starts:
         return False
     for start in starts:
-        matched = pattern.fullmatch(sentence_from(text, start))
-        if matched is None or [Decimal(figure) for figure in matched.groups()] != slots:
+        matched = pattern.match(text, start)
+        if matched is None or not SENTENCE_START.search(text[:start]) or [Decimal(figure) for figure in matched.groups()] != slots:
             return False
     return True
 
