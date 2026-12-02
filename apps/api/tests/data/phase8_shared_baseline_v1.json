@@ -3346,13 +3346,13 @@
       "test_phase7_docs_the_spec_ends_in_one_review_history_table": "6edff135f28ca0963b609827aae1f80ddd49646a062ad9bf6bc945bf7d5d104a",
       "test_phase7_docs_the_records_name_the_merge_and_the_cited_main_run": "0373cf339928733793e44ea411bf3a297577e10820255d3e61059af4b98f073d",
       "FIDELITY_DOCX": "ea30f9c2dcb69aecda84cbba47b7960a24f49465aa17804110c6f3252f1245e5",
-      "PROSE_MUTATIONS": "7a00ae9a54e36b3dd1b4e65fbfea9aee0cabf007db09a63f73695ec1dc40de85",
+      "PROSE_MUTATIONS": "76fe000bd7b19e277b0402132fb20f54aa05a92333ce6b7f724021e6ead8cf53",
       "_mutated_fidelity_copy": "76d1a3d8f1da9a7ee51900237e32f6b60950aad5980c19b79a4b355dbcbb46b5",
       "test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures": "e71d938b60f89376a342a5d2ebd271c690566b35e6e6b642c4e712929dfa5b89",
       "test_plan_p_the_prose_bindings_derive_from_the_registered_source_values": "cfe8a055752534a0748ed99e7873564f7df028e1acce66747ea4693218fd077e",
       "_write_json": "0716c5dbb7a08dec3ef7c3084b877c39ea751c73cdbc73a86804bb4faa8a3fbb",
       "test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work": "12402f18c34717ddbde37d9d3c0143b708e46b5284ecd414e6eefab9ad3f8947",
-      "test_phase7_records_state_the_applied_correction_and_the_remaining_work": "8fb98d31b30b0e909bf61de613f3e8f6ac54801a7f19fc105304171eeff4a32c"
+      "test_phase7_records_state_the_applied_correction_and_the_remaining_work": "885283988e59e860e2e45307530cf8ec34c4384e0252eea1b3c3ec3d63969e5b"
     },
     "test_phase9_acceptance.py": {
       "API_ROOT": "3d09c5f54908832250e26f5bac405335d81b711a2a2507aa249f4024d2b862c8",
