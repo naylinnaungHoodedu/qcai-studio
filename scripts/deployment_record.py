@@ -75,6 +75,9 @@ REFUSAL_REASONS = (
     "missing_provenance", "unknown_shape", "wrong_builder", "wrong_repository", "wrong_branch", "wrong_commit", "archive_source",
 )
 SIGNATURE_NOT_VERIFIED = "not_verified_od3"
+# The owner-exception reference deploy_by_digest.py accepts (a test pins it equal): a record id, never a path, prose or an
+# address, because the record copies it verbatim into a committed file.
+OWNER_EXCEPTION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._#-]{0,79}")
 BINDING_UNVERIFIED_NOTE = "commit binding unverified"
 RECORD_KINDS = ("deployment", "refused_attempt")
 RESULT_DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
@@ -237,7 +240,10 @@ def provenance_result_problems(result: object) -> list[str]:
         if result["binding"] not in BINDINGS:
             problems.append("a verified result names no known binding")
         exception = result["owner_exception"]
-        if (result["binding"] == "unbound_owner_exception") != (isinstance(exception, str) and bool(exception)):
+        if result["binding"] == "unbound_owner_exception":
+            if not isinstance(exception, str) or not OWNER_EXCEPTION_PATTERN.fullmatch(exception):
+                problems.append("binding unbound_owner_exception needs an owner_exception reference matching the pattern")
+        elif exception is not None:
             problems.append("an owner_exception goes with binding unbound_owner_exception, and only with it")
     else:
         problems.append("verification is neither fields_verified nor refused")

@@ -4719,7 +4719,7 @@
       "test_record_records_a_refused_attempt": "3c2a56852cd55965671197d0c17c99813c592b9a69bbd5d9ac1cb1528f26c39a",
       "test_record_flags_a_missing_sbom_digest": "3509eef132878335d487108c14d1e3b8ecd4d8d8e548f2659059b2ec3ffffb47",
       "test_record_refuses_a_malformed_sbom_digest_or_run_id": "92a1677d043956dc6360721ba3896decae523988f8d94aa97fa95c61541b73a2",
-      "test_record_refuses_a_malformed_provenance_result": "4617e82efe1f616602569a6856a124b87681afafcb9fd3bf1b909760e08e85a7",
+      "test_record_refuses_a_malformed_provenance_result": "11c82af4b4ed6b5dbd46409162899582c0a6a26a77aa059a50090931d4e7f549",
       "test_record_makes_no_new_gcloud_call": "0acd11be214fd04dfa3fddf83ccfc9c475393d770a6242f2c3df21bf9d2c14b3",
       "test_the_record_steps_name_the_provenance_and_sbom_inputs": "ea003c5f67e3f81286ab3429241cb29a8db2a5d98820f523d5017a2347294e48",
       "_load_rollback": "10ed20c7a6e1b174944ec919ab7a038b398a8b92f876645d3d83b84e3764f08d",

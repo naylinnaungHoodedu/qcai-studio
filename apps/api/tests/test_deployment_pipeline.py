@@ -412,6 +412,7 @@ def test_record_refuses_a_malformed_provenance_result(monkeypatch, tmp_path):
     # The record reads the result contract deploy_by_digest.py writes (Phase 12 reads it too): a file that does not match it
     # is refused before any read, never guessed. The record's enumerations are the deploy script's.
     assert (record.REFUSAL_REASONS, record.SIGNATURE_NOT_VERIFIED) == (deploy.REFUSAL_REASONS, deploy.SIGNATURE_NOT_VERIFIED)
+    assert record.OWNER_EXCEPTION_PATTERN.pattern == deploy.OWNER_EXCEPTION_PATTERN.pattern
     for document, exception in ((_provenance(), None), (_provenance(uri=ARCHIVE_URI), "FREEZE-R7"), (None, None),
                                 (_provenance(commit=OTHER_COMMIT), None), (_provenance(branch="release"), None)):
         result = deploy.provenance_result(DIGEST, COMMIT, document, exception)
@@ -428,7 +429,14 @@ def test_record_refuses_a_malformed_provenance_result(monkeypatch, tmp_path):
         {**bound, "binding": "unbound_owner_exception"}, {**bound, "refusal_reason": "wrong_commit"},
         {**refused, "refusal_reason": None}, {**refused, "refusal_reason": "looks_fine"}, {**refused, "binding": "bound"},
         {**bound, "source": "git"}, {**bound, "builder": 7},
+        {**bound, "owner_exception": ""}, {**bound, "owner_exception": 5}, {**bound, "owner_exception": []},
+        {**bound, "binding": "unbound_owner_exception", "owner_exception": "free text with spaces"},
+        {**bound, "binding": "unbound_owner_exception", "owner_exception": "a@b.example"},
+        {**bound, "binding": "unbound_owner_exception", "owner_exception": "x" * 500},
+        {**refused, "owner_exception": ""},
     )):
+        if isinstance(broken, dict):
+            assert record.provenance_result_problems(broken), broken
         path = tmp_path / f"broken-{number}.json"
         path.write_text(broken if isinstance(broken, str) else json.dumps(broken), encoding="utf-8")
         with pytest.raises(SystemExit):
