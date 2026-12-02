@@ -292,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"commit binding unverified: {image}@{digest} was built from an uploaded archive; admitted only under the owner "
               f"exception {args.owner_exception}, an owner-approved exception, never a pass.")
     print("signatures: not verified (OD-3).")
-    tag =repoint_tag(args.commit, env_vars[0][1]) if env_vars else revision_tag(args.commit)
+    tag = repoint_tag(args.commit, env_vars[0][1]) if env_vars else revision_tag(args.commit)
     deploy = deploy_command(args.service, image, digest, args.commit, args.project, args.region, tuple(args.update_secret), env_vars, tag)
     print("1. digest:", f"{image}@{digest}")
     print("2. deploy without traffic: gcloud", " ".join(deploy))

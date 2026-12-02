@@ -4705,7 +4705,9 @@
       "test_signature_is_always_not_verified_while_od3_is_open": "88972c31613a1dcb9ba4f8af296bb46f496d8c5404de76bf875fb0fc74f6a9eb",
       "_gcloud_argvs": "5d142d6f19404d770bb301d6006d8a06c78308b382c25861ed1b8c2706945107",
       "test_the_gcloud_write_verbs_are_exactly_the_pinned_set": "b45a637a29edd1e0d0c99e85f26df98b8f4fe01be16586575ebba315df494012",
-      "test_rollback_prints_a_deploy_by_digest_invocation": "1832f3b41f7434b61104e318a0bbce2e121a204c1810ac98b59e14f64ad1d887"
+      "test_rollback_prints_a_deploy_by_digest_invocation": "1832f3b41f7434b61104e318a0bbce2e121a204c1810ac98b59e14f64ad1d887",
+      "_lopsided_equals": "6176760c95a90775fdf99c3122bbcc955a36951ed1fa9706ee42cdc1076b972c",
+      "test_the_provenance_seam_files_have_no_lopsided_assignment": "4a7d28e382bb8b1f65d53524346dc12b875357e00a4d3ad09f742610f9e06d7c"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

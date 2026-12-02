@@ -2,10 +2,12 @@
 
 import ast
 import importlib.util
+import io
 import json
 from pathlib import Path
 import re
 import sys
+import tokenize
 
 import pytest
 from fastapi.testclient import TestClient
@@ -317,7 +319,7 @@ def test_the_deploy_plan_names_the_record_step_with_a_backup_id(monkeypatch, cap
     monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
     _provenance_seam(monkeypatch)
     assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST]) == 0
-    step =next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
+    step = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("5. record: "))
     assert step == f"5. record: python scripts/deployment_record.py --commit {COMMIT} --backup-id <backup id> --write deploy/records"
     assert "deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records" in deploy.__doc__
     arguments = step.removeprefix("5. record: python scripts/deployment_record.py ").replace("<backup id>", "1764000000000").split()
@@ -368,7 +370,7 @@ def _execute(monkeypatch, reported_commit: str, *extra: str) -> tuple[int, list[
     monkeypatch.setattr(deploy, "_gcloud", fake_gcloud)
     monkeypatch.setattr(deploy, "fetch_health", lambda url: {"status": "ok", "commit": reported_commit})
     _provenance_seam(monkeypatch)
-    code =deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute", *extra])
+    code = deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--execute", *extra])
     return code, calls
 
 
@@ -781,6 +783,30 @@ def test_the_gcloud_write_verbs_are_exactly_the_pinned_set():
     # Control: a planted write verb is seen.
     planted = source.replace('"--show-provenance"', '"--show-provenance"]); _gcloud(["artifacts", "docker", "images", "delete"')
     assert any(argv[:4] == ("artifacts", "docker", "images", "delete") for argv in _gcloud_argvs(planted))
+
+
+def _lopsided_equals(source: str) -> list[tuple[int, str]]:
+    """Each `=` operator with a space on one side only (PEP 8 E225), as (line, text). A keyword argument (`f(a=b)`) and a
+    spaced assignment (`a = b`) are both symmetric and pass."""
+    tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    found = []
+    for before, token, after in zip(tokens, tokens[1:], tokens[2:]):
+        if token.type == tokenize.OP and token.string == "=":
+            space_before = before.end != token.start
+            space_after = after.start != token.end and after.start[0] == token.end[0]
+            if space_before != space_after:
+                found.append((token.start[0], token.line.strip()))
+    return found
+
+
+@pytest.mark.parametrize("path", ["scripts/deploy_by_digest.py", "scripts/rollback_by_digest.py",
+                                  "apps/api/tests/test_deployment_pipeline.py"])
+def test_the_provenance_seam_files_have_no_lopsided_assignment(path):
+    # The C9 verifier found existing lines edited to `tag =repoint_tag(`, `step =next(` and `code =deploy.main(` with no
+    # functional reason; the first sits on the line the gate's ordering depends on. No linter in CI catches it, so this does.
+    assert _lopsided_equals((REPO_ROOT / path).read_text(encoding="utf-8")) == []
+    # Control: a planted lopsided assignment is seen, and a keyword argument is not.
+    assert _lopsided_equals("tag =f(a=1)\n") == [(1, "tag =f(a=1)")]
 
 
 def test_rollback_prints_a_deploy_by_digest_invocation(monkeypatch, capsys):
