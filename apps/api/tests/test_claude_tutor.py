@@ -13,7 +13,10 @@ from functools import lru_cache
 import inspect
 import json
 import logging
+import os
 from pathlib import Path
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -1524,6 +1527,11 @@ def test_a_question_sharing_one_course_word_sends_the_best_matching_lessons(ques
     ("What is a barren plateau?", "Is it 雨?"),
     ("What is a barren plateau?", "What is the restaurant in English?"),
     ("What is this lesson about?", "and Germany?"),
+    ("What is a barren plateau?", "Should I feel bad?"),
+    ("What is a barren plateau?", "Can I call you?"),
+    ("What is a barren plateau?", "Should I leave him?"),
+    ("What is a barren plateau?", "Who won?"),
+    ("What is a barren plateau?", "Do you take it?"),
 ])
 @pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
 def test_a_follow_up_with_no_course_word_and_words_of_its_own_selects_nothing(previous, follow_up, slug):
@@ -1568,6 +1576,7 @@ def test_this_lesson_beside_course_words_sends_the_current_lesson_first():
     "is it dangerous?", "how do we detect that?", "can they be prevented?",
     "What are the advantages?", "what's the formula?", "In plain English?", "Interesting, tell me more", "hmm?",
     "wdym", "What is the difference?", "Can you explain that in Chinese please?",
+    "Why won't it work?", "why won’t that help?",
 ])
 def test_a_follow_up_that_only_refers_back_selects_the_previous_questions_lessons_only(follow_up):
     """P2-12-D-23: pronouns, function words and generic words keep the previous topic alone."""
@@ -1834,6 +1843,45 @@ def test_a_second_back_reference_in_a_row_keeps_the_topic_on_the_orchestrator(be
 def test_a_back_reference_after_a_new_off_topic_question_makes_no_call():
     calls, _ = _last_call(["What is a barren plateau?", "What is the capital of France?"], "why?")
     assert calls == []
+
+
+@pytest.mark.parametrize("question", [
+    "What is the key idea?", "How can we measure a term?", "Which step is expensive?", "Why is the problem hard?",
+])
+@pytest.mark.parametrize("first", ["What is the capital of France?", "What is this lesson about?"])
+def test_a_generic_follow_up_keeps_its_own_course_words_when_the_topic_selects_nothing(first, question):
+    """P2-12-D-23: a question sharing a course word sends the best lessons; a topic that selects nothing (off-topic, or
+    "this lesson" without one) never takes them away."""
+    alone, _ = _last_call([], question)
+    calls, _ = _last_call([first], question)
+    assert len(alone) == len(calls) == 1 and _sent_passages(calls[0]) == _sent_passages(alone[0])
+
+
+@pytest.mark.parametrize("question", ["should I feel bad?", "can I call you?", "Should I leave him?", "who won?"])
+def test_a_personal_question_after_a_course_question_makes_no_call_on_the_orchestrator(question):
+    calls, _ = _last_call(["What is a barren plateau?"], question)
+    assert calls == []
+
+
+def test_the_ranking_does_not_depend_on_the_hash_seed():
+    """Equal scores keep course order in every process: a float sum in set order could swap them."""
+    script = """
+import sys
+sys.path[:0] = sys.argv[1:]
+import network_guard
+network_guard.install()
+import test_claude_tutor as tests
+print(tests._slugs("reproducability of hybrid systems"))
+"""
+    tests_root = Path(__file__).resolve().parent
+    seen = set()
+    for seed in ("1", "2", "3", "4", "5"):
+        environment = {**os.environ, "PYTHONHASHSEED": seed, "DATABASE_URL": "sqlite:///:memory:", "ENVIRONMENT": "development"}
+        run = subprocess.run([sys.executable, "-c", script, str(tests_root.parent), str(tests_root)], env=environment,
+                             capture_output=True, text=True, timeout=180)
+        assert run.returncode == 0, run.stderr[-2000:]
+        seen.add(run.stdout.strip().splitlines()[-1])
+    assert len(seen) == 1 and seen != {"[]"}
 
 
 @pytest.mark.parametrize(("first", "called"), [("What is the weather in Paris?", False), ("What is a barren plateau?", True)])

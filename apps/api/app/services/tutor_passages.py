@@ -24,10 +24,12 @@ answers from them or abstains.
   * follow-up (any message after another in the thread, whatever its length): decided on its own words, the previous
     question being the thread's last one that does not itself only refer back. One that only refers back (refers_back:
     pronouns, function words and generic words, none of them a word of a lesson title: "why?", "what are the benefits?",
-    "is it safe?") selects what the previous question selects. One that shares a course word ("does noise make it
-    worse?") keeps the previous topic and adds its own: the lessons of both in turn, the previous question's best first.
+    "is it safe?") selects what the previous question selects, or, when that selects nothing, what its own words select.
+    One that shares a course word ("does noise make it worse?") keeps the previous topic and adds its own: the lessons
+    of both in turn, the previous question's best first.
     Any other ("and Germany?", "is it raining?"), and one about this lesson, is a new question. The previous questions
-    only decide the selection: the question sent is the orchestrator's resolved one.
+    only decide the selection: the question sent is the orchestrator's resolved one. No lesson is stored with a message,
+    so "this lesson" in a previous question is the lesson the learner is on now.
 
 Each selected lesson is sent as one passage: its authored text, rebuilt from its span registry records in order
 (overlaps merged, never a character that is not in a verified span), each record checked first (public plane, authored
@@ -94,9 +96,11 @@ def stem(word: str) -> str:
     return word[:-1] if len(word) >= 5 and word.endswith("e") else word
 
 
-# Function words: the query stopwords (nothing under three letters) and the short ones, with the parts of a contraction
-# and the forms typed without its apostrophe.
-FUNCTION_WORDS = QUERY_STOPWORDS | frozenset("""
+# "won't": its part "won" alone is the verb, a word like any other.
+_WONT = re.compile(r"\bwon(?=[^\w\s]t\b)", flags=re.I)
+# Function words: the query stopwords (nothing under three letters; "won" is there as a part of "won't") and the short
+# ones, with the parts of a contraction and the forms typed without its apostrophe.
+FUNCTION_WORDS = QUERY_STOPWORDS - {"won"} | frozenset("""
     a am an as at be by d do go he i if in is it ll m me my no of oh ok on or re s so t to up us ve we
     across against along although among another either else every however instead maybe neither perhaps quite rather
     several since though unless whether within
@@ -126,7 +130,7 @@ GENERIC_WORDS = frozenset("""
 
     affect apply arise avoid become begin change check come compare depend detect determine differ end exist fail find fix
     follow go handle happen help improve increase involve look lower matter measure notice occur overcome
-    call leave feel seem take ask
+    seem ask
     prevent recognise reduce relate remove replace resolve solve start stop think try verify
 
     ah aha alright awesome cool damn eh excellent exciting fascinating fine haha hm hmm huh lol neat nice nope
@@ -150,7 +154,7 @@ _GENERIC_STEMS = frozenset(stem(word) for word in GENERIC_WORDS | {word for word
 def _tokens(text: str) -> list[str]:
     """Every word of a text, in any script, case and accents folded."""
     text = "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
-    return _WORD.findall(_ACRONYM_PLURAL.sub(r"\1", text).casefold())
+    return _WORD.findall(_ACRONYM_PLURAL.sub(r"\1", _WONT.sub("will", text)).casefold())
 
 
 def words(text: str) -> list[str]:
@@ -238,20 +242,21 @@ class LessonPassageIndex:
     def score(self, lesson: LessonPassage, question: str) -> float:
         """The lesson's weight for a question: each course word it holds (more if repeated, again in its title), plus
         each pair of consecutive question words it holds in the same order ("parameter shift", "barren plateau"). Zero
-        exactly when the lesson holds no course word of the question."""
+        exactly when the lesson holds no course word of the question. The sum is exact and rounded, so it never depends on
+        the order of a set (the process hash seed) and equal scores stay equal."""
         sequence = terms(question)
-        total = 0.0
+        parts = []
         for pair in set(zip(sequence, sequence[1:])):
             if pair in lesson.body_pairs:
-                total += min(self.idf[pair[0]], self.idf[pair[1]])
+                parts.append(min(self.idf[pair[0]], self.idf[pair[1]]))
         for term in set(sequence):
             weight = self.idf.get(term, 0.0)
             in_body = lesson.body_terms.get(term, 0)
             if in_body:
-                total += weight * (1 + math.log(in_body))
+                parts.append(weight * (1 + math.log(in_body)))
             if lesson.title_terms.get(term):
-                total += weight
-        return total
+                parts.append(weight)
+        return round(math.fsum(parts), 9)
 
     def _ranked(self, question: str, lesson_slug: str | None) -> list[LessonPassage]:
         """The best-matching lessons of one question, best first; none when it shares no course word, or asks about "this
@@ -285,7 +290,7 @@ class LessonPassageIndex:
         topic = next((message for message in previous if not self._only_refers_back(message)), None)
         if topic is not None and _THIS_LESSON.search(question) is None:
             if self._only_refers_back(question):
-                lessons = self._ranked(topic, lesson_slug)
+                lessons = self._ranked(topic, lesson_slug) or lessons
             elif lessons:
                 pairs = zip_longest(self._ranked(topic, lesson_slug), lessons)
                 lessons = [lesson for pair in pairs for lesson in pair if lesson is not None]
