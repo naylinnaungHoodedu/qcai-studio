@@ -1,8 +1,8 @@
 {
  "record": "qcai-abstention-calibration",
  "format_version": 1,
- "created_at": "2026-12-02T04:39:11Z",
- "commit": "624a7687e0a74d5c77e38027f4b54341a1452678",
+ "created_at": "2026-12-02T17:48:16Z",
+ "commit": "c74f5e0cb74d2268a3b9326f0c0438d49d286bf8",
  "config_package_version": "1.0.0",
  "retrieval_sha256": "1782e1b3c1c509857979bf84117b7c61614523737636234908ddb97d437baa7e",
  "corpus_version": "corpus-a02930b08f2e9251",
@@ -61,7 +61,7 @@
  "configurations": [
   {
    "name": "governed_as_configured",
-   "description": "committed manifest, D-31: zero approved; authored spans only",
+   "description": "span-bearing view of the committed manifest (span_corpus_view): no video approved, no media-store item; D-31: no document approved; authored spans only",
    "corpus_version": "corpus-a02930b08f2e9251",
    "index_version": "index-3ccbff1a05c33eba",
    "entries": 41,

@@ -307,7 +307,7 @@
     "provisional_until": "Q-22 (DI-52)",
     "not_final_before": "E1 freeze",
     "calibration_record": "docs/evaluation/phase2/calibration_record_v1.json",
-    "calibration_record_sha256": "c52b8e9df2cb11fe37c50818a99b31b86c880aae307c9fe9290fa527c6fd44ea",
+    "calibration_record_sha256": "2542ea0853032fbdfb61b17b4af510eb6a14d18b8bda8fe89fa9fdd121772b1b",
     "calibrated_with_package_version": "1.0.0"
   },
   "near_duplicate": {
