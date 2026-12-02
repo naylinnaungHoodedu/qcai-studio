@@ -111,6 +111,14 @@ EVENTS: dict[str, frozenset[str]] = {
     "gateway.rate_limited": frozenset({"provider", "registry"}),
     "gateway.retired_setting": frozenset({"names"}),
     "gateway.stop_status": frozenset({"cleared", "stops"}),
+    # The Claude tutor (gateway/claude_tutor.py; P2-12-D-18): one line per gated call or counter refusal, never the
+    # question, a passage, the answer or the key; a fault outside the SDK call (its class only).
+    "claude_tutor.call": frozenset({"cache_creation_input_tokens", "cache_read_input_tokens", "cited", "decision", "error",
+        "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
+        "reason", "refusal_category", "requested_model", "stop_reason"}),
+    "claude_tutor.failed": frozenset({"error"}),
+    # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
+    "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),
     "gateway.stop_unshared": frozenset({"reason"}),
     "gateway.stopped": frozenset({"origin", "reason"}),

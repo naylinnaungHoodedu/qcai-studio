@@ -11,6 +11,10 @@ export type SourceAsset = {
   disclosure?: string | null;
   generation_tool?: string | null;
   sha256?: string | null;
+  // G5.2 (post-release review of V-1): the primary-source references beside a video's label; basis "named" (what the
+  // video summarises) or "course" (not stated for the video: the course's primary sources).
+  primary_sources?: string[] | null;
+  primary_sources_basis?: "named" | "course" | null;
 };
 
 export type ModuleSummary = {
@@ -203,6 +207,8 @@ export type AssistantChatResponse = {
   }>;
   // Phase 3 (task 3.8): present only when the API enables the evidence panel (development by default).
   evidence?: EvidencePanelPayload | null;
+  // P2-12-D-18: provider is "anthropic" (and model the Claude model that answered) on an answer Claude wrote from the
+  // course passages; the chat labels it "AI-generated answer (Claude)".
 };
 
 // The evidence panel of a contained tutor answer: labels only, never a "verified" claim (plan Phase 3 task 3.8).
@@ -241,6 +247,8 @@ export type TutorThreadDetail = TutorThread & {
     withdrawn?: boolean;
     // Phase 4 (V1.7, AC-4-6): present only on a stored reply whose quoted passages disagree.
     conflicts?: EvidenceConflictPayload[] | null;
+    // P2-12-D-18: "anthropic" on a stored reply Claude wrote; absent otherwise.
+    generated_by?: "anthropic" | null;
   }>;
 };
 

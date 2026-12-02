@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
+import { corpusCardNote, countCourseMedia } from "@/lib/course-media";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
 import {
   ABOUT_AUDIENCE_GROUPS,
@@ -14,177 +15,6 @@ import {
   INDUSTRY_METHOD_NOTE,
 } from "@/lib/public-course";
 import { CONTACT_EMAIL, OWNER_NAME, REPOSITORY_URL, SITE_URL } from "@/lib/site";
-
-const FALLBACK_SOURCE_ASSETS = [
-  {
-    id: "doc-qcai-2026",
-    title: "Quantum Computing AI Research Synthesis 2026",
-    kind: "document",
-    filename: "Quantum Computing AI Research Synthesis 2026.docx",
-    description: "Curated workshop-proceedings synthesis used to shape the advanced QC+AI lessons.",
-  },
-  {
-    id: "doc-qcai-2025",
-    title: "Analyzing Quantum Computing and AI Paper 2025",
-    kind: "document",
-    filename: "Analyzing Quantum Computing and AI Paper 2025.docx",
-    description: "Proceedings analysis that anchors the earlier research baseline and topic progression.",
-  },
-  {
-    id: "doc-industry-use-cases",
-    title: "Quantum Computing and Artificial Intelligence Industry Use Cases",
-    kind: "document",
-    filename: "Quantum Computing and Artificial Intelligence Industry Use Cases.docx",
-    description: "Industry framing that connects the curriculum to commercial and applied system design.",
-  },
-  {
-    id: "doc-module2-routing",
-    title: "Routing, Graph Shrinking, and Logistics under Hardware Constraints",
-    kind: "document",
-    filename: "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.docx",
-    description: "Local authored source focused on logistics QUBO reformulation, graph shrinking, augmented Lagrangian control, and routing-aware execution.",
-  },
-  {
-    id: "doc-module3-vision",
-    title: "Quantum Vision, GNN, and Few-Shot Hybrid Architectures",
-    kind: "document",
-    filename: "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.docx",
-    description: "Local authored source focused on QViTs, QGNNs, conditioned quantum diffusion, biomedical imaging, and orchestration limits in hybrid perception systems.",
-  },
-  {
-    id: "doc-module4-expressivity",
-    title: "Expressive Bottlenecks: Compression, Language, and Explanation",
-    kind: "document",
-    filename: "Module4_Expressive Bottlenecks Compression, Language, and Explanation.docx",
-    description: "Local authored source focused on expressive bottlenecks in graph reasoning, diffusion, language adaptation, quantum compression, and explainability.",
-  },
-  {
-    id: "doc-module6-systems",
-    title: "From Algorithmic Novelty to Sustainable Hybrid Systems",
-    kind: "document",
-    filename: "Module6_From Algorithmic Novelty to Sustainable Hybrid Systems.docx",
-    description: "Local authored capstone source focused on hybrid algorithms, AI4QC orchestration, Industry 5.0 infrastructure, thermodynamic agents, and post-quantum transition planning.",
-  },
-  {
-    id: "doc-hcl-introduction",
-    title: "Introduction to Hardware-Constrained QC+AI",
-    kind: "document",
-    filename: "Introduction_to_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
-    description: "Local authored source that extends the curriculum with hardware-constrained learning foundations.",
-  },
-  {
-    id: "doc-hcl-models",
-    title: "Hardware-Constrained QC+AI Models",
-    kind: "document",
-    filename: "Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence_Models.docx",
-    description: "Local authored source focused on model families, trainability barriers, and validation strategy.",
-  },
-  {
-    id: "doc-hcl-programming",
-    title: "Intermediate Quantum Programming for Hardware-Constrained QC+AI",
-    kind: "document",
-    filename: "Intermediate_Quantum_Programming_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
-    description: "Local authored source focused on device-first programming patterns, debugging, and measurement strategy.",
-  },
-  {
-    id: "doc-hcl-software",
-    title: "Advanced Quantum Software Development for Hardware-Constrained QC+AI",
-    kind: "document",
-    filename: "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
-    description: "Local authored source covering compilation, MLIR, caching, pulse control, and reliability engineering.",
-  },
-  {
-    id: "doc-hcl-finance",
-    title: "Quantum Finance Programming and Optimization for Hardware-Constrained QC+AI",
-    kind: "document",
-    filename: "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
-    description: "Local authored source focused on finance workloads, hybrid optimization, and model-risk-aware QC+AI deployment.",
-  },
-  {
-    id: "video-qcai-2025",
-    title: "Quantum Computing and Artificial Intelligence 2025",
-    kind: "video",
-    filename: "Quantum Computing and Artificial Intelligence 2025.mp4",
-    description: "Lecture media used to reinforce the NISQ, routing, and hybrid-workflow portions of the course.",
-  },
-  {
-    id: "video-qcai-2026",
-    title: "Quantum Computing and Artificial Intelligence 2026",
-    kind: "video",
-    filename: "Quantum Computing and Artificial Intelligence 2026.mp4",
-    description: "Lecture media tied to the applications, representational bottlenecks, and systems roadmap modules.",
-  },
-  {
-    id: "video-industry-use-cases",
-    title: "Industry Use Cases",
-    kind: "video",
-    filename: "Industry Use Cases.mp4",
-    description: "Lecture media connecting the curriculum to industry readiness, migration planning, and sector-specific deployment tradeoffs.",
-  },
-  {
-    id: "video-module2-routing",
-    title: "Routing, Graph Shrinking, and Logistics under Hardware Constraints",
-    kind: "video",
-    filename: "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.mp4",
-    description: "Lecture media focused on graph shrinking, RL-tuned penalty control, nested qubit routing, and quantum logistics systems design.",
-  },
-  {
-    id: "video-module3-vision",
-    title: "Quantum Vision, GNN, and Few-Shot Hybrid Architectures",
-    kind: "video",
-    filename: "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.mp4",
-    description: "Lecture media focused on QViTs, graph architectures, few-shot diffusion, and the orchestration limits that still bound deployable hybrid perception systems.",
-  },
-  {
-    id: "video-module4-expressivity",
-    title: "Expressive Bottlenecks: Compression, Language, and Explanation",
-    kind: "video",
-    filename: "Module4_Expressive Bottlenecks Compression, Language, and Explanation.mp4",
-    description: "Lecture media focused on expressive bottlenecks, quantum representational geometry, hybrid compression, semantic embeddings, and explainability under systems constraints.",
-  },
-  {
-    id: "video-module6-systems",
-    title: "From Algorithmic Novelty to Sustainable Hybrid Systems",
-    kind: "video",
-    filename: "Module6_From Algorithmic Novelty to Sustainable Hybrid Systems.mp4",
-    description: "Lecture media focused on hybrid algorithmic foundations, sustainable infrastructure, language efficiency, quantum agents, and long-horizon security transition planning.",
-  },
-  {
-    id: "video-hcl-introduction",
-    title: "Introduction to Hardware-Constrained QC+AI",
-    kind: "video",
-    filename: "Introduction_to_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
-    description: "Lecture media introducing the hardware-first worldview, trainability limits, and near-term QC+AI design discipline.",
-  },
-  {
-    id: "video-hcl-models",
-    title: "Hardware-Constrained QC+AI Models",
-    kind: "video",
-    filename: "The Hardware-First Imperative in Quantum Machine LearningHardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence_Models.mp4",
-    description: "Lecture media comparing model families, kernel concentration, and validation criteria under NISQ constraints.",
-  },
-  {
-    id: "video-hcl-programming",
-    title: "Intermediate Quantum Programming for Hardware-Constrained QC+AI",
-    kind: "video",
-    filename: "Intermediate_Quantum_Programming_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
-    description: "Lecture media focused on parameter-shift gradients, shot allocation, measurement grouping, and diagnostics.",
-  },
-  {
-    id: "video-hcl-software",
-    title: "Advanced Quantum Software Development for Hardware-Constrained QC+AI",
-    kind: "video",
-    filename: "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
-    description: "Lecture media focused on compiler design, MLIR, caching, pulse-level optimization, and reliability engineering.",
-  },
-  {
-    id: "video-hcl-finance",
-    title: "Quantum Finance Programming and Optimization for Hardware-Constrained QC+AI",
-    kind: "video",
-    filename: "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4",
-    description: "Lecture media focused on portfolio optimization, pricing, anomaly workflows, and finance-specific model-risk gates.",
-  },
-] as const;
 
 const ENGINEERING_SURFACES = [
   {
@@ -200,11 +30,11 @@ const ENGINEERING_SURFACES = [
   },
   {
     eyebrow: "AI and retrieval",
-    title: "Contained answers instead of generated chat",
+    title: "Quoted answers, and labelled AI answers when switched on",
     description:
-      "QC+AI Studio does not let a model write answers. Q&A and the tutor quote approved course sources word for word, or say they cannot answer.",
+      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from the course lesson text, labelled \"AI-generated answer (Claude)\" with that lesson text listed as its sources.",
     bullets: [
-      "No language model generates an answer. Quotations are matched to the question by retrieval and are not verified, so no answer is marked as checked.",
+      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the lesson text it was given, and is not verified either.",
       "Search is lexical over the authored course text. Pinecone-backed hybrid retrieval exists in the code but is not enabled in production.",
       "Adaptive insights, skill-gap reporting, and next-step recommendations extend the platform beyond static content delivery.",
     ],
@@ -273,11 +103,13 @@ export const metadata: Metadata = buildPageMetadata({
 
 export default async function AboutPage() {
   const course = await fetchCourseOverview().catch(() => null);
-  const sourceAssets = course?.source_assets.length ? course.source_assets : FALLBACK_SOURCE_ASSETS;
+  // V1-R2-02: no hard-coded asset list. When the API sends no asset or cannot be reached, the card counts nothing and
+  // says that source documents and videos are withheld (it never counts withheld documents or the excluded V06).
+  const sourceAssets = course?.source_assets ?? [];
   const moduleCount = course?.modules.length ?? 11;
   const lessonCount = course?.modules.reduce((count, module) => count + module.lesson_slugs.length, 0) ?? 12;
-  const videoCount = sourceAssets.filter((asset) => asset.kind.toLowerCase() === "video").length || 8;
-  const documentCount = Math.max(sourceAssets.length - videoCount, 0);
+  // Only source documents are the corpus; AI-generated companion videos are counted apart (V1-R1-02).
+  const mediaCounts = countCourseMedia(sourceAssets);
   const structuredData = [
     {
       "@context": "https://schema.org",
@@ -309,7 +141,7 @@ export default async function AboutPage() {
           <p className="eyebrow">About QC+AI Studio</p>
           <h1>A public QC+AI learning platform built for technical trust, not just surface polish.</h1>
           <p className="hero-text">
-            QC+AI Studio is a graduate-level learning environment for quantum computing and artificial intelligence. It turns curated proceedings, applied industry material, and lecture assets into a structured web product with modules, lessons, contained Q&amp;A, projects, and learner analytics.
+            QC+AI Studio is a graduate-level learning environment for quantum computing and artificial intelligence. It turns curated proceedings and applied industry material into a structured web product with modules, lessons, contained Q&amp;A, projects, and learner analytics. AI-generated companion videos accompany the lessons as learning resources, not sources.
           </p>
           <p className="hero-text">{COURSE_SCOPE_NOTE}</p>
           <div className="button-row">
@@ -343,10 +175,8 @@ export default async function AboutPage() {
           </article>
           <article className="metric-card">
             <span className="eyebrow">Corpus</span>
-            <strong className="about-metric-value">{documentCount + videoCount}</strong>
-            <p>
-              {documentCount} documents and {videoCount} videos shape the public curriculum.
-            </p>
+            <strong className="about-metric-value">{mediaCounts.documents}</strong>
+            <p>{corpusCardNote(mediaCounts)}</p>
           </article>
         </div>
       </section>
@@ -432,7 +262,7 @@ export default async function AboutPage() {
           <p className="eyebrow">Editorial method</p>
           <h2>How the content is framed</h2>
           <p>
-            The site does not treat every source equally. Proceedings-style research, applied industry synthesis, and lecture media play different roles inside the learning path, and the product now says so explicitly.
+            The site does not treat every source equally. Proceedings-style research and applied industry synthesis play different roles inside the learning path, and the product says so explicitly. The AI-generated companion videos summarise course material; they are labelled as such and are never a source.
           </p>
         </div>
         <div className="two-column-grid">

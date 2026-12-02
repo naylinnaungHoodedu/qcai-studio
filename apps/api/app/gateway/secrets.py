@@ -19,7 +19,9 @@ class SecretStore(Protocol):
     def get(self, ref: str) -> str | None: ...
 
 
-PROVIDER_SECRET_REFS = ("OPENAI_API_KEY",)
+# OPENAI_API_KEY: the embedding key (app.gateway.embeddings). ANTHROPIC_API_KEY: the Claude tutor's key
+# (app.gateway.claude_tutor, P2-12-D-18), read per call and masked in every log line from start-up.
+PROVIDER_SECRET_REFS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
 
 
 class EnvironmentSecretStore:

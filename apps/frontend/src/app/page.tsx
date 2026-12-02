@@ -6,6 +6,7 @@ import { ModuleCard } from "@/components/module-card";
 import { PageErrorState } from "@/components/page-state";
 import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
+import { courseFootprintNote } from "@/lib/course-media";
 import { CORE_CONCEPTS } from "@/lib/glossary";
 import { OVERVIEW_COURSE_REFERENCES } from "@/lib/course-references";
 import { buildPageMetadata } from "@/lib/metadata";
@@ -31,7 +32,6 @@ export default async function HomePage() {
     );
   }
   const totalLessons = course.modules.reduce((count, module) => count + module.lesson_slugs.length, 0);
-  const videoCount = course.source_assets.filter((asset) => asset.kind === "video").length;
   const startHref = course.modules[0] ? `/modules/${course.modules[0].slug}` : "/modules";
   const structuredData = {
     "@context": "https://schema.org",
@@ -82,11 +82,7 @@ export default async function HomePage() {
             <h2>
               {course.modules.length} modules, {totalLessons} lessons
             </h2>
-            <p className="muted">
-              {course.source_assets.length
-                ? `${course.source_assets.length} source assets, including ${videoCount} video lessons and curated document synthesis.`
-                : "Source documents and videos are withheld until their rights review is complete."}
-            </p>
+            <p className="muted">{courseFootprintNote(course.source_assets)}</p>
           </div>
           <div className="hero-panel">
             <p className="eyebrow">Public access</p>
@@ -142,10 +138,10 @@ export default async function HomePage() {
 
       <section className="section-block">
         <div className="section-heading">
-          <p className="eyebrow">Corpus and evidence</p>
-          <h2>Grounded in curated research and lecture material</h2>
+          <p className="eyebrow">Primary sources</p>
+          <h2>Grounded in curated research</h2>
           <p>
-            The public platform is anchored in a compact local corpus. References remain visible so learners and evaluators can inspect the evidentiary base behind the curriculum.
+            The curriculum is grounded in the three primary sources listed below: the edited volume on industry use cases and the QC+AI 2025 and 2026 proceedings. References remain visible so learners and evaluators can check the lessons against them. The AI-generated companion videos are learning resources, not sources.
           </p>
         </div>
         <ol className="reference-list">

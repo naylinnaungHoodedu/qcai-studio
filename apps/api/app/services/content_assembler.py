@@ -85,16 +85,39 @@ ASSET_TITLE_MAP = {
     "Quantum_AI_Industry_Use_Cases_15minutes.mp4": "Quantum Computing and AI: The Industry Use Cases (documentary)",
 }
 
-# The W-1 label (VERIFIER_RELEASE_PLAN G5, the owner-approved wording basis under P2-12-D-14). One text when the narration
-# is declared or inferred as synthesized and the summarised source is named; another for V01-V12, whose narration method
-# is not stated (G5: the narration clause is used only once the owner states it).
-DISCLOSURE_SYNTHESIZED = (
-    "AI-generated video. Narration and some visuals were produced with AI tools and reviewed by people. It summarises "
-    "{summarises}; it is not the source itself. Check facts against the source."
+# The W-1 label (VERIFIER_RELEASE_PLAN G5, the owner-approved wording basis under P2-12-D-14), composed from the
+# manifest's media.generation block (corpus/public/media_provenance.json, schema 1.2; post-release reviews of V-1):
+# - the narration clause only for a declared synthesized narration (V13, V14); an inferred one (V15) is not asserted and
+#   a not-stated one (V01-V12) is said to be not stated (G5: the narration clause is used only once the method is stated);
+# - otherwise the visuals tool, as recorded (V01-V12: LTX 2.5, owner-reported, P2-12-D-13 Q-3), for all of the visuals
+#   or for some of them as visuals_scope records (V1-R2-01: V15 declares one LTX plate per scene beside authored
+#   graphics, so its label says "Some visuals", as V13 and V14 do for their LTX inserts);
+# - the named source when the record names one; else that the source is not stated, pointing at the course's primary
+#   sources, which the source panel lists (G5.2; SourceAsset.primary_sources).
+DISCLOSURE_HEAD = "AI-generated video."
+DISCLOSURE_NARRATION = "Narration and some visuals were produced with AI tools and reviewed by people."
+DISCLOSURE_NARRATION_ALL_VISUALS = "Narration and visuals were produced with AI tools and reviewed by people."
+DISCLOSURE_VISUALS = "Its visuals were produced with AI tools ({visuals_tool}) and reviewed by people."
+DISCLOSURE_SOME_VISUALS = "Some visuals were produced with AI tools ({visuals_tool}) and reviewed by people."
+DISCLOSURE_NARRATION_NOT_STATED = "The narration method is not stated."
+DISCLOSURE_NAMED_SOURCE = "It summarises {summarises}; it is not the source itself. Check facts against the source."
+DISCLOSURE_COURSE_SOURCES = (
+    "It summarises course material; it is not a source itself, and which primary source it draws on is not stated. "
+    "Check facts against the course's primary sources."
 )
+DISCLOSURE_SYNTHESIZED = f"{DISCLOSURE_HEAD} {DISCLOSURE_NARRATION} {DISCLOSURE_NAMED_SOURCE}"
 DISCLOSURE_NOT_STATED = (
-    "AI-generated video. It was produced with AI tools and reviewed by people. It summarises course source material for "
-    "this lesson; it is not a source itself. Check facts against the lesson's sources."
+    f"{DISCLOSURE_HEAD} {DISCLOSURE_VISUALS} {DISCLOSURE_NARRATION_NOT_STATED} {DISCLOSURE_COURSE_SOURCES}"
+)
+
+# The course's primary sources (the first three entries of the frontend bibliography, lib/course-references.ts), in the
+# short form media_provenance.json uses for summarises. A video whose record names no source lists these in the source
+# panel, marked as the course's sources and not as what the video summarises (G5.2; the owner has not stated the sources
+# of V01-V12, P2-12-D-13 section 2).
+COURSE_PRIMARY_SOURCES = (
+    "Raj et al. (Eds.), Quantum Computing and Artificial Intelligence: The Industry Use Cases",
+    "Ali, Chicano, and Moraglio (Eds.), QC+AI 2025 Proceedings",
+    "Ali, Chicano, and Moraglio (Eds.), QC+AI 2026 Proceedings",
 )
 
 
@@ -102,9 +125,34 @@ def media_disclosure(generation: dict | None) -> str | None:
     """The visible label of an AI-generated video from its manifest media.generation block; None without one."""
     if not generation or generation.get("ai_generated") is not True:
         return None
-    if generation.get("narration") == "synthesized" and generation.get("summarises"):
-        return DISCLOSURE_SYNTHESIZED.format(summarises=generation["summarises"])
-    return DISCLOSURE_NOT_STATED
+    parts = [DISCLOSURE_HEAD]
+    narration = generation.get("narration")
+    # visuals_scope (schema 1.2): "some" for declared inserts or plates only, "all" for the whole picture. A block
+    # without it keeps the wording it had before schema 1.2.
+    scope = generation.get("visuals_scope")
+    if narration == "synthesized":
+        parts.append(DISCLOSURE_NARRATION_ALL_VISUALS if scope == "all" else DISCLOSURE_NARRATION)
+    else:
+        visuals_tool = str(generation.get("visuals_tool") or "").strip()
+        template = DISCLOSURE_SOME_VISUALS if scope == "some" else DISCLOSURE_VISUALS
+        parts.append(template.format(visuals_tool=visuals_tool) if visuals_tool else
+                     template.replace(" ({visuals_tool})", ""))
+        if narration != "synthesized_inferred":
+            parts.append(DISCLOSURE_NARRATION_NOT_STATED)
+    summarises = generation.get("summarises")
+    parts.append(DISCLOSURE_NAMED_SOURCE.format(summarises=summarises) if summarises else DISCLOSURE_COURSE_SOURCES)
+    return " ".join(parts)
+
+
+def media_primary_sources(generation: dict | None) -> tuple[list[str], str] | None:
+    """The primary-source references the source panel shows beside a video's label (G5.2), and their basis: "named" (the
+    record names what the video summarises) or "course" (it does not; the course's primary sources). None without a label."""
+    if not generation or generation.get("ai_generated") is not True:
+        return None
+    summarises = generation.get("summarises")
+    if summarises:
+        return [summarises], "named"
+    return list(COURSE_PRIMARY_SOURCES), "course"
 
 
 def _lesson_blueprint(
@@ -1222,6 +1270,8 @@ class CourseStore:
                 extra["sha256"] = item.sha256
             if generation and generation.get("ai_generated") is True:
                 extra.update(ai_generated=True, generation_tool=generation.get("tool") or None, disclosure=media_disclosure(generation))
+                sources, basis = media_primary_sources(generation)
+                extra.update(primary_sources=sources, primary_sources_basis=basis)
         return SourceAsset(
             id=asset_id,
             title=ASSET_TITLE_MAP.get(filename, filename),

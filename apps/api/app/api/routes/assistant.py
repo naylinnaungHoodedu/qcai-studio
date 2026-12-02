@@ -8,6 +8,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.rate_limit import limiter
 from app.db_models import QAInteraction
+from app.gateway import claude_tutor
 from app.schemas import AssistantChatRequest, AssistantChatResponse, TutorThreadCreate, TutorThreadDetail, TutorThreadRead
 from app.services.span_store import persist_cited_spans
 from app.services.store import get_course_store, get_tutor_orchestrator
@@ -51,7 +52,10 @@ def deliver_tutor_turn(
     its idempotency record commit together or not at all."""
     orchestrator = get_tutor_orchestrator()
     extra = {"presentation_plan": presentation_plan} if presentation_plan is not None else {}
-    assistant_response = orchestrator.chat(db, user, payload, **extra)
+    # P2-12-D-18: a Claude call's deadline counts from when the API received this request (set by main.log_http_request),
+    # so retrieval and thread work before the call shorten it and the whole turn stays under the web proxy's 45 s.
+    with claude_tutor.turn_clock(getattr(request.state, "monotonic_started", None)):
+        assistant_response = orchestrator.chat(db, user, payload, **extra)
     db.add(
         QAInteraction(
             user_id=user.user_id,

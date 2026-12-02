@@ -169,3 +169,41 @@ def test_plan_prints_but_never_runs_a_write_verb(tmp_path, monkeypatch, run):
     # The module imports no process API at all (the gate's plan-only class, test_cloud_write_gate.py).
     source = (REPO_ROOT / "scripts" / "rollback_by_digest.py").read_text(encoding="utf-8")
     assert "import subprocess" not in source and "os.system" not in source and "import os" not in source
+
+
+def test_a_pre_v1_api_target_resets_asset_source_before_the_digest_deploy(tmp_path, run):
+    # V1-R3-01: a pre-V-1 image refuses ASSET_SOURCE=mount at start-up in every environment, and step 1's
+    # `gcloud run deploy --image` keeps the service's environment (ASSET_SOURCE=mount since V-1). A target whose record names
+    # no asset_source is such an image, so the plan resets the setting first and checks /ready before the deploy.
+    code, out, _ = run(tmp_path, [_record(0), _record(1), _record(2)], _manifest(CORPUS[1]))
+    lines = out.splitlines()
+
+    assert code == 0
+    assert "  asset_source: not recorded (a pre-V-1 image: it refuses ASSET_SOURCE=mount, so step 0 comes first)" in lines
+    reset = next(line for line in lines if line.startswith("0. "))
+    assert reset.startswith("0. gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout ")
+    assert reset.endswith(rollback.WRITE_MARK)
+    confirm = lines[lines.index(reset) + 1]
+    assert "/ready shows asset_source checkout and source_assets 0" in confirm and "before step 1" in confirm
+    assert "needs no step 0" in confirm
+    deploy = next(index for index, line in enumerate(lines) if line.startswith("1. python scripts/deploy_by_digest.py"))
+    assert lines.index(reset) < deploy
+
+    # A target recorded by a V-1 or later image reports asset_source and reads mount itself: no reset step.
+    records = [_record(0), _record(1), _record(2)]
+    records[1]["services"][0]["ready"]["asset_source"] = "mount"
+    code, out, _ = run(tmp_path / "v1", records, _manifest(CORPUS[1]))
+    assert code == 0 and "  asset_source: mount" in out.splitlines()
+    assert not any(line.startswith("0. ") for line in out.splitlines()) and "ASSET_SOURCE=checkout" not in out
+    # The frontend has no such setting.
+    code, out, _ = run(tmp_path / "frontend", [_record(0), _record(1)], None, service="qcai-frontend")
+    assert code == 0 and "asset_source" not in out and "ASSET_SOURCE" not in out
+
+
+def test_deployment_records_keep_asset_source_for_the_rollback_plan():
+    # The rollback plan reads asset_source from the target record (V1-R3-01), so a new record keeps it from /ready.
+    spec = importlib.util.spec_from_file_location("deployment_record_for_rollback", REPO_ROOT / "scripts" / "deployment_record.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert "asset_source" in module.READY_VERSION_KEYS
+    assert module.ready_versions({"status": "ready", "asset_source": "mount"})["asset_source"] == "mount"

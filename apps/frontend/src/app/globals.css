@@ -999,6 +999,18 @@ select option:focus {
   line-height: 1.45;
 }
 
+/* G5.2: the primary-source references beside a video's label in the source panel. */
+.media-primary-sources {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+
+.media-primary-sources ul {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 .lesson-video {
   width: 100%;
   border-radius: 18px;
@@ -2973,6 +2985,14 @@ button:disabled,
 
 .assistant-citation span,
 .assistant-bubble-time {
+  color: var(--muted);
+}
+
+/* P2-12-D-18: the label on a reply Claude wrote from the course passages. */
+.assistant-ai-label {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--muted);
 }
 

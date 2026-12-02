@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from app.core.client_identity import keyed_digest
 from app.core.structured_logging import FIELDS
+from app.gateway import claude_tutor
 from app.services.tutor_pipeline.contracts import sha256_hex
 from app.services.v3.contracts import AdjudicationRequest, ApplyRequest, GoldClaim, GoldLabel
 from app.services.v3.draw import bernoulli, claim_set_key
@@ -308,8 +309,9 @@ def get_item(db: Session, item_id: str) -> Any:
 
 def subject_claims(item: Any, entry: Any) -> tuple | None:
     """The recorded claims an item covers, sorted by claim id: its one claim, or every claim of its record; None when the
-    record does not parse or does not hold the item's claim."""
-    if entry is None:
+    record does not parse or does not hold the item's claim, or when its claim rows are a Claude answer's cited evidence
+    (claude_tutor.claims_are_cited_evidence: nothing in it is a claim to label)."""
+    if entry is None or claude_tutor.claims_are_cited_evidence(entry):
         return None
     claims = sorted(entry.claims, key=lambda claim: claim.claim_id)
     if item.subject == "claim":
