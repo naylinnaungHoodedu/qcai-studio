@@ -32,7 +32,7 @@ function buildWelcomeMessage(): ChatBubble {
     id: "assistant-welcome",
     role: "assistant",
     content:
-      "Welcome to QC+AI Studio. Ask about quantum computing, course modules, or a specific concept. I answer only from the course materials and say so when they do not cover your question.",
+      "Welcome to QC+AI Studio. Ask about quantum computing, course modules, or a specific concept and I will help from the course materials.",
     createdAt: new Date().toISOString(),
   };
 }
@@ -341,7 +341,7 @@ export function TeachingAssistantChat() {
               ))}
               {isSending ? (
                 <article className="assistant-bubble assistant-bubble--assistant">
-                  <p>Checking the course sources. This can take up to half a minute...</p>
+                  <p>Checking the course sources...</p>
                 </article>
               ) : null}
             </div>
@@ -372,7 +372,7 @@ export function TeachingAssistantChat() {
               </button>
             </div>
             <p className="assistant-compose-note muted" id="assistant-compose-note">
-              Ask me about qubits, gates, algorithms, or our course materials. I answer only from the course passages that match your question, cite them, and say when the evidence is not strong enough to answer. When AI answers are switched on, your question and those passages are sent to Anthropic, whose Claude model writes the answer, labelled &quot;{AI_GENERATED_LABEL}&quot;. Your name, email and account id are never sent.
+              Ask me about qubits, gates, algorithms, or our course materials. I cite approved course evidence and will say when the evidence is not strong enough to answer. When AI answers are switched on, your question and the course passages that match it are sent to Anthropic, whose Claude model writes the answer, labelled &quot;{AI_GENERATED_LABEL}&quot;. Your account details are never sent, and email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent; please leave names and other personal details out of your questions.
             </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
           </form>

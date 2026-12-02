@@ -652,7 +652,20 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
     versions = entry.get("versions") if isinstance(entry.get("versions"), dict) else {}
     pipeline = entry.get("pipeline")
     problems = []
-    if pipeline == params.legacy_pipeline_version:
+    if pipeline == params.legacy_pipeline_version and versions.get("generator_id") == _claude_generator_id():
+        # A delivered grounded Claude answer (P2-12-D-18): the package pins no Claude generator, so its record is checked
+        # against the module's own: the Claude prompt hash, a Claude model the call may have been served by, no
+        # pedagogical prompt and the legacy pipeline version.
+        from app.gateway import claude_tutor
+
+        expected = {
+            "provenance.evidential_prompt_hash": (provenance.get("evidential_prompt_hash"), claude_tutor.PROMPT_SHA256),
+            "provenance.pedagogical_prompt_hash": (provenance.get("pedagogical_prompt_hash"), None),
+            "versions.pipeline_version": (versions.get("pipeline_version"), params.legacy_pipeline_version),
+        }
+        if provenance.get("generator_model_id") not in claude_tutor.ANSWERING_MODELS:
+            problems.append(f"seq {seq} provenance.generator_model_id is not a Claude model the tutor can be served by")
+    elif pipeline == params.legacy_pipeline_version:
         expected = {
             "provenance.evidential_prompt_hash": (provenance.get("evidential_prompt_hash"), params.legacy_containment_rule_hash),
             "provenance.generator_model_id": (provenance.get("generator_model_id"), params.legacy_generator_model_id),
@@ -702,6 +715,12 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
     if any(not isinstance(claim, dict) or claim.get("provenance") != provenance for claim in claims):
         problems.append(f"seq {seq} has a claim whose provenance differs from its record's")
     return problems
+
+
+def _claude_generator_id() -> str:
+    from app.gateway import claude_tutor
+
+    return claude_tutor.GENERATOR_ID
 
 
 def ledger_provenance(db: Session, package: ConfigPackage, *, environment: str | None = None) -> dict[str, Any]:
@@ -939,6 +958,9 @@ class LegacyDelivery:
     surface: str = "tutor"
     # The retrieval gate's decision behind the delivery (None when no retrieval side channel was available).
     sufficiency: Sufficiency | None = None
+    # The generator that wrote a delivered answer that is not the extractive containment: "claude-grounded-v1" for a
+    # grounded Claude answer (P2-12-D-18; model is then the Claude model that answered). None for today's path.
+    generator_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -989,8 +1011,11 @@ def legacy_delivery_for(
     model: str,
     policy_version: str,
     surface: str,
+    generator_id: str | None = None,
 ) -> LegacyDelivery:
     """The LegacyDelivery of a contained answer (contained_answers.ContainedAnswer) and the retrieval behind it.
+    generator_id names a delivered answer's generator when it is not the extractive containment (a grounded Claude
+    answer: claude-grounded-v1, with model the Claude model that answered).
 
     Every EvidenceSpan is built from the span record by retrieve.evidence_span_for, so its license_class is derived
     from the record's plane and the manifest, never labelled: a span that is not public is left out (fail closed),
@@ -1050,13 +1075,27 @@ def legacy_delivery_for(
         dropped_not_public=not_public,
         surface="qa" if surface == "qa" else "tutor",
         sufficiency=sufficiency,
+        generator_id=generator_id,
     )
 
 
+def claude_generator_stamps(delivery: LegacyDelivery) -> tuple[str, str, str] | None:
+    """(generator id, generator model id, evidential prompt hash) of a delivered grounded Claude answer (P2-12-D-18), or
+    None for today's extractive delivery. A Claude answer's record names the Claude generator, the model that answered
+    and the Claude prompt's hash, never the extractive generator's pins; its claim rows are the cited passages' own text
+    (the cited evidence; nothing in them is a verified claim)."""
+    from app.gateway import claude_tutor
+
+    if delivery.generator_id != claude_tutor.GENERATOR_ID:
+        return None
+    return claude_tutor.GENERATOR_ID, delivery.model, claude_tutor.PROMPT_SHA256
+
+
 def build_legacy_entry(delivery: LegacyDelivery, *, settings: Settings, package: ConfigPackage, manifest_sha256: str | None) -> LedgerEntry:
+    claude = claude_generator_stamps(delivery)
     provenance = Provenance(
-        generator_model_id=EXTRACTIVE_MODE,
-        evidential_prompt_hash=LEGACY_CONTAINMENT_RULE_HASH,
+        generator_model_id=claude[1] if claude else EXTRACTIVE_MODE,
+        evidential_prompt_hash=claude[2] if claude else LEGACY_CONTAINMENT_RULE_HASH,
         pedagogical_prompt_hash=None,
         corpus_version=delivery.corpus_version,
         threshold_set_version=delivery.threshold_version,
@@ -1115,7 +1154,7 @@ def build_legacy_entry(delivery: LegacyDelivery, *, settings: Settings, package:
             span_scheme=package.span_scheme,
             policy_version=delivery.policy_version,
             resolver_id=None,
-            generator_id=LEGACY_GENERATOR_ID,
+            generator_id=claude[0] if claude else LEGACY_GENERATOR_ID,
             renderer_id=None,
             budgets=budget_stamp(settings, package, shadow_ms=None),
         ),

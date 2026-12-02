@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.core.structured_logging import FIELDS
+from app.gateway import claude_tutor
 from app.services import v3
 from app.services.v3 import triggers as trig
 from app.services.v3.draw import claim_set_key, draw_trigger
@@ -184,13 +185,20 @@ def _scan_once(*, settings: Any, package: Any, session_factory: Callable[[], Ses
         for row in rows:
             entry = parse_entry(row)
             specs = []
+            # A Claude answer's record (P2-12-D-18) holds its cited passages as claim rows: it is neither drawn nor queued,
+            # so V3's claim review and residual never count cited evidence as bound claims (open for Codex Phase 12). Its versions are still
+            # sighted (X5).
+            cited_evidence = entry is not None and claude_tutor.claims_are_cited_evidence(entry)
             if entry is None:
                 counts["unparsed"] += 1
+            elif cited_evidence:
+                changes += _sightings(db, known, trig.record_sightings(entry), source="record", seq=int(row.seq), window=window,
+                                      windows=windows, now=now)
             else:
                 changes += _sightings(db, known, trig.record_sightings(entry), source="record", seq=int(row.seq), window=window,
                                       windows=windows, now=now)
                 specs.extend(trig.evaluate(entry, x4_margin=margins, registry_version=params.trigger_registry_version).items)
-            if row.delivery in DELIVERIES:
+            if row.delivery in DELIVERIES and not cited_evidence:
                 counts["deliveries"] += 1
                 active = trig.x5_active(windows, int(row.seq))
                 rate = params.x5_rate if active else params.draw_rate
