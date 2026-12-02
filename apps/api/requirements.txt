@@ -22,3 +22,6 @@ cloud-sql-python-connector[pg8000]==1.20.1
 slowapi==0.1.9
 # Pinned: app.core.rate_limit_storage implements this library's storage interface (task 1.6).
 limits==5.8.0
+# The Claude tutor's SDK (P2-12-D-18), imported only by app/gateway/claude_tutor.py (the egress guard). Pinned exactly:
+# the module and tests/test_claude_tutor.py are checked against this release's beta stream, fallbacks and output_config.
+anthropic==2.16.0
