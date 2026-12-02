@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-02T13:46:43+00:00",
- "commit": "69f908227d2df8e374000820c1a659599e785dd5",
+ "created_at": "2026-12-02T15:30:38+00:00",
+ "commit": "4430ec6a90ff462d8b5f9f3861c51babeb6de2cb",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -527,7 +527,7 @@
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
-   "apps/api/app/gateway/claude_tutor.py": "c39bcaa835c0b425f6641f224694d4e949c5bbce1b0260bb32e8525ef5292a76",
+   "apps/api/app/gateway/claude_tutor.py": "f9ebb7ea3f26afed25f1e9a4c75c6064806e6b582c9582f2c34f44a1635fb9e3",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
    "apps/api/app/gateway/controls.py": "cd84087a504f5b42c2237d3703b06577bea449972935c030dca7d9054f66d5dc",
    "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
@@ -542,7 +542,7 @@
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
    "apps/api/app/main.py": "e19950552d8252594517df427702b66a9631dd36f9547e71406c3a469227dfec",
-   "apps/api/app/schemas.py": "99e72176afd2972d85c21016db3a166689e6cd00f5b423e5254ed5dc8d78c699",
+   "apps/api/app/schemas.py": "48236bb438fa7b19c346493923c13642beb233c6745396673379cab5a072d95a",
    "apps/api/app/services/answer_history.py": "10b8e776d6149f453dfbe7ec8fe4d4219b6a45e5afc636327d9de29875a4a49f",
    "apps/api/app/services/arena_engine.py": "bff66eab13ad967d8a90f629ea713ddbfc6e00af434acca6e029235edf4f1cf7",
    "apps/api/app/services/citation_migration.py": "15968f9b4d25c3d5fe16dd93d4bb2c58c5a6ce8be78e221262bb2fa29a6d357e",
@@ -576,7 +576,7 @@
    "apps/api/app/services/learner_record_shadow.py": "9a265fbea512fe944db5010c705bf67da9f840d4cf2c79c62d66c87436b8aaea",
    "apps/api/app/services/learner_record_sync.py": "a0fc7a5953275c6bcc640fd74fea8755a1e07219bc30942e5d538be8213f411a",
    "apps/api/app/services/learning_intelligence.py": "4e23e8e52306e4808c6dc0aec0299fddc058659e7e604d396441b2c9b95e3abc",
-   "apps/api/app/services/ledger.py": "c456f0305f5c9c408b957adda81a44cd3f9ec01d80083c303a6b6fd4797043aa",
+   "apps/api/app/services/ledger.py": "765b2e74553c8d53c9be4a15802962e1cdceb0da909210c31b48852dd5c19482",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/local_accounts.py": "b0e13881124c700f12e32fcb6492c88beb3db8e3398ebda313a498e08209fc66",
    "apps/api/app/services/microlearning.py": "dfba8b3096c6034bf234c79ef8c51315d484f4a887349ba2825c8fc8e635e1f9",
@@ -619,13 +619,13 @@
    "apps/api/app/services/span_store.py": "eb056aef700a427faeb9998dba772a84c52afc24092c8ab3de51126405e02857",
    "apps/api/app/services/spans.py": "c470878066ef33a5a92c907476f5f7e303b5bc00df4b65adea6a85ace261647e",
    "apps/api/app/services/store.py": "e8d92fd61933606ef42c781a4e07508c153fcfac107457d5db31c8f9d75d0401",
-   "apps/api/app/services/teaching_assistant.py": "e79b6fce649210eed91914cd90f690746b68805cdafab535d044781762b1c6a1",
+   "apps/api/app/services/teaching_assistant.py": "bdc22781f48433dc1b3270c62c24d8fcfd9e52b5afaaa1696bbd0065fc6c9637",
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
    "apps/api/app/services/transcripts.py": "1a55f3f5b7e0ce0b9f74999691b50fa3ebb9aeb63bc1051f2bc16b334bd8f053",
    "apps/api/app/services/turn_idempotency.py": "8c5111dd231cf47ad47c725546fcfff034a84878b5fb8bc33a4b0290334b4264",
    "apps/api/app/services/tutor_followups.py": "d52efc233902963aecfd59ddf4c5096b43c1abde7c44884c7bd29883bd2e5b93",
-   "apps/api/app/services/tutor_orchestrator.py": "160b0f517dea5b54ad7e3436e49edfc7610945cb5608f6d3775f4666dcfba1c9",
-   "apps/api/app/services/tutor_passages.py": "182b7562ca980da8e85c4afa23b40a1dcf12d567bb37b76c3e62f48a0c073c68",
+   "apps/api/app/services/tutor_orchestrator.py": "25e45903bec86dabd8775ced762eaee6bdb7e3407c08ed3f8daa84baade4c219",
+   "apps/api/app/services/tutor_passages.py": "11010faf6632f6d5f32fb5d91ce0e3a626afccef687234f19b0e14eca6e57491",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
@@ -703,6 +703,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "c111ce8e7a39297296db6e7e0142d9c9ad3d42a7565aace0e81d9c1c9e917e2a"
+  "sha256": "5a0ad0d3f5c7aedf60ea53cb8a2efe87145f34198081aa0d66d4cd4a1b08d24c"
  }
 }
