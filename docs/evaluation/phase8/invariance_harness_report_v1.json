@@ -13,7 +13,7 @@
       "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
       "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
       "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
-      "apps/api/app/core/manifest_v2.py": "a739dbf318efd6794a1487a10900fc72e48077bc4d72871e20dbd2924ffb9c30",
+      "apps/api/app/core/manifest_v2.py": "d8f651f5c707785780add539d5eca9d4f0b95ec126607b69da09cd3fc0079361",
       "apps/api/app/core/phase8_settings.py": "36cc4fa73fdd1988637e97b0b713a0ed585a938bbc766a221e678b352078a74c",
       "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
       "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -34,10 +34,10 @@
       "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
       "apps/api/app/gateway/secrets.py": "a173c7fd21226b1e4d28d5abc1349986502be8e873a32bae0ec14ca350161f5e",
       "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-      "apps/api/app/schemas.py": "c15de5b26ed0e42848f63647623dbf4daa9eed3649721caa3fa23b8d4ed7939d",
+      "apps/api/app/schemas.py": "98a6deb2615dae496562ba9c616ac8692d17ee5b3bc299544ba20aa55d1e61cd",
       "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
       "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
-      "apps/api/app/services/content_assembler.py": "d38cba0ea4c8b6f833e3129c04610369042c067dc32e6529ab30d1a88bab1b57",
+      "apps/api/app/services/content_assembler.py": "dd94eb347925eaddfeaaff11a1727ce4ef6d7e3185c397fe9cd4070184ad966f",
       "apps/api/app/services/docx_parser.py": "c0b549050d0381f0bf14a26052fa66d082e9d470ca284b35e9529ed872274bd1",
       "apps/api/app/services/ehmf/__init__.py": "e82e8b2e8fdc9423bc7d1deb3cf12aeadd002ae24a20a560975ecd7f29c940bd",
       "apps/api/app/services/ehmf/correction.py": "7bcd135de5216643a05daa956366e6fb129d2572e250c29af2cb65101502145c",
@@ -111,7 +111,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "88c8ad1ef23f5c55d61eb1fc0cb43fdf9ab92b45bdc552f409cca95e20598707"
+    "sha256": "c2d56428aec075ec3774f95823f63eac39344e60af0cd587fa3fa2bbc499f193"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
