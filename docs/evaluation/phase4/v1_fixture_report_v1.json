@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-02T05:55:36+00:00",
- "commit": "68092ceac96a20f7dfdaedf514d750092320cef4",
+ "created_at": "2026-12-02T07:25:44+00:00",
+ "commit": "9cb6c256913a423694be838952a13f7db41a0df1",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 5.149,
+    "p95_ms": 4.649,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 4.574,
+    "p95_ms": 4.404,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 4.863,
+  "p95_ms": 3.764,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2555,7 +2555,7 @@
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
-   "apps/api/app/core/manifest_v2.py": "d8f651f5c707785780add539d5eca9d4f0b95ec126607b69da09cd3fc0079361",
+   "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase8_settings.py": "36cc4fa73fdd1988637e97b0b713a0ed585a938bbc766a221e678b352078a74c",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
    "apps/api/app/core/structured_logging.py": "2fd5e00eff6f8b9c465aca053b0804ef88530d7df5ec6e4410d7846cec9f8f32",
@@ -2571,7 +2571,7 @@
    "apps/api/app/schemas.py": "98a6deb2615dae496562ba9c616ac8692d17ee5b3bc299544ba20aa55d1e61cd",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
-   "apps/api/app/services/content_assembler.py": "dd94eb347925eaddfeaaff11a1727ce4ef6d7e3185c397fe9cd4070184ad966f",
+   "apps/api/app/services/content_assembler.py": "6066287b0bf5cc443083a4c4be05e4a5e5b63be40441dcd30120b17005bb26cc",
    "apps/api/app/services/docx_parser.py": "c0b549050d0381f0bf14a26052fa66d082e9d470ca284b35e9529ed872274bd1",
    "apps/api/app/services/ehmf/__init__.py": "e82e8b2e8fdc9423bc7d1deb3cf12aeadd002ae24a20a560975ecd7f29c940bd",
    "apps/api/app/services/ehmf/detectors.py": "ac3a4137b9e7b2190a61f6876a1eca791cf0d2788e446a0e1529b1d88b658a8e",
@@ -2630,6 +2630,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "710c1e60e64e5d8a8f2e6148af6a02beb570a3c5f1f4d0f04d83c3fa0c21cf3f"
+  "sha256": "791ba4785d16160679a5828cc319d1c6abc454e46e408101d87dae2147561d44"
  }
 }
