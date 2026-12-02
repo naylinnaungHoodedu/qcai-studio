@@ -113,10 +113,13 @@ EVENTS: dict[str, frozenset[str]] = {
     "gateway.stop_status": frozenset({"cleared", "stops"}),
     # The Claude tutor (gateway/claude_tutor.py; P2-12-D-18): one line per gated call or counter refusal, never the
     # question, a passage, the answer or the key; a fault outside the SDK call (its class only).
-    "claude_tutor.call": frozenset({"cache_creation_input_tokens", "cache_read_input_tokens", "cited", "decision", "error",
-        "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
-        "reason", "refusal_category", "requested_model", "stop_reason"}),
+    # before_gates_ms, budget_ms and sdk_ms: the turn before the gates, the counters, and the SDK import before the call.
+    "claude_tutor.call": frozenset({"before_gates_ms", "budget_ms", "cache_creation_input_tokens", "cache_read_input_tokens",
+        "cited", "decision", "error", "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
+        "reason", "refusal_category", "requested_model", "sdk_ms", "stop_reason"}),
     "claude_tutor.failed": frozenset({"error"}),
+    # The start-up preparation (gateway/tutor_warmup.py): durations and a failure's class only.
+    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms"}),
     # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
     "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),

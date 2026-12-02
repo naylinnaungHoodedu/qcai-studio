@@ -625,6 +625,7 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         # The turn's work before the call used up its time: no counter is taken and nothing is sent.
         _log({"mode": claude.mode, "decision": "none", "reason": "deadline"})
         return None
+    gated = time.monotonic()
     request = build_request(question, passages, claude)
     turns = turns if turns is not None else PrincipalTurns(claude.principal_daily_turns)
     if not turns.available(principal, now):
@@ -654,7 +655,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         _log({"mode": claude.mode, "decision": "none", "reason": reason})
         return None
     return _call(request, passages, claude=claude, key=key, client_factory=client_factory or default_client,
-                 budget=budget, reserved=reserved, charge=charge, deadline=deadline)
+                 budget=budget, reserved=reserved, charge=charge, deadline=deadline,
+                 before_gates_ms=int((began - turn_began) * 1000), budget_ms=int((time.monotonic() - gated) * 1000))
 
 
 def _stream_final(client_factory, key, request, cancelled: threading.Event, holder: dict) -> None:
@@ -702,7 +704,9 @@ def _run_with_deadline(client_factory, key, request, deadline: float) -> Any:
     return holder["message"]
 
 
-def _call(request, passages, *, claude, key, client_factory, budget, reserved, charge, deadline) -> ClaudeOutcome | None:
+def _call(request, passages, *, claude, key, client_factory, budget, reserved, charge, deadline, before_gates_ms,
+          budget_ms) -> ClaudeOutcome | None:
+    entered = time.monotonic()
     try:
         import anthropic
     except ImportError:  # an image without the SDK: nothing was sent
@@ -712,7 +716,9 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     quiet_sdk_loggers()
 
     started = time.monotonic()
-    fields: dict[str, Any] = {"mode": claude.mode, "requested_model": request["model"], "passages": len(passages)}
+    fields: dict[str, Any] = {"mode": claude.mode, "requested_model": request["model"], "passages": len(passages),
+                              "before_gates_ms": before_gates_ms, "budget_ms": budget_ms,
+                              "sdk_ms": int((started - entered) * 1000)}
     error: str | None = None
     refund = False
     message = None

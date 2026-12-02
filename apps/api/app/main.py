@@ -21,7 +21,7 @@ from app.core.config_package import ConfigPackageError, get_config_package
 from app.core.corpus_governance import CorpusGovernanceError, DriftReport, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
-from app.gateway import claude_tutor
+from app.gateway import claude_tutor, tutor_warmup
 from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
 from app.core.rate_limit import limiter
@@ -421,11 +421,14 @@ def _warn_semantic_inactive() -> str | None:
 async def lifespan(_: FastAPI):
     # Before the database step, so a missing secret stops start-up without touching the schema.
     require_guest_token_secret(settings)
+    # Only when the grounded Claude tutor is configured; its first turn then finds the SDK ready (gateway/tutor_warmup.py).
+    warmup = tutor_warmup.start(settings)
     _initialize_database()
     _warn_retired_provider_settings()
     _record_configuration_overrides()
-    get_course_store()
+    store = get_course_store()
     _warn_semantic_inactive()
+    tutor_warmup.finish(warmup, store)
     # The governance_enforced SLI (plan Phase 1, item I): each instance says what it started with.
     LOGGER.info("API started", extra={FIELDS: {"event": "startup", "environment": settings.environment, **_build_fields()}})
     yield
