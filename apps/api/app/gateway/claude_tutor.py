@@ -19,12 +19,12 @@ Gates, in order; the first that fails makes no call and returns None:
   6. ANTHROPIC_API_KEY is set (read per call from the environment, never a setting, never logged);
   7. at least one eligible passage was selected (checked before the counters, so a turn that makes no call spends
      nothing): authored lesson text only, never a document span or a video chapter (P2-12-D-13, P2-12-D-18), chosen by
-     app.services.tutor_passages (for a course question, one with a lesson holding two of its distinctive words, its
-     only one when it has one, the lessons that hold one of them and score high enough, the learner's current lesson
-     first when it is a strong match; a question with no course word, or with several distinctive words of which no
-     lesson holds two, selects none and makes no call, alone or as a short follow-up, which is decided on its own words;
-     an off-topic question that shares two with one lesson, or whose only distinctive word is in a lesson, may make a
-     call and the prompt makes Claude abstain), each passage one lesson's authored text of at most MAX_PASSAGE_CHARS,
+     app.services.tutor_passages (P2-12-D-23: a question that shares no course word with the
+     authored lessons selects none and makes no call; one that shares at least one selects the best-matching lessons,
+     so an off-topic question that shares one makes a call, in which the prompt makes Claude abstain; "this lesson"
+     means the learner's current lesson, and a question about it without one selects none; a follow-up keeps the
+     previous question's lessons when it shares a course word or only refers back, else it is a new question),
+     each passage one lesson's authored text of at most MAX_PASSAGE_CHARS,
      and at most MAX_PASSAGES (4) of them are sent whatever top_k the request asked for;
   8. the learner's daily Claude turns (TUTOR_CLAUDE_PRINCIPAL_DAILY_TURNS) and the shared daily cost cap
      (TUTOR_CLAUDE_DAILY_USD_CAP) are not spent: the worst-case cost is reserved before the call

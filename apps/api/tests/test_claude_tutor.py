@@ -908,10 +908,10 @@ def test_at_most_four_passages_are_sent_whatever_top_k_asks():
     broad = "How do NISQ hardware noise, routing, kernels, barren plateaus and finance portfolios relate?"
     delivered = FakeAnthropicClient(final_message(answer_payload("S1")))
     service = _service(client=delivered)
-    from app.services.tutor_passages import MIN_LESSON_SCORE, lesson_index
+    from app.services.tutor_passages import lesson_index
 
     index = lesson_index(service.retrieval_engine.store)
-    assert sum(index.score(lesson, broad) >= MIN_LESSON_SCORE for lesson in index.lessons) > 4
+    assert sum(index.score(lesson, broad) > 0 for lesson in index.lessons) > 4
     service.chat(broad, principal="principal-1", top_k=8)
     passages = _sent_passages(delivered.calls[0])
     assert len(passages) == 4 and all(len(text) <= claude_tutor.MAX_PASSAGE_CHARS for text in passages)
@@ -1354,7 +1354,9 @@ CORE_QUESTIONS = [
      ["Near-term finance utility comes from hardware-native hybrid workflows"]),
     ("Why does routing add SWAP gates?", ROUTING_LESSON, ["Routing remains a physical compilation bottleneck"]),
 ]
-OFF_TOPIC = ["What is the capital of France?", "Write me a poem about cats", "How do I bake a quantum cake?"]
+# No word of these is a word of any authored lesson (P2-12-D-23: they send nothing, on any page).
+OFF_TOPIC = ["What is the capital of France?", "Write me a poem about cats", "Are you hungry?", "Who won the football game?",
+             "??", "法国的首都是什么？", "Plan B or plan Z?"]
 
 
 @lru_cache(maxsize=1)
@@ -1460,17 +1462,9 @@ def test_only_the_gateway_imports_the_sdk():
 
 # --- review fixes: follow-ups, shared course words, the current lesson, the ledger's evidence -------------------------
 
-# Off-topic questions that share one course word ("noise", "finance", "route", "best"): none qualifies a lesson.
-ONE_WORD_OFF_TOPIC = ["How loud is the noise of a jet engine?", "Tell me a joke about finance",
-                      "How do I route traffic on my home network router?", "What is the best pizza topping?",
-                      "What time is it?", "Write a poem about noise", "What is the stock price of Apple?",
-                      "Who won the football match yesterday?", "What is the best paper?", "How do I fit my finance?",
-                      "Is industry hard?", "Which vision test is best?"]
-
-
-# Short off-topic follow-ups each of which shares one word with some lesson ("finance", "noise", "best", "time").
-SHARED_WORD_FOLLOW_UPS = ["Tell me a joke about finance", "How loud is the noise of a jet engine?",
-                          "What is the best pizza topping?", "What time is it?", "Write a poem about noise"]
+# Off-topic questions that share a course word ("noise", "finance", "quantum", "best"): Claude judges them (P2-12-D-23).
+SHARED_WORD = ["How loud is the noise of a jet engine?", "Tell me a joke about finance", "How do I bake a quantum cake?",
+               "How do I route traffic on my home network router?", "What is the best pizza topping?"]
 
 
 def _framed(previous: str, follow_up: str) -> str:
@@ -1478,51 +1472,106 @@ def _framed(previous: str, follow_up: str) -> str:
     return f"Previous question: {previous}\nFollow-up question: {follow_up}"
 
 
-@pytest.mark.parametrize("question", ONE_WORD_OFF_TOPIC)
-@pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
-def test_an_off_topic_question_sharing_one_course_word_sends_nothing(question, slug):
-    """Review F3: one shared course word never qualifies a lesson; at least two of the question's distinctive words,
-    and a share of them, must be in it."""
-    client = FakeAnthropicClient()
+def _slugs(question: str, slug: str | None = None) -> list[str]:
+    service = _governed_service(FakeAnthropicClient())
+    store = service.retrieval_engine.store
+    return [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question, slug)]
+
+
+@pytest.mark.parametrize("question", SHARED_WORD)
+def test_a_question_sharing_a_course_word_is_left_to_claude(question):
+    """P2-12-D-23: one shared course word is enough for the best-matching lessons to go to Claude, which answers or
+    abstains; its abstention is today's answer. Only lessons that hold a word of the question are sent."""
+    from app.services.tutor_passages import lesson_index
+
+    client = FakeAnthropicClient(final_message({**answer_payload(text=""), "decision": "abstain"}))
     service = _governed_service(client)
-    assert service.claude_passages(question, slug) == []
-    response = service.chat(question, lesson_slug=slug, principal="principal-1")
-    assert client.calls == [] and response.provider == "none"
+    response = service.chat(question, principal=f"principal-{uuid4()}")
+    today = TeachingAssistantService(_governed_engine(), GOVERNED).chat(question)
+    assert len(client.calls) == 1 and response.model_dump() == today.model_dump()
+    index = lesson_index(service.retrieval_engine.store)
+    texts = {lesson.text: lesson for lesson in index.lessons}
+    passages = _sent_passages(client.calls[0])
+    assert 1 <= len(passages) <= claude_tutor.MAX_PASSAGES
+    assert all(index.score(texts[text], question) > 0 for text in passages)
+
+
+@pytest.mark.parametrize(("question", "lesson"), [
+    ("What is quantum machine learning?", None), ("Why is routing hard?", ROUTING_LESSON),
+    ("what is a vqc", None), ("What is a VQA?", "thermodynamics-and-roadmap"), ("Tell me about QUBOs", ROUTING_LESSON), ("¿Qué es QUBO?", ROUTING_LESSON),
+    ("MLIR是什么？", "advanced-quantum-software-development"),
+])
+def test_a_question_sharing_one_course_word_sends_the_best_matching_lessons(question, lesson):
+    """P2-12-D-23: course questions the two-word rule lost (recheck of PR #49), a plural or a bare term, and a course
+    term in another language."""
+    lessons = _slugs(question)
+    assert 1 <= len(lessons) <= claude_tutor.MAX_PASSAGES
+    assert lesson is None or lesson in lessons
 
 
 @pytest.mark.parametrize(("previous", "follow_up"), [
     ("What is the capital of France?", "and Germany?"),
     ("Write me a poem about cats", "What is the capital of France?"),
-    ("How do I bake a quantum cake?", "And of Spain?"),
+    ("What is the capital of France?", "why?"),
     ("What is a barren plateau?", "What is the capital of France?"),
+    ("What is a barren plateau?", "And of Spain?"),
     ("Explain QUBO reformulation", "Write me a poem about cats"),
-    # Second review F1: a short off-topic follow-up that shares one incidental course word with some lesson.
-    *[("What is a barren plateau?", follow_up) for follow_up in SHARED_WORD_FOLLOW_UPS],
-    ("Explain QUBO reformulation", "What is the stock price of Apple?"),
-    ("Explain QUBO reformulation", "Who won the football match yesterday?"),
+    ("Explain QUBO reformulation", "Who won the football game yesterday?"),
+    ("What is a barren plateau?", "Are you hungry?"),
+    ("What is a barren plateau?", "法国的首都是什么？"),
+    ("What is a barren plateau?", "What is 2+2?"),
+    ("What is a barren plateau?", "Write it as a poem about cats"),
+    ("What is a barren plateau?", "Is it raining in Paris?"),
+    ("What is this lesson about?", "and Germany?"),
 ])
 @pytest.mark.parametrize("slug", [None, ROUTING_LESSON])
-def test_an_off_topic_follow_up_selects_nothing(previous, follow_up, slug):
-    """Review F1: the follow-up framing ("Previous question:", "Follow-up question:") is never scored, and a follow-up
-    with words of its own that no lesson uses is a new question, not a follow-up to an on-topic one."""
+def test_a_follow_up_with_no_course_word_and_words_of_its_own_selects_nothing(previous, follow_up, slug):
+    """Review F1 and P2-12-D-23: the follow-up framing ("Previous question:", "Follow-up question:") is never scored,
+    and a follow-up with words of its own, none a course word (a number and a word in another script included), is a
+    new question, judged on its own words, whatever the previous one was."""
     service = _governed_service(FakeAnthropicClient())
     assert service.claude_passages(_framed(previous, follow_up), slug) == []
 
 
-def test_an_on_topic_follow_up_selects_the_previous_questions_lessons_only():
-    store = _governed_engine().store
-    service = _governed_service(FakeAnthropicClient())
-    plain = [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages("What is a barren plateau?")]
-    for follow_up in ["why?", "Why?", "explain more", "and in practice?", "What causes it?", "How do we avoid it?",
-                      "Can you simplify that?"]:
-        framed = [_lesson_of(store, passage.span_id)
-                  for _, passage in service.claude_passages(_framed("What is a barren plateau?", follow_up))]
-        assert framed == plain, follow_up
-    assert plain and "thermodynamics-and-roadmap" not in plain
-    # A follow-up that adds a course word of its own is scored with the previous question.
-    kernels = [_lesson_of(store, passage.span_id)
-               for _, passage in service.claude_passages(_framed("What is a barren plateau?", "what about quantum kernels?"))]
-    assert "hardware-constrained-qcai-models" in kernels
+@pytest.mark.parametrize("follow_up", [
+    "Does noise make it worse?", "and what about noise?", "Is it hard in practice?", "Which case is best?",
+])
+def test_a_follow_up_sharing_a_course_word_keeps_its_topic_and_adds_its_own(follow_up):
+    """P2-12-D-23: a follow-up whose own words share a course word keeps the previous question's topic: the best lesson
+    of the previous question comes first and the best of its own words is sent too."""
+    plain, own = _slugs("What is a barren plateau?"), _slugs(follow_up)
+    framed = _slugs(_framed("What is a barren plateau?", follow_up))
+    assert own and framed[0] == plain[0] and own[0] in framed and len(framed) <= claude_tutor.MAX_PASSAGES
+
+
+@pytest.mark.parametrize("phrase", ["What is this lesson about?", "Summarise this module", "what is on THIS page?",
+                                    "explain the current lesson please"])
+def test_this_lesson_means_the_lesson_the_learner_is_on(phrase):
+    """P2-12-D-23: "this lesson", "this module" and "this page" mean the current lesson, and nothing without one (or on
+    a page that is no lesson); a follow-up keeps that topic, and one after another question changes to it."""
+    assert _slugs(phrase) == [] and _slugs(phrase, "not-a-lesson") == []
+    for slug in (ROUTING_LESSON, FINANCE_LESSON):
+        assert _slugs(phrase, slug) == [slug]
+        assert _slugs(_framed(phrase, "why?"), slug) == [slug]
+        assert _slugs(_framed("What is a barren plateau?", phrase), slug) == [slug]
+
+
+def test_this_lesson_beside_course_words_sends_the_current_lesson_first():
+    framed = _slugs("How do quantum kernels relate to this lesson?", FINANCE_LESSON)
+    assert framed[0] == FINANCE_LESSON and "hardware-constrained-qcai-models" in framed
+    assert _slugs("How do quantum kernels relate to this lesson?") == [] == _slugs("Why does this lesson matter?")
+
+
+@pytest.mark.parametrize("follow_up", [
+    "why?", "Why?", "explain more", "How so?", "what does that mean?", "Can you simplify that?", "I don't understand",
+    "give me another example", "tell me more", "say that again in simpler words", "ok, thanks. and then?", "??",
+    "is it dangerous?", "how do we detect that?", "can they be beaten?",
+])
+def test_a_follow_up_that_only_refers_back_selects_the_previous_questions_lessons_only(follow_up):
+    """P2-12-D-23: pronouns, function words and words that only ask for an explanation keep the previous topic alone,
+    and so does a pronoun with the one word said of it."""
+    plain = _slugs("What is a barren plateau?")
+    assert plain and _slugs(_framed("What is a barren plateau?", follow_up)) == plain
 
 
 def test_an_off_topic_turn_in_a_thread_makes_no_call_on_the_orchestrator():
@@ -1569,16 +1618,16 @@ def test_the_current_lesson_is_promoted_only_when_it_is_a_strong_match():
         return scores[slug] / max(scores.values())
 
     # The fifth-best qualifying lesson at under half the best score: on its page, the four best are still sent, in order.
-    weak, weak_slug = ("Why are barren plateaus and noise a problem for variational circuits on NISQ hardware?",
-                       "advanced-quantum-software-development")
+    weak, weak_slug = "Why are barren plateaus, depth and noise a problem for variational circuits?", ROUTING_LESSON
     home = sent(weak)
     assert len(home) == 4 and weak_slug not in home and share(weak, weak_slug) < PROMOTE_SHARE
     assert sent(weak, weak_slug) == home
     # The fifth-best at half the best score or more is promoted and displaces the fourth.
     strong = "How do NISQ hardware noise, routing, kernels, barren plateaus and finance portfolios relate?"
     home = sent(strong)
-    assert len(home) == 4 and ROUTING_LESSON not in home and share(strong, ROUTING_LESSON) >= PROMOTE_SHARE
-    assert sent(strong, ROUTING_LESSON) == [ROUTING_LESSON, *home[:3]]
+    overview = "nisq-reality-overview"
+    assert len(home) == 4 and overview not in home and share(strong, overview) >= PROMOTE_SHARE
+    assert sent(strong, overview) == [overview, *home[:3]]
     # A current lesson among the four best comes first.
     assert sent("What is a barren plateau?", "hardware-constrained-qcai-models")[0] == "hardware-constrained-qcai-models"
     # A current lesson that does not qualify is not sent.
@@ -1612,10 +1661,10 @@ def test_a_claude_answers_ledger_evidence_is_every_span_sent(question):
 # --- second review: follow-ups decided on their own words, short course questions, the abstention's evidence -----------
 
 
-@pytest.mark.parametrize("follow_up", SHARED_WORD_FOLLOW_UPS)
-def test_a_short_off_topic_follow_up_sharing_a_course_word_makes_no_call_on_the_orchestrator(follow_up):
-    """Second review F1 end to end: after an on-topic first turn (one call), a short off-topic follow-up in the same
-    thread that shares one incidental course word with some lesson makes no second call and is today's answer."""
+@pytest.mark.parametrize("follow_up", ["Are you hungry?", "And Germany?", "Write a poem about cats", "What is 2+2?"])
+def test_a_short_follow_up_with_no_course_word_makes_no_call_on_the_orchestrator(follow_up):
+    """Review F1 end to end: after an on-topic first turn (one call), a short follow-up with words of its own and no
+    course word makes no second call and is today's answer."""
     client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
     service = _service(client=client)
     user = _user()
@@ -1629,24 +1678,47 @@ def test_a_short_off_topic_follow_up_sharing_a_course_word_makes_no_call_on_the_
     assert len(client.calls) == 1 and (second.provider, second.model) == ("none", EXTRACTIVE_MODE)
 
 
-def test_a_new_course_question_in_a_thread_is_scored_on_its_own_words():
-    """Second review F1: a follow-up with course words that the previous question's lessons do not hold is a new
-    question; one whose words they hold ("and what about noise?") is scored with the previous one."""
-    store = _governed_engine().store
-    service = _governed_service(FakeAnthropicClient())
+@pytest.mark.parametrize("follow_up", ["Does noise make it worse?", "Why?", "can you give an example?"])
+def test_a_genuine_follow_up_keeps_its_topic_on_the_orchestrator(follow_up):
+    """P2-12-D-23 end to end: the second turn makes a call whose first passage is the first turn's best lesson."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+    service = _service(client=client)
+    user = _user()
+    with SessionLocal() as db:
+        orchestrator = TutorOrchestrator(service, OPEN)
+        first = orchestrator.chat(db, user, AssistantChatRequest(message="What is a barren plateau?"))
+        db.commit()
+        second = orchestrator.chat(db, user, AssistantChatRequest(message=follow_up, thread_id=first.thread_id))
+        db.commit()
+    assert len(client.calls) == 2 and second.provider == "anthropic"
+    assert _sent_passages(client.calls[1])[0] == _sent_passages(client.calls[0])[0]
 
-    def sent(question):
-        return [_lesson_of(store, passage.span_id) for _, passage in service.claude_passages(question)]
 
-    assert sent(_framed("What is a barren plateau?", "What is QUBO?")) == sent("What is QUBO?") == [ROUTING_LESSON]
-    plain = sent("What is a barren plateau?")
-    assert set(plain) <= set(sent(_framed("What is a barren plateau?", "And what about noise?")))
+def test_this_lesson_on_the_orchestrator_sends_the_current_lesson_or_makes_no_call():
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    service = _service(client=client)
+    user = _user()
+    with SessionLocal() as db:
+        orchestrator = TutorOrchestrator(service, OPEN)
+        home = orchestrator.chat(db, user, AssistantChatRequest(message="What is this lesson about?"))
+        db.commit()
+        assert client.calls == [] and home.provider == "none"
+        page = orchestrator.chat(db, user, AssistantChatRequest(message="What is this lesson about?", lesson_slug=ROUTING_LESSON))
+        db.commit()
+    assert len(client.calls) == 1 and page.provider == "anthropic" and len(_sent_passages(client.calls[0])) == 1
+    assert {_lesson_of(service.retrieval_engine.store, citation.span_id) for citation in page.citations} == {ROUTING_LESSON}
+
+
+def test_a_new_course_question_in_a_thread_sends_its_own_lesson_too():
+    """P2-12-D-23: a follow-up that shares a course word keeps the topic, and a new course question's own best lesson is
+    sent beside the previous topic's."""
+    framed = _slugs(_framed("What is a barren plateau?", "What is QUBO?"))
+    assert framed[:2] == [_slugs("What is a barren plateau?")[0], ROUTING_LESSON]
 
 
 @pytest.mark.parametrize(("question", "lesson"), [
     ("How does qubit routing work?", ROUTING_LESSON),
     ("What is qubit routing?", ROUTING_LESSON),
-    ("Why does routing add SWAP gates?", ROUTING_LESSON),
     ("How is quantum computing used in finance?", FINANCE_LESSON),
     ("How do I optimise a portfolio with quantum computing?", FINANCE_LESSON),
     ("What are industry use cases of quantum computing?", "industry-use-cases"),
