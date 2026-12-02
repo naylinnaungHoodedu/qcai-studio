@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-02T15:51:11+00:00",
- "commit": "71b7994358ab4128ffd078ac698cbdf5dc67dee2",
+ "created_at": "2026-12-02T17:53:31+00:00",
+ "commit": "9bc3a8c578363b16c19b01b8e57495d6dec86971",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -11,8 +11,8 @@
   "cases": 66
  },
  "config_package": {
-  "version": "9.0.0",
-  "sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467"
+  "version": "10.0.0",
+  "sha256": "067aea091c7b9923dc93c14c259efada27433a7160be0ce0c8c3311385e9a81e"
  },
  "fixture_overlay_sha256": "c52e173258eed56224c1c032bfcb3d2e70c5e47b49a1fb09ee8e75371bb2c81e",
  "configurations": [
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 4.838,
+    "p95_ms": 6.272,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 4.618,
+    "p95_ms": 5.299,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 4.099,
+  "p95_ms": 4.691,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2550,7 +2550,7 @@
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "45ffbbeec307f2ccca85984fd3e14c52c356ed45e9aab09c6384dc98ed4eaf48",
-   "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+   "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
    "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -2630,6 +2630,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "703a8f8a6a9c89c628fa8366a6d79961dd1969f65030db5d6daf4b982ead750c"
+  "sha256": "1933ff424d749b12031000c2b22d15b30fbe8408f9ed52cfc97e2dba2ff4f30e"
  }
 }

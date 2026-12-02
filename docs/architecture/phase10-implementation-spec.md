@@ -49,7 +49,7 @@ Sections 0-13 describe the behaviour the code has. They are authoritative and ar
   - the Phase 9 spec `docs/architecture/phase9-implementation-spec.md`: its M21, its DI-115 row, its CI paragraph, its exit bullets and one row of its merge history (E15, 11.1);
   - the BEP.
 - Nothing changes in `apps/api/app/`, any configuration package, the loader's schema constants, Alembic, `Settings`, `/ready` or `apps/frontend/`.
-- The learner path and the public-payload golden are untouched (freeze D-05), and `capture_public_payloads.py --check` passes unchanged. D-19 containment and D-31 are not touched: the harness serves nothing to anyone.
+- The learner path and the public-payload golden are untouched (freeze D-05), and `capture_public_payloads.py --check` passes unchanged (R-18 later re-captured the all-approved configuration: Phase 7 spec 4.12). D-19 containment and D-31 are not touched: the harness serves nothing to anyone.
 
 **Research data (R-25, R-26; plan 9.3, 12.7)**
 - No ULQS item text, question, claim, gold answer, evidence text or licensed text is copied into the repository, tests, fixtures, logs, reports, commit messages or the BEP.

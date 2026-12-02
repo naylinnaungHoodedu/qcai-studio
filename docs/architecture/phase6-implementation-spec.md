@@ -37,7 +37,7 @@ Sections 0-17 describe the behaviour the code has. They are authoritative and ar
 **Freeze (D-05, P1-D-18)**
 - Outside development, `V3_QUEUE` is `off` and every learner-facing path behaves as Phase 5's.
 - The learner flag route answers 404 outside development whatever `V3_QUEUE` says (4.7).
-- The public-payload golden must pass unchanged and is never re-written: `scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`.
+- The public-payload golden must pass unchanged and is never re-written (one exception: R-18, owner decision P2-12-D-16, re-captured the all-approved configuration on the corrected DOCX; Phase 7 spec 4.12): `scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`.
 - Phase 6 adds no learner-facing control, banner or text outside development.
 - `/ready` is an operations route. It gains static V3 fields in every environment (10.2), as Phase 5 added the gateway fields.
 
@@ -1451,7 +1451,7 @@ python scripts/run_v3_residual_report.py --check docs/evaluation/phase6/v3_resid
     - query 30's V2 verdicts carry `critical: true`, which the report does not count;
     - the V2 track reads the stop through the script's own database, which has the V3 tables and an empty queue (4.13, M19), so no tier-1 response is stopped.
   - A count that changes is a regression to investigate, not to re-write.
-- **`apps/api/tests/data/phase4_public_payloads_v1.json` is never re-written.** Its `--check` must pass unchanged (E11).
+- **`apps/api/tests/data/phase4_public_payloads_v1.json` is never re-written** (one exception: R-18, owner decision P2-12-D-16, re-captured the all-approved configuration on the corrected DOCX; Phase 7 spec 4.12). Its `--check` must pass unchanged (E11).
 
 ---
 

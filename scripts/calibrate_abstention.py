@@ -60,12 +60,10 @@ STRESS_SUFFIXES = (" noise model", " for optimization")
 EXIT_STOP = 3
 
 # V1-R2-03: the governed configuration measures the span-bearing view of the committed manifest, not the manifest
-# itself (V-1 approves 14 videos). A regeneration writes GOVERNED_DESCRIPTION. The committed record still carries the
-# pre-V-1 string, so --check accepts exactly that string, and only for governed_as_configured, until the record is next
-# regenerated with a package bump; every other field is compared as before.
+# itself (V-1 approves 14 videos). The record regenerated with package v10 (R-18) carries GOVERNED_DESCRIPTION, so --check
+# no longer accepts the pre-V-1 string it accepted until that regeneration.
 GOVERNED_DESCRIPTION = ("span-bearing view of the committed manifest (span_corpus_view): no video approved, no media-store "
                         "item; D-31: no document approved; authored spans only")
-LEGACY_GOVERNED_DESCRIPTION = "committed manifest, D-31: zero approved; authored spans only"
 
 
 def _refuse_lqs(path: Path) -> None:
@@ -439,9 +437,6 @@ def _strip_volatile(record: dict) -> dict:
     stripped = copy.deepcopy(record)
     for key in ("created_at", "commit"):
         stripped.pop(key, None)
-    for config in stripped.get("configurations") or []:
-        if config.get("name") == "governed_as_configured" and config.get("description") == LEGACY_GOVERNED_DESCRIPTION:
-            config["description"] = GOVERNED_DESCRIPTION
     return stripped
 
 

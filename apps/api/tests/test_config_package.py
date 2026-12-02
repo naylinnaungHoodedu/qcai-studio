@@ -28,6 +28,7 @@ from app.core.config_package import (
     V6_PACKAGE_PATH,
     V7_PACKAGE_PATH,
     V8_PACKAGE_PATH,
+    V9_PACKAGE_PATH,
     WIRED_GENERATORS,
     ConfigPackageError,
     canonical_sha256,
@@ -52,6 +53,9 @@ V6_RAW = json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))
 V7_RAW = json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))
 # Package v8 (Phase 8), readable for one release after Phase 11 (DI-151): the v9 tests below read it explicitly.
 V8_RAW = json.loads(V8_PACKAGE_PATH.read_text(encoding="utf-8"))
+# Package v9 (Phase 11), readable for one release after the R-18 correction (P2-12-D-16): the v9 tests below read it
+# explicitly.
+V9_RAW = json.loads(V9_PACKAGE_PATH.read_text(encoding="utf-8"))
 
 
 def _write(tmp_path: Path, payload: dict, *, sidecar: str | None = None) -> Path:
@@ -72,7 +76,7 @@ def test_the_shipped_package_validates_and_matches_its_hash():
     assert package.hash_verified and package.is_default_path and package.package_version == f"{LATEST_SCHEMA_VERSION}.0.0"
     assert package.schema_version == LATEST_SCHEMA_VERSION and package.tutor_pipeline is not None and package.v1 is not None
     assert package.gateway is not None and package.v2 is not None and package.tools is not None and package.v3 is not None
-    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V8_RAW)
+    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V9_RAW)
     assert package.sha256 == recorded_sha256(DEFAULT_PACKAGE_PATH) == canonical_sha256(RAW)
     assert package.operations is not None and package.gateway.monthly_units is not None
     assert package.span_scheme == "span-v2" and package.abstention.provisional is True
@@ -614,7 +618,7 @@ def test_v4_structural_errors_always_stop_the_load(tmp_path, edit):
     # The retained packages and the shipped package apply the v4 checks. The schema_version=5 assignment has no
     # effect on v5, so use the first invalid schema for that case.
     _the_unedited_copies_load(tmp_path)
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, RAW):
         payload = json.loads(json.dumps(base))
         edit(payload)
         if base is V5_RAW and payload == base:
@@ -899,7 +903,7 @@ def test_v5_structural_errors_always_stop_the_load(tmp_path, edit):
     # registry x-triggers-v2 and schema_version 6 are v6's own values (no edit there), and v6 takes V3 severity from
     # ehmf.weights, so it has no severity.E to remove (test_the_v5_edits_v6_changes_are_exactly_the_three_it_makes).
     _the_unedited_copies_load(tmp_path)
-    for base in (V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
+    for base in (V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, RAW):
         if base is not V5_RAW and not _v5_edit_applies_to_v6(edit, base):
             continue
         payload = json.loads(json.dumps(base))
@@ -921,7 +925,7 @@ def _v5_edit_applies_to_v6(edit, base=V6_RAW) -> bool:
 
 def _the_unedited_copies_load(tmp_path: Path) -> None:
     """The control: each base, written as the edited copies are, loads, so a refusal is the edit's."""
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, RAW):
         load_config_package(_write(tmp_path, json.loads(json.dumps(base))), governed=False)
 
 
@@ -992,7 +996,7 @@ def _parse(payload: dict):
 
 
 def _v9(edit=None) -> dict:
-    payload = json.loads(json.dumps(RAW))
+    payload = json.loads(json.dumps(V9_RAW))
     if edit is not None:
         edit(payload)
     return payload
@@ -1030,7 +1034,7 @@ def test_v9_loads_its_windows_and_operations_and_a_settled_real_member_with_its_
     # The control for the refusals below: the shipped package and a copy with a settled real member whose provider has
     # its windows load, so each refusal is its edit's.
     package = _parse(_v9())
-    assert package.schema_version == OPERATIONS_SCHEMA_VERSION == LATEST_SCHEMA_VERSION and package.operations is not None
+    assert package.schema_version == OPERATIONS_SCHEMA_VERSION <= LATEST_SCHEMA_VERSION and package.operations is not None
     gateway = package.gateway
     assert gateway.monthly_units == {"development": 3000000, "staging": 0, "production": 0, "default": 0}
     assert gateway.provider_daily_units == {"development": {"fake": 100000, "openai-embeddings": 0}, "staging": {"openai-embeddings": 0},
@@ -1195,21 +1199,21 @@ def test_v8_still_loads():
     # operations block and no windows, and is v9's supersedes pin.
     package = load_config_package(V8_PACKAGE_PATH, governed=True)
     assert package.hash_verified and package.package_version == "8.0.0" and package.schema_version == 8 and not package.is_default_path
-    assert package.sha256 == recorded_sha256(V8_PACKAGE_PATH) == canonical_sha256(V8_RAW) == RAW["supersedes"]["sha256"]
+    assert package.sha256 == recorded_sha256(V8_PACKAGE_PATH) == canonical_sha256(V8_RAW) == V9_RAW["supersedes"]["sha256"]
     assert package.operations is None and package.ranking is not None
     assert (package.gateway.monthly_units, package.gateway.provider_daily_units, package.gateway.provider_calls_per_minute) == (None, None, None)
 
 
 def test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes():
     # Package v9 (Phase 11 spec; design E4) is v8 with exactly these changes.
-    assert (RAW["package_version"], RAW["schema_version"], RAW["phase"]) == (f"{OPERATIONS_SCHEMA_VERSION}.0.0", OPERATIONS_SCHEMA_VERSION, "11")
-    assert RAW["supersedes"] == {"package_version": V8_RAW["package_version"], "sha256": canonical_sha256(V8_RAW),
+    assert (V9_RAW["package_version"], V9_RAW["schema_version"], V9_RAW["phase"]) == (f"{OPERATIONS_SCHEMA_VERSION}.0.0", OPERATIONS_SCHEMA_VERSION, "11")
+    assert V9_RAW["supersedes"] == {"package_version": V8_RAW["package_version"], "sha256": canonical_sha256(V8_RAW),
                                  "readable_until": "the release after the Phase 11 merge"}
-    assert set(RAW) == set(V8_RAW) | {"operations"}
+    assert set(V9_RAW) == set(V8_RAW) | {"operations"}
     for key in V8_RAW:
         if key not in {"package_version", "schema_version", "phase", "created", "supersedes", "gateway", "owner_decisions"}:
-            assert RAW[key] == V8_RAW[key], key
-    gateway, v8_gateway = json.loads(json.dumps(RAW["gateway"])), json.loads(json.dumps(V8_RAW["gateway"]))
+            assert V9_RAW[key] == V8_RAW[key], key
+    gateway, v8_gateway = json.loads(json.dumps(V9_RAW["gateway"])), json.loads(json.dumps(V8_RAW["gateway"]))
     budgets, v8_budgets = gateway.pop("budgets"), v8_gateway.pop("budgets")
     assert gateway == v8_gateway
     assert list(budgets) == ["provisional", "scope", "unit", "daily_units", "monthly_units", "provider_daily_units", "provider_calls_per_minute",
@@ -1217,10 +1221,38 @@ def test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes():
     assert {key: value for key, value in budgets.items() if key in v8_budgets and key != "record"} == {
         key: value for key, value in v8_budgets.items() if key != "record"}
     assert budgets["record"].startswith("PD-26 (daily_units); PD-82") and "hold H9 (DI-72)" in budgets["record"]
-    decisions = RAW["owner_decisions"]
+    decisions = V9_RAW["owner_decisions"]
     assert set(decisions) == set(V8_RAW["owner_decisions"])
     for name, decision in V8_RAW["owner_decisions"].items():
         if name != "D-06":
             assert decisions[name] == decision, name
     assert decisions["D-06"]["operator_values"] == [*V8_RAW["owner_decisions"]["D-06"]["operator_values"], "operations.slo"]
     assert decisions["D-06"]["state"] == "open" and decisions["D-06"]["record"] == V8_RAW["owner_decisions"]["D-06"]["record"] + "; PD-79, PD-80, PD-85"
+
+
+def test_v9_still_loads():
+    # Package v9 (Phase 11) stays readable for one release after the R-18 correction (P2-12-D-16): it loads governed, with
+    # its operations block and windows, and is the shipped package's supersedes pin.
+    package = load_config_package(V9_PACKAGE_PATH, governed=True)
+    assert package.hash_verified and package.package_version == "9.0.0" and package.schema_version == 9 and not package.is_default_path
+    assert package.sha256 == recorded_sha256(V9_PACKAGE_PATH) == canonical_sha256(V9_RAW) == RAW["supersedes"]["sha256"]
+    assert package.operations is not None and package.gateway.monthly_units is not None
+
+
+def test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes():
+    # Package v10 (the R-18 Content Owner correction, P2-12-D-16) is v9 with the version fields and one re-pinned value:
+    # the corrected DOCX changes the all-approved calibration inputs, so the Phase 2 calibration record and its sha256
+    # change; the floor, the margin and every other value are v9's.
+    assert (RAW["package_version"], RAW["schema_version"], RAW["phase"], RAW["created"]) == ("10.0.0", 10, "R-18", "2026-12-01")
+    assert RAW["supersedes"] == {"package_version": V9_RAW["package_version"], "sha256": canonical_sha256(V9_RAW),
+                                 "readable_until": "the release after the R-18 correction merge"}
+    assert set(RAW) == set(V9_RAW)
+    for key in V9_RAW:
+        if key not in {"package_version", "schema_version", "phase", "created", "supersedes", "abstention"}:
+            assert RAW[key] == V9_RAW[key], key
+    abstention, v9_abstention = dict(RAW["abstention"]), dict(V9_RAW["abstention"])
+    assert abstention.pop("calibration_record_sha256") != v9_abstention.pop("calibration_record_sha256")
+    assert abstention == v9_abstention
+    record = json.loads((REPO_ROOT / RAW["abstention"]["calibration_record"]).read_text(encoding="utf-8"))
+    assert RAW["abstention"]["calibration_record_sha256"] == canonical_sha256(record)
+    assert (record["selection"]["floor"], record["selection"]["margin"]) == (RAW["abstention"]["floor"], RAW["abstention"]["margin"])

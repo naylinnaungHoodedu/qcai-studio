@@ -1,7 +1,7 @@
 {
  "report": "qcai-source-fidelity-report",
- "format_version": 1,
- "register_sha256": "44e1d43256217607b7620080c13ce7d7681a0b234d295888983c88ab99870fbb",
+ "format_version": 2,
+ "register_sha256": "eb31e7efdec8291553442b85336d7b9c83f42e0c8adefa90ed0197a224853bb6",
  "docx": [
   {
    "path": "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
@@ -25,7 +25,7 @@
   },
   {
    "path": "Quantum Computing AI Research Synthesis 2026.docx",
-   "sha256": "44a33c955e6ab78b544e15c716a51deaf1f0d9695786dd7bbcfda28c73d35df9"
+   "sha256": "7d96a4d8b95a92299e57dadbf24597a81277620c9bb6888e855f05b773f41999"
   },
   {
    "path": "Quantum Computing and Artificial Intelligence Industry Use Cases.docx",
@@ -55,24 +55,55 @@
  "entries": [
   {
    "id": "quen-external-sensitivity",
-   "docx_value": "1.143",
+   "docx_value": "0.828",
    "source_value": "0.828",
-   "match": false
+   "match": true
   },
   {
    "id": "quen-external-fp-rate",
-   "docx_value": "0.828",
+   "docx_value": "1.143",
    "source_value": "1.143",
-   "match": false
+   "match": true
   },
   {
    "id": "gea-alignment-wording",
-   "docx_value": "present",
+   "docx_value": "absent",
    "source_value": "GEA = 0.40",
-   "match": false
+   "match": true
+  },
+  {
+   "id": "quen-encoder-only-external-fp-rate",
+   "docx_value": "1.583",
+   "source_value": "1.583",
+   "match": true
+  },
+  {
+   "id": "qgshap-ba2motif-gea",
+   "docx_value": "0.40",
+   "source_value": "0.40",
+   "match": true
+  },
+  {
+   "id": "quen-external-prose",
+   "docx_value": "bound",
+   "source_value": "ADAM (external): QUEN FP rate 1.143 against 1.583 (Quantum Encoder Only), at sensitivity 0.828",
+   "match": true
+  },
+  {
+   "id": "gea-measured-values",
+   "docx_value": "bound",
+   "source_value": "QGSHAP GEA 0.40 on BA2-Motif (equal to SubgraphX); 1.00 on Bridge",
+   "match": true
   }
  ],
- "mismatches": 3,
- "result": "mismatches_present",
- "ac_11_3": "not met: correction at source is the Content Owner's (D-16; DI-105)"
+ "mismatches": 0,
+ "result": "zero_mismatches",
+ "registered_checks": "match",
+ "ac_11_3": "pending",
+ "ac_11_3_open": [
+  "register v2 (11-B)",
+  "the inventory gate (11-B)",
+  "check_source_fidelity.py --require-zero as a CI step (11-B; DI-105)",
+  "Q-11: other DOCX-source discrepancies are unresolved (DI-105)"
+ ]
 }

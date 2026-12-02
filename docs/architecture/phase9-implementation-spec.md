@@ -36,7 +36,7 @@ Sections 0-17 describe the behaviour the code has. They are authoritative and ar
 - `RANKING=on` (live routing) is refused in every environment, development included, while D-28 is OPEN and hold H11 holds, and in any case before the Phase 9 exit.
 - In development the default is `shadow`. The ranking scan computes and records, while static assignment (`tutor_pipeline.generator_default`, `extractive-d19-v1`) keeps generating every learner-path shadow record. The learner path stays legacy and contained (D-19).
 - No frontend file changes, and no learner-facing control, banner or text changes.
-- The public-payload golden passes unchanged and is never rewritten (`scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`).
+- The public-payload golden passes unchanged and is never rewritten (one exception: R-18, owner decision P2-12-D-16, re-captured the all-approved configuration on the corrected DOCX; Phase 7 spec 4.12) (`scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json`).
 - `/ready` gains static ranking fields. When the ranking mode is not `off`, it also makes one cached read of the ranking stop (10.2).
 
 **Research and data (D-14, D-15, R-25; E8)**
@@ -814,7 +814,7 @@ No change.
 - `docs/evaluation/phase7/golden_run_v1.json` and `package_versions.json` (5.4).
 - The `inputs` and package pins of `phase3/three_plan_replay_v1.json`, `phase4/v1_fixture_report_v1.json`, `phase5/v2_fixture_report_v1.json` and `phase6/v3_residual_report_v1.json`, each with its own script.
 - Decisions, classes, finals, rates, counts, draws and the residual must not change. A changed count is a regression to investigate.
-- The payload golden is never rewritten.
+- The payload golden is never rewritten (one exception: R-18, owner decision P2-12-D-16, re-captured the all-approved configuration on the corrected DOCX; Phase 7 spec 4.12).
 
 ### 12.3 New records
 
