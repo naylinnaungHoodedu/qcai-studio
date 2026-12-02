@@ -5179,11 +5179,17 @@
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
       "the chat labels a live or stored Claude answer and only that": "1a9a71025326cc0974542a5b05c788286bfbae603bb7be42a843c3fcca20ca1a",
       "with the tutor off the chat's welcome and waiting copy are what they were before P2-12-D-18": "a4ceff89a892cdb101d5760dad2c79ef5c44d2a3b76b9386bd0731319ae5d6b5",
-      "the composer says before the first send what is sent to Anthropic, what is removed and what is not": "aaacaa4c1ba5d64c482785c74f94d58b927112c34fe81ad82cea3defd8732715",
       "the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once": "8f0b52d4a5989685ac204ef257fbbda3f65d25a615476822232bd9315d191cf8",
       "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "ecd01d352c11494b27dc9a3474d340ede4f2ca9a03eee4542e0876fd11551869",
       "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "3e30a969d4a7645d570d4a6211d8c367f5bd7e2e01f7abd64adbb375b7d09c73",
-      "public copy about Q&A and the tutor is true with AI answers on or off": "03b608e15dde07736b1aab2d4ee9bf75eb1c5c81bdfc79cd8bdcb87207b4184d"
+      "public copy about Q&A and the tutor is true with AI answers on or off": "03b608e15dde07736b1aab2d4ee9bf75eb1c5c81bdfc79cd8bdcb87207b4184d",
+      "the composer shows only the owner's one sentence, and the privacy page keeps the Anthropic disclosure (P2-12-D-24)": "b0f8044f060f50543ea083e7e6ee098952d6d823aa65d8e1adab440f7aada411"
+    },
+    "apps/frontend/tests/cs595-increment.integration.test.ts": {
+      "module setup": "0d42677865d7396de25b6b546efef6272a09d2f971824cbf977f239cd593d4db",
+      "client API exposes persistent Tutor and durable Learner Record contracts": "a5292606de11d3bdb9fdc7cb81fa2608171d0eb071d4f9d2e36cd4fd51b9cba0",
+      "Tutor UI resumes the latest persisted thread and reports grounding decisions": "89bd2eea0a60d96f85d5346dec115d32f435805ecca4df0ff97ee20217b69765",
+      "Learner-record client operations carry replica and logical-clock metadata": "343f3d3824df42b83c634c4e1b1384e32206dc442acf14316f9923d794bf7372"
     }
   },
   "removed_on_main": [],

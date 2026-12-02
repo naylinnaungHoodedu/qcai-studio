@@ -372,7 +372,7 @@ export function TeachingAssistantChat() {
               </button>
             </div>
             <p className="assistant-compose-note muted" id="assistant-compose-note">
-              Ask me about qubits, gates, algorithms, or our course materials. I cite approved course evidence and will say when the evidence is not strong enough to answer. When AI answers are switched on, your question and the course passages that match it are sent to Anthropic, whose Claude model writes the answer, labelled &quot;{AI_GENERATED_LABEL}&quot;. Your account details are never sent, and email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent; please leave names and other personal details out of your questions.
+              Ask me about qubits, gates, algorithms, or our course materials.
             </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
           </form>

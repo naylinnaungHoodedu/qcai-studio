@@ -40,17 +40,16 @@ test("with the tutor off the chat's welcome and waiting copy are what they were 
   assert.doesNotMatch(chat, /half a minute/);
 });
 
-test("the composer says before the first send what is sent to Anthropic, what is removed and what is not", () => {
+test("the composer shows only the owner's one sentence, and the privacy page keeps the Anthropic disclosure (P2-12-D-24)", () => {
   const chat = read("components/teaching-assistant-chat.tsx");
   const note = chat.match(/id="assistant-compose-note">([\s\S]*?)<\/p>/)?.[1] ?? "";
-  assert.match(note, /^\s*Ask me about qubits, gates, algorithms, or our course materials\. I cite approved course evidence/);
-  assert.match(note, /When AI answers are switched on, your question and the course passages that match it are sent to Anthropic/);
-  assert.match(note, /Your account details are never sent/);
-  assert.match(note, /email addresses, phone numbers, IP addresses, credentials in web addresses and common API keys or tokens in a question are removed before it is sent/);
-  assert.match(note, /please leave names and other personal details out of your questions/);
-  // It no longer promises what the server cannot guarantee for free text.
-  assert.doesNotMatch(note, /Your name, email and account id are never sent/);
-  assert.match(note, /\{AI_GENERATED_LABEL\}/);
+  assert.equal(note.trim(), "Ask me about qubits, gates, algorithms, or our course materials.");
+  // What left the composer stays where learners can read it, and every Claude answer stays labelled.
+  const disclosures = read("lib/privacy-disclosures.ts");
+  assert.match(disclosures, /Only while AI-generated answers are switched on: the text of your question/);
+  assert.match(disclosures, /are sent to Anthropic/);
+  assert.match(disclosures, /Email addresses, phone numbers, IP addresses/);
+  assert.match(chat, /\{message\.aiGenerated \? <p className="assistant-ai-label">\{AI_GENERATED_LABEL\}<\/p> : null\}/);
 });
 
 test("the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once", () => {
