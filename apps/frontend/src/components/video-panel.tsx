@@ -188,9 +188,9 @@ export function VideoPanel({
           >
             {videoUrl ? <source src={videoUrl} type="video/mp4" /> : null}
           </video>
-          {hasChapters ? null : (
-            <p className="muted">No transcript or caption track is available for this video in the app.</p>
-          )}
+          {/* Shown whether or not curated chapter outlines are served (TRANSCRIPT_POLICY=legacy): an outline is not a
+              transcript, and no caption track exists for any video (VERIFIER_RELEASE_PLAN G5.3, V1-R3-01). */}
+          <p className="muted">No transcript or caption track is available for this video in the app.</p>
           {hasChapters ? (
           <div className="chapter-list">
             {chapters.map((chapter) => (

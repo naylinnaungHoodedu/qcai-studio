@@ -731,3 +731,26 @@ def test_stage_media_stages_approved_videos_only_and_checks_by_full_hash(tmp_pat
     (source / V14).write_bytes(THREE[V14] + b"x")
     assert stage_media.stage([source], tmp_path / "again", manifest) == [f"{source_asset_id(V14, 'video')}: size {len(THREE[V14]) + 1} differs from the manifest {len(THREE[V14])}"]
     assert "inside the repository" in stage_media.stage([source], REPO_ROOT / "staged-media", manifest)[0]
+
+
+def _doc_text(relative: str) -> str:
+    return " ".join((REPO_ROOT / relative).read_text(encoding="utf-8").split())
+
+
+def test_runbooks_reset_asset_source_before_a_digest_rollback_to_a_pre_v1_image():
+    # V1-R3-01: a pre-V-1 image refuses ASSET_SOURCE=mount at start-up and a digest deploy keeps the service's environment,
+    # so the runbooks never offer "by digest" as an alternative to the reset: the reset and its /ready check come first.
+    deployment = _doc_text("infra/cloudrun/deployment.md")
+    video = _doc_text("docs/operations/video-serving.md")
+    for text in (deployment, video):
+        assert "or roll back by digest." not in text and "(or roll the API back by digest to a pre-V-1 image)" not in text
+        assert "refuses `ASSET_SOURCE=mount` at start-up in every environment" in text
+        assert "rollback revision never starts" in text
+        assert "`qcai-api-00047-lor`" in text and "needs no environment change" in text
+    order = deployment.index("**A digest rollback of qcai-api to a pre-V-1 image resets `ASSET_SOURCE` first**")
+    section = deployment[order:]
+    reset = section.index("`gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout`")
+    ready = section.index("`/ready` shows `asset_source` `checkout` and 0 served videos against 14")
+    plan = section.index("only then run the plan of `scripts/rollback_by_digest.py`")
+    assert reset < ready < plan
+    assert "step 0" in deployment[deployment.index("**Rollback by digest (plan G, 13.6).**"):]

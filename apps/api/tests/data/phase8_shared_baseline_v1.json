@@ -4748,7 +4748,9 @@
       "test_refuses_a_record_without_a_digest": "884b60454c8ce624db54bc8e09ed60d2b341056ce6457ed495bef4dcc15beee1",
       "test_refuses_a_target_approving_a_withdrawn_item": "471ec60065d86b69723374aa266664a533372efed9f29cf1ad7af81e198fdba2",
       "test_missing_withdrawals_file_is_an_empty_list": "6419ec7150673d77248d3f034f0dbc2a57695d2df487e35ba58b4b4f8754f7bd",
-      "test_plan_prints_but_never_runs_a_write_verb": "2e3444a4bda2f64e434670c41531992f15927a72159230e7d2ad1e755b7f3a02"
+      "test_plan_prints_but_never_runs_a_write_verb": "2e3444a4bda2f64e434670c41531992f15927a72159230e7d2ad1e755b7f3a02",
+      "test_a_pre_v1_api_target_resets_asset_source_before_the_digest_deploy": "ed0ce3321106b990db785baa2fae31802c954879ea6ff8757c34668acfcfc5f3",
+      "test_deployment_records_keep_asset_source_for_the_rollback_plan": "d0f357df92eb4a73c6511a4d9925285926b900145a0eb244df0b8d1b09b6c96c"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4921,7 +4923,8 @@
       "the stream error messages no longer promise a transcript": "46a0306cb63a5c5b6f60f6cb890987e002f35b129be0d8b5966a8715c948bb0c",
       "the lesson page renders companion videos and the label with the SHA-256 prefix in the source list": "2fa280e3be3bfba5bb8d2e661a070d76322ddc3caf7108ecd0701e73363b4071",
       "the player's accessible name carries the visible eyebrow, never a hard-coded content type (V1-R2-04)": "ac4bf80c4ec29ded4b10a92653232107d7233590e31f4b5cbcc8e1643774947f",
-      "the lesson downloads panel never heads an AI-generated video as a source asset (V1-R2-01)": "8d8ec5bc4eddc8d2eb8d6d69bec5b68e8e91f1108c969a4663b039ea5eccb44c"
+      "the lesson downloads panel never heads an AI-generated video as a source asset (V1-R2-01)": "8d8ec5bc4eddc8d2eb8d6d69bec5b68e8e91f1108c969a4663b039ea5eccb44c",
+      "the no-transcript note renders with and without chapter outlines (G5.3, V1-R3-01)": "9298999e6fb02f363f19b3f8c3847a6a127b59c6ffafcfc3d24ce5f39d26af86"
     },
     "test_manifest_v2.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5006,7 +5009,9 @@
       "test_every_served_video_in_a_lesson_carries_primary_sources": "0668ca7c93698d91b736a62892174281f4e29d9392c09fa00c0399bcc63d861b",
       "test_media_disclosure_states_the_declared_visuals_scope": "7aa21838d1d8432755d2b84332810d9d03f0f6aff8f1fc1a99d6c1f4ae194ee3",
       "test_the_documentaries_declare_some_visuals_and_v01_to_v12_all": "a2a8454c81c9b53c8bf89632b6f882bee0d347d48dd3bfa7e1a91eedbd34e876",
-      "test_media_provenance_refuses_a_missing_or_unknown_visuals_scope": "d98e19220ed7c1417a2b62ed20845c94e3b5b400c693a6dbeef30e60d04a315b"
+      "test_media_provenance_refuses_a_missing_or_unknown_visuals_scope": "d98e19220ed7c1417a2b62ed20845c94e3b5b400c693a6dbeef30e60d04a315b",
+      "_doc_text": "cf9add3dc4f8c4f16f08c6277c1ab047b417b0d48e6785ce499a01194b3db59e",
+      "test_runbooks_reset_asset_source_before_a_digest_rollback_to_a_pre_v1_image": "0ae3ebbfd092d26b1534b77a8c10d7bbc1e2b716670a0d48a39db92c5151f816"
     },
     "apps/frontend/tests/media-disclosure.integration.test.ts": {
       "module setup": "48e4407f2453503e6fa7c4ff3ce50a6fc50e27ac9c2d1d6c35faecd67d37edf6",
@@ -5024,7 +5029,8 @@
       "every page that lists a video asset renders its AI-generated label": "a80e19d2b0d45100da6ea8bae081ce8cba67423ae0634a24c766f06d821fe483",
       "the home and about pages no longer describe videos as sources": "037957326a15073cf3dec3716329126021cba5e56fe7605dad65f7a1ef2bbde2",
       "the about card says sources are withheld when the API sends no asset or fails, and counts no fallback (V1-R2-02)": "cc52b391efb17661e3d38dc27c832955461dff4651dc9fd7f36e223197ad2f72",
-      "the lesson downloads panel lists documents and AI-generated videos under separate headings (V1-R2-01)": "201be58d6da508c9896465fdd155340c5c458028d1ec5ca85dd9e84f43e73d97"
+      "the lesson downloads panel lists documents and AI-generated videos under separate headings (V1-R2-01)": "201be58d6da508c9896465fdd155340c5c458028d1ec5ca85dd9e84f43e73d97",
+      "no public page presents the videos as lecture material or as indexed video chapters (V1-R3-02)": "8f4768ed024ebfbf59a21dc43d663a1921e3dc3c59bb665e9c6d40fef691a462"
     },
     "test_score_floor.py": {
       "client": "e922d54ba4d3075427926b8a8d39c107fc5ea2da9256762b9cdc5fcd79f9ee65",

@@ -138,10 +138,10 @@ export default async function HomePage() {
 
       <section className="section-block">
         <div className="section-heading">
-          <p className="eyebrow">Corpus and evidence</p>
-          <h2>Grounded in curated research and lecture material</h2>
+          <p className="eyebrow">Primary sources</p>
+          <h2>Grounded in curated research</h2>
           <p>
-            The public platform is anchored in a compact local corpus. References remain visible so learners and evaluators can inspect the evidentiary base behind the curriculum.
+            The curriculum is grounded in the three primary sources listed below: the edited volume on industry use cases and the QC+AI 2025 and 2026 proceedings. References remain visible so learners and evaluators can check the lessons against them. The AI-generated companion videos are learning resources, not sources.
           </p>
         </div>
         <ol className="reference-list">

@@ -81,6 +81,17 @@ test("the home and about pages no longer describe videos as sources", () => {
   assert.doesNotMatch(about, /videos shape the public curriculum|\|\| 8/);
 });
 
+test("no public page presents the videos as lecture material or as indexed video chapters (V1-R3-02)", () => {
+  // Since V-1 the only lecture media served are the AI-generated companion videos: learning resources, never sources, and
+  // never in the search index (lexical_index.py: video chapter summaries are never entries).
+  for (const path of ["app/page.tsx", "app/about/page.tsx", "components/search-page.tsx"]) {
+    assert.doesNotMatch(source(path), /lecture (material|assets|media)|video chapters/i, path);
+  }
+  assert.match(source("app/page.tsx"), /AI-generated companion videos are learning resources, not sources\./);
+  assert.match(source("app/about/page.tsx"), /AI-generated companion videos accompany the lessons as learning resources, not sources\./);
+  assert.match(source("components/search-page.tsx"), /Videos are not indexed\./);
+});
+
 test("the about card says sources are withheld when the API sends no asset or fails, and counts no fallback (V1-R2-02)", () => {
   const counts = countCourseMedia([]);
   assert.deepEqual(counts, { documents: 0, videos: 0 });

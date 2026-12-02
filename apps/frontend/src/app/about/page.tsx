@@ -141,7 +141,7 @@ export default async function AboutPage() {
           <p className="eyebrow">About QC+AI Studio</p>
           <h1>A public QC+AI learning platform built for technical trust, not just surface polish.</h1>
           <p className="hero-text">
-            QC+AI Studio is a graduate-level learning environment for quantum computing and artificial intelligence. It turns curated proceedings, applied industry material, and lecture assets into a structured web product with modules, lessons, contained Q&amp;A, projects, and learner analytics.
+            QC+AI Studio is a graduate-level learning environment for quantum computing and artificial intelligence. It turns curated proceedings and applied industry material into a structured web product with modules, lessons, contained Q&amp;A, projects, and learner analytics. AI-generated companion videos accompany the lessons as learning resources, not sources.
           </p>
           <p className="hero-text">{COURSE_SCOPE_NOTE}</p>
           <div className="button-row">
@@ -262,7 +262,7 @@ export default async function AboutPage() {
           <p className="eyebrow">Editorial method</p>
           <h2>How the content is framed</h2>
           <p>
-            The site does not treat every source equally. Proceedings-style research, applied industry synthesis, and lecture media play different roles inside the learning path, and the product now says so explicitly.
+            The site does not treat every source equally. Proceedings-style research and applied industry synthesis play different roles inside the learning path, and the product says so explicitly. The AI-generated companion videos summarise course material; they are labelled as such and are never a source.
           </p>
         </div>
         <div className="two-column-grid">
