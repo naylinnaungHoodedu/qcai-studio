@@ -13,11 +13,15 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
 `git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx:
 - a number entry compares the cell at its table, row and column (after checking the row and column labels, else exit 2
   "register location moved") with the source value as decimals;
-- an absent_phrase entry requires its anchor in the paragraph and matches when the phrase is absent;
+- an absent_phrase entry requires its anchor in the paragraph and matches when the phrase is absent, compared without
+  case and with every run of whitespace and hyphens read as one space ("perfectly-aligned" is "perfectly aligned");
 - a bound_statement entry requires its anchor in the paragraph (else exit 2) and binds each figure of one sentence to
-  its metric, comparator and dataset: the sentence starts at the statement's first term, its terms must occur in order,
-  each figure slot must be the next decimal after the previous term and equal its value (a slot names a number entry,
-  whose source value it takes, or gives a value of its own), and the sentence holds no other decimal.
+  its metric, comparator and dataset. The statement is the whole sentence: its terms (whole words; a space in a term
+  stands for any whitespace) and its figure slots in order, with only punctuation and whitespace between them and after
+  the last, so no word ("not", "unlike Lausanne where") and no other figure can enter; each slot equals its value (a
+  slot names a number entry, whose source value it takes, or gives a value of its own). The statement's first term must
+  occur in the paragraph, and every sentence that starts at an occurrence of it (found without case) must bind, so a
+  second, contradictory copy is a mismatch.
 It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register
 names, "present"/"absent" and "bound"/"not bound". Engineering edits no DOCX on its own authority (D-16, D-31): the
 correction at source is the Content Owner's (applied 2026-12-01, P2-12-D-16, DI-105), and the committed report states
@@ -45,6 +49,10 @@ DOCX_COUNT = 12
 EXIT_OK, EXIT_DIFFERS, EXIT_USAGE, EXIT_MISMATCH = 0, 1, 2, 7
 REPORT_FORMAT_VERSION = 2
 DECIMAL_FIGURE = re.compile(r"\d+\.\d+")
+# Between a statement's items, and after its last: punctuation and whitespace only (no letter, digit or underscore).
+STATEMENT_GAP = r"\W*"
+# An absent phrase and its paragraph are compared without case, with each run of whitespace and hyphens read as one space.
+PHRASE_FOLD = re.compile(r"[\s\-\u00ad\u2010-\u2014]+")
 # What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105).
 AC_11_3_OPEN = (
     "register v2 (11-B)",
@@ -101,7 +109,7 @@ def check_entry(entry: dict, document, register_entries: dict | None = None) -> 
             raise FidelityError(f"register location moved: {entry['id']}") from exc
         if location["anchor"] not in text:
             raise FidelityError(f"register location moved: {entry['id']}")
-        present = entry["phrase"].lower() in text.lower()
+        present = fold_phrase(entry["phrase"]) in fold_phrase(text)
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
     if entry["kind"] == "bound_statement":
         try:
@@ -138,29 +146,35 @@ def sentence_from(text: str, start: int) -> str:
     return text[start:]
 
 
-def statement_is_bound(text: str, statement: list) -> bool:
-    """Whether the sentence starting at the statement's first term holds its terms in order and exactly its figures."""
+def fold_phrase(text: str) -> str:
+    return PHRASE_FOLD.sub(" ", text).lower()
+
+
+def _whole_term(term: str) -> str:
+    """A term as a pattern: whole words at its ends, any whitespace for each of its spaces."""
+    body = r"\s+".join(re.escape(word) for word in term.split())
+    return (r"(?<!\w)" if re.match(r"\w", term) else "") + body + (r"(?!\w)" if re.search(r"\w$", term) else "")
+
+
+def statement_pattern(statement: list) -> re.Pattern:
+    """The whole sentence: the terms and figure slots in order, only punctuation and whitespace between and after them."""
     if not statement or not isinstance(statement[0], str):
         raise FidelityError("a statement starts with a term")
-    start = text.find(statement[0])
-    if start < 0:
+    parts = [_whole_term(item) if isinstance(item, str) else r"(?<![\w.])(\d+\.\d+)(?![\w]|\.\d)" for item in statement]
+    return re.compile(STATEMENT_GAP.join(parts) + STATEMENT_GAP)
+
+
+def statement_is_bound(text: str, statement: list) -> bool:
+    """Whether the first term occurs and every sentence starting at one of its occurrences is exactly the statement."""
+    pattern = statement_pattern(statement)
+    slots = [item for item in statement if not isinstance(item, str)]
+    starts = [match.start() for match in re.finditer(_whole_term(statement[0]), text, re.IGNORECASE)]
+    if not starts:
         return False
-    sentence = sentence_from(text, start)
-    figures = list(DECIMAL_FIGURE.finditer(sentence))
-    if len(figures) != sum(1 for item in statement if not isinstance(item, str)):
-        return False
-    position = 0
-    for item in statement:
-        if isinstance(item, str):
-            found = sentence.find(item, position)
-            if found < 0:
-                return False
-            position = found + len(item)
-            continue
-        following = next((match for match in figures if match.start() >= position), None)
-        if following is None or Decimal(following.group()) != item:
+    for start in starts:
+        matched = pattern.fullmatch(sentence_from(text, start))
+        if matched is None or [Decimal(figure) for figure in matched.groups()] != slots:
             return False
-        position = following.end()
     return True
 
 

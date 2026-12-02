@@ -82,7 +82,7 @@
    },
    "statement": [
     "On the external ADAM dataset",
-    "QUEN's false positive rate",
+    "QUEN's false positive rate was",
     {
      "entry": "quen-external-fp-rate"
     },
@@ -90,7 +90,7 @@
     {
      "entry": "quen-encoder-only-external-fp-rate"
     },
-    "Quantum Encoder Only",
+    "for the Quantum Encoder Only variant",
     "at a sensitivity of",
     {
      "entry": "quen-external-sensitivity"
@@ -109,13 +109,14 @@
    },
    "statement": [
     "Its GEA",
-    "Jaccard similarity",
+    "the Jaccard similarity between predicted and ground-truth important nodes",
+    "was",
     {
      "entry": "qgshap-ba2motif-gea"
     },
     "on BA2-Motif",
     "equal to SubgraphX",
-    "on the Bridge dataset",
+    "on the Bridge dataset it was",
     {
      "value": "1.00"
     }

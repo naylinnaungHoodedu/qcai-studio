@@ -1234,6 +1234,26 @@ PROSE_MUTATIONS = {
     "gea-perfectly-aligned": ("Its GEA", [("equal to SubgraphX;", "perfectly aligned;")], {"gea-alignment-wording", "gea-measured-values"}),
     "gea-perfectly-aligned-after": ("Its GEA", [("incorrect node attributions.", "incorrect node attributions; it remained perfectly aligned.")],
                                     {"gea-alignment-wording"}),
+    # verifier V-1: a term matches only as whole words, and only punctuation and spaces may stand between the terms and figures
+    "gea-comparator-unequal": ("Its GEA", [("equal to SubgraphX", "unequal to SubgraphX")], {"gea-measured-values"}),
+    "gea-comparator-not-equal": ("Its GEA", [("equal to SubgraphX", "not equal to SubgraphX")], {"gea-measured-values"}),
+    "quen-fp-negated": ("external ADAM", [("rate was 1.143", "rate was not 1.143")], {"quen-external-prose"}),
+    "quen-dataset-moved": ("external ADAM", [("ADAM dataset,", "ADAM dataset, unlike Lausanne where")], {"quen-external-prose"}),
+    "quen-comparator-qualified": ("external ADAM", [("Quantum Encoder Only variant", "Quantum Encoder Only variant, lower than Full QUEN")],
+                                  {"quen-external-prose"}),
+    # verifier V-2: every sentence of the paragraph that starts a statement is checked, not only the first
+    "gea-duplicate-contradiction": ("Its GEA", [("it was 1.00.", "it was 1.00. Its GEA, the Jaccard similarity, was 0.99 on BA2-Motif, "
+                                                "equal to SubgraphX; on the Bridge dataset it was 0.10.")], {"gea-measured-values"}),
+    "gea-duplicate-lowercase": ("Its GEA", [("it was 1.00.", "it was 1.00. Elsewhere its GEA was 0.99 on BA2-Motif.")],
+                                {"gea-measured-values"}),
+    "quen-duplicate-contradiction": ("external ADAM", [("sensitivity of 0.828.", "sensitivity of 0.828. On the external ADAM dataset, "
+                                                        "QUEN's false positive rate was 0.828 (against 1.583 for the Quantum Encoder Only "
+                                                        "variant), at a sensitivity of 1.143.")], {"quen-external-prose"}),
+    # verifier V-4: the absent phrase is compared with whitespace and hyphens collapsed
+    "gea-perfectly-aligned-hyphen": ("Its GEA", [("incorrect node attributions.", "incorrect node attributions; it was perfectly-aligned.")],
+                                     {"gea-alignment-wording"}),
+    "gea-perfectly-aligned-nbsp": ("Its GEA", [("incorrect node attributions.", "incorrect node attributions; it was perfectly aligned.")],
+                                   {"gea-alignment-wording"}),
 }
 
 
@@ -1336,6 +1356,13 @@ def test_phase7_records_state_the_applied_correction_and_the_remaining_work():
             assert stale not in flat, stale
     for text in (" ".join(readme.split()), pd49):
         assert "2026-12-01" in text and "P2-12-D-16" in text and "DI-105" in text and "Q-11" in text and "--require-zero" in text
+    # verifier V-3: the DI-104 and DI-105 register rows agree: the correction no longer blocks, and DI-105 names all the remaining work
+    di104 = next(line for line in spec7.splitlines() if line.startswith("| DI-104 |"))
+    di105 = next(line for line in spec7.splitlines() if line.startswith("| DI-105 |"))
+    assert "Blocked by: the Content Owner's correction" not in di104 and "the Content Owner's correction at source (D-16, DI-105)" not in di104
+    assert "R-18" in di104 and "--require-zero" in di104 and "Q-11" in di104
+    for remaining in ("--require-zero", "register v2", "the inventory gate", "11-B", "Q-11"):
+        assert remaining in di105, remaining
 
 
 # ===================================================================================================== golden set, routing
