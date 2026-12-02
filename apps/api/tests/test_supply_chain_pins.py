@@ -2,7 +2,7 @@
 
 Planted fixture trees under tmp_path prove each rule fails (a tag pin, a SHA pin without its version comment, a floating
 FROM, service image or Cloud Build step image, a docker:// reference without a digest, a :latest image reference under
-infra/) and that what the rules allow passes (a local action, a stage alias and scratch, Cloud Build `images:` outputs,
+infra/) and that what the rules allow passes (a reusable workflow of the repository, a stage alias and scratch, Cloud Build `images:` outputs,
 Markdown, comments, secret version aliases, the quarantined infra/k8s/). The checker never opens an environment or secret
 file. The real tree passes with an empty exemption list (slice 11-E's pin rewrite, E17h), each action and tag has one
 SHA in every workflow, no Cloud Build step image carries `:latest` text, CI runs the check in a required job, every
@@ -101,9 +101,13 @@ def test_checker_fails_on_a_docker_ref_without_a_digest(tmp_path):
     assert _problems(root) == []
 
 
-def test_checker_allows_a_local_action(tmp_path):
-    root = _tree(tmp_path, {".github/workflows/x.yml": _workflow("      - uses: ./.github/actions/setup\n")})
+def test_checker_allows_a_local_workflow_and_refuses_a_local_action(tmp_path):
+    # A reusable workflow's file is in the checked set; a local action's files are not read, so it is refused.
+    root = _tree(tmp_path / "workflow", {".github/workflows/x.yml": _workflow("      - uses: ./.github/workflows/y.yml\n")})
     assert _problems(root) == []
+    for value in ("./.github/actions/setup", "./", "./.github/workflows/../actions/x.yml"):
+        root = _tree(tmp_path / str(len(value)), {".github/workflows/x.yml": _workflow(f"      - uses: {value}\n")})
+        assert _problems(root) == [f".github/workflows/x.yml:8: {checker.RULE_USES_LOCAL}"], value
 
 
 def test_checker_fails_on_a_floating_service_image(tmp_path):
@@ -122,7 +126,7 @@ def test_checker_fails_on_a_floating_service_image(tmp_path):
 def test_checker_reads_no_key_inside_a_run_block(tmp_path):
     # Lines a run block writes (a heredoc, for example) may look like keys; they are content, not workflow keys.
     steps = ("      - run: |\n          cat > action.yml <<'EOF'\n          uses: actions/checkout@v7\n          image: postgres:16\n"
-             "          EOF\n      - run: >-\n          uses: docker://alpine:3.20\n      - run: echo done\n")
+             "          EOF\n      - run: >-\n          uses: actions/checkout@main\n      - run: echo done\n")
     root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(steps, "    services:\n      db:\n        image: postgres:16@" + DIGEST + "\n")})
     assert _problems(root) == []
 
@@ -136,8 +140,8 @@ def test_checker_fails_on_a_floating_from(tmp_path):
 
 
 def test_checker_allows_stage_alias_and_scratch_from(tmp_path):
-    text = (f"FROM node:24-alpine@{DIGEST} AS deps\nRUN true\nFROM --platform=linux/amd64 deps AS builder\n"
-            "FROM Builder\nFROM scratch\n")
+    text = (f"FROM node:24-alpine@{DIGEST} AS deps\nRUN true\nFROM deps AS builder\n"
+            "FROM builder\nFROM scratch\n")
     root = _tree(tmp_path, {"Dockerfile": text})
     assert _problems(root, dockerfiles=("Dockerfile",)) == []
     # A stage alias counts only once defined: an alias used before its stage is a floating image.
@@ -180,7 +184,7 @@ def test_checker_fails_on_a_tagless_cloud_build_step(tmp_path):
 
 
 def test_checker_ignores_cloud_build_images_outputs(tmp_path):
-    images = "images:\n  - us-central1-docker.pkg.dev/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
+    images = "images:\n  - registry.example.test/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
     root = _tree(tmp_path, {"infra/cloudbuild/x.yaml": _cloud_build(f"gcr.io/cloud-builders/docker@{DIGEST}", images)})
     assert _problems(root) == []
 
@@ -324,7 +328,7 @@ def test_checker_fails_when_an_exempted_line_occurs_less_often_than_its_count(tm
 
 
 def test_checker_passes_on_a_fully_pinned_fixture(tmp_path):
-    steps = (f"      - uses: actions/checkout@{SHA} # v7.0.0\n      - uses: ./.github/actions/local\n"
+    steps = (f"      - uses: actions/checkout@{SHA} # v7.0.0\n      - uses: ./.github/workflows/local.yml\n"
              f"      - uses: docker://alpine:3.20@{DIGEST}\n      - run: echo ok\n")
     services = f"    services:\n      postgres:\n        image: postgres:16@{DIGEST}\n"
     files = {
@@ -591,9 +595,9 @@ def _no_process(*args, **kwargs):
 
 def _pinned_tree(root: Path, checkout: str = f"{SHA} # v7.0.0") -> Path:
     steps = (f"      - uses: actions/checkout@{checkout}\n      - uses: github/codeql-action/init@{SHA_B} # v3.29.1\n"
-             f"      - uses: ./.github/actions/local\n      - uses: docker://alpine:3.20@{DIGEST}\n      - run: echo ok\n")
+             f"      - uses: ./.github/workflows/local.yml\n      - uses: docker://alpine:3.20@{DIGEST}\n      - run: echo ok\n")
     services = f"    services:\n      postgres:\n        image: postgres:16@{DIGEST}\n"
-    images = "images:\n  - us-central1-docker.pkg.dev/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
+    images = "images:\n  - registry.example.test/$PROJECT_ID/repo/app:${_GIT_SHA}\n"
     return _tree(root, {
         ".github/workflows/x.yml": _workflow(steps, services),
         "apps/api/Dockerfile": f"FROM python:3.13-slim@{DIGEST}\nRUN true\n",
@@ -959,6 +963,31 @@ def test_a_read_that_answered_is_never_retried(tmp_path, monkeypatch):
     monkeypatch.setattr(checker, "subprocess", SimpleNamespace(run=missing, TimeoutExpired=subprocess.TimeoutExpired))
     code, _out, err = checker.read_process(list(CHECKOUT_READ))
     assert code == 127 and err.startswith("FileNotFoundError") and len(processes.calls) == 1 and processes.clock.sleeps == []
+
+
+def test_an_exit_zero_answer_is_never_retried_whatever_its_stderr_says(tmp_path, monkeypatch, capsys):
+    # git prints network text on stderr and still answers (exit 0): a wrong commit, a missing tag and a right commit are
+    # each judged at once, one call, no wait; so is an image probe that exits 0.
+    noise = "warning: Connection reset by peer; Could not resolve host; 503 service unavailable; i/o timeout\n"
+
+    class Noisy(_FlakyProcesses):
+        def run(self, argv, **kwargs):
+            completed = super().run(argv, **kwargs)
+            return subprocess.CompletedProcess(completed.args, completed.returncode, completed.stdout, noise)
+
+    for name, checkout, tags, expected in (
+        ("wrong", f"{SHA_B} # v7.0.0", TAGS, [f"tag v7.0.0 is commit {SHA}, not the pinned {SHA_B}"]),
+        ("gone", f"{SHA} # v7.0.0", {CHECKOUT: {"refs/tags/v7": SHA}, CODEQL: TAGS[CODEQL]}, [f"tag v7.0.0 not found in {CHECKOUT}"]),
+        ("right", f"{SHA} # v7.0.0", TAGS, []),
+    ):
+        clock = _Clock()
+        monkeypatch.setattr(checker, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep))
+        processes = _processes(monkeypatch, Noisy(clock, {}, tags=tags))
+        _lines, problems = _prove(_pinned_tree(tmp_path / name, checkout=checkout))
+        assert len(problems) == len(expected) and all(problem.endswith(text) for problem, text in zip(problems, expected)), problems
+        assert processes.calls.count(list(CHECKOUT_READ)) == 1 and processes.calls.count(list(PYTHON_READ)) == 1
+        assert clock.sleeps == [] and capsys.readouterr().err == ""
+    assert not checker.transient(0, noise)
 
 
 def test_a_retry_never_turns_a_mismatch_into_a_pass(tmp_path, monkeypatch):
@@ -1678,9 +1707,8 @@ def test_ci_generates_checks_and_uploads_both_sboms():
 
 
 # --- Review fixes after C13 (SC-11E-41, SC-11E-42) -------------------------------------------------------------------
-# The reader fails closed on flow-style YAML (F1); a Dockerfile's COPY/ADD --from, RUN --mount from= and `# syntax=`
-# images are pinned like a FROM (F2, CI-3); a `docker run|create|pull` in a workflow run: script names an @sha256 image,
-# which --prove inspects (F3, CI-3).
+# The checker fails closed by construction: YAML and Dockerfile lines outside a small set of accepted forms, and any line
+# that names a container tool and is not a reviewed line, are refused (F1-F3, CI-3, the follow-up's V1-V3).
 
 
 def test_a_flow_style_workflow_reference_fails_closed(tmp_path):
@@ -1714,39 +1742,68 @@ def test_a_flow_style_cloud_build_step_fails_closed(tmp_path):
     assert _problems(root) == []
 
 
-def test_a_dockerfile_copy_add_or_mount_from_an_external_image_needs_a_digest(tmp_path):
-    base = f"FROM python:3.13-slim@{DIGEST} AS build\n"
+def test_a_dockerfile_copy_from_an_external_image_needs_a_digest(tmp_path):
+    base = f"FROM python:3.13-slim@{DIGEST} AS build\nRUN true\nFROM build AS next\n"
+    form = checker.RULE_DOCKERFILE_FORM
     cases = (
         ("COPY --from=busybox:latest /bin/busybox /bin/busybox\n", checker.RULE_COPY_FROM),
-        ("ADD --chown=1:1 --from=alpine:3 /etc/os-release /x\n", checker.RULE_COPY_FROM),
+        ("COPY --chown=1:1 --from=alpine:3 /etc/os-release /x\n", checker.RULE_COPY_FROM),
         ("COPY --from=python:3.13-slim /etc/os-release /tmp/x\n", checker.RULE_COPY_FROM),
-        ("RUN --mount=type=bind,from=alpine:3,target=/x true\n", checker.RULE_MOUNT_FROM),
-        ("RUN --mount=type=cache,target=/c --mount=from=alpine,target=/x true\n", checker.RULE_MOUNT_FROM),
-        ("ONBUILD COPY --from=alpine:3 /x /x\n", checker.RULE_COPY_FROM),
+        ("COPY --from=later /x /x\nFROM scratch AS later\n", checker.RULE_COPY_FROM),
+        ("COPY --from=next /x /x\n", checker.RULE_COPY_FROM),  # the open stage's own name is not an earlier stage
+        ("COPY --from=0 /x /x\n", checker.RULE_COPY_FROM),  # an index is not a form the two files use
         ("COPY --from=${TOOLS} /x /x\n", checker.RULE_IMAGE_ARG),
-        ("COPY --from=later /x /x\nFROM alpine AS later\n", checker.RULE_COPY_FROM),
+        ("ADD --chown=1:1 --from=alpine:3 /etc/os-release /x\n", form),
+        ("ONBUILD COPY --from=alpine:3 /x /x\n", form),
+        ("RUN --mount=type=bind,from=alpine:3,target=/x true\n", form),
+        ("RUN --mount=type=cache,target=/c --mount=from=alpine,target=/x true\n", form),
     )
     for number, (line, rule) in enumerate(cases):
         root = _tree(tmp_path / str(number), {"Dockerfile": base + line})
-        assert _problems(root, dockerfiles=("Dockerfile",))[:1] == [f"Dockerfile:2: {rule}"], line
-    # A stage alias (any case), a stage index, a pinned image and a mount without from= are allowed; the pinned images
-    # are pins for --prove.
-    allowed = (base + "COPY --from=BUILD /a /a\nCOPY --from=0 /b /b\nRUN --mount=type=cache,target=/root/.cache true\n"
-               f"COPY --from=busybox:1.36@{DIGEST_B} /bin/busybox /bin/busybox\n"
-               f"RUN --mount=type=bind,from=alpine:3@{DIGEST},target=/x true\n")
+        assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:4: {rule}"], line
+    # An earlier stage alias and a pinned image are allowed; the pinned image is a pin for --prove.
+    allowed = base + f"COPY --from=build --chown=1:1 /a /a\nCOPY --from=busybox:1.36@{DIGEST_B} /bin/busybox /bin/busybox\n"
     root = _tree(tmp_path / "allowed", {"Dockerfile": allowed})
     assert _problems(root, dockerfiles=("Dockerfile",)) == []
     assert [pin.reference for pin in checker.pins(root, dockerfiles=("Dockerfile",))] == [
-        f"python:3.13-slim@{DIGEST}", f"busybox:1.36@{DIGEST_B}", f"alpine:3@{DIGEST}"]
+        f"python:3.13-slim@{DIGEST}", f"busybox:1.36@{DIGEST_B}"]
 
 
 def test_a_dockerfile_comment_never_hides_the_next_instruction(tmp_path):
-    # A comment ending in a backslash continues nothing, and a comment inside a continued instruction is dropped from it.
+    # A comment ending in a backslash continues nothing, and a comment inside a continued instruction is refused.
     pinned = f"FROM python:3.13-slim@{DIGEST}\n"
     root = _tree(tmp_path / "before", {"Dockerfile": pinned + "# note \\\nFROM alpine:3\n"})
     assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:3: {checker.RULE_FROM}"]
     root = _tree(tmp_path / "inside", {"Dockerfile": pinned + "COPY \\\n# note\n  --from=alpine:3 /a /a\n"})
-    assert _problems(root, dockerfiles=("Dockerfile",)) == [f"Dockerfile:2: {checker.RULE_COPY_FROM}"]
+    assert sorted(_problems(root, dockerfiles=("Dockerfile",))) == [
+        f"Dockerfile:2: {checker.RULE_COPY_FROM}", f"Dockerfile:3: {checker.RULE_DOCKERFILE_FORM}"]
+
+
+@pytest.mark.parametrize("text, line", [
+    ("COPY \\\n\n  --from=alpine:3 /a /a\n", 3), ("COPY \\\n  # note\n  ./a ./a\n", 3), ("COPY \\ \n --from=alpine:3 /a /a\n", 2),
+    ("COPY --fr\\\nom=alpine:3 /a /a\n", 2), ("RUN echo \\\\\nFROM alpine:3\n", 2), ("ENV A=1 \\\n", 2),
+    ("RUN --mount=type=bind,FROM=alpine:3,target=/x true\n", 2), ("RUN --mount=type=bind,From=alpine:3,target=/x true\n", 2),
+    ('RUN --mount=type=bind,"from=alpine:3",target=/x true\n', 2), ("RUN --MOUNT=from=alpine:3 true\n", 2),
+    ("RUN true --MOUNT=from=alpine:3\n", 2), ("RUN  --network=host true\n", 2), ("RUN --mou\\\nnt=from=alpine:3 true\n", 2), ("RUN <<EOF\nFROM alpine:3\nEOF\n", 2),
+    ("COPY --FROM=alpine:3 /a /a\n", 2), ('COPY --from="alpine:3" /a /a\n', 2), ("COPY --link --from=alpine:3 /a /a\n", 2),
+    ("copy --from=alpine:3 /a /a\n", 2), ("from alpine:3\n", 2), ("FROM --platform=linux/amd64 alpine:3\n", 2),
+    ("FROM  alpine:3\n", 2), ("FROM alpine:3 as x\n", 2), (" FROM alpine:3\n", 2), ("FROM\talpine:3\n", 2), ("FROM\n", 2),
+    ("ADD https://example.test/x /x\n", 2), ("RUN true\x85FROM alpine:3\n", 2), ("// syntax=x\n", 2),
+])
+def test_a_dockerfile_form_the_two_files_do_not_use_is_refused(tmp_path, text, line):
+    root = _tree(tmp_path, {"Dockerfile": f"FROM python:3.13-slim@{DIGEST}\n" + text})
+    problems = _problems(root, dockerfiles=("Dockerfile",))
+    assert any(problem.startswith(f"Dockerfile:{line}: ") for problem in problems), problems
+    # Joined as the builder joins it, "--fr\\" + "om=" is a COPY --from= of a floating image.
+    rule = checker.RULE_COPY_FROM if "--fr\\" in text else checker.RULE_DOCKERFILE_FORM
+    assert f"Dockerfile:{line}: {rule}" in problems
+
+
+@pytest.mark.parametrize("header", ["# escape=`\n", "#escape = `\n", "# ESCAPE=`\n", "# check=skip=all\n", "#!/usr/bin/env x\n",
+                                    "# a comment\n# escape=`\n", "# syntax=a b\n"])
+def test_a_dockerfile_directive_other_than_a_pinned_syntax_is_refused(tmp_path, header):
+    root = _tree(tmp_path, {"Dockerfile": header + f"FROM python:3.13-slim@{DIGEST}\nCOPY `\n ./a ./a\n"})
+    assert f"Dockerfile:{header.count(chr(10))}: {checker.RULE_DOCKERFILE_FORM}" in _problems(root, dockerfiles=("Dockerfile",))
 
 
 def test_a_dockerfile_syntax_directive_needs_a_digest(tmp_path):
@@ -1760,30 +1817,100 @@ def test_a_dockerfile_syntax_directive_needs_a_digest(tmp_path):
         f"docker/dockerfile:1@{DIGEST_B}", f"python:3.13-slim@{DIGEST}"]
 
 
-def test_a_docker_image_in_a_workflow_run_script_needs_a_digest(tmp_path):
+def test_a_container_command_in_a_workflow_must_be_a_reviewed_line(tmp_path, monkeypatch):
     pinned = f"postgres:16@{DIGEST}"
-    for number, (steps, line, rule) in enumerate((
-        ("      - run: |\n          docker run --rm postgres:16 pg_dump --version\n", 9, checker.RULE_RUN_IMAGE),
-        ("      - run: docker pull alpine:3.20\n", 8, checker.RULE_RUN_IMAGE),
-        ("      - run: docker container create --name x -e A=1 alpine\n", 8, checker.RULE_RUN_IMAGE),
-        ("      - run: |\n          echo start\n          docker run --rm \\\n            -v /tmp:/tmp \\\n            postgres:17 psql\n",
-         10, checker.RULE_RUN_IMAGE),
-        ("      - run: docker run --rm \"$IMAGE\" true\n", 8, checker.RULE_RUN_ARG),
-        (f"      - run: docker run --some-new-flag value {pinned} true\n", 8, checker.RULE_RUN_UNPARSED),
-        ("      - run: docker run --rm\n", 8, checker.RULE_RUN_UNPARSED),
-    )):
-        root = _tree(tmp_path / str(number), {".github/workflows/x.yml": _workflow(steps)})
-        assert _problems(root) == [f".github/workflows/x.yml:{line}: {rule}"], steps
-    # The CI wrapper's form passes and is a pin: quoted option values, -e and -v values, the printf string, a pull with
-    # --platform, and docker build and save (no image pulled by name) are not flagged, nor is a shell comment.
-    steps = ("      - run: |\n          for tool in pg_dump; do\n            printf '#!/bin/sh\\nexec docker run --rm --network host "
-             f"--user \"$(id -u):$(id -g)\" -e PGHOST -v /tmp:/tmp -v \"$RUNNER_TEMP:$RUNNER_TEMP\" {pinned} %s \"$@\"\\n' \"$tool\" > x\n"
-             f"          done\n      - run: docker pull --platform linux/amd64 {pinned} && docker build -t a:ci . && docker save a:ci -o a.tar\n"
-             "      - run: |\n          # docker run alpine:3 is a comment\n")
+    lines = ((".github/workflows/x.yml", "- run: docker build -t a:ci ."),
+             (".github/workflows/x.yml", "docker run --rm postgres:16@sha256:<digest> psql --version"))
+    monkeypatch.setattr(checker, "CONTAINER_LINES", lines)
+    steps = f"      - run: docker build -t a:ci .\n      - run: |\n          echo start\n          docker run --rm {pinned} psql --version\n"
     root = _tree(tmp_path / "ok", {".github/workflows/x.yml": _workflow(steps)})
     assert _problems(root) == []
-    assert [str(pin) for pin in checker.pins(root, dockerfiles=())] == [
-        f".github/workflows/x.yml:10: {pinned}", f".github/workflows/x.yml:12: {pinned}"]
+    assert [str(pin) for pin in checker.pins(root, dockerfiles=())] == [f".github/workflows/x.yml:11: {pinned}"]
+    # Another file, another word, a floating, shorter or longer digest, a continued or extended line: each is refused.
+    root = _tree(tmp_path / "file", {".github/workflows/y.yml": _workflow(steps)})
+    assert _problems(root) == [f".github/workflows/y.yml:{line}: {checker.RULE_CONTAINER}" for line in (8, 11)]
+    for number, (old, new) in enumerate((
+        (pinned, "postgres:16"), (pinned, pinned[:-1]), (pinned, pinned + "a"), (pinned, f"postgres:17@{DIGEST}"),
+        ("psql --version", "psql --version && true"), ("psql --version", "psql --version \\\n            --x"),
+        ("echo start", "echo start \\"), ("docker run --rm", "docker run"), ("docker run --rm", "DOCKER run --rm"),
+    )):
+        root = _tree(tmp_path / str(number), {".github/workflows/x.yml": _workflow(steps.replace(old, new))})
+        problems = _problems(root)
+        assert len(problems) == 1 and problems[0].endswith(f": {checker.RULE_CONTAINER}"), (old, new, problems)
+
+
+def test_the_reviewed_container_lines_are_exactly_the_lines_in_use():
+    # No entry outlives its line, and every entry that names an image names it by digest.
+    used = set()
+    for path in sorted(WORKFLOWS.glob("*.y*ml")) + sorted((REPO_ROOT / "infra" / "cloudbuild").glob("*.yaml")):
+        name, text = path.relative_to(REPO_ROOT).as_posix(), path.read_text(encoding="utf-8")
+        used |= {(name, re.sub(r"@sha256:[0-9a-f]{64}", "@sha256:<digest>", line))
+                 for _number, line, reviewed in checker.container_lines(name, text, set()) if reviewed}
+    assert used == set(checker.CONTAINER_LINES) and len(checker.CONTAINER_LINES) == 8
+    for _name, line in checker.CONTAINER_LINES:
+        assert not re.search(r"docker (?:run|pull|create)", line) or "@sha256:<digest>" in line, line
+
+
+# Every bypass a review of this checker found, and the forms next to them: workflow steps it must refuse.
+BYPASSES = (
+    # the first review's list (the client by path, with global options, another client, a nested shell, flow YAML)
+    '- {"uses":"actions/checkout@v4"}', '- {name: "a # b", uses: actions/checkout@v4}', '-\n        {uses: actions/checkout@v4}',
+    '- &x {"uses":"a/b@v4"}', "- run: docker --context x run postgres:16", "- run: /usr/bin/docker run postgres:16",
+    "- run: docker image pull postgres:16", "- run: podman run postgres:16", "- run: sh -c 'docker run postgres:16'",
+    "- run: docker --debug pull alpine", "- run: docker run --some-new-flag value postgres:16 true", "- run: docker run --rm",
+    '- run: docker run --rm "$IMAGE" true', "- run: docker container create --name x -e A=1 alpine",
+    '- run: |\n          echo "a # b"; docker run postgres:16',
+    # V1: a second command on the line, whatever joins it, and a command that is not run, create or pull
+    f"- run: docker run a@{DIGEST} && docker run postgres:16", f"- run: docker run a@{DIGEST}; docker pull postgres:16",
+    f"- run: docker pull a@{DIGEST} | docker load", f"- run: docker run a@{DIGEST} $(docker run postgres:16)",
+    f"- run: docker run a@{DIGEST} & podman pull x", "- run: docker compose up", "- run: docker buildx build -t x .",
+    "- run: skopeo copy docker://alpine dir:x", "- run: crane pull alpine x.tar", "- run: buildah from alpine",
+    # V2: a value that spans lines
+    "- run: echo\n          docker run postgres:16", "- run: 'echo\n          docker run postgres:16'",
+    '- run: "echo\n          docker run postgres:16"', "- run:\n          docker run postgres:16", "- run: >\n          docker\n          run postgres:16",
+    "- run: >-\n          docker\n          run postgres:16", "- run: |2\n          docker run postgres:16", "- run: |+\n          docker run postgres:16",
+    "- run: docker\n          run postgres:16", "- run: echo # x\n          docker run postgres:16", "- name: x\n          docker run postgres:16",
+    "- run: |\n          docker \\\n            run postgres:16", "- run: |\n          do\\\n          cker run postgres:16",
+    "- run: |\n          docker run postgres:16 \\\n\n", "- run:\n          - docker run postgres:16", '- run: "\\x64ocker run postgres:16"',
+    # split, quoted and upper-case names, a variable, eval, an env value, a script comment
+    "- run: do''cker run postgres:16", '- run: do""cker run postgres:16', "- run: d\\ocker run postgres:16", "- run: D=docker; $D run postgres:16",
+    "- run: eval 'docker run postgres:16'", "- run: DOCKER run postgres:16", "- env:\n          CMD: docker run postgres:16\n        run: $CMD",
+    "- run: |\n          # docker run alpine:3", "- name: docker run postgres:16", "- run: x\u2028docker run postgres:16",
+    # other YAML the two directories do not use
+    "- !!str run: x", "- ? run\n        : docker run x", '- "run": docker run x', "- run : docker run x", "- run: *x", "- <<: *x", "---", "- run:\techo",
+    "- [docker run x]", "- run: [docker run x", "- a: b: c", "- run: `x`", "- run: 'it''s'",
+)
+
+
+@pytest.mark.parametrize("step", BYPASSES)
+def test_every_known_bypass_is_refused(tmp_path, step):
+    root = _tree(tmp_path / "w", {".github/workflows/x.yml": _workflow(f"      {step}\n")})
+    problems = _problems(root)
+    assert problems and all(problem.endswith((checker.RULE_CONTAINER, checker.RULE_UNPARSED, checker.RULE_USES_TAG))
+                            for problem in problems), problems
+    # A Cloud Build config is read by the same forms.
+    root = _tree(tmp_path / "c", {"infra/cloudbuild/x.yaml": f"steps:\n      {step}\n"})
+    assert any(problem.startswith("infra/cloudbuild/x.yaml:") for problem in _problems(root)), step
+
+
+@pytest.mark.parametrize("step, line", [
+    ("- run: echo\n          more", 9), ("- run: 'echo'\n          more", 9), ("- run:\n          echo", 9),
+    ("- run: |2\n          echo", 8), ("- run: |+\n          echo", 8), ("- run: >\n          echo", 8),
+    ("- run: |\n          echo\x0bmore", 9), ("- run: echo\n          - more", 9), ("- run: echo\n          A: more", 9),
+    ("- echo\n          - more", 9),
+])
+def test_a_yaml_form_the_workflows_do_not_use_is_refused_whatever_it_names(tmp_path, step, line):
+    root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(f"      {step}\n")})
+    assert _problems(root)[:1] == [f".github/workflows/x.yml:{line}: {checker.RULE_UNPARSED}"]
+
+
+def test_a_reference_line_that_ends_in_a_backslash_hides_no_command(tmp_path):
+    steps = f"      - uses: actions/checkout@{SHA} # v7.0.0 \\\n      - run: docker run postgres:16\n"
+    root = _tree(tmp_path / "uses", {".github/workflows/x.yml": _workflow(steps)})
+    assert _problems(root) == [f".github/workflows/x.yml:9: {checker.RULE_CONTAINER}"]
+    # A YAML comment runs nothing: it may name a tool and continues nothing.
+    root = _tree(tmp_path / "comment", {".github/workflows/x.yml": _workflow("      # docker run \\\n      - run: echo ok # fine\n")})
+    assert _problems(root) == []
 
 
 @pytest.mark.parametrize("step", [
@@ -1800,15 +1927,6 @@ def test_a_reference_hidden_in_yaml_the_reader_cannot_read_fails_closed(tmp_path
     assert _problems(root) == [f"infra/cloudbuild/x.yaml:2: {checker.RULE_UNPARSED}"]
 
 
-@pytest.mark.parametrize("command", [
-    "docker --context x run postgres:16", "/usr/bin/docker run postgres:16", "podman run postgres:16",
-    "docker --debug pull postgres:16", "nerdctl pull postgres:16", 'echo "a # b"; docker run postgres:16',
-])
-def test_a_container_command_with_a_path_global_options_or_another_client_is_read(tmp_path, command):
-    root = _tree(tmp_path, {".github/workflows/x.yml": _workflow(f"      - run: |\n          {command}\n")})
-    assert _problems(root) == [f".github/workflows/x.yml:9: {checker.RULE_RUN_IMAGE}"]
-
-
 def test_the_ci_wrapper_digest_is_checked_and_proved():
     # CI-3's mutation: dropping the wrapper's digest from ci.yml is a --check failure, and the wrapper's image is one of
     # the pins --prove inspects.
@@ -1816,7 +1934,7 @@ def test_the_ci_wrapper_digest_is_checked_and_proved():
     service = yaml.safe_load(text)["jobs"]["api-postgres-driver"]["services"]["postgres"]["image"]
     assert [pin.reference for pin in checker.workflow_pins(".github/workflows/ci.yml", text)].count(service) == 2
     floating = checker.check_workflow(".github/workflows/ci.yml", text.replace(f"{service} %s", "postgres:16 %s"))
-    assert [violation.rule for violation in floating] == [checker.RULE_RUN_IMAGE]
+    assert [violation.rule for violation in floating] == [checker.RULE_CONTAINER]
 
 
 # --- Review fixes after C13: the tools install and pip itself (SC-11E-46) ---------------------------------------------

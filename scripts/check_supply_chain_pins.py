@@ -3,28 +3,44 @@
 --check (the default) reads a fixed file set and fails on every reference that floats:
 
   workflows      every `uses:` in .github/workflows/*.yml|yaml is `owner/repo[/path]@<40 lowercase hex>` followed by a
-                 `# vX.Y.Z` comment; a `./` local action is allowed; a `docker://` reference needs `@sha256:<64 hex>`.
-                 Every `image:` under a job's `services:` or `container:` (and an inline `container: <image>`) carries
-                 `@sha256:<64 hex>`. Every `docker run`, `docker create` and `docker pull` (also `docker container
-                 run|create`, `docker image pull`, by path, with global options, or by podman or nerdctl) in a `run:` script names its image, the first word after the
-                 known options, with `@sha256:<64 hex>`; an image from a shell variable, an option the checker does not
-                 know before the image, or no image is refused (fail closed).
+                 `# vX.Y.Z` comment; a `./.github/workflows/<file>` reusable workflow is allowed (its file is checked too)
+                 and any other `./` action is refused (its files are not read); a `docker://` reference needs
+                 `@sha256:<64 hex>`. Every `image:` under a job's `services:` or `container:` (and an inline
+                 `container: <image>`) carries `@sha256:<64 hex>`.
   Dockerfiles    every FROM of the fixed tuple DOCKERFILES carries `@sha256:<64 hex>`, except `FROM <an earlier stage
-                 alias>` and `FROM scratch`; a FROM whose image is substituted from an ARG is refused. So do the image
-                 of every COPY/ADD `--from=` and every RUN `--mount=...,from=` (an earlier stage alias or a stage index
-                 excepted; an ARG-substituted one refused) and a `# syntax=` parser directive's frontend image. A slice
-                 that adds a Dockerfile adds it to the tuple (a test fails on any tracked Dockerfile outside it).
+                 alias>` and `FROM scratch`; a FROM whose image is substituted from an ARG is refused. So does the image
+                 of a COPY `--from=` (an earlier stage alias excepted, an ARG-substituted one refused) and of a
+                 `# syntax=` parser directive. A slice that adds a Dockerfile adds it to the tuple (a test fails on any
+                 tracked Dockerfile outside it).
   Cloud Build    every `steps[].name` in infra/cloudbuild/*.yaml carries `@sha256:<64 hex>`; a tagless name floats. The
                  `images:` list holds the build's outputs, not inputs, and is not checked.
-  flow style     the reader reads block-style YAML. A line of a workflow (a `uses:` or `image:` key) or of a Cloud Build
-                 config (a `name:` key) that it cannot read as exactly that one block-style entry is refused as
-                 unparsed (fail closed), never skipped; so is every flow mapping, flow sequence holding one or left
-                 open, anchor, alias, tag, explicit key and escaped key in those files, whatever it names.
+  accepted forms Nothing is parsed to find out whether it is safe: what is not a form below is refused (fail closed).
+                 YAML (workflows and Cloud Build): each line outside a block scalar is blank, a comment, or dashes and then
+                 `key:`, `key: value` or a scalar item, where a value is one line: plain, quoted without escapes, a flow
+                 sequence of plain or quoted items, or a `|` or `>-` block header. So flow mappings, anchors, aliases,
+                 tags, explicit, quoted or spaced keys, escapes and values that continue on another line are refused.
+                 Container tools: every line of those files that names docker, podman, nerdctl, buildah, skopeo or crane
+                 (CONTAINER_WORD: in any case, as part of a word, with quotes and backslashes dropped and
+                 backslash-continued lines joined), wherever it stands (a script, its comment, an env value, a step name),
+                 is an exact line of the reviewed list CONTAINER_LINES, in the file the list names, or is itself a checked
+                 `uses:`, `image:`, `container:` or step `name:` reference. YAML comments are excepted.
+                 Dockerfiles: an instruction starts in column one with one of DOCKERFILE_INSTRUCTIONS (the ones the two
+                 files use, upper case); a backslash continues it on the next line, which is not blank and not a comment;
+                 FROM is `FROM <image>[ AS <alias>]`; COPY takes only `--chown=` and `--from=`; RUN takes no option; a
+                 `--mount` text, a heredoc, `# escape=` and any other parser directive are refused.
+                 Control characters, tabs and other line separators are refused in all three. A form or line that a
+                 change needs is added to the accepted set, or to CONTAINER_LINES, in that change, in review.
   :latest        no `image:` value or Cloud Build step name in a YAML file under infra/, and no image-shaped
                  `<host>/<path>:latest` token on a non-comment line of those files, ends in `:latest`. Markdown is not
                  read for this rule, and a secret version alias (`NAME=secret:latest`) is not an image reference.
                  infra/k8s/ is quarantined: its YAML is skipped while infra/k8s/README.md exists and says the manifests
                  are "not a deploy path" (production is Cloud Run); without that README its YAML is checked.
+
+What --check does not claim: it guards against accidental floating references and makes a new container command or file
+form visible in review. It is no defence against a committer who obfuscates a command (a tool name built from variables,
+decoded or downloaded, a script or program that a workflow or a RUN starts, an action's own code) or who edits this
+checker. It does not read scripts, docker-compose.yml, the arguments of a Cloud Build step beyond the container-tool rule,
+or what a pinned image or action fetches when it runs.
 
 A file whose name matches `*.env*` or `secret*` is never opened, wherever it lies. Every path printed is POSIX.
 
@@ -37,8 +53,8 @@ included) fail as a stale entry. The list is empty: every reference is pinned, a
   actions        `git ls-remote https://github.com/<owner>/<repo> refs/tags/<vX.Y.Z> refs/tags/<vX.Y.Z>^{}`: the peeled
                  commit of the commented tag (the tag's own commit when it is not annotated) equals the pinned SHA.
   images         `docker buildx imagetools inspect <repository>@sha256:<digest>` exits 0 for every digest-pinned FROM,
-                 COPY/ADD --from, RUN --mount from= or `# syntax=` image, workflow service, container, docker:// or
-                 run: script image and Cloud Build step image: the digest exists in that
+                 COPY --from or `# syntax=` image, workflow service, container or docker:// image, image of a
+                 CONTAINER_LINES line and Cloud Build step image: the digest exists in that
                  repository. It is not compared with the moving tag.
   A missing tag, a different commit or a missing digest fails. Exempted lines are not proved; they are listed.
   Transient reads: a read that times out (exit 124) or exits non-zero with a network error on stderr (a name that does
@@ -101,36 +117,33 @@ VERSION_COMMENT = re.compile(r"^v\d+\.\d+\.\d+\b")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 KEY = re.compile(r"""^(?P<key>"[^"]*"|'[^']*'|[A-Za-z0-9_./${}-]+)\s*:(?:\s+(?P<rest>.*)|\s*)$""")
 BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*$")
-# A reference key on a line (outside a block scalar and a comment) the reader must turn into an entry of that key: a key
-# in a flow collection, or any other form, is RULE_UNPARSED (fail closed). Quoted text not used as a key is ignored.
-REFERENCE_KEY = re.compile(r"""(?:^|[\s{\[,?-])["']?(?P<key>[A-Za-z]+)["']?\s*:(?=\s|$)""")
-QUOTED = re.compile(r"""(["'])(?:(?!\1).)*\1""")
-KEY_FOLLOWS = re.compile(r"\s*:")
-WORKFLOW_REFERENCE_KEYS = ("uses", "image")
-CLOUD_BUILD_REFERENCE_KEYS = ("name",)
-# A docker command in a workflow run: script that starts a container from an image or pulls one.
-# (also by path, with global options before the verb, or by the docker-compatible podman and nerdctl)
-DOCKER_COMMAND = re.compile(r"(?<![\w.-])(?:docker|podman|nerdctl)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+(?:(?:container|image)\s+)?(?P<verb>run|create|pull)(?=\s|$)(?P<rest>.*)")
-SHELL_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|[^\s"])+""")
-SHELL_SEPARATORS = ("&&", "||", ";", "|", ">", "<", "&")
-# Options of docker run/create/pull: those that take the next word as their value, and those that take none. Any other
-# option before the image is RULE_RUN_UNPARSED (fail closed), so the image is never misread.
-DOCKER_VALUE_OPTIONS = frozenset((
-    "-a", "-c", "-e", "-h", "-l", "-m", "-p", "-u", "-v", "-w", "--add-host", "--annotation", "--attach", "--blkio-weight",
-    "--cap-add", "--cap-drop", "--cgroup-parent", "--cgroupns", "--cidfile", "--cpu-shares", "--cpus", "--cpuset-cpus",
-    "--cpuset-mems", "--device", "--dns", "--dns-option", "--dns-search", "--entrypoint", "--env", "--env-file", "--expose",
-    "--gpus", "--group-add", "--health-cmd", "--health-interval", "--health-retries", "--health-start-period",
-    "--health-timeout", "--hostname", "--ip", "--ip6", "--ipc", "--label", "--label-file", "--link", "--log-driver",
-    "--log-opt", "--mac-address", "--memory", "--memory-reservation", "--memory-swap", "--mount", "--name", "--net",
-    "--network", "--network-alias", "--pid", "--platform", "--publish", "--pull", "--restart", "--runtime",
-    "--security-opt", "--shm-size", "--stop-signal", "--stop-timeout", "--storage-opt", "--sysctl", "--tmpfs", "--ulimit",
-    "--user", "--userns", "--uts", "--volume", "--volumes-from", "--workdir",
-))
-DOCKER_FLAG_OPTIONS = frozenset((
-    "-d", "-i", "-t", "-it", "-ti", "-q", "-P", "--rm", "--detach", "--init", "--interactive", "--tty", "--privileged",
-    "--read-only", "--publish-all", "--quiet", "--all-tags", "--no-healthcheck", "--disable-content-trust",
-    "--oom-kill-disable",
-))
+# The one accepted shape of a workflow or Cloud Build line outside a block scalar (module docstring, "accepted forms").
+PLAIN_KEY = re.compile(r"^(?P<key>[A-Za-z0-9_.-]+):(?: +(?P<rest>.*))?$")
+BLOCK_HEADERS = ("|", ">-")
+QUOTED_VALUE = r"""(?:"[^"\\]*"|'[^']*')"""
+PLAIN_ITEM = r"[A-Za-z0-9_./=$-][A-Za-z0-9_./=@$-]*"
+FLOW_SEQUENCE = rf"\[ *(?:(?:{QUOTED_VALUE}|{PLAIN_ITEM})(?: *, *(?:{QUOTED_VALUE}|{PLAIN_ITEM}))*)? *\]"
+PLAIN_VALUE = r"""(?![-?:](?: |$)|---|\.\.\.)[^\s\[\]{}&*!|>'"%@`,#](?:(?!:(?: |$)| #).)*"""
+VALUE = re.compile(rf"^(?:{QUOTED_VALUE}|{FLOW_SEQUENCE}|{PLAIN_VALUE})(?: +#.*)?$")
+ODD_CHARACTER = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
+CONTAINER_WORD = re.compile(r"docker|podman|nerdctl|buildah|skopeo|crane", re.IGNORECASE)
+# Every line of a workflow or Cloud Build config that names a container tool and is not a checked reference, reviewed, as
+# (file, exact line without its indentation); <digest> stands for 64 hex digits, and an image it ends is a pin.
+CONTAINER_LINES: tuple[tuple[str, str], ...] = (
+    (".github/workflows/ci.yml", "- run: python scripts/scan_boundary.py --repo --docker-context apps/api/Dockerfile:. --docker-context apps/frontend/Dockerfile:apps/frontend --report boundary-scan.json"),
+    (".github/workflows/ci.yml", "- run: docker build -f apps/api/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-api-scan:ci ."),
+    (".github/workflows/ci.yml", "- run: docker save qcai-api-scan:ci -o api-image.tar"),
+    (".github/workflows/ci.yml", r'''printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16@sha256:<digest> %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"'''),
+    ("infra/cloudbuild/api-image.yaml", "- apps/api/Dockerfile"),
+    ("infra/cloudbuild/api-image.yaml", "- us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-api:${_GIT_SHA}"),
+    ("infra/cloudbuild/frontend-image.yaml", "- Dockerfile"),
+    ("infra/cloudbuild/frontend-image.yaml", "- us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-frontend:${_GIT_SHA}"),
+)
+DOCKERFILE_INSTRUCTIONS = frozenset(("FROM", "ARG", "ENV", "WORKDIR", "RUN", "COPY", "USER", "EXPOSE", "CMD"))
+FROM_LINE = re.compile(r"^FROM (?P<image>\S+)(?: AS (?P<alias>[a-z][a-z0-9_.-]*))?$")
+COPY_OPTION = re.compile(r"^--(?:chown=[A-Za-z0-9_:.-]+|from=(?P<image>[A-Za-z0-9_./:@${}-]+))$")
+LOCAL_WORKFLOW = re.compile(r"^\./\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
+DIRECTIVE = re.compile(r"^#(?:!|\s*\w+\s*=)")
 SYNTAX_DIRECTIVE = re.compile(r"^#\s*syntax\s*=\s*(?P<image>\S+)\s*$", re.IGNORECASE)
 LATEST_IMAGE_TOKEN = re.compile(r"(?<![\w./${}-])[A-Za-z0-9][A-Za-z0-9._-]*(?::\d+)?(?:/[A-Za-z0-9._${}-]+)+:latest(?![\w.-])")
 
@@ -142,14 +155,13 @@ RULE_FROM = "FROM: base image without an @sha256 digest"
 RULE_FROM_ARG = "FROM: image substituted from an ARG"
 RULE_STEP_IMAGE = "Cloud Build step image without an @sha256 digest"
 RULE_LATEST = ":latest image reference under infra/"
-RULE_UNPARSED = "unparsed reference: use block-style YAML"
-RULE_COPY_FROM = "COPY/ADD --from: external image without an @sha256 digest"
-RULE_MOUNT_FROM = "RUN --mount from=: external image without an @sha256 digest"
-RULE_IMAGE_ARG = "--from or from= image substituted from an ARG"
+RULE_UNPARSED = "YAML line outside the accepted block-style forms"
+RULE_COPY_FROM = "COPY --from: external image without an @sha256 digest"
+RULE_IMAGE_ARG = "--from image substituted from an ARG"
 RULE_SYNTAX = "# syntax= directive: frontend image without an @sha256 digest"
-RULE_RUN_IMAGE = "docker run/create/pull in a run: script without an @sha256 image digest"
-RULE_RUN_ARG = "docker run/create/pull in a run: script with an image substituted from a variable"
-RULE_RUN_UNPARSED = "docker run/create/pull in a run: script the checker cannot read: use the known options"
+RULE_DOCKERFILE_FORM = "Dockerfile line outside the accepted forms"
+RULE_CONTAINER = "container tool named on a line that is not in the reviewed CONTAINER_LINES"
+RULE_USES_LOCAL = "uses: local action (its files are not read)"
 RULE_README = f"{QUARANTINE_README} is missing or does not say '{QUARANTINE_PHRASE}'"
 RULE_MISSING = "listed Dockerfile is missing"
 
@@ -247,12 +259,13 @@ def yaml_entries(text: str, blocks: dict[int, list[tuple[int, str]]] | None = No
     """The `key: value` lines of a YAML document with the keys above each one, read by indentation. Block scalar
     content (after `|` or `>`) is not read as keys; with `blocks`, it is collected there as (line, text) under the line
     of the entry whose value it is. Enough YAML for workflows and Cloud Build configs; no library. A line it cannot read
-    as a block-style entry is skipped here; unparsed_references() makes each such reference line a violation."""
+    as a block-style entry is skipped here; read_lines() makes each such line of a
+    workflow or Cloud Build config a violation."""
     entries: list[Entry] = []
     stack: list[tuple[int, str]] = []
     block: int | None = None
     owner = 0
-    for number, raw in enumerate(text.splitlines(), start=1):
+    for number, raw in enumerate(text.split("\n"), start=1):
         stripped = raw.strip()
         indent = len(raw) - len(raw.lstrip(" "))
         if block is not None:
@@ -290,111 +303,89 @@ def _code_part(line: str) -> str:
     return line[: match.start()] if match else line
 
 
-def _unreadable(raw: str) -> bool:
-    """True when the line's item or value is a flow mapping, a flow sequence that holds one or does not close on the line,
-    an anchor, alias, tag or explicit key, or its key is a quoted one with an escape."""
-    content = raw.strip()
-    if not content or content.startswith("#"):
-        return False
-    while content.startswith("- "):
-        content = content[2:].lstrip(" ")
-    if content.startswith(("{", "&", "*", "!", "? ")):
-        return True
-    match = KEY.match(content)
-    if match and match["key"].startswith('"') and "\\" in match["key"]:
-        return True
-    if not match and content[0] not in "\"'" and re.search(r":\s+[{\[&*!]", content):  # a key this reader does not know
-        return True
-    value = (match["rest"] or "").strip() if match else content
-    if value.startswith("["):
-        code = QUOTED.sub("", value)
-        return "{" in value or "]" not in code
-    return value.startswith(("{", "&", "*", "!"))
-
-
-def unparsed_references(text: str, keys: tuple[str, ...]) -> list[tuple[int, str]]:
-    """(line, text) of every line, outside block scalars and comments, that names one of `keys` as a key but is not read
-    as exactly one block-style entry of that key with a plain or quoted value (flow style, two keys on a line ...), and
-    of every line, whatever it names, with YAML this reader cannot see into (_unreadable)."""
-    blocks: dict[int, list[tuple[int, str]]] = {}
-    by_line = {entry.line: entry for entry in yaml_entries(text, blocks)}
-    inside = {number for lines in blocks.values() for number, _raw in lines}
-    found = []
-    for number, raw in enumerate(text.splitlines(), start=1):
-        if number in inside:
+def read_lines(text: str) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """(scanned, refused) lines of a workflow or Cloud Build config, each (line, text). Scanned: every line but the blank
+    ones and the YAML comments. Refused: every line outside a block scalar that is not an accepted form, and every line
+    anywhere with a control character. A value ends on its line: a line indented under one is refused."""
+    scanned, refused = [], []
+    block: int | None = None  # the column of the key whose block scalar is being read
+    closed: int | None = None  # the column the next line may not be indented past: the last value's key or dash
+    for number, raw in enumerate(text.split("\n"), start=1):
+        content = raw.strip()
+        odd = bool(ODD_CHARACTER.search(raw))
+        if not content and not odd:
             continue
-        if _unreadable(raw):
-            found.append((number, raw.strip()))
+        indent = len(raw) - len(raw.lstrip(" "))
+        if block is not None and indent > block:
+            scanned.append((number, raw))
+            if odd:
+                refused.append((number, content))
             continue
-        code = _code_part(raw)  # quoted text is dropped unless it is a key (read left to right, one quote at a time)
-        code = QUOTED.sub(lambda quoted: quoted[0] if KEY_FOLLOWS.match(code, quoted.end()) else "", code).strip()
-        named = [match["key"] for match in REFERENCE_KEY.finditer(code) if match["key"] in keys]
-        if not named:
+        block = None
+        if content.startswith("#") and not odd:
             continue
-        entry = by_line.get(number)
-        if len(named) != 1 or entry is None or entry.key != named[0] or entry.value.startswith(("{", "[")):
-            found.append((number, raw.strip()))
-    return found
+        scanned.append((number, raw))
+        accepted = not odd and (closed is None or indent <= closed)
+        owner, rest, dashed = indent, content, False
+        while rest == "-" or rest.startswith("- "):
+            owner, dashed = len(raw.rstrip()) - len(rest), True
+            rest = rest[1:].lstrip(" ")
+        key = PLAIN_KEY.match(rest)
+        value = rest
+        if key:
+            owner = len(raw.rstrip()) - len(rest)
+            value = (key["rest"] or "").strip()
+            value = "" if value.startswith("#") else value
+        elif not dashed:
+            accepted = False
+        closed = None
+        if key and re.sub(r" +#.*$", "", value) in BLOCK_HEADERS:
+            block = owner
+        elif value:
+            accepted = accepted and bool(VALUE.match(value))
+            closed = owner
+        if not accepted:
+            refused.append((number, content))
+    return scanned, refused
 
 
-def _run_scripts(text: str):
-    """(entry, job or "workflow", [(line, shell line)]) for every `run:` of a workflow: a one-line value, or the lines of
-    its block scalar with backslash-continued lines joined (each at its first line). Only a whole-line shell comment is
-    dropped: a '#' later in a line may stand inside quotes, so the rest of the line is read (fail closed)."""
-    blocks: dict[int, list[tuple[int, str]]] = {}
-    for entry in yaml_entries(text, blocks):
-        if entry.key != "run":
+def _container_line(path: str, text: str) -> bool:
+    """True when `text` is, in the file `path`, a line of the reviewed list."""
+    return any(path == name and re.fullmatch("[0-9a-f]{64}".join(map(re.escape, line.split("<digest>"))), text)
+               for name, line in CONTAINER_LINES)
+
+
+def container_lines(path: str, text: str, checked: set[int]) -> list[tuple[int, str, bool]]:
+    """(line, text, reviewed) for every scanned line that names a container tool, except the lines `checked` as
+    references. Backslash-continued lines are one line; quotes and backslashes do not split a name."""
+    joined: list[tuple[int, str]] = []
+    continues = False
+    for number, raw in read_lines(text)[0]:
+        if number in checked:  # a reference line: checked on its own, and it continues nothing
+            continues = False
             continue
-        section = entry.parents[1] if len(entry.parents) > 1 and entry.parents[0] == "jobs" else "workflow"
-        raw_lines = blocks.get(entry.line, []) if BLOCK_SCALAR.match(entry.value) else [(entry.line, entry.value)]
-        lines, pending, start = [], "", 0
-        for number, raw in raw_lines:
-            code = "" if raw.lstrip().startswith("#") else raw.rstrip()
-            if not pending:
-                start = number
-            if code.endswith("\\"):
-                pending += code[:-1] + " "
-                continue
-            lines.append((start, pending + code))
-            pending = ""
-        if pending:
-            lines.append((start, pending))
-        yield entry, section, lines
+        line = raw.strip()
+        if continues:
+            joined[-1] = (joined[-1][0], joined[-1][1][:-1] + line)
+        else:
+            joined.append((number, line))
+        continues = line.endswith("\\")
+    return [(number, line, _container_line(path, line)) for number, line in joined
+            if CONTAINER_WORD.search(re.sub(r"[\"'\\]", "", line))]
 
 
-def docker_images(line: str) -> list[tuple[str | None, str | None]]:
-    """(image, None) or (None, rule) for each `docker run|create|pull` of a shell line: the image is the first word after
-    the command's options; an unknown option before it, or no image, is RULE_RUN_UNPARSED (fail closed)."""
-    found = []
-    for match in DOCKER_COMMAND.finditer(line):
-        words = SHELL_TOKEN.findall(match["rest"])
-        image, rule, index = None, RULE_RUN_UNPARSED, 0
-        while index < len(words):
-            word = words[index]
-            if word.startswith(SHELL_SEPARATORS):
-                break
-            if word.startswith("-"):
-                name = word.split("=", 1)[0]
-                if name in DOCKER_VALUE_OPTIONS:
-                    index += 1 if "=" in word else 2
-                    continue
-                if name in DOCKER_FLAG_OPTIONS and "=" not in word:
-                    index += 1
-                    continue
-                break
-            image = _unquote(word)
-            rule = RULE_RUN_ARG if "$" in image else (None if DIGEST.search(image) else RULE_RUN_IMAGE)
-            break
-        found.append((image if rule is None else None, rule))
-    return found
+def _form_violations(path: str, text: str, section: str, checked: set[int]) -> list[Violation]:
+    """The lines of a workflow or Cloud Build config outside the accepted YAML forms or the reviewed container lines."""
+    refused = read_lines(text)[1]
+    numbers = {number for number, _line in refused}
+    found = [Violation(path, number, section, line, RULE_UNPARSED) for number, line in refused]
+    return found + [Violation(path, number, section, line, RULE_CONTAINER)
+                    for number, line, reviewed in container_lines(path, text, checked) if not reviewed and number not in numbers]
 
 
-def _workflow_run_images(text: str):
-    """(line, job or "workflow", shell line, image or None, rule or None) for each docker image a run: script names."""
-    for _entry, section, lines in _run_scripts(text):
-        for number, line in lines:
-            for image, rule in docker_images(line):
-                yield number, section, line.strip(), image, rule
+def _container_pins(path: str, text: str, checked: set[int]) -> list[Pin]:
+    return [Pin(path, number, "image", image) for number, line, reviewed in container_lines(path, text, checked) if reviewed
+            for image in re.findall(r"\S+@sha256:[0-9a-f]{64}(?![0-9a-f])", line)]
 
 
 def _workflow_references(text: str):
@@ -411,15 +402,16 @@ def _workflow_references(text: str):
 
 
 def check_workflow(path: str, text: str) -> list[Violation]:
-    found = [Violation(path, number, "workflow", line, RULE_UNPARSED) for number, line in unparsed_references(text, WORKFLOW_REFERENCE_KEYS)]
-    found += [Violation(path, number, section, line, rule) for number, section, line, _image, rule in _workflow_run_images(text) if rule]
+    checked = {entry.line for entry, _section, _kind in _workflow_references(text)}
+    found = _form_violations(path, text, "workflow", checked)
     for entry, section, kind in _workflow_references(text):
         value = entry.value
         if kind == "image":
             if not DIGEST.search(value):
                 found.append(Violation(path, entry.line, section, entry.text, RULE_SERVICE_IMAGE))
         elif value.startswith("./"):
-            continue
+            if not LOCAL_WORKFLOW.match(value):
+                found.append(Violation(path, entry.line, section, entry.text, RULE_USES_LOCAL))
         elif value.startswith("docker://"):
             if not DIGEST.search(value):
                 found.append(Violation(path, entry.line, section, entry.text, RULE_USES_DOCKER))
@@ -440,92 +432,91 @@ def workflow_pins(path: str, text: str) -> list[Pin]:
             found.append(Pin(path, entry.line, "image", value[len("docker://"):]))
         elif kind == "uses" and SHA_PIN.match(value) and entry.comment and VERSION_COMMENT.match(entry.comment):
             found.append(Pin(path, entry.line, "action", value, VERSION_COMMENT.match(entry.comment).group(0)))
-    found += [Pin(path, number, "image", image) for number, _section, _line, image, rule in _workflow_run_images(text) if not rule]
+    found += _container_pins(path, text, {entry.line for entry, _section, _kind in _workflow_references(text)})
     return sorted(found, key=lambda pin: pin.line)
 
 
-def _logical_lines(text: str) -> list[tuple[int, str]]:
-    """Dockerfile instructions with their first line number; a trailing backslash joins the next line."""
-    lines, pending, start = [], "", 0
-    for number, raw in enumerate(text.splitlines(), start=1):
-        stripped = raw.rstrip()
-        if stripped.lstrip().startswith("#"):  # a comment continues nothing and ends no continued instruction
+def _dockerfile_lines(text: str) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """(instructions, refused), each (line, text): the instructions with their continued lines joined as the builder joins
+    them (the backslash and the line end go, nothing is added), and what is outside the accepted forms."""
+    instructions, refused = [], []
+    pending, start = None, 0
+    for number, raw in enumerate(text.split("\n"), start=1):
+        skipped = not raw.strip() or raw.lstrip().startswith("#")
+        ended = raw.rstrip()
+        if ODD_CHARACTER.search(raw) or (skipped and pending is not None) or ended.endswith("\\\\") or (
+                ended != raw and ended.endswith("\\")):
+            refused.append((number, raw.strip()))
+        if skipped:  # inside a continuation: refused above; the instruction is still read to its end
             continue
-        if not pending:
-            start = number
-        if stripped.endswith("\\"):
-            pending += stripped[:-1] + " "
+        if pending is None:
+            pending, start = "", number
+        pending += raw
+        if pending.endswith("\\"):
+            pending = pending[:-1]
             continue
-        lines.append((start, pending + stripped))
-        pending = ""
-    if pending:
-        lines.append((start, pending))
-    return lines
-
-
-def _external(image: str, aliases: set[str], rule: str) -> tuple[str, str | None]:
-    """(kind, rule) of an image a COPY/ADD --from= or a RUN --mount from= names: "stage" for an earlier stage alias or a
-    stage index, "arg" for an ARG-substituted one, else "base" with `rule`."""
-    if "$" in image:
-        return "arg", RULE_IMAGE_ARG
-    if image.isdigit() or image.lower() in aliases:
-        return "stage", None
-    return "base", rule
+        instructions.append((start, pending.rstrip()))
+        pending = None
+    if pending is not None:
+        refused.append((start, pending.strip()))
+    return instructions, refused
 
 
 def _dockerfile_images(text: str):
     """(line, section, text, image, kind, rule) for every image a Dockerfile names: the `# syntax=` parser directive
-    (section "directive"), every FROM (section: its stage alias or "stage N"), every COPY/ADD --from= and every RUN
-    --mount from= (section "stage N" of the stage they are in). kind is "arg" for an ARG-substituted image, "stage" for
-    scratch, an earlier stage alias or a stage index, else "base"; rule is the violation an unpinned one breaks."""
-    for number, raw in enumerate(text.splitlines(), start=1):  # parser directives: comment lines before any instruction
+    (section "directive"), every FROM (section: its stage alias or "stage N") and every COPY --from= (section "stage N" of
+    the stage it is in), and for every line outside the accepted forms (kind "form"). kind is "arg" for an ARG-substituted
+    image, "stage" for scratch or an earlier stage alias, else "base"; rule is the violation an unpinned one breaks."""
+    for number, raw in enumerate(text.split("\n"), start=1):  # the comments before the first instruction
         stripped = raw.strip()
         if stripped and not stripped.startswith("#"):
             break
         directive = SYNTAX_DIRECTIVE.match(stripped)
         if directive:
             yield number, "directive", stripped, directive["image"], "base", RULE_SYNTAX
+        elif DIRECTIVE.match(stripped):
+            yield number, "directive", stripped, "", "form", RULE_DOCKERFILE_FORM
+    instructions, refused = _dockerfile_lines(text)
+    for number, line in refused:
+        yield number, "document", line, "", "form", RULE_DOCKERFILE_FORM
     aliases: set[str] = set()
+    current: str | None = None  # the open stage's alias, usable from the next stage on
     stage = 0
-    for number, line in _logical_lines(text):
-        words = line.split()
-        if words and words[0].upper() == "ONBUILD":
-            words = words[1:]
-        if not words or words[0].startswith("#"):
-            continue
-        instruction = words[0].upper()
-        if instruction == "FROM":
+    for number, line in instructions:
+        section = f"stage {stage}"
+        instruction, _, rest = line.partition(" ")
+        from_line = FROM_LINE.match(line)
+        if instruction not in DOCKERFILE_INSTRUCTIONS or "<<" in line or "--mount" in line.lower() or (
+                (instruction == "FROM") != bool(from_line)) or (instruction == "RUN" and rest.lstrip().startswith("--")):
+            yield number, section, line.strip(), "", "form", RULE_DOCKERFILE_FORM
+        elif from_line:
             stage += 1
-            arguments = [word for word in words[1:] if not word.startswith("--")]
-            image = arguments[0] if arguments else ""
-            alias = arguments[2] if len(arguments) >= 3 and arguments[1].upper() == "AS" else None
+            if current:
+                aliases.add(current)
+            image, current = from_line["image"], from_line["alias"]
             if "$" in image:
                 kind, rule = "arg", RULE_FROM_ARG
-            elif image.lower() == "scratch" or image.lower() in aliases:
+            elif image == "scratch" or image in aliases:
                 kind, rule = "stage", None
             else:
                 kind, rule = "base", RULE_FROM
-            yield number, alias or f"stage {stage}", line.strip(), image, kind, rule
-            if alias:
-                aliases.add(alias.lower())
-        elif instruction in ("COPY", "ADD"):
-            for word in words[1:]:
-                if word.startswith("--from="):
-                    image = word.removeprefix("--from=")
-                    yield (number, f"stage {stage}", line.strip(), image, *_external(image, aliases, RULE_COPY_FROM))
-        elif instruction == "RUN":
-            for word in words[1:]:
-                if word.startswith("--mount="):
-                    for option in word.removeprefix("--mount=").split(","):
-                        key, _, value = option.partition("=")
-                        if key == "from":
-                            yield (number, f"stage {stage}", line.strip(), value, *_external(value, aliases, RULE_MOUNT_FROM))
+            yield number, current or f"stage {stage}", line, image, kind, rule
+        elif instruction == "COPY":
+            for word in (word for word in rest.split() if word.startswith("--")):
+                option = COPY_OPTION.match(word)
+                image = option["image"] if option else None
+                if not option:
+                    yield number, section, line, "", "form", RULE_DOCKERFILE_FORM
+                elif image and "$" in image:
+                    yield number, section, line, image, "arg", RULE_IMAGE_ARG
+                elif image:
+                    yield number, section, line, image, "stage" if image in aliases else "base", RULE_COPY_FROM
 
 
 def check_dockerfile(path: str, text: str) -> list[Violation]:
     found = []
     for number, section, line, image, kind, rule in _dockerfile_images(text):
-        if kind == "arg" or (kind == "base" and not DIGEST.search(image)):
+        if kind in ("arg", "form") or (kind == "base" and not DIGEST.search(image)):
             found.append(Violation(path, number, section, line, rule))
     return found
 
@@ -539,8 +530,8 @@ def check_infra_yaml(path: str, text: str) -> list[Violation]:
     found = []
     cloud_build = path.startswith(CLOUD_BUILD_DIRECTORY + "/")
     if cloud_build:
-        found += [Violation(path, number, "steps", line, RULE_UNPARSED)
-                  for number, line in unparsed_references(text, CLOUD_BUILD_REFERENCE_KEYS)]
+        steps = {entry.line for entry in yaml_entries(text) if entry.key == "name" and entry.parents == ("steps",)}
+        found += _form_violations(path, text, "steps", steps)
     for entry in yaml_entries(text):
         if cloud_build and entry.key == "name" and entry.parents == ("steps",):
             if not DIGEST.search(entry.value):
@@ -550,7 +541,7 @@ def check_infra_yaml(path: str, text: str) -> list[Violation]:
         elif entry.key == "image" and entry.value.endswith(":latest"):
             found.append(Violation(path, entry.line, entry.parents[0] if entry.parents else "document", entry.text, RULE_LATEST))
     flagged = {violation.line for violation in found if violation.rule == RULE_LATEST}
-    for number, raw in enumerate(text.splitlines(), start=1):
+    for number, raw in enumerate(text.split("\n"), start=1):
         if number not in flagged and LATEST_IMAGE_TOKEN.search(_code_part(raw)):
             found.append(Violation(path, number, "document", raw.strip(), RULE_LATEST))
     return found
