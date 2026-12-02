@@ -50,7 +50,7 @@ AC_11_3_OPEN = (
     "register v2 (11-B)",
     "the inventory gate (11-B)",
     "check_source_fidelity.py --require-zero as a CI step (11-B; DI-105)",
-    "Q-11: other DOCX-source discrepancies are not known (DI-105)",
+    "Q-11: other DOCX-source discrepancies are unresolved (DI-105)",
 )
 AC_11_3_MISMATCHES = "zero DOCX mismatches: the correction at source is the Content Owner's (D-16; DI-105)"
 
