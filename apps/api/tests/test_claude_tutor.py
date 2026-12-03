@@ -500,14 +500,16 @@ def _blocking_client(released: threading.Event) -> FakeAnthropicClient:
 def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
     """N5: the deadline counts from when the turn's request arrived (turn_clock), not from the call's gates, so time
     spent in retrieval before the call is taken off the wait for Claude."""
-    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 1.0)
+    # 3 s with 1 s of retrieval: the call still starts on a slow CI runner (2 s of margin for the counters and the
+    # database), and a wait counted from the call (1 s + 3 s) would be told from one counted from the turn (3 s).
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 3.0)
     released = threading.Event()
     client = _blocking_client(released)
     service = _service(client=client)
     search = service.retrieval_engine.search
 
     def slow_search(*args, **kwargs):
-        time.sleep(0.8)
+        time.sleep(1.0)
         return search(*args, **kwargs)
 
     monkeypatch.setattr(service.retrieval_engine, "search", slow_search)
@@ -517,9 +519,9 @@ def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
         elapsed = time.monotonic() - started
     finally:
         released.set()
-    # Retrieval (0.8 s) and the Claude wait together end at the 1 s deadline, not 0.8 s + 1 s.
+    # Retrieval (1 s) and the Claude wait together end at the 3 s deadline, not 1 s + 3 s.
     assert response.provider == "none" and len(client.calls) == 1
-    assert elapsed < 1.5
+    assert 3.0 <= elapsed < 3.6
 
     # With the whole budget spent before the call, nothing is sent and no counter is taken.
     turns = MemoryTurns()
@@ -527,7 +529,7 @@ def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
     budget = MemoryBudget()
     outcome = claude_tutor.answer(QUESTION, PASSAGES, principal="principal-1", settings=OPEN, claude=GROUNDED,
                                   secrets=Secrets(), client_factory=late.factory, budget=budget, turns=turns, now=NOW,
-                                  started=time.monotonic() - 1.5)
+                                  started=time.monotonic() - 3.5)
     assert outcome is None and late.calls == [] and budget.reserved == []
 
 

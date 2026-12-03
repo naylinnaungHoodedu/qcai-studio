@@ -5166,7 +5166,7 @@
       "test_a_stream_blocked_before_its_first_event_is_abandoned_at_the_deadline": "0663bc851cdfd91984c6d05198bcac16fc6c8945afa16018beb5326f968b58c3",
       "test_a_call_blocked_before_the_stream_opens_is_abandoned_at_the_deadline": "60e34959ad7b4f3ba457ab821b6be90009b61fe7082be95330ff1743d163b91b",
       "_blocking_client": "4fd99a66a82449bb2febe27fe8d92f8b1d80e2cc38bf756f8e165c27d62daab4",
-      "test_slow_retrieval_shortens_the_claude_wait": "6bb979a085d51962f3eb45f2a6f05902f72f32ed94beaa92fa28210cb2b88dfe",
+      "test_slow_retrieval_shortens_the_claude_wait": "0f7b36f5c2c84b508532618eaa1f2c7b390d0773e42a2418d4e85d3aebb35521",
       "test_the_tutor_route_starts_the_turn_clock_when_the_request_arrives": "2245eeca5f3bee84839a6df25d3d96dd6df80c950a235ee71b8ef77a72e8d002",
       "test_the_gates_are_read_again_just_before_dispatch": "a0c53eacd6a7cddb215135a0da71dd979e7ffa015f247c857a7a136c3d7c918e",
       "test_the_sdk_client_makes_no_retry_and_bounds_each_wait": "55d0c3dd4102a86b5991de0e5a81b60d8a276e36f2880b7b8a8f0713fc42649b",
