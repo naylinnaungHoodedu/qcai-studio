@@ -1,7 +1,7 @@
 {
  "report": "qcai-source-fidelity-report",
  "format_version": 2,
- "register_sha256": "06a21dddf09cbcc59f746f019928d110318f5ea33a5431724be2f3116e225684",
+ "register_sha256": "73b7bfbccb3bb212a0ebdf6f9fd99803b55d5620028c169219463fa42a48f6fd",
  "docx": [
   {
    "path": "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
