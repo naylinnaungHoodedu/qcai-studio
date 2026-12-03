@@ -5680,7 +5680,16 @@
       "test_reading_rate_must_be_answered_by_the_draft_and_its_citation": "61c8fea7451620c2e682524f1b5f9997593ef8b62db36bf527c370af08840658",
       "test_lookup_cannot_substitute_another_percentage_after_register_rendering": "8268e5a9134dfb136009476dde8c938cef5f9292585a2cbac547333ac94c92ca",
       "test_the_reading_prompt_digest_is_the_one_the_reader_registered": "d14b08bdc7c1aec3f837d84a02577c3fa8a7f5041ba7d9a69c568deb70e84265",
-      "test_course_reading_preserves_metrics_methods_and_comparison_direction": "a0601c879d0d7becc488a48d617e62ae70e218e65fb118cffe6d6ffe1ad4c597"
+      "test_course_reading_preserves_metrics_methods_and_comparison_direction": "047ea43e6ca39ef2e0a4a65d70eeb381888f161d5afc795b89254972e7fef796",
+      "test_solver_role_venue_and_hardware_comparison_are_citable": "39c0763797cbc15cc0a18d9bef7dda53a7559fae2492b8b9d2832f8617ac4c6a"
+    },
+    "test_spans.py": {
+      "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
+      "test_every_span_is_its_offsets_in_the_canonical_text": "470365eeab7c1840788697c9a3182306055c6046c1b5ffcec31a656538147886",
+      "test_the_library_versions_are_read_through_importlib_metadata": "3ffbbb18d14a9d75409d3d5698fe28a767ac19ede581b6a86c9a66a414b33217",
+      "test_the_span_id_hashes_exactly_scheme_item_offsets_and_content_hash": "73b1b0f751cae510429554372a5c97b89e0062a99e379399ef2f1be97f192b40",
+      "test_item_version_corpus_version_and_lesson_slugs_do_not_enter_the_id": "0dc26c798ea1538b84dfb94c30e526ea3d6cce6b087753c4b333fce0f21befe5",
+      "test_legacy_keys_are_the_lexical_and_semantic_display_excerpts": "3e43b5f9aa0e8cf1cc13919ee27a1268bee522ac3f85ad700f5f25882b770f7e"
     }
   },
   "removed_on_main": [],

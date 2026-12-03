@@ -261,7 +261,18 @@ def test_course_reading_preserves_metrics_methods_and_comparison_direction():
     readings = _service().claude_passages("Compare the E5-V QUBISS result to COINCIDE on MME cognition and perception.")
     result = next(p for _, p in readings if "experimental results" in p.section_title)
     assert "349" in result.text and "286" in result.text and "1,336" in result.text and "1,504" in result.text
-    assert "349 versus 286" in result.text and "1,336 versus 1,504" in result.text
+    assert "higher on cognition (349 versus 286)" in result.text
+    assert "lower on perception (1,336 versus 1,504)" in result.text
     assert "higher" in result.text and "lower" in result.text and "Table 1" in result.text
     # The locator names Table 1's pages ("2026" in the title also contains "20", so the page range itself is checked).
     assert "19–20" in result.section_title and "E5-V" in result.text
+
+
+def test_solver_role_venue_and_hardware_comparison_are_citable():
+    service = _service()
+    method = service.claude_passages("How does the Singapore workshop distinguish the ALM controller from its solver?")
+    assert any(all(x in p.text for x in ("Singapore", "augmented Lagrangian method", "classical loop",
+                                         "simulated VQE", "future work")) for _, p in method)
+    devices = service.claude_passages("Compare the processors in the graph-shrinking paper.")
+    assert any(all(x in p.text for x in ("Condor (1,121", "Helios (98)", "more qubits than Helios", "PDF p. 43"))
+               for _, p in devices)

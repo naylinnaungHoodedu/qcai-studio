@@ -93,12 +93,13 @@ COURSE_READINGS: dict[str, list[tuple[str, str, str]]] = {
         (
             "QUBISS · experimental results on MME benchmarks and comparison baseline",
             "QC+AI 2026 proceedings, PDF pp. 10, 12 and 19–20",
-            "MME-C is the cognition score and MME-P is the perception score. Higher is better on each measure. "
-            "Interpret each QUBISS score against COINCIDE on that same measure. With the E5-V feature extractor, "
-            "QUBISS scored higher on cognition (349 versus 286) and lower on perception (1,336 versus 1,504). These "
-            "are benchmark points, not percentage gains (Table 1, PDF p. 20). For LLaVA v1.5 the paper describes a "
-            "one-fifth (20%) selection budget on the roughly 665,000-example instruction dataset. The selection "
-            "procedure operates on image–text examples, and the authors retained the text-only examples.",
+            "QUBISS uses COINCIDE as its reference approach for comparing two capabilities. MME-C is the cognition "
+            "score and MME-P is the perception score. Read each score against the COINCIDE baseline for that "
+            "capability; higher is better. With the E5-V feature extractor, QUBISS scored higher on cognition (349 "
+            "versus 286) and lower on perception (1,336 versus 1,504). These are benchmark points, not percentage "
+            "gains (Table 1, PDF p. 20). For LLaVA v1.5 the paper describes a one-fifth (20%) selection budget on the "
+            "roughly 665,000-example instruction dataset. The selection procedure operates on image–text examples, "
+            "and the authors retained the text-only examples.",
         ),
         (
             "Capacitated vehicle routing and graph shrinking · consecutive papers by the same authors in the proceedings",
