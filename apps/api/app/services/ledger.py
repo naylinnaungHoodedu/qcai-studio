@@ -638,6 +638,13 @@ def clone_prompt_hashes(package: ConfigPackage, *, environment: str | None) -> d
             if spec.provider == "fake" and "generate" in spec.capabilities and getattr(spec, "fake_generate_rule", None) == CLONE_RULE}
 
 
+# The course-readings prompt's digest (sha256 of its system prompt and output schema, as claude_tutor.PROMPT_SHA256 is
+# computed), registered before any writer stamps it (reader-first, RELEASE_PLAN_TUTOR_READINGS.md): a reader that knows
+# it verifies a reading record, and the readings release's rollback target is such a reader. The readings release
+# pins its own digest to this value.
+REGISTERED_READING_PROMPT_SHA256 = "a5290e9ea58b534b942493f2b62ad6df68da29b9aac854517d63779041032a9b"
+
+
 def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineParams, v1: Any, phase5: Any,
                          clones: dict[str, str] | None = None) -> list[str]:
     """What in one record's provenance differs from the package's pins (ledger_provenance). A two-pass ledger-entry-v2
@@ -658,8 +665,12 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
         # pedagogical prompt and the legacy pipeline version.
         from app.gateway import claude_tutor
 
+        # Reader-first compatibility for the reviewed course-readings prompt. The writer still stamps
+        # only its existing ordinary prompt. Every other digest retains the existing mismatch.
+        recorded = provenance.get("evidential_prompt_hash")
+        expected_prompt = recorded if recorded == REGISTERED_READING_PROMPT_SHA256 else claude_tutor.PROMPT_SHA256
         expected = {
-            "provenance.evidential_prompt_hash": (provenance.get("evidential_prompt_hash"), claude_tutor.PROMPT_SHA256),
+            "provenance.evidential_prompt_hash": (recorded, expected_prompt),
             "provenance.pedagogical_prompt_hash": (provenance.get("pedagogical_prompt_hash"), None),
             "versions.pipeline_version": (versions.get("pipeline_version"), params.legacy_pipeline_version),
         }
