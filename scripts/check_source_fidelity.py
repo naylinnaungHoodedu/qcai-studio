@@ -30,6 +30,8 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
   "mentions" close the document to a second statement of the same metric, dataset or comparator: a term occurs only in
   the registered contexts, each as often as registered (a cell context is a whole table cell paragraph,
   and "{figure}" in a context is any one plain decimal, so the words around an unregistered figure are pinned without it).
+  Whole-block pins are checked independently of these explanatory values. The register holds only SHA-256 digests
+  of normalized visible paragraphs and structural table content, including the adjacent paragraphs in the same section.
   The statement's first term must occur in the paragraph, and every occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
 Paragraph and cell text is read with tracked changes accepted (visible_text): every run, also inside
 tracked insertions, content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not
@@ -40,8 +42,8 @@ correction at source is the Content Owner's (applied 2026-12-01, P2-12-D-16, DI-
 what the check finds (0 mismatches since that correction). "registered_checks" is "match" when every entry matches;
 "ac_11_3" stays "pending", and "ac_11_3_open" names what AC-11-3 still needs (Phase 11 spec, AC-11-3 row: register v2,
 the inventory gate and the --require-zero CI step, all 11-B; Q-11, DI-105).
-Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, or a moved
-location; 7 mismatches under --require-zero.
+Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, or an invalid register location in an
+unchanged block; 7 mismatches under --require-zero (including a changed block whose value can no longer be located).
 """
 
 from __future__ import annotations
@@ -70,8 +72,8 @@ AFTER_FIGURE = r"[,;]?\s+\(?"
 # A full stop after a digit ends a sentence only when whitespace follows it ("in 2026. On"): with digits after it the stop
 # may be a decimal point ("0.905 On"), so "2026.1 On" does not end one. No sentence starts with a lower-case letter.
 SENTENCE_END = r"\.(?=[0-9]*(?:\s*\Z|\s+[^\sa-z]))"
-SENTENCE_START = re.compile(r"(?:\A|(?<![0-9])\.[0-9]*\s+|(?<=[0-9])\.\s+)\Z")
-SENTENCE_BOUNDARY = re.compile(r"(?:(?<![0-9])[.?!][0-9]*|[.?!])\s")
+SENTENCE_BOUNDARY = re.compile(r"(?:(?<![0-9])[.?!][0-9]*|[.?!])\s+")
+SENTENCE_START = re.compile(r"(?:\A|" + SENTENCE_BOUNDARY.pattern + r")\Z")
 PLAIN_DECIMAL = r"(?:0|[1-9][0-9]*)\.[0-9]+"
 # In a mention's context: any one plain decimal (a figure the register holds no source value for).
 FIGURE = "{figure}"
@@ -108,6 +110,14 @@ class FidelityError(RuntimeError):
     """A usage fault: the DOCX set or a register location is not what the register expects (exit 2)."""
 
 
+class MovedLocation(FidelityError):
+    def __init__(self, entry):
+        location = entry["location"]
+        kind = "table" if "table" in location else "paragraph"
+        self.block = f"{kind}:{location[kind]}"
+        super().__init__(f"register location moved: {entry['id']}")
+
+
 def canonical_sha256(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -137,6 +147,88 @@ class Source:
 
     def cell(self, element) -> str:
         return visible_text(element, styles=self.styles).strip()
+
+
+def _visible_children(element, names):
+    """Direct content children, including accepted insertions and content controls."""
+    for child in element:
+        name = _name(child)
+        if name in names:
+            yield child
+        elif name in TRANSPARENT and name not in {"tbl", "tr", "tc"}:
+            yield from _visible_children(child, names)
+
+
+def _block_value(block, styles):
+    if _name(block) == "p":
+        text = visible_text(block, hidden=False, styles=styles)
+        return " ".join(unicodedata.normalize("NFC", text).split())
+    # Preserve row, cell and paragraph boundaries, including paragraphs in nested tables.
+    return [[[_block_value(child, styles) for child in _visible_children(cell, {"p", "tbl"})]
+             for cell in _visible_children(row, {"tc"}) if not _holds(cell.find(_W + "tcPr"), REMOVED_CELL)]
+            for row in _visible_children(block, {"tr"}) if not _holds(row.find(_W + "trPr"), REMOVED_ROW)]
+
+
+def _starts_heading(paragraph, document) -> bool:
+    from docx.text.paragraph import Paragraph
+
+    if _name(paragraph) != "p":
+        return False
+    properties = paragraph.find(_W + "pPr")
+    style = Paragraph(paragraph, document).style
+    seen = set()
+    while True:
+        level = properties.find(_W + "outlineLvl") if properties is not None else None
+        if level is not None:
+            return level.get(_W + "val") in set("012345678")
+        if style is None or style.style_id in seen:
+            return False
+        seen.add(style.style_id)
+        properties = style.element.find(_W + "pPr")
+        style = style.base_style
+
+
+def block_hashes(source: Source) -> dict[str, str]:
+    """Hash each registered body block and its nearest paragraphs within its section, once."""
+    document = source.document
+    blocks = list(_visible_children(document.element.body, {"p", "tbl"}))
+    locations = {}
+    for tag, kind in (("p", "paragraph"), ("tbl", "table")):
+        locations.update((block, f"{kind}:{i}") for i, block in enumerate(b for b in blocks if _name(b) == tag))
+    paragraph_indices = {e["location"]["paragraph"] for e in source.entries.values() if "paragraph" in e["location"]}
+    targets = {table._tbl for i, table in enumerate(document.tables) if i in source.tables}
+    targets.update(paragraph._p for i, paragraph in enumerate(document.paragraphs) if i in paragraph_indices)
+    selected = targets.copy()
+    for index, block in enumerate(blocks):
+        if block not in targets:
+            continue
+        for step in (-1, 1):
+            pos = index
+            while 0 <= pos + step < len(blocks):
+                left, right = sorted((pos, pos + step))
+                if blocks[left].find(_W + "pPr/" + _W + "sectPr") is not None or _starts_heading(blocks[right], document):
+                    break
+                pos += step
+                if _name(blocks[pos]) == "p":
+                    selected.add(blocks[pos])
+                    break
+    return {locations[b]: canonical_sha256(_block_value(b, source.styles)) for b in blocks if b in selected}
+
+
+def check_block_pins(sources: dict, register: dict) -> list[dict]:
+    pins = register.get("block_pins")
+    if not isinstance(pins, dict) or set(pins) != set(sources):
+        raise FidelityError("the register must pin the blocks of each registered document")
+    checks = []
+    for name, source in sources.items():
+        observed = block_hashes(source)
+        expected = pins[name]
+        if not isinstance(expected, dict) or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in expected.values()):
+            raise FidelityError(f"invalid block pins for {name}")
+        for block in sorted(expected.keys() | observed.keys()):
+            checks.append({"docx": name, "block": block, "expected_sha256": expected.get(block),
+                           "observed_sha256": observed.get(block), "match": expected.get(block) == observed.get(block)})
+    return checks
 
 
 def _inside(element, name: str) -> bool:
@@ -182,7 +274,7 @@ def number_cell(entry: dict, source: Source) -> str:
     key = row_key(entry, source)
     spec = source.tables[entry["location"]["table"]]
     column = entry["location"]["column"]
-    moved = FidelityError(f"register location moved: {entry['id']}")
+    moved = MovedLocation(entry)
     try:
         rows = list(source.document.tables[spec["table"]].rows)
         header = [source.cell(cell._tc) for cell in rows[0].cells]
@@ -211,9 +303,9 @@ def check_entry(entry: dict, source: Source) -> dict:
     try:
         text = visible_text(source.document.paragraphs[location["paragraph"]]._p, styles=source.styles)
     except IndexError as exc:
-        raise FidelityError(f"register location moved: {entry['id']}") from exc
+        raise MovedLocation(entry) from exc
     if location["anchor"] not in text:
-        raise FidelityError(f"register location moved: {entry['id']}")
+        raise MovedLocation(entry)
     if entry["kind"] == "absent_phrase":
         present = any(phrase_in(entry["phrase"], other) for reading in source.readings for other, _, _ in reading)
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
@@ -425,11 +517,20 @@ def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, d
             raise FidelityError(f"register DOCX {name} is not tracked")
         if name not in sources:
             sources[name] = Source(docx.Document(str(overrides.get(name, root / name))), register, name)
-        entries.append(check_entry(entry, sources[name]))
-    mismatches = sum(1 for entry in entries if not entry["match"])
+    blocks = check_block_pins(sources, register)
+    drift = {(b["docx"], b["block"]) for b in blocks if not b["match"] and b["expected_sha256"] is not None}
+    for entry in register["entries"]:
+        try:
+            entries.append(check_entry(entry, sources[entry["docx"]]))
+        except MovedLocation as exc:
+            if (entry["docx"], exc.block) not in drift:
+                raise  # The register points to the wrong location in an unchanged block.
+            entries.append({"id": entry["id"], "docx_value": "location changed",
+                            "source_value": entry["source_value"], "match": False})
+    mismatches = sum(not check["match"] for check in (*entries, *blocks))
     return {
         "report": "qcai-source-fidelity-report", "format_version": REPORT_FORMAT_VERSION,
-        "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "mismatches": mismatches,
+        "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "blocks": blocks, "mismatches": mismatches,
         "result": "mismatches_present" if mismatches else "zero_mismatches",
         "registered_checks": "mismatch" if mismatches else "match",
         "ac_11_3": "pending",

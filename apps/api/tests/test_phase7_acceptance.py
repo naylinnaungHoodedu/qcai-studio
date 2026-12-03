@@ -1195,7 +1195,8 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     reverted = tmp_path / "reverted.docx"
     document.save(str(reverted))
     report = fidelity.compute(docx_paths={name: reverted})
-    assert report["mismatches"] == 3 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:4", "paragraph:68"}
+    assert report["mismatches"] == 5 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
     assert all(entry["match"] for entry in report["entries"][3:])
     for path in (committed, REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"):
         def strings(value, key=None):
@@ -1307,7 +1308,8 @@ def test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures(tmp_
     marker, replacements, failing = PROSE_MUTATIONS[mutation]
     report = fidelity.compute(docx_paths={FIDELITY_DOCX: _mutated_fidelity_copy(tmp_path, marker, replacements)})
     assert {entry["id"] for entry in report["entries"] if not entry["match"]} == failing
-    assert report["mismatches"] == len(failing) and report["registered_checks"] == "mismatch" and report["ac_11_3"] == "pending"
+    assert sum(not b["match"] for b in report["blocks"]) == 1
+    assert report["mismatches"] == len(failing) + 1 and report["registered_checks"] == "mismatch" and report["ac_11_3"] == "pending"
 
 
 def _docx_xml(body):
@@ -1434,11 +1436,13 @@ def test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and
     def outcome(edit):
         document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
         edit(document)
-        try:
-            return _fidelity_failures(fidelity, document, tmp_path)
-        except fidelity.FidelityError as exc:
-            assert "register location moved" in str(exc)
+        changed = tmp_path / "table-change.docx"
+        document.save(changed)
+        report = fidelity.compute(docx_paths={FIDELITY_DOCX: changed})
+        if any(entry["docx_value"] == "location changed" for entry in report["entries"]):
+            assert any(not block["match"] for block in report["blocks"])
             return "moved"
+        return {entry["id"] for entry in report["entries"] if not entry["match"]}
 
     def cell(table, row, column, text):
         def edit(document):
@@ -2143,3 +2147,100 @@ def test_phase7_docs_the_records_name_the_merge_and_the_cited_main_run():
     assert "The exit is not passed." in texts["test strategy"]
     assert "- `phase7_exit_passed` stays `false`. The exit is not passed." in exit_block
     assert "| Merge | `512b8a6` |" in history
+
+
+@pytest.mark.parametrize(("index", "before", "after"), [
+    (68, "guaranteed exactness.", "guaranteed exactness, but the following measurements describe GNNExplainer."),
+    (49, "(Full QUEN).", "(Full QUEN) on the second cohort."),
+    (49, "On the external ADAM dataset", "How did it perform? On the external ADAM dataset"),
+])
+def test_registered_block_edits_need_deliberate_approval(monkeypatch, tmp_path, index, before, after):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    run, = [run for run in document.paragraphs[index].runs if before in run.text]
+    run.text = run.text.replace(before, after)
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert report["registered_checks"] == "mismatch"
+    changed, = [block for block in report["blocks"] if not block["match"]]
+    assert changed["block"] == f"paragraph:{index}"
+    if after.startswith("How"):
+        assert all(entry["match"] for entry in report["entries"])
+        register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
+        register["block_pins"][FIDELITY_DOCX][changed["block"]] = changed["observed_sha256"]
+        approved = tmp_path / "approved-register.json"
+        approved.write_text(json.dumps(register), encoding="utf-8")
+        assert fidelity.compute(register_path=approved)["mismatches"] == 0
+
+
+@pytest.mark.parametrize(("kind", "index"), [
+    ("paragraph", 48), ("paragraph", 50), ("paragraph", 66), ("paragraph", 67), ("paragraph", 69),
+    ("table", 4), ("table", 6),
+])
+def test_registered_block_includes_whole_tables_and_context(monkeypatch, kind, index):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    paragraph = (document.tables[index].cell(1, 2).paragraphs[0] if kind == "table" else document.paragraphs[index])
+    paragraph.add_run(" revised")
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert report["registered_checks"] == "mismatch"
+    assert [b["block"] for b in report["blocks"] if not b["match"]] == [f"{kind}:{index}"]
+
+
+@pytest.mark.parametrize(("path", "replacement"), [(("format_version",), True), (("queries", "count"), 298.0),
+                                                   (("configurations",), []), (("configurations", "governed"), False)])
+def test_payload_golden_rejects_json_type_changes(monkeypatch, tmp_path, path, replacement):
+    capture = scripts_module("capture_public_payloads")
+    golden = REPO_ROOT / "apps/api/tests/data/phase4_public_payloads_v1.json"
+    baseline = json.loads(golden.read_bytes())
+    changed = json.loads(golden.read_bytes())
+    node = changed
+    for key in path[:-1]:
+        node = node[key]
+    assert type(node[path[-1]]) is not type(replacement)
+    node[path[-1]] = replacement
+    fixture = tmp_path / "capture.json"
+    fixture.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(capture, "compute", lambda: baseline)
+    assert capture.main(["--check", str(fixture)]) == 1
+
+
+def test_registered_block_drift_reports_changed_table_keys_and_paragraph_anchors(monkeypatch):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    document.tables[6].cell(0, 1).text = "Cohort"
+    document.paragraphs[49].text = "The comparison was withdrawn."
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:6", "paragraph:49"}
+    assert report["registered_checks"] == "mismatch"
+    assert fidelity.main(["--require-zero"]) == fidelity.EXIT_MISMATCH
+
+
+def test_block_pins_respect_sections_normalization_and_cell_boundaries():
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document()
+    document.add_paragraph("previous section")
+    document.add_heading("Section", level=1)
+    paragraph = document.add_paragraph("café   review")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text, table.cell(0, 1).text = "AB", "C"
+    document.add_heading("Next", level=2)
+    source = fidelity.Source(document, {"entries": [], "tables": [{"docx": "test", "table": 0}]}, "test")
+    hashes = fidelity.block_hashes(source)
+    assert set(hashes) == {"paragraph:2", "table:0"}
+    paragraph.clear()
+    paragraph.add_run("cafe\u0301 ")
+    paragraph.add_run("review").bold = True
+    assert fidelity.block_hashes(source) == hashes
+    table.cell(0, 0).text, table.cell(0, 1).text = "A", "BC"
+    assert fidelity.block_hashes(source)["table:0"] != hashes["table:0"]

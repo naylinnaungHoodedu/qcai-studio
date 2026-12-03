@@ -145,19 +145,29 @@ def compute(items: list[str] | None = None) -> dict:
             "configurations": configurations}
 
 
+def _same_json(left, right) -> bool:
+    # Python equates True, 1 and 1.0. The captured record also pins their serialized types.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def differences(committed: dict, fresh: dict) -> list[str]:
-    """Every declared field (the query count and path included), the configurations and their rows that differ from the fresh capture's."""
-    problems = [f"{key}: the declared value differs from the fresh capture's" for key in sorted((set(committed) | set(fresh)) - {"configurations"})
-                if key not in committed or key not in fresh or committed[key] != fresh[key]]
-    if set(committed.get("configurations", {})) != set(fresh["configurations"]):
-        problems.append("the captured configurations differ")
-    for name in CONFIGURATIONS:
-        old = {(row["surface"], row["query_index"]): row["sha256"] for row in committed.get("configurations", {}).get(name, [])}
-        new = {(row["surface"], row["query_index"]): row["sha256"] for row in fresh["configurations"][name]}
-        if set(old) != set(new):
-            problems.append(f"{name}: the captured (surface, query) set differs")
-        problems.extend(f"{name}: {surface} body of query {index} differs from the golden's"
-                        for (surface, index), digest in sorted(new.items()) if old.get((surface, index)) not in (None, digest))
+    """Compare the declared metadata and each configuration's ordered response rows."""
+    if not isinstance(committed, dict):
+        return ["the golden must be a JSON object"]
+    problems = [f"{key}: the declared value differs from the fresh capture's"
+                for key in sorted((committed.keys() | fresh.keys()) - {"configurations"})
+                if key not in committed or key not in fresh or not _same_json(committed[key], fresh[key])]
+    configurations = committed.get("configurations")
+    if not isinstance(configurations, dict) or configurations.keys() != fresh["configurations"].keys():
+        return problems + ["the captured configurations differ"]
+    for name, expected in fresh["configurations"].items():
+        rows = configurations[name]
+        if not isinstance(rows, list) or len(rows) != len(expected):
+            problems.append(f"{name}: the captured rows differ")
+            continue
+        for row, original in zip(rows, expected, strict=True):
+            if not _same_json(row, original):
+                problems.append(f"{name}: {original['surface']} row for query {original['query_index']} differs from the golden's")
     return problems
 
 
@@ -180,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {args.write}: {sum(len(rows) for rows in fresh['configurations'].values())} body hashes")
         return 0
     committed = json.loads(args.check.read_text(encoding="utf-8"))
-    problems = differences(committed, fresh) + provenance_problems(committed)
+    problems = differences(committed, fresh) or provenance_problems(committed)
     if problems:
         for problem in problems[:20]:
             print(problem, file=sys.stderr)
