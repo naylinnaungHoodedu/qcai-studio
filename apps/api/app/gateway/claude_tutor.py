@@ -53,7 +53,8 @@ The cost reservation bounds every attempt one call can bill: the SDK makes no re
 server-side fallback chain runs at most MAX_ATTEMPTS models (the pinned model and Claude Opus 5.5's two permitted
 fallback targets); each attempt is priced at the highest documented price, with every UTF-8 byte of the input as a
 token (a token is at least one byte) plus framing, and the full max_tokens of output. A message without usage keeps the
-whole reservation. A reported cost above the reservation is an accounting overrun: the excess is recorded on the
+whole reservation. A call that fails, or whose deadline passes, before its stream is opened (a client build that fails
+or takes too long) sent nothing and gives its reservation back; one whose stream was opened keeps it. A reported cost above the reservation is an accounting overrun: the excess is recorded on the
 charged day, that day is closed for the registry (DatabaseBudget.overrun), and the turn abstains instead of delivering.
 
 The whole call runs in a worker thread that the caller waits for at most until the overall deadline
@@ -673,12 +674,37 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
                  before_gates_ms=int((began - turn_began) * 1000), budget_ms=int((time.monotonic() - gated) * 1000))
 
 
-def _stream_final(client_factory, key, request, cancelled: threading.Event, holder: dict) -> None:
+class _Dispatch:
+    """Which came first, the worker opening its stream or the turn giving up: settled once, under one lock, so a turn that
+    gave up first knows that nothing was sent and nothing will be."""
+
+    def __init__(self) -> None:
+        self.cancelled = threading.Event()
+        self._lock = threading.Lock()
+        self._opened = False
+
+    def open(self) -> bool:
+        """The worker is about to open the stream; False (it must not) when the turn gave up first."""
+        with self._lock:
+            if self.cancelled.is_set():
+                return False
+            self._opened = True
+            return True
+
+    def cancel(self) -> bool:
+        """The turn no longer waits; whether the stream may have been opened before that."""
+        with self._lock:
+            self.cancelled.set()
+            return self._opened
+
+
+def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dict) -> None:
     """The worker thread's call: the whole stream and its final message, into holder ("message", or "error" with the
-    exception). Stops between events once cancelled; never raises."""
+    exception). Opens nothing once the turn gave up and stops between events after that; never raises."""
+    cancelled = dispatch.cancelled
     try:
         client = client_factory(key)
-        if cancelled.is_set():  # the turn gave up while the client was being built: nothing is sent
+        if not dispatch.open():  # the turn gave up while the client was being built: nothing is sent
             raise _DeadlinePassed()
         with client.beta.messages.stream(**request) as stream:
             holder["stream"] = stream
@@ -694,18 +720,17 @@ def _stream_final(client_factory, key, request, cancelled: threading.Event, hold
         holder["error"] = exc
 
 
-def _run_with_deadline(client_factory, key, request, deadline: float) -> Any:
+def _run_with_deadline(client_factory, key, request, deadline: float, dispatch: _Dispatch) -> Any:
     """The final message of one call, waited for at most until deadline (a time.monotonic() value). Raises
     _DeadlinePassed when the call is still running then (the stream is closed when possible and a late result is
     discarded), else the worker's own exception, if any."""
-    cancelled = threading.Event()
     holder: dict[str, Any] = {}
-    worker = threading.Thread(target=_stream_final, args=(client_factory, key, request, cancelled, holder),
+    worker = threading.Thread(target=_stream_final, args=(client_factory, key, request, dispatch, holder),
                               name="claude-tutor-call", daemon=True)
     worker.start()
     worker.join(max(deadline - time.monotonic(), 0.0))
     if worker.is_alive():
-        cancelled.set()
+        dispatch.cancel()
         close = getattr(holder.get("stream"), "close", None)
         if callable(close):
             try:
@@ -743,8 +768,9 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     error: str | None = None
     refund = False
     message = None
+    dispatch = _Dispatch()
     try:
-        message = _run_with_deadline(client_factory, key, request, deadline)
+        message = _run_with_deadline(client_factory, key, request, deadline, dispatch)
     except _DeadlinePassed:
         error = "deadline"
     except anthropic.APITimeoutError:
@@ -770,9 +796,14 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
         error = "unexpected"
     latency_ms = int((time.monotonic() - started) * 1000)
     if error is not None:
-        # An unanswered call keeps its reservation unless no tokens can have been billed (a refused request).
-        if refund:
+        # An unanswered call keeps its reservation unless no tokens can have been billed: a refused request, or a stream
+        # that was never opened (after cancel() it never will be).
+        sent = dispatch.cancel()
+        if refund or not sent:
             budget.release(reserved, charge)
+        if error == "deadline" and not sent:
+            _log({**fields, "decision": "none", "reason": "deadline", "latency_ms": latency_ms})
+            return None
         _log({**fields, "decision": "none", "reason": "error", "error": error, "latency_ms": latency_ms})
         return None
     outcome = parse_final(message, passages)

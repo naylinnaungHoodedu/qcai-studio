@@ -397,18 +397,104 @@ def test_a_turn_whose_deadline_passes_in_the_sdk_import_sends_nothing_and_pays_n
 
 
 def test_a_worker_past_the_deadline_when_its_client_is_ready_never_opens_the_stream():
-    """F2: cancelled is read between the client and the request, not only inside the opened stream."""
-    cancelled = threading.Event()
+    """F2: the turn's give-up is read between the client and the request, not only inside the opened stream, and the one
+    dispatch settles which of the two came first."""
+    opened: list = []
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kwargs: opened.append(1))))
+    dispatch = claude_tutor._Dispatch()
+
+    def slow_factory(_key):
+        assert dispatch.cancel() is False  # the waiting turn gave up while the client was being built: nothing is open
+        return client
+
+    holder: dict = {}
+    claude_tutor._stream_final(slow_factory, FAKE_KEY, {}, dispatch, holder)
+    assert opened == [] and isinstance(holder["error"], claude_tutor._DeadlinePassed) and "message" not in holder
+    assert dispatch.open() is False and dispatch.cancel() is False  # a given-up dispatch never opens later
+
+    first = claude_tutor._Dispatch()
+    assert first.open() is True and first.cancel() is True and first.cancelled.is_set()  # the request came first
+
+
+def _b1_answer(factory, counters, **kwargs):
+    return claude_tutor.answer(
+        "Why does routing depth matter?", [PASSAGE], principal="p", settings=OPEN, claude=_open_at(), secrets=Secrets(),
+        client_factory=factory, budget=counters, turns=counters, **kwargs)
+
+
+def test_a_turn_whose_deadline_passes_in_the_client_build_gives_its_reservation_back(monkeypatch, caplog):
+    """B-1: the stream is proved unopened, now and later, so the whole reservation goes back exactly once."""
+    import anthropic  # noqa: F401 - imported here so that only the client build takes time
+
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.5)
+    building, finish = threading.Event(), threading.Event()
     opened: list = []
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kwargs: opened.append(1))))
 
     def slow_factory(_key):
-        cancelled.set()  # the waiting turn gave up while the client was being built
+        building.set()
+        assert finish.wait(30)
         return client
 
-    holder: dict = {}
-    claude_tutor._stream_final(slow_factory, FAKE_KEY, {}, cancelled, holder)
-    assert opened == [] and isinstance(holder["error"], claude_tutor._DeadlinePassed) and "message" not in holder
+    counters = _Counters()
+    try:
+        with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+            assert _b1_answer(slow_factory, counters) is None
+        assert building.is_set()
+        workers = [thread for thread in threading.enumerate() if thread.name == "claude-tutor-call"]
+    finally:
+        finish.set()
+    for worker in workers:
+        worker.join(10)
+    assert opened == []
+    assert len(counters.reserved) == 1 and counters.released == counters.reserved
+    (line,) = _lines(caplog, "claude_tutor.call")
+    assert (line["decision"], line["reason"]) == ("none", "deadline") and "error" not in line
+    assert line["latency_ms"] >= 0 and set(line) - {"event"} <= log_events.EVENTS["claude_tutor.call"]
+
+
+def test_a_failed_client_build_gives_its_reservation_back_and_a_failed_open_keeps_it(caplog):
+    """B-1: the same proof for a factory that raises; once the stream is opened nothing is proved, so it is kept."""
+    counters = _Counters()
+
+    def broken(_key):
+        raise RuntimeError("no client")
+
+    with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+        assert _b1_answer(broken, counters) is None
+    assert len(counters.reserved) == 1 and counters.released == counters.reserved
+    (line,) = _lines(caplog, "claude_tutor.call")
+    assert (line["decision"], line["reason"], line["error"]) == ("none", "error", "unexpected")
+
+    kept = _Counters()
+
+    def fails(**_kwargs):
+        raise RuntimeError("after the dispatch")
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=fails)))
+    assert _b1_answer(lambda _key: client, kept) is None
+    assert len(kept.reserved) == 1 and kept.released == []
+
+
+def test_a_turn_whose_deadline_passes_after_the_stream_opened_keeps_its_reservation(monkeypatch):
+    """B-1: an open request may be billed, also when it is still connecting at the deadline."""
+    import anthropic  # noqa: F401
+
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.5)
+    connecting, finish = threading.Event(), threading.Event()
+
+    def stream(**_kwargs):
+        connecting.set()
+        finish.wait(30)
+        raise RuntimeError("late")
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
+    counters = _Counters()
+    try:
+        assert _b1_answer(lambda _key: client, counters) is None
+    finally:
+        finish.set()
+    assert connecting.is_set() and len(counters.reserved) == 1 and counters.released == []
 
 
 def test_the_operator_text_says_what_the_bound_costs_a_cold_start():
@@ -574,3 +660,13 @@ def test_the_operator_text_states_the_always_on_instance_the_combined_settings_a
     for part in ("at least 30 minutes", "Frontend to 100%", "v9", "v10", "claude_tutor.warmup", "TUTOR_CLAUDE_MODE=off",
                  "verify_ledger.py"):
         assert part in staged, part
+    # DOC-1, DOC-2: the privacy text in service describes what the serving API revision sends, also after a stop.
+    stop = next(row for row in staged.splitlines() if row.startswith("**Stop."))
+    for part in ("then return the frontend to its recorded previous revision", "does not describe the previous revision's length rule",
+                 "may stay only while the tutor is off"):
+        assert part in stop, part
+    assert stop.index("return API traffic") < stop.index("then return the frontend")
+    for wrong in ("covers both", "so nothing else is needed", "; During"):
+        assert wrong not in staged, wrong
+    rollback = next(row for row in section.splitlines() if row.startswith("**Rollback."))
+    assert "P2-12-D-29" in rollback and "needs nothing else" not in rollback
