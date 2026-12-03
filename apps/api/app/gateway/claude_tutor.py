@@ -861,7 +861,12 @@ def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dic
             if dispatch.recover_late_usage is not None and (
                 cancelled.is_set() or (dispatch._deadline is not None and holder["finished"] > dispatch._deadline)
             ):
-                dispatch.recover_late_usage(message)
+                try:
+                    dispatch.recover_late_usage(message)
+                except Exception as exc:  # The caller has already left; retain its conservative charge.
+                    LOGGER.warning("Late tutor usage could not be settled", extra={FIELDS: {
+                        "event": "claude_tutor.failed", "reason": "recover_late_usage", "error": type(exc).__name__,
+                    }})
     except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
         holder.setdefault("error", exc)
     finally:

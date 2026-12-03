@@ -223,16 +223,21 @@ def _post(db, attempt_id, generation, principal, budget, turns, outcome, actual,
         excess_spend = budget.overrun_in(db.connection(), delta, charge)
     elif delta < 0:
         budget.release_in(db.connection(), -delta, charge)
-    if outcome == "unsent":
+    return_slot = outcome == "unsent" and principal is not None
+    if return_slot:
         day = datetime.combine(row.accounting_day, datetime.min.time(), UTC)
         turns.storage.release_taken_in(db.connection(), turns.key(principal, day), row.id)
         row.slot_state = "released"
+    elif outcome == "unsent":
+        # Stock erasure has removed the binding. Its identity-scoped counter expires
+        # as usual; do not manufacture a slot refund for an unidentifiable principal.
+        row.slot_state = "counted"
     releasing = outcome in {"unsent", "unbilled"}
     row.reported_micro_usd = None if releasing else actual
     row.measured_usage = measured
     row.settlement_state = "released" if releasing else "actual"
     db.add(Movement(attempt_id=row.id, kind="release" if releasing else "settle", micro_usd_delta=delta,
-                    slot_delta=-1 if outcome == "unsent" else 0))
+                    slot_delta=-1 if return_slot else 0))
     return excess_spend
 
 
@@ -257,6 +262,11 @@ def release_bound_reservations(db: Session, condition) -> None:
 
 def retire_expired_attempts(db: Session, now: datetime) -> None:
     release_bound_reservations(db, or_(Link.expires_at <= now, Attempt.accounting_day < now.date()))
+    linked = select(Link.replay_id).where(Link.attempt_id == Attempt.id).exists()
+    orphans = db.execute(select(Attempt.id, Attempt.generation).where(
+        Attempt.state == "reserved", Attempt.lease_until <= now, ~linked)).all()
+    for attempt_id, generation in orphans:
+        release_reserved(db, attempt_id, generation, None)
     # A process can die after the socket right commits. Lease expiry supplies
     # no evidence about billing, so keep the original charge and learner slot.
     db.execute(update(Attempt).where(Attempt.state == "dispatch_possible", Attempt.lease_until <= now)

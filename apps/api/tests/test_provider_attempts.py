@@ -93,7 +93,6 @@ def test_an_old_tab_without_a_submission_key_receives_containment(grounded_api, 
     assert response.headers["x-tutor-submission-status"] == "refresh-required"
 
 
-
 def attempt_record(key):
     from sqlalchemy import select
     from app.core.db import SessionLocal
@@ -466,3 +465,89 @@ def test_unused_prior_day_hold_returns_to_its_original_day(grounded_api):
     assert budget.snapshot()["spent_today"] == before
     assert attempt_record(key)[2] == [("release", -432, -1), ("reserve", 432, 1)]
     assert turns.storage.get(turns.key(user.user_id, start)) == turns.storage.get(turns.key(user.user_id, later)) == 0
+
+
+def test_late_usage_failure_logs_only_a_class_and_reason(monkeypatch, caplog):
+    import logging
+    from app.gateway import claude_tutor as ct
+    from app.core.structured_logging import FIELDS
+    from test_claude_tutor import FakeAnthropicClient, final_message
+
+    fake = FakeAnthropicClient(final_message())
+    dispatch = ct._Dispatch()
+    original_stream = fake.beta.messages.stream
+
+    def delayed(**request):
+        stream = original_stream(**request)
+        original_final = stream.get_final_message
+
+        def late():
+            dispatch.cancel()
+            return original_final()
+
+        stream.get_final_message = late
+        return stream
+
+    monkeypatch.setattr(fake.beta.messages, "stream", delayed)
+
+    def broken(_message):
+        raise RuntimeError("private diagnostic must not be logged")
+
+    dispatch.recover_late_usage = broken
+    with caplog.at_level(logging.WARNING, logger=ct.LOGGER.name):
+        ct._stream_final(fake.factory, "synthetic", {}, dispatch, {})
+    events = [getattr(record, FIELDS, {}) for record in caplog.records]
+    assert [event for event in events if event.get("reason") == "recover_late_usage"] == [
+        {"event": "claude_tutor.failed", "reason": "recover_late_usage", "error": "RuntimeError"}
+    ]
+    assert "private diagnostic" not in caplog.text and "private diagnostic" not in repr(events)
+
+
+@pytest.mark.parametrize("crossed_fence", [False, True])
+def test_expired_orphan_reservation_after_stock_erasure(grounded_api, crossed_fence):
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAttempt as Attempt, TutorProviderAccountingMovement as Movement
+    from app.db_models import TutorTurnIdempotency as Replay
+    from app.gateway import claude_tutor as ct
+    from app.schemas import AssistantChatRequest
+    from app.services import provider_attempts as pa
+    from sqlalchemy import delete, select
+
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key()
+    now = datetime.now(UTC)
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    with SessionLocal() as db:
+        owner = pa.claim(
+            db,
+            user,
+            key,
+            pa.issued_at(key, now),
+            "/assistant/chat",
+            AssistantChatRequest(message=QUESTION),
+            None,
+            now,
+            get_settings(),
+        )
+    assert owner.reserve(budget, ct.PrincipalTurns(30), 123, now, 3600) is None
+    if crossed_fence:
+        assert owner.dispatch(now)
+    with SessionLocal.begin() as db:
+        # Stock erasure knows only the personal parent; the database cascades its replay link.
+        db.execute(delete(Replay).where(Replay.id == owner.replay_id))
+        pa.retire_expired_attempts(db, now)
+        assert db.get(Attempt, owner.attempt_id).settlement_state == "held"
+    later = now + pa.LEASE + timedelta(seconds=1)
+    for _ in range(2):
+        with SessionLocal.begin() as db:
+            pa.retire_expired_attempts(db, later)
+    with SessionLocal() as db:
+        row = db.get(Attempt, owner.attempt_id)
+        moves = db.scalars(select(Movement).where(Movement.attempt_id == row.id, Movement.kind == "release")).all()
+        if crossed_fence:
+            assert (row.state, row.settlement_state) == ("uncertain", "held") and not moves
+        else:
+            assert (row.state, row.settlement_state) == ("publication_blocked", "released")
+            assert len(moves) == 1 and moves[0].micro_usd_delta == -123 and moves[0].slot_delta == 0
+    assert budget.snapshot()["spent_today"] - before == (123 if crossed_fence else 0)

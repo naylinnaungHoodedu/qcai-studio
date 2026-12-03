@@ -5651,7 +5651,9 @@
       "test_recovered_pre_send_reservation_is_refunded_if_gate_has_closed": "55373474e438aea9626fcde90ce2fe70f1f1535cc114fe3d11b747e41974c2ca",
       "test_unsent_hold_is_released_before_erasure_or_expiry": "6294b48aba96920da6a1fb85143110cc40ecd459133e27f57e8c279f44854bf5",
       "test_erasure_during_generation_cannot_publish_the_paid_reply": "76349787bceee859cacbbf9dbf6d7d19c0bc6bc2d9338eb09423cc599215d08e",
-      "test_unused_prior_day_hold_returns_to_its_original_day": "76a91901d0f73c976db1b8c4af8855db4ff0eb3fbfecfb6345a9c0408a707d86"
+      "test_unused_prior_day_hold_returns_to_its_original_day": "76a91901d0f73c976db1b8c4af8855db4ff0eb3fbfecfb6345a9c0408a707d86",
+      "test_late_usage_failure_logs_only_a_class_and_reason": "dfaf48955947ffc65545d0fa139948870fba77511be6b1617db4b41d131fc009",
+      "test_expired_orphan_reservation_after_stock_erasure": "71ac74d003b7961a10b13156e5b79f0fd5e4798accc321f26a2f9c29f12150e7"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
