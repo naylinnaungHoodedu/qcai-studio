@@ -241,7 +241,13 @@ class TutorOrchestrator:
         # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41). P2-12-D-18: only
         # while TUTOR_CLAUDE_MODE is grounded does the assistant also get the learner's id, which keys their daily Claude
         # turn count and is never sent.
-        extra = {"principal": user.user_id} if generating else {}
+        # The learner's own message and their earlier ones of the thread choose the lesson passages of that call; it sends
+        # that message, with the one earlier question it refers back to, if any (P2-12-D-27), never resolved_query.
+        extra = {
+            "principal": user.user_id,
+            "learner_message": payload.message,
+            "previous_messages": self._previous_messages(db, thread),
+        } if generating else {}
         candidate = self.assistant.chat(
             resolved_query,
             lesson_slug=payload.lesson_slug,
@@ -269,6 +275,30 @@ class TutorOrchestrator:
                 generated = False
                 provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
         else:
+            contained = None
+        turn_id = f"turn-{uuid4()}"
+        claude_record: LegacyDelivery | None = None
+        if generated and self.settings.tutor_ledger_enabled:
+            # Codex review of 7e6226f: the record of a Claude answer is prepared before anything is stored or delivered,
+            # and must hold every span sent and every citation delivered (ledger.ClaudeRecordIncomplete); when it cannot,
+            # the learner gets today's abstention, recorded as today's path, never an answer whose record misses part
+            # of its evidence.
+            try:
+                claude_record = self._legacy_delivery(
+                    turn_id, candidate, _claude_ledger_view(contained), registry, provider=provider, model=model,
+                    retrieval_mode=retrieval_mode, generator_id=claude_tutor.GENERATOR_ID,
+                    retrieval=getattr(candidate, "_sent_retrieval", None))
+            except Exception as exc:  # noqa: BLE001 - withheld, not lost: the abstention is recorded instead
+                TUTOR_LOGGER.warning("Claude answer withheld: its ledger record is incomplete", extra={FIELDS: {
+                    "event": "claude_tutor.failed", "error": type(exc).__name__}})
+                generated = False
+                provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
+                contained = ContainedAnswer(answer=ABSTENTION, decision="abstain", reason="claude_record_incomplete")
+        if contained is None:
+            if candidate.provider == claude_tutor.PROVIDER:
+                # A Claude-labelled candidate that is not delivered (the mode switched off after it was written, or no
+                # validated outcome attached) is today's containment, and is labelled and recorded as today's path.
+                provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
             # Decision D-19, enforced here whatever the assistant returned: only verbatim approved spans or
             # an abstention reach the learner, never candidate.answer itself.
             contained = contain_answer(candidate.citations, registry, self._span_registry(), settings=self.settings)
@@ -280,7 +310,6 @@ class TutorOrchestrator:
             contained = guard_contained(contained, store=self._store(), package=package, surface="tutor",
                                         disclosure_shown=self.settings.evidence_panel_enabled).contained
         record_citations("tutor", len(contained.citations), contained.dropped_unresolved, 0)
-        turn_id = f"turn-{uuid4()}"
         user_message_id = f"message-{uuid4()}"
         # Times are set here, not by the database, so the learner's turns of a thread have a strict order even
         # within one second on SQLite and within one transaction on PostgreSQL (Phase 3 spec M5): the reply follows
@@ -341,9 +370,10 @@ class TutorOrchestrator:
                 conflicts=panel_conflicts(contained, package),
             )
         response._followups = TurnFollowups(
-            legacy=self._legacy_followup(turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
-                                         provider=provider, model=model, retrieval_mode=retrieval_mode,
-                                         generator_id=claude_tutor.GENERATOR_ID if generated else None),
+            legacy=claude_record if generated and claude_record is not None else self._legacy_followup(
+                turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
+                provider=provider, model=model, retrieval_mode=retrieval_mode,
+                generator_id=claude_tutor.GENERATOR_ID if generated else None, generated=generated),
             shadow=self._shadow_followup(turn_id, thread.id, user_message_id, payload.lesson_slug, presentation_plan,
                                          legacy_decision=contained.decision, db=db, learner=user),
         )
@@ -399,25 +429,27 @@ class TutorOrchestrator:
     def _legacy_followup(
         self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry, *,
         provider: str | None = None, model: str | None = None, retrieval_mode: str | None = None, generator_id: str | None = None,
+        generated: bool = False,
     ) -> LegacyDelivery | LegacyPreparationFailed | None:
         """The turn's legacy record, prepared before the commit. Nothing is counted here: the route's
         run_turn_followups counts the attempt (and a preparation failure) only once the turn has committed, so a turn
         that rolls back never lowers the ledger coverage SLI (spec 18.7 E5). provider, model and retrieval_mode are the
         delivered decision's (the candidate's when not given); generator_id names a delivered Claude answer's generator
-        (claude-grounded-v1), None on today's contained path."""
+        (claude-grounded-v1), None on today's contained path. generated says the Claude answer itself is delivered: only
+        then is the evidence the passages sent to Claude; else it is the quotation gate's retrieval (today's record)."""
         if not self.settings.tutor_ledger_enabled:
             return None
+        retrieval = getattr(candidate, "_sent_retrieval" if generated else "_retrieval", None)
         try:
             return self._legacy_delivery(turn_id, candidate, contained, registry, provider=provider, model=model,
-                                         retrieval_mode=retrieval_mode, generator_id=generator_id)
+                                         retrieval_mode=retrieval_mode, generator_id=generator_id, retrieval=retrieval)
         except Exception as exc:  # noqa: BLE001 - a lost record is counted after the commit (plan L stop); the answer is unchanged
-            return preparation_failed(exc, contained=contained, retrieval=getattr(candidate, "_retrieval", None), surface="tutor")
+            return preparation_failed(exc, contained=contained, retrieval=retrieval, surface="tutor")
 
     def _legacy_delivery(self, turn_id: str, candidate: AssistantChatResponse, contained: ContainedAnswer, registry: CorpusRegistry, *,
                          provider: str | None = None, model: str | None = None, retrieval_mode: str | None = None,
-                         generator_id: str | None = None) -> LegacyDelivery:
+                         generator_id: str | None = None, retrieval=None) -> LegacyDelivery:
         store = self._store()
-        retrieval = getattr(candidate, "_retrieval", None)
         return legacy_delivery_for(
             response_id=turn_id,
             contained=contained,
@@ -536,6 +568,16 @@ class TutorOrchestrator:
         if previous_user and looks_like_follow_up:
             return f"Previous question: {previous_user}\nFollow-up question: {normalized}", history
         return normalized, history
+
+    @staticmethod
+    def _previous_messages(db: Session, thread: TutorThread) -> list[str]:
+        """The learner's earlier messages of the thread, latest first."""
+        return list(db.scalars(
+            select(TutorMessage.content)
+            .where(TutorMessage.thread_id == thread.id, TutorMessage.role == "user")
+            .order_by(TutorMessage.created_at.desc(), TutorMessage.id.desc())
+            .limit(THREAD_MESSAGES)
+        ).all())
 
     @staticmethod
     def _thread_read(thread: TutorThread) -> TutorThreadRead:
