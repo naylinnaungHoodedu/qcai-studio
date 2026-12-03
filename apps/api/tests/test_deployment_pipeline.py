@@ -571,7 +571,7 @@ def _provenance_v1(*, commit: str = COMMIT, branch: str = "main", uri: str | Non
                 "resolvedDependencies": [source, {"digest": {"sha256": STEP_IMAGE},
                                                   "uri": f"gcr.io/cloud-builders/docker@sha256:{STEP_IMAGE}"}]},
             "runDetails": {"builder": {"id": "https://cloudbuild.googleapis.com/GoogleHostedWorker"}, "byproducts": [{}],
-                           "metadata": {"invocationId": f"https://cloudbuild.googleapis.com/v1/projects/p/locations/global/builds/{BUILD_ID}"}}},
+                           "metadata": {"invocationId": f"https://cloudbuild.googleapis.com/v1/projects/{deploy.DEFAULT_PROJECT}/locations/global/builds/{BUILD_ID}"}}},
     }
     return {"image_summary": {"digest": digest}, "provenance_summary": {"provenance": [
         {"kind": "BUILD", "build": {"inTotoSlsaProvenanceV1": statement}, "resourceUri": f"https://{image}@{digest}"}]}}
@@ -1302,7 +1302,9 @@ def test_a_record_is_a_refused_attempt_only_when_every_result_is_refused():
 
 
 def test_record_refuses_a_verified_result_for_a_digest_no_service_serves(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
+    # A tagged revision at 0% has no digest in the record; it serves nothing, so what the service serves is still known.
+    routes = [*_service(latest=False)["status"]["traffic"], {"percent": 0, "revisionName": "qcai-api-00038-def", "tag": "c-27ff1da105ed"}]
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False, routes=routes))
     monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
     monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
@@ -1449,6 +1451,8 @@ def _set(document: dict, path: str, value) -> dict:
 
 
 _DEFINITION = "predicate/buildDefinition"
+_SYSTEM = f"{_DEFINITION}/internalParameters/systemSubstitutions"
+_INVOCATION = "predicate/runDetails/metadata/invocationId"
 
 
 @pytest.mark.parametrize("path, value, reason", [
@@ -1486,6 +1490,23 @@ _DEFINITION = "predicate/buildDefinition"
     (f"{_DEFINITION}/internalParameters/systemSubstitutions/COMMIT_SHA", OTHER_COMMIT, "wrong_commit"),
     (f"{_DEFINITION}/internalParameters/systemSubstitutions/REVISION_ID", OTHER_COMMIT, "wrong_commit"),
     (f"{_DEFINITION}/internalParameters/systemSubstitutions/BUILD_ID", "another-build", "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters/buildConfigSource/repository", REPOSITORY, "unknown_shape"),
+    ("subject/1/name", f"https://{IMAGE}:", "unknown_shape"), ("subject/1/name", f"https://{IMAGE}:a/b", "unknown_shape"),
+    # Evidence beside the source that contradicts it: the repository, the commit, a tag build, the build's project.
+    (f"{_SYSTEM}/REPO_FULL_NAME", "evil/other", "wrong_repository"), (f"{_SYSTEM}/REPO_FULL_NAME", None, "wrong_repository"),
+    (f"{_SYSTEM}/REPO_NAME", "other", "wrong_repository"), (f"{_SYSTEM}/REPO_NAME", "", "wrong_repository"),
+    (f"{_SYSTEM}/SHORT_SHA", "deadbee", "wrong_commit"), (f"{_SYSTEM}/SHORT_SHA", "", "wrong_commit"),
+    (f"{_SYSTEM}/SHORT_SHA", COMMIT[:6], "wrong_commit"), (f"{_SYSTEM}/SHORT_SHA", 7, "wrong_commit"),
+    (f"{_SYSTEM}/TAG_NAME", "v9", "wrong_branch"), (f"{_SYSTEM}/PROJECT_ID", "evil", "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters/substitutions", {"TAG_NAME": "v9"}, "wrong_branch"),
+    (f"{_DEFINITION}/internalParameters/triggerUri", "projects/evil/locations/global/triggers/x", "unknown_shape"),
+    (f"{_DEFINITION}/internalParameters/triggerUri", "projects/2/locations/global/triggers/x", "unknown_shape"),
+    (f"{_DEFINITION}/internalParameters/triggerUri", ["x"], "unknown_shape"),
+    (_INVOCATION, f"https://cloudbuild.googleapis.com/v1/projects/evil/locations/global/builds/{BUILD_ID}", "unknown_shape"),
+    (_INVOCATION, f"https://cloudbuild.googleapis.com/v1/projects/2/locations/global/builds/{BUILD_ID}", "unknown_shape"),
+    (_INVOCATION, f"https://example.org/projects/{deploy.DEFAULT_PROJECT}/builds/{BUILD_ID}", "unknown_shape"),
+    (_INVOCATION, f"projects/{deploy.DEFAULT_PROJECT}/builds/{BUILD_ID}/steps/1", "unknown_shape"),
+    (_INVOCATION, "", "unknown_shape"), (_INVOCATION, [BUILD_ID], "unknown_shape"),
 ])
 def test_the_gate_refuses_a_v1_statement_that_differs(path, value, reason):
     document = _set(_provenance_v1(), path, value)
@@ -1493,6 +1514,67 @@ def test_the_gate_refuses_a_v1_statement_that_differs(path, value, reason):
     for candidate in (document, _document(_provenance(), document)):
         for exception in (None, "FREEZE-R7"):
             assert _verdict(candidate, exception) == ("refused", reason, None)
+
+
+def test_the_gate_accepts_the_documented_evidence_beside_the_source():
+    owner, name = REPOSITORY.rsplit("/", 2)[1:]
+    document = _provenance_v1()
+    registry, project, repository = IMAGE.split("/")[:3]
+    document["image_summary"] = {"digest": DIGEST, "fully_qualified_digest": f"{IMAGE}@{DIGEST}", "registry": registry,
+                                 "repository": repository, "slsa_build_level": 0}
+    for path, value in ((f"{_SYSTEM}/REPO_FULL_NAME", f"{owner}/{name}"), (f"{_SYSTEM}/REPO_NAME", name), (f"{_SYSTEM}/TAG_NAME", ""),
+                        (f"{_SYSTEM}/SHORT_SHA", COMMIT[:7]), (f"{_SYSTEM}/PROJECT_ID", project),
+                        (f"{_DEFINITION}/internalParameters/triggerUri", "projects/1/locations/global/triggers/x")):
+        document = _set(document, path, value)
+    assert _verdict(document) == BOUND
+    # A project number equals the one the statement names; with none named it has nothing to be compared with.
+    numbered = _set(document, _INVOCATION, f"https://cloudbuild.googleapis.com/v1/projects/1/locations/global/builds/{BUILD_ID}")
+    assert _verdict(numbered) == BOUND
+    assert _verdict(_set(numbered, f"{_SYSTEM}/PROJECT_NUMBER", 1)) == BOUND
+    assert _verdict(_set(numbered, f"{_SYSTEM}/PROJECT_NUMBER", ...)) == BOUND
+    assert _verdict(_document(_provenance(), numbered)) == BOUND
+
+
+@pytest.mark.parametrize("summary", [
+    None, [], [{"digest": DIGEST}], "x", {"digest": None}, {"digest": OTHER_DIGEST},
+    {"digest": DIGEST, "fully_qualified_digest": f"us-central1-docker.pkg.dev/evil/x/y@sha256:{'f' * 64}"},
+    {"digest": DIGEST, "fully_qualified_digest": f"{IMAGE}@sha256:{'f' * 64}"},
+    {"digest": DIGEST, "fully_qualified_digest": f"{IMAGE.replace('qcai-api', 'qcai-frontend')}@{DIGEST}"},
+    {"digest": DIGEST, "fully_qualified_digest": None}, {"digest": DIGEST, "registry": "gcr.io"}, {"digest": DIGEST, "repository": "other"},
+])
+def test_the_gate_refuses_an_image_summary_of_another_image(summary):
+    for document in (_provenance(), _provenance_v1(), _document(_provenance(), _provenance_v1())):
+        document["image_summary"] = summary
+        for exception in (None, "FREEZE-R7"):
+            assert _verdict(document, exception) == ("refused", "unknown_shape", None)
+
+
+def test_subjects_of_both_services_are_refused_without_an_image():
+    frontend = IMAGE.replace("qcai-api", "qcai-frontend")
+    for make, statement in ((_provenance, _v01), (_provenance_v1, _v1)):
+        for image, expected in ((IMAGE, "fields_verified"), (frontend, "fields_verified"), (None, "refused")):
+            document = make(image=image or IMAGE)
+            if image is None:
+                statement(document)["subject"][1]["name"] = f"https://{frontend}"
+            verdict = deploy.verify_provenance(document, COMMIT, False, REPOSITORY, digest=DIGEST)
+            assert (verdict["verification"], verdict["refusal_reason"]) == (expected, None if image else "unknown_shape")
+
+
+def test_the_gate_checks_the_v0_1_evidence_beside_the_source():
+    for key, value, reason in (("REPO_FULL_NAME", "evil/other", "wrong_repository"), ("REPO_NAME", "other", "wrong_repository"),
+                               ("SHORT_SHA", "deadbee", "wrong_commit"), ("TAG_NAME", "v9", "wrong_branch"), ("PROJECT_ID", "evil", "unknown_shape")):
+        for uri, exception in ((None, None), (ARCHIVE_URI, "FREEZE-R7")):
+            document = _provenance(uri=uri)
+            _v01(document)["slsaProvenance"]["recipe"]["arguments"]["substitutions"][key] = value
+            assert _verdict(document, exception) == ("refused", reason, None), key
+    for build_id in ("projects/evil/locations/global/builds/x", "", 7):
+        document = _provenance()
+        _v01(document)["slsaProvenance"]["metadata"]["buildInvocationId"] = build_id
+        assert _verdict(document) == ("refused", "unknown_shape", None), build_id
+    # The build id in the long form, in this project, is the same build as the v1 statement's.
+    document = _document(_provenance(), _provenance_v1())
+    _v01(document)["slsaProvenance"]["metadata"]["buildInvocationId"] = f"projects/{deploy.DEFAULT_PROJECT}/builds/{BUILD_ID}"
+    assert _verdict(document) == BOUND
 
 
 def test_the_gate_checks_the_v0_1_subject_and_substitutions():
@@ -1666,6 +1748,106 @@ def test_a_refused_attempt_is_recorded_when_the_traffic_cannot_be_read(monkeypat
     assert len(list(directory.glob("*.json"))) == 2
 
 
+def _unread_run(monkeypatch, directory: Path, results: list[dict], service, revision=None) -> tuple[int, dict]:
+    """deployment_record.main with `service` and `revision` as the two gcloud describes: (exit code, the one record)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: service(name))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: revision(name) if revision else _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: {"commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: READY)
+    code = record.main(["--commit", COMMIT, "--service", "qcai-api=https://api.qantumlearn.academy", "--backup-id", "1764000000000",
+                        *_supply_chain_arguments(directory / "in", results), "--write", str(directory / "records")])
+    (written,) = (directory / "records").glob("*.json")
+    return code, json.loads(written.read_text(encoding="utf-8"))
+
+
+def _raise(error: Exception):
+    def call(name):
+        raise error
+
+    return call
+
+
+def test_a_mixed_run_is_recorded_when_the_traffic_cannot_be_read(monkeypatch, tmp_path, capsys):
+    from datetime import UTC, datetime
+    import subprocess
+
+    refused = deploy.provenance_result(OTHER_DIGEST, COMMIT, None, None)
+    unread = _raise(subprocess.CalledProcessError(1, ["gcloud"]))
+    # A serving revision without a digest leaves what serves unknown too.
+    for number, (service, revision) in enumerate(((unread, None), (lambda name: _service(latest=False), lambda name: _revision(None)))):
+        code, saved = _unread_run(monkeypatch, tmp_path / str(number), [_bound_result(), refused], service, revision)
+        # The verified result is a failed check, the refused one an attempt; a record of a verified result is no refusal.
+        assert (code, saved["ok"], saved["kind"], saved["attempts"]) == (1, False, "deployment", [refused])
+        assert saved["problems"] == [f"provenance result for {DIGEST} is fields_verified, but what qcai-api serves is not known, "
+                                     "so nothing shows that its digest serves"]
+        assert saved["services"][0]["provenance"] is None
+        assert "which no recorded service serves" not in capsys.readouterr().err
+    # One service read and one not: the verified result may be the unread one's, and the read one's is still bound.
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False) if name == "qcai-api" else unread(name))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
+    third = "sha256:" + "d" * 64
+    both = record.build_record(COMMIT, "p", "r", [("qcai-api", "https://a.example"), ("qcai-frontend", "https://b.example")],
+                               datetime.now(UTC), "1")
+    record.add_supply_chain(both, [_bound_result(), _bound_result(third), refused], {}, None)
+    assert both["services"][0]["verification"] == "fields_verified" and both["attempts"] == [refused]
+    assert both["problems"] == [f"provenance result for {third} is fields_verified, but what qcai-frontend serves is not known, "
+                                "so nothing shows that its digest serves"]
+
+
+@pytest.mark.parametrize("output", [
+    None, [], "x", {}, {"status": None}, {"status": []}, {"status": {}}, {"status": {"traffic": None}}, {"status": {"traffic": {}}},
+    {"status": {"traffic": [None]}}, {"status": {"traffic": [{"revisionName": ["x"], "percent": 100}]}},
+    {"status": {"traffic": [{"revisionName": "r", "percent": "all"}]}}, {"status": {"traffic": [{"revisionName": "r", "percent": [1]}]}},
+    {"status": {"traffic": [{"revisionName": "r", "percent": True}]}}, {"status": {"traffic": [{"revisionName": "r", "percent": -1}]}},
+    {"status": {"traffic": [{"revisionName": "r", "percent": 101}]}},
+], ids=json.dumps)
+def test_a_service_description_of_another_shape_is_unread(monkeypatch, tmp_path, output):
+    refused = deploy.provenance_result(OTHER_DIGEST, COMMIT, None, None)
+    code, saved = _unread_run(monkeypatch, tmp_path / "a", [refused], lambda name: output)
+    assert (code, saved["kind"], saved["attempts"], saved["ok"]) == (1, "refused_attempt", [refused], False)
+    assert saved["services"][0]["problems"][0] == "traffic could not be read (unexpected describe output)"
+    assert saved["services"][0]["traffic"] == []
+    code, saved = _unread_run(monkeypatch, tmp_path / "b", [refused, _bound_result()], lambda name: output)
+    assert (code, saved["kind"], saved["attempts"]) == (1, "deployment", [refused])
+
+
+@pytest.mark.parametrize("output", [None, [], "x", {"status": None}, {"status": []}, {"status": {"imageDigest": 7}},
+                                    {"metadata": None, "status": {"imageDigest": f"{IMAGE}@{DIGEST}"}}], ids=json.dumps)
+def test_a_revision_description_of_another_shape_is_unread(monkeypatch, tmp_path, output):
+    refused = deploy.provenance_result(OTHER_DIGEST, COMMIT, None, None)
+    code, saved = _unread_run(monkeypatch, tmp_path, [refused], lambda name: _service(latest=False), lambda name: output)
+    assert (code, saved["kind"], saved["attempts"]) == (1, "refused_attempt", [refused])
+    assert saved["services"][0]["problems"][0] == "traffic could not be read (unexpected describe output)"
+
+
+@pytest.mark.parametrize("failure, named", [
+    ("missing", "FileNotFoundError"), ("not json", "JSONDecodeError"), ("timeout", "TimeoutExpired"), ("exit", "CalledProcessError")])
+def test_each_failed_gcloud_read_is_recorded(monkeypatch, tmp_path, failure, named):
+    import subprocess
+
+    def run(arguments, **options):
+        if failure == "missing":
+            raise FileNotFoundError("gcloud")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(arguments, 120)
+        if failure == "exit":
+            raise subprocess.CalledProcessError(1, arguments)
+        return subprocess.CompletedProcess(arguments, 0, stdout="Listed 0 items.", stderr="")
+
+    monkeypatch.setattr(record.subprocess, "run", run)
+    refused = deploy.provenance_result(OTHER_DIGEST, COMMIT, None, None)
+    code, saved = _unread_run(monkeypatch, tmp_path, [refused], lambda name: record.gcloud_json(["run"]))
+    assert (code, saved["kind"], saved["attempts"]) == (1, "refused_attempt", [refused])
+    assert saved["services"][0]["problems"][0] == f"traffic could not be read ({named})"
+
+
+def test_a_health_body_that_is_not_an_object_is_a_read_error(monkeypatch):
+    for body in (b"null", b"[]", b'"ok"'):
+        monkeypatch.setattr(record.urllib.request, "urlopen", lambda request, timeout, body=body: io.BytesIO(body))
+        assert record.fetch_health("https://api.qantumlearn.academy") == {"error": "the /health response is not a JSON object"}
+
+
 def test_rollback_starts_from_the_newest_deployment_with_a_known_digest():
     rollback = _load_rollback()
     digests = ["sha256:" + digit * 64 for digit in "abc"]
@@ -1707,6 +1889,11 @@ def test_rollback_starts_from_the_newest_deployment_with_a_known_digest():
                     (attempt("1.json", digests[0]), attempt("2.json", None))):
         with pytest.raises(rollback.RollbackRefused, match="ambiguous"):
             plan(*records)
+    # A 0% route of another digest (a tagged revision) serves nothing, so it makes nothing ambiguous.
+    tagged = attempt("3.json", digests[1])
+    tagged[1]["services"][0]["traffic"].append({"revision": "r", "percent": 0, "latest_revision": False, "tag": "c-1",
+                                                "image_digest": f"x/y@{digests[2]}", "created_utc": None})
+    assert "target 1.json" in plan(first, second, tagged)[0] and "target 2.json" in plan(first, second, tagged, third)[0]
     # An attempt in the middle that shows the target, the current release or nothing explains itself.
     for snapshot in (digests[1], digests[2], None):
         assert "target 2.json" in plan(first, second, attempt("3.json", snapshot), third)[0]

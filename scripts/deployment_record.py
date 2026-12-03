@@ -9,7 +9,7 @@ describes) and the public /health and /ready, then checks that:
   - /ready can be read and reports status "ready", and its commit, where it reports one, is the expected commit;
   - a backup id was supplied (FREEZE.md: "A backup id taken immediately before").
 It writes the record (JSON) either way, lists any failure, and exits 1 if a check fails; a service whose traffic cannot be
-read is a failed check of an otherwise written record. A passing record is committed by pull request
+read (gcloud fails, or its output is not the expected shape) is a failed check of an otherwise written record. A passing record is committed by pull request
 (infra/cloudrun/deployment.md). Each record is a new file, never an overwrite: its name is the recorded UTC second, then
 _<microseconds>_<sequence> (two records of one second keep their order); the earlier names, the second alone, stay readable
 and sort before it.
@@ -29,8 +29,9 @@ verification result (M 5.8), from files the operator passes; it adds no gcloud r
     outcome, so it goes into the top-level attempts list (E25) whatever the traffic snapshot shows: a retry of the digest
     that already serves, and a run whose traffic could not be read, included. It is recorded with --commit equal
     to the commit the services serve, never the refused commit. A verified result whose digest no service serves is the
-    operator's wrong file, never an attempt: the run stops with a usage error (exit 2) and writes nothing (the pure
-    add_supply_chain records it as a failed check). A record whose every result is refused is kind
+    operator's wrong file, never an attempt: when what every service serves is known, the run stops with a usage error
+    (exit 2) and writes nothing (the pure add_supply_chain records it as a failed check); when it is not (traffic unread, or
+    a serving revision without a digest), nothing shows the file is wrong, so it is a failed check of a written record. A record whose every result is refused is kind
     "refused_attempt", a digest that serves included; any other record is kind "deployment" (a record without kind reads as "deployment").
   - --sbom-digest <service>=sha256:<64 hex> (repeatable) and --sbom-ci-run <run id>: the SBOM digests check_sbom.py prints
     in CI ("sbom-sha256 ..."), copied by the operator; the record reads no CI output itself.
@@ -70,6 +71,7 @@ READY_VERSION_KEYS = (
 # A Cloud SQL backup id as the operator copies it from the backup listing (INFERRED: numeric today); never a URL.
 BACKUP_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _TIMEOUT_SECONDS = 20
+TRAFFIC_UNREAD = "traffic could not be read"  # how the problem of an unread service starts (traffic_known reads it)
 # The provenance result contract (scripts/deploy_by_digest.py provenance_result; Phase 12 reads it). The enumerations
 # equal the deploy script's (a test pins them equal); a file that does not match is refused, never guessed.
 PROVENANCE_RESULT_KEYS = frozenset(
@@ -117,7 +119,8 @@ def fetch_health(base_url: str) -> dict:
     request = urllib.request.Request(base_url.rstrip("/") + "/health", headers={"Accept": "application/json", "Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:
-            return json.loads(response.read().decode("utf-8"))
+            body = json.loads(response.read().decode("utf-8"))
+        return body if isinstance(body, dict) else {"error": "the /health response is not a JSON object"}
     except Exception as error:  # Reported in the record; a missing commit fails the check.
         return {"error": f"{type(error).__name__}: {error}"}
 
@@ -196,6 +199,41 @@ def service_entry(
     }
 
 
+class _UnexpectedOutput(ValueError):
+    """gcloud answered, but not with the shape the record reads."""
+
+
+def _checked_routes(service: object) -> list[dict]:
+    """The traffic routes of a `describe_service` output; _UnexpectedOutput unless every field the record reads is as
+    expected (an absent status or traffic says nothing about what serves, so it is not)."""
+    status = service.get("status") if isinstance(service, dict) else None
+    routes = status.get("traffic") if isinstance(status, dict) else None
+    if not isinstance(routes, list):
+        raise _UnexpectedOutput
+    for route in routes:
+        if not isinstance(route, dict) or not isinstance(route.get("revisionName"), str | None):
+            raise _UnexpectedOutput
+        percent = route.get("percent")
+        if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
+            raise _UnexpectedOutput
+    return routes
+
+
+def _checked_revision(revision: object) -> dict:
+    """A `describe_revision` output; _UnexpectedOutput unless its objects are objects and its digest a string (or absent)."""
+    if not isinstance(revision, dict) or not all(isinstance(revision.get(key, {}), dict) for key in ("metadata", "status")):
+        raise _UnexpectedOutput
+    if not isinstance(revision.get("status", {}).get("imageDigest"), str | None):
+        raise _UnexpectedOutput
+    return revision
+
+
+def traffic_known(entry: dict) -> bool:
+    """Whether a service entry says which digests serve: its traffic was read, and each serving revision has a digest."""
+    return not any(problem.startswith(TRAFFIC_UNREAD) for problem in entry["problems"]) and all(
+        route["image_digest"] and DIGEST_PATTERN.fullmatch(route["image_digest"]) for route in entry["traffic"] if route["percent"] > 0)
+
+
 def build_record(
     commit: str, project: str, region: str, services: list[tuple[str, str]], now: datetime, backup_id: str | None = None
 ) -> dict:
@@ -205,13 +243,14 @@ def build_record(
         try:
             service = describe_service(name, project, region)
             revisions = {
-                route["revisionName"]: describe_revision(route["revisionName"], project, region)
-                for route in service.get("status", {}).get("traffic", [])
+                route["revisionName"]: _checked_revision(describe_revision(route["revisionName"], project, region))
+                for route in _checked_routes(service)
                 if route.get("revisionName") and int(route.get("percent") or 0) > 0
             }
         except (subprocess.SubprocessError, OSError, ValueError) as error:
             # A refused attempt is recorded even when the traffic cannot be read; the failed read is a failed check.
-            service, revisions, unread = {}, {}, f"traffic could not be read ({type(error).__name__})"
+            reason = "unexpected describe output" if isinstance(error, _UnexpectedOutput) else type(error).__name__
+            service, revisions, unread = {}, {}, f"{TRAFFIC_UNREAD} ({reason})"
         entry = service_entry(name, public_url, service, revisions, fetch_health(public_url), commit, fetch_ready(public_url))
         if unread:
             entry["problems"].insert(0, unread)
@@ -307,10 +346,19 @@ def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, 
         if entry["sbom_digest"] is None:
             entry["problems"].append("sbom digest not recorded")
     # Every refused result is an attempted deploy and its outcome, whatever serves now; a verified result is one only when
-    # no service serves its digest (the operator's wrong file, a failed check below).
-    attempts = [result for result in results if result["verification"] == "refused" or result["digest"] not in served]
-    for result in attempts:
-        if result["verification"] != "refused":
+    # no service serves its digest (the operator's wrong file, a failed check below). When what a service serves is not
+    # known, nothing shows that: the result is a failed check only.
+    unknown = [entry["service"] for entry in record["services"] if not traffic_known(entry)]
+    attempts = []
+    for result in results:
+        if result["verification"] == "refused":
+            attempts.append(result)
+        elif result["digest"] not in served:
+            if unknown:
+                record["problems"].append(f"provenance result for {result['digest']} is {result['verification']}, but what "
+                                          f"{', '.join(unknown)} serves is not known, so nothing shows that its digest serves")
+                continue
+            attempts.append(result)
             record["problems"].append(f"provenance result for {result['digest']} is {result['verification']}, but no recorded "
                                       "service serves that digest (only a refused result records an attempt)")
     # A refused deploy moved nothing: a record of refusals only. A verified result for a digest nothing serves is never a

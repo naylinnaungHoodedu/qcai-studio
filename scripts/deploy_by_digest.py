@@ -42,7 +42,11 @@ stored when available. The gate reads one entry of either format, or one of each
 that do not describe one build of one source. Every subject must be this digest under this image's name. A wrong subject or
 a contradiction is refused as unknown_shape, and the "why:" line after the refusal says which. The v1 shape and builder id
 are those of Google's documentation page; the v0.1 shape, an archive source in a v1 statement and what this project's images
-hold are INFERRED until an owner-run read (DI-170). Signatures are not verified (OD-3). The result is one JSON object,
+hold are INFERRED until an owner-run read (DI-170). Evidence beside the source is checked when it is present (an absent
+field is no evidence): image_summary must be an object naming this digest, image, registry and repository; REPO_FULL_NAME
+and REPO_NAME the runbook's repository; SHORT_SHA a prefix of the commit; TAG_NAME empty; PROJECT_ID and the project of the
+invocation and trigger names --project. A project number there is compared with the statement's own PROJECT_NUMBER only:
+--project is an id, and no number to compare with it is known without another cloud read. Signatures are not verified (OD-3). The result is one JSON object,
 printed on every run that reaches the gate and written with --provenance-out <path>; a refusal is recorded with
 deployment_record.py --provenance-result before any retry.
 
@@ -85,6 +89,9 @@ PREDICATE_V1 = "https://slsa.dev/provenance/v1"
 STATEMENT_V1 = "https://in-toto.io/Statement/v1"
 BUILD_TYPE_V1 = "https://cloud.google.com/build/gcb-buildtypes/google-worker/v1"
 SERVICES = ("qcai-api", "qcai-frontend")
+# A build's name: the bare build id, or the project's builds path, with or without the documented API host. A trigger's name.
+INVOCATION = re.compile(r"(?:(?:https://cloudbuild\.googleapis\.com/v1/)?projects/([^/]+)/(?:locations/[^/]+/)?builds/)?([A-Za-z0-9-]+)")
+TRIGGER = re.compile(r"projects/([^/]+)/(?:locations/[^/]+/)?triggers/[^/]+")
 IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 SOURCE_BRANCH = "main"
 ARCHIVE_SOURCE_PREFIXES = ("gs://", "https://storage.googleapis.com/")  # an uploaded build archive (INFERRED)
@@ -193,8 +200,9 @@ def _subject_problem(subject, context: dict) -> str | None:
     return None if len(images) == 1 else "the subjects name different images"
 
 
-def _check_substitutions(substitutions, commit: str, builder, source) -> None:
-    """Refuse a substitution that contradicts the branch or the commit (an absent one is no evidence)."""
+def _check_substitutions(substitutions, context: dict, builder, source) -> None:
+    """Refuse a substitution that contradicts the repository, branch, commit or project (an absent one is no evidence)."""
+    commit = context["commit"]
     if not isinstance(substitutions, dict):
         raise _Refused("unknown_shape", "the substitutions are not an object", builder, source)
     for key in ("BRANCH_NAME", "REF_NAME"):
@@ -203,6 +211,47 @@ def _check_substitutions(substitutions, commit: str, builder, source) -> None:
     for key in ("COMMIT_SHA", "REVISION_ID", "_GIT_SHA"):
         if key in substitutions and substitutions[key] != commit:
             raise _Refused("wrong_commit", f"substitution {key} is not the commit", builder, source)
+    short = substitutions.get("SHORT_SHA", commit)
+    if not isinstance(short, str) or len(short) < 7 or not commit.startswith(short):
+        raise _Refused("wrong_commit", "substitution SHORT_SHA is not a prefix of the commit", builder, source)
+    if substitutions.get("TAG_NAME") not in (None, ""):
+        raise _Refused("wrong_branch", "substitution TAG_NAME names a tag build", builder, source)
+    owner, name = (context["repository"] or source_repository()).rsplit("/", 2)[1:]
+    for key, expected in (("REPO_FULL_NAME", f"{owner}/{name}"), ("REPO_NAME", name)):
+        if key in substitutions and substitutions[key] != expected:
+            raise _Refused("wrong_repository", f"substitution {key} is not the repository", builder, source)
+    if "PROJECT_ID" in substitutions and substitutions["PROJECT_ID"] != context["project"]:
+        raise _Refused("unknown_shape", "substitution PROJECT_ID is another project", builder, source)
+
+
+def _named_project_is(named: str, context: dict, number) -> bool:
+    """Whether a resource name's project is --project. A project number is compared with the PROJECT_NUMBER the statement
+    states; with none stated it cannot be compared and passes."""
+    if named.isdigit():
+        return number is None or named == str(number)
+    return named == context["project"]
+
+
+def _build_id(invocation, context: dict, builder, source, number=None) -> str | None:
+    """The build id of an invocation (None when there is none), refused when it names another project or is no build."""
+    if invocation is None:
+        return None
+    match = INVOCATION.fullmatch(invocation) if isinstance(invocation, str) else None
+    if match is None or (match[1] is not None and not _named_project_is(match[1], context, number)):
+        raise _Refused("unknown_shape", "the invocation id is not a build of this project", builder, source)
+    return match[2]
+
+
+def _image_summary_problem(summary, digest: str, images: tuple[str, ...]) -> str | None:
+    """Why the document's image_summary is not this image's (None when it is); only the fields it has are compared."""
+    if not isinstance(summary, dict):
+        return "the image_summary is not an object"
+    expected = {"digest": {digest}, "fully_qualified_digest": {f"{name}@{digest}" for name in images},
+                "registry": {name.split("/")[0] for name in images}, "repository": {name.split("/")[2] for name in images}}
+    for key, values in expected.items():
+        if key in summary and not any(summary[key] == value for value in values):
+            return f"the document describes another image (image_summary.{key})"
+    return None
 
 
 def _check_git(named: str, branch: str, built_commit: str, context: dict, builder, source) -> None:
@@ -260,8 +309,9 @@ def _verify_v01(envelope: dict, context: dict) -> dict:
         _check_git(uri.removeprefix("git+"), branch, built_commit, context, builder, source)
         binding = "bound"
     if substitutions is not None:
-        _check_substitutions(substitutions, context["commit"], builder, source)
-    return {"binding": binding, "builder": builder, "source": source, "build_id": _field(statement, "metadata", "buildInvocationId")}
+        _check_substitutions(substitutions, context, builder, source)
+    build_id = _build_id(_field(statement, "metadata", "buildInvocationId"), context, builder, source)
+    return {"binding": binding, "builder": builder, "source": source, "build_id": build_id}
 
 
 def _verify_v1(statement: dict, context: dict) -> dict:
@@ -319,9 +369,14 @@ def _verify_v1(statement: dict, context: dict) -> dict:
         binding = "bound"
     for substitutions in (system, _field(definition, "externalParameters", "substitutions")):
         if substitutions is not None:
-            _check_substitutions(substitutions, context["commit"], builder, source)
-    invocation = _field(statement, "predicate", "runDetails", "metadata", "invocationId")
-    build_id = invocation.rpartition("/builds/")[2] if isinstance(invocation, str) else None
+            _check_substitutions(substitutions, context, builder, source)
+    number = _field(system, "PROJECT_NUMBER")
+    trigger = _field(definition, "internalParameters", "triggerUri")
+    if trigger is not None:
+        match = TRIGGER.fullmatch(trigger) if isinstance(trigger, str) else None
+        if match is None or not _named_project_is(match[1], context, number):
+            raise _Refused("unknown_shape", "v1: the trigger is not one of this project", builder, source)
+    build_id = _build_id(_field(statement, "predicate", "runDetails", "metadata", "invocationId"), context, builder, source, number)
     stated = _field(system, "BUILD_ID")
     if None not in (build_id, stated) and stated != build_id:
         raise _Refused("unknown_shape", "v1: the build id differs inside the statement", builder, source)
@@ -358,10 +413,11 @@ def _verify(document: dict | None, commit: str, allow_unbound: bool, repository:
         return refused("unknown_shape", "the provenance is not a list")
     if not isinstance(digest, str) or not DIGEST_PATTERN.fullmatch(digest):
         return refused("unknown_shape", "no image digest to compare the subjects with")
-    if _field(document, "image_summary", "digest") not in (None, digest):
-        return refused("unknown_shape", "the document describes another digest (image_summary)")
     # The image asked for, or (none given) either service in this project's registry.
     images = (image,) if image else tuple(f"{REGISTRY.format(project=project)}/{service}" for service in SERVICES)
+    problem = _image_summary_problem(document["image_summary"], digest, images) if "image_summary" in document else None
+    if problem:
+        return refused("unknown_shape", problem)
     context = {"commit": commit, "allow_unbound": allow_unbound, "repository": repository, "project": project,
                "digest": digest, "images": images}
     found: dict[str, dict] = {}
