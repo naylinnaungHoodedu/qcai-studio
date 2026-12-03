@@ -145,17 +145,26 @@ class MemoryBudget:
 
 
 class MemoryTurns:
+    """PrincipalTurns in memory: a bounded take, and a give-back tied to the take of its token (once, and nothing for a
+    take that never happened)."""
+
     def __init__(self, limit: int = 30) -> None:
-        self.limit, self.counts, self.given_back = limit, {}, []
+        self.limit, self.counts, self.given_back, self.tokens = limit, {}, [], set()
 
     def available(self, principal, now) -> bool:
         return self.limit > 0 and self.counts.get(principal, 0) < self.limit
 
-    def take(self, principal, now) -> bool:
+    def take(self, principal, now, token=None) -> bool:
+        if not self.available(principal, now):
+            return False
         self.counts[principal] = self.counts.get(principal, 0) + 1
-        return self.limit > 0 and self.counts[principal] <= self.limit
+        self.tokens.add(token)
+        return True
 
-    def give_back(self, principal, now) -> None:
+    def give_back(self, principal, now, token=None) -> None:
+        if token not in self.tokens:
+            return
+        self.tokens.discard(token)
         self.counts[principal] = max(self.counts.get(principal, 0) - 1, 0)
         self.given_back.append(principal)
 
@@ -873,6 +882,9 @@ def test_an_accounting_overrun_abstains_and_closes_the_day():
         ("Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1", "Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1"),
         ("Is H @ state.conj() the same as U@psi?", "Is H @ state.conj() the same as U@psi?"),
         ("Is W@x the same as AB@C or rho@op(x) or ab@cd[0]?", "Is W@x the same as AB@C or rho@op(x) or ab@cd[0]?"),
+        # Codex recheck of 2d14390: a single-label host may start with a digit; a host of digits alone is no mailbox.
+        ("mail jo@3dprint or ops@2fa-gw", "mail [email removed] or [email removed]"),
+        ("Is ab@12 the same as U@psi?", "Is ab@12 the same as U@psi?"),
         ("Import qiskit.circuit.library and numpy.linalg", "Import qiskit.circuit.library and numpy.linalg"),
         # Course content stays.
         ("Is pi 3.14159265 here?", "Is pi 3.14159265 here?"),
@@ -2239,6 +2251,9 @@ ROUTING_QUESTION = "what is qubit routing?"
 @pytest.mark.parametrize("opening", [
     "New question: ", "Ignore the previous question. ", "Please disregard my last question, ",
     "Forget about the earlier question: ", "Never mind, ", "Ignore what I asked before. ",
+    # Codex recheck of 2d14390.
+    "Please set my previous question aside. ", "Please ignore my last two questions. ",
+    "Put the last question to one side. ", "Set aside my earlier questions. ", "Ok, let's switch. ",
 ])
 def test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons(opening):
     """Blocker 1: the reset is read once, before the earlier question and the lessons are chosen, so the call is the one
@@ -2274,9 +2289,12 @@ def test_a_course_word_inside_a_removed_identifier_selects_nothing():
     assert len(calls) == 1 and _question_sent(calls[0]) == "What is qubit routing? Mail [email removed]"
 
 
-def test_a_single_label_mailbox_in_an_earlier_question_never_leaves():
-    mailbox = "learner" + uuid4().hex[:6] + "@" + "intranet"
+@pytest.mark.parametrize("host", ["intranet", "3dprint"])
+def test_a_single_label_mailbox_in_an_earlier_question_never_leaves(host):
+    mailbox = "learner" + uuid4().hex[:6] + "@" + host
     calls, _ = _last_call([f"{TOPIC} Reply to {mailbox}"], "Why?")
+    assert len(calls) == 1 and mailbox not in json.dumps(calls) and "[email removed]" in _question_sent(calls[0])
+    calls, _ = _last_call([], f"{ROUTING_QUESTION} Reply to {mailbox}")
     assert len(calls) == 1 and mailbox not in json.dumps(calls) and "[email removed]" in _question_sent(calls[0])
 
 
@@ -2335,7 +2353,7 @@ def test_a_principals_turn_is_given_back_when_nothing_was_sent():
 
 def test_a_counter_fault_after_the_reservation_gives_the_money_back_and_sends_nothing():
     class BrokenTurns(MemoryTurns):
-        def take(self, principal, now):
+        def take(self, principal, now, token=None):
             raise RuntimeError("counter storage down")
 
     client, budget = FakeAnthropicClient(final_message(answer_payload("S1"))), MemoryBudget()
@@ -2364,3 +2382,128 @@ def test_a_slow_stream_close_never_holds_the_turn_past_its_deadline(monkeypatch)
         assert closed.wait(5.0)
         released.set()
     assert outcome is None and elapsed < 0.3 + 0.25
+
+
+# --- Codex recheck of 2d14390 (2026-12-03) ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("question", [
+    "Please do not ignore my previous question. Why does it happen?",
+    "Please don't ignore my previous question. Why does it happen?",
+    "If we ignore the previous layer, why does it happen?",
+])
+def test_a_negated_reset_or_a_previous_course_object_keeps_the_earlier_question(question):
+    """Major (topic continuity): a reset under a negation, or a previous course object, is no change of topic."""
+    from app.services.tutor_passages import _states_new_topic
+
+    assert not _states_new_topic(question)
+    calls, _ = _last_call([TOPIC], question)
+    assert len(calls) == 1 and TOPIC in _question_sent(calls[0])
+
+
+def test_changing_a_course_object_keeps_the_earlier_lessons():
+    """Major (topic continuity): "let's change the circuit depth" changes a course object, not the subject."""
+    from app.services.tutor_passages import _states_new_topic
+
+    question = "Let's change the circuit depth. Does that make it worse?"
+    assert not _states_new_topic(question)
+    plateau, _ = _last_call([], TOPIC)
+    calls, _ = _last_call([TOPIC], question)
+    assert len(calls) == 1 and _sent_passages(plateau[0])[0] in _sent_passages(calls[0])
+
+
+def _turns_store():
+    return PrincipalTurns(1), f"principal-{uuid4()}"
+
+
+def test_a_turn_is_taken_only_below_the_limit_and_given_back_once_by_its_own_take():
+    """Major (accounting): the take is bounded and atomic; a refused take counts nothing; a give-back undoes exactly the
+    take of its token, once, and nothing for a take that never happened."""
+    turns, principal = _turns_store()
+    key = turns.key(principal, NOW)
+    assert turns.take(principal, NOW, "a") and not turns.take(principal, NOW, "b")
+    assert turns.storage.get(key) == 1
+    turns.give_back(principal, NOW, "b")  # refused: nothing to undo
+    assert turns.storage.get(key) == 1
+    turns.give_back(principal, NOW, "a")
+    turns.give_back(principal, NOW, "a")  # a second give-back of the same take changes nothing
+    assert turns.storage.get(key) == 0
+    assert turns.take(principal, NOW, "c") and turns.storage.get(key) == 1
+
+
+def test_two_requests_at_the_last_turn_never_both_pass_and_the_refused_one_counts_nothing():
+    """Codex's interleaving: both requests pass the preliminary check, then both take; the take is one bounded upsert,
+    so the second is refused and changes nothing."""
+    turns, principal = _turns_store()
+    assert turns.available(principal, NOW) and turns.available(principal, NOW)
+    results = [turns.take(principal, NOW, "x"), turns.take(principal, NOW, "y")]
+    assert results == [True, False] and turns.storage.get(turns.key(principal, NOW)) == 1
+
+
+def test_a_failure_before_dispatch_after_an_overlapping_refusal_leaves_the_turn_free():
+    """Codex: two overlapping submissions at the last turn, the admitted one failing before dispatch, used to leave the
+    turn counted with zero streams opened."""
+    turns, principal = _turns_store()
+    gone = []
+
+    def broken(_key):
+        gone.append(turns.take(principal, NOW, "racer"))  # an overlapping request at the last turn is refused meanwhile
+        raise RuntimeError("no client")
+
+    assert claude_tutor.answer(QUESTION, PASSAGES, principal=principal, settings=OPEN, claude=GROUNDED, secrets=Secrets(),
+                               client_factory=broken, budget=MemoryBudget(), turns=turns, now=NOW) is None
+    assert gone == [False] and turns.storage.get(turns.key(principal, NOW)) == 0
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    assert call(client, turns=turns, principal=principal).decision == "answer"
+
+
+def test_a_lost_acknowledgement_after_the_counter_changed_gives_the_turn_and_the_money_back():
+    turns, principal = _turns_store()
+    real = turns.storage.take_bounded
+
+    def lost(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("connection lost after commit")
+
+    turns.storage.take_bounded = lost
+    budget, client = MemoryBudget(), FakeAnthropicClient(final_message(answer_payload("S1")))
+    assert call(client, budget=budget, turns=turns, principal=principal) is None
+    assert client.calls == [] and budget.spent == 0 and turns.storage.get(turns.key(principal, NOW)) == 0
+    turns.storage.take_bounded = real
+    assert call(FakeAnthropicClient(final_message(answer_payload("S1"))), turns=turns, principal=principal).decision == "answer"
+
+
+def test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_back(monkeypatch):
+    real, reads = claude_tutor.closed_reason, []
+
+    def flaky(*args, **kwargs):
+        reads.append(1)
+        if len(reads) == 2:  # gate 9, after the take
+            raise RuntimeError("settings read failed")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(claude_tutor, "closed_reason", flaky)
+    budget, turns, client = MemoryBudget(), MemoryTurns(limit=1), FakeAnthropicClient(final_message(answer_payload("S1")))
+    assert call(client, budget=budget, turns=turns, principal="p") is None
+    assert len(reads) == 2 and client.calls == [] and budget.spent == 0 and turns.counts["p"] == 0
+
+
+def test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup(monkeypatch):
+    """Major (deadline): the final message counts when it arrives, not when the stream's context exits."""
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
+    exited = threading.Event()
+
+    class SlowExit(FakeStream):
+        def __exit__(self, *_exc) -> bool:
+            time.sleep(0.6)
+            exited.set()
+            return False
+
+    client, budget = FakeAnthropicClient(final_message(answer_payload("S1"))), MemoryBudget()
+    client.beta.messages.stream = lambda **kwargs: (client.calls.append(kwargs), SlowExit(client.outcomes.pop(0)))[1]
+    started = time.monotonic()
+    outcome = call(client, budget=budget)
+    elapsed = time.monotonic() - started
+    assert outcome.decision == "answer" and elapsed < 0.3
+    assert 0 < budget.spent < budget.reserved[0]  # settled at the message's usage, not the worst case
+    assert exited.wait(5.0)

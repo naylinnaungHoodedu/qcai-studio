@@ -347,7 +347,7 @@ class _Counters:
 
     take = available
 
-    def give_back(self, principal, _now):
+    def give_back(self, principal, _now, _token=None):
         self.given_back.append(principal)
 
 

@@ -57,8 +57,11 @@ server-side fallback chain runs at most MAX_ATTEMPTS models (the pinned model an
 fallback targets); each attempt is priced at the highest documented price, with every UTF-8 byte of the input as a
 token (a token is at least one byte) plus framing, and the full max_tokens of output. A message without usage keeps the
 whole reservation. A call that fails, or whose deadline passes, before its stream is opened (a client build that fails
-or takes too long, a gate found closed after it, a fault of the learner's turn counter after the reservation) sent
-nothing and gives its reservation back, and the learner's turn with it; one whose stream was opened keeps both. A
+or takes too long, a gate found closed after it, a fault of the learner's turn counter after the reservation, a fault
+of a gate read after the take) sent nothing and gives its reservation back, and the learner's turn with it; one whose
+stream was opened keeps both. The learner's turn is taken in one bounded atomic step (two requests at the last turn
+never both pass, and the refused one counts nothing) under a token of this turn, so giving it back undoes exactly that
+take, once, and nothing when it never happened (a counter acknowledgement lost after the take included). A
 reported cost above the reservation is an accounting overrun: the excess is recorded on the
 charged day, that day is closed for the registry (DatabaseBudget.overrun), and the turn abstains instead of delivering.
 
@@ -66,7 +69,8 @@ The whole call runs in a worker thread that the caller waits for at most until t
 (STREAM_DEADLINE_SECONDS after the API received the turn's request, turn_clock, so retrieval and thread work before the
 call shorten the wait; under the web proxy's 45 s for the whole turn): a stream that blocks before or
 between events is abandoned when the deadline passes (closed when possible, in a thread of its own so a slow close never
-holds the turn; a message finished after the deadline is discarded), whatever the
+holds the turn; a message finished after the deadline is discarded; one finished before it is delivered and settled
+when it arrives, however long the stream's own cleanup then takes), whatever the
 SDK's own timeouts (20 s per read, 5 s to connect, no retry) would have allowed. The response is read in this order:
 stop_reason "refusal" (the whole fallback chain declined; stop_details.category is logged) abstains, "max_tokens"
 abstains, anything other than "end_turn" abstains, and only an end_turn's text is parsed. Every SDK error (timeout,
@@ -94,6 +98,7 @@ import re
 import threading
 import time
 import unicodedata
+import uuid
 from typing import Any, Literal
 
 from app.core.claude_tutor_settings import FALLBACK_PRICES, PRICES, ClaudeTutorSettings, get_claude_tutor_settings
@@ -191,10 +196,10 @@ _CREDENTIAL_PARAM = re.compile(
 # is taken for an address: over-removal is the safe side.
 # An internal mailbox on a single-label domain ("learner@intranet") is an address too when both sides have two or more
 # characters and the domain is not called or indexed ("rho@op(x)", "ab@cd[0]"); a one-letter side ("U@psi", "W@x",
-# "AB@C") is read as a matrix product.
+# "AB@C") is read as a matrix product. Such a host may start with a digit ("3dprint") but holds a letter.
 _EMAIL = re.compile(
     r"[\w.%+\-]+@(?:[\w\-]+(?:\.[\w\-]+)+|localhost\b)"
-    r"|(?<![\w.%+\-])[\w.%+\-]{2,}@[^\W\d_][\w\-]++(?![(\[])"
+    r"|(?<![\w.%+\-])[\w.%+\-]{2,}@(?=[\w\-]*[^\W\d_])[^\W_][\w\-]++(?![(\[])"
     r"|[\w.%+\-]*\w\s+@\s+[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}\b(?!\()"
 )
 # The placeholders _redact puts in place of what it removes.
@@ -527,14 +532,20 @@ class PrincipalTurns:
     def available(self, principal: str, now: datetime) -> bool:
         return self.limit > 0 and self.storage.get(self.key(principal, now)) < self.limit
 
-    def take(self, principal: str, now: datetime) -> bool:
-        return self.limit > 0 and self.storage.incr(self.key(principal, now), _seconds_to_midnight(now)) <= self.limit
+    def take(self, principal: str, now: datetime, token: str | None = None) -> bool:
+        """One turn, only while the learner has one left (one atomic bounded upsert: two requests at the last turn never
+        both pass, and the refused one counts nothing). token names this take for give_back()."""
+        return self.limit > 0 and self.storage.take_bounded(self.key(principal, now), _seconds_to_midnight(now), self.limit,
+                                                            token)
 
-    def give_back(self, principal: str, now: datetime) -> None:
-        """Undo one take() of the same day: a turn that sent nothing does not count. A counter that had already expired
-        (so the decrement started it below zero) is removed instead."""
+    def give_back(self, principal: str, now: datetime, token: str | None = None) -> None:
+        """Undo the take() of this token: a turn that sent nothing does not count. Tied to that take, so it undoes it
+        once, and nothing when the take never happened (a fault before the counter changed); safe to call after a take
+        whose outcome is unknown. Without a token, one turn of the day is undone (removed when it was already gone)."""
         key = self.key(principal, now)
-        if self.storage.incr(key, _seconds_to_midnight(now), amount=-1) < 0:
+        if token is not None:
+            self.storage.release_taken(key, token)
+        elif self.storage.incr(key, _seconds_to_midnight(now), amount=-1) < 0:
             self.storage.clear(key)
 
 
@@ -679,11 +690,22 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     if charge is None:
         _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
         return None
+    token = uuid.uuid4().hex  # names this turn's take, so only this turn can give it back
+
+    def give_back_turn() -> None:
+        try:
+            turns.give_back(principal, now, token)
+        except Exception as exc:  # noqa: BLE001 - the money is back; a turn left counted is the conservative side
+            LOGGER.warning("Claude tutor turn not given back", extra={FIELDS: {
+                "event": "claude_tutor.failed", "error": type(exc).__name__}})
+
     try:
-        taken = turns.take(principal, now)
+        taken = turns.take(principal, now, token)
     except BaseException:
-        # A counter fault after the reservation: nothing was sent, so the money goes back (answer() logs the fault).
+        # A counter fault after the reservation, before or after the counter changed (a lost acknowledgement): nothing
+        # was sent, so the money goes back, and the turn too if it was taken (answer() logs the fault).
         budget.release(reserved, charge)
+        give_back_turn()
         raise
     if not taken:
         budget.release(reserved, charge)
@@ -701,27 +723,40 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             reason = "deadline"
         return reason
 
-    def unsent() -> None:
-        """Nothing was sent and nothing will be: the reservation and the learner's turn go back together."""
-        budget.release(reserved, charge)
-        try:
-            turns.give_back(principal, now)
-        except Exception as exc:  # noqa: BLE001 - the money is back; a turn left counted is the conservative side
-            LOGGER.warning("Claude tutor turn not given back", extra={FIELDS: {
-                "event": "claude_tutor.failed", "error": type(exc).__name__}})
+    returned = threading.Lock()
+    given: list[bool] = []
 
-    # Gate 9: gates 1-6 again at the current time, and the deadline, just before anything is sent.
-    reason = refusal()
-    key = secrets.get(SECRET_REF)
-    if reason is None and key is None:
-        reason = "no_key"
-    if reason is not None:
-        unsent()
-        _log({"mode": claude.mode, "decision": "none", "reason": reason})
-        return None
-    return _call(request, passages, claude=claude, key=key, client_factory=client_factory or default_client,
-                 budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=refusal, unsent=unsent,
-                 before_gates_ms=int((began - turn_began) * 1000), budget_ms=int((time.monotonic() - gated) * 1000))
+    def unsent() -> None:
+        """Nothing was sent and nothing will be: the reservation and the learner's turn go back together, once."""
+        with returned:
+            if given:
+                return
+            given.append(True)
+        budget.release(reserved, charge)
+        give_back_turn()
+
+    state: dict[str, _Dispatch] = {}
+    try:
+        # Gate 9: gates 1-6 again at the current time, and the deadline, just before anything is sent.
+        reason = refusal()
+        key = secrets.get(SECRET_REF)
+        if reason is None and key is None:
+            reason = "no_key"
+        if reason is not None:
+            unsent()
+            _log({"mode": claude.mode, "decision": "none", "reason": reason})
+            return None
+        return _call(request, passages, claude=claude, key=key, client_factory=client_factory or default_client,
+                     budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=refusal, unsent=unsent,
+                     state=state, before_gates_ms=int((began - turn_began) * 1000),
+                     budget_ms=int((time.monotonic() - gated) * 1000))
+    except BaseException:
+        # A fault after the turn and the money were taken (a gate read, the key read, the call's own set-up): when no
+        # stream was opened (and after cancel() none will be), both go back; an opened stream keeps them.
+        dispatch = state.get("dispatch")
+        if dispatch is None or not dispatch.cancel():
+            unsent()
+        raise
 
 
 class _NotSent(Exception):
@@ -764,10 +799,13 @@ class _Dispatch:
 def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dict,
                   refusal: Callable[[], str | None] | None = None) -> None:
     """The worker thread's call: the whole stream and its final message, into holder ("message" and the time it
-    "finished", or "error" with the exception). After building the client it reads the gates again (refusal: gates 1-6
-    at the current time and the deadline) and opens nothing when one is closed; it opens nothing once the turn gave up or
-    the dispatch's deadline passed, and stops between events after that; never raises."""
+    "finished", or "error" with the exception), and holder["done"] set as soon as either is known: the final message is
+    delivered when it arrives, not after the stream's cleanup (a slow close never makes a timely answer late). After
+    building the client it reads the gates again (refusal: gates 1-6 at the current time and the deadline) and opens
+    nothing when one is closed; it opens nothing once the turn gave up or the dispatch's deadline passed, and stops
+    between events after that; never raises."""
     cancelled = dispatch.cancelled
+    done: threading.Event = holder.setdefault("done", threading.Event())
     try:
         client = client_factory(key)
         reason = refusal() if refusal is not None else None
@@ -785,16 +823,19 @@ def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dic
                 if cancelled.is_set():
                     raise _DeadlinePassed()
             message = stream.get_final_message()
-        holder["finished"] = time.monotonic()
-        if not cancelled.is_set():
-            holder["message"] = message
+            holder["finished"] = time.monotonic()
+            if not cancelled.is_set():
+                holder["message"] = message
+            done.set()
     except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
-        holder["error"] = exc
+        holder.setdefault("error", exc)
+    finally:
+        done.set()
 
 
-def _wait(worker: threading.Thread, timeout: float) -> None:
-    """The turn's wait for its worker (a seam for tests that delay the waiting thread)."""
-    worker.join(timeout)
+def _wait(done: threading.Event, timeout: float) -> None:
+    """The turn's wait for its worker's result (a seam for tests that delay the waiting thread)."""
+    done.wait(timeout)
 
 
 def _close_quietly(close: Callable[[], Any]) -> None:
@@ -810,26 +851,27 @@ def _run_with_deadline(client_factory, key, request, deadline: float, dispatch: 
     _DeadlinePassed when the call is still running then (the stream is closed off the response path, in a thread of its
     own, so a slow close never holds the turn) or when the message was finished only after the deadline (a waiting
     thread that woke late never delivers it), else the worker's own exception, if any."""
-    holder: dict[str, Any] = {}
+    done = threading.Event()
+    holder: dict[str, Any] = {"done": done}
     worker = threading.Thread(target=_stream_final, args=(client_factory, key, request, dispatch, holder, refusal),
                               name="claude-tutor-call", daemon=True)
     worker.start()
-    _wait(worker, max(deadline - time.monotonic(), 0.0))
-    if worker.is_alive():
+    _wait(done, max(deadline - time.monotonic(), 0.0))
+    if not done.is_set():
         dispatch.cancel()
         close = getattr(holder.get("stream"), "close", None)
         if callable(close):
             threading.Thread(target=_close_quietly, args=(close,), name="claude-tutor-close", daemon=True).start()
         raise _DeadlinePassed()
+    if "message" in holder and holder.get("finished", deadline) <= deadline:
+        return holder["message"]  # the stream's cleanup may still be running in the worker; the answer is not held for it
     if "error" in holder:
         raise holder["error"]
-    if "message" not in holder or holder.get("finished", deadline) > deadline:
-        raise _DeadlinePassed()
-    return holder["message"]
+    raise _DeadlinePassed()
 
 
 def _call(request, passages, *, claude, key, client_factory, budget, reserved, charge, deadline, before_gates_ms,
-          budget_ms, refusal=None, unsent=None) -> ClaudeOutcome | None:
+          budget_ms, refusal=None, unsent=None, state=None) -> ClaudeOutcome | None:
     if unsent is None:
         def unsent() -> None:
             budget.release(reserved, charge)
@@ -855,6 +897,8 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     refund = False
     message = None
     dispatch = _Dispatch(deadline)
+    if state is not None:
+        state["dispatch"] = dispatch
     try:
         message = _run_with_deadline(client_factory, key, request, deadline, dispatch, refusal)
     except _NotSent as exc:

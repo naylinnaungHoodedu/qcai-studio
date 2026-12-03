@@ -218,20 +218,34 @@ _NO_POINTER = re.compile("|".join((
 _SEEMS = re.compile(r"\bit\s+(?:seems|appears)\s+(?:like\s+|as\s+if\s+)?(\w+)", flags=re.I)
 # "its own" and "itself" stand for a course word before them in the message ("why does routing hurt its own circuit?").
 _OWN = re.compile(r"\b(?:its|their)\s+own\b|\b(?:itself|themselves)\b", flags=re.I)
+# What was asked before: "the previous question", "my last two questions", "the earlier topics".
+_ASKED = (r"(?:(?:the|my|your|that|those|these|our)\s+)?(?:previous|last|earlier|prior|above|old|other|first)"
+          r"(?:\s+(?:two|three|few|couple(?:\s+of)?|\d+))?\s+(?:questions?|topics?|subjects?|messages?)\b")
 # A stated change of topic.
 _NEW_TOPIC = re.compile(
     r"^\W*(?:(?:actually|and|but|no|now|oh|ok|okay|so|well)\W+)*(?:forget\s+(?:it|that|this)\b"
     r"|never\s*mind(?:\s+(?:it|that|this))?\s*[,.;:!]"
     r"|(?:(?:a|i\s+have\s+a|here\s+is\s+a)\s+)?(?:new|different|another|next|unrelated|separate)\s+(?:question|topic|subject)\b"
     r"|(?:changing|switching)\s+(?:topics?|subjects?)\b|moving\s+on\b)"
-    r"|\blet(?:['\u2019]?s|\s+us)\s+(?:change|switch|move\s+on)\b"
+    # "let's move on", "let's change topics", "let's switch."; not "let's change the circuit depth", which changes a
+    # course object and goes on with the same topic.
+    r"|\blet(?:['\u2019]?s|\s+us)\s+(?:move\s+on\b|(?:change|switch)\s*(?:[,.;:!?]|$))"
     r"|\b(?:change|switch)\s+(?:the\s+)?(?:topics?|subjects?)\b"
-    # "ignore the previous question", "disregard my last question", "forget about the earlier topic", "ignore what I asked
-    # before": the learner sets aside what was asked (a previous layer or gate is no question and stays a course word).
-    r"|\b(?:ignore|disregard|forget(?:\s+about)?|scrap|drop)\s+(?:(?:the|my|your|that)\s+)?"
-    r"(?:previous|last|earlier|prior|above|old|other|first)\s+(?:questions?|topics?|subjects?|messages?)\b"
-    r"|\b(?:ignore|disregard|forget(?:\s+about)?)\s+(?:what|everything)\s+(?:i|we)\s+(?:just\s+)?(?:asked|said|wrote)\b",
+    # "ignore the previous question", "disregard my last two questions", "forget about the earlier topic", "ignore what I
+    # asked before", "set my previous question aside", "put the last question to one side": the learner sets aside what
+    # was asked (a previous layer or gate is no question and stays a course word).
+    r"|\b(?:ignore|disregard|forget(?:\s+about)?|scrap|drop|skip|never\s*mind)\s+" + _ASKED +
+    r"|\b(?:ignore|disregard|forget(?:\s+about)?)\s+(?:what|everything)\s+(?:i|we)\s+(?:just\s+)?(?:asked|said|wrote)\b"
+    r"|\b(?:set|put|leave|lay)\s+" + _ASKED + r"\s+(?:aside|to\s+(?:one|the)\s+side)\b"
+    r"|\b(?:set|put|leave|lay)\s+aside\s+" + _ASKED,
     flags=re.I)
+# A reset under a negation keeps the topic ("do not ignore my previous question", "don't drop the last topic").
+_NEGATED = re.compile(r"(?:\bnot|\bnever|n['\u2019]?t|\bdont|\bcannot|\bwithout)\W+(?:\w+\W+){0,2}$", flags=re.I)
+
+
+def _states_new_topic(text: str) -> bool:
+    """Whether a message states a change of topic (_NEW_TOPIC) that no negation just before it takes back."""
+    return any(_NEGATED.search(text[:match.start()]) is None for match in _NEW_TOPIC.finditer(text))
 # An opening that continues ("what about noise?", "and on noisy hardware?", "and if the circuit is deep?"): what follows it
 # is a fragment, short after "and", "but" and "or", and no question, request or statement of its own ("and what is MLIR?",
 # "and today I want to learn QUBO", "but noise is random").
@@ -366,7 +380,7 @@ class LessonPassageIndex:
     def _topic(self, question: str, previous: Sequence[str]) -> str | None:
         """The earlier message a follow-up's topic is read from, None for a message about this lesson or one that states
         a change of topic (_NEW_TOPIC): such a message is a new question for its lessons and its earlier question alike."""
-        if _THIS_LESSON.search(question) is not None or _NEW_TOPIC.search(question) is not None:
+        if _THIS_LESSON.search(question) is not None or _states_new_topic(question):
             return None
         return next((message for message in previous if not self._only_refers_back(message)), None)
 
