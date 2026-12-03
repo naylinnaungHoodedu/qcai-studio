@@ -3,6 +3,67 @@
  "format_version": 1,
  "scope": "the 12 tracked DOCX (git ls-files '*.docx')",
  "q11": "unresolved: other DOCX-source discrepancies are not known (Q-11)",
+ "tables": [
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "table": 4,
+   "header": [
+    "Model Variant",
+    "Internal Sens.",
+    "Internal FP Rate",
+    "Internal Dice",
+    "External Sens.",
+    "External FP Rate",
+    "External Dice"
+   ],
+   "key_columns": [
+    "Model Variant"
+   ],
+   "keys": [
+    [
+     "Quantum Encoder Only"
+    ],
+    [
+     "QUEN (Proposed)"
+    ]
+   ]
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "table": 6,
+   "header": [
+    "Explainer",
+    "Dataset",
+    "Fidelity+",
+    "Fidelity-",
+    "Sparsity",
+    "GEA",
+    "Top-2 Acc"
+   ],
+   "key_columns": [
+    "Explainer",
+    "Dataset"
+   ],
+   "keys": [
+    [
+     "GNNExplainer",
+     "BA2-Motif"
+    ],
+    [
+     "PGExplainer",
+     "BA2-Motif"
+    ],
+    [
+     "SubgraphX",
+     "BA2-Motif"
+    ],
+    [
+     "QGSHAP (Proposed)",
+     "BA2-Motif"
+    ]
+   ]
+  }
+ ],
  "entries": [
   {
    "id": "quen-external-sensitivity",
@@ -73,6 +134,20 @@
    "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): proceedings Table 1 (QGShap), BA2-Motif GEA 0.40, equal to SubgraphX"
   },
   {
+   "id": "subgraphx-ba2motif-gea",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "kind": "number",
+   "location": {
+    "table": 6,
+    "row": 3,
+    "column": 5
+   },
+   "row_label": "SubgraphX",
+   "column_label": "GEA",
+   "source_value": "0.40",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): proceedings Table 1 (QGShap), BA2-Motif GEA 0.40, equal to SubgraphX"
+  },
+  {
    "id": "quen-external-prose",
    "docx": "Quantum Computing AI Research Synthesis 2026.docx",
    "kind": "bound_statement",
@@ -97,6 +172,92 @@
     }
    ],
    "source_value": "ADAM (external): QUEN FP rate 1.143 against 1.583 (Quantum Encoder Only), at sensitivity 0.828",
+   "mentions": [
+    {
+     "term": "ADAM",
+     "case": true,
+     "contexts": [
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the external ADAM dataset",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "false positive",
+     "contexts": [
+      {
+       "text": "the false positive detection rate dropped",
+       "count": 1
+      },
+      {
+       "text": "QUEN's false positive rate was",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "FP",
+     "contexts": [
+      {
+       "text": "Internal FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External FP Rate",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "sensitivit",
+     "contexts": [
+      {
+       "text": "at a sensitivity of",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "Sens.",
+     "contexts": [
+      {
+       "text": "Internal Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External Sens.",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Encoder Only",
+     "contexts": [
+      {
+       "text": "per subject (Quantum Encoder Only) to",
+       "count": 1
+      },
+      {
+       "text": "for the Quantum Encoder Only variant",
+       "count": 1
+      },
+      {
+       "text": "Quantum Encoder Only",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    }
+   ],
    "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the prose under the QUEN table restated with FP rate 1.143 at sensitivity 0.828; proceedings Table 3 (external, ADAM)"
   },
   {
@@ -115,13 +276,107 @@
      "entry": "qgshap-ba2motif-gea"
     },
     "on BA2-Motif",
-    "equal to SubgraphX",
+    {
+     "term": "equal to SubgraphX",
+     "equal": [
+      "qgshap-ba2motif-gea",
+      "subgraphx-ba2motif-gea"
+     ]
+    },
     "on the Bridge dataset it was",
     {
      "value": "1.00"
     }
    ],
    "source_value": "QGSHAP GEA 0.40 on BA2-Motif (equal to SubgraphX); 1.00 on Bridge",
+   "follows": "QGSHAP achieved",
+   "mentions": [
+    {
+     "term": "GEA",
+     "contexts": [
+      {
+       "text": "Its GEA",
+       "count": 1
+      },
+      {
+       "text": "GEA penalises explanations",
+       "count": 1
+      },
+      {
+       "text": "GEA",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Jaccard",
+     "contexts": [
+      {
+       "text": "the Jaccard similarity between",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "SubgraphX",
+     "contexts": [
+      {
+       "text": "(like SubgraphX, GNNShap",
+       "count": 1
+      },
+      {
+       "text": "the approximate SubgraphX but",
+       "count": 1
+      },
+      {
+       "text": "equal to SubgraphX",
+       "count": 1
+      },
+      {
+       "text": "SubgraphX",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "BA2",
+     "contexts": [
+      {
+       "text": "the synthetic Bridge and BA2-Motif datasets",
+       "count": 1
+      },
+      {
+       "text": "In the BA2-Motif dataset",
+       "count": 1
+      },
+      {
+       "text": "on BA2-Motif",
+       "count": 1
+      },
+      {
+       "text": "BA2-Motif",
+       "count": 4,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Bridge",
+     "case": true,
+     "contexts": [
+      {
+       "text": "the synthetic Bridge and",
+       "count": 1
+      },
+      {
+       "text": "on the Bridge dataset it was",
+       "count": 1
+      }
+     ]
+    }
+   ],
    "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the \"perfectly aligned\" GEA wording replaced by the measured GEA; proceedings Table 1 (QGShap): BA2-Motif 0.40, Bridge 1.00"
   }
  ]
