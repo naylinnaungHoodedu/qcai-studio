@@ -20,6 +20,7 @@ an error) is today's containment, unchanged. With the mode off nothing here diff
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 import logging
 from functools import cached_property
@@ -59,10 +60,15 @@ class TeachingAssistantService:
         history: list[AssistantChatMessage] | None = None,
         top_k: int = 4,
         principal: str | None = None,
+        learner_message: str | None = None,
+        previous_messages: Sequence[str] = (),
     ) -> AssistantChatResponse:
         # page_path and history are accepted for interface stability; contained answers do not use them, and neither
         # does the Claude path (no learner state leaves the platform; AC-1-14, R-41). principal only keys the learner's
-        # daily Claude turn count; it is never sent.
+        # daily Claude turn count; it is never sent. learner_message is the message without the orchestrator's follow-up
+        # framing (the message itself by default) and previous_messages the learner's earlier messages of the thread,
+        # latest first: they choose the lesson passages, and the question Claude is sent is the sanitised learner_message
+        # with the one earlier message it refers back to, if any (P2-12-D-27).
         clean_message = sanitize_user_text(message)
 
         store = self.retrieval_engine.store
@@ -71,7 +77,11 @@ class TeachingAssistantService:
         citations = [native_citation(hit, corpus_version=store.corpus_version, settings=self.settings) for hit in retrieval.results]
 
         if principal is not None and claude_tutor.mode_enabled(self.claude_settings):
-            generated = self._claude_answer(clean_message, lesson_slug=lesson_slug, principal=principal, retrieval=retrieval)
+            generated = self._claude_answer(
+                lesson_slug=lesson_slug, principal=principal, retrieval=retrieval,
+                learner_message=clean_message if learner_message is None else sanitize_user_text(learner_message),
+                previous_messages=previous_messages,
+            )
             if generated is not None:
                 return generated
 
@@ -93,7 +103,8 @@ class TeachingAssistantService:
         response._retrieval = retrieval
         return response
 
-    def claude_passages(self, question: str, lesson_slug: str | None = None) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
+    def claude_passages(self, question: str, lesson_slug: str | None = None,
+                        previous_messages: Sequence[str] = ()) -> list[tuple[list[Citation], claude_tutor.EvidencePassage]]:
         """The passages Claude may read for this question, best first, at most claude_tutor.MAX_PASSAGES: one per selected
         lesson, that lesson's authored text (app.services.tutor_passages; the lesson the learner is on first when it
         matches). Authored lesson text only (the owner's approval covers authored lesson text; P2-12-D-18): every span
@@ -102,7 +113,7 @@ class TeachingAssistantService:
         Each passage comes with the citations of all its spans, which an answer citing the passage cites."""
         store = self.retrieval_engine.store
         selected: list[tuple[list[Citation], claude_tutor.EvidencePassage]] = []
-        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug):
+        for lesson in tutor_passages.lesson_index(store).select(question, lesson_slug, previous_messages):
             citations = [self._lesson_citation(store, record, lesson.lesson_slug) for record in lesson.records]
             passage = claude_tutor.EvidencePassage(
                 local_id=f"S{len(selected) + 1}",
@@ -127,11 +138,19 @@ class TeachingAssistantService:
         )
         return native_citation(result, corpus_version=store.corpus_version, settings=self.settings)
 
-    def _claude_answer(self, question: str, *, lesson_slug: str | None, principal: str, retrieval) -> AssistantChatResponse | None:
-        selected = self.claude_passages(question, lesson_slug)
+    def _claude_answer(self, *, lesson_slug: str | None, principal: str, retrieval, learner_message: str,
+                       previous_messages: Sequence[str]) -> AssistantChatResponse | None:
+        # The selector reads every message with its identifiers removed (claude_tutor.selection_text), so a word inside an
+        # address never selects a lesson; the earlier question sent is the learner's own, redacted again at egress.
+        question = claude_tutor.selection_text(learner_message)
+        previous = [claude_tutor.selection_text(message) for message in previous_messages]
+        selected = self.claude_passages(question, lesson_slug, previous)
+        topic = tutor_passages.lesson_index(self.retrieval_engine.store).earlier_question(question, lesson_slug, previous)
+        earlier = previous_messages[previous.index(topic)] if topic is not None else None
         outcome = claude_tutor.answer(
-            question,
+            " ".join(learner_message.split()),
             [passage for _, passage in selected],
+            earlier=sanitize_user_text(earlier) if earlier is not None else "",
             principal=principal,
             settings=self.settings,
             claude=self.claude_settings,
@@ -153,19 +172,22 @@ class TeachingAssistantService:
             decision_reason=outcome.reason,
             claims=[],
         )
-        # Not serialised: the evidence for the ledger, and the validated outcome the orchestrator delivers only while
-        # the mode is grounded. The ledger's evidence is every span sent to Claude (so every span it cited), not the
-        # quotation gate's retrieval, which the Claude path does not use (review F2).
-        response._retrieval = self._sent_evidence(retrieval, selected)
+        # Not serialised: the validated outcome the orchestrator delivers only while the mode is grounded, and the
+        # evidence for the ledger. A delivered Claude answer's record holds every span sent to Claude (so every span it
+        # cited; review F2); a candidate the orchestrator contains instead (a citation that no longer resolves, the
+        # mode switched off) is today's path and is recorded with the quotation gate's retrieval (second review F3).
+        response._retrieval = retrieval
+        response._sent_retrieval = self._sent_evidence(retrieval, selected)
         response._claude = outcome
         return response
 
     @staticmethod
     def _sent_evidence(retrieval: RetrievalResponse, selected) -> RetrievalResponse:
         """The retrieval view of what was sent to Claude: one result per span of each sent passage, in the order sent,
-        under the gate's own labels (mode, gate, index version, floor, margin). It carries no gate score (the passages
-        were not chosen by the gate), so its sufficiency is an answer with no score: the evidence the answer was
-        written from."""
+        under the gate's own labels (mode, gate, index version, floor, margin). The gate scored none of them (the
+        passages were not chosen by the gate): its sufficiency is an answer with no score, and the ledger stores each
+        span with no score (ledger.legacy_delivery_for, for a delivered generator's answer), never the 0.0 a
+        SearchResult needs here."""
         results = [SearchResult(chunk_id=citation.span_id, title=citation.section_title, source_kind=citation.source_kind,
                                 source_title=citation.source_title, excerpt=citation.excerpt, score=0.0, span_id=citation.span_id,
                                 item_id=citation.item_id, item_version=citation.item_version, start=citation.start,

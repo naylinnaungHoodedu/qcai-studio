@@ -8,7 +8,7 @@ or a client address. An increment is one atomic upsert: a counter whose window h
 import time
 
 from limits.storage import Storage
-from sqlalchemy import case, delete, select, text
+from sqlalchemy import case, delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -65,6 +65,52 @@ class DatabaseStorage(Storage):
         )
         with engine.begin() as connection:
             return int(connection.execute(statement).scalar_one())
+
+    def take_bounded(self, key: str, expiry: int, limit: int, token: str | None = None) -> bool:
+        """One more on a counter only while it is below limit, in one atomic upsert (two takes at the last place never
+        both pass, and the one refused changes nothing). With a token, a marker row of this take is written in the same
+        transaction, so release_taken() can later undo exactly this take, once, and nothing when it never happened."""
+        now = time.time()
+        table = _table()
+        engine = _engine()
+        insert = postgresql_insert if engine.dialect.name == "postgresql" else sqlite_insert
+        expired = table.c.expires_at <= now
+        statement = (
+            insert(table)
+            .values(key=self._digest(key), count=1, expires_at=now + expiry)
+            .on_conflict_do_update(
+                index_elements=[table.c.key],
+                set_={
+                    "count": case((expired, 1), else_=table.c.count + 1),
+                    "expires_at": case((expired, now + expiry), else_=table.c.expires_at),
+                },
+                where=or_(expired, table.c.count < limit),
+            )
+            .returning(table.c.count)
+        )
+        with engine.begin() as connection:
+            if limit <= 0 or connection.execute(statement).first() is None:
+                return False
+            if token is not None:
+                connection.execute(insert(table).values(key=self._digest(self._taken_key(key, token)), count=1,
+                                                        expires_at=now + expiry))
+            return True
+
+    @staticmethod
+    def _taken_key(key: str, token: str) -> str:
+        return f"{key}:taken:{token}"
+
+    def release_taken(self, key: str, token: str) -> bool:
+        """Undo the take_bounded() of this token: its marker row goes and the counter goes one down, in one transaction.
+        False, changing nothing, when that take never happened or was already undone."""
+        table = _table()
+        with _engine().begin() as connection:
+            gone = connection.execute(delete(table).where(table.c.key == self._digest(self._taken_key(key, token)))).rowcount
+            if gone != 1:
+                return False
+            connection.execute(update(table).where(table.c.key == self._digest(key), table.c.count > 0)
+                               .values(count=table.c.count - 1))
+            return True
 
     def _live(self, key: str):
         table = _table()

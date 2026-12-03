@@ -123,8 +123,15 @@ test("the privacy page names Anthropic as the processor and says which identifie
   const entry = RETENTION_SCHEDULE.find((item) => item.dataClass === "Teaching Assistant (AI)");
   assert.ok(entry);
   assert.match(entry.personalData, /Only while AI-generated answers are switched on/);
-  assert.match(entry.personalData, /the text of your question/);
-  assert.match(entry.personalData, /course passages that matched it are sent to Anthropic, which processes them as our processor/);
+  // The owner's approved wording (P2-12-D-27), in both places and nothing of the old one; true with AI answers on (what
+  // a call sends) and off (the sentence opens "Only while ... switched on").
+  const sent =
+    "the text of your question, with an earlier question from the same conversation when yours refers back to it, and the course passages that match either one, or the lesson you are on when you ask about it";
+  assert.ok(entry.personalData.startsWith(`Only while AI-generated answers are switched on: ${sent}, are sent to Anthropic, which processes them as our processor`));
+  assert.ok(read("app/privacy/page.tsx").replace(/\s+/g, " ").includes(`answers are switched on, Anthropic (the Claude API) processes, as our processor, ${sent}.`));
+  for (const text of [entry.personalData, read("app/privacy/page.tsx")]) {
+    assert.doesNotMatch(text, /matched it|short follow-up|previous question/);
+  }
   assert.match(entry.personalData, /Your account's name, email and id, your thread id, progress and other history are not sent\./);
   assert.match(
     entry.personalData,

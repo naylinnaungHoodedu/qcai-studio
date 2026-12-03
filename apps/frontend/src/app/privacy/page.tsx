@@ -154,8 +154,9 @@ export default function PrivacyPage() {
           The public deployment runs on Google Cloud infrastructure for hosting, storage, and managed data services.
           Optional integrations may include Auth0 for federated sign-in and OpenAI or Pinecone for grounded AI
           features when those integrations are explicitly configured. When the Teaching Assistant&apos;s AI-generated
-          answers are switched on, Anthropic (the Claude API) processes, as our processor, the text of each question
-          sent to the Teaching Assistant and the course passages that matched it. Your account&apos;s name, email and id are
+          answers are switched on, Anthropic (the Claude API) processes, as our processor, the text of your
+          question, with an earlier question from the same conversation when yours refers back to it, and the course
+          passages that match either one, or the lesson you are on when you ask about it. Your account&apos;s name, email and id are
           never sent; email addresses, phone numbers, IP addresses, credentials in web addresses and API keys and access
           tokens in common formats typed into a question are removed before it is sent, but other personal details typed
           into a question, such as a name or an address written out in words, are sent as typed.
