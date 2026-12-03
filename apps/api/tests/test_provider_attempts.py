@@ -66,10 +66,12 @@ def test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again(groun
         failure.setattr(assistant_route, "persist_cited_spans", fail_publication)
         first = client.post(route, json=payload, headers=headers)
     assert first.status_code == 503
+    assert first.headers.get("X-Tutor-Submission-Status") == "new-submission-required"
     assert len(provider.calls) == 1
     retry = client.post(route, json=payload, headers=headers)
     assert len(provider.calls) == 1, "a local publication retry repeated an already paid request"
     assert retry.status_code == 503
+    assert retry.headers.get("X-Tutor-Submission-Status") == "new-submission-required"
     principal, (state, settlement, slot, reserved, actual), moves = attempt_record(headers["Idempotency-Key"])
     assert (state, settlement, slot) == ("publication_blocked", "actual", "counted")
     assert budget.snapshot()["spent_today"] - before == actual
@@ -163,7 +165,8 @@ def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch):
     assert len(provider.calls) == 1
 
 
-def test_unknown_stream_keeps_one_hold_and_no_generated_answer(grounded_api):
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_unknown_stream_keeps_one_hold_and_no_generated_answer(grounded_api, route):
     from app.gateway import claude_tutor as ct
 
     client, provider = grounded_api
@@ -172,8 +175,11 @@ def test_unknown_stream_keeps_one_hold_and_no_generated_answer(grounded_api):
     budget = ct.default_budget(GROUNDED)
     before = budget.snapshot()["spent_today"]
     for _ in range(2):
-        response = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": key})
+        response = client.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": key})
         assert response.status_code == 503 and "answer" not in response.json()
+        assert response.headers.get("X-Tutor-Submission-Status") == "new-submission-required"
+        assert "Retry-After" not in response.headers and "new submission" in response.json()["detail"].lower()
+        assert "allowance" in response.json()["detail"].lower()
     principal, (state, settled, slot, reserve, actual), moves = attempt_record(key)
     assert (state, settled, slot, actual) == ("uncertain", "held", "counted", None)
     assert moves == [("reserve", reserve, 1)]
@@ -233,6 +239,7 @@ def test_loss_after_delivery_commit_replays_the_committed_body(grounded_api, mon
         lost.setattr(assistant_route, "run_turn_followups", fail_followup)
         first = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
     assert first.status_code == 503
+    assert first.headers.get("X-Tutor-Submission-Status") is None
     retry = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
     assert retry.status_code == 200 and retry.headers["Idempotent-Replayed"] == "true"
     assert retry.json()["provider"] == "anthropic" and len(provider.calls) == 1
@@ -551,3 +558,51 @@ def test_expired_orphan_reservation_after_stock_erasure(grounded_api, crossed_fe
             assert (row.state, row.settlement_state) == ("publication_blocked", "released")
             assert len(moves) == 1 and moves[0].micro_usd_delta == -123 and moves[0].slot_delta == 0
     assert budget.snapshot()["spent_today"] - before == (123 if crossed_fence else 0)
+
+
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+@pytest.mark.parametrize("change", ["day", "cost"])
+def test_changed_reservation_requires_a_new_submission_without_publishing(grounded_api, monkeypatch, route, change):
+    from app.core.db import SessionLocal
+    from app.api.routes import tutor as tutor_route
+    from app.gateway import claude_tutor as ct
+    from app.services import provider_attempts as pa
+    from app.schemas import AssistantChatRequest
+
+    client, provider = grounded_api
+    actual = datetime.now(UTC)
+    start = actual.replace(hour=23 if change == "day" else 12, minute=58, second=0, microsecond=0)
+    later = start + timedelta(minutes=12)
+
+    class RequestTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return later.astimezone(tz) if tz else later.replace(tzinfo=None)
+
+    monkeypatch.setattr(tutor_route, "datetime", RequestTime)
+    monkeypatch.setattr(assistant_route, "datetime", RequestTime)
+    monkeypatch.setattr(pa, "datetime", RequestTime)
+    monkeypatch.setattr(ct, "_utc_now", lambda: later)
+    monkeypatch.setattr(ct, "reservation_micro_usd", lambda _: 123 if change == "day" else 124)
+    # Keep the injected gateway authorization current under the simulated request clock.
+    monkeypatch.setattr(ct, "closed_reason", lambda *_args, **_kwargs: None)
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key(start)
+    budget = ct.default_budget(GROUNDED)
+    with SessionLocal() as db:
+        before = budget._spent(db.connection(), start.date().isoformat())[0]
+        original = pa.claim(
+            db, user, key, start, route, AssistantChatRequest(message=QUESTION), None, start, get_settings()
+        )
+    assert original.reserve(budget, ct.PrincipalTurns(30), 123, start, 3600) is None
+    for _ in range(2):
+        response = client.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": key})
+        assert response.status_code == 503 and "answer" not in response.json()
+        assert response.headers.get("X-Tutor-Submission-Status") == "new-submission-required"
+        assert "Retry-After" not in response.headers and "released" in response.json()["detail"].lower()
+    assert not provider.calls and client.get("/assistant/threads").json() == []
+    principal, state, moves = attempt_record(key)
+    assert state[:3] == ("publication_blocked", "released", "released")
+    assert moves == [("release", -123, -1), ("reserve", 123, 1)]
+    with SessionLocal() as db:
+        assert budget._spent(db.connection(), start.date().isoformat())[0] == before

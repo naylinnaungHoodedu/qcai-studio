@@ -116,9 +116,13 @@ def paid_submission(request, response, payload, background_tasks, db, user, *, k
     except Exception as exc:
         db.rollback()
         try:
-            owner.publication_failed()
+            terminal = owner.publication_failed()
         except SQLAlchemyError as recovery_error:
             raise provider_attempts.unavailable() from recovery_error
+        if isinstance(exc, HTTPException) and exc.status_code < 500:
+            raise
+        if terminal is not None:
+            raise terminal from exc
         if isinstance(exc, HTTPException):
             raise
         raise provider_attempts.unavailable() from exc

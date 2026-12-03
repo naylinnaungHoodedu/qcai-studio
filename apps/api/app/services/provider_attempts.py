@@ -34,6 +34,13 @@ def unavailable() -> HTTPException:
                          headers={"Cache-Control": "no-store", "Retry-After": "5"})
 
 
+def new_submission_required(slot_state: str) -> HTTPException:
+    reason = ("The unused reservation was released." if slot_state == "released"
+              else "The provider attempt counts toward the original day's turn allowance.")
+    return HTTPException(503, f"This question could not be delivered. {reason} Start a new submission to ask again.",
+                         headers={"Cache-Control": "no-store", "X-Tutor-Submission-Status": "new-submission-required"})
+
+
 def conflict() -> HTTPException:
     return HTTPException(409, "This submission is still being processed.", headers={"Cache-Control": "no-store", "Retry-After": "5"})
 
@@ -141,7 +148,7 @@ class Submission:
             if limit.reason == "daily_cap":
                 budget.mark_exhausted(cost)
             if limit.reason == "reservation_changed":
-                self.account(budget, turns, "unsent", 0)
+                self.account(budget, turns, "unsent", 0, abandon=True)
             return limit.reason
         except Exception:
             # No socket can open during reservation. If commit succeeded but its reply
@@ -171,13 +178,17 @@ class Submission:
             return bool(row and row.state == "dispatch_possible" and row.generation == self.generation
                         and row.accounting_day == now.date() and _utc(row.lease_until) > now)
 
-    def account(self, budget, turns, outcome, actual, measured=None):
+    def account(self, budget, turns, outcome, actual, measured=None, *, abandon=False):
         """Change the charge, learner counter and accounting movement once, on the original day."""
         if self.attempt_id is None:
             return
         with SessionLocal.begin() as db:
             excess_spend = _post(db, self.attempt_id, self.generation, self.writer.identifier,
                                  budget, turns, outcome, actual, ("reserved", "dispatch_possible"), measured)
+            if abandon:
+                db.execute(update(Attempt).where(
+                    Attempt.id == self.attempt_id, Attempt.generation == self.generation, Attempt.state == "unsent",
+                ).values(state="publication_blocked", lease_until=None))
         if excess_spend is not None:
             budget.report_overrun(excess_spend)
 
@@ -204,6 +215,11 @@ class Submission:
                 Attempt.id == self.attempt_id, Attempt.generation == self.generation,
                 Attempt.state.in_(("settled", "unbilled", "unsent")),
             ).values(state="publication_blocked", lease_until=None))
+            stopped_slot = db.scalar(select(Attempt.slot_state).where(
+                Attempt.id == self.attempt_id, Attempt.generation == self.generation,
+                Attempt.state.in_(("uncertain", "publication_blocked"))))
+        if stopped_slot is not None:
+            return new_submission_required(stopped_slot)
 
 
 def _post(db, attempt_id, generation, principal, budget, turns, outcome, actual, allowed_states, measured=None):
@@ -328,10 +344,10 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
         raise HTTPException(422, "This submission key was already used for a different request.")
     if row.response_body is not None:
         return replay_response(row.response_body, replayed=True)
-    if not settings.tutor_provider_attempts_enabled:
-        raise unavailable()
     attempt = db.get(Attempt, link.attempt_id) if link.attempt_id else None
     if attempt and attempt.state in {"uncertain", "publication_blocked"}:
+        raise new_submission_required(attempt.slot_state)
+    if not settings.tutor_provider_attempts_enabled:
         raise unavailable()
     until = attempt.lease_until if attempt else link.lease_until
     lease = _utc(until) if until else _utc(row.created_at) + LEASE
@@ -343,8 +359,9 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
         else:
             attempt.state = "publication_blocked"
         attempt.lease_until = None
+        refusal = new_submission_required(attempt.slot_state)
         db.commit()
-        raise unavailable()
+        raise refusal
     row.claim_token = uuid4().hex
     link.lease_until = now + LEASE
     if attempt:

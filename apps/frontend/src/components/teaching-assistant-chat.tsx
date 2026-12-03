@@ -329,10 +329,10 @@ export function TeachingAssistantChat() {
       }).catch(() => null);
     } catch (nextError) {
       if (epoch !== sessionEpoch.current) return;
-      if (nextError instanceof ApiError && [401, 403, 410].includes(nextError.status) && (operation || pending)) {
+      if (nextError instanceof ApiError && (nextError.requiresNewTutorSubmission || [401, 403, 410].includes(nextError.status)) && (operation || pending)) {
         forgetSubmission(window.sessionStorage, (operation ?? pending)!.key);
         setPending(null);
-        if (nextError.status !== 410) { preserveDraft = false; setDraft(""); }
+        if ([401, 403].includes(nextError.status)) { preserveDraft = false; setDraft(""); }
       } else if (pending && submissionExpired(pending)) {
         setPending(null);
       }

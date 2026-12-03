@@ -151,7 +151,7 @@ async function applyServerRequestHeaders(headers: Headers): Promise<void> {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly requiresNewTutorSubmission = false) { super(message); }
 }
 
 async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
@@ -198,7 +198,8 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
     } catch {
       // Keep the status-based fallback when the error body is not JSON.
     }
-    throw new ApiError(response.status, detail);
+    const terminal = response.status === 503 && response.headers.get("X-Tutor-Submission-Status") === "new-submission-required";
+    throw new ApiError(response.status, detail, terminal);
   }
 
   return response.json() as Promise<T>;

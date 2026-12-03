@@ -91,3 +91,19 @@ test("the API client and both tutor proxy routes forward exactly one submission"
     assert.equal(received.length,3);
   } finally { globalThis.fetch=previousFetch; }
 });
+
+test("the API client distinguishes terminal and retryable tutor failures", async () => {
+  const { ApiError, chatWithTeachingAssistant } = await import("../src/lib/api");
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const terminal of [true, false]) {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      if (terminal) headers.set("X-Tutor-Submission-Status", "new-submission-required");
+      globalThis.fetch = async () => new Response(JSON.stringify({ detail: "Tutor delivery failed." }), { status: 503, headers });
+      await assert.rejects(chatWithTeachingAssistant(message), (error: unknown) =>
+        error instanceof ApiError && error.status === 503 && error.requiresNewTutorSubmission === terminal);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

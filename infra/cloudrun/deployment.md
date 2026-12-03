@@ -12,6 +12,8 @@ Once the approved API and browser are in place, `TUTOR_PROVIDER_ATTEMPTS_ENABLED
 
 For an application rollback, switch the flag off and retain the cutover. Confirm `/health` reports `replay-only`, a completed key replays, and fresh requests use the contained tutor. Keep the schema, journal, cleanup and key fingerprints. Direct traffic to a stock image only with its paid egress disabled. A ten-minute pre-dispatch lease permits recovery of a provably unsent call. The replay period is at most 24 hours and its fingerprint survives seven further days, including after personal erasure. The tutor authorization expiry still applies to new calls.
 
+An ambiguous transport failure allows a same-key retry to recover a committed reply. A terminal delivery failure has HTTP 503 and `X-Tutor-Submission-Status: new-submission-required`. The browser discards its pending key, keeps the draft and waits for a deliberate new send. When pre-send recovery crosses the accounting day or recomputes a different reservation, the original reservation and slot are released together and the same terminal signal is returned. A possibly billed attempt retains its original-day charge and counted slot.
+
 #### Reconciling an uncertain provider bill
 
 A reduction also needs positive evidence that the recorded key ID was active on the original UTC day. Add `control_exports` to the same owner-verified bundle, each entry in the same format as the primary export. Include one report pair for that complete UTC day. When the dispatch or its padding crosses midnight, include a separate report pair for the adjacent period needed to reach one full minute on each side. Each query remains within the provider's 24-hour limit at one-minute resolution.

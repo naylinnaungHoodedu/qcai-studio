@@ -5636,15 +5636,15 @@
     "test_provider_attempts.py": {
       "submission_key": "e6dc33f76c36b35200d4eac78a7c8e6713edecc26cbfd14db685c5efdf8c6a11",
       "grounded_api": "99208f0a6781682a3352047a6be3b3510bab77f2a223b2e33602f282a795a242",
-      "test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again": "f6908cb364758f7348cb96488f3db5fafa178dd1c7f6fe33ae9c44b19ad880bd",
+      "test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again": "982fdb4be1546ceaf9f024129463e635d366db905f78d07648a2c84e6e4db314",
       "test_an_old_tab_without_a_submission_key_receives_containment": "85b5ae6c02fa6e95ff86e443cadbf2a17e89d6f3cff55ee672bf8f9edc9e83d2",
       "attempt_record": "c6eae6a06b17684afa7f5e957a4ca90ca46ab867c8594d0d0845364ddc89b1c2",
       "test_completed_send_replays_exact_bytes_and_charges_once": "4dd010fa2fed7a397b7fa5599ee4dd7354cb68f94d7bade8575eeb7801dc6b3c",
       "test_replay_is_still_fenced_after_flag_rollback": "7d6510c81ec63ea82652dbe68c134d3912e101b8d67eaa24aa55aa1380222dfd",
-      "test_unknown_stream_keeps_one_hold_and_no_generated_answer": "ffd36f9998e392bd510eeac14cbfabfe59e329c959d20322051d579f2dfe0a81",
+      "test_unknown_stream_keeps_one_hold_and_no_generated_answer": "7e80de5f5f12836cd347840f3a9502c080fce49d88400b103b0c7127d31fc387",
       "test_quota_fault_rolls_back_money_slot_and_journal_together": "9d7a626f817e3a0454a88ff8ca65a1242189a3255db7c46a844838dcc9eff8fd",
       "test_another_authenticated_subject_cannot_replay": "1af30a912e3c7c340102264d5cbee24c9aff1bd509a66a9cf60ceab404dfa6c3",
-      "test_loss_after_delivery_commit_replays_the_committed_body": "14edaf5fd27574b9c908df9c753b95cc03c2d35fb7ead38d5ffcbe55d3a1ee9c",
+      "test_loss_after_delivery_commit_replays_the_committed_body": "20fa22b382a66503660ea4e270de26a313c13c11845cb55ab64368b657c315fd",
       "test_failure_before_stream_releases_both_holds": "07cad6f2dd374d2e30e2e3684ffcc5971eec85ee1b9359b7b5dcbb1556c6c188",
       "test_submission_windows_and_cutover_refuse_without_call": "ddd50174c18afd4e7ae950311a0f6bb067d0edfe3397aa3ebbca89f655e45067",
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5",
@@ -5653,7 +5653,8 @@
       "test_erasure_during_generation_cannot_publish_the_paid_reply": "76349787bceee859cacbbf9dbf6d7d19c0bc6bc2d9338eb09423cc599215d08e",
       "test_unused_prior_day_hold_returns_to_its_original_day": "76a91901d0f73c976db1b8c4af8855db4ff0eb3fbfecfb6345a9c0408a707d86",
       "test_late_usage_failure_logs_only_a_class_and_reason": "dfaf48955947ffc65545d0fa139948870fba77511be6b1617db4b41d131fc009",
-      "test_expired_orphan_reservation_after_stock_erasure": "71ac74d003b7961a10b13156e5b79f0fd5e4798accc321f26a2f9c29f12150e7"
+      "test_expired_orphan_reservation_after_stock_erasure": "71ac74d003b7961a10b13156e5b79f0fd5e4798accc321f26a2f9c29f12150e7",
+      "test_changed_reservation_requires_a_new_submission_without_publishing": "ab0d8e3ae86432f02c76663ae763e5dac2f81d6a83ae09a6d8dc45e402b7ecf0"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
@@ -5674,7 +5675,8 @@
       "a different authenticated owner cannot restore a prior pending draft": "a5f090fef43bfa0b7a0ecfc28f38474bb09d92b228d5ba0636f0c34ecebce687",
       "an expired retry preserves the draft for an explicit new submission": "7e4d233336b5ed5a85e5f1a3cecdcc481632416e49dfa9207249830e3249e872",
       "failing to save a keyed request stops it before sending": "e7a7ee7609ff41b182a0df70d0d69a3850d0786157b570760bbb36d75834188e",
-      "the API client and both tutor proxy routes forward exactly one submission": "3d88c544d1e1e9a9d364c41edae448748c053630ca39055c9e7c7d05d71d8886"
+      "the API client and both tutor proxy routes forward exactly one submission": "3d88c544d1e1e9a9d364c41edae448748c053630ca39055c9e7c7d05d71d8886",
+      "the API client distinguishes terminal and retryable tutor failures": "550d7102f2714a1dc5a40441847552efc9a48fe38f0f17f08136b070223d51dd"
     },
     "test_provider_billing.py": {
       "NOW": "bf8f7b02f407c05cec5de9cac0c7ef26825d5a3f58d6014d3d89c236de4f0fb3",
