@@ -1,0 +1,120 @@
+{
+  "backup_id": "1796225803457",
+  "commit": "5e07010aae2f6ceae2b37d5b71f183ab091293a0",
+  "ok": true,
+  "problems": [],
+  "project": "naylinnaung",
+  "record_version": 2,
+  "recorded_utc": "2026-12-02T15:46:00Z",
+  "region": "us-central1",
+  "services": [
+    {
+      "health": {
+        "app": "QC+AI Learning API",
+        "claude_tutor": "grounded",
+        "commit": "5e07010aae2f6ceae2b37d5b71f183ab091293a0",
+        "environment": "production",
+        "status": "ok"
+      },
+      "problems": [],
+      "public_url": "https://api.qantumlearn.academy",
+      "ready": {
+        "commit": "5e07010aae2f6ceae2b37d5b71f183ab091293a0",
+        "config_package_sha256": "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467",
+        "config_package_version": "9.0.0",
+        "corpus_version": "corpus-d9e352a3488658b9",
+        "governance_enforced": true,
+        "revision": "qcai-api-00054-vic",
+        "source_assets": 14,
+        "source_assets_approved": 14,
+        "status": "ready"
+      },
+      "run_url": "https://qcai-api-55f6mkphiq-uc.a.run.app",
+      "service": "qcai-api",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00047-lor",
+          "tag": "c-f0beef5147dd"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00050-yon",
+          "tag": "c-7b5e340c264d"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00052-boc",
+          "tag": "c-8b3331ecc7b1"
+        },
+        {
+          "created_utc": "2026-12-02T15:42:59.154740Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:39e5afd61ee202de40b168c5e14b49aff0973e91635a8760bf5c1fad162ab945",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-api-00054-vic",
+          "tag": "c-5e07010aae2f"
+        }
+      ]
+    },
+    {
+      "health": {
+        "app": "QC+AI Studio Frontend",
+        "commit": "5e07010aae2f6ceae2b37d5b71f183ab091293a0",
+        "environment": "production",
+        "status": "ok"
+      },
+      "problems": [],
+      "public_url": "https://qantumlearn.academy",
+      "ready": {
+        "api_status": "ready",
+        "status": "ready"
+      },
+      "run_url": "https://qcai-frontend-55f6mkphiq-uc.a.run.app",
+      "service": "qcai-frontend",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00062-sin",
+          "tag": "c-f0beef5147dd"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00065-tav",
+          "tag": "c-7b5e340c264d"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00067-his",
+          "tag": "c-8b3331ecc7b1"
+        },
+        {
+          "created_utc": "2026-12-02T15:42:16.680169Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-frontend@sha256:153f48e7757590f8dfe69c03390e069b04f02212ea3a8cbb8cb7166afbce29b1",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-frontend-00069-rij",
+          "tag": "c-5e07010aae2f"
+        }
+      ]
+    }
+  ]
+}
