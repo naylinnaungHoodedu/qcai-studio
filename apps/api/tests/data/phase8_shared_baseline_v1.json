@@ -2943,8 +2943,11 @@
       "test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes": "61b34700c63e5c5df65a401da194aafb5b08173953135677c84068be65d8b954",
       "test_v9_refuses_a_table_xvii_id_outside_paper_value": "62efc5d7056569334ef0587ed638065500ede81bd3426b350aa47901e94461ff",
       "V9_RAW": "8ab332048c4c175d54ae7a53151bf73238b5e4b8f87791312f9b2225448dd407",
-      "test_v9_still_loads": "f001a16751c85414e57796cc1cfef9cc76f71c920af1d3034f083aa053d24f48",
-      "test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes": "08dc21b17d3f7e860b024ac11aa6b0b288edbc5cc55c8264e8cdc11c0af15945"
+      "test_v9_still_loads": "b2a25157f5a7f8c62f262b54631f136575b3f5a2943059c4fabb83c04900d5bc",
+      "test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes": "63661d4440445bd35ca55f282c3f9fe343375c5bea17433709784ac6f37cd637",
+      "V10_RAW": "a17f66b5bf47a9df0f4c100398e5ba42b50aadab0012fb7bd69ddd2132dc1336",
+      "test_v10_still_loads": "2149916ec5325e923967d30f56f532547187506ab4f74df3aac689370b276ba7",
+      "test_the_v10_edits_v11_changes_are_exactly_the_ones_it_makes": "2629417cc3efe6db16aa54bbd2e5762fa89cc9c326d74e391bb719552e68bd1e"
     },
     "test_configuration_overrides.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",

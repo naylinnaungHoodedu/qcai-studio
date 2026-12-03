@@ -1,11 +1,11 @@
 {
  "record": "qcai-abstention-calibration",
  "format_version": 1,
- "created_at": "2026-12-02T17:48:16Z",
- "commit": "c74f5e0cb74d2268a3b9326f0c0438d49d286bf8",
+ "created_at": "2026-12-03T19:02:13Z",
+ "commit": "695ee90e6127e6d75f9e5f6326b97ccf681ab15a",
  "config_package_version": "1.0.0",
  "retrieval_sha256": "1782e1b3c1c509857979bf84117b7c61614523737636234908ddb97d437baa7e",
- "corpus_version": "corpus-a02930b08f2e9251",
+ "corpus_version": "corpus-f3209456a5b351cc",
  "span_scheme": "span-v2",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -62,8 +62,8 @@
   {
    "name": "governed_as_configured",
    "description": "span-bearing view of the committed manifest (span_corpus_view): no video approved, no media-store item; D-31: no document approved; authored spans only",
-   "corpus_version": "corpus-a02930b08f2e9251",
-   "index_version": "index-3ccbff1a05c33eba",
+   "corpus_version": "corpus-f3209456a5b351cc",
+   "index_version": "index-1a75d078196341c3",
    "entries": 41,
    "legacy": {
     "algorithm": "score-floor-p1-v1",
@@ -76,7 +76,7 @@
     "learner_questions_recall_at_5": 36
    },
    "p1_floor_on_span_index": {
-    "index_version": "index-13cddd96619c7afa",
+    "index_version": "index-47cb4d40cad521ed",
     "recall_at_5_all": 131,
     "learner_questions_recall_at_5": 36,
     "equals_legacy_per_query": true,
@@ -3706,8 +3706,8 @@
   {
    "name": "all_public_approved",
    "description": "every public-plane bound item approved (temporary manifest, never committed)",
-   "corpus_version": "corpus-294a2a45ad449ff1",
-   "index_version": "index-c9a2efa99a8ec17a",
+   "corpus_version": "corpus-8a346373175b7d63",
+   "index_version": "index-2f825d5bf1560668",
    "entries": 331,
    "legacy": {
     "algorithm": "score-floor-p1-v1",
@@ -3720,7 +3720,7 @@
     "learner_questions_recall_at_5": 28
    },
    "p1_floor_on_span_index": {
-    "index_version": "index-70af46923977c2fe",
+    "index_version": "index-f5897421817b6ce4",
     "recall_at_5_all": 118,
     "learner_questions_recall_at_5": 22,
     "equals_legacy_per_query": false,
