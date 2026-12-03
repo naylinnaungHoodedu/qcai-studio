@@ -220,12 +220,16 @@ def _report(pages, kind, key, start, end, now):
     return rows
 
 
-def _provider_totals(doc, row, now):
-    start = _utc(row.dispatched_at).replace(second=0, microsecond=0)
-    last = _utc(row.deadline_at)
+def _minute_range(first, last):
+    start = _utc(first).replace(second=0, microsecond=0)
+    last = _utc(last)
     end = last.replace(second=0, microsecond=0)
     if end < last:
         end += MINUTE
+    return start, end
+
+
+def _provider_groups(doc, row, start, end, now):
     q = doc["query"]
     if (
         doc["source"] != "anthropic-organization-admin-analytics"
@@ -238,16 +242,25 @@ def _provider_totals(doc, row, now):
         or _stamp(q["ending_at"]) != end
         or end <= start
     ):
-        raise EvidenceError("Export must cover precisely the dispatch buckets for the tutor API key.")
+        raise EvidenceError("Export must cover the requested UTC range for the tutor API key.")
     usage = _report(doc["usage_pages"], "usage", row.billing_key_id, start, end, now)
     cost = _report(doc["cost_pages"], "cost", row.billing_key_id, start, end, now)
     if set(usage) != set(cost):
         raise EvidenceError("Usage and cost rows do not cover the same groups.")
-    totals = {}
+    groups = {}
     for group, (counts, requests) in usage.items():
         amount, listed, cost_requests = cost[group]
         if requests != cost_requests:
             raise EvidenceError("Provider usage and cost request counts disagree.")
+        groups[group] = (counts, requests, amount, listed)
+    return groups
+
+
+def _totals(groups, start, end):
+    totals = {}
+    for group, (counts, requests, amount, listed) in groups.items():
+        if not start <= group[0] < end:
+            continue
         model = group[1]
         value = totals.setdefault(
             model, {"usage": dict.fromkeys(COUNTS, 0), "amount": Decimal(0), "list": Decimal(0), "requests": 0}
@@ -257,7 +270,7 @@ def _provider_totals(doc, row, now):
         value["amount"] += amount
         value["list"] += listed
         value["requests"] += requests
-    return start, end, totals
+    return totals
 
 
 def _measured_peers(db, row, start, end):
@@ -324,6 +337,84 @@ def _residual_cost(totals, known):
     return int(result.quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
 
 
+def _check_measured_counts(totals, known):
+    """Compare provider request and token counts on each model, including a genuinely empty padding minute."""
+    for model in set(totals) | set(known):
+        observed = totals.get(model)
+        counts = dict.fromkeys((*COUNTS, "requests"), 0)
+        if observed:
+            counts.update(observed["usage"], requests=observed["requests"])
+            if not counts["requests"] and (observed["amount"] or observed["list"]):
+                raise EvidenceError("An unexplained provider charge is present in a control minute.")
+        expected = known.get(model, dict.fromkeys(counts, 0))
+        if counts != expected:
+            raise EvidenceError("The control export does not reconcile with the measured requests and tokens.")
+
+
+def _downward_controls(db, row, document, now, start, end, primary):
+    day = datetime.combine(row.accounting_day, datetime.min.time(), UTC)
+    next_day = day + timedelta(days=1)
+    # One-minute analytics queries span at most 24 hours. Keep the day and any
+    # adjacent extension separate, including a dispatch straddling midnight.
+    ranges = [(day, next_day)]
+    if start - MINUTE < day:
+        ranges.append((start - MINUTE, day))
+    if end + MINUTE > next_day:
+        ranges.append((next_day, end + MINUTE))
+    exports = document.get("control_exports")
+    if not isinstance(exports, list) or len(exports) != len(ranges):
+        raise EvidenceError("A downward correction needs a same-day positive control and both padding minutes.")
+    by_range = {(_stamp(part["query"]["starting_at"]), _stamp(part["query"]["ending_at"])): part for part in exports}
+    if set(by_range) != set(ranges):
+        raise EvidenceError("Incomplete or duplicate day and edge controls.")
+    groups = {}
+    for left, right in ranges:
+        groups.update(_provider_groups(by_range[left, right], row, left, right, now))
+    if {k: v for k, v in groups.items() if start <= k[0] < end} != primary:
+        raise EvidenceError("The dispatch and control exports disagree on their shared minutes.")
+    for left, right in ((start - MINUTE, start), (end, end + MINUTE)):
+        known = _measured_peers(db, row, left, right)
+        _check_measured_counts(_totals(groups, left, right), known)
+
+    # Coalesce overlapping minute ranges. A group containing uncertainty cannot prove
+    # the key identity. Every independently measurable group must agree, and at least
+    # one of them must contain an actual positive provider-side measurement.
+    attempts = db.scalars(
+        select(Attempt)
+        .where(
+            Attempt.dispatched_at < next_day,
+            or_(Attempt.deadline_at > day, Attempt.deadline_at.is_(None)),
+            or_(Attempt.billing_key_id == row.billing_key_id, Attempt.billing_key_id.is_(None)),
+            Attempt.settlement_state != "released",
+        )
+        .order_by(Attempt.dispatched_at)
+        .with_for_update()
+    )
+    windows = []
+    for peer in attempts:
+        left, right = _minute_range(peer.dispatched_at, peer.deadline_at or next_day)
+        measurable = (
+            peer.billing_key_id == row.billing_key_id
+            and peer.settlement_state == "actual"
+            and bool(peer.measured_usage)
+            and left >= day
+            and right <= next_day
+        )
+        if windows and left < windows[-1][1]:
+            previous, stop, eligible = windows.pop()
+            windows.append((previous, max(stop, right), eligible and measurable))
+        else:
+            windows.append((left, right, measurable))
+    verified = False
+    for left, right, measurable in windows:
+        if measurable:
+            known = _measured_peers(db, row, left, right)
+            _check_measured_counts(_totals(groups, left, right), known)
+            verified |= any(counts["requests"] > 0 and any(counts[k] > 0 for k in COUNTS) for counts in known.values())
+    if not verified:
+        raise EvidenceError("No independent, measured same-day provider usage confirms this tutor key ID.")
+
+
 def adjust_from_analytics(db, attempt_id, evidence, now, budget):
     """Owner-only offline operation. The caller confirms current invoice status before importing both provider exports."""
     row = _locked_attempt(db, attempt_id)
@@ -338,8 +429,11 @@ def adjust_from_analytics(db, attempt_id, evidence, now, budget):
     if now < _utc(row.deadline_at) + HORIZON:
         raise EvidenceError("The reconciliation period is still open.")
     try:
-        start, end, totals = _provider_totals(evidence, row, now)
-        amount = _residual_cost(totals, _measured_peers(db, row, start, end))
+        start, end = _minute_range(row.dispatched_at, row.deadline_at)
+        groups = _provider_groups(evidence, row, start, end, now)
+        amount = _residual_cost(_totals(groups, start, end), _measured_peers(db, row, start, end))
+        if amount < row.reserved_micro_usd:
+            _downward_controls(db, row, evidence, now, start, end, groups)
     except (KeyError, TypeError, IndexError) as exc:
         raise EvidenceError("Incomplete provider usage and cost evidence.") from exc
     _apply_amount(db, row, amount, "adjust", digest, budget)

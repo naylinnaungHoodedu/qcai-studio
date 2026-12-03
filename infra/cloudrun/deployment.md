@@ -14,6 +14,10 @@ For an application rollback, switch the flag off and retain the cutover. Confirm
 
 #### Reconciling an uncertain provider bill
 
+A reduction also needs positive evidence that the recorded key ID was active on the original UTC day. Add `control_exports` to the same owner-verified bundle, each entry in the same format as the primary export. Include one report pair for that complete UTC day. When the dispatch or its padding crosses midnight, include a separate report pair for the adjacent period needed to reach one full minute on each side. Each query remains within the provider's 24-hour limit at one-minute resolution.
+
+The overlapping minute rows in the control and primary exports must match. Both padding minutes must be empty or fully explained by measured requests and tokens for the recorded key and model. The importer compares independently measurable groups of settled attempts against the day export and requires at least one positive match. A missing control, unexplained edge or unconfirmed key leaves the estimate in place. Only the primary dispatch interval supplies the amount of the correction.
+
 The Quantum Teaching Assistant uses a dedicated Anthropic inference key. The owner confirmed on 3 December 2026 that only the tutor uses this key. Configure its nonsecret Console key ID in `TUTOR_PROVIDER_ANALYTICS_KEY_ID` so each attempt records the ID in use at dispatch. Rotate the inference credential and its ID together. For a historical attempt, filter by its recorded ID. An attempt with no recorded ID retains the conservative estimate.
 
 Only the owner retrieves provider usage and cost data, using the organization's admin credential. Keep that credential outside the tutor and the reconciliation worker. The worker reads the owner's private exports locally.

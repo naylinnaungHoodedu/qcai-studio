@@ -1,5 +1,6 @@
 """D-30 financial reconciliation uses the request deadline and preserves the dispatch fence."""
 
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -109,6 +110,31 @@ def financial_fixture(db):
         deadline_at=END,
     )
     db.add(row)
+    witness_at = START.replace(hour=15, minute=0, second=5)
+    db.add(
+        Attempt(
+            id=str(uuid4()),
+            state="completed",
+            generation=1,
+            accounting_day=START.date(),
+            reserved_micro_usd=100,
+            reported_micro_usd=8,
+            settlement_state="actual",
+            slot_state="counted",
+            dispatched_at=witness_at,
+            deadline_at=witness_at + timedelta(seconds=40),
+            billing_key_id=key,
+            measured_usage={
+                MODEL: dict(
+                    input_tokens=2,
+                    output_tokens=0,
+                    cache_read_input_tokens=0,
+                    cache_creation_input_tokens=0,
+                    requests=1,
+                )
+            },
+        )
+    )
     db.flush()
     assert budget.reserve_charge_in(db.connection(), 500, START.date())[0]
     db.add(Movement(attempt_id=row.id, kind="reserve", micro_usd_delta=500, slot_delta=1))
@@ -150,12 +176,38 @@ def evidence(key, tokens=10, requests=1):
             )
         ]
 
-    return dict(
+    document = dict(
         source="anthropic-organization-admin-analytics",
         query=query,
         usage_pages=pages("usage", usage),
         cost_pages=pages("cost", cost),
     )
+    day = first.replace(hour=0, minute=0)
+    day_end = day + timedelta(days=1)
+    controls = []
+    for left, right in ((day, day_end), (day_end, seek_end + timedelta(minutes=1))):
+        part = deepcopy(document)
+        part["query"].update(starting_at=left.isoformat(), ending_at=right.isoformat())
+        for kind, values in (("usage", usage), ("cost", cost)):
+            content = part[kind + "_pages"][0]["response"]["data"]
+            if left != day:
+                content.clear()
+                continue
+            witness = dict(
+                common,
+                starting_at=day.replace(hour=15).isoformat(),
+                ending_at=day.replace(hour=15, minute=1).isoformat(),
+                group=dict(group),
+            )
+            measured = dict(values, requests=1)
+            if kind == "usage":
+                measured["uncached_input_tokens"] = 2
+            else:
+                measured.update(amount="0.000800", list_amount="0.000800")
+            content.append(dict(witness, **{kind: measured}))
+        controls.append(part)
+    document["control_exports"] = controls
+    return document
 
 
 @pytest.mark.parametrize("residual", [0, 7, 200])
@@ -352,3 +404,104 @@ def test_complete_empty_provider_reports_release_estimate_without_returning_slot
         assert billing.adjust_from_analytics(db, row.id, evidence(row.billing_key_id, 0, 0), CHECK, budget) == 0
         assert row.slot_state == "counted" and row.settlement_state == "adjusted"
         assert db.get(Movement, (row.id, "adjust")).micro_usd_delta == -500
+
+
+@pytest.mark.parametrize("shape", ["absent", "empty_wrong_id"])
+def test_downward_adjustment_needs_observed_usage_for_the_recorded_key(shape):
+    from app.services import provider_billing as billing
+
+    with SessionLocal() as db:
+        row, budget = financial_fixture(db)
+        billing.estimate_due(db, CHECK)
+        data = evidence(row.billing_key_id, 0, 0)
+        if shape == "absent":
+            data.pop("control_exports", None)
+        else:
+            # Correctly formed filters can still name the wrong key at dispatch.
+            row.billing_key_id = "apikey_" + uuid4().hex
+            db.flush()
+            data = evidence(row.billing_key_id, 0, 0)
+        with pytest.raises(billing.EvidenceError):
+            billing.adjust_from_analytics(db, row.id, data, CHECK, budget)
+        assert db.get(Movement, (row.id, "adjust")) is None
+        db.refresh(row)
+        assert row.settlement_state == "estimated"
+
+
+@pytest.mark.parametrize("side", ["before", "after"])
+@pytest.mark.parametrize("settled", [False, True])
+def test_downward_adjustment_needs_each_padding_minute_explained(side, settled):
+    from app.services import provider_billing as billing
+
+    with SessionLocal.begin() as db:
+        row, budget = financial_fixture(db)
+        billing.estimate_due(db, CHECK)
+        data = evidence(row.billing_key_id, 0, 0)
+        minute = (
+            START.replace(second=0) - timedelta(minutes=1)
+            if side == "before"
+            else END.replace(second=0) + timedelta(minutes=1)
+        )
+        day_report, overflow = data["control_exports"]
+        dest = day_report if side == "before" else overflow
+        for kind in ("usage", "cost"):
+            key = kind + "_pages"
+            observed = deepcopy(day_report[key][0]["response"]["data"][-1])
+            observed.update(starting_at=minute.isoformat(), ending_at=(minute + timedelta(minutes=1)).isoformat())
+            dest[key][0]["response"]["data"].append(observed)
+        if settled:
+            db.add(
+                Attempt(
+                    id=str(uuid4()),
+                    state="completed",
+                    generation=1,
+                    accounting_day=minute.date(),
+                    reserved_micro_usd=100,
+                    reported_micro_usd=8,
+                    settlement_state="actual",
+                    slot_state="counted",
+                    dispatched_at=minute + timedelta(seconds=3),
+                    deadline_at=minute + timedelta(seconds=40),
+                    billing_key_id=row.billing_key_id,
+                    measured_usage={
+                        MODEL: dict(
+                            input_tokens=2,
+                            output_tokens=0,
+                            cache_creation_input_tokens=0,
+                            cache_read_input_tokens=0,
+                            requests=1,
+                        )
+                    },
+                )
+            )
+            db.flush()
+            assert billing.adjust_from_analytics(db, row.id, data, CHECK, budget) == 0
+        else:
+            with pytest.raises(billing.EvidenceError):
+                billing.adjust_from_analytics(db, row.id, data, CHECK, budget)
+            assert db.get(Movement, (row.id, "adjust")) is None
+
+
+@pytest.mark.parametrize("fault", ["wrong_tokens", "wrong_requests", "missing_mature_control", "different_core"])
+def test_owner_export_must_reconcile_independent_settled_day_usage(fault):
+    from app.services import provider_billing as billing
+
+    with SessionLocal() as db:
+        row, budget = financial_fixture(db)
+        billing.estimate_due(db, CHECK)
+        data = evidence(row.billing_key_id, 10, 1)
+        day = data["control_exports"][0]
+        observed = day["usage_pages"][0]["response"]["data"][-1]["usage"]
+        if fault == "wrong_tokens":
+            observed["uncached_input_tokens"] += 1
+        elif fault == "wrong_requests":
+            observed["requests"] += 1
+            day["cost_pages"][0]["response"]["data"][-1]["cost"]["requests"] += 1
+        elif fault == "missing_mature_control":
+            day["usage_pages"][0]["response"]["data"] = []
+            day["cost_pages"][0]["response"]["data"] = []
+        else:
+            day["cost_pages"][0]["response"]["data"][0]["cost"]["amount"] = "0.000001"
+        with pytest.raises(billing.EvidenceError):
+            billing.adjust_from_analytics(db, row.id, data, CHECK, budget)
+        assert db.get(Movement, (row.id, "adjust")) is None
