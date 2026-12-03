@@ -37,7 +37,8 @@ def _record(index: int, *, digest: str | None = "default", ready: bool = True) -
         api["ready"] = {"status": "ready", "commit": COMMITS[index], "corpus_version": CORPUS[index], "config_package_sha256": CONFIG[index]}
     frontend = {"service": "qcai-frontend", "problems": [], "traffic": [
         {"revision": f"qcai-frontend-0006{index}-sin", "percent": 100, "image_digest": f"{FRONTEND_IMAGE}@{DIGESTS[index]}"}]}
-    return {"record_version": 2, "commit": COMMITS[index], "ok": True, "services": [api, frontend]}
+    return {"record_version": 2, "commit": COMMITS[index], "ok": True, "services": [api, frontend],
+            "project": rollback.DEFAULT_PROJECT, "region": rollback.DEFAULT_REGION}
 
 
 def _write_records(directory: Path, records: list[dict]) -> Path:

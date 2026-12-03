@@ -1117,7 +1117,8 @@ def test_rollback_prints_a_deploy_by_digest_invocation(monkeypatch, capsys):
     frontend = IMAGE.replace("qcai-api", "qcai-frontend")
 
     def release(commit: str, digest: str, revision: str) -> dict:
-        return {"record_version": 2, "commit": commit, "ok": True, "services": [{"service": "qcai-frontend", "problems": [], "traffic": [
+        return {"record_version": 2, "commit": commit, "project": deploy.DEFAULT_PROJECT, "region": deploy.DEFAULT_REGION,
+                "ok": True, "services": [{"service": "qcai-frontend", "problems": [], "traffic": [
             {"revision": revision, "percent": 100, "image_digest": f"{frontend}@{digest}"}]}]}
 
     target_digest = "sha256:" + "b" * 64
@@ -1161,7 +1162,8 @@ def _release(commit: str, digest: str, revision: str, **fields) -> dict:
     """A qcai-frontend deployment record serving `digest` (record version 2 unless `fields` say otherwise)."""
     frontend = IMAGE.replace("qcai-api", "qcai-frontend")
     entry = {"service": "qcai-frontend", "problems": [], "traffic": [{"revision": revision, "percent": 100, "image_digest": f"{frontend}@{digest}"}]}
-    return {"record_version": 2, "commit": commit, "ok": True, "services": [entry], **fields}
+    return {"record_version": 2, "commit": commit, "project": deploy.DEFAULT_PROJECT, "region": deploy.DEFAULT_REGION,
+            "ok": True, "services": [entry], **fields}
 
 
 def test_rollback_skips_a_refused_attempt_record(monkeypatch):
@@ -1246,7 +1248,7 @@ def test_rollback_reads_the_new_record_version(monkeypatch, tmp_path):
     code, written = _record_run(monkeypatch, tmp_path / "unbound", _supply_chain_arguments(tmp_path / "unbound", [unbound]))
     assert code == 0 and written["record_version"] == record.RECORD_VERSION and written["kind"] == "deployment"
     latest = ("2026-12-02T000000Z.json", {"record_version": record.RECORD_VERSION, "kind": "deployment", "commit": OTHER_COMMIT,
-                                          "services": [{"service": "qcai-api", "traffic": [
+                                          "project": deploy.DEFAULT_PROJECT, "region": deploy.DEFAULT_REGION, "services": [{"service": "qcai-api", "traffic": [
                                               {"revision": "qcai-api-00038-def", "percent": 100, "image_digest": f"{IMAGE}@{OTHER_DIGEST}"}]}]})
     lines = rollback.plan([("2026-12-01T000000Z.json", written), latest], "qcai-api", {"corpus_version": READY["corpus_version"]}, [],
                           deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
@@ -1670,7 +1672,8 @@ def test_the_rollback_plan_keeps_the_selected_project_and_region(monkeypatch, ca
     target_digest = "sha256:" + "b" * 64
 
     def release(commit: str, digest: str, revision: str) -> dict:
-        return {"record_version": 2, "commit": commit, "ok": True, "services": [{"service": "qcai-api", "ready": {}, "traffic": [
+        return {"record_version": 2, "commit": commit, "project": project, "region": region,
+                "ok": True, "services": [{"service": "qcai-api", "ready": {}, "traffic": [
             {"revision": revision, "percent": 100, "image_digest": f"{image}@{digest}"}]}]}
 
     records = [("1.json", release(OTHER_COMMIT, target_digest, "qcai-api-00001-abc")), ("2.json", release(COMMIT, DIGEST, "qcai-api-00002-def"))]
@@ -1697,6 +1700,7 @@ def test_the_rollback_plan_keeps_the_selected_project_and_region(monkeypatch, ca
         record.main(arguments)
     assert seen == {"project": project, "region": region}
     # The default selection is named too; an image outside the selected project's registry is refused, never planned.
+    records = [(name, {**entry, "project": deploy.DEFAULT_PROJECT, "region": deploy.DEFAULT_REGION}) for name, entry in records]
     with pytest.raises(rollback.RollbackRefused, match="registry"):
         rollback.plan(records, "qcai-api", {"items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
     # The deploy plan's record step and a refusal's record command keep a non-default selection as well.
@@ -1864,12 +1868,12 @@ def test_rollback_starts_from_the_newest_deployment_with_a_known_digest():
         return rollback.plan(list(records), "qcai-frontend", None, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
 
     # Trailing attempts, with the serving snapshot, without one and with no service entry: the target stays the release
-    # before the current one, and the plan names the current one and each attempt it skipped.
+    # before the current one. Only attempts whose snapshot includes this service belong to its history.
     no_service = ("5.json", {**attempt("x", None)[1], "services": []})
     for trailing in ([attempt("3.json", digests[1])], [attempt("3.json", None)], [attempt("3.json", None), attempt("4.json", digests[1]), no_service]):
         lines = plan(first, second, *trailing)
         assert lines[0] == "Rollback plan for qcai-frontend: target 1.json (the latest is 2.json)."
-        assert f"  skipped refused_attempt record(s): {', '.join(name for name, _ in trailing)} (each records a refusal, not a release)" in lines
+        assert f"  skipped refused_attempt record(s): {', '.join(name for name, entry in trailing if entry['services'])} (each records a refusal, not a release)" in lines
     assert rollback.previous_record([first, second, attempt("3.json", None)], "qcai-frontend")[0] == "1.json"
     assert rollback.current_record([first, second, attempt("3.json", None)], "qcai-frontend") == (
         1, f"{IMAGE.replace('qcai-api', 'qcai-frontend')}@{digests[1]}")
@@ -1883,7 +1887,8 @@ def test_rollback_starts_from_the_newest_deployment_with_a_known_digest():
     split[1]["services"][0]["traffic"] = [{**split[1]["services"][0]["traffic"][0], "percent": 50, "image_digest": image}
                                           for image in (f"x/y@{digests[0]}", f"x/y@sha256:{'d' * 64}")]
     third = ("4.json", _release("3" * 40, digests[2], "qcai-frontend-00003-c", record_version=3, kind="deployment"))
-    for records in ((first, second, unknown), (first, second, absent), (first, second, unknown, attempt("4.json", digests[1])),
+    assert plan(first, second, absent)[0] == plan(first, second)[0]
+    for records in ((first, second, unknown), (first, second, unknown, attempt("4.json", digests[1])),
                     (first, second, split), (first, split, third),
                     (first, second, attempt("3.json", digests[2])), (first, attempt("2.json", digests[1]), third),
                     (attempt("1.json", digests[0]), attempt("2.json", None))):
@@ -1934,3 +1939,94 @@ def test_two_records_of_one_second_are_both_kept_in_order(monkeypatch, tmp_path)
     committed = [name for name, _ in rollback.load_records(REPO_ROOT / "deploy" / "records")]
     assert committed[:5] == ["2026-11-17T124046Z.json", "2026-11-17T144502Z.json", "2026-11-18T051305Z.json",
                              "2026-11-18T063307Z.json", "2026-12-01T211502Z.json"] and committed == sorted(committed)
+
+
+@pytest.mark.parametrize("newer", ["other-region", "other-project", "unscoped", "absent-service",
+                                   "ambiguous-service", "duplicate-service", "no-history"])
+def test_rollback_uses_only_the_requested_service_history(newer):
+    rollback = _load_rollback()
+    project, region = rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION
+    history = [("1.json", _release(OTHER_COMMIT, OTHER_DIGEST, "previous", project=project, region=region)),
+               ("2.json", _release(COMMIT, DIGEST, "current", project=project, region=region))]
+    latest = _release(OTHER_COMMIT, OTHER_DIGEST, "unrelated", project=project, region=region)
+    if newer == "other-region":
+        latest["region"] = "europe-west1"
+    elif newer == "other-project":
+        latest["project"] = "other-project"
+    elif newer == "unscoped":
+        del latest["region"]
+    elif newer == "duplicate-service":
+        latest["services"].append(history[1][1]["services"][0])
+    elif newer == "absent-service":
+        latest["services"][0]["service"] = "qcai-api"
+    elif newer == "ambiguous-service":
+        latest["services"][0]["traffic"] = []
+    elif newer == "no-history":
+        region = "europe-west1"
+    history.append(("3.json", latest))
+    if newer in {"ambiguous-service", "duplicate-service", "no-history"}:
+        with pytest.raises(rollback.RollbackRefused, match="ambiguous|no .*record"):
+            rollback.plan(history, "qcai-frontend", None, [], project, region)
+    else:
+        plan = rollback.plan(history, "qcai-frontend", None, [], project, region)
+        assert plan[0] == "Rollback plan for qcai-frontend: target 1.json (the latest is 2.json)."
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_nondefault_record_probes_only_discovered_service_urls(monkeypatch, capsys, available):
+    scoped = ["https://sandbox-api.example.test", "https://sandbox-frontend.example.test"]
+    observed = []
+
+    def service(name, project, region):
+        assert (project, region) == ("sandbox", "europe-west1")
+        if not available:
+            raise OSError("discovery unavailable")
+        result = _service(latest=False)
+        result["status"]["url"] = scoped[0 if name == "qcai-api" else 1]
+        return result
+
+    monkeypatch.setattr(record, "describe_service", service)
+    monkeypatch.setattr(record, "describe_revision", lambda *args: _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: observed.append(url) or {"commit": COMMIT})
+    monkeypatch.setattr(record, "fetch_ready", lambda url: observed.append(url) or READY)
+    record.main(["--commit", COMMIT, "--project", "sandbox", "--region", "europe-west1"])
+    result = json.loads(capsys.readouterr().out)
+    assert observed == ([url for url in scoped for _ in range(2)] if available else [])
+    assert [s["public_url"] for s in result["services"]] == (scoped if available else [None, None])
+    if not available:
+        assert not result["ok"] and all(s["problems"] for s in result["services"])
+
+
+def test_record_publication_exposes_only_complete_json(tmp_path):
+    rollback = _load_rollback()
+    stamp = "2026-12-03T00:00:00Z"
+    first = record.write_record(tmp_path, '{"sequence": 1}', stamp, 1)
+
+    class ObservedText(str):
+        def __add__(self, suffix):
+            assert rollback.load_records(tmp_path) == [(first.name, {"sequence": 1})]
+            return super().__add__(suffix)
+
+    second = record.write_record(tmp_path, ObservedText('{"sequence": 2}'), stamp, 1)
+    assert rollback.load_records(tmp_path) == [(first.name, {"sequence": 1}), (second.name, {"sequence": 2})]
+
+    class FailedWrite(str):
+        def __add__(self, suffix):
+            raise OSError("interrupted serialization")
+
+    with pytest.raises(OSError, match="interrupted"):
+        record.write_record(tmp_path, FailedWrite(""), stamp)
+    assert sorted(tmp_path.iterdir()) == [first, second]
+
+
+def test_concurrent_record_publications_preserve_every_payload(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def write(sequence):
+        return record.write_record(tmp_path, json.dumps({"sequence": sequence}), "2026-12-03T00:00:00Z", 7)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        paths = list(pool.map(write, range(24)))
+    assert len(set(paths)) == 24
+    assert [json.loads(path.read_bytes())["sequence"] for path in paths] == list(range(24))
+    assert set(paths) == set(tmp_path.iterdir())

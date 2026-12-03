@@ -6,7 +6,8 @@ runs nothing. It imports no process API (the plan-only class of apps/api/tests/t
 printed command that changes Cloud Run is marked "cloud write, D-05 approval": it needs the Platform Owner and a D-05
 release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollback").
 
-The current release is the newest record of kind "deployment", which must have a known serving digest for --service. The
+History is scoped to --project, --region and --service. A snapshot omitting the selected service supplies no history for
+it. The current release is the newest matching record of kind "deployment", which must have a known serving digest. The
 target is the previous release: the newest deployment record before it whose serving image digest for that service differs.
 A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, written with the commit the services were
 serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
@@ -75,7 +76,10 @@ def load_records(directory: Path) -> list[tuple[str, dict]]:
 
 
 def _entry(record: dict, service: str) -> dict | None:
-    return next((entry for entry in record.get("services", []) if entry.get("service") == service), None)
+    matches = [entry for entry in record.get("services", []) if entry.get("service") == service]
+    if len(matches) > 1:
+        raise RollbackRefused(f"ambiguous snapshot: multiple entries for {service}")
+    return matches[0] if matches else None
 
 
 def serving_route(record: dict, service: str) -> dict | None:
@@ -209,6 +213,10 @@ def plan(
     records: list[tuple[str, dict]], service: str, manifest: dict | None, withdrawals: list[dict], project: str, region: str
 ) -> list[str]:
     """The rollback plan's lines. Raises RollbackRefused."""
+    records = [(name, record) for name, record in records
+               if record.get("project") == project and record.get("region") == region and _entry(record, service) is not None]
+    if not records:
+        raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
     target_name, target = previous_record(records, service)
     current_name = records[current_record(records, service)[0]][0]
     digest_ref = serving_digest(target, service)

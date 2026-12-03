@@ -49,11 +49,13 @@ from __future__ import annotations
 import argparse
 from datetime import UTC, datetime
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -149,7 +151,7 @@ def ready_versions(ready: dict) -> dict:
 
 
 def service_entry(
-    name: str, public_url: str, service: dict, revisions: dict[str, dict], health: dict, commit: str, ready: dict | None = None
+    name: str, public_url: str | None, service: dict, revisions: dict[str, dict], health: dict, commit: str, ready: dict | None = None
 ) -> dict:
     """The record for one service, from `describe_service`, `describe_revision` per serving revision, /health and /ready."""
     traffic = []
@@ -235,7 +237,7 @@ def traffic_known(entry: dict) -> bool:
 
 
 def build_record(
-    commit: str, project: str, region: str, services: list[tuple[str, str]], now: datetime, backup_id: str | None = None
+    commit: str, project: str, region: str, services: list[tuple[str, str | None]], now: datetime, backup_id: str | None = None
 ) -> dict:
     entries = []
     for name, public_url in services:
@@ -251,7 +253,15 @@ def build_record(
             # A refused attempt is recorded even when the traffic cannot be read; the failed read is a failed check.
             reason = "unexpected describe output" if isinstance(error, _UnexpectedOutput) else type(error).__name__
             service, revisions, unread = {}, {}, f"{TRAFFIC_UNREAD} ({reason})"
-        entry = service_entry(name, public_url, service, revisions, fetch_health(public_url), commit, fetch_ready(public_url))
+        if public_url is None:
+            discovered = service.get("status", {}).get("url")
+            if isinstance(discovered, str) and discovered.startswith("https://"):
+                public_url = discovered
+        if public_url:
+            health, ready = fetch_health(public_url), fetch_ready(public_url)
+        else:
+            health = ready = {"error": "the selected service has no HTTPS URL"}
+        entry = service_entry(name, public_url, service, revisions, health, commit, ready)
         if unread:
             entry["problems"].insert(0, unread)
         entries.append(entry)
@@ -374,19 +384,26 @@ def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, 
 
 
 def write_record(directory: Path, text: str, recorded_utc: str, microsecond: int = 0) -> Path:
-    """Write one record to a new file and return its path. Exclusive creation: an existing record is never overwritten.
+    """Publish a completed record under a new name. Readers see whole records and concurrent writers never overwrite.
     Names sort in recorded order (rollback_by_digest.load_records), after the one-per-second names of earlier records."""
     directory.mkdir(parents=True, exist_ok=True)
     stamp = f"{recorded_utc.replace(':', '')}_{microsecond:06d}"
-    for sequence in range(10_000):
-        path = directory / f"{stamp}_{sequence:04d}.json"
-        try:
-            with path.open("x", encoding="utf-8") as handle:
-                handle.write(text + "\n")
-        except FileExistsError:
-            continue
-        return path
-    raise FileExistsError(f"{directory}: 10000 records named {stamp}")
+    pending = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, suffix=".tmp", delete=False)
+    try:
+        with pending:
+            pending.write(text + "\n")
+            pending.flush()
+            os.fsync(pending.fileno())
+        for sequence in range(10_000):
+            path = directory / f"{stamp}_{sequence:04d}.json"
+            try:
+                os.link(pending.name, path)  # Publish the complete file only if the name is free.
+            except FileExistsError:
+                continue
+            return path
+        raise FileExistsError(f"{directory}: 10000 records named {stamp}")
+    finally:
+        Path(pending.name).unlink(missing_ok=True)
 
 
 def _sbom_pair(value: str) -> tuple[str, str]:
@@ -414,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit", required=True, help="the full commit the services should be serving")
     parser.add_argument("--project", default=DEFAULT_PROJECT)
     parser.add_argument("--region", default=DEFAULT_REGION)
-    parser.add_argument("--service", action="append", type=_service_pair, help="SERVICE=https://public.host (repeatable)")
+    parser.add_argument("--service", action="append", type=_service_pair, help="SERVICE=https://public.host (repeatable); outside the default scope, omitted URLs come from service discovery")
     parser.add_argument("--backup-id", help="the Cloud SQL backup taken immediately before the rollout (FREEZE.md)")
     parser.add_argument("--provenance-result", action="append", type=Path, default=[],
                         help="a deploy_by_digest.py provenance result JSON file (repeatable; a refusal included)")
@@ -427,7 +444,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--commit must be a full 40-character commit")
     if args.backup_id is not None and not BACKUP_ID_PATTERN.fullmatch(args.backup_id):
         parser.error("--backup-id must be the backup's id as the backup listing shows it")
-    services = args.service or [_service_pair(value) for value in DEFAULT_SERVICES]
+    services = args.service
+    if not services:
+        use_public_domains = (args.project, args.region) == (DEFAULT_PROJECT, DEFAULT_REGION)
+        services = [(name, url if use_public_domains else None) for name, url in map(_service_pair, DEFAULT_SERVICES)]
     # Every input is checked before any read: a malformed file or value stops the run with nothing read or written.
     results = []
     for path in args.provenance_result:
