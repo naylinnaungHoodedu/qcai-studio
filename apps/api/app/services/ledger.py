@@ -972,6 +972,9 @@ class LegacyDelivery:
     # The generator that wrote a delivered answer that is not the extractive containment: "claude-grounded-v1" for a
     # grounded Claude answer (P2-12-D-18; model is then the Claude model that answered). None for today's path.
     generator_id: str | None = None
+    # The prompt digest the Claude answer was dispatched with (claude_tutor.PROMPT_SHA256 or the registered
+    # course-readings digest); None means the ordinary prompt.
+    prompt_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1028,6 +1031,7 @@ def legacy_delivery_for(
     policy_version: str,
     surface: str,
     generator_id: str | None = None,
+    prompt_sha256: str | None = None,
 ) -> LegacyDelivery:
     """The LegacyDelivery of a contained answer (contained_answers.ContainedAnswer) and the retrieval behind it.
     generator_id names a delivered answer's generator when it is not the extractive containment (a grounded Claude
@@ -1114,6 +1118,7 @@ def legacy_delivery_for(
         surface="qa" if surface == "qa" else "tutor",
         sufficiency=sufficiency,
         generator_id=generator_id,
+        prompt_sha256=prompt_sha256,
     )
 
 
@@ -1126,7 +1131,10 @@ def claude_generator_stamps(delivery: LegacyDelivery) -> tuple[str, str, str] | 
 
     if delivery.generator_id != claude_tutor.GENERATOR_ID:
         return None
-    return claude_tutor.GENERATOR_ID, delivery.model, claude_tutor.PROMPT_SHA256
+    prompt = delivery.prompt_sha256 or claude_tutor.PROMPT_SHA256
+    if prompt not in (claude_tutor.PROMPT_SHA256, REGISTERED_READING_PROMPT_SHA256):
+        raise ValueError("Unregistered Claude tutor prompt")
+    return claude_tutor.GENERATOR_ID, delivery.model, prompt
 
 
 def build_legacy_entry(delivery: LegacyDelivery, *, settings: Settings, package: ConfigPackage, manifest_sha256: str | None) -> LedgerEntry:

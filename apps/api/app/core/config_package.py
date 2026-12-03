@@ -65,7 +65,7 @@ from app.services.ranking.vocabulary import RANKING_FIRST_MAJOR
 
 LOGGER = logging.getLogger("qcai.config_package")
 PACKAGE_DIRECTORY = Path(__file__).resolve().parents[1] / "config_package"
-DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v10.json"
+DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v11.json"
 # The first package schema with an ehmf block (Phase 7), equal to ehmf.vocabulary.EHMF_FIRST_MAJOR (the first package major
 # whose records read as their own config_version). Every schema-dependent rule of the loader, the package checks and
 # scripts/config_package.py reads this constant, so renumbering the Phase 7 package (E16) edits these two constants, the
@@ -83,8 +83,12 @@ OPERATIONS_SCHEMA_VERSION = 9
 # Schema 10 (the R-18 Content Owner correction, P2-12-D-16) adds no rule: it re-pins the Phase 2 calibration record that
 # the corrected DOCX changes, with every threshold unchanged.
 RECALIBRATION_SCHEMA_VERSION = 10
-LATEST_SCHEMA_VERSION = RECALIBRATION_SCHEMA_VERSION
+# Schema 11 (the course readings, owner decision P2-12-D-36; P2-12-D-38) adds no rule: it re-pins the Phase 2 calibration
+# record whose corpus and index identifiers the readings change, with every threshold and score unchanged.
+READINGS_SCHEMA_VERSION = 11
+LATEST_SCHEMA_VERSION = READINGS_SCHEMA_VERSION
 V9_PACKAGE_PATH = PACKAGE_DIRECTORY / "v9.json"  # R-18 predecessor, retained for one release (P2-12-D-16).
+V10_PACKAGE_PATH = PACKAGE_DIRECTORY / "v10.json"  # the readings predecessor, retained for one release (P2-12-D-38).
 V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
 V7_PACKAGE_PATH = PACKAGE_DIRECTORY / "v7.json"  # Phase 9 predecessor, retained under DI-317.
 # Package v6 stays readable for one release after the Phase 9 merge (DI-126; its own CI step).
