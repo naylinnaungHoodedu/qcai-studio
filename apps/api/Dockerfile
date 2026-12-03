@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -9,8 +9,12 @@ WORKDIR /app
 RUN groupadd --system qcai && useradd --system --gid qcai --home-dir /app --no-create-home qcai
 RUN mkdir -p /app/source-assets/update_data && chown -R qcai:qcai /app
 
-COPY apps/api/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# Phase 11 (supply chain): the runtime set comes from the hashed lock of apps/api/requirements.txt only (design E17c;
+# OD-5 option (a), pip only, P2-12-D-11): every file must match its sha256 and nothing else is resolved, then pip
+# check finds every dependency met.
+COPY apps/api/requirements.lock ./requirements.lock
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock
+RUN pip check
 
 COPY --chown=qcai:qcai apps/api/app ./app
 COPY --chown=qcai:qcai corpus/public ./corpus/public

@@ -11,12 +11,38 @@ jobs:
   api-and-evaluation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt pip-audit
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, as the API image installs it (every file
+      # must match its sha256, nothing resolved), then the test and audit tools, then pip check over the environment.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      # Phase 11 (supply chain): pip-audit and the CycloneDX library that writes its SBOM are pinned to the versions CI
+      # resolved in run 46641387439 (pip-audit requires cyclonedx-python-lib <12,>=5, a range, so both are pinned). The
+      # tools install with the lock's name==version pins as constraints, so a tool that needs another version of a
+      # locked package fails the install instead of replacing it.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt pip-audit==2.10.1 cyclonedx-python-lib==11.14.0
+      - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       - run: python -m pytest -q -m "not release_artifacts" apps/api/tests evaluation/tests
       # --check-recall-stop: plan Phase 2 L, spec conflict 29 (no approved document under the p1-floor gate).
       - run: python scripts/validate_corpus.py --check-public-assets --check-recall-stop
@@ -57,6 +83,8 @@ jobs:
       - run: python scripts/config_package.py --check --path apps/api/app/config_package/v7.json
       # Phase 11: configuration package v8 stays readable for one release (DI-151).
       - run: python scripts/config_package.py --check --path apps/api/app/config_package/v8.json
+      # R-18 (P2-12-D-16): configuration package v9 stays readable for one release.
+      - run: python scripts/config_package.py --check --path apps/api/app/config_package/v9.json
       # Plan Phase 9 F, J, L and AC-9-8: the ranking replay report over seven synthetic streams (an engineering measurement,
       # not E4 results). Exit 7 is the plan L stop (a replay that differs from its event log), 6 a pin mismatch (the package
       # or its ranking block changed without a replay run), 3 a scenario assertion, 1 drift.
@@ -73,7 +101,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           python scripts/run_golden_set.py --check docs/evaluation/phase7/golden_run_v1.json --base-ref FETCH_HEAD
       # Plan Phase 7 P (R-18) and Phase 11 task 3: the source-fidelity check over the 12 DOCX. --check proves the committed report
-      # (3 mismatches) is current; --require-zero (AC-11-3) joins CI once the Content Owner corrects the DOCX at source (DI-105).
+      # (0 mismatches since the Content Owner's correction at source of 2026-12-01) is current; --require-zero (AC-11-3) is DI-105's.
       - run: python scripts/check_source_fidelity.py --check docs/evaluation/phase7/source_fidelity_report_v1.json
       # Plan Phase 6 F/K: the residual report (synthetic telemetry, not research results): the seeded draw over 6070 synthetic
       # deliveries, the Wilson bound of 0 errors in 300 audited items below 1.3% (AC-6-5), the gold chain and an unchanged ledger.
@@ -109,7 +137,30 @@ jobs:
       - run: python scripts/scan_boundary.py --repo --docker-context apps/api/Dockerfile:. --docker-context apps/frontend/Dockerfile:apps/frontend --report boundary-scan.json
       - if: always()
         run: cat boundary-scan.json || true
-      - run: pip-audit -r apps/api/requirements.txt
+      - run: pip-audit -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
+      # Phase 11 (supply chain): every workflow action is pinned to a commit SHA with its version comment, every
+      # Dockerfile FROM, service image and Cloud Build step image to an @sha256 digest, and no image reference under
+      # infra/ is :latest outside the quarantined infra/k8s/. The script's exemption list is empty: any floating
+      # reference fails (exit 1).
+      - run: python scripts/check_supply_chain_pins.py --check
+      # Phase 11 (supply chain): every pinned action SHA is the commit of its commented tag (git ls-remote, the peeled
+      # commit of an annotated tag) and every pinned image digest exists in its repository (docker buildx imagetools
+      # inspect); exempted lines are listed, not proved. A missing tag, another commit or a missing digest fails (exit 1)
+      # and is never retried; a timed-out or network-error read is retried, at most three attempts in 300 s per read.
+      - run: python scripts/check_supply_chain_pins.py --prove
+      # Phase 11 (supply chain): the Python dependency SBOM (CycloneDX JSON) of exactly the hashed lock, the set the API
+      # image installs: --disable-pip reads the lock's pinned, hashed lines without resolving anything. check_sbom.py
+      # fails on a dropped, wrong or extra component against requirements.txt, requirements-dev.txt and the lock, and
+      # prints the file's sha256; the SBOM is uploaded even when a step fails and kept for 90 days.
+      - run: pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip -f cyclonedx-json -o "$RUNNER_TEMP/sbom-python.cdx.json"
+      - run: python scripts/check_sbom.py python "$RUNNER_TEMP/sbom-python.cdx.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-python
+          path: ${{ runner.temp }}/sbom-python.cdx.json
+          if-no-files-found: warn
+          retention-days: 90
 
   # Task 2.8 / AC-2-7, path half over a BUILT image (not only its build context): build the API image exactly as
   # Cloud Build does (apps/api/Dockerfile, repository root as context), then scan every layer of `docker save`.
@@ -117,12 +168,16 @@ jobs:
   api-image-boundary-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then pip check, as the image below does.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip check
       - run: docker build -f apps/api/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-api-scan:ci .
       - run: docker save qcai-api-scan:ci -o api-image.tar
       - run: python scripts/scan_boundary.py --image-tar api-image.tar --report image-boundary-scan.json
@@ -145,7 +200,7 @@ jobs:
         driver: [psycopg, pg8000]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_DB: qcai_test
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -159,12 +214,35 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+${{ matrix.driver }}://postgres@localhost:5432/qcai_test
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      # Phase 11 (supply chain): the test tools with the lock's name==version pins as constraints (no locked package
+      # replaced), then pip check, then a check that every lock pin is still installed.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt
+      - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       - run: psql -h localhost -U postgres -d qcai_test -c "SELECT version();" -c "SHOW TimeZone;"
       # Phase 11 (C12 fix after branch run 46343749276): pg_dump and pg_restore at the service's major version. The
       # runner's own clients are newer, and a newer pg_restore sent SET transaction_timeout, which a 16 server rejects;
@@ -174,7 +252,7 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/pg16bin"
           for tool in pg_dump pg_restore; do
-            printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16 %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"
+            printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"
             chmod +x "$RUNNER_TEMP/pg16bin/$tool"
           done
           echo "$RUNNER_TEMP/pg16bin" >> "$GITHUB_PATH"
@@ -206,10 +284,10 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
       - run: npm ci
@@ -223,20 +301,96 @@ jobs:
       # What ships must carry no high or critical advisory, as pip-audit holds the API; dev tooling is not shipped.
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/frontend
+      # Phase 11 (supply chain): the npm dependency SBOM (CycloneDX JSON) of the tree npm ci installed on this runner,
+      # each dev package marked cdx:npm:package:development (--omit dev would also drop production packages a dev
+      # package shares). check_sbom.py (Python 3.13 set up for it here) fails on a dropped or wrong production
+      # package, an unmarked dev or an unlocked component, and prints the file's sha256; the SBOM is uploaded even
+      # when a step fails and kept for 90 days.
+      - run: npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/sbom-npm.cdx.json"
+        working-directory: apps/frontend
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python scripts/check_sbom.py npm "$RUNNER_TEMP/sbom-npm.cdx.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-npm
+          path: ${{ runner.temp }}/sbom-npm.cdx.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
+  # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
+  # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then
+  # pip check. apps/api/requirements.lock is one such artifact committed byte for byte, and a refresh commits a newer
+  # one. It is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend), and the committed
+  # lock does not depend on it: api-and-evaluation and both api-postgres legs install the committed lock with
+  # --require-hashes --no-deps and run pip check, so a lock that does not install blocks a merge there.
+  requirements-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
+      # Phase 11 (supply chain): resolve with pip install --dry-run --report, fetch each resolved package with pip
+      # download --no-deps and hash it with pip hash; a platform other than linux/x86_64 CPython 3.13, an input line
+      # outside its pin or range, or a hash that differs from the resolution writes nothing (exit 1).
+      - run: python scripts/make_requirements_lock.py --output "$RUNNER_TEMP/requirements-lock/requirements.lock"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: requirements-lock
+          path: ${{ runner.temp }}/requirements-lock/requirements.lock
+          if-no-files-found: error
+          retention-days: 90
+      # Phase 11 (supply chain): the uploaded lock installs on its own, every file matching its hash, and pip check
+      # finds every dependency met.
+      - run: |
+          python -m venv "$RUNNER_TEMP/lock-venv"
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/requirements-lock/requirements.lock"
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip check
 
   # Release bundles exist only when a version is cut; packaging refuses unapproved public assets.
   release-artifacts:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r apps/api/requirements.txt
+      # Phase 11 (supply chain): pip itself at one version (the one every job had in CI run 46892547227), never
+      # upgraded to whatever is newest; it is the installer that enforces --require-hashes.
+      - run: python -m pip install pip==26.3
+      # Phase 11 (supply chain): the runtime set from the hashed lock only, then the test tools, then pip check.
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      # Phase 11 (supply chain): the test tools with the lock's name==version pins as constraints (no locked package
+      # replaced), then pip check, then a check that every lock pin is still installed.
+      - run: grep -oE '^[A-Za-z0-9._-]+==[^ ]+' apps/api/requirements.lock > "$RUNNER_TEMP/lock-constraints.txt"
+      - run: python -m pip install -c "$RUNNER_TEMP/lock-constraints.txt" -r apps/api/requirements-dev.txt
+      - run: python -m pip check
+      # Phase 11 (supply chain): fails unless every name==version of the lock is still what is installed.
+      - run: |
+          python - <<'PY'
+          import importlib.metadata
+          import re
+          def canonical(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          installed = {canonical(found.metadata["Name"]): found.version for found in importlib.metadata.distributions()}
+          with open("apps/api/requirements.lock", encoding="utf-8") as lock:
+              pinned = re.findall(r"(?m)^([A-Za-z0-9._-]+)==([^ \n]+)", lock.read())
+          changed = [f"{name}=={version} (installed: {installed.get(canonical(name))})" for name, version in pinned
+                     if installed.get(canonical(name)) != version]
+          print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
+          raise SystemExit(1 if changed else 0)
+          PY
       # The packager excludes private-plane, licensed and secret-like paths and scans its own bundles; this step
       # records the release scan as CI evidence (task 2.8: "licensed-passage scans of images and releases").
       - run: python tools/package_release.py

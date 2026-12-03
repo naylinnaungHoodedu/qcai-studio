@@ -47,8 +47,8 @@ Plan M: "[Risk R-16][Risk R-19][Risk R-46][Risk R-18]; residual: conflicts outsi
 compared, so a conflict with a source outside the public corpus is not detected. Further residuals:
 
 - the EHMF weights are the plan's provisional values until the PI's expert elicitation (DI-108);
-- R-18 is open: the DOCX carry 3 mismatches until the Content Owner corrects them at source (DI-105), and Q-11 (other
-  discrepancies) is unresolved;
+- R-18 is open: the Content Owner's correction at source of 2026-12-01 (P2-12-D-16) leaves 0 registered mismatches,
+  but `--require-zero` is not yet a CI step and Q-11 (other discrepancies) is unresolved (DI-105);
 - no item carries source metadata, so precedence never names a winner, and it is recorded only (DI-107, DI-111);
 - the misconception library is empty (Q-14, A-18; DI-106);
 - the stop is inert outside development, where no typed record is written (DI-111), and nothing reverts automatically (DI-114);

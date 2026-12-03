@@ -38,7 +38,7 @@ Anything under `lqs/` is refused, and no learner record, tutor turn or rating is
 | `near_miss`, `oos_lexical` | 15, 16 | reported, not gated (as in BEP-1) |
 
 ### Configurations
-- **`governed_as_configured`:** the span-bearing view of the committed manifest (`span_corpus_view`: no video approved, no media-store item), `corpus-a02930b08f2e9251`. Nothing in it is approved, so the index holds authored spans only (41 entries). Before V-1 this was the committed manifest itself under D-31; since V-1 (P2-12-D-14) the committed manifest approves the 14 videos and records `corpus-d9e352a3488658b9`, which the span view leaves out. The record's description string ("committed manifest, D-31: zero approved") is kept until the record is next regenerated with a package bump. The script itself now writes the corrected description (`GOVERNED_DESCRIPTION`: the span-bearing view, no video approved, no media-store item, no document approved under D-31), so a regeneration replaces the stale string; until then `--check` accepts exactly the pre-V-1 string for `governed_as_configured` and compares every other field as before (V1-R2-03).
+- **`governed_as_configured`:** the span-bearing view of the committed manifest (`span_corpus_view`: no video approved, no media-store item), `corpus-a02930b08f2e9251`. Nothing in it is approved, so the index holds authored spans only (41 entries). Before V-1 this was the committed manifest itself under D-31; since V-1 (P2-12-D-14) the committed manifest approves the 14 videos and records `corpus-d9e352a3488658b9`, which the span view leaves out. The record was regenerated with configuration package v10 (R-18), so its description is the script's `GOVERNED_DESCRIPTION` (the span-bearing view, no video approved, no media-store item, no document approved under D-31) and `--check` no longer accepts the pre-V-1 string (V1-R2-03).
 - **`all_public_approved`:** a temporary manifest that approves every public-plane, bound item. The index holds 331 document spans; the 2026 video stays unbound (Q-10).
 
 ### Baseline (AC-2-5)
@@ -58,9 +58,9 @@ BEP-0 recorded no recall@5 baseline. CI checks out one commit, so the pre-migrat
 
 Any failure, or an empty intersection, is a stop (plan Phase 2 L). The script then exits 3 and leaves the package unchanged.
 
-### Result (record v1; governed span view `corpus-a02930b08f2e9251`, all-approved `corpus-c658893abb6440dd`)
+### Result (record v1; governed span view `corpus-a02930b08f2e9251`, all-approved `corpus-294a2a45ad449ff1`)
 
-The record was first written under corpus-version-v2 (`corpus-f1fc2c12e7d9d01a`, every manifest item). After the review of 2026-11-19, corpus_version follows plan 11.1 (built items only), so the record was regenerated: the selection, sweeps, confirmation and every other measurement are identical; only the corpus and index versions changed, and each configuration now records its own `corpus_version`.
+The record was first written under corpus-version-v2 (`corpus-f1fc2c12e7d9d01a`, every manifest item). After the review of 2026-11-19, corpus_version follows plan 11.1 (built items only), so the record was regenerated: the selection, sweeps, confirmation and every other measurement are identical; only the corpus and index versions changed, and each configuration now records its own `corpus_version`. The Content Owner's R-18 correction of `Quantum Computing AI Research Synthesis 2026.docx` (2026-12-01) changed the all-approved corpus and index versions again (`corpus-c658893abb6440dd` before it); every measurement and the floor and margin are unchanged, and configuration package v10 pins the regenerated record.
 
 **Selection**
 

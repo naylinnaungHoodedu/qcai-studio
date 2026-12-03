@@ -7,7 +7,7 @@
     "files": {
       "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
       "apps/api/app/core/config.py": "45ffbbeec307f2ccca85984fd3e14c52c356ed45e9aab09c6384dc98ed4eaf48",
-      "apps/api/app/core/config_package.py": "f0b2acfb4f905d0de87d9063d060aec8c86c1388fc7e30644748daa76dafb217",
+      "apps/api/app/core/config_package.py": "d0b25cd5fa7d240cf529f43066ae55bb70667f0950f83070f67dc3f0c2dff4ed",
       "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
       "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
@@ -34,7 +34,7 @@
       "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
       "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
       "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-      "apps/api/app/schemas.py": "9c0379c1f79eaa499d42664fb2431b782c789c7fb32054985d74d51c6e1ceb8e",
+      "apps/api/app/schemas.py": "146732e2af36d2d170c689c2caa859e812b60071ebe9b2e3a1f740a5d995a710",
       "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
       "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
       "apps/api/app/services/content_assembler.py": "6066287b0bf5cc443083a4c4be05e4a5e5b63be40441dcd30120b17005bb26cc",
@@ -50,7 +50,7 @@
       "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
       "apps/api/app/services/learner_record_metrics.py": "3849c0133a8c4026c773db5f7d272216b3d21a94d8e71170eb7b6c429887f9d7",
       "apps/api/app/services/learner_record_planner.py": "2c81189a04c0d806bd73e9bf2968de77a3aaf90086b62035f9ce514ea619a213",
-      "apps/api/app/services/ledger.py": "765b2e74553c8d53c9be4a15802962e1cdceb0da909210c31b48852dd5c19482",
+      "apps/api/app/services/ledger.py": "c456f0305f5c9c408b957adda81a44cd3f9ec01d80083c303a6b6fd4797043aa",
       "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
       "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
       "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
@@ -111,7 +111,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "e7382118de76b9af6b1d0d1f7609c3ca1ac33273642e19ba0f0a99176c475b3d"
+    "sha256": "fcb30c2131424310124c2b48b2ac86c10c25495f9a431c829d545a2ca5630178"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
@@ -123,9 +123,9 @@
     0.9
   ],
   "observation_sha256": [
-    "6f7e9960cf2bed1147e71f6fbc99999ea0d3dcdf84b7fbb5a409fcf596e96c82",
-    "6f7e9960cf2bed1147e71f6fbc99999ea0d3dcdf84b7fbb5a409fcf596e96c82",
-    "6f7e9960cf2bed1147e71f6fbc99999ea0d3dcdf84b7fbb5a409fcf596e96c82"
+    "355bcc3c016d11d09aab87786b6d18dfbde45bcc2f6c707f960a8834711004c0",
+    "355bcc3c016d11d09aab87786b6d18dfbde45bcc2f6c707f960a8834711004c0",
+    "355bcc3c016d11d09aab87786b6d18dfbde45bcc2f6c707f960a8834711004c0"
   ],
   "plans": [
     "stepwise",

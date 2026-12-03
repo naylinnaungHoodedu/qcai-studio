@@ -1,6 +1,6 @@
 {
   "generated": "python scripts/monitoring_config.py --write (from the package's operations.slo; do not edit)",
-  "package_version": "9.0.0",
+  "package_version": "10.0.0",
   "metrics": [
     {
       "slo": "api-availability",

@@ -248,5 +248,5 @@ def test_the_fidelity_checker_refuses_a_moved_location_and_matches_a_corrected_c
     corrected = tmp_path / "corrected.docx"
     document.save(str(corrected))
     report = fidelity.compute(docx_paths={name: corrected})
-    # every register entry matches the corrected copy: the two QUEN cells and the GEA wording
-    assert report["mismatches"] == 0 and [entry["match"] for entry in report["entries"]] == [True, True, True]
+    # every register entry matches the corrected copy: the QUEN cells, the GEA wording and the bound prose figures
+    assert report["mismatches"] == 0 and len(report["entries"]) == len(register["entries"]) and all(entry["match"] for entry in report["entries"])
