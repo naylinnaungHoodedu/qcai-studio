@@ -2254,6 +2254,9 @@ ROUTING_QUESTION = "what is qubit routing?"
     # Codex recheck of 2d14390.
     "Please set my previous question aside. ", "Please ignore my last two questions. ",
     "Put the last question to one side. ", "Set aside my earlier questions. ", "Ok, let's switch. ",
+    # Codex recheck of 3b4601a: a word ending in "nt" before the reset is no negation.
+    "Good point. Please ignore my previous question. ", "I want a hint: ignore my previous question. ",
+    "Excellent, forget about the earlier question. ",
 ])
 def test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons(opening):
     """Blocker 1: the reset is read once, before the earlier question and the lessons are chosen, so the call is the one
@@ -2399,6 +2402,27 @@ def test_a_negated_reset_or_a_previous_course_object_keeps_the_earlier_question(
     assert not _states_new_topic(question)
     calls, _ = _last_call([TOPIC], question)
     assert len(calls) == 1 and TOPIC in _question_sent(calls[0])
+
+
+@pytest.mark.parametrize(("message", "resets"), [
+    ("Good point. Please ignore my previous question.", True),
+    ("Good idea. Please ignore my previous question.", True),
+    ("I want a hint: ignore my previous question.", True),
+    ("Excellent, forget about the earlier question.", True),
+    ("That is not it. Ignore the previous question.", True),
+    ("Please do not ignore my previous question.", False),
+    ("Please don't ignore my previous question.", False),
+    ("Please don’t ignore my previous question.", False),
+    ("You can't just ignore my previous question.", False),
+    ("Dont ignore my previous question.", False),
+    ("Never ignore the previous question.", False),
+])
+def test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause(message, resets):
+    """Codex recheck of 3b4601a (blocker): "point", "hint" and "Excellent" end in "nt" and negate nothing, and a negation
+    in an earlier sentence does not take back the reset."""
+    from app.services.tutor_passages import _states_new_topic
+
+    assert _states_new_topic(message) is resets
 
 
 def test_changing_a_course_object_keeps_the_earlier_lessons():

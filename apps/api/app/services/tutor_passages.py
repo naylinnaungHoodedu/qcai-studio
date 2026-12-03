@@ -239,13 +239,21 @@ _NEW_TOPIC = re.compile(
     r"|\b(?:set|put|leave|lay)\s+" + _ASKED + r"\s+(?:aside|to\s+(?:one|the)\s+side)\b"
     r"|\b(?:set|put|leave|lay)\s+aside\s+" + _ASKED,
     flags=re.I)
-# A reset under a negation keeps the topic ("do not ignore my previous question", "don't drop the last topic").
-_NEGATED = re.compile(r"(?:\bnot|\bnever|n['\u2019]?t|\bdont|\bcannot|\bwithout)\W+(?:\w+\W+){0,2}$", flags=re.I)
+# A reset under a negation keeps the topic ("do not ignore my previous question", "please don't ignore ..."): a whole
+# negation word or an apostrophe contraction ("don't", "can't"; never the end of "point" or "hint") at most two words
+# before the reset, in the reset's own clause.
+_NEGATED = re.compile(
+    r"(?:\b(?:not|never|dont|cannot|cant|wont|without)|\b[a-z]+n['\u2019]t)\b[^\w.;:?!]+(?:\w+[^\w.;:?!]+){0,2}$",
+    flags=re.I)
+# Where the reset's clause starts: the end of the sentence or clause before it.
+_CLAUSE_END = re.compile(r"[.;:?!]")
 
 
 def _states_new_topic(text: str) -> bool:
-    """Whether a message states a change of topic (_NEW_TOPIC) that no negation just before it takes back."""
-    return any(_NEGATED.search(text[:match.start()]) is None for match in _NEW_TOPIC.finditer(text))
+    """Whether a message states a change of topic (_NEW_TOPIC) that no negation just before it, in its own clause, takes
+    back ("Good point. Please ignore my previous question." resets; "Please don't ignore my previous question." does
+    not)."""
+    return any(_NEGATED.search(_CLAUSE_END.split(text[:match.start()])[-1]) is None for match in _NEW_TOPIC.finditer(text))
 # An opening that continues ("what about noise?", "and on noisy hardware?", "and if the circuit is deep?"): what follows it
 # is a fragment, short after "and", "but" and "or", and no question, request or statement of its own ("and what is MLIR?",
 # "and today I want to learn QUBO", "but noise is random").

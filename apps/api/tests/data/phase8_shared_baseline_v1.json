@@ -5272,7 +5272,7 @@
       "test_the_payload_register_and_the_deployment_notes_say_what_a_follow_up_sends": "5afce0de1ef89119603049c56372455f67165d66a935eae3d42bbf4eab0c792e",
       "test_the_stated_limit_a_pointer_in_passing_carries_the_earlier_question": "66cd4e3d76cee70dc6a116f9d99414594d2612d54827a831d37b2c31a77b3a25",
       "ROUTING_QUESTION": "0b067a4f48d24c8317c0a82875b2b3a6f0149f8511d971decf9e3c00f6dab5dc",
-      "test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons": "b1035eed749d6fbb93aecafd7d455cc1c6f1a4fd6625a5715b7428d3ccba67cd",
+      "test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons": "1741301e5e4206ef07bf511ce6c226bcdd7b81db26f6f85c938d78d9278bce72",
       "test_a_course_question_naming_a_previous_thing_is_no_change_of_topic": "1b1fbc8f1756908ce7d3fee9c39b32e3468224dc296771b42b9c5e7beab117a9",
       "test_a_course_word_inside_a_removed_identifier_selects_nothing": "d03052b583f57eefafeecfab817feec1984af8962cda317bbbced04cdc82aa5c",
       "test_a_single_label_mailbox_in_an_earlier_question_never_leaves": "0143fca212e3aa14a7eeff972bb69bf00e24c92ce2448739f12f83dcee7ef160",
@@ -5289,7 +5289,8 @@
       "test_a_failure_before_dispatch_after_an_overlapping_refusal_leaves_the_turn_free": "17d05d4dd6d6174b8716de15e9ffe9bfb47c962d0e515baaca39dceb402ea8a0",
       "test_a_lost_acknowledgement_after_the_counter_changed_gives_the_turn_and_the_money_back": "bc0526434650558129965a3ececc9ced572689329c855deea1371359de42a5e6",
       "test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_back": "d97e655de9de50b7f50bc28fe041d0515014c4ba40dbbd74bc19e68e256adc64",
-      "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c"
+      "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
+      "test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause": "dcbc07929d1560603a16826d04e6494b259fef82fd0e14badcf15f0826e319d1"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
