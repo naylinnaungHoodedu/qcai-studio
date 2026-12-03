@@ -417,3 +417,160 @@ def test_the_operator_text_says_what_the_bound_costs_a_cold_start():
     assert f"{tutor_warmup.STARTUP_WAIT_SECONDS:g} s" in paragraph and "10 s" not in paragraph
     for part in ("504", "8 s", "6.5 s", "import lock", "counted from the thread's start", "**Measured cost:**"):
         assert part in paragraph, part
+
+
+# --- together with the rebuilt selector and the earlier question (P2-12-D-23, P2-12-D-27) -------------------------------
+
+EARLIER = "What is a barren plateau? My address is learner-27@example.invalid"
+
+
+def test_a_follow_up_whose_deadline_passes_in_the_import_gives_back_the_earlier_questions_part_too(monkeypatch, caplog):
+    """The deadline re-check with a P2-12-D-27 request: what was reserved for both questions is given back, nothing is
+    sent, and no line holds either text."""
+    import anthropic
+
+    hook = _SlowSdk(0.6)
+    hook.module = anthropic
+    spec = anthropic.__spec__
+    built: list = []
+    counters = _Counters()
+    request = claude_tutor.build_request("Why?", [PASSAGE], _open_at(), EARLIER)
+    assert "Previous question: What is a barren plateau?" in json.dumps(request) and "example.invalid" not in json.dumps(request)
+    alone = claude_tutor.reservation_micro_usd(claude_tutor.build_request("Why?", [PASSAGE], _open_at()))
+    with monkeypatch.context() as patched:
+        patched.delitem(sys.modules, "anthropic")
+        patched.setattr(sys, "meta_path", [hook, *sys.meta_path])
+        patched.setattr(claude_tutor, "quiet_sdk_loggers", lambda: None)
+        try:
+            with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+                assert claude_tutor.answer(
+                    "Why?", [PASSAGE], principal="p", settings=OPEN, claude=_open_at(), secrets=Secrets(),
+                    client_factory=built.append, budget=counters, turns=counters, earlier=EARLIER,
+                    started=time.monotonic() - claude_tutor.STREAM_DEADLINE_SECONDS + 0.4) is None
+        finally:
+            anthropic.__spec__ = spec
+    (line,) = _lines(caplog, "claude_tutor.call")
+    assert built == [] and (line["decision"], line["reason"]) == ("none", "deadline")
+    assert counters.reserved == counters.released == [claude_tutor.reservation_micro_usd(request)] and counters.reserved[0] > alone
+    assert set(line) - {"event"} <= log_events.EVENTS["claude_tutor.call"]
+    logged = caplog.text + json.dumps([getattr(record, FIELDS, {}) for record in caplog.records], default=str)
+    assert "barren plateau" not in logged and "example.invalid" not in logged and FAKE_KEY not in logged
+
+
+def test_a_follow_up_within_its_time_after_a_slow_import_is_sent_once_with_the_earlier_question(monkeypatch):
+    import anthropic
+    import test_claude_tutor as tutor_tests
+
+    hook = _SlowSdk(0.3)
+    hook.module = anthropic
+    spec = anthropic.__spec__
+    counters = _Counters()
+    client = tutor_tests.FakeAnthropicClient(tutor_tests.final_message(tutor_tests.answer_payload("S1")))
+    with monkeypatch.context() as patched:
+        patched.delitem(sys.modules, "anthropic")
+        patched.setattr(sys, "meta_path", [hook, *sys.meta_path])
+        patched.setattr(claude_tutor, "quiet_sdk_loggers", lambda: None)
+        try:
+            outcome = claude_tutor.answer(
+                "Why?", [PASSAGE], principal="p", settings=OPEN, claude=_open_at(), secrets=Secrets(),
+                client_factory=client.factory, budget=counters, turns=counters, earlier=EARLIER, started=time.monotonic())
+        finally:
+            anthropic.__spec__ = spec
+    assert outcome is not None and outcome.decision == "answer" and len(client.calls) == 1
+    sent = client.calls[0]["messages"][0]["content"][1]["text"]
+    assert sent.endswith("Previous question: What is a barren plateau? My address is [email removed]\nFollow-up question: Why?")
+    assert counters.reserved == [claude_tutor.reservation_micro_usd(client.calls[0])]
+
+
+def test_the_prepared_index_is_the_rebuilt_selectors_and_turns_never_build_it_again(monkeypatch):
+    """The preparation builds the P2-12-D-23 index of the store start-up hands over; the turns after it, follow-ups with
+    the earlier question included, read that one."""
+    import test_claude_tutor as tutor_tests
+    from app.services import tutor_passages
+
+    store = tutor_tests._service().retrieval_engine.store  # the one tutor_tests._earlier's turns read
+    tutor_passages._indexes.pop(store, None)
+    built: list = []
+    real = tutor_passages.LessonPassageIndex
+    monkeypatch.setattr(tutor_passages, "LessonPassageIndex", lambda given: built.append(given) or real(given))
+    try:
+        tutor_warmup.finish(_start(), store, bound=60)
+        assert built == [store]
+        index = tutor_passages._indexes[store]
+        assert index.lessons and index.earlier_question("Does noise make it worse?", None, [tutor_tests.TOPIC]) == tutor_tests.TOPIC
+        assert tutor_tests._earlier([tutor_tests.TOPIC], "Does noise make it worse?") == tutor_tests.TOPIC
+        assert built == [store] and tutor_passages._indexes[store] is index
+    finally:
+        claude_tutor.reset_client_cache()
+
+
+def test_a_turn_during_the_preparation_shares_its_index_and_a_rebuilt_store_gets_its_own(monkeypatch):
+    """One cache, one build per store: a turn that arrives while the preparation is building the index waits for it."""
+    from app.services import tutor_passages
+
+    class Store:
+        pass
+
+    entered, release = threading.Event(), threading.Event()
+    built: list = []
+
+    def build(store):
+        built.append(store)
+        if len(built) == 1:
+            entered.set()
+            assert release.wait(30)
+        return object()
+
+    monkeypatch.setattr(tutor_warmup, "_import_sdk", lambda: None)
+    monkeypatch.setattr(tutor_warmup, "_build_client", lambda key: None)
+    monkeypatch.setattr(tutor_passages, "LessonPassageIndex", build)
+    store, rebuilt, seen = Store(), Store(), []
+    warmup = _start()
+    tutor_warmup.finish(warmup, store, bound=0.0)
+    turn = threading.Thread(target=lambda: seen.append(tutor_passages.lesson_index(store)), daemon=True)
+    try:
+        assert entered.wait(10)
+        turn.start()
+        turn.join(0.2)
+        assert turn.is_alive() and built == [store]
+    finally:
+        release.set()
+    warmup.join(10)
+    turn.join(10)
+    assert built == [store] and seen == [tutor_passages.lesson_index(store)]
+    assert tutor_passages.lesson_index(rebuilt) is not seen[0] and built == [store, rebuilt]
+
+
+def test_the_start_up_store_is_the_one_a_turns_engine_reads():
+    """main.lifespan hands over get_course_store(); the engine of a turn is built from the same cached store, so the index
+    prepared at start-up is found under the same key (a fresh process: another test may hold its own engine here)."""
+    code = ("from app.services import store as s\n"
+            "print('SAME', s.get_course_store() is s.get_retrieval_engine().store is s.get_teaching_assistant().retrieval_engine.store)")
+    env = {name: value for name, value in os.environ.items() if not name.startswith(("TUTOR_CLAUDE_", "MODEL_", "ANTHROPIC_"))}
+    env.update({"PYTHONPATH": str(API_ROOT), "DATABASE_URL": "sqlite:///:memory:", "ENVIRONMENT": "development"})
+    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0 and "SAME True" in result.stdout, result.stderr[-2000:]
+
+
+def test_the_operator_text_states_the_always_on_instance_the_combined_settings_and_the_staged_release():
+    """P2-12-D-25 and P2-12-D-29, with the numbers the code and the settings hold."""
+    text = (API_ROOT.parents[1] / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    section = text.split("\n## Claude Teaching Assistant", 1)[1].split("\n## ", 1)[0]
+    rows = {name: next(row for row in section.splitlines() if row.startswith(f"**{name}"))
+            for name in ("One instance is always running", "Combined settings of the tutor release")}
+    assert "P2-12-D-25" in rows["One instance is always running"] and "`--min=1`" in rows["One instance is always running"]
+    assert "`--min=0`" in rows["One instance is always running"] and "one minimum instance (cloud writes" not in section
+    claude = ClaudeTutorSettings()
+    combined = rows["Combined settings of the tutor release"]
+    for part in (f"USD {claude.daily_usd_cap:g} per UTC day", f"{claude.principal_daily_turns} turns per learner",
+                 f"{claude.expires_at:%Y-%m-%d}", f"{claude_tutor.STREAM_DEADLINE_SECONDS:g} s",
+                 f"{tutor_warmup.STARTUP_WAIT_SECONDS:g} s", f"{claude_tutor.MAX_PASSAGES} lessons",
+                 f"{claude_tutor.MAX_PASSAGE_CHARS} characters", f"{claude_tutor.MAX_EARLIER_QUESTION_CHARS} characters"):
+        assert part in combined, part
+    staged = section.split("### Staged release with the tutor on (P2-12-D-29)", 1)[1]
+    order = [staged.index(step) for step in ("mixed-version ledger check", "No traffic", "API to 10%", "Go on only if", "API to 100%",
+                                             "Stop")]
+    assert order == sorted(order)
+    for part in ("at least 30 minutes", "Frontend to 100%", "v9", "v10", "claude_tutor.warmup", "TUTOR_CLAUDE_MODE=off",
+                 "verify_ledger.py"):
+        assert part in staged, part
