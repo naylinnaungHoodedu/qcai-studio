@@ -999,6 +999,11 @@ def preparation_failed(error: BaseException, *, contained: Any, retrieval: Any, 
     return LegacyPreparationFailed(error=error, surface="qa" if surface == "qa" else "tutor", decision=decision, reason=reason)
 
 
+class ClaudeRecordIncomplete(ValueError):
+    """A grounded Claude answer's record would not hold every span sent to Claude or every citation delivered (Codex
+    review of 7e6226f): the answer is not delivered (tutor_orchestrator abstains instead)."""
+
+
 def legacy_delivery_for(
     *,
     response_id: str,
@@ -1015,11 +1020,22 @@ def legacy_delivery_for(
 ) -> LegacyDelivery:
     """The LegacyDelivery of a contained answer (contained_answers.ContainedAnswer) and the retrieval behind it.
     generator_id names a delivered answer's generator when it is not the extractive containment (a grounded Claude
-    answer: claude-grounded-v1, with model the Claude model that answered).
+    answer: claude-grounded-v1, with model the Claude model that answered). Its retrieval is then the passages sent to
+    the generator, which no gate scored: each of those spans is stored with no score (None, the contract's unscored
+    span), never a gate score.
 
     Every EvidenceSpan is built from the span record by retrieve.evidence_span_for, so its license_class is derived
     from the record's plane and the manifest, never labelled: a span that is not public is left out (fail closed),
-    and a delivered claim that cites one is left out of the record and counted (LEGACY_NOT_PUBLIC)."""
+    and a delivered claim that cites one is left out of the record and counted (LEGACY_NOT_PUBLIC).
+
+    A delivered Claude answer (generator_id given) is held to more: every span sent to Claude resolves into the record's
+    evidence, every delivered citation into its quoted spans and every cited-evidence row is kept. Anything less raises
+    ClaudeRecordIncomplete, so the answer is never delivered with a record that misses part of what it was given."""
+    strict = generator_id is not None
+
+    def incomplete(what: str) -> ClaudeRecordIncomplete:
+        return ClaudeRecordIncomplete(what)
+
     floor, margin, threshold_version = store.index.thresholds
     metric_surface = "qa" if surface == "qa" else "legacy"
     quoted: list[EvidenceSpan] = []
@@ -1030,28 +1046,39 @@ def legacy_delivery_for(
             span = evidence_span_for(record, registry, score=None, near_floor=bool(citation.near_floor), surface=metric_surface)
         if span is not None:
             quoted.append(span)
+        elif strict:
+            raise incomplete("citation")
     public_ids = {span.span_id for span in quoted}
     claims: list[tuple[str, tuple[str, ...]]] = []
     not_public = 0
     for claim in contained.claims:
         cited = tuple(claim.cited_span_ids)
         if cited and not set(cited) <= public_ids:
+            if strict:
+                raise incomplete("claim")
             not_public += 1
             continue
         claims.append((claim.text, cited))
     retrieved: tuple[EvidenceSpan, ...] | None = None
     sufficiency: Sufficiency | None = None
+    if strict and (retrieval is None or not retrieval.results):
+        raise incomplete("sent evidence")
     if retrieval is not None:
         sufficiency = sufficiency_of(retrieval, threshold_version=threshold_version)
         spans = []
         for result in retrieval.results:
             record = store.span_registry.get(result.span_id or result.chunk_id)
-            if record is None:
-                continue
-            span = evidence_span_for(record, registry, score=result.score, near_floor=bool(result.near_floor), surface=metric_surface)
+            span = None
+            if record is not None:
+                score = None if strict else result.score
+                span = evidence_span_for(record, registry, score=score, near_floor=bool(result.near_floor), surface=metric_surface)
             if span is not None:
                 spans.append(span)
+            elif strict:
+                raise incomplete("sent span")
         retrieved = tuple(spans)
+        if strict and not public_ids <= {span.span_id for span in spans}:
+            raise incomplete("citation not among the sent spans")
     return LegacyDelivery(
         response_id=response_id,
         decision=contained.decision,
