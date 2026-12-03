@@ -1,7 +1,9 @@
 {
-  "description": "Slice 11-E's changed files (build plan C13): each path of git diff --name-only origin/main...HEAD at the slice's last commit, with the design list or the SC-11E row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-E; later slices never edit it.",
+  "description": "Slice 11-E's changed files (build plan C13): each path of git diff --name-only 2f138fc c2643e0 (merge_comparison_base to merged_as: the squash merge against its parent on main), with the design list or the SC-11E row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-E; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
   "slice": "11-E",
   "base": "47d9213",
+  "merge_comparison_base": "2f138fc",
+  "merged_as": "c2643e0",
   "branch": "phase11/11-E-supply-chain",
   "recorded": "2026-12-02",
   "files": [

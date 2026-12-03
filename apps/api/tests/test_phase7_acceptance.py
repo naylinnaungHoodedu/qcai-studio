@@ -1195,7 +1195,8 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     reverted = tmp_path / "reverted.docx"
     document.save(str(reverted))
     report = fidelity.compute(docx_paths={name: reverted})
-    assert report["mismatches"] == 3 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:4", "paragraph:68"}
+    assert report["mismatches"] == 5 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
     assert all(entry["match"] for entry in report["entries"][3:])
     for path in (committed, REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"):
         def strings(value, key=None):
@@ -1307,7 +1308,8 @@ def test_plan_p_the_source_fidelity_check_binds_the_corrected_prose_figures(tmp_
     marker, replacements, failing = PROSE_MUTATIONS[mutation]
     report = fidelity.compute(docx_paths={FIDELITY_DOCX: _mutated_fidelity_copy(tmp_path, marker, replacements)})
     assert {entry["id"] for entry in report["entries"] if not entry["match"]} == failing
-    assert report["mismatches"] == len(failing) and report["registered_checks"] == "mismatch" and report["ac_11_3"] == "pending"
+    assert sum(not b["match"] for b in report["blocks"]) == 1
+    assert report["mismatches"] == len(failing) + 1 and report["registered_checks"] == "mismatch" and report["ac_11_3"] == "pending"
 
 
 def _docx_xml(body):
@@ -1423,6 +1425,207 @@ def test_plan_p_the_fidelity_check_finds_the_absent_phrase_with_and_without_hidd
     assert failures(plain.format(text="It was perfectly"), marked.format(mark="strike", text="un"), plain.format(text=" aligned. ")) == set()
 
 
+def test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and_table(tmp_path):
+    # Codex review of c2643e0, C1: a registered cell belongs to its row's dataset and its table's header and rows, and "equal to SubgraphX"
+    # to both GEA cells
+    import copy as copying
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+
+    def outcome(edit):
+        document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+        edit(document)
+        changed = tmp_path / "table-change.docx"
+        document.save(changed)
+        report = fidelity.compute(docx_paths={FIDELITY_DOCX: changed})
+        if any(entry["docx_value"] == "location changed" for entry in report["entries"]):
+            assert any(not block["match"] for block in report["blocks"])
+            return "moved"
+        return {entry["id"] for entry in report["entries"] if not entry["match"]}
+
+    def cell(table, row, column, text):
+        def edit(document):
+            document.tables[table].rows[row].cells[column].text = text
+        return edit
+
+    def row_again(table, row, column, text):
+        def edit(document):
+            source = document.tables[table].rows[row]._tr
+            source.addnext(copying.deepcopy(source))
+            document.tables[table].rows[row + 1].cells[column].text = text
+        return edit
+
+    def row_property(table, row, mark):
+        def edit(document):
+            document.tables[table].rows[row]._tr.get_or_add_trPr().append(_docx_xml(f"<w:{mark}></w:{mark}>"))
+        return edit
+
+    def deleted_cell(document):
+        document.tables[6].rows[4].cells[5]._tc.get_or_add_tcPr().append(_docx_xml("<w:cellDel></w:cellDel>"))
+
+    def table_again(document):
+        document.tables[6]._tbl.addnext(copying.deepcopy(document.tables[6]._tbl))
+
+    # the dataset cells, the keys of the other rows, the headers, an added row, and a row or cell whose tracked deletion is accepted
+    for name, edit in {
+        "qgshap-dataset": cell(6, 4, 1, "Bridge"), "subgraphx-dataset": cell(6, 3, 1, "Bridge"), "subgraphx-label": cell(6, 3, 0, "GNNExplainer"),
+        "gnnexplainer-is-qgshap": cell(6, 1, 0, "QGSHAP"), "gnnexplainer-dataset": cell(6, 1, 1, "Bridge"),
+        "dataset-header": cell(6, 0, 1, "Split"), "explainer-header": cell(6, 0, 0, "Model"), "second-gea-header": cell(6, 0, 6, "GEA (new)"),
+        "encoder-only-label": cell(4, 1, 0, "Classical Encoder Only"), "dice-is-fp": cell(4, 0, 6, "External FP Rate"),
+        "qgshap-again": row_again(6, 4, 5, "0.99"), "quen-again": row_again(4, 2, 4, "0.928"), "deleted-row": row_property(6, 3, "del"),
+        "hidden-row": row_property(4, 2, "hidden"), "deleted-cell": deleted_cell,
+    }.items():
+        assert outcome(edit) == "moved", name
+    assert outcome(table_again) == {"gea-measured-values"} and outcome(lambda document: None) == set()
+    # the comparator: the statement's "equal to SubgraphX" holds only while both GEA cells hold the source's equal values
+    assert outcome(cell(6, 3, 5, "0.39")) == {"subgraphx-ba2motif-gea", "gea-measured-values"}
+    assert outcome(cell(6, 4, 5, "0.41")) == {"qgshap-ba2motif-gea", "gea-measured-values"}
+    # a cell holds a plain decimal: no digit group, exponent, sign or other digits that Decimal() would read
+    for text in ("1.1_43", "+1.143", "11.43E-1", "１.１４３", "01.143"):
+        assert outcome(cell(4, 2, 5, text)) == {"quen-external-fp-rate"}, text
+
+
+# Codex review of c2643e0, C1: an edit outside the bound sentence that contradicts it, moves its subject or dataset, or restates its metric:
+# (paragraph, old, new, the entries it must break); old None adds a paragraph after the one named, a list holds several edits.
+CONTEXT_MUTATIONS = {
+    "datasets-exchanged": (49, "Lausanne (internal) and ADAM (external)", "ADAM (internal) and Lausanne (external)", {"quen-external-prose"}),
+    "adam-internal": (49, "ADAM (external)", "ADAM (internal)", {"quen-external-prose"}),
+    "both-external": (49, "Lausanne (internal)", "Lausanne (external)", {"quen-external-prose"}),
+    "quen-restated": (49, "vascular bifurcations.", "vascular bifurcations. QUEN's false-positive rate was 0.828.", {"quen-external-prose"}),
+    "quen-sensitivity-restated": (49, "vascular bifurcations.", "vascular bifurcations. Its sensitivities reached 1.143.", {"quen-external-prose"}),
+    "quen-elsewhere": (73, None, "On the external ADAM dataset, QUEN was better.", {"quen-external-prose"}),
+    "quen-fp-elsewhere": (73, None, "The FP rate of QUEN was 0.828.", {"quen-external-prose"}),
+    "comparator-elsewhere": (73, None, "The Quantum Encoder Only variant reached 0.905.", {"quen-external-prose"}),
+    # R1: the dataset of the paragraph's other QUEN sentences (the internal set's), of the same metric and comparator
+    "quen-internal-made-external": (49, "On the internal test set", "On the external test set", {"quen-external-prose"}),
+    "quen-internal-figures-made-external": (49, [("On the internal test set", "On the external test set"), ("1.472", "1.143")], None,
+                                            {"quen-external-prose"}),
+    "quen-internal-made-held-out": (49, "On the internal test set", "On the held-out test set", {"quen-external-prose"}),
+    "quen-internal-omitted": (49, "On the internal test set, QUEN", "QUEN", {"quen-external-prose"}),
+    "quen-drop-on-external": (49, "dropped significantly from", "dropped significantly on the external set from", {"quen-external-prose"}),
+    "quen-drop-on-other": (49, "dropped significantly from", "dropped significantly on the second cohort from", {"quen-external-prose"}),
+    "quen-drop-elsewhere": (49, "Crucially, the false", "Crucially, on the held-out cohort, the false", {"quen-external-prose"}),
+    "quen-drop-after-figure": (49, "2.361 per subject", "2.361 on the held-out cohort per subject", {"quen-external-prose"}),
+    "quen-drop-to-elsewhere": (49, "to 1.472 per", "to, on the held-out cohort, 1.472 per", {"quen-external-prose"}),
+    "quen-drop-full-elsewhere": (49, "per subject (Full QUEN)", "per subject on the held-out cohort (Full QUEN)", {"quen-external-prose"}),
+    "quen-external-elsewhere": (73, None, "Externally, QUEN reached 0.905.", {"quen-external-prose"}),
+    "quen-internal-elsewhere": (73, None, "The INTERNAL rate was 1.143.", {"quen-external-prose"}),
+    "quen-lausanne-elsewhere": (73, None, "On Lausanne the rate was 1.143.", {"quen-external-prose"}),
+    "quen-test-set-elsewhere": (73, None, "On the second test set the rate was 0.828.", {"quen-external-prose"}),
+    "gea-restated-hidden-character": (68, "exactness.1", "exactness.1 The G​EA of GNNExplainer was 0.99.", {"gea-measured-values"}),
+    "gea-elsewhere": (73, None, "QGSHAP's GEA was 0.99.", {"gea-measured-values"}),
+    "jaccard-elsewhere": (73, None, "The Jaccard index reached 0.99.", {"gea-measured-values"}),
+    "ba2motif-elsewhere": (73, None, "It was 0.99 on BA2 Motif.", {"gea-measured-values"}),
+    "bridge-elsewhere": (73, None, "Accuracy on Bridge was 0.10.", {"gea-measured-values"}),
+    "subgraphx-elsewhere": (73, None, "SubgraphX reached 0.99 there.", {"gea-measured-values"}),
+    "gea-subject": (68, "QGSHAP achieved", "SubGX achieved", {"gea-measured-values"}),
+    "gea-subject-between": (68, "exactness.1", "exactness.1 PGExplainer is older.", {"gea-measured-values"}),
+    "gea-subject-question-between": (68, "exactness.1", "exactness.1 What of PGExplainer?", {"gea-measured-values"}),
+    "gea-continues": (68, "it was 1.00. GEA", "it was 1.00.5 times the target. GEA", {"gea-measured-values"}),
+    "phrase-elsewhere": (73, None, "It remained perfectly aligned.", {"gea-alignment-wording"}),
+    "phrase-paragraph-before": (67, "unparalleled", "perfectly-aligned", {"gea-alignment-wording"}),
+}
+
+
+def _set_text(paragraph, text):
+    paragraph.runs[0].text = text
+    for run in paragraph.runs[1:]:
+        run.text = ""
+
+
+@pytest.mark.parametrize("mutation", sorted(CONTEXT_MUTATIONS))
+def test_plan_p_the_fidelity_check_binds_the_context_of_each_statement(tmp_path, mutation):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    index, old, new, failing = CONTEXT_MUTATIONS[mutation]
+    document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+    paragraph = document.paragraphs[index]
+    if old is None:
+        paragraph._p.addnext(_docx_xml(f"<w:p><w:r><w:t>{new}</w:t></w:r></w:p>"))
+    else:
+        for before, after in old if isinstance(old, list) else [(old, new)]:
+            assert paragraph.text.count(before) == 1
+            _set_text(paragraph, paragraph.text.replace(before, after))
+    assert _fidelity_failures(fidelity, document, tmp_path) == failing
+
+
+def test_plan_p_the_fidelity_check_reads_headers_content_controls_and_styles(tmp_path):
+    # C1: a contradiction in a page header or in a paragraph inside a content control, and a figure that a style strikes or hides
+    import docx
+    from docx.enum.style import WD_STYLE_TYPE
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+    document.sections[0].header.paragraphs[0].text = "The GEA was 0.99."
+    assert _fidelity_failures(fidelity, document, tmp_path) == {"gea-measured-values"}
+    document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+    document.paragraphs[73]._p.addnext(_docx_xml("<w:sdt><w:sdtContent><w:p><w:r><w:t>ADAM again, perfectly aligned</w:t></w:r></w:p></w:sdtContent></w:sdt>"))
+    assert _fidelity_failures(fidelity, document, tmp_path) == {"quen-external-prose", "gea-alignment-wording"}
+    for mark in ("strike", "hidden"):
+        for kind in (WD_STYLE_TYPE.CHARACTER, WD_STYLE_TYPE.PARAGRAPH):
+            document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+            base = document.styles.add_style("Gone", kind)
+            setattr(base.font, mark, True)
+            style = document.styles.add_style("Gone Too", kind)
+            style.base_style = base
+            paragraph = document.paragraphs[49]
+            if kind == WD_STYLE_TYPE.PARAGRAPH:
+                paragraph.style = style
+            else:
+                _split_runs(paragraph, "1.143").style = style
+            assert "quen-external-prose" in _fidelity_failures(fidelity, document, tmp_path), (mark, kind)
+
+
+def test_plan_p_the_fidelity_check_accepts_a_sentence_ending_in_a_number_before_the_statement(tmp_path):
+    # Codex review of c2643e0, C2: "... in 2026. On the external ADAM dataset" starts the statement; a decimal's or a figure's digits do not
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+
+    def failures(before):
+        document = docx.Document(str(REPO_ROOT / FIDELITY_DOCX))
+        paragraph = document.paragraphs[49]
+        assert paragraph.text.count("(Full QUEN).1 On the external") == 1
+        _set_text(paragraph, paragraph.text.replace("(Full QUEN).1 On the external", f"(Full QUEN){before}On the external"))
+        return _fidelity_failures(fidelity, document, tmp_path)
+
+    for before in (". This ran in 2026. ", ". It fell to 0.905. ", ". It ran in 2026.\n", ".1 ", ".12 ", ". "):
+        assert failures(before) == set(), before
+    for before in (". This ran in 2026 ", ". Not 0.905 ", ". In 2026.", ". In 2026, ", ". In 2026.1 ", ". In 2026: ", ". Under 7.5% "):
+        assert failures(before) == {"quen-external-prose"}, before
+
+
+def test_plan_p_the_register_binds_every_number_entry_to_a_registered_table_row():
+    fidelity = scripts_module("check_source_fidelity")
+    register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
+    assert register["format_version"] == 1  # register v2 is 11-B's
+    tables = register["tables"]
+    for entry in register["entries"]:
+        if entry["kind"] == "number":
+            (spec,) = [table for table in tables if table["docx"] == entry["docx"] and table["table"] == entry["location"]["table"]]
+            assert spec["header"][entry["location"]["column"]] == entry["column_label"]
+            assert spec["keys"][entry["location"]["row"] - 1][0] == entry["row_label"]
+            assert spec["key_columns"][0] == spec["header"][0] and set(spec["key_columns"]) <= set(spec["header"])
+    (qgshap,) = [table for table in tables if table["table"] == 6]
+    assert qgshap["key_columns"] == ["Explainer", "Dataset"]
+    assert ["SubgraphX", "BA2-Motif"] in qgshap["keys"] and ["QGSHAP (Proposed)", "BA2-Motif"] in qgshap["keys"]
+    # the equality names the two entries of its figure, dataset and comparator; a register whose equality names others is a usage fault
+    (equality,) = [item for entry in register["entries"] for item in entry.get("statement", []) if isinstance(item, dict) and "equal" in item]
+    assert equality == {"term": "equal to SubgraphX", "equal": ["qgshap-ba2motif-gea", "subgraphx-ba2motif-gea"]}
+    for change in ({"equal": ["qgshap-ba2motif-gea", "quen-external-fp-rate"]}, {"equal": ["qgshap-ba2motif-gea", "qgshap-ba2motif-gea"]},
+                   {"term": "equal to GNNExplainer"}, {"equal": ["quen-external-fp-rate", "subgraphx-ba2motif-gea"]}):
+        broken = json.loads(json.dumps(register))
+        next(item for entry in broken["entries"] for item in entry.get("statement", []) if isinstance(item, dict) and "equal" in item).update(change)
+        with pytest.raises(fidelity.FidelityError):
+            fidelity.compute(register_path=_write_json(broken))
+    unbound = json.loads(json.dumps(register))
+    unbound["tables"] = [table for table in tables if table["table"] != 6]
+    with pytest.raises(fidelity.FidelityError):
+        fidelity.compute(register_path=_write_json(unbound))
+
+
 def test_plan_p_the_prose_bindings_derive_from_the_registered_source_values():
     fidelity = scripts_module("check_source_fidelity")
     register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
@@ -1432,15 +1635,18 @@ def test_plan_p_the_prose_bindings_derive_from_the_registered_source_values():
              for entry_id in ("quen-external-prose", "gea-measured-values")}
     assert slots["quen-external-prose"] == [{"entry": "quen-external-fp-rate"}, {"entry": "quen-encoder-only-external-fp-rate"},
                                             {"entry": "quen-external-sensitivity"}]
-    assert slots["gea-measured-values"] == [{"entry": "qgshap-ba2motif-gea"}, {"value": "1.00"}]
+    assert slots["gea-measured-values"] == [
+        {"entry": "qgshap-ba2motif-gea"}, {"term": "equal to SubgraphX", "equal": ["qgshap-ba2motif-gea", "subgraphx-ba2motif-gea"]},
+        {"value": "1.00"}]
     assert {entries[key]["source_value"] for key in ("quen-external-fp-rate", "quen-encoder-only-external-fp-rate",
                                                        "quen-external-sensitivity", "qgshap-ba2motif-gea")} == {"1.143", "1.583", "0.828", "0.40"}
     assert all("P2-12-D-16" in entries[key]["authority"] for key in ("quen-external-prose", "gea-measured-values",
-                                                                      "quen-encoder-only-external-fp-rate", "qgshap-ba2motif-gea"))
+                                                                      "quen-encoder-only-external-fp-rate", "qgshap-ba2motif-gea",
+                                                                      "subgraphx-ba2motif-gea"))
     report = fidelity.compute()
     assert report["mismatches"] == 0 and {entry["id"]: entry["docx_value"] for entry in report["entries"]} == {
         "quen-external-sensitivity": "0.828", "quen-external-fp-rate": "1.143", "gea-alignment-wording": "absent",
-        "quen-encoder-only-external-fp-rate": "1.583", "qgshap-ba2motif-gea": "0.40", "quen-external-prose": "bound",
+        "quen-encoder-only-external-fp-rate": "1.583", "qgshap-ba2motif-gea": "0.40", "subgraphx-ba2motif-gea": "0.40", "quen-external-prose": "bound",
         "gea-measured-values": "bound"}
     # a slot naming an entry the register does not hold, and a statement whose anchor left the paragraph, are usage faults
     broken = json.loads(json.dumps(register))
@@ -1587,6 +1793,16 @@ def test_plan_p_the_public_payload_golden_states_the_r18_recapture(tmp_path, mon
     stale["configuration_provenance"]["all_approved"]["captured_on_app_tree"] = "98f7cc4"
     (tmp_path / "stale.json").write_text(json.dumps(stale), encoding="utf-8")
     assert capture.main(["--check", str(tmp_path / "stale.json")]) == 1
+    # Codex review of c2643e0, C3: the declared query count and path, and every other declared field, are the fresh capture's
+    for change in ({"queries": {**golden["queries"], "count": 1}}, {"queries": {**golden["queries"], "path": "other.json"}}, {"queries": None},
+                   {"golden": "other"}, {"format_version": 2}, {"captured_on_app_tree": "7b5e340"}, {"extra": 1},
+                   {"configurations": {**golden["configurations"], "third": []}}):
+        (tmp_path / "declared.json").write_text(json.dumps({**golden, **change}), encoding="utf-8")
+        assert capture.main(["--check", str(tmp_path / "declared.json")]) == 1, change
+    (tmp_path / "declared.json").write_text(json.dumps({key: value for key, value in golden.items() if key != "queries"}), encoding="utf-8")
+    assert capture.main(["--check", str(tmp_path / "declared.json")]) == 1
+    (tmp_path / "declared.json").write_text(json.dumps(golden), encoding="utf-8")
+    assert capture.main(["--check", str(tmp_path / "declared.json")]) == 0
     assert capture.main(["--write", str(tmp_path / "golden.json")]) == 0 and json.loads((tmp_path / "golden.json").read_text()) == golden
     for phase in ("6", "7", "9"):
         text = (REPO_ROOT / "docs" / "architecture" / f"phase{phase}-implementation-spec.md").read_text(encoding="utf-8")
@@ -1931,3 +2147,100 @@ def test_phase7_docs_the_records_name_the_merge_and_the_cited_main_run():
     assert "The exit is not passed." in texts["test strategy"]
     assert "- `phase7_exit_passed` stays `false`. The exit is not passed." in exit_block
     assert "| Merge | `512b8a6` |" in history
+
+
+@pytest.mark.parametrize(("index", "before", "after"), [
+    (68, "guaranteed exactness.", "guaranteed exactness, but the following measurements describe GNNExplainer."),
+    (49, "(Full QUEN).", "(Full QUEN) on the second cohort."),
+    (49, "On the external ADAM dataset", "How did it perform? On the external ADAM dataset"),
+])
+def test_registered_block_edits_need_deliberate_approval(monkeypatch, tmp_path, index, before, after):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    run, = [run for run in document.paragraphs[index].runs if before in run.text]
+    run.text = run.text.replace(before, after)
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert report["registered_checks"] == "mismatch"
+    changed, = [block for block in report["blocks"] if not block["match"]]
+    assert changed["block"] == f"paragraph:{index}"
+    if after.startswith("How"):
+        assert all(entry["match"] for entry in report["entries"])
+        register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
+        register["block_pins"][FIDELITY_DOCX][changed["block"]] = changed["observed_sha256"]
+        approved = tmp_path / "approved-register.json"
+        approved.write_text(json.dumps(register), encoding="utf-8")
+        assert fidelity.compute(register_path=approved)["mismatches"] == 0
+
+
+@pytest.mark.parametrize(("kind", "index"), [
+    ("paragraph", 48), ("paragraph", 50), ("paragraph", 66), ("paragraph", 67), ("paragraph", 69),
+    ("table", 4), ("table", 6),
+])
+def test_registered_block_includes_whole_tables_and_context(monkeypatch, kind, index):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    paragraph = (document.tables[index].cell(1, 2).paragraphs[0] if kind == "table" else document.paragraphs[index])
+    paragraph.add_run(" revised")
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert report["registered_checks"] == "mismatch"
+    assert [b["block"] for b in report["blocks"] if not b["match"]] == [f"{kind}:{index}"]
+
+
+@pytest.mark.parametrize(("path", "replacement"), [(("format_version",), True), (("queries", "count"), 298.0),
+                                                   (("configurations",), []), (("configurations", "governed"), False)])
+def test_payload_golden_rejects_json_type_changes(monkeypatch, tmp_path, path, replacement):
+    capture = scripts_module("capture_public_payloads")
+    golden = REPO_ROOT / "apps/api/tests/data/phase4_public_payloads_v1.json"
+    baseline = json.loads(golden.read_bytes())
+    changed = json.loads(golden.read_bytes())
+    node = changed
+    for key in path[:-1]:
+        node = node[key]
+    assert type(node[path[-1]]) is not type(replacement)
+    node[path[-1]] = replacement
+    fixture = tmp_path / "capture.json"
+    fixture.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(capture, "compute", lambda: baseline)
+    assert capture.main(["--check", str(fixture)]) == 1
+
+
+def test_registered_block_drift_reports_changed_table_keys_and_paragraph_anchors(monkeypatch):
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    document.tables[6].cell(0, 1).text = "Cohort"
+    document.paragraphs[49].text = "The comparison was withdrawn."
+    monkeypatch.setattr(docx, "Document", lambda _: document)
+    report = fidelity.compute()
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:6", "paragraph:49"}
+    assert report["registered_checks"] == "mismatch"
+    assert fidelity.main(["--require-zero"]) == fidelity.EXIT_MISMATCH
+
+
+def test_block_pins_respect_sections_normalization_and_cell_boundaries():
+    import docx
+
+    fidelity = scripts_module("check_source_fidelity")
+    document = docx.Document()
+    document.add_paragraph("previous section")
+    document.add_heading("Section", level=1)
+    paragraph = document.add_paragraph("café   review")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text, table.cell(0, 1).text = "AB", "C"
+    document.add_heading("Next", level=2)
+    source = fidelity.Source(document, {"entries": [], "tables": [{"docx": "test", "table": 0}]}, "test")
+    hashes = fidelity.block_hashes(source)
+    assert set(hashes) == {"paragraph:2", "table:0"}
+    paragraph.clear()
+    paragraph.add_run("cafe\u0301 ")
+    paragraph.add_run("review").bold = True
+    assert fidelity.block_hashes(source) == hashes
+    table.cell(0, 0).text, table.cell(0, 1).text = "A", "BC"
+    assert fidelity.block_hashes(source)["table:0"] != hashes["table:0"]
