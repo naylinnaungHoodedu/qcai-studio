@@ -4801,7 +4801,13 @@
       "test_rollback_uses_only_the_requested_service_history": "ac89276e183f819682b4907f457cb49bfd4fd31dd7c9df993d284d3c11467636",
       "test_nondefault_record_probes_only_discovered_service_urls": "880eace16817f3c61536e65e32cdc8ed9697987175154258a77bb9f1a0231746",
       "test_record_publication_exposes_only_complete_json": "d9a52a648c18aacfe6feea5bc8f313635093d36be83d826d03dac9a7db5201f6",
-      "test_concurrent_record_publications_preserve_every_payload": "576551d6ac6d6920a91b7f5d65e5fbbf48da044d192eb27468d5a165201f46c4"
+      "test_concurrent_record_publications_preserve_every_payload": "576551d6ac6d6920a91b7f5d65e5fbbf48da044d192eb27468d5a165201f46c4",
+      "TRIGGER_URI": "d5ce329915c371510b1ad9d0e2fa6aaf0de92ec862eab36d8d50bc9e97d497f4",
+      "_provenance_trigger": "4eec3670471fae49222171e355be2539e454443f9c80b1da041f8cacee7010a4",
+      "test_the_gate_binds_a_repository_connected_trigger_build": "cfebf4a6fbaf6cec3780129257fff3dbdc25dfd61d07b082808391b88b7950ff",
+      "_TRIGGER_GIT": "1628a46b1ce932cde5121347268ececfc1ff70fa53f5ef4ae9638fd4c1259da0",
+      "test_the_gate_refuses_a_trigger_build_that_differs": "814574de4fa2da02098f802b1f4dd162de65f91f01a56d5db562314dc43e63ff",
+      "test_a_malformed_trigger_field_is_a_recorded_refusal_not_a_crash": "0c700413f77d4f78665ef7a74f3a22503eb564dfc254ca02ec9699547649ada3"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

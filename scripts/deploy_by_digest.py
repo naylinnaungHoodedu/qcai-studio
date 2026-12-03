@@ -94,6 +94,11 @@ INVOCATION = re.compile(r"(?:(?:https://cloudbuild\.googleapis\.com/v1/)?project
 TRIGGER = re.compile(r"projects/([^/]+)/(?:locations/[^/]+/)?triggers/[^/]+")
 IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 SOURCE_BRANCH = "main"
+# A repository-connected trigger build (P2-12-D-37) is admitted only with its own service's build configuration (the
+# service of the image its subjects name) and exactly this declared substitution (the trigger definitions in the D-37 runbook; DI-170 read the first real document).
+TRIGGER_BUILD_CONFIG_PATHS = {"qcai-api": "infra/cloudbuild/api-image.yaml", "qcai-frontend": "infra/cloudbuild/frontend-image.yaml"}
+TRIGGER_DECLARED_SUBSTITUTIONS = {"_GIT_SHA": "$COMMIT_SHA"}
+TRIGGER_NAMES = {"qcai-api": "qcai-api-image-main", "qcai-frontend": "qcai-frontend-image-main"}
 ARCHIVE_SOURCE_PREFIXES = ("gs://", "https://storage.googleapis.com/")  # an uploaded build archive (INFERRED)
 # The only archive an owner exception may admit: this project's Cloud Build source bucket, where `gcloud builds submit`
 # uploads its archive (INFERRED, as the shape is), with a material digest so the record names the exact archive.
@@ -180,6 +185,29 @@ class _Refused(Exception):
     def __init__(self, reason: str, detail: str, builder=None, source=None):
         super().__init__(detail)
         self.reason, self.detail, self.builder, self.source = reason, detail, builder, source
+
+
+def _check_trigger_fields(substitutions, service: str | None, builder, source, *, required: bool) -> None:
+    """A trigger's attested build configuration path and name are the image's own service's (P2-12-D-37; Codex review of
+    023075a): each, when stated (the path always, when required), is a string equal to that service's value."""
+    fields = substitutions if isinstance(substitutions, dict) else {}
+    expected = {"TRIGGER_BUILD_CONFIG_PATH": TRIGGER_BUILD_CONFIG_PATHS.get(service), "TRIGGER_NAME": TRIGGER_NAMES.get(service)}
+    if required and "TRIGGER_BUILD_CONFIG_PATH" not in fields:
+        raise _Refused("unknown_shape", "a trigger build states no build configuration path", builder, source)
+    for key, value in expected.items():
+        if key in fields and (not isinstance(fields[key], str) or value is None or fields[key] != value):
+            raise _Refused("unknown_shape", f"the trigger's {key} is not the {service} image's", builder, source)
+
+
+def _subject_service(statement: dict) -> str | None:
+    """The service whose image a statement's (already checked) subjects name: the last path part of the image name."""
+    subject = _field(statement, "subject")
+    name = _field(subject[0], "name") if isinstance(subject, list) and subject else None
+    if not isinstance(name, str):
+        return None
+    bare = name.removeprefix("https://").split("@", 1)[0]
+    image = bare.rsplit(":", 1)[0] if bare.count(":") else bare
+    return image.rsplit("/", 1)[-1]
 
 
 def _subject_problem(subject, context: dict) -> str | None:
@@ -310,6 +338,7 @@ def _verify_v01(envelope: dict, context: dict) -> dict:
         binding = "bound"
     if substitutions is not None:
         _check_substitutions(substitutions, context, builder, source)
+    _check_trigger_fields(substitutions, _subject_service(envelope), builder, source, required=False)
     build_id = _build_id(_field(statement, "metadata", "buildInvocationId"), context, builder, source)
     return {"binding": binding, "builder": builder, "source": source, "build_id": build_id}
 
@@ -353,21 +382,40 @@ def _verify_v1(statement: dict, context: dict) -> dict:
         if configuration is not None:
             raise _Refused("unknown_shape", "v1: an archive source with a build configuration from a repository", builder, source)
         binding = "unbound_owner_exception"
+        declared = _field(definition, "externalParameters", "substitutions")
     else:
         named, separator, branch = uri.removeprefix("git+").rpartition("@refs/heads/")
         built_commit, system_branch = value.get("gitCommit"), _field(system, "BRANCH_NAME")
-        config_repository, config_ref = _field(configuration, "repository"), _field(configuration, "ref")
-        if (not separator or set(value) != {"gitCommit"}
-                or not all(isinstance(item, str) for item in (built_commit, system_branch, config_repository, config_ref))
-                or not config_repository.startswith("git+")):
-            raise _Refused("unknown_shape", "v1: the git source, its configuration source or its branch is not as documented", builder, source)
+        declared = _field(definition, "externalParameters", "substitutions")
+        if separator:
+            # Google's documented example: the branch in the dependency URI and a repository configuration source.
+            config_repository, config_ref = _field(configuration, "repository"), _field(configuration, "ref")
+            if (set(value) != {"gitCommit"}
+                    or not all(isinstance(item, str) for item in (built_commit, system_branch, config_repository, config_ref))
+                    or not config_repository.startswith("git+")):
+                raise _Refused("unknown_shape", "v1: the git source, its configuration source or its branch is not as documented", builder, source)
+            repositories = (named, config_repository.removeprefix("git+"))
+        else:
+            # A repository-connected trigger build (P2-12-D-37), as its first real document states it (build 352c86e2,
+            # DI-170): no ref in the dependency URI and no configuration source (the trigger reads its build
+            # configuration from the commit it builds), the branch and commit in the system substitutions beside the
+            # trigger's configuration path and its trigger, and the trigger's declared substitution unexpanded.
+            named, config_ref = uri.removeprefix("git+"), None
+            if (configuration is not None or set(value) != {"gitCommit"} or not isinstance(built_commit, str)
+                    or not isinstance(system_branch, str) or _field(system, "COMMIT_SHA") != built_commit
+                    or _field(definition, "internalParameters", "triggerUri") is None
+                    or declared != TRIGGER_DECLARED_SUBSTITUTIONS):
+                raise _Refused("unknown_shape", "v1: a trigger build's source, branch, configuration path or declared substitutions "
+                               "are not as its trigger states them", builder, source)
+            branch, repositories, declared = system_branch, (named,), None
         source.update(branch=branch, commit=built_commit)
-        for repository in (named, config_repository.removeprefix("git+")):
+        _check_trigger_fields(system, _subject_service(statement), builder, source, required=not separator)
+        for repository in repositories:
             _check_git(repository, branch, built_commit, context, builder, source)
-        if config_ref != f"refs/heads/{SOURCE_BRANCH}":
+        if separator and config_ref != f"refs/heads/{SOURCE_BRANCH}":
             raise _Refused("wrong_branch", "v1: the build configuration is from another ref", builder, source)
         binding = "bound"
-    for substitutions in (system, _field(definition, "externalParameters", "substitutions")):
+    for substitutions in (system, declared):
         if substitutions is not None:
             _check_substitutions(substitutions, context, builder, source)
     number = _field(system, "PROJECT_NUMBER")
