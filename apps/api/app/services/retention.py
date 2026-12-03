@@ -7,7 +7,8 @@ from app.core import phase8_settings
 from app.core.config import get_settings
 from app.db_models import (
     GuestLegacyUpgrade, LearnerClaimAudit, LearnerErasureAudit, LearnerGuestRevocation, LearnerWriteGuard,
-    PublicWebVital, RateLimitCounter, SecurityEvent, SupportRequest, UserSession,
+    PublicWebVital, RateLimitCounter, SecurityEvent, SupportRequest, TutorProviderKeyTombstone,
+    TutorProviderReplayLink, TutorTurnIdempotency, UserSession,
 )
 from app.services.erasure import erase_stale_guest_rows
 from app.services.guest_sessions import guest_credential_digest
@@ -17,6 +18,7 @@ from app.services.learner_record_lock import insert_for
 PUBLIC_WEB_VITAL_RETENTION_DAYS = 30
 SUPPORT_REQUEST_RETENTION_DAYS = 540
 GUEST_STUDY_RETENTION_DAYS = 365
+TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS = 7
 # The security log's DELETE trigger (app.core.schema_upgrades) refuses rows younger than this.
 SECURITY_EVENT_RETENTION_DAYS = 365
 
@@ -57,6 +59,14 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
             counts[table] = counts.get(table, 0) + deleted
 
     record("user_sessions", db.execute(delete(UserSession).where(UserSession.expires_at < now)).rowcount)
+    # Only Slice A binds a replay to an expiry. Its link is removed with the cached body.
+    expired_replays = select(TutorProviderReplayLink.replay_id).where(TutorProviderReplayLink.expires_at <= now)
+    record("tutor_turn_idempotency", db.execute(delete(TutorTurnIdempotency).where(
+        TutorTurnIdempotency.id.in_(expired_replays)
+    ).execution_options(synchronize_session=False)).rowcount)
+    record("tutor_provider_key_tombstones", db.execute(delete(TutorProviderKeyTombstone).where(
+        TutorProviderKeyTombstone.expires_at <= now - timedelta(days=TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS)
+    )).rowcount)
     # Expired rate-limit and lockout windows; an increment restarts an expired row anyway.
     record(
         "rate_limit_counters",

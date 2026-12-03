@@ -1,5 +1,11 @@
 export const RETENTION_SCHEDULE = [
   {
+    dataClass: "Duplicate AI tutor requests",
+    personalData: "When duplicate-request protection is active, we keep a fingerprint of the submission key and its expiry. The fingerprint contains no name or question text.",
+    retention: "7 days after the submission key expires, including if you erase your account during that period.",
+    trigger: "Account erasure removes your link to the cached reply. The retention job removes expired reply copies and deletes each fingerprint once its seven-day period ends.",
+  },
+  {
     dataClass: "Guest continuity cookies",
     personalData: "Random guest identifier in a server-signed token, and a CSRF token derived from it.",
     retention: "365 days from issuance or refresh.",

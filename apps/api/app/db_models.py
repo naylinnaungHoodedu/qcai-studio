@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -552,6 +552,70 @@ class TutorTurnIdempotency(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Random per claim (uuid4 hex). Null only on rows an unreleased Phase 3 build made before it existed.
     claim_token: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class TutorProviderKeyTombstone(Base):
+    """Global claim on a client key. Erasing the replay binding leaves only these two fields."""
+
+    __tablename__ = "tutor_provider_key_tombstones"
+
+    key_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class TutorProviderAttempt(Base):
+    """Restricted financial journal. The learner and response belong to the replay record."""
+
+    __tablename__ = "tutor_provider_attempts"
+    __table_args__ = (
+        CheckConstraint("generation >= 1 AND reserved_micro_usd >= 0 AND reported_micro_usd >= 0", name="ck_tutor_attempt_amounts"),
+        CheckConstraint("state IN ('reserved','dispatch_possible','unsent','unbilled','settled','uncertain','completed','publication_blocked')", name="ck_tutor_attempt_state"),
+        CheckConstraint("slot_state IN ('held','counted','released')", name="ck_tutor_attempt_slot"),
+        CheckConstraint("settlement_state IN ('held','released','actual','estimated','adjusted')", name="ck_tutor_attempt_settlement"),
+        Index("ix_tutor_attempt_recovery", "state", "lease_until"),
+        Index("ix_tutor_attempt_settlement", "settlement_state", "accounting_day"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    state: Mapped[str] = mapped_column(String(24))
+    generation: Mapped[int] = mapped_column(Integer)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accounting_day: Mapped[date] = mapped_column(Date)
+    reserved_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    reported_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    slot_state: Mapped[str] = mapped_column(String(12))
+    settlement_state: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TutorProviderReplayLink(Base):
+    """Optional extension of the existing idempotency row, whose nullable body is filled at publication."""
+
+    __tablename__ = "tutor_provider_replay_links"
+    __table_args__ = (UniqueConstraint("attempt_id", name="uq_tutor_provider_replay_attempt"),)
+
+    replay_id: Mapped[int] = mapped_column(ForeignKey("tutor_turn_idempotency.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("tutor_provider_attempts.id"))
+    route: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class TutorProviderAccountingMovement(Base):
+    """The attempt and movement kind identify a single posting, including after a lost acknowledgement."""
+
+    __tablename__ = "tutor_provider_accounting_movements"
+    __table_args__ = (
+        CheckConstraint("kind IN ('reserve','release','settle','estimate','adjust')", name="ck_tutor_movement_kind"),
+        CheckConstraint("slot_delta IN (-1,0,1)", name="ck_tutor_movement_slot_delta"),
+    )
+
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("tutor_provider_attempts.id"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), primary_key=True)
+    micro_usd_delta: Mapped[int] = mapped_column(BigInteger)
+    slot_delta: Mapped[int] = mapped_column(Integer)
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CorpusSpan(Base):

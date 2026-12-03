@@ -3506,7 +3506,9 @@
       "test_f12_existing_tables_gain_the_new_columns": "5e9c3beec9bc80a71dfe10a7645c2be3cc67198f96a644f1d514b48c42b5688c",
       "test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp": "b4a3d2e933f8ad555e7b8a4235a3d9e8bec8457300336c7254a84bf3b1d5c693",
       "PHASE11_REVISION": "b218c641c5f15ebc625f3ca5705fef6195105f5650728a091e42e085802321cc",
-      "PHASE11_TABLES": "c0f182efd68afe1948580e879bdbe29dcd1be43832fc131d336ba44ba35b26e8"
+      "PHASE11_TABLES": "c0f182efd68afe1948580e879bdbe29dcd1be43832fc131d336ba44ba35b26e8",
+      "SLICE_A_REVISION": "e7c3bace77406aac8279ca86248ba910b9c3324478c5f26134135ddc2c88011d",
+      "SLICE_A_TABLES": "d774a3f90dce108bff2a18df4916c36014580dba36d2be3813d0a2c12ed75dfe"
     },
     "evaluation/tests/conftest.py": {
       "REPO_ROOT": "1040065b1ae3274d3319311f9f2704f4a6d6fba3441d46ffe50248e82808a99c",
@@ -4145,30 +4147,30 @@
       "CHANGED": "d944f8f441d7970060719030be7b3e9d24c9f07b22ee6545c765ab3d8942b9e6",
       "_engine": "b8f731df81152e5292722f0228778ad4e1c5732a724c4574b4a2e573a49a81b2",
       "_phase8_shapes": "5555888235efadf4df13f23c51f0adabdd2a46ecfd53baaec3637c81d68afda6",
-      "_phase8_database": "f8e9ebdb8354bc756a817054bdaed9a0961c0af54995de0f575245f4bd8d3774",
+      "_phase8_database": "40497f57cd4990eb6438a112084e085dec0881dbb4e1bb5c1730a6c0172da569",
       "_vital": "eba885392d28327edd7405a2f88381e7f780a2a03a8d348ecb55600b7b9df0b8",
       "_metric_id_index": "a5b5f53ce15137a31f802f78338835c62537e736a1770c08bd1a002c72f15ccc",
       "_columns": "4dda8fbda30315cb78b50dd2be6e852753c304182071d4947a28bf87ba15413b",
       "_differences": "9baf853a6af1258683343b79343b334a9e3e6d9ff635f1c5373e18a7dd69f638",
       "_assert_phase11_shape": "835235f52b9c03b46f475769ec9937ff020f5ffd97336077b2d497c2e384871e",
       "_assert_phase8_shape": "3e14f61e1d0f8c5e81d88e9e7a020912130558b0440c88b7f2cd62cee13504e9",
-      "_at_head": "5f903f72b4fe926a98bcdef3cb7946d5c19e9264063c33150ef8d90d11069e4d",
-      "test_phase11_revision_up_down_up": "be7659b882cfe195197e8864bfd49e47c5485adf547ee7b3ac148ac17c3b024a",
+      "test_phase11_revision_up_down_up": "13b4ab394c6422b6f744a908e5436d115fb75a0d27edae2c9c12c1f4195dc78b",
       "_seed_each_phase11_value": "14ffa86604d0ad97ba7dd838ca4a717aee991e4b49193d3e7a2cc09d267114d3",
-      "test_phase11_downgrade_refuses_with_rows": "8ea3b4427c6f161e45c8cd4c10733a9f1d900dc67bb0314330027c6f759235b8",
-      "test_phase11_downgrade_refuses_allow_flag_1": "04d2bfb37b87a5c331a133a3aa7e86852a6d8aa55a44e226357a81680b463742",
-      "test_phase11_downgrade_allows_allow_flag_true": "d29879ff51e3f7319d6de1481f5eefece995dd2ec02fc35ef8a5d2db9d0fc03e",
+      "test_phase11_downgrade_refuses_with_rows": "458158156aa07214aec0e822bf5fb4c166c010173e7ceef22a8624911b59feee",
+      "test_phase11_downgrade_refuses_allow_flag_1": "e1dbb00d890976f7f8fc22355334f19bcefe373fdad2c9f7ad7859fed5fa5e74",
+      "test_phase11_downgrade_allows_allow_flag_true": "70a7bf37d08540cf8cfdcde4592d537872cc0fcebbf5ff8f4292a97b28181edb",
       "test_phase11_create_all_database_gets_added_columns_nullability_and_unique_index": "a571a1f3a7dee76ee22bac5ec2850519fb9348f45b6799bf862643facca99ba8",
-      "test_phase11_head_matches_metadata_for_the_new_tables": "f9ae42bcf8c330ae83c4f181cdf59a5da58adb6b74bab2a8af402bf46d2d0845",
+      "test_phase11_head_matches_metadata_for_the_new_tables": "740f219eba076176667b4d84e621d833e6efa65d319b25d8ab493368f255f34d",
       "test_phase11_sqlite_upgrade_skips_path_nullability_and_still_dedupes": "11f383600dd7b001f059830e44d8018902e49f9a40e0bf360933223a0efae511",
-      "test_phase11_downgrade_refuses_a_row_with_no_path_alone": "639b76c03a027b81d0d1db440781f83edc1d6add9fef5cc9768d377f4747a083",
+      "test_phase11_downgrade_refuses_a_row_with_no_path_alone": "a9389e7d5bd27adf0e6e9c6097cfeee0f46cbb692239822b3065e750381a9616",
       "_record_statements": "8db9fe59a1991172e5f28c3a709456aa3e5594c93a6d7f373345d9b25b2a8cde",
       "WEB_VITAL_DEDUPE_STATEMENTS": "1febe8be8458ad6dc024a3689595b1c8a4a36a67ff2e648b8d1c710aee7757bb",
       "test_phase11_startup_dedupe_locks_first_and_runs_only_while_not_unique": "56c8a6e0e20acfb8c9c9da722ad15b580988e4278878ff330d425036320a3dfb",
       "_dedupe_events": "a60f927e913f9c7383cab17f95de3e3cbad17768e9f08b3a620d2593c29dc37f",
       "test_phase11_startup_dedupe_logs_its_event_only_when_it_deletes_and_always_leaves_the_index_unique": "095aa012ac860ce66f4541e1856782b4bd63fe86a722153e9e84335e20dbbc1e",
       "_revision_module": "88d54810d1a94b276e16584c19e115bafc0073eaef27f2b55332d57913c66777",
-      "test_phase11_revision_dedupe_takes_the_startup_path_s_lock_first": "f037aff0e185a063768653b7964937c5f3dee63a923feffba61d14b03b89a1c9"
+      "test_phase11_revision_dedupe_takes_the_startup_path_s_lock_first": "f037aff0e185a063768653b7964937c5f3dee63a923feffba61d14b03b89a1c9",
+      "_at_phase11": "a543e5be7f32c7b2a9f225d2eb0e4b43ff6a6d5433ef3198b68518448991d53a"
     },
     "test_phase11_settings.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
@@ -5623,6 +5625,32 @@
       "test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept": "343607e8d336a6fe2dd22493cec3ce191f0f81e682c1c879ad8abf8f37e074c7",
       "test_a_dispatch_never_opens_at_or_after_its_deadline": "5dd649344a3e0bbe7407b57207e1e2e07d694710d944ed31918749651b31b060",
       "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06"
+    },
+    "apps/frontend/tests/privacy-inventory.integration.test.ts": {
+      "module setup": "22f8a9598c304e3c259716b7f952003758bf45afd157a6549cf4930e999e0893",
+      "every cookie the code sets or reads is in the privacy page cookie inventory, and nothing else": "84bdc4b8043848ff54e13986eb5844ac7924adb7d2efe099d7469142f920bdad",
+      "every browser-storage key the code uses is in the privacy page storage inventory, and nothing else": "8506fbf2e35baa6b77d5e885fdc4d5ebbe99b34cdbed333d10f4eee2af4fc6c4",
+      "storage writes only use keys this test can see": "d6dad19c5476f4ee190ce793b52129d2bad398d22926b4e61ee4bea34c7ef7ac",
+      "privacy page retention periods equal the API's retention constants": "d19a98f9a862873b45e8f673b77131b0a2c96c20d1704ff08b671b22b926074c"
+    },
+    "test_provider_attempts.py": {
+      "submission_key": "04df30d13535fe5f92d67aef025aabf3d81975a213a587f01bf158bb0877913c",
+      "grounded_api": "56de2336fb50d477bcfc682ec8fe0afaaf000994867b18d04ca1770188ee3080",
+      "test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again": "69a65acda59fc3667804b8b8fd33e2dbcca9a593a587d23685c7f1dcc49029c9",
+      "test_an_old_tab_without_a_submission_key_receives_containment": "1d3467a3645499f432c9f54f930636c021858f4e9e8d252602e6cae31b9fd81b"
+    },
+    "test_provider_attempt_migration.py": {
+      "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
+      "JOURNAL": "017f8187f00a2cf5d1cf837ac3798f093295bdd373160e36c5471c44ad5c5042",
+      "TOMBSTONES": "efcc583d28d665b8507ddf27d4ba92470f02a394a4c13f55a399bb5a849d1cbf",
+      "LINKS": "f87c7148b20b9920f30f5b67bee9bfc280a78dffe1df3e603d276ba996178b79",
+      "MOVEMENTS": "ef51a7141de0b83fc665687d3b66b7dfe3f6c82cd0b912addf79acafada10ac2",
+      "ADDED": "2ea4ab1c30a931118ff528c3e9613b9cc8b790202254f67fda8c892f7f8a1804",
+      "migrate": "e15d0e2542f2209092818e0c3f877e0ea8d0069cce6555c63f0a757fe368fcbc",
+      "test_agreed_attempt_head_extends_operations": "7779adbffea214d792062cf18ea3953f4547233eb3be2fe36cbb67bec167b053",
+      "test_expand_preserves_v10_replay_and_refuses_data_loss": "a4f5d01f8bd7561fc0b3b86be93dc3b100666f29eb278be63103508a219be703",
+      "test_startup_created_schema_accepts_migration_and_unique_accounting": "6fa99e86ff00d4a0f8b45e687966adbd84619eba41682e64ad32090c3fbbade5",
+      "test_retention_and_erasure_separate_cached_replies_from_spent_keys": "50427f43f161c9943e43d88e841a03ed40d8db7b0d701d9bbb49bc3d23f7b5b3"
     }
   },
   "removed_on_main": [],

@@ -40,3 +40,9 @@ The digest-keyed `learner_write_guards` table holds active guards and erasure ep
 | `user_sessions` | `session-expiry` |
 | `v3_claims` | `until-erasure` |
 | `v3_flags` | `guest-created/durable-until-erasure` |
+
+### AI tutor submission keys
+
+Under P2-12-D-30 (A-2), enabling duplicate-request protection gives each eligible submission a replay window of at most 24 hours. The personal binding and cached reply use `tutor_turn_idempotency`. Its optional `tutor_provider_replay_links` row identifies the attempt, route and expiry. Erasure removes the binding and reply. The retention job also removes expired replay copies. Ordinary conversation history follows the study-record policy above.
+
+A separate `tutor_provider_key_tombstones` row contains only the submission-key fingerprint and key expiry. It survives erasure so that the same submission cannot be claimed again. The retention job deletes it seven days after the key expires. The restricted `tutor_provider_attempts` and `tutor_provider_accounting_movements` tables record amounts, times and accounting state for reconciliation. They contain no learner identifier, question, answer or raw submission key.
