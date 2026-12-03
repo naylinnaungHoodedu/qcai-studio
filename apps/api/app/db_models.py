@@ -574,6 +574,7 @@ class TutorProviderAttempt(Base):
         CheckConstraint("settlement_state IN ('held','released','actual','estimated','adjusted')", name="ck_tutor_attempt_settlement"),
         Index("ix_tutor_attempt_recovery", "state", "lease_until"),
         Index("ix_tutor_attempt_settlement", "settlement_state", "accounting_day"),
+        Index("ix_tutor_attempt_deadline", "settlement_state", "deadline_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -588,6 +589,17 @@ class TutorProviderAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    billing_key_id: Mapped[str | None] = mapped_column(String(110))
+    measured_usage: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
+class TutorProviderInvoiceMonth(Base):
+    """Owner's final-invoice marker, serialized with financial adjustments for the original month."""
+
+    __tablename__ = "tutor_provider_invoice_months"
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    final_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TutorProviderReplayLink(Base):
@@ -618,6 +630,7 @@ class TutorProviderAccountingMovement(Base):
     micro_usd_delta: Mapped[int] = mapped_column(BigInteger)
     slot_delta: Mapped[int] = mapped_column(Integer)
     posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    evidence_sha256: Mapped[str | None] = mapped_column(String(64))
 
 
 class CorpusSpan(Base):

@@ -104,7 +104,7 @@ from typing import Any, Literal
 from app.core.claude_tutor_settings import FALLBACK_PRICES, PRICES, ClaudeTutorSettings, get_claude_tutor_settings
 from app.core.structured_logging import FIELDS
 from app.gateway.secrets import EnvironmentSecretStore, SecretStore
-from app.services import provider_attempts
+from app.services import provider_attempts, provider_billing
 
 LOGGER = logging.getLogger("qcai.gateway")
 
@@ -703,6 +703,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
                 "event": "claude_tutor.failed", "error": type(exc).__name__}})
 
     if owner is not None:
+        owner.deadline_at = _utc_now() + timedelta(seconds=turn_began + STREAM_DEADLINE_SECONDS - time.monotonic())
+        owner.billing_key_id = settings.tutor_provider_analytics_key_id
         reason = owner.reserve(budget, turns, reserved, now, _seconds_to_midnight(now))
         if reason is not None:
             _log({"mode": claude.mode, "decision": "none", "reason": reason})
@@ -805,6 +807,7 @@ class _Dispatch:
         self._lock = threading.Lock()
         self._opened = False
         self._deadline = deadline
+        self.recover_late_usage = None
 
     def open(self) -> bool:
         """The worker is about to open the stream; False (it must not) when the turn gave up first or the deadline has
@@ -855,6 +858,10 @@ def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dic
             if not cancelled.is_set():
                 holder["message"] = message
             done.set()
+            if dispatch.recover_late_usage is not None and (
+                cancelled.is_set() or (dispatch._deadline is not None and holder["finished"] > dispatch._deadline)
+            ):
+                dispatch.recover_late_usage(message)
     except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
         holder.setdefault("error", exc)
     finally:
@@ -926,6 +933,14 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     refund = False
     message = None
     dispatch = _Dispatch(deadline)
+    if owner is not None:
+        def recover_late_usage(message):
+            from app.core.db import SessionLocal
+
+            with SessionLocal.begin() as db:
+                provider_billing.recover_response(db, owner.attempt_id, owner.generation, message, request["model"], budget)
+
+        dispatch.recover_late_usage = recover_late_usage
     if state is not None:
         state["dispatch"] = dispatch
     try:
@@ -977,7 +992,8 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     outcome = parse_final(message, passages)
     cost = actual_micro_usd(message, request["model"])
     if owner is not None:
-        owner.account(budget, None, "settled" if cost is not None else "uncertain", cost)
+        owner.account(budget, None, "settled" if cost is not None else "uncertain", cost,
+                      provider_billing.quantities(message, request["model"]) if cost is not None else None)
         if cost is not None and cost > reserved:
             outcome = ClaudeOutcome("abstain", "accounting_overrun", outcome.model)
     elif cost is not None and cost < reserved:

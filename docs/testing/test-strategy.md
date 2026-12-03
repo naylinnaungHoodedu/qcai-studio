@@ -426,6 +426,8 @@ Every test module Phase 10 added, with what it proves, then every existing modul
 
 ## Slice A paid tutor retries (D-30)
 
+`test_provider_billing.py` checks the 48-hour boundary against the original request deadline, unsigned-integer token arithmetic and USD-cent conversion, provider-evidence attribution, ordinary late settlement, an invoice closure and the one-adjustment rule. It includes a late SDK result on the HTTP route and checks that a discarded answer remains unavailable after financial settlement.
+
 `test_provider_attempts.py` exercises authenticated requests through both chat routes. It checks legacy-tab containment, byte-identical replay of a completed response, refusal to repeat a possibly billed call, release of a provably unsent reservation, learner isolation, erasure during generation and the replay-only rollback. Each financial assertion uses the shared budget and learner counter. `test_provider_attempt_migration.py` covers the additive schema, downgrade guard and separation of personal replay data from the retained key fingerprint.
 
 `apps/frontend/tests/tutor-submission.integration.test.ts` covers key lifetime, session ownership, stored request bytes and the proxy forwarding the original header. The independent restart rehearsal uses disposable PostgreSQL databases and a fake transport. It interrupts separate processes before dispatch, after the send right commits, at stream opening, after settlement and after the response commits.

@@ -55,6 +55,9 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
     from app.services.provider_attempts import retire_expired_attempts
 
     retire_expired_attempts(db, now)
+    from app.services.provider_billing import estimate_due
+
+    estimate_due(db, now)
     counts: dict[str, int] = {}
 
     def record(table: str, deleted: int | None) -> None:

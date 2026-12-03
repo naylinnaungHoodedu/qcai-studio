@@ -5659,7 +5659,7 @@
       "TOMBSTONES": "efcc583d28d665b8507ddf27d4ba92470f02a394a4c13f55a399bb5a849d1cbf",
       "LINKS": "f87c7148b20b9920f30f5b67bee9bfc280a78dffe1df3e603d276ba996178b79",
       "MOVEMENTS": "ef51a7141de0b83fc665687d3b66b7dfe3f6c82cd0b912addf79acafada10ac2",
-      "ADDED": "2ea4ab1c30a931118ff528c3e9613b9cc8b790202254f67fda8c892f7f8a1804",
+      "ADDED": "4a7636aa8bddc2b0a906670ba0f28dac63fb9b293334f6ac19f420c60dbb6ebc",
       "migrate": "e15d0e2542f2209092818e0c3f877e0ea8d0069cce6555c63f0a757fe368fcbc",
       "test_agreed_attempt_head_extends_operations": "7779adbffea214d792062cf18ea3953f4547233eb3be2fe36cbb67bec167b053",
       "test_expand_preserves_v10_replay_and_refuses_data_loss": "a4f5d01f8bd7561fc0b3b86be93dc3b100666f29eb278be63103508a219be703",
@@ -5673,6 +5673,22 @@
       "an expired retry preserves the draft for an explicit new submission": "7e4d233336b5ed5a85e5f1a3cecdcc481632416e49dfa9207249830e3249e872",
       "failing to save a keyed request stops it before sending": "e7a7ee7609ff41b182a0df70d0d69a3850d0786157b570760bbb36d75834188e",
       "the API client and both tutor proxy routes forward exactly one submission": "3d88c544d1e1e9a9d364c41edae448748c053630ca39055c9e7c7d05d71d8886"
+    },
+    "test_provider_billing.py": {
+      "NOW": "bf8f7b02f407c05cec5de9cac0c7ef26825d5a3f58d6014d3d89c236de4f0fb3",
+      "test_deadline_plus_48_hours_estimates_once_without_changing_day_or_slot": "76d43b2e270f1184ed733d55ed86ddc47b1e39b696a07ce82e563f76e7aae0c9",
+      "test_live_route_records_absolute_deadline_including_pre_gateway_elapsed_time": "79734780a10f9e92e5f8fa900ff8e7dabd13538ae5067683272a14742b62be5c",
+      "START": "a2db4b9ae06852986448d7b7688a5d38ee4fa608b121b44cb730b172aa6eb73f",
+      "END": "0ba3b3b8b067b1cd4873d69dae34e97b4d99aaf7db442363e1852ec666593a9e",
+      "CHECK": "a60e21e211ef5648e9f6786f0e16cd8ffa0ee43933d9c23adc554bea12f9e7c2",
+      "MODEL": "272a404e9c353ce0dd9dd796c8c04179fd7cc7a72deeb717e7634cd2a4e8a22b",
+      "financial_fixture": "2217347587a5fe911ab8ac51bc99310e1335ba1988a73040531d2179626d6b61",
+      "evidence": "c417fac64e18a27f5284ce67f9aef643c84fe5b4f4908130bba0edc33a428e38",
+      "test_owner_analytics_subtracts_measured_peers_posts_once_on_original_day": "79914c085eca0fa898aa9cd314a05219a2523d9fb0c1821cd30bbf74bc941f51",
+      "test_unattributable_or_invoiced_evidence_keeps_estimate": "111358c46b34e46655ea164ccc280bd6e05c05f7388d39192b3b54e2cee4cfb5",
+      "test_recovered_own_response_settles_instead_of_correcting": "18bdd10a5cac90ae4ff783d8a58a9f1efccfc2444bab2da595fca170b3dde776",
+      "test_recovered_late_http_reply_settles_and_keeps_answer_unpublished": "47c8913ed0329a458600f76519d04bdf121f5e800879a574b08034adeda0c83f",
+      "test_complete_empty_provider_reports_release_estimate_without_returning_slot": "c209934e58e9e5fc615397459c3ba53554ce76b552ccfdf22004a1ad085c4998"
     }
   },
   "removed_on_main": [],

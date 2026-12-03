@@ -291,6 +291,17 @@ class DatabaseBudget:
         connection.execute(update(table).where(*where)
                                .values(spent=case((table.c.spent > units, table.c.spent - units), else_=0)))
 
+    def post_billing_delta_in(self, connection, delta: int, charge: BudgetCharge) -> None:
+        """Post the signed provider amount against an existing original-day charge in the caller's transaction."""
+        if self.windows is not None:
+            raise ValueError("Tutor reconciliation requires a single-day registry")
+        table = _budget_table()
+        where = self._windows_for(None, self._charged_day(charge))[0].where()
+        result = connection.execute(update(table).where(*where, table.c.spent + delta >= 0)
+                                    .values(spent=table.c.spent + delta).returning(table.c.spent)).scalar_one_or_none()
+        if result is None:
+            raise ValueError("Original-day spend is missing or cannot support this adjustment")
+
     def overrun(self, units: int, charge: BudgetCharge) -> None:
         """Record units a call used beyond its reservation on the charge's day, whatever the cap, and close that day:
         its spent becomes at least daily_units, so no further reservation of the day succeeds (the Claude tutor's

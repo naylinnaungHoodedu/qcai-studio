@@ -182,6 +182,7 @@ class Settings(BaseSettings):
     spans_rate_limit: str = "30/minute"
     tutor_provider_attempts_enabled: bool = False
     tutor_provider_attempts_cutover: datetime | None = None
+    tutor_provider_analytics_key_id: str | None = Field(default=None, pattern=r"^apikey_[A-Za-z0-9]{1,100}$")
     # Phase 3 (provenance-first two-channel tutor; docs/architecture/phase3-implementation-spec.md section 6). Every
     # learner-visible change keeps today's behaviour outside development while the D-05 freeze holds.
     # Plan Phase 3 G: "two_pass_tutor MUST run shadow-only until the Phase 4 exit; zero outputs reach learners".

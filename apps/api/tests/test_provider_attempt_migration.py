@@ -18,7 +18,7 @@ JOURNAL = "tutor_provider_attempts"
 TOMBSTONES = "tutor_provider_key_tombstones"
 LINKS = "tutor_provider_replay_links"
 MOVEMENTS = "tutor_provider_accounting_movements"
-ADDED = {JOURNAL, TOMBSTONES, LINKS, MOVEMENTS}
+ADDED = {JOURNAL, TOMBSTONES, LINKS, MOVEMENTS, "tutor_provider_invoice_months"}
 
 
 def migrate(url, *args):

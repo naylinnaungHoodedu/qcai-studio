@@ -19,6 +19,7 @@ ATTEMPTS = "tutor_provider_attempts"
 KEYS = "tutor_provider_key_tombstones"
 LINKS = "tutor_provider_replay_links"
 MOVEMENTS = "tutor_provider_accounting_movements"
+INVOICES = "tutor_provider_invoice_months"
 
 
 def _bound_ddl(bind):
@@ -49,11 +50,17 @@ def upgrade():
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.Column("dispatched_at", sa.DateTime(timezone=True)),
+            sa.Column("deadline_at", sa.DateTime(timezone=True)),
+            sa.Column("billing_key_id", sa.String(110)),
+            sa.Column("measured_usage", sa.JSON(none_as_null=True)),
             sa.CheckConstraint("generation >= 1 AND reserved_micro_usd >= 0 AND reported_micro_usd >= 0", name="ck_tutor_attempt_amounts"),
             sa.CheckConstraint("state IN ('reserved','dispatch_possible','unsent','unbilled','settled','uncertain','completed','publication_blocked')", name="ck_tutor_attempt_state"),
             sa.CheckConstraint("slot_state IN ('held','counted','released')", name="ck_tutor_attempt_slot"),
             sa.CheckConstraint("settlement_state IN ('held','released','actual','estimated','adjusted')", name="ck_tutor_attempt_settlement"),
         )
+    if INVOICES not in tables:
+        op.create_table(INVOICES, sa.Column("month", sa.String(7), primary_key=True),
+                        sa.Column("final_at", sa.DateTime(timezone=True)))
     if KEYS not in tables:
         op.create_table(
             KEYS,
@@ -80,11 +87,13 @@ def upgrade():
             sa.Column("micro_usd_delta", sa.BigInteger(), nullable=False),
             sa.Column("slot_delta", sa.Integer(), nullable=False),
             sa.Column("posted_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("evidence_sha256", sa.String(64)),
             sa.CheckConstraint("kind IN ('reserve','release','settle','estimate','adjust')", name="ck_tutor_movement_kind"),
             sa.CheckConstraint("slot_delta IN (-1,0,1)", name="ck_tutor_movement_slot_delta"),
         )
     op.create_index("ix_tutor_attempt_recovery", ATTEMPTS, ["state", "lease_until"], if_not_exists=True)
     op.create_index("ix_tutor_attempt_settlement", ATTEMPTS, ["settlement_state", "accounting_day"], if_not_exists=True)
+    op.create_index("ix_tutor_attempt_deadline", ATTEMPTS, ["settlement_state", "deadline_at"], if_not_exists=True)
     op.create_index(f"ix_{KEYS}_expires_at", KEYS, ["expires_at"], if_not_exists=True)
     op.create_index(f"ix_{LINKS}_expires_at", LINKS, ["expires_at"], if_not_exists=True)
 
@@ -92,7 +101,7 @@ def upgrade():
 def downgrade():
     bind = op.get_bind()
     _bound_ddl(bind)
-    tables = (MOVEMENTS, LINKS, KEYS, ATTEMPTS)
+    tables = (MOVEMENTS, LINKS, KEYS, ATTEMPTS, INVOICES)
     if bind.dialect.name == "postgresql":
         # Keep a racing writer out between the emptiness check and the drops.
         bind.exec_driver_sql(f"LOCK TABLE {', '.join(tables)} IN ACCESS EXCLUSIVE MODE")

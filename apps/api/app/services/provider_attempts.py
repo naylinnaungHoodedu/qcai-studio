@@ -87,6 +87,8 @@ class Submission:
     expires: datetime
     attempt_id: str | None = None
     generation: int = 1
+    deadline_at: datetime | None = None
+    billing_key_id: str | None = None
 
     @contextmanager
     def active(self):
@@ -156,7 +158,8 @@ class Submission:
             changed = db.execute(update(Attempt).where(
                 Attempt.id == self.attempt_id, Attempt.generation == self.generation, Attempt.state == "reserved",
                 Attempt.lease_until > now, Attempt.accounting_day == now.date(),
-            ).values(state="dispatch_possible", dispatched_at=now, slot_state="counted"))
+            ).values(state="dispatch_possible", dispatched_at=now, slot_state="counted",
+                     deadline_at=self.deadline_at, billing_key_id=self.billing_key_id))
             if changed.rowcount != 1:
                 raise unavailable()
         return self.permits_stream(now)
@@ -168,13 +171,13 @@ class Submission:
             return bool(row and row.state == "dispatch_possible" and row.generation == self.generation
                         and row.accounting_day == now.date() and _utc(row.lease_until) > now)
 
-    def account(self, budget, turns, outcome, actual):
+    def account(self, budget, turns, outcome, actual, measured=None):
         """Change the charge, learner counter and accounting movement once, on the original day."""
         if self.attempt_id is None:
             return
         with SessionLocal.begin() as db:
             excess_spend = _post(db, self.attempt_id, self.generation, self.writer.identifier,
-                                 budget, turns, outcome, actual, ("reserved", "dispatch_possible"))
+                                 budget, turns, outcome, actual, ("reserved", "dispatch_possible"), measured)
         if excess_spend is not None:
             budget.report_overrun(excess_spend)
 
@@ -203,7 +206,7 @@ class Submission:
             ).values(state="publication_blocked", lease_until=None))
 
 
-def _post(db, attempt_id, generation, principal, budget, turns, outcome, actual, allowed_states):
+def _post(db, attempt_id, generation, principal, budget, turns, outcome, actual, allowed_states, measured=None):
     excess_spend = None
     changed = db.execute(update(Attempt).where(
         Attempt.id == attempt_id, Attempt.generation == generation,
@@ -226,6 +229,7 @@ def _post(db, attempt_id, generation, principal, budget, turns, outcome, actual,
         row.slot_state = "released"
     releasing = outcome in {"unsent", "unbilled"}
     row.reported_micro_usd = None if releasing else actual
+    row.measured_usage = measured
     row.settlement_state = "released" if releasing else "actual"
     db.add(Movement(attempt_id=row.id, kind="release" if releasing else "settle", micro_usd_delta=delta,
                     slot_delta=-1 if outcome == "unsent" else 0))
