@@ -1776,9 +1776,15 @@ def test_plan_p_the_public_payload_golden_states_the_r18_recapture(tmp_path, mon
     assert golden["captured_on_app_tree"] == "98f7cc4" and provenance == capture.CONFIGURATION_PROVENANCE  # the first capture; provenance gives each configuration its own
     assert provenance["governed"] == {
         "captured_on_app_tree": "98f7cc4", "rows_sha256": "8d60245fb675596dfbd7f4fd6f39fec7edca9da18ded60040b4b9737af053481"}
-    recaptured = provenance["all_approved"]
+    # The course readings (P2-12-D-36) re-captured the all-approved configuration again (only its corpus_version stamp
+    # changed); R-18's capture is that entry's previous, with every field it had.
+    readings = provenance["all_approved"]
+    assert readings["captured_on_app_tree"] == "f778ad2" and readings["recaptured_on"] == "2026-12-03"
+    assert "P2-12-D-36" in readings["reason"] and "corpus_version" in readings["reason"] and readings["rows_changed"] == 292
+    recaptured = readings["previous"]
     assert recaptured["captured_on_app_tree"] == "7b5e340" and recaptured["recaptured_on"] == "2026-12-01"
     assert "P2-12-D-16" in recaptured["reason"] and recaptured["rows_changed"] == 292
+    assert recaptured["rows_sha256"] == "ac49b3856d736960620b5fe2c7d87310c79209d40855c2d5e0690a5ff2eb70e7"
     assert recaptured["previous"] == {
         "captured_on_app_tree": "98f7cc4", "rows_sha256": "cc999abbb82de280d471d494a7a6949b3578eea23011e74fb0a8d448d73477ac"}
     assert capture.provenance_problems(golden) == []

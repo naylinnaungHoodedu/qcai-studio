@@ -3360,7 +3360,7 @@
       "_fidelity_failures": "381b15bae8f28c22d68b3f40f4109951a9f1f8bbcb11faa9b4228d3e7656228c",
       "test_plan_p_the_fidelity_check_reads_text_in_every_container": "1a22c22978117313a2c5c570171285ffd0da5807227ab62dbbebe3e9ac309a8b",
       "test_plan_p_the_fidelity_check_refuses_content_it_cannot_read_as_plain_text": "4385567eb718e79322922b546fc6bc384d4790de1c59f0b0124158d5686f953a",
-      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "fe5913f8fbdd7272944ec3ba1bb0ca9ff045254e990b8f6a7a86b3bdc4a09bd0",
+      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "7637f7927c47b968cfae07b9634df6bcaa9f54ed5a7a22a3790b05eaf0fd5d0d",
       "test_plan_p_the_fidelity_check_finds_the_absent_phrase_with_and_without_hidden_runs": "39573a5a80edc83e11582cfbaf8fcaf06702eabc4bc30a379726550769aa7a19",
       "test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and_table": "941356cf049949c05030229164e40029d12c8aa9df73ba979b4b2a4353d4d22c",
       "CONTEXT_MUTATIONS": "e4d465caffdd051c2871e735fa1cceb5fcd089a8a52f3bfade54cec937fcfd7a",
