@@ -125,7 +125,7 @@ def test_retention_and_erasure_separate_cached_replies_from_spent_keys(fresh_dat
                     user_id=label, key_sha256=fingerprint, request_sha256="c" * 64,
                     response_body='{"test":"cached reply"}', created_at=now - timedelta(hours=23),
                 )).inserted_primary_key[0]
-                db.execute(links.insert().values(replay_id=replay_id, attempt_id=label, route="/assistant/chat",
+                db.execute(links.insert().values(replay_id=replay_id, attempt_id=label, principal_provider="local", route="/assistant/chat",
                                                  expires_at=expires_at))
                 db.execute(keys.insert().values(key_sha256=fingerprint, expires_at=expires_at))
             db.commit()

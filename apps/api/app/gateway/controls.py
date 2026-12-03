@@ -217,32 +217,47 @@ class DatabaseBudget:
         return BudgetCharge(self.registry, day) if self._reserve(cost, None, day) else None
 
     def _reserve(self, cost: int, provider: str | None, day: date) -> bool:
-        table = _budget_table()
         windows = self._windows_for(provider, day)
-        numerator, denominator = self.alert
-        where = windows[0].where()
-        alerted = None
         try:
             with _engine().begin() as connection:
-                for window in windows:
-                    self._ensure(connection, window)
-                for window in windows:
-                    spent = connection.execute(update(window.table).where(*window.where(), window.table.c.spent + cost <= window.units)
-                                               .values(spent=window.table.c.spent + cost).returning(window.table.c.spent)).scalar_one_or_none()
-                    if spent is None:
-                        raise _Crossed(window.name)
-                if self.daily_units > 0:
-                    alerted = connection.execute(update(table).where(*where, table.c.alerted.is_(False),
-                                                                     table.c.spent * denominator >= self.daily_units * numerator)
-                                                 .values(alerted=True).returning(table.c.spent)).scalar_one_or_none()
+                alerted = self._reserve_windows(connection, windows, cost)
         except _Crossed:
             self._mark(cost, windows)
             return False
+        self.report_alert(alerted)
+        return True
+
+    def reserve_charge_in(self, connection, cost: int, day: date) -> tuple[bool, int | None]:
+        """Reserve the tutor's day in the caller's transaction with its slot and attempt."""
+        if self.windows is not None or cost <= 0:
+            raise ValueError("provider attempts require a positive single-day charge")
+        try:
+            return True, self._reserve_windows(connection, self._windows_for(None, day), cost)
+        except _Crossed:
+            return False, None
+
+    def _reserve_windows(self, connection, windows, cost):
+        for window in windows:
+            self._ensure(connection, window)
+        for window in windows:
+            spent = connection.execute(update(window.table).where(*window.where(), window.table.c.spent + cost <= window.units)
+                                       .values(spent=window.table.c.spent + cost).returning(window.table.c.spent)).scalar_one_or_none()
+            if spent is None:
+                raise _Crossed(window.name)
+        if self.daily_units == 0:
+            return None
+        table = _budget_table()
+        numerator, denominator = self.alert
+        return connection.execute(update(table).where(*windows[0].where(), table.c.alerted.is_(False),
+                                                      table.c.spent * denominator >= self.daily_units * numerator)
+                                  .values(alerted=True).returning(table.c.spent)).scalar_one_or_none()
+
+    def report_alert(self, alerted) -> None:
         if alerted is not None:
+            numerator, denominator = self.alert
             LOGGER.warning("The gateway has spent 4/5 of its daily budget",
                            extra={FIELDS: {"event": "gateway.budget_alert", "share": f"{numerator}/{denominator}",
                                            "daily_units": self.daily_units, "spent": int(alerted)}})
-        return True
 
     def _charged_day(self, charge: BudgetCharge | None) -> date:
         if charge is None:
@@ -258,33 +273,48 @@ class DatabaseBudget:
         refuses one."""
         if self.windows is not None:
             raise ValueError("a budget with windows does not release units")
+        if int(units) <= 0:
+            self._charged_day(charge)
+            return
+        with _engine().begin() as connection:
+            self.release_in(connection, units, charge)
+
+    def release_in(self, connection, units: int, charge: BudgetCharge | None) -> None:
+        if self.windows is not None:
+            raise ValueError("a budget with windows does not release units")
         units = int(units)
         day = self._charged_day(charge)
         if units <= 0:
             return
         table = _budget_table()
         where = self._windows_for(None, day)[0].where()
-        with _engine().begin() as connection:
-            connection.execute(update(table).where(*where)
+        connection.execute(update(table).where(*where)
                                .values(spent=case((table.c.spent > units, table.c.spent - units), else_=0)))
 
     def overrun(self, units: int, charge: BudgetCharge) -> None:
         """Record units a call used beyond its reservation on the charge's day, whatever the cap, and close that day:
         its spent becomes at least daily_units, so no further reservation of the day succeeds (the Claude tutor's
         accounting-overrun stop). Logs gateway.budget_exhausted for the day."""
+        with _engine().begin() as connection:
+            spent = self.overrun_in(connection, units, charge)
+        self.report_overrun(spent)
+
+    def overrun_in(self, connection, units: int, charge: BudgetCharge) -> int:
         if self.windows is not None:
             raise ValueError("a budget with windows does not record an overrun")
         units = max(int(units), 0)
         day = self._charged_day(charge)
         table = _budget_table()
         window = self._windows_for(None, day)[0]
-        with _engine().begin() as connection:
-            self._ensure(connection, window)
-            raised = table.c.spent + units
-            spent = connection.execute(update(table).where(*window.where())
-                                       .values(spent=case((raised > self.daily_units, raised), else_=self.daily_units),
-                                               exhausted=True)
-                                       .returning(table.c.spent)).scalar_one()
+        self._ensure(connection, window)
+        raised = table.c.spent + units
+        spent = connection.execute(update(table).where(*window.where())
+                                   .values(spent=case((raised > self.daily_units, raised), else_=self.daily_units),
+                                           exhausted=True)
+                                   .returning(table.c.spent)).scalar_one()
+        return int(spent)
+
+    def report_overrun(self, spent: int) -> None:
         LOGGER.warning("A gateway budget window is spent; calls that it cannot cover are refused",
                        extra={FIELDS: {"event": "gateway.budget_exhausted", "registry": self.registry, "window": "day",
                                        "provider": None, "units": self.daily_units, "spent": int(spent)}})

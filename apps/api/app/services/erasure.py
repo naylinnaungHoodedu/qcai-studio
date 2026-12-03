@@ -57,6 +57,10 @@ def _deletion_conditions(leaf: LeafCondition) -> dict[str, ColumnElement[bool]]:
 
 
 def _delete_children_first(db: Session, conditions: dict[str, ColumnElement[bool]]) -> dict[str, int]:
+    if "tutor_turn_idempotency" in conditions:
+        from app.services.provider_attempts import release_bound_reservations
+
+        release_bound_reservations(db, conditions["tutor_turn_idempotency"])
     counts: dict[str, int] = {}
     for table in reversed(Base.metadata.sorted_tables):
         condition = conditions.get(table.name)

@@ -224,11 +224,12 @@ class TutorOrchestrator:
         )
 
     def chat(
-        self, db: Session, user: AuthUser, payload: AssistantChatRequest, *, presentation_plan: str | None = None
+        self, db: Session, user: AuthUser, payload: AssistantChatRequest, *, presentation_plan: str | None = None,
+        allow_generation: bool = True,
     ) -> AssistantChatResponse:
         # P2-12-D-18: while TUTOR_CLAUDE_MODE is grounded the assistant may call Claude, so a new thread is written only
         # after the candidate exists: the turn's transaction holds no pending write during that call.
-        generating = claude_tutor.mode_enabled(getattr(self.assistant, "claude_settings", None))
+        generating = allow_generation and claude_tutor.mode_enabled(getattr(self.assistant, "claude_settings", None))
         thread = self._require_thread(db, user, payload.thread_id) if payload.thread_id else None
         new_thread = thread is None
         if new_thread:

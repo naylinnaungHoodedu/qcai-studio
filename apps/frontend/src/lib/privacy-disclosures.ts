@@ -144,6 +144,12 @@ export const COOKIE_INVENTORY = [
 
 export const BROWSER_STORAGE_INVENTORY = [
   {
+    key: "qcai-tutor-pending-submission",
+    purpose: "Recovers one pending AI tutor request after a reload. It holds the question, thread and lesson context, bounded chat history, a random submission key and a fingerprint of the current account or guest session.",
+    storedWhere: "This tab's session storage",
+    setWhen: "Saved on a deliberate protected send. Cleared after success, discard, local account change, tab closure, or the next access after the 24-hour retry window.",
+  },
+  {
     key: "qcai-theme",
     purpose: "Remembers the light or dark theme choice.",
     storedWhere: "This browser's local storage",

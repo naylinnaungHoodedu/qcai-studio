@@ -180,6 +180,8 @@ class Settings(BaseSettings):
     # size or LFS pointer; "full" also hashes video content.
     manifest_drift_check: Literal["off", "fast", "full"] = "fast"
     spans_rate_limit: str = "30/minute"
+    tutor_provider_attempts_enabled: bool = False
+    tutor_provider_attempts_cutover: datetime | None = None
     # Phase 3 (provenance-first two-channel tutor; docs/architecture/phase3-implementation-spec.md section 6). Every
     # learner-visible change keeps today's behaviour outside development while the D-05 freeze holds.
     # Plan Phase 3 G: "two_pass_tutor MUST run shadow-only until the Phase 4 exit; zero outputs reach learners".
@@ -397,6 +399,10 @@ class Settings(BaseSettings):
             raise ValueError("GUEST_LEGACY_UPGRADE_UNTIL must include a timezone, for example 2026-11-30T00:00:00Z.")
         if self.environment.lower() != "development" and any(origin.strip() == "*" for origin in self.allowed_origins):
             raise ValueError("Wildcard ALLOWED_ORIGINS is not permitted outside development.")
+        if self.tutor_provider_attempts_cutover is not None and self.tutor_provider_attempts_cutover.utcoffset() is None:
+            raise ValueError("TUTOR_PROVIDER_ATTEMPTS_CUTOVER requires a timezone.")
+        if self.tutor_provider_attempts_enabled and not development and self.tutor_provider_attempts_cutover is None:
+            raise ValueError("Set TUTOR_PROVIDER_ATTEMPTS_CUTOVER to the UTC boundary after unfenced paid writers drained.")
         self.database_url = normalize_sqlite_database_url(self.database_url)
         return self
 

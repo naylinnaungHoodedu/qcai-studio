@@ -4,6 +4,14 @@ AC-1-7: "A committed deployment record names digest and commit; /health returns 
 
 **Run as remediation releases only.** Production is frozen (`FREEZE.md`, D-05): a rollout is a production change that needs the Platform Owner's approval and a D-05 release approval. Four rollouts ran this way on 2026-11-17 and 2026-11-18, each with a committed passing record in `deploy/records/`. Any other rollout stays blocked by DL-2 (D-02/D-31). Images are built by Cloud Build, never on a workstation. Deploy the API and the frontend together: they share `GUEST_TOKEN_SECRET`.
 
+### Paid tutor submissions at package v10 (D-30)
+
+Apply the additive Slice A migration before starting an attempt-aware API. Keep paid dispatch disabled on every stock revision before the cutover, including tagged instances and workers. Drain in-flight calls, record that UTC time and use the same timezone-aware `TUTOR_PROVIDER_ATTEMPTS_CUTOVER` on each attempt-aware revision. A database expansion alone gives a stock writer no protection against repeat charges.
+
+Once the approved API and browser are in place, `TUTOR_PROVIDER_ATTEMPTS_ENABLED=true` advertises `tutor_submission_keys=uuidv7` at `/health`. Check both chat routes with a synthetic account before opening paid traffic. An old tab receives a contained answer until refreshed. A capable tab keeps one pending submission in session storage and reuses its key and request only on an explicit retry. A completed retry returns the original response. A concurrent retry receives 409. A possibly billed turn whose answer cannot be delivered receives 503 and retains the charge and learner slot. Verify counts with the fake provider in rehearsal.
+
+For an application rollback, switch the flag off and retain the cutover. Confirm `/health` reports `replay-only`, a completed key replays, and fresh requests use the contained tutor. Keep the schema, journal, cleanup and key fingerprints. Direct traffic to a stock image only with its paid egress disabled. A ten-minute pre-dispatch lease permits recovery of a provably unsent call. The replay period is at most 24 hours and its fingerprint survives seven further days, including after personal erasure. The tutor authorization expiry still applies to new calls.
+
 ## 1. Build one commit, in Cloud Build
 Build from a clean checkout of the exact commit on `main`, so that what is uploaded is that commit:
 

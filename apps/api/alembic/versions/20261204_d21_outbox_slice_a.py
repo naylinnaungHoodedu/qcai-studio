@@ -65,8 +65,10 @@ def upgrade():
             LINKS,
             sa.Column("replay_id", sa.Integer(), sa.ForeignKey("tutor_turn_idempotency.id", ondelete="CASCADE"),
                       primary_key=True, autoincrement=False),
-            sa.Column("attempt_id", sa.String(36), sa.ForeignKey(f"{ATTEMPTS}.id"), nullable=False),
+            sa.Column("attempt_id", sa.String(36), sa.ForeignKey(f"{ATTEMPTS}.id"), nullable=True),
+            sa.Column("principal_provider", sa.String(16), nullable=False),
             sa.Column("route", sa.String(32), nullable=False),
+            sa.Column("lease_until", sa.DateTime(timezone=True)),
             sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
             sa.UniqueConstraint("attempt_id", name="uq_tutor_provider_replay_attempt"),
         )

@@ -16,13 +16,15 @@ from app.services.tutor_orchestrator import TutorOrchestrator
 from test_claude_tutor import FakeAnthropicClient, GROUNDED, OPEN, QUESTION, _service, _user, answer_payload, final_message
 
 
-def submission_key() -> str:
-    milliseconds = int(datetime.now(UTC).timestamp() * 1000)
+def submission_key(at: datetime | None = None) -> str:
+    milliseconds = int((at or datetime.now(UTC)).timestamp() * 1000)
     return str(UUID(int=(milliseconds << 80) | (7 << 76) | (randbits(12) << 64) | (2 << 62) | randbits(62)))
 
 
 @pytest.fixture
 def grounded_api(monkeypatch):
+    # These requests share TestClient's address. Keep the actual per-learner and budget counters active.
+    monkeypatch.setattr(assistant_route.limiter, "enabled", False)
     monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "true")
     get_settings.cache_clear()
     settings = Settings(model_egress_providers=OPEN.model_egress_providers,
@@ -35,6 +37,10 @@ def grounded_api(monkeypatch):
     service = _service(settings=settings, client=fake, claude=authorization)
     monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: TutorOrchestrator(service, settings))
     user = _user()
+    from app.core.db import SessionLocal
+    from app.db_models import UserAccount
+    with SessionLocal.begin() as db:
+        db.add(UserAccount(user_id=user.user_id, email=user.user_id + "@example.invalid", password_hash="unused", role="learner"))
     monkeypatch.setitem(app.dependency_overrides, assistant_route.get_current_user, lambda: user)
     try:
         with TestClient(app) as client:
@@ -45,9 +51,13 @@ def grounded_api(monkeypatch):
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again(grounded_api, monkeypatch, route):
+    from app.gateway import claude_tutor as ct
+
     client, provider = grounded_api
     headers = {"Idempotency-Key": submission_key()}
     payload = {"message": QUESTION}
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
 
     def fail_publication(*_args, **_kwargs):
         raise HTTPException(status_code=503, detail="Injected publication failure")
@@ -60,12 +70,399 @@ def test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again(groun
     retry = client.post(route, json=payload, headers=headers)
     assert len(provider.calls) == 1, "a local publication retry repeated an already paid request"
     assert retry.status_code == 503
+    principal, (state, settlement, slot, reserved, actual), moves = attempt_record(headers["Idempotency-Key"])
+    assert (state, settlement, slot) == ("publication_blocked", "actual", "counted")
+    assert budget.snapshot()["spent_today"] - before == actual
+    assert moves == [("reserve", reserved, 1), ("settle", actual - reserved, 0)]
+    turns = ct.PrincipalTurns(30)
+    assert turns.storage.get(turns.key(principal, datetime.now(UTC))) == 1
+    assert client.get("/assistant/threads").json() == []
 
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_an_old_tab_without_a_submission_key_receives_containment(grounded_api, route):
     client, provider = grounded_api
-    response = client.post(route, json={"message": QUESTION})
+    payload = {"message": QUESTION}
+    if route == "/assistant/chat":
+        payload.update(thread_id=None, lesson_slug=None, page_path="/", top_k=4,
+                       history=[{"role": "user", "content": QUESTION}])
+    response = client.post(route, json=payload)
     assert response.status_code == 200
     assert not provider.calls, "a browser without the new key still used the paid gateway"
     assert response.json()["provider"] == "none"
+    assert response.headers["x-tutor-submission-status"] == "refresh-required"
+
+
+
+def attempt_record(key):
+    from sqlalchemy import select
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAccountingMovement as Movement, TutorProviderAttempt as Attempt
+    from app.db_models import TutorProviderReplayLink as Link, TutorTurnIdempotency as Replay
+    from app.services.turn_idempotency import key_sha256
+
+    with SessionLocal() as db:
+        row = db.scalars(select(Replay).where(Replay.key_sha256 == key_sha256(key))).one()
+        link = db.get(Link, row.id)
+        attempt = db.get(Attempt, link.attempt_id) if link.attempt_id else None
+        if attempt is None:
+            return row.user_id, None, []
+        postings = db.scalars(select(Movement).where(Movement.attempt_id == attempt.id).order_by(Movement.kind)).all()
+        return row.user_id, (attempt.state, attempt.settlement_state, attempt.slot_state,
+                             attempt.reserved_micro_usd, attempt.reported_micro_usd), [
+            (item.kind, item.micro_usd_delta, item.slot_delta) for item in postings
+        ]
+
+
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_completed_send_replays_exact_bytes_and_charges_once(grounded_api, route):
+    from app.gateway import claude_tutor as ct
+
+    client, provider = grounded_api
+    key = submission_key()
+    headers = {"Idempotency-Key": key}
+    payload = {"message": QUESTION}
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    original = client.post(route, json=payload, headers=headers)
+    retry = client.post(route, json=payload, headers=headers)
+    assert original.status_code == retry.status_code == 200
+    assert original.json()["provider"] == "anthropic" and retry.content == original.content
+    assert retry.headers["Idempotent-Replayed"] == "true"
+    assert retry.headers["x-assistant-model"] == original.headers["x-assistant-model"]
+    principal, (state, settled, slot, reserved, actual), movements = attempt_record(key)
+    assert (state, settled, slot) == ("completed", "actual", "counted")
+    assert movements == [("reserve", reserved, 1), ("settle", actual - reserved, 0)]
+    assert len(provider.calls) == 1 and budget.snapshot()["spent_today"] - before == actual
+    assert key not in repr(provider.calls) and principal not in repr(provider.calls)
+    turns = ct.PrincipalTurns(GROUNDED.principal_daily_turns)
+    assert turns.storage.get(turns.key(principal, datetime.now(UTC))) == 1
+    assert client.post(route, json={"message": "What is QUBO?"}, headers=headers).status_code == 422
+    other = "/assistant/chat" if route == "/tutor/turns" else "/tutor/turns"
+    assert client.post(other, json=payload, headers=headers).status_code == 422
+    assert len(provider.calls) == 1
+
+
+def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch):
+    client, provider = grounded_api
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    get_settings.cache_clear()
+    assert client.get("/health").json()["tutor_submission_keys"] == "uuidv7"
+    headers = {"Idempotency-Key": submission_key()}
+    payload = {"message": QUESTION}
+    original = client.post("/assistant/chat", json=payload, headers=headers)
+    assert original.status_code == 200 and original.json()["provider"] == "anthropic"
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "false")
+    get_settings.cache_clear()
+    assert client.get("/health").json()["tutor_submission_keys"] == "replay-only"
+    replay = client.post("/assistant/chat", json=payload, headers=headers)
+    assert replay.status_code == 200 and replay.content == original.content and len(provider.calls) == 1
+    for route in ("/assistant/chat", "/tutor/turns"):
+        for fresh_headers in ({}, {"Idempotency-Key": submission_key()}):
+            contained = client.post(route, json=payload, headers=fresh_headers)
+            assert contained.status_code == 200 and contained.json()["provider"] == "none"
+    assert len(provider.calls) == 1
+
+
+def test_unknown_stream_keeps_one_hold_and_no_generated_answer(grounded_api):
+    from app.gateway import claude_tutor as ct
+
+    client, provider = grounded_api
+    provider.outcomes[:] = [RuntimeError("Synthetic lost response after opening the stream")]
+    key = submission_key()
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    for _ in range(2):
+        response = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": key})
+        assert response.status_code == 503 and "answer" not in response.json()
+    principal, (state, settled, slot, reserve, actual), moves = attempt_record(key)
+    assert (state, settled, slot, actual) == ("uncertain", "held", "counted", None)
+    assert moves == [("reserve", reserve, 1)]
+    assert budget.snapshot()["spent_today"] - before == reserve and len(provider.calls) == 1
+    turns = ct.PrincipalTurns(30)
+    assert turns.storage.get(turns.key(principal, datetime.now(UTC))) == 1
+
+
+def test_quota_fault_rolls_back_money_slot_and_journal_together(grounded_api, monkeypatch):
+    from app.core.rate_limit_storage import DatabaseStorage
+    from app.gateway import claude_tutor as ct
+
+    client, provider = grounded_api
+    key = submission_key()
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    take = DatabaseStorage.take_bounded_in
+
+    def fail_after_increment(self, *args):
+        assert take(self, *args)
+        raise RuntimeError("Injected failure inside the quota transaction")
+
+    monkeypatch.setattr(DatabaseStorage, "take_bounded_in", fail_after_increment)
+    response = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": key})
+    assert response.status_code == 200 and response.json()["provider"] == "none"
+    principal, attempt, moves = attempt_record(key)
+    assert attempt is None and not moves and not provider.calls
+    assert budget.snapshot()["spent_today"] == before
+    turns = ct.PrincipalTurns(30)
+    assert turns.storage.get(turns.key(principal, datetime.now(UTC))) == 0
+
+
+def test_another_authenticated_subject_cannot_replay(grounded_api, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.db_models import UserAccount
+
+    client, provider = grounded_api
+    headers = {"Idempotency-Key": submission_key()}
+    assert client.post("/assistant/chat", json={"message": QUESTION}, headers=headers).status_code == 200
+    other = _user()
+    with SessionLocal.begin() as db:
+        db.add(UserAccount(user_id=other.user_id, email=other.user_id + "@example.invalid", password_hash="unused", role="learner"))
+    monkeypatch.setitem(app.dependency_overrides, assistant_route.get_current_user, lambda: other)
+    result = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
+    assert result.status_code == 410 and "answer" not in result.json() and len(provider.calls) == 1
+
+
+def test_loss_after_delivery_commit_replays_the_committed_body(grounded_api, monkeypatch):
+    client, provider = grounded_api
+    key = submission_key()
+    headers = {"Idempotency-Key": key}
+
+    def fail_followup(*args):
+        raise RuntimeError("Lost HTTP acknowledgement after the turn committed")
+
+    with monkeypatch.context() as lost:
+        lost.setattr(assistant_route, "run_turn_followups", fail_followup)
+        first = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
+    assert first.status_code == 503
+    retry = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
+    assert retry.status_code == 200 and retry.headers["Idempotent-Replayed"] == "true"
+    assert retry.json()["provider"] == "anthropic" and len(provider.calls) == 1
+    assert attempt_record(key)[1][:3] == ("completed", "actual", "counted")
+
+
+def test_failure_before_stream_releases_both_holds(grounded_api, monkeypatch):
+    from app.gateway import claude_tutor as ct
+
+    client, provider = grounded_api
+    key = submission_key()
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+
+    attempts = []
+
+    def fail_before_open(*args):
+        attempts.append(1)
+        raise RuntimeError("The test transport failed before opening a stream")
+
+    # The service holds a bound factory already; fail the worker before dispatch.open().
+    stream = ct._run_with_deadline
+
+    def failed_client(factory, secret, request, deadline, dispatch, refusal):
+        return stream(fail_before_open, secret, request, deadline, dispatch, refusal)
+
+    monkeypatch.setattr(ct, "_run_with_deadline", failed_client)
+    response = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": key})
+    assert response.status_code == 200 and response.json()["provider"] == "none" and not provider.calls
+    assert attempts == [1]
+    principal, state, moves = attempt_record(key)
+    assert state[:3] == ("completed", "released", "released")
+    assert moves == [("release", -state[3], -1), ("reserve", state[3], 1)]
+    assert budget.snapshot()["spent_today"] == before
+    turns = ct.PrincipalTurns(30)
+    assert turns.storage.get(turns.key(principal, datetime.now(UTC))) == 0
+
+
+def test_submission_windows_and_cutover_refuse_without_call(grounded_api, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderKeyTombstone
+    from app.services.provider_attempts import WINDOW, FUTURE_SKEW, issued_at
+    from app.services.turn_idempotency import key_sha256
+
+    client, provider = grounded_api
+    now = datetime.now(UTC)
+    k = submission_key()
+    seen = issued_at(k, now)
+    assert seen is not None
+    for clock, expected in ((seen + WINDOW, 410), (seen - FUTURE_SKEW - timedelta(seconds=1), 422)):
+        with pytest.raises(HTTPException) as exc:
+            issued_at(k, clock)
+        assert exc.value.status_code == expected
+    with pytest.raises(HTTPException) as exc:
+        issued_at(k.upper(), now)
+    assert exc.value.status_code == 422
+
+    old = str(UUID(int=((int((now - timedelta(days=9)).timestamp() * 1000)) << 80) |
+                       (7 << 76) | (randbits(12) << 64) | (2 << 62) | randbits(62)))
+    for route in ("/assistant/chat", "/tutor/turns"):
+        result = client.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": old})
+        assert result.status_code == 410
+    with SessionLocal() as db:
+        assert db.get(TutorProviderKeyTombstone, key_sha256(old)) is None
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (now + timedelta(seconds=15)).isoformat())
+    get_settings.cache_clear()
+    assert client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": k}).status_code == 410
+    assert not provider.calls
+
+
+def test_pre_send_lease_transfers_once_and_preserves_first_seen(grounded_api):
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAttempt, TutorTurnIdempotency
+    from app.gateway import claude_tutor as ct
+    from app.schemas import AssistantChatRequest
+    from app.services import provider_attempts as pa
+    from app.services.ledger import _utc
+
+    client, _ = grounded_api
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key()
+    now = datetime.now(UTC)
+    later = now + pa.LEASE + timedelta(seconds=1)
+    payload = AssistantChatRequest(message=QUESTION)
+    budget = ct.default_budget(GROUNDED)
+    turns = ct.PrincipalTurns(1)
+    with SessionLocal() as db:
+        first = pa.claim(db, user, key, pa.issued_at(key, now), "/assistant/chat", payload, None, now, get_settings())
+    assert first.reserve(budget, turns, 327, now, 3600) is None
+    with SessionLocal() as db, pytest.raises(HTTPException) as live:
+        pa.claim(db, user, key, pa.issued_at(key, now), "/assistant/chat", payload, None, now, get_settings())
+    assert live.value.status_code == 409
+    with pytest.raises(HTTPException) as expired_owner:
+        first.dispatch(later)
+    assert expired_owner.value.status_code == 409
+    with SessionLocal() as db:
+        second = pa.claim(db, user, key, pa.issued_at(key, later), "/assistant/chat", payload, None, later, get_settings())
+        row = db.get(TutorTurnIdempotency, second.replay_id)
+        assert _utc(row.created_at) == now and second.expires == first.expires
+    assert second.generation == 2 and second.attempt_id == first.attempt_id
+    with pytest.raises(HTTPException):
+        first.dispatch(later)
+    assert second.reserve(budget, turns, 327, later, 3000) is None
+    assert second.dispatch(later)
+    first.account(budget, turns, "unsent", 0)
+    with SessionLocal() as db:
+        assert db.get(TutorProviderAttempt, second.attempt_id).state == "dispatch_possible"
+    second.account(budget, turns, "unsent", 0)
+    second.account(budget, turns, "unsent", 0)
+    assert attempt_record(key)[2] == [("release", -327, -1), ("reserve", 327, 1)]
+    assert turns.storage.get(turns.key(user.user_id, now)) == 0
+
+
+def test_recovered_pre_send_reservation_is_refunded_if_gate_has_closed(grounded_api, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAttempt
+    from app.gateway import claude_tutor as ct
+    from app.schemas import AssistantChatRequest
+    from app.services import provider_attempts as pa
+
+    client, provider = grounded_api
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key()
+    now = datetime.now(UTC)
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    with SessionLocal() as db:
+        owner = pa.claim(db, user, key, pa.issued_at(key, now), "/assistant/chat",
+                         AssistantChatRequest(message=QUESTION), None, now, get_settings())
+    assert owner.reserve(budget, ct.PrincipalTurns(30), 100, now, 3600) is None
+    with SessionLocal.begin() as db:
+        db.get(TutorProviderAttempt, owner.attempt_id).lease_until = now - timedelta(seconds=1)
+    monkeypatch.setattr(ct, "closed_reason", lambda *args, **kwargs: "kill_switch")
+    result = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": key})
+    assert result.status_code == 200 and result.json()["provider"] == "none" and not provider.calls
+    assert budget.snapshot()["spent_today"] == before
+    assert attempt_record(key)[2] == [("release", -100, -1), ("reserve", 100, 1)]
+
+
+@pytest.mark.parametrize("operation", ["erase", "expire"])
+def test_unsent_hold_is_released_before_erasure_or_expiry(grounded_api, operation):
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAttempt, TutorProviderKeyTombstone
+    from app.gateway import claude_tutor as ct
+    from app.schemas import AssistantChatRequest
+    from app.services import provider_attempts as pa
+    from app.services.erasure import erase_user
+    from app.services.retention import run_retention_cleanup
+    from app.services.turn_idempotency import key_sha256
+
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key()
+    now = datetime.now(UTC)
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    turns = ct.PrincipalTurns(30)
+    with SessionLocal() as db:
+        owner = pa.claim(db, user, key, pa.issued_at(key, now), "/assistant/chat",
+                         AssistantChatRequest(message=QUESTION), None, now, get_settings())
+    assert owner.reserve(budget, turns, 123, now, 3600) is None
+    with SessionLocal() as db:
+        if operation == "erase":
+            erase_user(db, user.user_id)
+            db.commit()
+        else:
+            run_retention_cleanup(db, owner.expires)
+        record = db.get(TutorProviderAttempt, owner.attempt_id)
+        assert record.state in ("unsent", "publication_blocked") and record.settlement_state == "released"
+        assert db.get(TutorProviderKeyTombstone, key_sha256(key)) is not None
+    assert budget.snapshot()["spent_today"] == before
+    assert turns.storage.get(turns.key(user.user_id, now)) == 0
+
+
+def test_erasure_during_generation_cannot_publish_the_paid_reply(grounded_api, monkeypatch):
+    from sqlalchemy import func, select
+    from app.core.db import SessionLocal
+    from app.db_models import QAInteraction, TutorProviderAttempt, TutorProviderKeyTombstone
+    from app.db_models import TutorProviderReplayLink, TutorThread, TutorTurnIdempotency
+    from app.services.erasure import erase_user
+    from app.services.turn_idempotency import key_sha256
+
+    client, provider = grounded_api
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    key = submission_key()
+    key_digest = key_sha256(key)
+    seen = []
+    original_stream = provider.beta.messages.stream
+
+    def erase_before_reply(**request):
+        with SessionLocal.begin() as db:
+            seen.append(db.scalar(select(TutorProviderReplayLink.attempt_id).join(
+                TutorTurnIdempotency, TutorTurnIdempotency.id == TutorProviderReplayLink.replay_id
+            ).where(TutorTurnIdempotency.key_sha256 == key_digest)))
+            erase_user(db, user.user_id)
+        return original_stream(**request)
+
+    monkeypatch.setattr(provider.beta.messages, "stream", erase_before_reply)
+    headers = {"Idempotency-Key": key}
+    for _ in range(2):
+        response = client.post("/assistant/chat", json={"message": QUESTION}, headers=headers)
+        assert response.status_code == 401 and "answer" not in response.json()
+    assert len(provider.calls) == len(seen) == 1
+    with SessionLocal() as db:
+        assert db.get(TutorProviderKeyTombstone, key_digest) is not None
+        assert db.get(TutorProviderAttempt, seen[0]).settlement_state == "actual"
+        for table in (QAInteraction, TutorTurnIdempotency, TutorThread):
+            assert db.scalar(select(func.count()).select_from(table).where(table.user_id == user.user_id)) == 0
+
+
+def test_unused_prior_day_hold_returns_to_its_original_day(grounded_api):
+    from app.core.db import SessionLocal
+    from app.gateway import claude_tutor as ct
+    from app.schemas import AssistantChatRequest
+    from app.services import provider_attempts as pa
+
+    user = app.dependency_overrides[assistant_route.get_current_user]()
+    start = datetime.now(UTC).replace(hour=23, minute=58, second=0, microsecond=0)
+    later = start + timedelta(minutes=12)
+    key = submission_key(start)
+    payload = AssistantChatRequest(message=QUESTION)
+    budget = ct.default_budget(GROUNDED)
+    before = budget.snapshot()["spent_today"]
+    turns = ct.PrincipalTurns(30)
+    with SessionLocal() as db:
+        owner = pa.claim(db, user, key, start, "/assistant/chat", payload, None, start, get_settings())
+    assert owner.reserve(budget, turns, 432, start, 3600) is None
+    with SessionLocal() as db:
+        recovery = pa.claim(db, user, key, start, "/assistant/chat", payload, None, later, get_settings())
+    assert recovery.reserve(budget, turns, 432, later, 3600) == "reservation_changed"
+    assert budget.snapshot()["spent_today"] == before
+    assert attempt_record(key)[2] == [("release", -432, -1), ("reserve", 432, 1)]
+    assert turns.storage.get(turns.key(user.user_id, start)) == turns.storage.get(turns.key(user.user_id, later)) == 0

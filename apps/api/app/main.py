@@ -685,8 +685,14 @@ def healthcheck():
     # `commit` lets a deployment record be checked against what actually serves (AC-1-7).
     # P2-12-D-18: "claude_tutor": "grounded" only while a tutor turn may wait for Claude (the web proxy then waits 45 s
     # for a tutor turn); absent otherwise, so with the mode off this body is unchanged.
+    policy = get_settings()
+    submission = {}
+    if policy.tutor_provider_attempts_enabled:
+        submission["tutor_submission_keys"] = "uuidv7"
+    elif policy.tutor_provider_attempts_cutover is not None:
+        submission["tutor_submission_keys"] = "replay-only"
     return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha,
-            **claude_tutor.health_report()}
+            **claude_tutor.health_report(), **submission}
 
 
 def _build_fields() -> dict:

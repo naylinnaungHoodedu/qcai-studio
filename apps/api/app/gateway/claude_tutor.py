@@ -104,6 +104,7 @@ from typing import Any, Literal
 from app.core.claude_tutor_settings import FALLBACK_PRICES, PRICES, ClaudeTutorSettings, get_claude_tutor_settings
 from app.core.structured_logging import FIELDS
 from app.gateway.secrets import EnvironmentSecretStore, SecretStore
+from app.services import provider_attempts
 
 LOGGER = logging.getLogger("qcai.gateway")
 
@@ -658,6 +659,11 @@ def answer(
 
 
 def _answer(question, passages, *, principal, settings, claude, secrets, client_factory, budget, turns, now, started, earlier=""):
+    owner = provider_attempts.current.get()
+    if getattr(settings, "tutor_provider_attempts_cutover", None) is not None and not settings.tutor_provider_attempts_enabled:
+        return None
+    if getattr(settings, "tutor_provider_attempts_enabled", False) and (owner is None or owner.writer.identifier != principal):
+        return None
     began = time.monotonic()
     if started is None:
         started = _turn_started.get()
@@ -681,16 +687,13 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     gated = time.monotonic()
     request = build_request(question, passages, claude, earlier)
     turns = turns if turns is not None else PrincipalTurns(claude.principal_daily_turns)
-    if not turns.available(principal, now):
+    if owner is None and not turns.available(principal, now):
         _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
         return None
     budget = budget if budget is not None else default_budget(claude)
     reserved = reservation_micro_usd(request)
-    charge = budget.reserve_charge(reserved)
-    if charge is None:
-        _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
-        return None
-    token = uuid.uuid4().hex  # names this turn's take, so only this turn can give it back
+    charge = None
+    token = uuid.uuid4().hex
 
     def give_back_turn() -> None:
         try:
@@ -699,18 +702,29 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             LOGGER.warning("Claude tutor turn not given back", extra={FIELDS: {
                 "event": "claude_tutor.failed", "error": type(exc).__name__}})
 
-    try:
-        taken = turns.take(principal, now, token)
-    except BaseException:
-        # A counter fault after the reservation, before or after the counter changed (a lost acknowledgement): nothing
-        # was sent, so the money goes back, and the turn too if it was taken (answer() logs the fault).
-        budget.release(reserved, charge)
-        give_back_turn()
-        raise
-    if not taken:
-        budget.release(reserved, charge)
-        _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
-        return None
+    if owner is not None:
+        reason = owner.reserve(budget, turns, reserved, now, _seconds_to_midnight(now))
+        if reason is not None:
+            _log({"mode": claude.mode, "decision": "none", "reason": reason})
+            return None
+    else:
+        charge = budget.reserve_charge(reserved)
+        if charge is None:
+            _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
+            return None
+
+        try:
+            taken = turns.take(principal, now, token)
+        except BaseException:
+            # A counter fault after the reservation, before or after the counter changed (a lost acknowledgement): nothing
+            # was sent, so the money goes back, and the turn too if it was taken (answer() logs the fault).
+            budget.release(reserved, charge)
+            give_back_turn()
+            raise
+        if not taken:
+            budget.release(reserved, charge)
+            _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
+            return None
     deadline = turn_began + STREAM_DEADLINE_SECONDS
 
     def refusal() -> str | None:
@@ -732,8 +746,11 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             if given:
                 return
             given.append(True)
-        budget.release(reserved, charge)
-        give_back_turn()
+        if owner is not None:
+            owner.account(budget, turns, "unsent", 0)
+        else:
+            budget.release(reserved, charge)
+            give_back_turn()
 
     state: dict[str, _Dispatch] = {}
     try:
@@ -746,8 +763,19 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             unsent()
             _log({"mode": claude.mode, "decision": "none", "reason": reason})
             return None
+        worker_refusal = refusal
+        if owner is not None:
+            if not owner.dispatch(_utc_now()):
+                unsent()
+                return None
+
+            def worker_refusal():
+                if not owner.permits_stream(_utc_now()):
+                    return "submission_closed"
+                return refusal()
+
         return _call(request, passages, claude=claude, key=key, client_factory=client_factory or default_client,
-                     budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=refusal, unsent=unsent,
+                     budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=worker_refusal, unsent=unsent,
                      state=state, before_gates_ms=int((began - turn_began) * 1000),
                      budget_ms=int((time.monotonic() - gated) * 1000))
     except BaseException:
@@ -875,6 +903,7 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
     if unsent is None:
         def unsent() -> None:
             budget.release(reserved, charge)
+    owner = provider_attempts.current.get()
     entered = time.monotonic()
     try:
         import anthropic
@@ -936,6 +965,8 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
         sent = dispatch.cancel()
         if not sent:
             unsent()  # the reservation and the learner's turn
+        elif owner is not None:
+            owner.account(budget, None, "unbilled" if refund else "uncertain", 0 if refund else None)
         elif refund:
             budget.release(reserved, charge)
         if error == "deadline" and not sent:
@@ -945,7 +976,11 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
         return None
     outcome = parse_final(message, passages)
     cost = actual_micro_usd(message, request["model"])
-    if cost is not None and cost < reserved:
+    if owner is not None:
+        owner.account(budget, None, "settled" if cost is not None else "uncertain", cost)
+        if cost is not None and cost > reserved:
+            outcome = ClaudeOutcome("abstain", "accounting_overrun", outcome.model)
+    elif cost is not None and cost < reserved:
         budget.release(reserved - cost, charge)
     elif cost is not None and cost > reserved:
         # An accounting overrun (the reservation is meant to be the worst case): record the excess on the charged day,

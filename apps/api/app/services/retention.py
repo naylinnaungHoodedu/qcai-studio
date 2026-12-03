@@ -52,6 +52,9 @@ def utc_now() -> datetime:
 def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str, int]:
     """Apply every retention rule once and return the rows deleted per table."""
     now = now or utc_now()
+    from app.services.provider_attempts import retire_expired_attempts
+
+    retire_expired_attempts(db, now)
     counts: dict[str, int] = {}
 
     def record(table: str, deleted: int | None) -> None:

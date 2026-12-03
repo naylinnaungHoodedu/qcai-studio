@@ -597,8 +597,10 @@ class TutorProviderReplayLink(Base):
     __table_args__ = (UniqueConstraint("attempt_id", name="uq_tutor_provider_replay_attempt"),)
 
     replay_id: Mapped[int] = mapped_column(ForeignKey("tutor_turn_idempotency.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
-    attempt_id: Mapped[str] = mapped_column(ForeignKey("tutor_provider_attempts.id"))
+    attempt_id: Mapped[str | None] = mapped_column(ForeignKey("tutor_provider_attempts.id"))
+    principal_provider: Mapped[str] = mapped_column(String(16))
     route: Mapped[str] = mapped_column(String(32))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
