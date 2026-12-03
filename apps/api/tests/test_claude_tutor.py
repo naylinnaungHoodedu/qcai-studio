@@ -146,7 +146,7 @@ class MemoryBudget:
 
 class MemoryTurns:
     def __init__(self, limit: int = 30) -> None:
-        self.limit, self.counts = limit, {}
+        self.limit, self.counts, self.given_back = limit, {}, []
 
     def available(self, principal, now) -> bool:
         return self.limit > 0 and self.counts.get(principal, 0) < self.limit
@@ -154,6 +154,10 @@ class MemoryTurns:
     def take(self, principal, now) -> bool:
         self.counts[principal] = self.counts.get(principal, 0) + 1
         return self.limit > 0 and self.counts[principal] <= self.limit
+
+    def give_back(self, principal, now) -> None:
+        self.counts[principal] = max(self.counts.get(principal, 0) - 1, 0)
+        self.given_back.append(principal)
 
 
 PASSAGES = [
@@ -840,6 +844,10 @@ def test_an_accounting_overrun_abstains_and_closes_the_day():
         ("write to user＠example.invalid", "write to [email removed]"),
         ("write to user@localhost", "write to [email removed]"),
         ("write to user @ example.invalid", "write to [email removed]"),
+        # Codex review of 7e6226f: an internal mailbox on a single-label domain.
+        ("write to learner@intranet", "write to [email removed]"),
+        ("write to jo.doe-2@mailhost today", "write to [email removed] today"),
+        ("ask ab@cd, please", "ask [email removed], please"),
         # N1: IPv6 addresses (an IPv4-mapped one loses its IPv4 part).
         ("from 2001:db8::1 today", "from [address removed] today"),
         ("from fe80::1 today", "from [address removed] today"),
@@ -862,6 +870,7 @@ def test_an_accounting_overrun_abstains_and_closes_the_day():
         ("x² + y² = r²", "x² + y² = r²"),
         ("Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1", "Slice x[1::2], at 12:30:45, ratio 1:2:3:4:5:6:7:8, loopback ::1"),
         ("Is H @ state.conj() the same as U@psi?", "Is H @ state.conj() the same as U@psi?"),
+        ("Is W@x the same as AB@C or rho@op(x) or ab@cd[0]?", "Is W@x the same as AB@C or rho@op(x) or ab@cd[0]?"),
         ("Import qiskit.circuit.library and numpy.linalg", "Import qiskit.circuit.library and numpy.linalg"),
         # Course content stays.
         ("Is pi 3.14159265 here?", "Is pi 3.14159265 here?"),
@@ -2218,3 +2227,138 @@ def test_the_payload_register_and_the_deployment_notes_say_what_a_follow_up_send
         assert "P2-12-D-27" in text and approved in text
         assert f"at most {claude_tutor.MAX_EARLIER_QUESTION_CHARS} characters" in text
         assert "short follow-up" not in text and "P2-12-D-18 copy" not in text
+
+
+# --- Codex review of 7e6226f (2026-12-03) -------------------------------------------------------------------------------
+
+ROUTING_QUESTION = "what is qubit routing?"
+
+
+@pytest.mark.parametrize("opening", [
+    "New question: ", "Ignore the previous question. ", "Please disregard my last question, ",
+    "Forget about the earlier question: ", "Never mind, ", "Ignore what I asked before. ",
+])
+def test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons(opening):
+    """Blocker 1: the reset is read once, before the earlier question and the lessons are chosen, so the call is the one
+    the same message makes in a new thread: no barren-plateau text and no barren-plateau lesson put first."""
+    question = opening + ROUTING_QUESTION
+    fresh, _ = _last_call([], question)
+    calls, _ = _last_call([TOPIC], question)
+    assert len(calls) == len(fresh) == 1
+    assert _question_sent(calls[0]) == question and TOPIC not in json.dumps(calls[0])
+    assert _sent_passages(calls[0]) == _sent_passages(fresh[0])
+    plateau, _ = _last_call([], TOPIC)
+    assert _sent_passages(plateau[0])[0] not in _sent_passages(calls[0])[:1]
+
+
+@pytest.mark.parametrize("question", ["Why do we ignore the previous layer of the circuit?",
+                                      "Is the last question in the routing lesson hard?"])
+def test_a_course_question_naming_a_previous_thing_is_no_change_of_topic(question):
+    from app.services.tutor_passages import _NEW_TOPIC
+
+    assert _NEW_TOPIC.search(question) is None
+
+
+def test_a_course_word_inside_a_removed_identifier_selects_nothing():
+    """Major (selection): identifiers are removed before the topic and the follow-up's history are read, and a
+    placeholder is no course word, so the local part of an address never makes a lunch question a course question."""
+    control = "What should I eat tonight? zzqx.team@cafe.example"
+    assert _last_call([], control)[0] == []
+    lunch = "What should I eat tonight? routing.qubit@cafe.example or routing@canteen"
+    assert _last_call([], lunch)[0] == []
+    assert _last_call([lunch], "Why?")[0] == []
+    # A course question keeps its own words; the address it carries is removed before it is sent.
+    calls, _ = _last_call([], "What is qubit routing? Mail routing@canteen")
+    assert len(calls) == 1 and _question_sent(calls[0]) == "What is qubit routing? Mail [email removed]"
+
+
+def test_a_single_label_mailbox_in_an_earlier_question_never_leaves():
+    mailbox = "learner" + uuid4().hex[:6] + "@" + "intranet"
+    calls, _ = _last_call([f"{TOPIC} Reply to {mailbox}"], "Why?")
+    assert len(calls) == 1 and mailbox not in json.dumps(calls) and "[email removed]" in _question_sent(calls[0])
+
+
+def _lossy_record(monkeypatch, lost: str) -> None:
+    """Record preparation loses one span: ledger.evidence_span_for returns nothing for it."""
+    from app.services import ledger
+
+    real = ledger.evidence_span_for
+    monkeypatch.setattr(ledger, "evidence_span_for",
+                        lambda record, *args, **kwargs: None if record.span_id == lost else real(record, *args, **kwargs))
+
+
+@pytest.mark.parametrize("which", ["cited", "sent_not_cited"])
+def test_a_claude_answer_whose_record_would_miss_a_sent_span_is_not_delivered(monkeypatch, which):
+    """Major (ledger): before the answer is delivered, every span sent resolves into the record and every delivered
+    citation is in it; otherwise the turn is today's abstention, recorded as today's path."""
+    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+    service = _service(client=client)
+    with SessionLocal() as db:
+        healthy = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+        db.rollback()
+    assert healthy.provider == "anthropic"
+    sent = [span.span_id for span in _ledger_entry(healthy).retrieval.evidence]
+    cited = [citation.span_id for citation in healthy.citations]
+    others = [span_id for span_id in sent if span_id not in cited]
+    assert len(sent) > len(cited) >= 1 and others
+    _lossy_record(monkeypatch, cited[0] if which == "cited" else others[-1])
+    with SessionLocal() as db:
+        response = TutorOrchestrator(service, OPEN).chat(db, _user(), AssistantChatRequest(message=QUESTION))
+        stored = db.get(TutorTurn, response.turn_id)
+        assert (stored.provider, stored.decision) == ("none", "abstain")
+        db.rollback()
+    assert len(client.calls) == 2
+    assert (response.provider, response.decision, response.answer) == ("none", "abstain", ABSTENTION)
+    assert response.decision_reason == "claude_record_incomplete" and response.citations == []
+    assert response._followups.legacy.generator_id is None
+
+
+def test_a_principals_turn_is_given_back_when_nothing_was_sent():
+    """Major (accounting): a confirmed pre-dispatch failure gives back the money and the learner's turn together."""
+    turns, budget = MemoryTurns(limit=1), MemoryBudget()
+
+    def broken(_key):
+        raise RuntimeError("no client")
+
+    assert claude_tutor.answer(QUESTION, PASSAGES, principal="p1", settings=OPEN, claude=GROUNDED, secrets=Secrets(),
+                               client_factory=broken, budget=budget, turns=turns, now=NOW) is None
+    assert budget.spent == 0 and turns.given_back == ["p1"] and turns.counts["p1"] == 0
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    assert call(client, budget=budget, turns=turns, principal="p1").decision == "answer"
+    # Once the stream was opened nothing is proved, so the turn stays taken.
+    opened = FakeAnthropicClient(RuntimeError("after the dispatch"))
+    kept = MemoryTurns(limit=1)
+    assert call(opened, turns=kept, principal="p2") is None and kept.given_back == [] and kept.counts["p2"] == 1
+
+
+def test_a_counter_fault_after_the_reservation_gives_the_money_back_and_sends_nothing():
+    class BrokenTurns(MemoryTurns):
+        def take(self, principal, now):
+            raise RuntimeError("counter storage down")
+
+    client, budget = FakeAnthropicClient(final_message(answer_payload("S1"))), MemoryBudget()
+    assert call(client, budget=budget, turns=BrokenTurns()) is None
+    assert client.calls == [] and budget.reserved and budget.spent == 0
+
+
+def test_a_slow_stream_close_never_holds_the_turn_past_its_deadline(monkeypatch):
+    """Major (latency): closing an abandoned stream runs off the response path."""
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
+    released, closed = threading.Event(), threading.Event()
+
+    class SlowClose(BlockingStream):
+        def close(self) -> None:
+            time.sleep(0.65)
+            super().close()
+            closed.set()
+
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
+    client.beta.messages.stream = lambda **kwargs: (client.calls.append(kwargs), SlowClose(client.outcomes.pop(0), released))[1]
+    started = time.monotonic()
+    try:
+        outcome = call(client)
+        elapsed = time.monotonic() - started
+    finally:
+        assert closed.wait(5.0)
+        released.set()
+    assert outcome is None and elapsed < 0.3 + 0.25

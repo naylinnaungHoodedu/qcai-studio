@@ -140,9 +140,13 @@ class TeachingAssistantService:
 
     def _claude_answer(self, *, lesson_slug: str | None, principal: str, retrieval, learner_message: str,
                        previous_messages: Sequence[str]) -> AssistantChatResponse | None:
-        selected = self.claude_passages(learner_message, lesson_slug, previous_messages)
-        earlier = tutor_passages.lesson_index(self.retrieval_engine.store).earlier_question(
-            learner_message, lesson_slug, previous_messages)
+        # The selector reads every message with its identifiers removed (claude_tutor.selection_text), so a word inside an
+        # address never selects a lesson; the earlier question sent is the learner's own, redacted again at egress.
+        question = claude_tutor.selection_text(learner_message)
+        previous = [claude_tutor.selection_text(message) for message in previous_messages]
+        selected = self.claude_passages(question, lesson_slug, previous)
+        topic = tutor_passages.lesson_index(self.retrieval_engine.store).earlier_question(question, lesson_slug, previous)
+        earlier = previous_messages[previous.index(topic)] if topic is not None else None
         outcome = claude_tutor.answer(
             " ".join(learner_message.split()),
             [passage for _, passage in selected],

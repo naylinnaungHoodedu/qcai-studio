@@ -275,6 +275,26 @@ class TutorOrchestrator:
                 generated = False
                 provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
         else:
+            contained = None
+        turn_id = f"turn-{uuid4()}"
+        claude_record: LegacyDelivery | None = None
+        if generated and self.settings.tutor_ledger_enabled:
+            # Codex review of 7e6226f: the record of a Claude answer is prepared before anything is stored or delivered,
+            # and must hold every span sent and every citation delivered (ledger.ClaudeRecordIncomplete); when it cannot,
+            # the learner gets today's abstention, recorded as today's path, never an answer whose record misses part
+            # of its evidence.
+            try:
+                claude_record = self._legacy_delivery(
+                    turn_id, candidate, _claude_ledger_view(contained), registry, provider=provider, model=model,
+                    retrieval_mode=retrieval_mode, generator_id=claude_tutor.GENERATOR_ID,
+                    retrieval=getattr(candidate, "_sent_retrieval", None))
+            except Exception as exc:  # noqa: BLE001 - withheld, not lost: the abstention is recorded instead
+                TUTOR_LOGGER.warning("Claude answer withheld: its ledger record is incomplete", extra={FIELDS: {
+                    "event": "claude_tutor.failed", "error": type(exc).__name__}})
+                generated = False
+                provider, model, retrieval_mode = "none", EXTRACTIVE_MODE, self._extractive_mode(candidate)
+                contained = ContainedAnswer(answer=ABSTENTION, decision="abstain", reason="claude_record_incomplete")
+        if contained is None:
             if candidate.provider == claude_tutor.PROVIDER:
                 # A Claude-labelled candidate that is not delivered (the mode switched off after it was written, or no
                 # validated outcome attached) is today's containment, and is labelled and recorded as today's path.
@@ -290,7 +310,6 @@ class TutorOrchestrator:
             contained = guard_contained(contained, store=self._store(), package=package, surface="tutor",
                                         disclosure_shown=self.settings.evidence_panel_enabled).contained
         record_citations("tutor", len(contained.citations), contained.dropped_unresolved, 0)
-        turn_id = f"turn-{uuid4()}"
         user_message_id = f"message-{uuid4()}"
         # Times are set here, not by the database, so the learner's turns of a thread have a strict order even
         # within one second on SQLite and within one transaction on PostgreSQL (Phase 3 spec M5): the reply follows
@@ -351,9 +370,10 @@ class TutorOrchestrator:
                 conflicts=panel_conflicts(contained, package),
             )
         response._followups = TurnFollowups(
-            legacy=self._legacy_followup(turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
-                                         provider=provider, model=model, retrieval_mode=retrieval_mode,
-                                         generator_id=claude_tutor.GENERATOR_ID if generated else None, generated=generated),
+            legacy=claude_record if generated and claude_record is not None else self._legacy_followup(
+                turn_id, candidate, _claude_ledger_view(contained) if generated else contained, registry,
+                provider=provider, model=model, retrieval_mode=retrieval_mode,
+                generator_id=claude_tutor.GENERATOR_ID if generated else None, generated=generated),
             shadow=self._shadow_followup(turn_id, thread.id, user_message_id, payload.lesson_slug, presentation_plan,
                                          legacy_decision=contained.decision, db=db, learner=user),
         )

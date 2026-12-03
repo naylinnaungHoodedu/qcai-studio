@@ -33,7 +33,10 @@ Gates, in order; the first that fails makes no call and returns None:
      reported usage after it, on the UTC day the reservation charged (a call that settles after midnight adjusts the
      day it reserved from);
   9. immediately before dispatch, gates 1-6 are read again at the current time and the overall deadline is checked: a
-     turn whose budget step crossed the expiry, or that has no time left, sends nothing and gives its reservation back.
+     turn whose budget step crossed the expiry, or that has no time left, sends nothing and gives its reservation and
+     the learner's turn back. The worker reads them again after it builds the SDK client, immediately before it opens
+     the stream (an expiry, a kill switch or a mode change during the build sends nothing), and never opens the stream
+     at or after the deadline, however late the waiting turn wakes.
 
 What is sent: the learner's question, with the one earlier question of the same thread that names its topic when it
 refers back to it (P2-12-D-27; tutor_passages.earlier_question; at most MAX_EARLIER_QUESTION_CHARS after redaction, its
@@ -54,13 +57,16 @@ server-side fallback chain runs at most MAX_ATTEMPTS models (the pinned model an
 fallback targets); each attempt is priced at the highest documented price, with every UTF-8 byte of the input as a
 token (a token is at least one byte) plus framing, and the full max_tokens of output. A message without usage keeps the
 whole reservation. A call that fails, or whose deadline passes, before its stream is opened (a client build that fails
-or takes too long) sent nothing and gives its reservation back; one whose stream was opened keeps it. A reported cost above the reservation is an accounting overrun: the excess is recorded on the
+or takes too long, a gate found closed after it, a fault of the learner's turn counter after the reservation) sent
+nothing and gives its reservation back, and the learner's turn with it; one whose stream was opened keeps both. A
+reported cost above the reservation is an accounting overrun: the excess is recorded on the
 charged day, that day is closed for the registry (DatabaseBudget.overrun), and the turn abstains instead of delivering.
 
 The whole call runs in a worker thread that the caller waits for at most until the overall deadline
 (STREAM_DEADLINE_SECONDS after the API received the turn's request, turn_clock, so retrieval and thread work before the
 call shorten the wait; under the web proxy's 45 s for the whole turn): a stream that blocks before or
-between events is abandoned when the deadline passes (closed when possible; a late result is discarded), whatever the
+between events is abandoned when the deadline passes (closed when possible, in a thread of its own so a slow close never
+holds the turn; a message finished after the deadline is discarded), whatever the
 SDK's own timeouts (20 s per read, 5 s to connect, no retry) would have allowed. The response is read in this order:
 stop_reason "refusal" (the whole fallback chain declined; stop_details.category is logged) abstains, "max_tokens"
 abstains, anything other than "end_turn" abstains, and only an end_turn's text is parsed. Every SDK error (timeout,
@@ -183,10 +189,16 @@ _CREDENTIAL_PARAM = re.compile(
 # letters not followed by "(" (user @ example.invalid, but not the matrix product "H @ state.conj()"). The text is
 # NFKC-normalised first, so a full-width at sign (U+FF20) is an "@". A matrix product written without spaces, "A@B.T",
 # is taken for an address: over-removal is the safe side.
+# An internal mailbox on a single-label domain ("learner@intranet") is an address too when both sides have two or more
+# characters and the domain is not called or indexed ("rho@op(x)", "ab@cd[0]"); a one-letter side ("U@psi", "W@x",
+# "AB@C") is read as a matrix product.
 _EMAIL = re.compile(
     r"[\w.%+\-]+@(?:[\w\-]+(?:\.[\w\-]+)+|localhost\b)"
+    r"|(?<![\w.%+\-])[\w.%+\-]{2,}@[^\W\d_][\w\-]++(?![(\[])"
     r"|[\w.%+\-]*\w\s+@\s+[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}\b(?!\()"
 )
+# The placeholders _redact puts in place of what it removes.
+PLACEHOLDERS = re.compile(r"\[(?:link|credential|email|key|address|number) removed\]")
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]?\d)")
 # An IPv6 candidate (validated by the ipaddress module in _ipv6): two to seven colons between hex groups.
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
@@ -260,6 +272,13 @@ def redact_identifiers(text: str) -> str:
     normalised = unicodedata.normalize("NFKC", text)
     redacted = _redact(normalised)
     return text if redacted == normalised else redacted
+
+
+def selection_text(text: str) -> str:
+    """A learner message as the lesson selector reads it: redact_identifiers first, then each placeholder removed, so no
+    word of an identifier (the local part of an address) and no word of a placeholder ("email", "key", "address") is
+    taken for a course word, in the message or in an earlier one."""
+    return PLACEHOLDERS.sub(" ", redact_identifiers(text))
 
 
 def quiet_sdk_loggers() -> None:
@@ -511,6 +530,13 @@ class PrincipalTurns:
     def take(self, principal: str, now: datetime) -> bool:
         return self.limit > 0 and self.storage.incr(self.key(principal, now), _seconds_to_midnight(now)) <= self.limit
 
+    def give_back(self, principal: str, now: datetime) -> None:
+        """Undo one take() of the same day: a turn that sent nothing does not count. A counter that had already expired
+        (so the decrement started it below zero) is removed instead."""
+        key = self.key(principal, now)
+        if self.storage.incr(key, _seconds_to_midnight(now), amount=-1) < 0:
+            self.storage.clear(key)
+
 
 def default_budget(claude: ClaudeTutorSettings):
     from app.gateway.controls import DatabaseBudget
@@ -625,6 +651,7 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     if started is None:
         started = _turn_started.get()
     turn_began = min(started, began) if started is not None else began
+    requested = claude  # None: the settings are read again from the environment at each gate
     claude = current_settings(claude)
     if claude is None:
         return None
@@ -652,40 +679,76 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     if charge is None:
         _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
         return None
-    if not turns.take(principal, now):
+    try:
+        taken = turns.take(principal, now)
+    except BaseException:
+        # A counter fault after the reservation: nothing was sent, so the money goes back (answer() logs the fault).
+        budget.release(reserved, charge)
+        raise
+    if not taken:
         budget.release(reserved, charge)
         _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
         return None
-    # Gate 9: gates 1-6 again at the current time, and the deadline, just before anything is sent.
-    current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
-    reason = closed_reason(settings, claude, now=current, secrets=secrets)
-    key = secrets.get(SECRET_REF)
     deadline = turn_began + STREAM_DEADLINE_SECONDS
+
+    def refusal() -> str | None:
+        """Gates 1-6 at the current time (the settings read again when none were given) and the deadline: why nothing
+        may be sent now, or None. Read here (gate 9) and by the worker again after it builds the client, immediately
+        before it opens the stream."""
+        current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
+        reason = closed_reason(settings, requested, now=current, secrets=secrets)
+        if reason is None and time.monotonic() >= deadline:
+            reason = "deadline"
+        return reason
+
+    def unsent() -> None:
+        """Nothing was sent and nothing will be: the reservation and the learner's turn go back together."""
+        budget.release(reserved, charge)
+        try:
+            turns.give_back(principal, now)
+        except Exception as exc:  # noqa: BLE001 - the money is back; a turn left counted is the conservative side
+            LOGGER.warning("Claude tutor turn not given back", extra={FIELDS: {
+                "event": "claude_tutor.failed", "error": type(exc).__name__}})
+
+    # Gate 9: gates 1-6 again at the current time, and the deadline, just before anything is sent.
+    reason = refusal()
+    key = secrets.get(SECRET_REF)
     if reason is None and key is None:
         reason = "no_key"
-    if reason is None and time.monotonic() >= deadline:
-        reason = "deadline"
     if reason is not None:
-        budget.release(reserved, charge)
+        unsent()
         _log({"mode": claude.mode, "decision": "none", "reason": reason})
         return None
     return _call(request, passages, claude=claude, key=key, client_factory=client_factory or default_client,
-                 budget=budget, reserved=reserved, charge=charge, deadline=deadline,
+                 budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=refusal, unsent=unsent,
                  before_gates_ms=int((began - turn_began) * 1000), budget_ms=int((time.monotonic() - gated) * 1000))
+
+
+class _NotSent(Exception):
+    """The worker found a gate closed after building the client: it opened nothing."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 class _Dispatch:
     """Which came first, the worker opening its stream or the turn giving up: settled once, under one lock, so a turn that
-    gave up first knows that nothing was sent and nothing will be."""
+    gave up first knows that nothing was sent and nothing will be. With a deadline (a time.monotonic() value) the stream
+    is never opened at or after it, however late the waiting turn wakes to give up."""
 
-    def __init__(self) -> None:
+    def __init__(self, deadline: float | None = None) -> None:
         self.cancelled = threading.Event()
         self._lock = threading.Lock()
         self._opened = False
+        self._deadline = deadline
 
     def open(self) -> bool:
-        """The worker is about to open the stream; False (it must not) when the turn gave up first."""
+        """The worker is about to open the stream; False (it must not) when the turn gave up first or the deadline has
+        passed (which then counts as the turn giving up)."""
         with self._lock:
+            if not self.cancelled.is_set() and self._deadline is not None and time.monotonic() >= self._deadline:
+                self.cancelled.set()
             if self.cancelled.is_set():
                 return False
             self._opened = True
@@ -698,13 +761,21 @@ class _Dispatch:
             return self._opened
 
 
-def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dict) -> None:
-    """The worker thread's call: the whole stream and its final message, into holder ("message", or "error" with the
-    exception). Opens nothing once the turn gave up and stops between events after that; never raises."""
+def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dict,
+                  refusal: Callable[[], str | None] | None = None) -> None:
+    """The worker thread's call: the whole stream and its final message, into holder ("message" and the time it
+    "finished", or "error" with the exception). After building the client it reads the gates again (refusal: gates 1-6
+    at the current time and the deadline) and opens nothing when one is closed; it opens nothing once the turn gave up or
+    the dispatch's deadline passed, and stops between events after that; never raises."""
     cancelled = dispatch.cancelled
     try:
         client = client_factory(key)
-        if not dispatch.open():  # the turn gave up while the client was being built: nothing is sent
+        reason = refusal() if refusal is not None else None
+        if reason == "deadline":
+            raise _DeadlinePassed()
+        if reason is not None:  # the authorisation changed while the client was being built: nothing is sent
+            raise _NotSent(reason)
+        if not dispatch.open():  # the turn gave up, or the deadline passed, while the client was being built
             raise _DeadlinePassed()
         with client.beta.messages.stream(**request) as stream:
             holder["stream"] = stream
@@ -714,44 +785,59 @@ def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dic
                 if cancelled.is_set():
                     raise _DeadlinePassed()
             message = stream.get_final_message()
+        holder["finished"] = time.monotonic()
         if not cancelled.is_set():
             holder["message"] = message
     except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
         holder["error"] = exc
 
 
-def _run_with_deadline(client_factory, key, request, deadline: float, dispatch: _Dispatch) -> Any:
+def _wait(worker: threading.Thread, timeout: float) -> None:
+    """The turn's wait for its worker (a seam for tests that delay the waiting thread)."""
+    worker.join(timeout)
+
+
+def _close_quietly(close: Callable[[], Any]) -> None:
+    try:
+        close()
+    except Exception:  # noqa: BLE001 - best effort; the result is discarded either way
+        pass
+
+
+def _run_with_deadline(client_factory, key, request, deadline: float, dispatch: _Dispatch,
+                       refusal: Callable[[], str | None] | None = None) -> Any:
     """The final message of one call, waited for at most until deadline (a time.monotonic() value). Raises
-    _DeadlinePassed when the call is still running then (the stream is closed when possible and a late result is
-    discarded), else the worker's own exception, if any."""
+    _DeadlinePassed when the call is still running then (the stream is closed off the response path, in a thread of its
+    own, so a slow close never holds the turn) or when the message was finished only after the deadline (a waiting
+    thread that woke late never delivers it), else the worker's own exception, if any."""
     holder: dict[str, Any] = {}
-    worker = threading.Thread(target=_stream_final, args=(client_factory, key, request, dispatch, holder),
+    worker = threading.Thread(target=_stream_final, args=(client_factory, key, request, dispatch, holder, refusal),
                               name="claude-tutor-call", daemon=True)
     worker.start()
-    worker.join(max(deadline - time.monotonic(), 0.0))
+    _wait(worker, max(deadline - time.monotonic(), 0.0))
     if worker.is_alive():
         dispatch.cancel()
         close = getattr(holder.get("stream"), "close", None)
         if callable(close):
-            try:
-                close()
-            except Exception:  # noqa: BLE001 - best effort; the result is discarded either way
-                pass
+            threading.Thread(target=_close_quietly, args=(close,), name="claude-tutor-close", daemon=True).start()
         raise _DeadlinePassed()
     if "error" in holder:
         raise holder["error"]
-    if "message" not in holder:
+    if "message" not in holder or holder.get("finished", deadline) > deadline:
         raise _DeadlinePassed()
     return holder["message"]
 
 
 def _call(request, passages, *, claude, key, client_factory, budget, reserved, charge, deadline, before_gates_ms,
-          budget_ms) -> ClaudeOutcome | None:
+          budget_ms, refusal=None, unsent=None) -> ClaudeOutcome | None:
+    if unsent is None:
+        def unsent() -> None:
+            budget.release(reserved, charge)
     entered = time.monotonic()
     try:
         import anthropic
     except ImportError:  # an image without the SDK: nothing was sent
-        budget.release(reserved, charge)
+        unsent()
         _log({"mode": claude.mode, "decision": "none", "reason": "error", "error": "sdk_missing"})
         return None
     quiet_sdk_loggers()
@@ -762,15 +848,20 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
                               "sdk_ms": int((started - entered) * 1000)}
     if started >= deadline:
         # The import (or the wait for a preparation still importing it) used up the turn's time: nothing was sent.
-        budget.release(reserved, charge)
+        unsent()
         _log({**fields, "decision": "none", "reason": "deadline"})
         return None
     error: str | None = None
     refund = False
     message = None
-    dispatch = _Dispatch()
+    dispatch = _Dispatch(deadline)
     try:
-        message = _run_with_deadline(client_factory, key, request, deadline, dispatch)
+        message = _run_with_deadline(client_factory, key, request, deadline, dispatch, refusal)
+    except _NotSent as exc:
+        dispatch.cancel()
+        unsent()
+        _log({**fields, "decision": "none", "reason": exc.reason, "latency_ms": int((time.monotonic() - started) * 1000)})
+        return None
     except _DeadlinePassed:
         error = "deadline"
     except anthropic.APITimeoutError:
@@ -799,7 +890,9 @@ def _call(request, passages, *, claude, key, client_factory, budget, reserved, c
         # An unanswered call keeps its reservation unless no tokens can have been billed: a refused request, or a stream
         # that was never opened (after cancel() it never will be).
         sent = dispatch.cancel()
-        if refund or not sent:
+        if not sent:
+            unsent()  # the reservation and the learner's turn
+        elif refund:
             budget.release(reserved, charge)
         if error == "deadline" and not sent:
             _log({**fields, "decision": "none", "reason": "deadline", "latency_ms": latency_ms})

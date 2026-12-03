@@ -75,8 +75,8 @@ def test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only(steps,
         tutor_warmup.finish(warmup, STORE)
     assert steps == ["import", "client", ("index", STORE)]
     (line,) = _lines(caplog)
-    assert set(line) == {"event", "latency_ms", "import_ms", "client_ms", "index_ms"}
-    assert all(isinstance(value, int) and value >= 0 for name, value in line.items() if name != "event")
+    assert set(line) == {"event", "status", "latency_ms", "import_ms", "client_ms", "index_ms"} and line["status"] == "ready"
+    assert all(isinstance(value, int) and value >= 0 for name, value in line.items() if name not in ("event", "status"))
     assert set(line) - {"event"} <= log_events.EVENTS[tutor_warmup.EVENT]
     assert FAKE_KEY not in caplog.text
     assert not warmup.is_alive()
@@ -333,6 +333,7 @@ class _Counters:
     def __init__(self) -> None:
         self.reserved: list[int] = []
         self.released: list[int] = []
+        self.given_back: list[str] = []
 
     def reserve_charge(self, cost):
         self.reserved.append(cost)
@@ -345,6 +346,9 @@ class _Counters:
         return True
 
     take = available
+
+    def give_back(self, principal, _now):
+        self.given_back.append(principal)
 
 
 PASSAGE = claude_tutor.EvidencePassage("S1", "span", "Course", "Lesson", "Routing depth adds SWAP layers.")
@@ -670,3 +674,112 @@ def test_the_operator_text_states_the_always_on_instance_the_combined_settings_a
         assert wrong not in staged, wrong
     rollback = next(row for row in section.splitlines() if row.startswith("**Rollback."))
     assert "P2-12-D-29" in rollback and "needs nothing else" not in rollback
+
+
+# --- Codex review of 7e6226f (2026-12-03) -------------------------------------------------------------------------------
+
+
+def _answer_with(factory, counters, *, settings=OPEN, claude=None):
+    return claude_tutor.answer(
+        "Why does routing depth matter?", [PASSAGE], principal="p", settings=settings, claude=claude or _open_at(),
+        secrets=Secrets(), client_factory=factory, budget=counters, turns=counters)
+
+
+def _client(opened: list):
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kwargs: opened.append(1))))
+
+
+def test_authorisation_that_expires_while_the_client_is_built_opens_no_stream():
+    """Blocker 2: the worker reads gates 1-6 again after the client is built, immediately before the stream."""
+    opened, counters = [], _Counters()
+    claude = ClaudeTutorSettings(mode="grounded", expires_at=claude_tutor._utc_now() + timedelta(seconds=0.3))
+
+    def slow_factory(_key):
+        time.sleep(0.5)
+        return _client(opened)
+
+    assert _answer_with(slow_factory, counters, claude=claude) is None
+    assert opened == [] and len(counters.reserved) == 1 and counters.released == counters.reserved
+    assert counters.given_back == ["p"]
+
+
+def test_a_kill_switch_set_while_the_client_is_built_opens_no_stream():
+    opened, counters = [], _Counters()
+    settings = SimpleNamespace(**vars(OPEN))
+
+    def factory(_key):
+        settings.model_gateway_kill_switch = "all"
+        return _client(opened)
+
+    assert _answer_with(factory, counters, settings=settings) is None
+    assert opened == [] and counters.released == counters.reserved and counters.given_back == ["p"]
+
+
+def _late_waiter(monkeypatch, delay: float) -> None:
+    """The waiting thread wakes delay seconds after the deadline (a scheduling delay)."""
+    real = claude_tutor._wait
+
+    def late(worker, timeout):
+        time.sleep(timeout + delay)
+        real(worker, 0.0)
+
+    monkeypatch.setattr(claude_tutor, "_wait", late)
+
+
+def test_a_worker_whose_client_is_ready_after_the_deadline_never_opens_although_the_turn_still_waits(monkeypatch):
+    """Blocker 2: the absolute deadline is the worker's own check, not only the waiting turn's cancel."""
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
+    _late_waiter(monkeypatch, 0.6)
+    opened, counters = [], _Counters()
+
+    def slow_factory(_key):
+        time.sleep(0.5)
+        return _client(opened)
+
+    assert _answer_with(slow_factory, counters) is None
+    assert opened == [] and counters.released == counters.reserved
+
+
+def test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept(monkeypatch):
+    """Blocker 2: an answer the stream finishes after the deadline is never delivered, whenever the turn wakes."""
+    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
+    _late_waiter(monkeypatch, 0.6)
+    counters = _Counters()
+
+    class LateStream:
+        def __enter__(self):
+            time.sleep(0.5)
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def get_final_message(self):
+            return SimpleNamespace(stop_reason="end_turn", model="claude-opus-5-5", usage=None, content=[SimpleNamespace(
+                type="text", text=json.dumps({"decision": "answer", "answer": "late", "cited_span_ids": ["S1"]}))])
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kwargs: LateStream())))
+    assert _answer_with(lambda _key: client, counters) is None
+    assert len(counters.reserved) == 1 and counters.released == [] and counters.given_back == []
+
+
+def test_a_dispatch_never_opens_at_or_after_its_deadline():
+    assert claude_tutor._Dispatch(time.monotonic() - 0.001).open() is False
+    assert claude_tutor._Dispatch(time.monotonic() + 60).open() is True
+
+
+def test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation(steps, monkeypatch, caplog):
+    """Minor: the line says the index was not built, so the staged release's check can read it."""
+    monkeypatch.setattr(tutor_warmup, "_STORE_WAIT_SECONDS", 0.05)
+    with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+        warmup = _start()
+        warmup.join(10)
+    (line,) = _lines(caplog)
+    assert steps == ["import", "client"] and line["status"] == "incomplete" and line["index_ms"] == 0
+    assert set(line) - {"event"} <= log_events.EVENTS[tutor_warmup.EVENT]
+    text = (API_ROOT.parents[1] / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    staged = text.split("### Staged release with the tutor on (P2-12-D-29)", 1)[1]
+    assert '"status": "ready"' in staged.split("**Go on only if**", 1)[0] and '"status": "ready"' in staged

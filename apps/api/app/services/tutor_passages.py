@@ -27,8 +27,10 @@ answers from them or abstains.
     "is it safe?") selects what the previous question selects, or, when that selects nothing, what its own words select.
     One that shares a course word ("does noise make it worse?") keeps the previous topic and adds its own: the lessons
     of both in turn, the previous question's best first.
-    Any other ("and Germany?", "is it raining?"), and one about this lesson, is a new question. No lesson is stored with a
-    message, so "this lesson" in a previous question is the lesson the learner is on now;
+    Any other ("and Germany?", "is it raining?"), one about this lesson, and one that states a change of topic ("new
+    question: ...", "ignore the previous question", "never mind, ...") is a new question: neither the previous question's
+    lessons nor its text go with it. No lesson is stored with a message, so "this lesson" in a previous question is the
+    lesson the learner is on now;
   * the earlier question sent (P2-12-D-27, earlier_question): that same previous question, the only one, and only when
     its lessons were selected and the message refers back to it: it only refers back, or it shares a course word and
     speaks of something said before (points_back: "does noise make it worse?", "and on noisy hardware?"). A course
@@ -223,7 +225,13 @@ _NEW_TOPIC = re.compile(
     r"|(?:(?:a|i\s+have\s+a|here\s+is\s+a)\s+)?(?:new|different|another|next|unrelated|separate)\s+(?:question|topic|subject)\b"
     r"|(?:changing|switching)\s+(?:topics?|subjects?)\b|moving\s+on\b)"
     r"|\blet(?:['\u2019]?s|\s+us)\s+(?:change|switch|move\s+on)\b"
-    r"|\b(?:change|switch)\s+(?:the\s+)?(?:topics?|subjects?)\b", flags=re.I)
+    r"|\b(?:change|switch)\s+(?:the\s+)?(?:topics?|subjects?)\b"
+    # "ignore the previous question", "disregard my last question", "forget about the earlier topic", "ignore what I asked
+    # before": the learner sets aside what was asked (a previous layer or gate is no question and stays a course word).
+    r"|\b(?:ignore|disregard|forget(?:\s+about)?|scrap|drop)\s+(?:(?:the|my|your|that)\s+)?"
+    r"(?:previous|last|earlier|prior|above|old|other|first)\s+(?:questions?|topics?|subjects?|messages?)\b"
+    r"|\b(?:ignore|disregard|forget(?:\s+about)?)\s+(?:what|everything)\s+(?:i|we)\s+(?:just\s+)?(?:asked|said|wrote)\b",
+    flags=re.I)
 # An opening that continues ("what about noise?", "and on noisy hardware?", "and if the circuit is deep?"): what follows it
 # is a fragment, short after "and", "but" and "or", and no question, request or statement of its own ("and what is MLIR?",
 # "and today I want to learn QUBO", "but noise is random").
@@ -356,8 +364,9 @@ class LessonPassageIndex:
                 and self.title_terms.isdisjoint(terms(message)))
 
     def _topic(self, question: str, previous: Sequence[str]) -> str | None:
-        """The earlier message a follow-up's topic is read from, None for a message about this lesson."""
-        if _THIS_LESSON.search(question) is not None:
+        """The earlier message a follow-up's topic is read from, None for a message about this lesson or one that states
+        a change of topic (_NEW_TOPIC): such a message is a new question for its lessons and its earlier question alike."""
+        if _THIS_LESSON.search(question) is not None or _NEW_TOPIC.search(question) is not None:
             return None
         return next((message for message in previous if not self._only_refers_back(message)), None)
 
@@ -410,8 +419,6 @@ class LessonPassageIndex:
     def earlier_question(self, question: str, lesson_slug: str | None = None, previous: Sequence[str] = ()) -> str | None:
         """The one earlier message of the thread sent with this one (P2-12-D-27): the topic select() reads, when its
         lessons were selected and this message refers back to it and states no change of topic; else None."""
-        if _NEW_TOPIC.search(question) is not None:
-            return None
         topic = self._topic(question, previous)
         if topic is None or not self._ranked(topic, lesson_slug):
             return None

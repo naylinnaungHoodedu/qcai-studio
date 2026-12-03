@@ -118,8 +118,9 @@ EVENTS: dict[str, frozenset[str]] = {
         "cited", "decision", "error", "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
         "reason", "refusal_category", "requested_model", "sdk_ms", "stop_reason"}),
     "claude_tutor.failed": frozenset({"error"}),
-    # The start-up preparation (gateway/tutor_warmup.py): durations and a failure's class only.
-    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms"}),
+    # The start-up preparation (gateway/tutor_warmup.py): whether every step ran (ready, incomplete or failed), durations
+    # and a failure's class only.
+    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms", "status"}),
     # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
     "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),

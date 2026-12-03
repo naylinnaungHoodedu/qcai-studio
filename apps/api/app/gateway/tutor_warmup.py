@@ -82,25 +82,29 @@ class _Warmup(threading.Thread):
 
     def run(self) -> None:
         error: str | None = None
+        indexed = False
         try:
             self._timed("import", _import_sdk)
             self._timed("client", _build_client, self._key)
-            if self.store_ready.wait(_STORE_WAIT_SECONDS):
+            if self.store_ready.wait(_STORE_WAIT_SECONDS) and self.store is not None:
                 self._timed("index", _build_index, self.store)
+                indexed = True
         except Exception as exc:  # noqa: BLE001 - the turn does the work itself, as without this module
             error = type(exc).__name__
-        _log(self._phases, error)
+        _log(self._phases, error, "failed" if error is not None else "ready" if indexed else "incomplete")
 
 
-def _log(phases: dict[str, int], error: str | None) -> None:
-    """One line per prepared process: the steps' total time (the wait for the store left out), each step's, and a
-    failure's class."""
-    fields: dict[str, Any] = {"event": "claude_tutor.warmup", "latency_ms": sum(phases.values()),
+def _log(phases: dict[str, int], error: str | None, status: str) -> None:
+    """One line per prepared process: whether every step ran (status "ready"; "incomplete" when the course store never
+    arrived, so the lesson index was not built; "failed" with the failure's class), the steps' total time (the wait for
+    the store left out) and each step's. The staged release reads status "ready"."""
+    fields: dict[str, Any] = {"event": "claude_tutor.warmup", "status": status, "latency_ms": sum(phases.values()),
                               "import_ms": phases.get("import", 0), "client_ms": phases.get("client", 0),
                               "index_ms": phases.get("index", 0)}
     if error is not None:
         fields["error"] = error
-    LOGGER.info("Claude tutor prepared at start-up", extra={FIELDS: fields})
+    message = "Claude tutor prepared at start-up" if status == "ready" else "Claude tutor preparation incomplete"
+    LOGGER.info(message, extra={FIELDS: fields})
 
 
 def start(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: SecretStore | None = None) -> _Warmup | None:
