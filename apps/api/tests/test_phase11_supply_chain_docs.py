@@ -380,6 +380,10 @@ def test_every_11e_changed_file_is_in_the_design_list_or_has_an_sc_row():
     record = json.loads(_text(CHANGED_FILES_11E))
     spec = _text(PHASE11_SPEC)
     assert record["slice"] == "11-E" and re.fullmatch(r"[0-9a-f]{7,40}", record["base"])
+    # Codex review of c2643e0, C4: `base` is the branch point; the files are the diff of the merge against its parent on main.
+    assert (record["base"], record["merge_comparison_base"], record["merged_as"]) == ("47d9213", "2f138fc", "c2643e0")
+    assert "branch point" in record["description"] and "git diff --name-only 2f138fc c2643e0" in record["description"]
+    assert len(record["files"]) == 30
     assert _changed_file_problems_11e(record, spec) == []
     numbers = [int(match.group(2)) for match in SC_ROW_11E.finditer(spec)]
     assert numbers == list(range(1, len(numbers) + 1)), numbers
