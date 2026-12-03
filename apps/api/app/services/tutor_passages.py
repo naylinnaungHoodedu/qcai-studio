@@ -239,11 +239,14 @@ _NEW_TOPIC = re.compile(
     r"|\b(?:set|put|leave|lay)\s+" + _ASKED + r"\s+(?:aside|to\s+(?:one|the)\s+side)\b"
     r"|\b(?:set|put|leave|lay)\s+aside\s+" + _ASKED,
     flags=re.I)
-# A reset under a negation keeps the topic ("do not ignore my previous question", "please don't ignore ..."): a whole
-# negation word or an apostrophe contraction ("don't", "can't"; never the end of "point" or "hint") at most two words
-# before the reset, in the reset's own clause.
+# A reset under a negation keeps the topic ("do not ignore my previous question", "please don't ignore ...", "you can't
+# just ignore ..."): the negation bears on the reset verb itself. It is a whole negation word or an apostrophe
+# contraction ("don't", "can't"; never the end of "point" or "hint") right before the verb, with only spaces and at most
+# two of these adverbs between them; a negation of another verb ("I do not understand, so set my previous question
+# aside", "I do not understand - set ...") negates nothing here.
 _NEGATED = re.compile(
-    r"(?:\b(?:not|never|dont|cannot|cant|wont|without)|\b[a-z]+n['\u2019]t)\b[^\w.;:?!]+(?:\w+[^\w.;:?!]+){0,2}$",
+    r"(?:\b(?:not|never|dont|cannot|cant|wont)|\b[a-z]+n['\u2019]t)\s+"
+    r"(?:(?:please|just|really|simply|ever|entirely|completely|totally|fully)\s+){0,2}$",
     flags=re.I)
 # Where the reset's clause starts: the end of the sentence or clause before it.
 _CLAUSE_END = re.compile(r"[.;:?!]")

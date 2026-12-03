@@ -2257,6 +2257,8 @@ ROUTING_QUESTION = "what is qubit routing?"
     # Codex recheck of 3b4601a: a word ending in "nt" before the reset is no negation.
     "Good point. Please ignore my previous question. ", "I want a hint: ignore my previous question. ",
     "Excellent, forget about the earlier question. ",
+    # Codex recheck of 20a8c13: a negation of another verb in an earlier clause does not negate the reset.
+    "I do not understand — set my previous question aside. ", "I do not understand, so set my previous question aside. ",
 ])
 def test_a_stated_change_of_topic_sends_neither_the_earlier_question_nor_its_lessons(opening):
     """Blocker 1: the reset is read once, before the earlier question and the lessons are chosen, so the call is the one
@@ -2410,6 +2412,15 @@ def test_a_negated_reset_or_a_previous_course_object_keeps_the_earlier_question(
     ("I want a hint: ignore my previous question.", True),
     ("Excellent, forget about the earlier question.", True),
     ("That is not it. Ignore the previous question.", True),
+    # Codex recheck of 20a8c13: the negation bears on another verb.
+    ("I do not understand; set my previous question aside.", True),
+    ("I do not understand — set my previous question aside.", True),
+    ("I do not understand - set my previous question aside.", True),
+    ("I do not understand, so set my previous question aside.", True),
+    ("I don't know, ignore my previous question.", True),
+    ("I can't follow it so please ignore my previous question.", True),
+    ("Don't ever forget about the earlier question.", False),
+    ("Do not set my previous question aside.", False),
     ("Please do not ignore my previous question.", False),
     ("Please don't ignore my previous question.", False),
     ("Please don’t ignore my previous question.", False),
@@ -2419,7 +2430,8 @@ def test_a_negated_reset_or_a_previous_course_object_keeps_the_earlier_question(
 ])
 def test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause(message, resets):
     """Codex recheck of 3b4601a (blocker): "point", "hint" and "Excellent" end in "nt" and negate nothing, and a negation
-    in an earlier sentence does not take back the reset."""
+    in an earlier sentence does not take back the reset. Codex recheck of 20a8c13 (blocker): the negation bears on the
+    reset verb itself, so one of another verb ("I do not understand, so set ...") takes nothing back."""
     from app.services.tutor_passages import _states_new_topic
 
     assert _states_new_topic(message) is resets
