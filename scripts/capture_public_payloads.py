@@ -20,7 +20,7 @@ Configurations:
                 answer abstains)
   all_approved  the same settings with a temporary manifest approving every public-plane, bound item
 No body is stored (bodies hold corpus text), only hashes. --check recomputes on the current tree and exits 1 on any
-difference, also in the recorded provenance; it writes nothing.
+difference, also in the recorded provenance, the query count and path and every other declared field; it writes nothing.
 """
 
 from __future__ import annotations
@@ -146,7 +146,11 @@ def compute(items: list[str] | None = None) -> dict:
 
 
 def differences(committed: dict, fresh: dict) -> list[str]:
-    problems = []
+    """Every declared field (the query count and path included), the configurations and their rows that differ from the fresh capture's."""
+    problems = [f"{key}: the declared value differs from the fresh capture's" for key in sorted((set(committed) | set(fresh)) - {"configurations"})
+                if key not in committed or key not in fresh or committed[key] != fresh[key]]
+    if set(committed.get("configurations", {})) != set(fresh["configurations"]):
+        problems.append("the captured configurations differ")
     for name in CONFIGURATIONS:
         old = {(row["surface"], row["query_index"]): row["sha256"] for row in committed.get("configurations", {}).get(name, [])}
         new = {(row["surface"], row["query_index"]): row["sha256"] for row in fresh["configurations"][name]}
