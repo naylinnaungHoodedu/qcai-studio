@@ -58,6 +58,7 @@ from typing import Any
 import unicodedata
 import weakref
 
+from app.services.reading_passages import READING_PREFIX, ReadingIndex
 from app.gateway import claude_tutor
 from app.services.retrieval_p1 import QUERY_STOPWORDS
 from app.services.spans import content_hash
@@ -338,6 +339,8 @@ class LessonPassageIndex:
             once = set(terms(_LABEL.sub("", text))) - set(body)
             lessons.append(LessonPassage(slugs[key], title, tuple(kept), text, Counter(terms(title)), Counter([*body, *once]),
                                          frozenset(zip(body, body[1:]))))
+        self.readings = ReadingIndex([p for p in lessons if p.title.startswith(READING_PREFIX)], terms)
+        lessons = [p for p in lessons if not p.title.startswith(READING_PREFIX)]
         self.lessons = tuple(lessons)
         self.title_terms = frozenset(term for lesson in lessons for term in lesson.title_terms)
         count = len(self.lessons)
@@ -381,6 +384,8 @@ class LessonPassageIndex:
         lessons = [lesson for _, lesson in ranked]
         if about_current:
             lessons = current + lessons
+        else:
+            lessons = self.readings.select(question) or lessons
         return list(dict.fromkeys(lessons))[: claude_tutor.MAX_PASSAGES]
 
     def _only_refers_back(self, message: str) -> bool:
@@ -445,8 +450,13 @@ class LessonPassageIndex:
         """The one earlier message of the thread sent with this one (P2-12-D-27): the topic select() reads, when its
         lessons were selected and this message refers back to it and states no change of topic; else None."""
         topic = self._topic(question, previous)
+        if self.readings.names_subject(question) and self.readings.select(question):
+            return None  # The current named reading supplied the evidence on its own.
         if topic is None or not self._ranked(topic, lesson_slug):
             return None
+        follow_up = self.readings.follow_up(question, previous)
+        if follow_up and follow_up[0] not in self.readings.select(topic):
+            return None  # Do not send a question about a different source from the one selected.
         if self._only_refers_back(question) or (self._ranked(question, lesson_slug) and self.points_back(question)):
             return topic
         return None
@@ -455,6 +465,14 @@ class LessonPassageIndex:
                limit: int = claude_tutor.MAX_PASSAGES) -> list[LessonPassage]:
         """The lessons to send for the learner's message, at most claude_tutor.MAX_PASSAGES. previous is the learner's
         earlier messages of the thread, latest first."""
+        if previous and not _THIS_LESSON.search(question) and self.readings.names_subject(question):
+            current = self.readings.select(question)
+            if current:
+                return current[:max(0, min(limit, claude_tutor.MAX_PASSAGES))]
+        if previous and not _states_new_topic(question) and not _THIS_LESSON.search(question):
+            readings = self.readings.follow_up(question, previous)
+            if readings:
+                return readings[:max(0, min(limit, claude_tutor.MAX_PASSAGES))]
         lessons = self._ranked(question, lesson_slug)
         topic = self._topic(question, previous)
         if topic is not None:

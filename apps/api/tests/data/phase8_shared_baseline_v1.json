@@ -5233,7 +5233,7 @@
       "test_off_equals_today_on_the_assistant_and_the_orchestrator": "f5295bd5ea7be7618285bdf2ae148766e46575240d2ed5d6145cbb591c787e0f",
       "test_health_reports_the_claude_tutor_only_while_grounded": "c8196093ba285af63e74e3e7aad690a217cb60f26b17e6a693ccccd1010498bb",
       "test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off": "6004e6cbb8ddfe9d41c87d0fd0acaacefaa7118a74f4c49819edc208522db727",
-      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "73385cbb856874fbea951095b26ec5a769814a0e3f2ce6738ea34f5d67640a4d",
+      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "eff466b523720e1867e9c9c4ba85d642df1d9847aa2a327aaea92610031b0e63",
       "test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims": "c68950301aa2ced6e6838dd61d2fa9acc6ccbbcf68d812cc304128d3dda9e0f8",
       "test_the_payload_holds_no_user_id_email_or_thread_id": "15b2aee3d440cfd02d0ef794032b67723f1a8f6973189143319f4a037173e503",
       "test_a_refusal_or_an_error_on_the_delivered_path_is_todays_answer": "e1daab75b3c11a241b7264d6eba81f1a11cd0e6238aa22627653bada195bb4a0",
@@ -5662,6 +5662,24 @@
       "test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept": "343607e8d336a6fe2dd22493cec3ce191f0f81e682c1c879ad8abf8f37e074c7",
       "test_a_dispatch_never_opens_at_or_after_its_deadline": "5dd649344a3e0bbe7407b57207e1e2e07d694710d944ed31918749651b31b060",
       "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06"
+    },
+    "test_course_readings.py": {
+      "test_reader_gets_a_citable_passage_with_the_study_context": "7aa89e01447966d3fd1fca4576a3d24fa4cb8a9e295e0f13108a130e53f50c48",
+      "test_reported_percentages_must_be_supported_by_a_cited_passage": "219df3bc1cf84a28077d141bf343b46df67cd412c5085ee9c7d32932d47f60c3",
+      "test_publication_name_requires_a_source_cue_and_anaphora_retains_a_single_study": "8f9d4546ca82cdaa79bf9e45c7003b52200bbe7c390e8f170f4b9835e25380b4",
+      "test_two_named_editions_each_supply_evidence_for_their_own_clause": "21d1dc5f2cd6059f50cf561d17c981be24d0fb011174d0498a563b95fdedb090",
+      "test_an_explicit_new_industry_generation_uses_its_own_source_without_previous_text": "622c355ba544221dc2968851ba526dd2b7f1e44992e3e665ffc0643664f63019",
+      "test_quotation_search_and_citable_grounded_readings_have_distinct_membership": "cac0b38f5019cf5a4d2929220544f9a02b5847601cd2c971ec8865aa7c72478e",
+      "test_an_explicit_request_for_a_percentage_cannot_be_answered_by_a_qualitative_result": "4f842f66d25e260a53a0066b803ed4759e5f05b8118cef45da6feb8d78635646",
+      "test_the_industry_qaoa_reading_cites_its_own_application": "6cd7fa00e63e5e244972923e0bbd68276a6f5b9445eccb2111db659371c85a82",
+      "test_reading_response_and_record_use_the_dispatched_prompt_and_rendered_answer": "ef151a8f41a52f114bbadb4598ddbf8502e0631b462a7a36ad29942aaf434d79",
+      "test_lookup_renders_only_selected_authored_facts_in_citation_order": "9d81e74e9a4af71efb20004bd30c3b0f2d255fda98c5a31bd96abf126ff28273",
+      "test_lookup_rejects_a_source_without_authored_provenance_or_a_complete_locator": "0d91e244420a2ef926c6d7e1ca287c66f019dd7c1868c2333c2b7289b79f9445",
+      "test_explicit_register_changes_presentation_only_for_authored_readings": "f99bdffdcd509f37ebdc3a57fa8f1c57ddbfcba3a6d26e215c19cdf81c8d9404",
+      "test_ordinary_lesson_keeps_equivalent_percentage_wording": "2b49f63d017b54d5f854df1c3990e90b7d658ad7ffdc8784851403f5732f6236",
+      "test_reading_rate_must_be_answered_by_the_draft_and_its_citation": "61c8fea7451620c2e682524f1b5f9997593ef8b62db36bf527c370af08840658",
+      "test_lookup_cannot_substitute_another_percentage_after_register_rendering": "8268e5a9134dfb136009476dde8c938cef5f9292585a2cbac547333ac94c92ca",
+      "test_the_reading_prompt_digest_is_the_one_the_reader_registered": "d14b08bdc7c1aec3f837d84a02577c3fa8a7f5041ba7d9a69c568deb70e84265"
     }
   },
   "removed_on_main": [],

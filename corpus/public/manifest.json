@@ -3,7 +3,7 @@
   "manifest_status": "generated_pending_rights_review",
   "generator": "manifest-gen-v1",
   "span_scheme": "span-v2",
-  "corpus_version": "corpus-d9e352a3488658b9",
+  "corpus_version": "corpus-9b6109c028c20055",
   "items": [
     {
       "id": "advanced_programming_and_software_development_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-document",
@@ -107,17 +107,17 @@
       "asset_paths": [],
       "storage": "code",
       "source_module": "apps/api/app/services/content_assembler.py:MODULE_BLUEPRINTS",
-      "sha256": "3db6201dc657b52e9b6a523196c84e5b6c49617048b76d73cf3105bd5f9939e2",
+      "sha256": "2c2009d3ecb271e715ceacf63dde83abd4d42a57085c872bf8939f7b4a5b8a9d",
       "hash_basis": "canonical-json-authored-v1",
-      "size_bytes": 20148,
-      "version": "sha256:3db6201dc657b52e",
+      "size_bytes": 36610,
+      "version": "sha256:2c2009d3ecb271e7",
       "bound": true,
       "unbound_reason": null,
       "spans": {
         "scheme": "span-v2",
         "canonical_text": "sections-v1",
-        "count": 41,
-        "set_sha256": "4b2328b9abddce20f53f164e77cfbe7a6500cc8605b6ec74e38ab4d7658e7e77"
+        "count": 86,
+        "set_sha256": "473c5b81e4394ee552b7c00c6f0ab339be89bda0b36b30d950f040c2443ce5c5"
       },
       "media": null,
       "source": "QC+AI Studio authored curriculum",

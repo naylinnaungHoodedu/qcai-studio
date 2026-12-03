@@ -1118,6 +1118,16 @@ def test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model():
     assert ledger_module._provenance_problems(1, record, params, package.v1, ledger_module.phase5_blocks(package)) == []
     forged = {**record, "provenance": {**record["provenance"], "generator_model_id": "some-other-model"}}
     assert ledger_module._provenance_problems(1, forged, params, package.v1, ledger_module.phase5_blocks(package))
+    # Reader-first (R0): the registered course-readings prompt digest verifies too; any other digest still does not.
+    def with_prompt(digest):
+        provenance = {**record["provenance"], "evidential_prompt_hash": digest}
+        return {**record, "provenance": provenance, "claims": [{**claim, "provenance": provenance} for claim in record["claims"]]}
+
+    reading = with_prompt(ledger_module.REGISTERED_READING_PROMPT_SHA256)
+    assert ledger_module._provenance_problems(1, reading, params, package.v1, ledger_module.phase5_blocks(package)) == []
+    for unknown in ("d" * 64, ledger_module.REGISTERED_READING_PROMPT_SHA256[:-1] + "0", ledger_module.LEGACY_CONTAINMENT_RULE_HASH):
+        assert ledger_module._provenance_problems(1, with_prompt(unknown), params, package.v1, ledger_module.phase5_blocks(package)) == [
+            "seq 1 provenance.evidential_prompt_hash is not the package pin"]
 
 
 def test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims():
