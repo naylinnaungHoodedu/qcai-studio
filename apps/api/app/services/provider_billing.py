@@ -98,12 +98,16 @@ def _apply_amount(db, row, amount, kind, digest, budget, measured=None):
     db.flush()
 
 
-def _locked_attempt(db, attempt_id):
+def original_month(db, attempt_id):
     db.flush()
     day = db.scalar(select(Attempt.accounting_day).where(Attempt.id == attempt_id))
     if day is None:
         raise EvidenceError("Unknown financial attempt.")
-    if lock_invoice(db, day.strftime("%Y-%m")) is not None:
+    return day.strftime("%Y-%m")
+
+
+def _locked_attempt(db, attempt_id):
+    if lock_invoice(db, original_month(db, attempt_id)) is not None:
         raise EvidenceError("The original month's provider invoice is final.")
     return db.scalar(
         select(Attempt).where(Attempt.id == attempt_id).with_for_update().execution_options(populate_existing=True)

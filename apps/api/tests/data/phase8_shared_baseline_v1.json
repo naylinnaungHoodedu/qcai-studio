@@ -5698,7 +5698,9 @@
       "test_complete_empty_provider_reports_release_estimate_without_returning_slot": "c209934e58e9e5fc615397459c3ba53554ce76b552ccfdf22004a1ad085c4998",
       "test_downward_adjustment_needs_observed_usage_for_the_recorded_key": "4e0c50dfdc7655499560d507c48351de03383c0ef32943f319b5cd83ff88d386",
       "test_downward_adjustment_needs_each_padding_minute_explained": "cc6f7bf1248504d0b8f0c0f7cd5896af168d3de2d0c452a8dca5947b0a7a090a",
-      "test_owner_export_must_reconcile_independent_settled_day_usage": "0b89b386b0ac4b5476fbf31e104d6463795d78c3c34f7abf6d57f0a002adb2c7"
+      "test_owner_export_must_reconcile_independent_settled_day_usage": "0b89b386b0ac4b5476fbf31e104d6463795d78c3c34f7abf6d57f0a002adb2c7",
+      "test_adjust_cli_requires_the_attempts_original_invoice_month": "e577fbe972075a8bcdf9cc6577571141df41a6087b0637439b3e9c35284910ff",
+      "test_linked_replays_have_specific_expiry_and_legacy_guest_aging": "0c3070ff4397cb136be34d8d9ca7d12a0952b9887169539f4c14e553b81cc22a"
     }
   },
   "removed_on_main": [],

@@ -141,7 +141,8 @@ def guest_retention_age_columns(privacy_on: bool) -> dict[str, str]:
         return {table.name: "created_at" for table in user_keyed_tables() if "created_at" in table.c}
     from app.services.retention import retention_classes
 
-    columns = {"guest-created/durable-until-erasure": "created_at", "guest-updated/durable-until-erasure": "updated_at"}
+    columns = {"guest-created/durable-until-erasure": "created_at", "guest-updated/durable-until-erasure": "updated_at",
+               "linked-key-expiry/otherwise-guest-created/durable-until-erasure": "created_at"}
     return {
         name: columns[kind] for name, kind in retention_classes().items()
         if kind in columns and name not in RETENTION_EXEMPT_TABLES

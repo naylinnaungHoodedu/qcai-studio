@@ -333,6 +333,42 @@ def test_unattributable_or_invoiced_evidence_keeps_estimate(fault):
         assert row.settlement_state == "estimated" and row.slot_state == "counted"
 
 
+def test_adjust_cli_requires_the_attempts_original_invoice_month(tmp_path, capsys):
+    import json
+    from app.services import provider_billing as billing
+    from app.workers import provider_billing as worker
+
+    with SessionLocal.begin() as db:
+        row, budget = financial_fixture(db)
+        billing.estimate_due(db, CHECK)
+        attempt = row.id
+        data = evidence(row.billing_key_id, 200, 1)
+    path = tmp_path / "synthetic-owner-export.json"
+    path.write_text(json.dumps(data), encoding="utf8")
+    args = ["adjust", "--attempt", attempt, "--evidence", str(path)]
+    flag = "--owner-verified-export-and-open-invoice"
+    for supplied in ([], [flag], [flag, "2026-11"]):
+        with pytest.raises(SystemExit) as stopped:
+            worker.main([*args, *supplied])
+        assert stopped.value.code == 2 and "2026-10" in capsys.readouterr().err
+        with SessionLocal() as db:
+            assert db.get(Movement, (attempt, "adjust")) is None
+    assert worker.main([*args, flag, "2026-10"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"original_month": "2026-10", "posted_micro_usd": 800}
+    assert "2026-10" in captured.err
+
+
+def test_linked_replays_have_specific_expiry_and_legacy_guest_aging():
+    from app.services.erasure import guest_retention_age_columns
+    from app.services.retention import retention_classes
+
+    policy = retention_classes()["tutor_turn_idempotency"]
+    assert "linked-key-expiry" in policy
+    for privacy in (False, True):
+        assert guest_retention_age_columns(privacy)["tutor_turn_idempotency"] == "created_at"
+
+
 @pytest.mark.parametrize("already_estimated", [False, True])
 def test_recovered_own_response_settles_instead_of_correcting(already_estimated):
     from app.services import provider_billing as billing

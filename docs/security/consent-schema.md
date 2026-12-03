@@ -34,7 +34,7 @@ The digest-keyed `learner_write_guards` table holds active guards and erasure ep
 | `qa_interactions` | `guest-created/durable-until-erasure` |
 | `quiz_attempts` | `guest-created/durable-until-erasure` |
 | `tutor_threads` | `guest-created/durable-until-erasure` |
-| `tutor_turn_idempotency` | `guest-created/durable-until-erasure` |
+| `tutor_turn_idempotency` | `linked-key-expiry/otherwise-guest-created/durable-until-erasure` |
 | `tutor_turns` | `guest-created/durable-until-erasure` |
 | `user_accounts` | `until-erasure` |
 | `user_sessions` | `session-expiry` |
@@ -42,6 +42,13 @@ The digest-keyed `learner_write_guards` table holds active guards and erasure ep
 | `v3_flags` | `guest-created/durable-until-erasure` |
 
 ### AI tutor submission keys
+
+| Financial or operational table | Contents | Current retention |
+|---|---|---|
+| `tutor_provider_attempts` | Restricted, learner-free accounting state and measured usage | Retained through original-month invoice closure. Post-invoice purge is deferred pending the owner's retention period. |
+| `tutor_provider_accounting_movements` | Charges and releases, settlement or adjustment and its evidence digest | Same post-invoice retention decision as its attempt. |
+| `tutor_provider_invoice_months` | Original month and final-invoice marker | Retained while the month can have a financial entry. Marker retirement is deferred with that month's accounting purge. |
+| `tutor_provider_dispatch_policy` | Database-wide UTC cutover | Retained across revisions, erasure and routine cleanup. Retired only when decommissioning protected dispatch. |
 
 Under P2-12-D-30 (A-2), enabling duplicate-request protection gives each eligible submission a replay window of at most 24 hours. The personal binding and cached reply use `tutor_turn_idempotency`. Its optional `tutor_provider_replay_links` row identifies the attempt, route and expiry. Erasure removes the binding and reply. The retention job also removes expired replay copies. Ordinary conversation history follows the study-record policy above.
 

@@ -26,7 +26,7 @@ _GUEST_CREATED_TABLES = (
     "analytics_events", "arena_match_records", "arena_profiles", "builder_runs", "builder_shares",
     "learner_consent_changes", "learner_issued_replicas", "learner_profiles", "learner_record_operations",
     "learner_records", "learner_replicas", "learning_pulses", "notes", "project_submissions", "public_handles",
-    "qa_interactions", "quiz_attempts", "tutor_threads", "tutor_turn_idempotency", "learner_assessment_facts",
+    "qa_interactions", "quiz_attempts", "tutor_threads", "learner_assessment_facts",
     "peer_reviews", "tutor_turns", "v3_flags",
 )
 _RETENTION_CLASSES = {
@@ -37,6 +37,7 @@ _RETENTION_CLASSES = {
     "learner_subjects": "until-erasure",
     "user_accounts": "until-erasure",
     "user_sessions": "session-expiry",
+    "tutor_turn_idempotency": "linked-key-expiry/otherwise-guest-created/durable-until-erasure",
     "v3_claims": "until-erasure",
 }
 
