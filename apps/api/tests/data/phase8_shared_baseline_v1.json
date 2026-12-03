@@ -5582,7 +5582,14 @@
       "_SlowSdk": "9afe5c4835b050c1990a2c39b0db4c1a89b8260735e83b476986c4caaaf594ee",
       "test_a_turn_whose_deadline_passes_in_the_sdk_import_sends_nothing_and_pays_nothing": "e9983bce9033e1bba96a0424cfa029bb94fe359b9599a2935861566273a3c6b0",
       "test_a_worker_past_the_deadline_when_its_client_is_ready_never_opens_the_stream": "7837d779a5d84c6a8628eb4bbfa5bfe832c8d02de7e8f711f02df8829fab4c08",
-      "test_the_operator_text_says_what_the_bound_costs_a_cold_start": "4bd59a0d82a757ebfd9f74de28e7fb58c6cc00cb1c0394086cbf81314d649bd4"
+      "test_the_operator_text_says_what_the_bound_costs_a_cold_start": "4bd59a0d82a757ebfd9f74de28e7fb58c6cc00cb1c0394086cbf81314d649bd4",
+      "EARLIER": "dc1bff708784f15a3d1994147727dc1659ea50c2bcd606c507a004997acf924c",
+      "test_a_follow_up_whose_deadline_passes_in_the_import_gives_back_the_earlier_questions_part_too": "103e9989142f9239cf110fe502e683f2fb6e7bdeae119689b271dfdf298ebbc7",
+      "test_a_follow_up_within_its_time_after_a_slow_import_is_sent_once_with_the_earlier_question": "efc5b11407fc37a871e2ef2f0fcf5cbd7a7778d3e129d66d18c96d2abfbef3e7",
+      "test_the_prepared_index_is_the_rebuilt_selectors_and_turns_never_build_it_again": "932637d8576e49a4473dbaf940ecfd500ec6e5827e01951816ba1bc33021f85e",
+      "test_a_turn_during_the_preparation_shares_its_index_and_a_rebuilt_store_gets_its_own": "45eb337834043ed0018f7e0357e5df874b2e7c00ca9e438390285e1b46f2aefb",
+      "test_the_start_up_store_is_the_one_a_turns_engine_reads": "dbdf54bea3e7158444a388b6d0f1e238de3738aa28deb8a9f6ac3d22d18a45a0",
+      "test_the_operator_text_states_the_always_on_instance_the_combined_settings_and_the_staged_release": "fee4a52904f77e8ea8f3fd754513e9fc8ae3c35c30e50ee8481b8bee036db308"
     }
   },
   "removed_on_main": [],
