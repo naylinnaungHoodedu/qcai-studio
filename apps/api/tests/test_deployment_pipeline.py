@@ -590,16 +590,17 @@ def _provenance_trigger(*, commit: str = COMMIT, branch: str = "main", digest: s
     dependency URI has no `@refs/heads/` suffix, with no `buildConfigSource`, the branch and commit stated in the system
     substitutions beside the trigger's build configuration path, a `triggerUri`, and the trigger's declared substitution
     unexpanded (`_GIT_SHA: $COMMIT_SHA`)."""
+    service = image.rsplit("/", 1)[-1]
+    config, trigger = deploy.TRIGGER_BUILD_CONFIG_PATHS[service], deploy.TRIGGER_NAMES[service]
     v01 = _provenance(commit=commit, branch=branch, digest=digest, image=image)
     v01_statement = v01["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]
     v01_statement["slsaProvenance"]["recipe"]["arguments"]["substitutions"].update(
-        REF_NAME=branch, REVISION_ID=commit, SHORT_SHA=commit[:7], _GIT_SHA=commit, TRIGGER_NAME="qcai-api-image-main",
-        TRIGGER_BUILD_CONFIG_PATH="infra/cloudbuild/api-image.yaml")
+        REF_NAME=branch, REVISION_ID=commit, SHORT_SHA=commit[:7], _GIT_SHA=commit, TRIGGER_NAME=trigger,
+        TRIGGER_BUILD_CONFIG_PATH=config)
     v1 = _provenance_v1(commit=commit, branch=branch, digest=digest, image=image)
     definition = v1["provenance_summary"]["provenance"][0]["build"]["inTotoSlsaProvenanceV1"]["predicate"]["buildDefinition"]
     definition["externalParameters"] = {"substitutions": {"_GIT_SHA": "$COMMIT_SHA"}}
-    definition["internalParameters"]["systemSubstitutions"].update(
-        TRIGGER_BUILD_CONFIG_PATH="infra/cloudbuild/api-image.yaml", TRIGGER_NAME="qcai-api-image-main")
+    definition["internalParameters"]["systemSubstitutions"].update(TRIGGER_BUILD_CONFIG_PATH=config, TRIGGER_NAME=trigger)
     definition["internalParameters"]["triggerUri"] = TRIGGER_URI
     definition["resolvedDependencies"][0] = {"digest": {"gitCommit": commit}, "uri": f"git+{REPOSITORY}.git"}
     return _document(v01, v1, digest=digest)
@@ -1557,9 +1558,41 @@ def test_the_gate_binds_a_repository_connected_trigger_build():
             assert _verdict(candidate, exception) == BOUND
     result = deploy.provenance_result(DIGEST, COMMIT, v1_only, None, REPOSITORY, deploy.DEFAULT_PROJECT, IMAGE)
     assert result["source"] == {"kind": "git", "uri": f"git+{REPOSITORY}.git", "branch": "main", "commit": COMMIT}
-    # The frontend's build configuration is the other admitted path.
-    frontend = _set(document, f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", "infra/cloudbuild/frontend-image.yaml")
-    assert _verdict(frontend) == BOUND
+    # The configuration path is the image's own service's: the frontend image binds with the frontend config, and an API
+    # image whose trigger read the frontend config is refused.
+    assert _verdict(_set(document, f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", "infra/cloudbuild/frontend-image.yaml")) == (
+        "refused", "unknown_shape", None)
+    front_image = IMAGE.replace("qcai-api", "qcai-frontend")
+
+    def front_verdict(document):
+        result = deploy.provenance_result(DIGEST, COMMIT, document, None, REPOSITORY, deploy.DEFAULT_PROJECT, front_image)
+        return result["verification"], result["refusal_reason"], result["binding"]
+
+    front = _provenance_trigger(image=front_image)
+    assert front_verdict(front) == BOUND
+    # Each service's image with the other service's configuration path or trigger name, in either statement, is refused.
+    for image, check in ((IMAGE, _verdict), (front_image, front_verdict)):
+        other = "qcai-frontend" if image == IMAGE else "qcai-api"
+        for key, value in (("TRIGGER_BUILD_CONFIG_PATH", deploy.TRIGGER_BUILD_CONFIG_PATHS[other]), ("TRIGGER_NAME", deploy.TRIGGER_NAMES[other])):
+            v1_wrong = _set(_provenance_trigger(image=image), f"{_SYSTEM}/{key}", value)
+            assert check(v1_wrong) == ("refused", "unknown_shape", None), (image, key)
+            v01_wrong = _provenance_trigger(image=image)
+            _v01(v01_wrong)["slsaProvenance"]["recipe"]["arguments"]["substitutions"][key] = value
+            assert check(v01_wrong) == ("refused", "unknown_shape", None), (image, key, "v0.1")
+
+
+def test_a_malformed_trigger_field_is_a_recorded_refusal_not_a_crash(monkeypatch, tmp_path, capsys):
+    # Codex review of 023075a: a list-valued TRIGGER_BUILD_CONFIG_PATH raised TypeError; it is a refusal like any other,
+    # exit 3 with the refusal saved for deployment_record.py.
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    for value in (["infra/cloudbuild/api-image.yaml"], {"path": "x"}, 7):
+        _provenance_seam(monkeypatch, _set(_provenance_trigger(), f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", value))
+        out = tmp_path / "refusal.json"
+        assert deploy.main(["--service", "qcai-api", "--commit", COMMIT, "--digest", DIGEST, "--provenance-out", str(out)]) == 3
+        saved = json.loads(out.read_text(encoding="utf-8"))
+        assert (saved["verification"], saved["refusal_reason"], saved["binding"]) == ("refused", "unknown_shape", None)
+        assert record.provenance_result_problems(saved) == []
+        capsys.readouterr()
 
 
 _TRIGGER_GIT = f"{_DEFINITION}/resolvedDependencies/0"
@@ -1577,6 +1610,9 @@ _TRIGGER_GIT = f"{_DEFINITION}/resolvedDependencies/0"
     # Where the build configuration came from: only the two image configs, read by a trigger of this project.
     (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", "cloudbuild.yaml", "unknown_shape"),
     (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", ..., "unknown_shape"),
+    (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", ["infra/cloudbuild/api-image.yaml"], "unknown_shape"),
+    (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", {"path": "infra/cloudbuild/api-image.yaml"}, "unknown_shape"),
+    (f"{_SYSTEM}/TRIGGER_NAME", "qcai-frontend-image-main", "unknown_shape"), (f"{_SYSTEM}/TRIGGER_NAME", ["x"], "unknown_shape"),
     (f"{_DEFINITION}/internalParameters/triggerUri", ..., "unknown_shape"),
     (f"{_DEFINITION}/internalParameters/triggerUri", "projects/evil/locations/us-central1/triggers/x", "unknown_shape"),
     (f"{_DEFINITION}/externalParameters/buildConfigSource", {"path": "x.yaml", "ref": "refs/heads/main",
