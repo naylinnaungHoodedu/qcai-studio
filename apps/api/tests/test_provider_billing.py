@@ -208,6 +208,9 @@ def test_owner_analytics_subtracts_measured_peers_posts_once_on_original_day(res
         "overlap",
         "partial-peer",
         "wrong-key",
+        "multiple-keys",
+        "wrong-usage-row-key",
+        "wrong-cost-row-key",
         "wrong-model",
         "incomplete-page",
         "stale",
@@ -250,6 +253,12 @@ def test_unattributable_or_invoiced_evidence_keeps_estimate(fault):
             assert db.get(Invoice, START.strftime("%Y-%m")).final_at is not None
         elif fault == "wrong-key":
             data["query"]["api_key_ids"] = ["apikey_other"]
+        elif fault == "multiple-keys":
+            data["query"]["api_key_ids"].append("apikey_other")
+        elif fault in {"wrong-usage-row-key", "wrong-cost-row-key"}:
+            report = "usage_pages" if fault == "wrong-usage-row-key" else "cost_pages"
+            entry = data[report][0]["response"]["data"][0]
+            entry["group"] = {**entry["group"], "api_key_id": "apikey_other"}
         elif fault == "wrong-model":
             data["cost_pages"][0]["response"]["data"][0]["group"]["model"] = "other-model"
         elif fault == "incomplete-page":

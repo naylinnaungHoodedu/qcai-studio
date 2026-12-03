@@ -14,7 +14,9 @@ For an application rollback, switch the flag off and retain the cutover. Confirm
 
 #### Reconciling an uncertain provider bill
 
-Use the nonsecret Console API key **ID** in `TUTOR_PROVIDER_ANALYTICS_KEY_ID` when this revision has a dedicated tutor key. The attempt records that ID at dispatch. A missing ID allows the conservative estimate and disables an analytics adjustment. Register key rotation at the same boundary as the corresponding credential. Keep the administrative credential under the owner's control.
+The Quantum Teaching Assistant uses a dedicated Anthropic inference key. The owner confirmed on 3 December 2026 that only the tutor uses this key. Configure its nonsecret Console key ID in `TUTOR_PROVIDER_ANALYTICS_KEY_ID` so each attempt records the ID in use at dispatch. Rotate the inference credential and its ID together. For a historical attempt, filter by its recorded ID. An attempt with no recorded ID retains the conservative estimate.
+
+Only the owner retrieves provider usage and cost data, using the organization's admin credential. Keep that credential outside the tutor and the reconciliation worker. The worker reads the owner's private exports locally.
 
 Arrange a recurring `python -m app.workers.provider_billing estimate-due` pass before enabling paid traffic. The existing retention job also processes due estimates. An attempt becomes eligible exactly 48 hours after its original absolute request deadline. The first successful pass at or after that instant records the reservation as estimated on its original UTC day. Its money and slot were already counted. No provider request reference is collected. A late final message recovered by its own worker can settle measured usage without making an answer visible.
 
