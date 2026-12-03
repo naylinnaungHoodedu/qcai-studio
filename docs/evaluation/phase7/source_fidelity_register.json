@@ -470,5 +470,18 @@
    ],
    "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the \"perfectly aligned\" GEA wording replaced by the measured GEA; proceedings Table 1 (QGShap): BA2-Motif 0.40, Bridge 1.00"
   }
- ]
+ ],
+ "block_pins": {
+  "Quantum Computing AI Research Synthesis 2026.docx": {
+   "paragraph:48": "b2fd2d1c557784a2cdf5bf1c361f258725f9a6adab1ba51c59f282bc582c8bb0",
+   "table:4": "6411dbc6ba5b6379ead545222108687660c6b81ffc77e26256c250ed864ad2b0",
+   "paragraph:49": "8b3b2799fcf3864f166e433940b4e8c4c782831bd17bf85a2b042f7ce76a17eb",
+   "paragraph:50": "39f00ff4ed0d3f771f267ec9bce27897ceec5f986366e8999c4b81a4e9d3fbc4",
+   "paragraph:66": "6bc0af94d62ed100e920b31b62257402266cd03ec9fef4b07a15c49f35d1737d",
+   "table:6": "f013a5ed42a95d06a2b1fb840a5205a5d16be4612750d6858b2b040a7c69f4d1",
+   "paragraph:67": "3cbae8677b893d0d19ec56859048aaf784dccab3b125c18d6e98eaec8e9568d2",
+   "paragraph:68": "17cc78abb03f3e1d53bbc1b11043ec096998aa85c481bc3f10f4a7720c53a571",
+   "paragraph:69": "e995da5bf09a51b39ad5212c8a12730e7365e1f8e0e3c47b0be7080bf6c56f7f"
+  }
+ }
 }
