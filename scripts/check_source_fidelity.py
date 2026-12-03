@@ -28,8 +28,9 @@ DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker 
   dataset, the figure's and the comparator's, and holds only while both DOCX cells hold their equal source values.
   "follows" names how the paragraph's first sentence starts, the statement being the second (the subject of "Its GEA").
   "mentions" close the document to a second statement of the same metric, dataset or comparator: a term occurs only in
-  the registered contexts, each as often as registered (a cell context is a whole table cell paragraph). The statement's first term must occur in the paragraph, and every
-  occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
+  the registered contexts, each as often as registered (a cell context is a whole table cell paragraph,
+  and "{figure}" in a context is any one plain decimal, so the words around an unregistered figure are pinned without it).
+  The statement's first term must occur in the paragraph, and every occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
 Paragraph and cell text is read with tracked changes accepted (visible_text): every run, also inside
 tracked insertions, content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not
 plain text (a symbol, drawing, equation, struck or hidden run) inside a bound sentence or registered cell never matches.
@@ -72,6 +73,8 @@ SENTENCE_END = r"\.(?=[0-9]*(?:\s*\Z|\s+[^\sa-z]))"
 SENTENCE_START = re.compile(r"(?:\A|(?<![0-9])\.[0-9]*\s+|(?<=[0-9])\.\s+)\Z")
 SENTENCE_BOUNDARY = re.compile(r"(?:(?<![0-9])[.?!][0-9]*|[.?!])\s")
 PLAIN_DECIMAL = r"(?:0|[1-9][0-9]*)\.[0-9]+"
+# In a mention's context: any one plain decimal (a figure the register holds no source value for).
+FIGURE = "{figure}"
 # An absent phrase and its paragraph are compared without case and without what shows no glyph of its own: every separator
 # (Z), control, format or unassigned character (C; Cf holds the zero-width and bidirectional ones), mark (M; U+034F and
 # the variation selectors) and hyphen or dash (Pd), the blank letters and symbols named here, and OPAQUE.
@@ -272,7 +275,8 @@ def plain_text(text: str) -> str:
 
 def mentions_hold(mention: dict, reading: list) -> bool:
     """Whether the term occurs only inside the registered contexts and each context as often as registered. The term is
-    found at a word's start, also as part of a longer word ("sensitivities"), without case unless "case" is set."""
+    found at a word's start, also as part of a longer word ("sensitivities"), without case unless "case" is set; FIGURE in a
+    context is one plain decimal."""
     term = plain_text(mention["term"])
     pattern = re.compile((r"(?<!\w)" if re.match(r"\w", term) else "") + re.escape(term), 0 if mention.get("case") else re.IGNORECASE)
     contexts = [(plain_text(context["text"]), context.get("cell", False), context["count"]) for context in mention["contexts"]]
@@ -283,7 +287,7 @@ def mentions_hold(mention: dict, reading: list) -> bool:
             if cell:
                 found = [(0, len(text))] if in_cell and text == context else []
             else:
-                found = [match.span() for match in re.finditer(_whole_term(context), text)]
+                found = [match.span() for match in re.finditer(_whole_term(context).replace(re.escape(FIGURE), PLAIN_DECIMAL), text)]
             counts[index] += len(found)
             spans += found
         if not all(any(start <= match.start() and match.end() <= end for start, end in spans) for match in pattern.finditer(text)):

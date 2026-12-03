@@ -1483,7 +1483,7 @@ def test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and
 
 
 # Codex review of c2643e0, C1: an edit outside the bound sentence that contradicts it, moves its subject or dataset, or restates its metric:
-# (paragraph, old, new, the entries it must break); old None adds a paragraph after the one named.
+# (paragraph, old, new, the entries it must break); old None adds a paragraph after the one named, a list holds several edits.
 CONTEXT_MUTATIONS = {
     "datasets-exchanged": (49, "Lausanne (internal) and ADAM (external)", "ADAM (internal) and Lausanne (external)", {"quen-external-prose"}),
     "adam-internal": (49, "ADAM (external)", "ADAM (internal)", {"quen-external-prose"}),
@@ -1493,6 +1493,22 @@ CONTEXT_MUTATIONS = {
     "quen-elsewhere": (73, None, "On the external ADAM dataset, QUEN was better.", {"quen-external-prose"}),
     "quen-fp-elsewhere": (73, None, "The FP rate of QUEN was 0.828.", {"quen-external-prose"}),
     "comparator-elsewhere": (73, None, "The Quantum Encoder Only variant reached 0.905.", {"quen-external-prose"}),
+    # R1: the dataset of the paragraph's other QUEN sentences (the internal set's), of the same metric and comparator
+    "quen-internal-made-external": (49, "On the internal test set", "On the external test set", {"quen-external-prose"}),
+    "quen-internal-figures-made-external": (49, [("On the internal test set", "On the external test set"), ("1.472", "1.143")], None,
+                                            {"quen-external-prose"}),
+    "quen-internal-made-held-out": (49, "On the internal test set", "On the held-out test set", {"quen-external-prose"}),
+    "quen-internal-omitted": (49, "On the internal test set, QUEN", "QUEN", {"quen-external-prose"}),
+    "quen-drop-on-external": (49, "dropped significantly from", "dropped significantly on the external set from", {"quen-external-prose"}),
+    "quen-drop-on-other": (49, "dropped significantly from", "dropped significantly on the second cohort from", {"quen-external-prose"}),
+    "quen-drop-elsewhere": (49, "Crucially, the false", "Crucially, on the held-out cohort, the false", {"quen-external-prose"}),
+    "quen-drop-after-figure": (49, "2.361 per subject", "2.361 on the held-out cohort per subject", {"quen-external-prose"}),
+    "quen-drop-to-elsewhere": (49, "to 1.472 per", "to, on the held-out cohort, 1.472 per", {"quen-external-prose"}),
+    "quen-drop-full-elsewhere": (49, "per subject (Full QUEN)", "per subject on the held-out cohort (Full QUEN)", {"quen-external-prose"}),
+    "quen-external-elsewhere": (73, None, "Externally, QUEN reached 0.905.", {"quen-external-prose"}),
+    "quen-internal-elsewhere": (73, None, "The INTERNAL rate was 1.143.", {"quen-external-prose"}),
+    "quen-lausanne-elsewhere": (73, None, "On Lausanne the rate was 1.143.", {"quen-external-prose"}),
+    "quen-test-set-elsewhere": (73, None, "On the second test set the rate was 0.828.", {"quen-external-prose"}),
     "gea-restated-hidden-character": (68, "exactness.1", "exactness.1 The G​EA of GNNExplainer was 0.99.", {"gea-measured-values"}),
     "gea-elsewhere": (73, None, "QGSHAP's GEA was 0.99.", {"gea-measured-values"}),
     "jaccard-elsewhere": (73, None, "The Jaccard index reached 0.99.", {"gea-measured-values"}),
@@ -1525,8 +1541,9 @@ def test_plan_p_the_fidelity_check_binds_the_context_of_each_statement(tmp_path,
     if old is None:
         paragraph._p.addnext(_docx_xml(f"<w:p><w:r><w:t>{new}</w:t></w:r></w:p>"))
     else:
-        assert paragraph.text.count(old) == 1
-        _set_text(paragraph, paragraph.text.replace(old, new))
+        for before, after in old if isinstance(old, list) else [(old, new)]:
+            assert paragraph.text.count(before) == 1
+            _set_text(paragraph, paragraph.text.replace(before, after))
     assert _fidelity_failures(fidelity, document, tmp_path) == failing
 
 

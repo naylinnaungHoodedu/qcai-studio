@@ -191,7 +191,7 @@
      "term": "false positive",
      "contexts": [
       {
-       "text": "the false positive detection rate dropped",
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
        "count": 1
       },
       {
@@ -243,7 +243,7 @@
      "term": "Encoder Only",
      "contexts": [
       {
-       "text": "per subject (Quantum Encoder Only) to",
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
        "count": 1
       },
       {
@@ -254,6 +254,97 @@
        "text": "Quantum Encoder Only",
        "count": 1,
        "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Lausanne",
+     "contexts": [
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "internal",
+     "contexts": [
+      {
+       "text": "internal density, external connectivity",
+       "count": 1
+      },
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the internal test set, QUEN achieved",
+       "count": 1
+      },
+      {
+       "text": "Internal Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "Internal FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "Internal Dice",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "external",
+     "contexts": [
+      {
+       "text": "internal density, external connectivity",
+       "count": 1
+      },
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the external ADAM dataset",
+       "count": 1
+      },
+      {
+       "text": "External Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External Dice",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "test set",
+     "contexts": [
+      {
+       "text": "On the internal test set, QUEN achieved",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "Full QUEN",
+     "contexts": [
+      {
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
+       "count": 1
       }
      ]
     }

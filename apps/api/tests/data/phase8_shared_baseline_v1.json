@@ -3363,9 +3363,9 @@
       "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "fe5913f8fbdd7272944ec3ba1bb0ca9ff045254e990b8f6a7a86b3bdc4a09bd0",
       "test_plan_p_the_fidelity_check_finds_the_absent_phrase_with_and_without_hidden_runs": "39573a5a80edc83e11582cfbaf8fcaf06702eabc4bc30a379726550769aa7a19",
       "test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and_table": "c3b4bd9ea18e3e5e632b9e7c47b9ecc9a1acc2007542b4adffe4b977400e16ba",
-      "CONTEXT_MUTATIONS": "935481c9e2567003ede0558394644a708fcac5133c5315cb9b5636b4f4e3b6fe",
+      "CONTEXT_MUTATIONS": "e4d465caffdd051c2871e735fa1cceb5fcd089a8a52f3bfade54cec937fcfd7a",
       "_set_text": "bd696e7fc5c8f79f70c138bb4d3cac2ccdbc83c5804d09c86ad8c40001cc23cc",
-      "test_plan_p_the_fidelity_check_binds_the_context_of_each_statement": "eaa4b757006d2750ca497d121f9cc8c858a7532dd3f2286f737dd68ad7c9d3dd",
+      "test_plan_p_the_fidelity_check_binds_the_context_of_each_statement": "20fbde43736ee763512a33d287dfc69372b247137cf291e208f37a13fa3dbb84",
       "test_plan_p_the_fidelity_check_reads_headers_content_controls_and_styles": "147c09eddc20dd7682369f98c89d1e97a0bcfb5d26cc92143108c283a47388a2",
       "test_plan_p_the_fidelity_check_accepts_a_sentence_ending_in_a_number_before_the_statement": "5be5a43fd176d0e345e87829826157c8ab4ea5806394be8ed99e8d3540df9c4b",
       "test_plan_p_the_register_binds_every_number_entry_to_a_registered_table_row": "0c45503970695d7f45b1c9ae55bcaa9270f15677d9a5f92b9f3cff78d9ec6cf9"
