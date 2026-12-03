@@ -1,7 +1,7 @@
 {
  "report": "qcai-source-fidelity-report",
  "format_version": 2,
- "register_sha256": "eb31e7efdec8291553442b85336d7b9c83f42e0c8adefa90ed0197a224853bb6",
+ "register_sha256": "06a21dddf09cbcc59f746f019928d110318f5ea33a5431724be2f3116e225684",
  "docx": [
   {
    "path": "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
@@ -79,6 +79,12 @@
   },
   {
    "id": "qgshap-ba2motif-gea",
+   "docx_value": "0.40",
+   "source_value": "0.40",
+   "match": true
+  },
+  {
+   "id": "subgraphx-ba2motif-gea",
    "docx_value": "0.40",
    "source_value": "0.40",
    "match": true
