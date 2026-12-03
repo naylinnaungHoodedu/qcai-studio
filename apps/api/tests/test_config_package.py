@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import logging
 from pathlib import Path, PurePosixPath
 import sys
@@ -1241,6 +1242,29 @@ def test_v9_still_loads():
     assert package.hash_verified and package.package_version == "9.0.0" and package.schema_version == 9 and not package.is_default_path
     assert package.sha256 == recorded_sha256(V9_PACKAGE_PATH) == canonical_sha256(V9_RAW) == V10_RAW["supersedes"]["sha256"]
     assert package.operations is not None and package.gateway.monthly_units is not None
+
+
+def _ci_package_checks(workflow: str) -> list[str]:
+    import yaml
+
+    steps = yaml.safe_load(workflow)["jobs"]["api-and-evaluation"]["steps"]
+    return [step["run"] for step in steps if "run" in step and step["run"].startswith("python scripts/config_package.py --check")]
+
+
+def test_ci_checks_the_shipped_package_and_every_retained_package_by_path():
+    # Codex review of #58 (f332922): every package file kept beside the shipped one stays readable through its own
+    # structural check in CI (scripts/config_package.py's docstring), so a bump that retains a version cannot omit it.
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    retained = sorted((path for path in DEFAULT_PACKAGE_PATH.parent.glob("v*.json")
+                       if re.fullmatch(r"v\d+\.json", path.name) and path.resolve() != DEFAULT_PACKAGE_PATH.resolve()),
+                      key=lambda path: int(path.stem[1:]))
+    expected = ["python scripts/config_package.py --check"] + [
+        f"python scripts/config_package.py --check --path {path.relative_to(REPO_ROOT).as_posix()}" for path in retained]
+    assert _ci_package_checks(workflow) == expected
+    assert retained[-1] == V10_PACKAGE_PATH and len(retained) == LATEST_SCHEMA_VERSION - 1
+    # Control: a workflow without one retained version's step fails the comparison.
+    dropped = workflow.replace(f"\n      - run: {expected[-1]}", "", 1)
+    assert dropped != workflow and _ci_package_checks(dropped) != expected
 
 
 def test_v10_still_loads():

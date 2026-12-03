@@ -2947,7 +2947,9 @@
       "test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes": "63661d4440445bd35ca55f282c3f9fe343375c5bea17433709784ac6f37cd637",
       "V10_RAW": "a17f66b5bf47a9df0f4c100398e5ba42b50aadab0012fb7bd69ddd2132dc1336",
       "test_v10_still_loads": "2149916ec5325e923967d30f56f532547187506ab4f74df3aac689370b276ba7",
-      "test_the_v10_edits_v11_changes_are_exactly_the_ones_it_makes": "2629417cc3efe6db16aa54bbd2e5762fa89cc9c326d74e391bb719552e68bd1e"
+      "test_the_v10_edits_v11_changes_are_exactly_the_ones_it_makes": "2629417cc3efe6db16aa54bbd2e5762fa89cc9c326d74e391bb719552e68bd1e",
+      "_ci_package_checks": "3a2a0191f51257da2438db963673503d5a01cbabd98161e971c9cfe4fc5aff53",
+      "test_ci_checks_the_shipped_package_and_every_retained_package_by_path": "aec5b691b18f074cf059a1cb40c9899e758e6a0691af30a67eccc987e4313f5b"
     },
     "test_configuration_overrides.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
