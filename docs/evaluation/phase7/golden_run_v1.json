@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-03T13:53:44+00:00",
- "commit": "88320cd47195a7e4ff85e95be6a0188a03f9a0cc",
+ "created_at": "2026-12-03T17:32:13+00:00",
+ "commit": "b6876666d61e66e1efa0f759420c778db8329993",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -577,7 +577,7 @@
    "apps/api/app/services/learner_record_shadow.py": "9a265fbea512fe944db5010c705bf67da9f840d4cf2c79c62d66c87436b8aaea",
    "apps/api/app/services/learner_record_sync.py": "a0fc7a5953275c6bcc640fd74fea8755a1e07219bc30942e5d538be8213f411a",
    "apps/api/app/services/learning_intelligence.py": "4e23e8e52306e4808c6dc0aec0299fddc058659e7e604d396441b2c9b95e3abc",
-   "apps/api/app/services/ledger.py": "651a55cc72aee3b85f852259e84f1d221f1ae6da32ace3bb00a0163ab947cd90",
+   "apps/api/app/services/ledger.py": "b9153367e1b41c1b9b6dcaac182f6fed05014a6d189ebe36d015b4f220e264be",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/local_accounts.py": "b0e13881124c700f12e32fcb6492c88beb3db8e3398ebda313a498e08209fc66",
    "apps/api/app/services/microlearning.py": "dfba8b3096c6034bf234c79ef8c51315d484f4a887349ba2825c8fc8e635e1f9",
@@ -704,6 +704,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "3f819a2144089115a14701db1cee1f7c47939cc43295a479f81f926ffab3e80e"
+  "sha256": "333180c423d3be038e1aff9fd66e9afe0f54884c37cfc15d7c39aff339b6caa8"
  }
 }

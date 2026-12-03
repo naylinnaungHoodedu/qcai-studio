@@ -5245,7 +5245,7 @@
       "test_off_equals_today_on_the_assistant_and_the_orchestrator": "f5295bd5ea7be7618285bdf2ae148766e46575240d2ed5d6145cbb591c787e0f",
       "test_health_reports_the_claude_tutor_only_while_grounded": "c8196093ba285af63e74e3e7aad690a217cb60f26b17e6a693ccccd1010498bb",
       "test_invalid_tutor_settings_leave_health_and_the_tutor_as_with_the_mode_off": "6004e6cbb8ddfe9d41c87d0fd0acaacefaa7118a74f4c49819edc208522db727",
-      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "73385cbb856874fbea951095b26ec5a769814a0e3f2ce6738ea34f5d67640a4d",
+      "test_a_grounded_answer_is_delivered_labelled_and_stored_with_the_model": "eff466b523720e1867e9c9c4ba85d642df1d9847aa2a327aaea92610031b0e63",
       "test_audits_never_count_a_claude_records_cited_evidence_as_bound_claims": "c68950301aa2ced6e6838dd61d2fa9acc6ccbbcf68d812cc304128d3dda9e0f8",
       "test_the_payload_holds_no_user_id_email_or_thread_id": "15b2aee3d440cfd02d0ef794032b67723f1a8f6973189143319f4a037173e503",
       "test_a_refusal_or_an_error_on_the_delivered_path_is_todays_answer": "e1daab75b3c11a241b7264d6eba81f1a11cd0e6238aa22627653bada195bb4a0",
