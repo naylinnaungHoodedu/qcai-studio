@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-03T04:52:57+00:00",
- "commit": "82825ffff88255e04ff903394e14d83769719c17",
+ "created_at": "2026-12-03T06:49:00+00:00",
+ "commit": "2d1439017f6c83fa95a5467fb52168f8dcff0216",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -509,7 +509,7 @@
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-   "apps/api/app/core/log_events.py": "82aa757ca3b4c05d44372efa151967e40a9d12d1ef6a6405b358848a352aad87",
+   "apps/api/app/core/log_events.py": "4e5530f0c3a2348bde1a878264c6669d44dad3902b9a48d91c8328c8244bd81b",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/media_store.py": "87c3d81980ce0edff513fb57d7b3925718845ea171f3f0fd4b89c16ffafb0f2d",
@@ -527,7 +527,7 @@
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
-   "apps/api/app/gateway/claude_tutor.py": "2d8634c68d03867b763b448206a0720971a8722404b6a491fe4bf1133459f7e1",
+   "apps/api/app/gateway/claude_tutor.py": "3123d78ad3c611a73d2dd01f3c4bcf4fee527874babcec4648de0ab8fd4b6ec2",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
    "apps/api/app/gateway/controls.py": "cd84087a504f5b42c2237d3703b06577bea449972935c030dca7d9054f66d5dc",
    "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
@@ -541,7 +541,7 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/gateway/tutor_warmup.py": "57693c9bf7d640da6539ce894d2da463c60f985359d575bd7ebb5a8a8d8ee12c",
+   "apps/api/app/gateway/tutor_warmup.py": "2da3460e44655d80b688f9d0b23c0d37c1c7027d20a9c6936ae1aaf599969df8",
    "apps/api/app/main.py": "724259b70ff772f353578b8ce36b58ed9ea19a749afcdd1734d7ff3e42334c52",
    "apps/api/app/schemas.py": "9c0379c1f79eaa499d42664fb2431b782c789c7fb32054985d74d51c6e1ceb8e",
    "apps/api/app/services/answer_history.py": "10b8e776d6149f453dfbe7ec8fe4d4219b6a45e5afc636327d9de29875a4a49f",
@@ -577,7 +577,7 @@
    "apps/api/app/services/learner_record_shadow.py": "9a265fbea512fe944db5010c705bf67da9f840d4cf2c79c62d66c87436b8aaea",
    "apps/api/app/services/learner_record_sync.py": "a0fc7a5953275c6bcc640fd74fea8755a1e07219bc30942e5d538be8213f411a",
    "apps/api/app/services/learning_intelligence.py": "4e23e8e52306e4808c6dc0aec0299fddc058659e7e604d396441b2c9b95e3abc",
-   "apps/api/app/services/ledger.py": "765b2e74553c8d53c9be4a15802962e1cdceb0da909210c31b48852dd5c19482",
+   "apps/api/app/services/ledger.py": "651a55cc72aee3b85f852259e84f1d221f1ae6da32ace3bb00a0163ab947cd90",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/local_accounts.py": "b0e13881124c700f12e32fcb6492c88beb3db8e3398ebda313a498e08209fc66",
    "apps/api/app/services/microlearning.py": "dfba8b3096c6034bf234c79ef8c51315d484f4a887349ba2825c8fc8e635e1f9",
@@ -620,13 +620,13 @@
    "apps/api/app/services/span_store.py": "eb056aef700a427faeb9998dba772a84c52afc24092c8ab3de51126405e02857",
    "apps/api/app/services/spans.py": "c470878066ef33a5a92c907476f5f7e303b5bc00df4b65adea6a85ace261647e",
    "apps/api/app/services/store.py": "e8d92fd61933606ef42c781a4e07508c153fcfac107457d5db31c8f9d75d0401",
-   "apps/api/app/services/teaching_assistant.py": "9a69f136313e50de8c88c89a4b869775c1370a28f2ea981aeffda41ad886cccf",
+   "apps/api/app/services/teaching_assistant.py": "84fcb1e97bb12e495f845c442c4fce044beac6d2f7bbfc67ae8f08963a01f825",
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
    "apps/api/app/services/transcripts.py": "1a55f3f5b7e0ce0b9f74999691b50fa3ebb9aeb63bc1051f2bc16b334bd8f053",
    "apps/api/app/services/turn_idempotency.py": "8c5111dd231cf47ad47c725546fcfff034a84878b5fb8bc33a4b0290334b4264",
    "apps/api/app/services/tutor_followups.py": "d52efc233902963aecfd59ddf4c5096b43c1abde7c44884c7bd29883bd2e5b93",
-   "apps/api/app/services/tutor_orchestrator.py": "ad1299e872ff909f3a07ea77256ef4a9043097fbf77d3266dac516fe26e7d2fb",
-   "apps/api/app/services/tutor_passages.py": "48959ec12d566a8e7dfac21bb56f71edc98920e8c7c9385442ffbd29261a4b98",
+   "apps/api/app/services/tutor_orchestrator.py": "60edc08fc462f9dc0ce47b1bd1776a57c08882828e577e9c39a85d45a8c56dbf",
+   "apps/api/app/services/tutor_passages.py": "e7d5e63ad7775076628198e72d396cac82896527c9d6b879677995e3c6380903",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
@@ -704,6 +704,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "489d454fa5ce5ef2f29ce5693601df3d72a1bfe1b36cfa59453505e43eca9186"
+  "sha256": "e68fd66e03a0733cd37ab8fb24be15ec1dfa6e31601376635b02c5b71cc0ad4a"
  }
 }

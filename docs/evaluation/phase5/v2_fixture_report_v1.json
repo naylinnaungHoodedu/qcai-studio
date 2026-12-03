@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-03T04:51:25+00:00",
- "commit": "82825ffff88255e04ff903394e14d83769719c17",
+ "created_at": "2026-12-03T06:48:02+00:00",
+ "commit": "2d1439017f6c83fa95a5467fb52168f8dcff0216",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.019,
-   "panel": 3.29
+   "gateway_call": 0.03,
+   "panel": 4.263
   }
  },
  "result": "pass",
@@ -278,7 +278,7 @@
    "apps/api/app/services/erasure.py": "386e3d5ef2abdeae21e863e54d6d0fa797952bcd70610406a95c68b98ee1fda0",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
-   "apps/api/app/services/ledger.py": "765b2e74553c8d53c9be4a15802962e1cdceb0da909210c31b48852dd5c19482",
+   "apps/api/app/services/ledger.py": "651a55cc72aee3b85f852259e84f1d221f1ae6da32ace3bb00a0163ab947cd90",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
@@ -336,6 +336,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "f3d6764c04b9adb68443979b7acfdc09a6e66f16bff6671cc9d16cd8b13b7404"
+  "sha256": "4e76149b05356b666ceffa3b2ecc756c8ff75679129c3c35b9315747bdbe0b50"
  }
 }
