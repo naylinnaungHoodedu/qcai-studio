@@ -4713,7 +4713,7 @@
       "test_fetch_ready_keeps_a_503_body": "88fc59c37d08e8f7d11c0151820ae27200321cf787190dbbde0609aeb7e7d82c",
       "test_the_deploy_plan_names_the_record_step_with_a_backup_id": "8276ebd95fed3e1c4204cc2facb12c1eb8b2ab21fb32c43394d8ad72cf053da3",
       "_top_level_block": "9b8f43ae429153057d0704e68f7f936f4307fc1746d537587c1fe1811d19bdd2",
-      "test_cloud_build_requests_verified_provenance_and_pins_step_images": "d253cc70fa2fd10b7bc2aafbd76e5a4185d8a89efdf244e4b3172886b5633ae1",
+      "test_cloud_build_requests_verified_provenance_and_pins_step_images": "dad469b57a12489bf75c0c03ccf1e4239616907f49a4bf3c89663d8fa4e0f982",
       "OTHER_DIGEST": "6a7f3aa8357a8800d05b99484b50f80a58c1925ee04c6575d834cf38890f4b11",
       "SBOM_DIGEST": "08b4f58c9e6e50e0b93b8775396839c1143510a57f582fbd15e63920ade1ac14",
       "SBOM_CI_RUN": "3a19e997727a843470f37b71d076c4122763b778ca9569e02eb0d0a75f982afa",
