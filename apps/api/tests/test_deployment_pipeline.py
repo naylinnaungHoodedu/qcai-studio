@@ -100,6 +100,10 @@ def test_cloud_build_requests_verified_provenance_and_pins_step_images(config):
     options = [line.strip() for line in _top_level_block(lines, "options")]
     assert "requestedVerifyOption: VERIFIED" in options
     assert "substitutionOption: MUST_MATCH" in options
+    # A repository-connected trigger names its build service account (P2-12-D-37), and a build that names one needs a
+    # supported log destination: Cloud Logging only, never the legacy bucket.
+    assert "logging: CLOUD_LOGGING_ONLY" in options
+    assert [line for line in options if line.startswith("logging:")] == ["logging: CLOUD_LOGGING_ONLY"]
 
     names = [match.group(1) for line in _top_level_block(lines, "steps") if (match := re.fullmatch(r"\s*(?:- )?name: (\S+)", line))]
     assert len(names) == 2
