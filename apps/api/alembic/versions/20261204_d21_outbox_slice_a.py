@@ -6,7 +6,7 @@ Roll back the application with these tables in place. A destructive schema rollb
 requires that every fingerprint, replay link, attempt and movement has been retired.
 """
 
-from alembic import op
+from alembic import context, op
 import sqlalchemy as sa
 
 
@@ -20,6 +20,7 @@ KEYS = "tutor_provider_key_tombstones"
 LINKS = "tutor_provider_replay_links"
 MOVEMENTS = "tutor_provider_accounting_movements"
 INVOICES = "tutor_provider_invoice_months"
+POLICY = "tutor_provider_dispatch_policy"
 
 
 def _bound_ddl(bind):
@@ -61,6 +62,10 @@ def upgrade():
     if INVOICES not in tables:
         op.create_table(INVOICES, sa.Column("month", sa.String(7), primary_key=True),
                         sa.Column("final_at", sa.DateTime(timezone=True)))
+    if POLICY not in tables:
+        op.create_table(POLICY, sa.Column("id", sa.Integer(), primary_key=True, autoincrement=False),
+                        sa.Column("cutover_at", sa.DateTime(timezone=True), nullable=False),
+                        sa.CheckConstraint("id = 1", name="ck_tutor_dispatch_policy_singleton"))
     if KEYS not in tables:
         op.create_table(
             KEYS,
@@ -101,11 +106,13 @@ def upgrade():
 def downgrade():
     bind = op.get_bind()
     _bound_ddl(bind)
-    tables = (MOVEMENTS, LINKS, KEYS, ATTEMPTS, INVOICES)
+    tables = (MOVEMENTS, LINKS, KEYS, ATTEMPTS, INVOICES, POLICY)
     if bind.dialect.name == "postgresql":
         # Keep a racing writer out between the emptiness check and the drops.
         bind.exec_driver_sql(f"LOCK TABLE {', '.join(tables)} IN ACCESS EXCLUSIVE MODE")
     for table in tables:
+        if table == POLICY and context.get_x_argument(as_dictionary=True).get("retire_tutor_cutover") == "true":
+            continue
         if bind.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").scalar() is not None:
             raise RuntimeError(f"Slice A data remains in {table}; keep the expanded schema during rollback")
     for table in tables:

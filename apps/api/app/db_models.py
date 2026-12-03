@@ -602,6 +602,15 @@ class TutorProviderInvoiceMonth(Base):
     final_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class TutorProviderDispatchPolicy(Base):
+    """A single immutable cutover observed by every attempt-aware API revision."""
+
+    __tablename__ = "tutor_provider_dispatch_policy"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_tutor_dispatch_policy_singleton"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    cutover_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class TutorProviderReplayLink(Base):
     """Optional extension of the existing idempotency row, whose nullable body is filled at publication."""
 

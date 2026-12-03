@@ -18,7 +18,32 @@ JOURNAL = "tutor_provider_attempts"
 TOMBSTONES = "tutor_provider_key_tombstones"
 LINKS = "tutor_provider_replay_links"
 MOVEMENTS = "tutor_provider_accounting_movements"
-ADDED = {JOURNAL, TOMBSTONES, LINKS, MOVEMENTS, "tutor_provider_invoice_months"}
+ADDED = {JOURNAL, TOMBSTONES, LINKS, MOVEMENTS, "tutor_provider_invoice_months", "tutor_provider_dispatch_policy"}
+
+
+def test_explicit_cutover_retirement_does_not_bypass_financial_guards(fresh_database_url):
+    policy = Base.metadata.tables["tutor_provider_dispatch_policy"]
+    keys = Base.metadata.tables[TOMBSTONES]
+    engine = sa.create_engine(fresh_database_url)
+    try:
+        Base.metadata.create_all(engine)
+        migrate(fresh_database_url, "stamp", REVISION)
+        now = datetime.now(UTC)
+        with engine.begin() as conn:
+            conn.execute(policy.insert().values(id=1, cutover_at=now))
+        blocked = _alembic(fresh_database_url, "downgrade", PHASE11_REVISION)
+        assert blocked.returncode and policy.name in blocked.stderr
+        with engine.begin() as conn:
+            conn.execute(keys.insert().values(key_sha256="d" * 64, expires_at=now))
+        retire = ("-x", "retire_tutor_cutover=true", "downgrade", PHASE11_REVISION)
+        blocked = _alembic(fresh_database_url, *retire)
+        assert blocked.returncode and keys.name in blocked.stderr
+        with engine.begin() as conn:
+            conn.execute(keys.delete())
+        migrate(fresh_database_url, *retire)
+        assert policy.name not in sa.inspect(engine).get_table_names()
+    finally:
+        engine.dispose()
 
 
 def migrate(url, *args):

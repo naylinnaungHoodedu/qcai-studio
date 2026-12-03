@@ -63,7 +63,8 @@ def deliver_tutor_turn(
         if policy.tutor_provider_attempts_enabled:
             extra["allow_generation"] = False
             response.headers["x-tutor-submission-status"] = "refresh-required"
-        elif policy.tutor_provider_attempts_cutover is not None or provider_attempts.uuid7(raw_key) is not None:
+        elif (policy.tutor_provider_attempts_cutover is not None or provider_attempts.cutover_observed()
+              or provider_attempts.uuid7(raw_key) is not None):
             # Attempt-aware rollback can serve contained responses to fresh v7 keys, never an unfenced paid call.
             extra["allow_generation"] = False
             response.headers["x-tutor-submission-status"] = "replay-only"

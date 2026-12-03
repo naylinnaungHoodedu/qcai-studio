@@ -5635,7 +5635,7 @@
     },
     "test_provider_attempts.py": {
       "submission_key": "e6dc33f76c36b35200d4eac78a7c8e6713edecc26cbfd14db685c5efdf8c6a11",
-      "grounded_api": "99208f0a6781682a3352047a6be3b3510bab77f2a223b2e33602f282a795a242",
+      "grounded_api": "97a5bafd56c64553588dce66dde87d63545e62d8bb32fa3f0e9356368b2ec2aa",
       "test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again": "982fdb4be1546ceaf9f024129463e635d366db905f78d07648a2c84e6e4db314",
       "test_an_old_tab_without_a_submission_key_receives_containment": "85b5ae6c02fa6e95ff86e443cadbf2a17e89d6f3cff55ee672bf8f9edc9e83d2",
       "attempt_record": "c6eae6a06b17684afa7f5e957a4ca90ca46ab867c8594d0d0845364ddc89b1c2",
@@ -5654,7 +5654,9 @@
       "test_unused_prior_day_hold_returns_to_its_original_day": "76a91901d0f73c976db1b8c4af8855db4ff0eb3fbfecfb6345a9c0408a707d86",
       "test_late_usage_failure_logs_only_a_class_and_reason": "dfaf48955947ffc65545d0fa139948870fba77511be6b1617db4b41d131fc009",
       "test_expired_orphan_reservation_after_stock_erasure": "71ac74d003b7961a10b13156e5b79f0fd5e4798accc321f26a2f9c29f12150e7",
-      "test_changed_reservation_requires_a_new_submission_without_publishing": "ab0d8e3ae86432f02c76663ae763e5dac2f81d6a83ae09a6d8dc45e402b7ecf0"
+      "test_changed_reservation_requires_a_new_submission_without_publishing": "ab0d8e3ae86432f02c76663ae763e5dac2f81d6a83ae09a6d8dc45e402b7ecf0",
+      "test_dark_revision_with_missing_environment_remembers_an_enabled_peer": "9da3495ccb91de4f5317167f8355ef2f1317cef8a5e6080b01f007a21e143b59",
+      "test_final_worker_guard_reads_cutover_set_by_another_revision": "5d69e401feea44f4d73e6735c8f5e4916f5f7e579604727dbadf192456159a8d"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
@@ -5662,12 +5664,13 @@
       "TOMBSTONES": "efcc583d28d665b8507ddf27d4ba92470f02a394a4c13f55a399bb5a849d1cbf",
       "LINKS": "f87c7148b20b9920f30f5b67bee9bfc280a78dffe1df3e603d276ba996178b79",
       "MOVEMENTS": "ef51a7141de0b83fc665687d3b66b7dfe3f6c82cd0b912addf79acafada10ac2",
-      "ADDED": "4a7636aa8bddc2b0a906670ba0f28dac63fb9b293334f6ac19f420c60dbb6ebc",
+      "ADDED": "8378756290c16296c201fe6403fa4f68eecee7333c650f500e584408a9a65dc4",
       "migrate": "e15d0e2542f2209092818e0c3f877e0ea8d0069cce6555c63f0a757fe368fcbc",
       "test_agreed_attempt_head_extends_operations": "7779adbffea214d792062cf18ea3953f4547233eb3be2fe36cbb67bec167b053",
       "test_expand_preserves_v10_replay_and_refuses_data_loss": "a4f5d01f8bd7561fc0b3b86be93dc3b100666f29eb278be63103508a219be703",
       "test_startup_created_schema_accepts_migration_and_unique_accounting": "6fa99e86ff00d4a0f8b45e687966adbd84619eba41682e64ad32090c3fbbade5",
-      "test_retention_and_erasure_separate_cached_replies_from_spent_keys": "60a205227a3f789e20bd0c5a3ef369b3ce92ec5f75a4812ca6f0e7dc0049bd9b"
+      "test_retention_and_erasure_separate_cached_replies_from_spent_keys": "60a205227a3f789e20bd0c5a3ef369b3ce92ec5f75a4812ca6f0e7dc0049bd9b",
+      "test_explicit_cutover_retirement_does_not_bypass_financial_guards": "eac73633ebebe3b13d20021ff55aeebca3cb806068f35285abf351c86b97b491"
     },
     "apps/frontend/tests/tutor-submission.integration.test.ts": {
       "module setup": "395c53a3f66cf17395f9d83f69480c9a9bbcc2283d07ef66f243025f9623b2a8",

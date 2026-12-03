@@ -30,6 +30,7 @@ from app.core.log_redaction import install_log_redaction
 from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
 from app.core.structured_logging import FIELDS, configure_logging, set_log_versions, startup_versions
+from app.services import provider_attempts
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
@@ -379,6 +380,7 @@ def _initialize_database() -> None:
             # image still serves every learner. Each tutor turn records whether it expects a ledger record instead
             # (TutorTurn.ledger_record_expected; spec 18.8 F12), and the first append creates the chain head.
             run_schema_upgrades(engine)
+            provider_attempts.initialize_dispatch_policy(get_settings())
             with SessionLocal() as db:
                 run_retention_cleanup(db)
             return
@@ -689,7 +691,7 @@ def healthcheck():
     submission = {}
     if policy.tutor_provider_attempts_enabled:
         submission["tutor_submission_keys"] = "uuidv7"
-    elif policy.tutor_provider_attempts_cutover is not None:
+    elif policy.tutor_provider_attempts_cutover is not None or provider_attempts.cutover_observed():
         submission["tutor_submission_keys"] = "replay-only"
     return {"status": "ok", "app": settings.app_name, "environment": settings.environment, "commit": settings.git_sha,
             **claude_tutor.health_report(), **submission}

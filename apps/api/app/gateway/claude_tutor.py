@@ -680,6 +680,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     passages = list(passages)[:MAX_PASSAGES]
     if not passages or not principal or not (question.strip() or earlier.strip()):
         return None
+    if owner is None and provider_attempts.unfenced_dispatch_blocked():
+        return None
     if began >= turn_began + STREAM_DEADLINE_SECONDS:
         # The turn's work before the call used up its time: no counter is taken and nothing is sent.
         _log({"mode": claude.mode, "decision": "none", "reason": "deadline"})
@@ -735,6 +737,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         before it opens the stream."""
         current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
         reason = closed_reason(settings, requested, now=current, secrets=secrets)
+        if reason is None and owner is None and provider_attempts.unfenced_dispatch_blocked():
+            return "protected_dispatch_required"
         if reason is None and time.monotonic() >= deadline:
             reason = "deadline"
         return reason

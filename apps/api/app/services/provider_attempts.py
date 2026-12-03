@@ -17,6 +17,7 @@ from app.core.db import SessionLocal
 from app.db_models import (
     TutorProviderAccountingMovement as Movement, TutorProviderAttempt as Attempt,
     TutorProviderKeyTombstone as Key, TutorProviderReplayLink as Link, TutorTurnIdempotency as Replay,
+    TutorProviderDispatchPolicy as DispatchPolicy,
 )
 from app.gateway.controls import BudgetCharge
 from app.services import turn_idempotency as legacy
@@ -27,6 +28,43 @@ WINDOW = timedelta(hours=24)
 LEASE = timedelta(seconds=600)
 FUTURE_SKEW = timedelta(seconds=60)
 current = ContextVar("tutor_paid_submission", default=None)
+_cutover_observed = False
+
+
+def stored_cutover(db: Session) -> datetime | None:
+    value = db.scalar(select(DispatchPolicy.cutover_at).where(DispatchPolicy.id == 1))
+    return _utc(value) if value is not None else None
+
+
+def initialize_dispatch_policy(settings) -> None:
+    """Commit the first enabled revision's cutover before it can serve a paid request."""
+    with SessionLocal.begin() as db:
+        if settings.tutor_provider_attempts_enabled:
+            now = datetime.now(UTC)
+            cutover = settings.tutor_provider_attempts_cutover or now.replace(microsecond=(now.microsecond // 1000) * 1000)
+            db.execute(insert_for(db)(DispatchPolicy).values(id=1, cutover_at=cutover)
+                       .on_conflict_do_nothing(index_elements=[DispatchPolicy.id]))
+        observed = stored_cutover(db) is not None
+    global _cutover_observed
+    _cutover_observed = observed
+
+
+def cutover_observed() -> bool:
+    """Last positive observation for database-independent health reporting."""
+    return _cutover_observed
+
+
+def unfenced_dispatch_blocked() -> bool:
+    global _cutover_observed
+    if _cutover_observed:
+        return True
+    try:
+        with SessionLocal() as db:
+            if stored_cutover(db) is not None:
+                _cutover_observed = True
+    except SQLAlchemyError:
+        return True
+    return _cutover_observed
 
 
 def unavailable() -> HTTPException:
@@ -317,6 +355,9 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
         if not settings.tutor_provider_attempts_enabled:
             raise unavailable()
         cutover = settings.tutor_provider_attempts_cutover
+        stored = stored_cutover(db)
+        if stored is not None and (cutover is None or cutover < stored):
+            cutover = stored
         if cutover and (now < cutover or issued < cutover):
             raise HTTPException(410, "This submission predates protected dispatch. Start a new submission.")
         row = legacy.new_claim(user_id=user.user_id, key_digest=digest, request_digest=request_digest, now=now)

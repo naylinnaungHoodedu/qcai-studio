@@ -26,6 +26,7 @@ def grounded_api(monkeypatch):
     # These requests share TestClient's address. Keep the actual per-learner and budget counters active.
     monkeypatch.setattr(assistant_route.limiter, "enabled", False)
     monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "true")
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (datetime.now(UTC) - timedelta(days=3)).isoformat())
     get_settings.cache_clear()
     settings = Settings(model_egress_providers=OPEN.model_egress_providers,
                         enforce_corpus_governance=True, retrieval_gate=OPEN.retrieval_gate,
@@ -38,14 +39,22 @@ def grounded_api(monkeypatch):
     monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: TutorOrchestrator(service, settings))
     user = _user()
     from app.core.db import SessionLocal
-    from app.db_models import UserAccount
+    from app.db_models import UserAccount, TutorProviderDispatchPolicy
+    from app.services import provider_attempts
+    monkeypatch.setattr(provider_attempts, "_cutover_observed", False)
     with SessionLocal.begin() as db:
+        existing_cutover = provider_attempts.stored_cutover(db)
         db.add(UserAccount(user_id=user.user_id, email=user.user_id + "@example.invalid", password_hash="unused", role="learner"))
     monkeypatch.setitem(app.dependency_overrides, assistant_route.get_current_user, lambda: user)
     try:
         with TestClient(app) as client:
             yield client, fake
     finally:
+        if existing_cutover is None:
+            with SessionLocal.begin() as db:
+                marker = db.get(TutorProviderDispatchPolicy, 1)
+                if marker is not None:
+                    db.delete(marker)
         get_settings.cache_clear()
 
 
@@ -606,3 +615,78 @@ def test_changed_reservation_requires_a_new_submission_without_publishing(ground
     assert moves == [("release", -123, -1), ("reserve", 123, 1)]
     with SessionLocal() as db:
         assert budget._spent(db.connection(), start.date().isoformat())[0] == before
+
+
+def test_dark_revision_with_missing_environment_remembers_an_enabled_peer(grounded_api, monkeypatch):
+    from app.gateway import claude_tutor as ct
+    from app.core.db import SessionLocal
+    from app.services import provider_attempts as pa
+
+    client, provider = grounded_api
+    data = {"message": QUESTION}
+    paid_key = {"Idempotency-Key": submission_key()}
+    delivered = client.post("/assistant/chat", json=data, headers=paid_key)
+    assert delivered.status_code == 200 and delivered.json()["provider"] == "anthropic"
+    monkeypatch.delenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", raising=False)
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "false")
+    get_settings.cache_clear()
+    dark = Settings(
+        model_egress_providers=OPEN.model_egress_providers,
+        enforce_corpus_governance=True,
+        retrieval_gate=OPEN.retrieval_gate,
+        corpus_manifest_path=OPEN.corpus_manifest_path,
+    )
+    service = _service(settings=dark, client=provider, claude=GROUNDED)
+    monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: TutorOrchestrator(service, dark))
+    with TestClient(app) as restarted:
+        for route in ("/assistant/chat", "/tutor/turns"):
+            for headers in ({}, {"Idempotency-Key": submission_key()}):
+                reply = restarted.post(route, json=data, headers=headers)
+                assert reply.status_code == 200 and reply.json()["provider"] == "none"
+        assert restarted.get("/health").json()["tutor_submission_keys"] == "replay-only"
+        again = restarted.post("/assistant/chat", json=data, headers=paid_key)
+        assert again.content == delivered.content and len(provider.calls) == 1
+    with SessionLocal() as db:
+        assert pa.stored_cutover(db) is not None
+
+
+def test_final_worker_guard_reads_cutover_set_by_another_revision(monkeypatch):
+    from sqlalchemy import delete
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderDispatchPolicy as Policy
+    from app.services import provider_attempts as pa
+    from app.gateway import claude_tutor as ct
+    from test_claude_tutor import MemoryBudget, MemoryTurns, PASSAGES, Secrets
+
+    monkeypatch.setattr(pa, "_cutover_observed", False)
+    with SessionLocal() as db:
+        assert pa.stored_cutover(db) is None
+    settings = OPEN.model_copy(
+        update={"tutor_provider_attempts_enabled": False, "tutor_provider_attempts_cutover": None}
+    )
+    fake = FakeAnthropicClient(final_message(answer_payload("S1")))
+    budget = MemoryBudget()
+    turns = MemoryTurns()
+
+    def build_client(secret):
+        with SessionLocal.begin() as db:
+            db.add(Policy(id=1, cutover_at=datetime.now(UTC)))
+        return fake.factory(secret)
+
+    try:
+        outcome = ct.answer(
+            QUESTION,
+            PASSAGES,
+            principal="synthetic-dark",
+            settings=settings,
+            claude=GROUNDED,
+            secrets=Secrets(),
+            client_factory=build_client,
+            budget=budget,
+            turns=turns,
+        )
+        assert outcome is None and not fake.calls and fake.keys
+        assert budget.spent == 0 and pa.cutover_observed()
+    finally:
+        with SessionLocal.begin() as db:
+            db.execute(delete(Policy))
