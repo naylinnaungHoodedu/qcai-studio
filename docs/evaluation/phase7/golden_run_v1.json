@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-03T02:00:27+00:00",
- "commit": "53b262bd2b8dce56e89d02f8944188eec2448a16",
+ "created_at": "2026-12-03T04:52:57+00:00",
+ "commit": "82825ffff88255e04ff903394e14d83769719c17",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -527,7 +527,7 @@
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
-   "apps/api/app/gateway/claude_tutor.py": "09d0fd11da2828c61bfc37c42ac40a548b9af62760e7c22eb8a1b2f18db48fb5",
+   "apps/api/app/gateway/claude_tutor.py": "2d8634c68d03867b763b448206a0720971a8722404b6a491fe4bf1133459f7e1",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
    "apps/api/app/gateway/controls.py": "cd84087a504f5b42c2237d3703b06577bea449972935c030dca7d9054f66d5dc",
    "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
@@ -704,6 +704,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "2db14bea28feb90eb9bfcd5c0a76dc53c04be76054bde42fd9543dc74583025d"
+  "sha256": "489d454fa5ce5ef2f29ce5693601df3d72a1bfe1b36cfa59453505e43eca9186"
  }
 }
