@@ -8,8 +8,11 @@ describes) and the public /health and /ready, then checks that:
   - /health reports the expected commit;
   - /ready can be read and reports status "ready", and its commit, where it reports one, is the expected commit;
   - a backup id was supplied (FREEZE.md: "A backup id taken immediately before").
-It writes the record (JSON) either way, lists any failure, and exits 1 if a check fails. A passing record is
-committed by pull request (infra/cloudrun/deployment.md).
+It writes the record (JSON) either way, lists any failure, and exits 1 if a check fails; a service whose traffic cannot be
+read is a failed check of an otherwise written record. A passing record is committed by pull request
+(infra/cloudrun/deployment.md). Each record is a new file, never an overwrite: its name is the recorded UTC second, then
+_<microseconds>_<sequence> (two records of one second keep their order); the earlier names, the second alone, stay readable
+and sort before it.
 
 Record version 2 (Phase 11 design E17f, the slice 11-A half; design C3: Phase 12 reads record_version). Each service
 entry keeps its /ready versions: the fields READY_VERSION_KEYS names that the response carries (the API's commit,
@@ -22,12 +25,13 @@ verification result (M 5.8), from files the operator passes; it adds no gcloud r
   - --provenance-result <path> (repeatable): the JSON object scripts/deploy_by_digest.py prints and writes with
     --provenance-out. A result whose digest a service serves is copied into that service's entry (provenance, verification,
     binding, owner_exception, signature); binding unbound_owner_exception is written with the note "commit binding
-    unverified", an owner-approved exception, never a pass. A refused result whose digest no service serves is a deploy
-    attempt and goes into the top-level attempts list, so a refusal is recorded (E25). It is recorded with --commit equal
+    unverified", an owner-approved exception, never a pass. Every refused result is a deploy attempt and its
+    outcome, so it goes into the top-level attempts list (E25) whatever the traffic snapshot shows: a retry of the digest
+    that already serves, and a run whose traffic could not be read, included. It is recorded with --commit equal
     to the commit the services serve, never the refused commit. A verified result whose digest no service serves is the
     operator's wrong file, never an attempt: the run stops with a usage error (exit 2) and writes nothing (the pure
-    add_supply_chain records it as a failed check). A record whose every result is a refused attempt is kind
-    "refused_attempt"; any other record is kind "deployment" (a record without kind reads as "deployment").
+    add_supply_chain records it as a failed check). A record whose every result is refused is kind
+    "refused_attempt", a digest that serves included; any other record is kind "deployment" (a record without kind reads as "deployment").
   - --sbom-digest <service>=sha256:<64 hex> (repeatable) and --sbom-ci-run <run id>: the SBOM digests check_sbom.py prints
     in CI ("sbom-sha256 ..."), copied by the operator; the record reads no CI output itself.
   It adds the checks: every serving digest has a recorded provenance result naming the record's commit, that result was
@@ -197,13 +201,21 @@ def build_record(
 ) -> dict:
     entries = []
     for name, public_url in services:
-        service = describe_service(name, project, region)
-        revisions = {
-            route["revisionName"]: describe_revision(route["revisionName"], project, region)
-            for route in service.get("status", {}).get("traffic", [])
-            if route.get("revisionName") and int(route.get("percent") or 0) > 0
-        }
-        entries.append(service_entry(name, public_url, service, revisions, fetch_health(public_url), commit, fetch_ready(public_url)))
+        unread = None
+        try:
+            service = describe_service(name, project, region)
+            revisions = {
+                route["revisionName"]: describe_revision(route["revisionName"], project, region)
+                for route in service.get("status", {}).get("traffic", [])
+                if route.get("revisionName") and int(route.get("percent") or 0) > 0
+            }
+        except (subprocess.SubprocessError, OSError, ValueError) as error:
+            # A refused attempt is recorded even when the traffic cannot be read; the failed read is a failed check.
+            service, revisions, unread = {}, {}, f"traffic could not be read ({type(error).__name__})"
+        entry = service_entry(name, public_url, service, revisions, fetch_health(public_url), commit, fetch_ready(public_url))
+        if unread:
+            entry["problems"].insert(0, unread)
+        entries.append(entry)
     problems = [] if backup_id else ["no backup id recorded (--backup-id: the backup taken immediately before, FREEZE.md)"]
     return {
         "record_version": RECORD_VERSION,
@@ -294,14 +306,16 @@ def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, 
         )
         if entry["sbom_digest"] is None:
             entry["problems"].append("sbom digest not recorded")
-    attempts = [result for result in results if result["digest"] not in served]
+    # Every refused result is an attempted deploy and its outcome, whatever serves now; a verified result is one only when
+    # no service serves its digest (the operator's wrong file, a failed check below).
+    attempts = [result for result in results if result["verification"] == "refused" or result["digest"] not in served]
     for result in attempts:
         if result["verification"] != "refused":
             record["problems"].append(f"provenance result for {result['digest']} is {result['verification']}, but no recorded "
                                       "service serves that digest (only a refused result records an attempt)")
-    # A refused deploy moved nothing: a record of refusals only. A verified result for a digest nothing serves is the
-    # operator's wrong file (a failed check above), never a reason to read a release as a refusal.
-    refusals_only = bool(results) and len(attempts) == len(results) and all(result["verification"] == "refused" for result in attempts)
+    # A refused deploy moved nothing: a record of refusals only. A verified result for a digest nothing serves is never a
+    # reason to read a release as a refusal.
+    refusals_only = bool(results) and all(result["verification"] == "refused" for result in results)
     record.update(
         kind="refused_attempt" if refusals_only else "deployment",
         attempts=attempts,
@@ -309,6 +323,22 @@ def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, 
     )
     record["ok"] = not record["problems"] and all(not entry["problems"] for entry in record["services"])
     return record
+
+
+def write_record(directory: Path, text: str, recorded_utc: str, microsecond: int = 0) -> Path:
+    """Write one record to a new file and return its path. Exclusive creation: an existing record is never overwritten.
+    Names sort in recorded order (rollback_by_digest.load_records), after the one-per-second names of earlier records."""
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = f"{recorded_utc.replace(':', '')}_{microsecond:06d}"
+    for sequence in range(10_000):
+        path = directory / f"{stamp}_{sequence:04d}.json"
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"{directory}: 10000 records named {stamp}")
 
 
 def _sbom_pair(value: str) -> tuple[str, str]:
@@ -343,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sbom-digest", action="append", type=_sbom_pair, default=[],
                         help="SERVICE=sha256:<64 hex> from the check_sbom.py CI output (repeatable)")
     parser.add_argument("--sbom-ci-run", type=_ci_run, help="the CI run id whose check_sbom.py output gave the SBOM digests")
-    parser.add_argument("--write", type=Path, help="directory to write <recorded_utc>.json into")
+    parser.add_argument("--write", type=Path, help="directory to write the record into, as a new file named by its UTC time")
     args = parser.parse_args(argv)
     if not COMMIT_PATTERN.fullmatch(args.commit):
         parser.error("--commit must be a full 40-character commit")
@@ -370,7 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     if bool(sbom_digests) != (args.sbom_ci_run is not None):
         parser.error("--sbom-digest and --sbom-ci-run go together: the run id says where the digests come from")
 
-    record = build_record(args.commit, args.project, args.region, services, datetime.now(UTC), args.backup_id)
+    now = datetime.now(UTC)
+    record = build_record(args.commit, args.project, args.region, services, now, args.backup_id)
     add_supply_chain(record, results, sbom_digests, args.sbom_ci_run)
     for result in record["attempts"]:  # nothing is written for an operator's wrong file: only a refusal is an attempt
         if result["verification"] != "refused":
@@ -379,8 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     text = json.dumps(record, indent=2, sort_keys=True)
     print(text)
     if args.write:
-        args.write.mkdir(parents=True, exist_ok=True)
-        (args.write / f"{record['recorded_utc'].replace(':', '')}.json").write_text(text + "\n", encoding="utf-8")
+        write_record(args.write, text, record["recorded_utc"], now.microsecond)
     for problem in record["problems"]:
         print(f"record: {problem}", file=sys.stderr)
     for entry in record["services"]:

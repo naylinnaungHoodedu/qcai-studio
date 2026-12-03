@@ -6,16 +6,20 @@ runs nothing. It imports no process API (the plan-only class of apps/api/tests/t
 printed command that changes Cloud Run is marked "cloud write, D-05 approval": it needs the Platform Owner and a D-05
 release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollback").
 
-The target is, for --service, the previous release in deploy/records/: the newest record before the latest one whose
-serving image digest for that service differs from the latest's. A record of kind "refused_attempt" (slice 11-E: it
-records a refused deploy, written with the commit the services were serving) is never a target, and the plan names each
-one it skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
+The current release is the newest record of kind "deployment", which must have a known serving digest for --service. The
+target is the previous release: the newest deployment record before it whose serving image digest for that service differs.
+A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, written with the commit the services were
+serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
+skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
 (from its /ready versions; a record before slice 11-A has none, and the plan says "not recorded") and its provenance
 verification and binding (a record before slice 11-E has none: "not recorded"). Every record version from 1 (no
 record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
 
 It refuses (exit 1, nothing printed as a plan) when:
+  - the current release is ambiguous: no deployment record, the newest one without a single serving digest for the
+    service, or a refused_attempt record whose traffic snapshot shows a digest that no deployment record explains;
   - the target record has no serving image digest for the service (a digest is the only thing a rollback deploys);
+  - the target's image is not in --project's registry (every printed command uses --project and --region);
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
     `git show <commit>:corpus/public/manifest.json`) has a corpus_version other than the one the target record names;
   - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
@@ -61,8 +65,10 @@ class RollbackRefused(Exception):
 
 
 def load_records(directory: Path) -> list[tuple[str, dict]]:
-    """The committed deployment records, oldest first (file names are the recorded UTC time)."""
-    records = [(path.name, json.loads(path.read_text(encoding="utf-8"))) for path in sorted(directory.glob("*.json"))]
+    """The committed deployment records, oldest first: file names are the recorded UTC time, `<second>Z.json` or, since
+    SC-11E-53, `<second>Z_<microseconds>_<sequence>.json`, and sort in recorded order."""
+    records = [(path.name, json.loads(path.read_text(encoding="utf-8")))
+               for path in sorted(directory.glob("*.json"), key=lambda path: path.name)]
     if not records:
         raise RollbackRefused(f"no deployment record in {directory}")
     return records
@@ -114,23 +120,57 @@ def provenance_state(name: str, record: dict, service: str) -> str:
     return state
 
 
-def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
-    """The newest record before the latest whose serving digest for `service` differs from the latest's, skipping each
-    refused_attempt record (it records a refusal, not a release)."""
-    latest_digest = serving_digest(records[-1][1], service)
-    for name, record in reversed(records[:-1]):
+def snapshot_digests(record: dict, service: str) -> set[str]:
+    """Every digest a record's traffic snapshot shows serving the service, a split included; empty when it shows none."""
+    routes = (_entry(record, service) or {}).get("traffic", [])
+    return {route["image_digest"] for route in routes
+            if int(route.get("percent") or 0) > 0 and isinstance(route.get("image_digest"), str)}
+
+
+def current_record(records: list[tuple[str, dict]], service: str) -> tuple[int, str]:
+    """(index, serving digest) of the current release: the newest deployment record. A refused_attempt record after it moved
+    nothing, so it is passed over; one whose traffic snapshot shows another digest means a release has no record of its own.
+    Raises RollbackRefused when the current release is ambiguous."""
+    for index in range(len(records) - 1, -1, -1):
+        name, record = records[index]
         record_version(name, record)
         if record_kind(name, record) == "refused_attempt":
             continue
-        if serving_digest(record, service) != latest_digest or serving_digest(record, service) is None:
+        digest = serving_digest(record, service)
+        if digest is None:
+            raise RollbackRefused(f"the current release is ambiguous: {name}, the newest deployment record, has no single serving digest for {service}")
+        for later, attempt in records[index + 1:]:
+            if snapshot_digests(attempt, service) - {digest}:
+                raise RollbackRefused(f"the current release is ambiguous: {later} (a refused attempt) shows another digest of {service} serving than {name}")
+        return index, digest
+    raise RollbackRefused(f"the current release is ambiguous: no deployment record of {service}")
+
+
+def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
+    """The newest deployment record before the current release (current_record) whose serving digest for `service` differs
+    from it, skipping each refused_attempt record (it records a refusal, not a release)."""
+    current, current_digest = current_record(records, service)
+    snapshots: dict[str, str] = {}
+    for name, record in reversed(records[:current]):
+        record_version(name, record)
+        if record_kind(name, record) == "refused_attempt":
+            for seen in snapshot_digests(record, service) - {current_digest}:
+                snapshots.setdefault(seen, name)
+            continue
+        digest = serving_digest(record, service)
+        if digest != current_digest:
+            unexplained = [attempt for seen, attempt in snapshots.items() if seen != digest]
+            if unexplained:
+                raise RollbackRefused(f"the previous release is ambiguous: {unexplained[0]} (a refused attempt) shows a digest of "
+                                      f"{service} serving that no deployment record after {name} records")
             return name, record
-    raise RollbackRefused(f"no record before {records[-1][0]} serves another digest of {service}")
+    raise RollbackRefused(f"no record before {records[current][0]} serves another digest of {service}")
 
 
 def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[str]:
-    """The refused_attempt records between the target and the latest, which previous_record skipped: the plan names them."""
+    """The refused_attempt records after the target, which previous_record skipped: the plan names them."""
     names = [name for name, _record in records]
-    return [name for name, record in records[names.index(target_name) + 1 : -1] if record_kind(name, record) == "refused_attempt"]
+    return [name for name, record in records[names.index(target_name) + 1:] if record_kind(name, record) == "refused_attempt"]
 
 
 def load_withdrawals(path: Path) -> list[dict]:
@@ -170,9 +210,12 @@ def plan(
 ) -> list[str]:
     """The rollback plan's lines. Raises RollbackRefused."""
     target_name, target = previous_record(records, service)
+    current_name = records[current_record(records, service)[0]][0]
     digest_ref = serving_digest(target, service)
     if digest_ref is None:
         raise RollbackRefused(f"{target_name} records no serving image digest for {service}; a rollback deploys a digest only")
+    if digest_ref.split("/")[1] != project:
+        raise RollbackRefused(f"{target_name}'s image of {service} is not in --project {project}'s registry")
     commit = target.get("commit")
     if not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit):
         raise RollbackRefused(f"{target_name} names no full commit")
@@ -183,7 +226,7 @@ def plan(
     config_sha = ready.get("config_package_sha256")
 
     lines = [
-        f"Rollback plan for {service}: target {target_name} (the latest is {records[-1][0]}).",
+        f"Rollback plan for {service}: target {target_name} (the latest is {current_name}).",
         f"  image digest: {image}@{digest}",
         f"  revision: {revision or 'not recorded'}",
         f"  commit: {commit}",
@@ -227,7 +270,7 @@ def plan(
         ]
     lines += [
         f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin "
-        f"--allow-unbound-provenance --owner-exception <owner approval reference>  {WRITE_MARK}",
+        f"--project {project} --region {region} --allow-unbound-provenance --owner-exception <owner approval reference>  {WRITE_MARK}",
         "   (its provenance gate refuses an image built from an uploaded archive unless the owner approves that exception; "
         "while OD-3 is open every image is one, and the exception is never a pass)",
         f"   which runs, once its provenance gate passes: gcloud run deploy {service} --image {image}@{digest} --project {project} --region {region} --no-traffic "
@@ -236,7 +279,7 @@ def plan(
         f"--region {region} --quiet  {WRITE_MARK}",
         f"   or, while the target revision still exists: gcloud run services update-traffic {service} --to-revisions "
         f"{revision or '<target revision>'}=100 --project {project} --region {region} --quiet  {WRITE_MARK}",
-        f"3. python scripts/deployment_record.py --commit {commit} --backup-id <backup id> --provenance-result <the provenance result "
+        f"3. python scripts/deployment_record.py --commit {commit} --project {project} --region {region} --backup-id <backup id> --provenance-result <the provenance result "
         "step 1 printed, saved to a file> --sbom-digest <service>=<sbom sha256> --sbom-ci-run <CI run id> --write deploy/records, then commit the "
         "record by PR (one --provenance-result per serving digest and one --sbom-digest per service, from the check_sbom.py CI "
         "output)",

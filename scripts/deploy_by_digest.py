@@ -34,9 +34,16 @@ from an uploaded archive (every manual `gcloud builds submit .`) cannot be bound
 the result then says "commit binding unverified". Even then only an archive in --project's Cloud Build source bucket
 (gs://<project>_cloudbuild/source/) is admitted, and only with a material digest, which the result's source names; an
 archive elsewhere is refused (archive_source), and one without a digest is an unknown shape. A runbook that does not name
-exactly one repository stops the run with a usage error (exit 2) before any read. The provenance shape and the builder id are INFERRED from Google's
-documented format until an owner-run read. Signatures are not verified (OD-3). The result is one JSON object, printed on
-every run that reaches the gate and written with --provenance-out <path>; a refusal is recorded with
+exactly one repository stops the run with a usage error (exit 2) before any read.
+
+Google documents two statement formats, SLSA v0.1 (build.intotoStatement) and SLSA v1 (build.inTotoSlsaProvenanceV1), both
+stored when available. The gate reads one entry of either format, or one of each. It checks every statement on its own
+(builder, image subject, source) and refuses a second entry of a format, an entry of neither or of both, and two statements
+that do not describe one build of one source. Every subject must be this digest under this image's name. A wrong subject or
+a contradiction is refused as unknown_shape, and the "why:" line after the refusal says which. The v1 shape and builder id
+are those of Google's documentation page; the v0.1 shape, an archive source in a v1 statement and what this project's images
+hold are INFERRED until an owner-run read (DI-170). Signatures are not verified (OD-3). The result is one JSON object,
+printed on every run that reaches the gate and written with --provenance-out <path>; a refusal is recorded with
 deployment_record.py --provenance-result before any retry.
 
 Run: python scripts/deploy_by_digest.py --service qcai-api --commit <40-char commit> [--execute]
@@ -45,6 +52,7 @@ Run: python scripts/deploy_by_digest.py --service qcai-api --commit <40-char com
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -65,10 +73,19 @@ SECRET_BINDING_PATTERN = re.compile(r"[A-Z][A-Z0-9_]*=[a-z][a-z0-9-]*:(latest|[0
 UPDATE_ENV_KEYS = ("CLOUD_SQL_CONNECTION_NAME",)
 CONNECTION_NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{4,61}[a-z0-9]:[a-z]+-[a-z]+[0-9]:[a-z][a-z0-9-]{0,96}[a-z0-9]")
 
-# Provenance (design E17f, E25). The document shape read below is Google's documented `--show-provenance` JSON for an
-# image Cloud Build pushed (an in-toto statement with a SLSA v0.1 predicate): INFERRED, as is the builder id, until an
-# owner-run read under D-05 (spec conflict SC-11E-21). Anything else is refused, never guessed.
-CLOUD_BUILD_BUILDER_ID = "https://cloudbuild.googleapis.com/GoogleHostedWorker@v0.3"  # INFERRED
+# Provenance (design E17f, E25; SC-11E-49). Google's documentation page shows the SLSA v1 `--show-provenance` output with its
+# builder id and says the v0.1 and v1 statements are both stored when available; it shows no v0.1 output, so the v0.1 shape
+# and builder id stay INFERRED, as does what this project's images hold, until an owner-run read under D-05 (spec conflict
+# SC-11E-21, DI-170). Anything else is refused, never guessed.
+CLOUD_BUILD_BUILDER_ID = "https://cloudbuild.googleapis.com/GoogleHostedWorker@v0.3"  # v0.1, INFERRED
+CLOUD_BUILD_BUILDER_ID_V1 = "https://cloudbuild.googleapis.com/GoogleHostedWorker"  # v1, documented
+STATEMENT_KEYS = ("intotoStatement", "inTotoSlsaProvenanceV1")
+PREDICATE_V01 = "https://slsa.dev/provenance/v0.1"
+PREDICATE_V1 = "https://slsa.dev/provenance/v1"
+STATEMENT_V1 = "https://in-toto.io/Statement/v1"
+BUILD_TYPE_V1 = "https://cloud.google.com/build/gcb-buildtypes/google-worker/v1"
+SERVICES = ("qcai-api", "qcai-frontend")
+IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 SOURCE_BRANCH = "main"
 ARCHIVE_SOURCE_PREFIXES = ("gs://", "https://storage.googleapis.com/")  # an uploaded build archive (INFERRED)
 # The only archive an owner exception may admit: this project's Cloud Build source bucket, where `gcloud builds submit`
@@ -134,67 +151,268 @@ def _field(value, *keys):
     return value
 
 
-def verify_provenance(document: dict | None, commit: str, allow_unbound: bool, repository: str | None = None,
-                      project: str = DEFAULT_PROJECT) -> dict:
-    """Pure: the verdict on one provenance document. Keys: verification (fields_verified or refused), refusal_reason (one of
-    REFUSAL_REASONS, or None), binding (bound, unbound_owner_exception, or None when refused), builder, source.
-    allow_unbound admits only an archive source in `project`'s Cloud Build source bucket with a material digest (the
-    source then names it); it never overrides any other refusal. Without `repository` the runbook is read here."""
+def _digest_bytes(value) -> bytes | None:
+    """A digest value as bytes: hex, or the base64 that SLSA v0.1 uses. None for anything else."""
+    if not isinstance(value, str) or not MATERIAL_DIGEST_VALUE.fullmatch(value):
+        return None
+    if len(value) in (32, 40, 64, 96, 128) and re.fullmatch(r"[0-9a-fA-F]+", value):
+        return bytes.fromhex(value)
+    try:
+        return base64.b64decode(value, validate=True)
+    except ValueError:  # binascii.Error is one
+        return None
 
-    def refused(reason: str, builder=None, source=None) -> dict:
-        return {"verification": "refused", "refusal_reason": reason, "binding": None, "builder": builder, "source": source}
 
-    entries = _field(document, "provenance_summary", "provenance")
-    if not entries:
-        return refused("missing_provenance")
-    if not isinstance(entries, list) or len(entries) != 1:
-        return refused("unknown_shape")
-    statement = _field(entries[0], "build", "intotoStatement", "slsaProvenance")
+def _is_sha256(value, digest: str) -> bool:
+    return _digest_bytes(value) == bytes.fromhex(digest.removeprefix("sha256:"))
+
+
+class _Refused(Exception):
+    """One statement is refused: the reason (REFUSAL_REASONS), why, and what was read before it."""
+
+    def __init__(self, reason: str, detail: str, builder=None, source=None):
+        super().__init__(detail)
+        self.reason, self.detail, self.builder, self.source = reason, detail, builder, source
+
+
+def _subject_problem(subject, context: dict) -> str | None:
+    """Why a statement's subjects are not this digest of this image (None when they are). Every subject must match."""
+    if not isinstance(subject, list) or not subject:
+        return "the statement names no subject"
+    images = set()
+    for item in subject:
+        name = _field(item, "name")
+        if not isinstance(name, str) or not _is_sha256(_field(item, "digest", "sha256"), context["digest"]):
+            return "a subject is not this image digest"
+        bare = name.removeprefix("https://")
+        # The documented forms, the bare name and the name with a tag, and nothing else.
+        images.add(next((image for image in context["images"] if bare == image or (
+            bare.startswith(f"{image}:") and IMAGE_TAG.fullmatch(bare[len(image) + 1:]))), None))
+    if None in images:
+        return "a subject names another image"
+    return None if len(images) == 1 else "the subjects name different images"
+
+
+def _check_substitutions(substitutions, commit: str, builder, source) -> None:
+    """Refuse a substitution that contradicts the branch or the commit (an absent one is no evidence)."""
+    if not isinstance(substitutions, dict):
+        raise _Refused("unknown_shape", "the substitutions are not an object", builder, source)
+    for key in ("BRANCH_NAME", "REF_NAME"):
+        if key in substitutions and substitutions[key] != SOURCE_BRANCH:
+            raise _Refused("wrong_branch", f"substitution {key} is not {SOURCE_BRANCH}", builder, source)
+    for key in ("COMMIT_SHA", "REVISION_ID", "_GIT_SHA"):
+        if key in substitutions and substitutions[key] != commit:
+            raise _Refused("wrong_commit", f"substitution {key} is not the commit", builder, source)
+
+
+def _check_git(named: str, branch: str, built_commit: str, context: dict, builder, source) -> None:
+    if (named[:-4] if named.endswith(".git") else named) != (context["repository"] or source_repository()):
+        raise _Refused("wrong_repository", "the source names another repository", builder, source)
+    if branch != SOURCE_BRANCH:
+        raise _Refused("wrong_branch", f"the source is not branch {SOURCE_BRANCH}", builder, source)
+    if built_commit != context["commit"]:
+        raise _Refused("wrong_commit", "the source is another commit", builder, source)
+
+
+def _check_archive(uri: str, value: dict, context: dict, builder, source) -> None:
+    prefixes = tuple(prefix.format(project=context["project"]) for prefix in PROJECT_ARCHIVE_PREFIXES)
+    if not context["allow_unbound"] or not uri.startswith(prefixes):
+        raise _Refused("archive_source", "the source is an uploaded archive", builder, source)
+    if not value or not all(_digest_bytes(item) for item in value.values()):
+        raise _Refused("unknown_shape", "the archive has no readable digest", builder, source)
+
+
+def _verify_v01(envelope: dict, context: dict) -> dict:
+    """One SLSA v0.1 statement (build.intotoStatement). Raises _Refused."""
+    statement = _field(envelope, "slsaProvenance")
     builder = _field(statement, "builder", "id")
     materials = _field(statement, "materials")
     if not isinstance(builder, str) or not isinstance(materials, list) or len(materials) != 1:
-        return refused("unknown_shape", builder if isinstance(builder, str) else None)
-    uri, material_digest = _field(materials[0], "uri"), _field(materials[0], "digest")
-    if not isinstance(uri, str) or not isinstance(material_digest, dict):
-        return refused("unknown_shape", builder)
+        raise _Refused("unknown_shape", "v0.1: no builder id, or not one material", builder if isinstance(builder, str) else None)
+    uri, value = _field(materials[0], "uri"), _field(materials[0], "digest")
+    if not isinstance(uri, str) or not isinstance(value, dict):
+        raise _Refused("unknown_shape", "v0.1: the material has no uri or digest", builder)
     if uri.startswith("git+"):
         kind = "git"
     elif uri.startswith(ARCHIVE_SOURCE_PREFIXES):
         kind = "archive"
     else:
-        return refused("unknown_shape", builder)
+        raise _Refused("unknown_shape", "v0.1: the material is neither git nor an archive", builder)
     source = {"kind": kind, "uri": uri, "branch": None, "commit": None}
     if kind == "archive":
-        source["digest"] = material_digest
+        source["digest"] = value
     if builder != CLOUD_BUILD_BUILDER_ID:
-        return refused("wrong_builder", builder, source)
+        raise _Refused("wrong_builder", "v0.1: the builder is not Cloud Build", builder, source)
+    if envelope.get("predicateType") != PREDICATE_V01:
+        raise _Refused("unknown_shape", "v0.1: predicateType is not SLSA v0.1", builder, source)
+    problem = _subject_problem(envelope.get("subject"), context)
+    if problem:
+        raise _Refused("unknown_shape", f"v0.1: {problem}", builder, source)
+    substitutions = _field(statement, "recipe", "arguments", "substitutions")
     if kind == "archive":
-        if not allow_unbound or not uri.startswith(tuple(prefix.format(project=project) for prefix in PROJECT_ARCHIVE_PREFIXES)):
-            return refused("archive_source", builder, source)
-        if not material_digest or not all(isinstance(value, str) and MATERIAL_DIGEST_VALUE.fullmatch(value)
-                                          for value in material_digest.values()):
-            return refused("unknown_shape", builder, source)
-        return {"verification": "fields_verified", "refusal_reason": None, "binding": "unbound_owner_exception",
-                "builder": builder, "source": source}
-    branch = _field(statement, "recipe", "arguments", "substitutions", "BRANCH_NAME")
-    built_commit = material_digest.get("sha1")
-    if not isinstance(branch, str) or not isinstance(built_commit, str):
-        return refused("unknown_shape", builder, source)
-    source.update(branch=branch, commit=built_commit)
-    named = uri.removeprefix("git+")
-    if (named[:-4] if named.endswith(".git") else named) != (repository or source_repository()):
-        return refused("wrong_repository", builder, source)
-    if branch != SOURCE_BRANCH:
-        return refused("wrong_branch", builder, source)
-    if built_commit != commit:
-        return refused("wrong_commit", builder, source)
-    return {"verification": "fields_verified", "refusal_reason": None, "binding": "bound", "builder": builder, "source": source}
+        _check_archive(uri, value, context, builder, source)
+        binding = "unbound_owner_exception"
+    else:
+        branch, built_commit = _field(substitutions, "BRANCH_NAME"), value.get("sha1")
+        if not isinstance(branch, str) or not isinstance(built_commit, str):
+            raise _Refused("unknown_shape", "v0.1: no branch or no commit", builder, source)
+        source.update(branch=branch, commit=built_commit)
+        _check_git(uri.removeprefix("git+"), branch, built_commit, context, builder, source)
+        binding = "bound"
+    if substitutions is not None:
+        _check_substitutions(substitutions, context["commit"], builder, source)
+    return {"binding": binding, "builder": builder, "source": source, "build_id": _field(statement, "metadata", "buildInvocationId")}
+
+
+def _verify_v1(statement: dict, context: dict) -> dict:
+    """One SLSA v1 statement (build.inTotoSlsaProvenanceV1), in Google's documented shape. Raises _Refused."""
+    definition = _field(statement, "predicate", "buildDefinition")
+    builder = _field(statement, "predicate", "runDetails", "builder", "id")
+    dependencies = _field(definition, "resolvedDependencies")
+    if not isinstance(builder, str) or not isinstance(dependencies, list) or not dependencies:
+        raise _Refused("unknown_shape", "v1: no builder id or no resolved dependency", builder if isinstance(builder, str) else None)
+    # One source (git or archive); every other dependency is a step image pinned to the digest it states.
+    sources = []
+    for dependency in dependencies:
+        uri, value = _field(dependency, "uri"), _field(dependency, "digest")
+        if not isinstance(uri, str) or not isinstance(value, dict):
+            raise _Refused("unknown_shape", "v1: a resolved dependency has no uri or digest", builder)
+        if uri.startswith(("git+", *ARCHIVE_SOURCE_PREFIXES)):
+            sources.append((uri, value))
+            continue
+        name, _, pinned = uri.rpartition("@")
+        if not name or not DIGEST_PATTERN.fullmatch(pinned) or not _is_sha256(value.get("sha256"), pinned):
+            raise _Refused("unknown_shape", "v1: a resolved dependency is neither the source nor a step image by digest", builder)
+    if len(sources) != 1:
+        raise _Refused("unknown_shape", f"v1: {len(sources)} sources among the resolved dependencies, not one", builder)
+    uri, value = sources[0]
+    source = {"kind": "git" if uri.startswith("git+") else "archive", "uri": uri, "branch": None, "commit": None}
+    if source["kind"] == "archive":
+        source["digest"] = value
+    if builder != CLOUD_BUILD_BUILDER_ID_V1:
+        raise _Refused("wrong_builder", "v1: the builder is not Cloud Build", builder, source)
+    if (statement.get("_type"), statement.get("predicateType"), definition.get("buildType")) != (STATEMENT_V1, PREDICATE_V1, BUILD_TYPE_V1):
+        raise _Refused("unknown_shape", "v1: the statement, predicate or build type is not the documented one", builder, source)
+    problem = _subject_problem(statement.get("subject"), context)
+    if problem:
+        raise _Refused("unknown_shape", f"v1: {problem}", builder, source)
+    configuration = _field(definition, "externalParameters", "buildConfigSource")
+    system = _field(definition, "internalParameters", "systemSubstitutions")
+    if source["kind"] == "archive":
+        _check_archive(uri, value, context, builder, source)
+        if configuration is not None:
+            raise _Refused("unknown_shape", "v1: an archive source with a build configuration from a repository", builder, source)
+        binding = "unbound_owner_exception"
+    else:
+        named, separator, branch = uri.removeprefix("git+").rpartition("@refs/heads/")
+        built_commit, system_branch = value.get("gitCommit"), _field(system, "BRANCH_NAME")
+        config_repository, config_ref = _field(configuration, "repository"), _field(configuration, "ref")
+        if (not separator or set(value) != {"gitCommit"}
+                or not all(isinstance(item, str) for item in (built_commit, system_branch, config_repository, config_ref))
+                or not config_repository.startswith("git+")):
+            raise _Refused("unknown_shape", "v1: the git source, its configuration source or its branch is not as documented", builder, source)
+        source.update(branch=branch, commit=built_commit)
+        for repository in (named, config_repository.removeprefix("git+")):
+            _check_git(repository, branch, built_commit, context, builder, source)
+        if config_ref != f"refs/heads/{SOURCE_BRANCH}":
+            raise _Refused("wrong_branch", "v1: the build configuration is from another ref", builder, source)
+        binding = "bound"
+    for substitutions in (system, _field(definition, "externalParameters", "substitutions")):
+        if substitutions is not None:
+            _check_substitutions(substitutions, context["commit"], builder, source)
+    invocation = _field(statement, "predicate", "runDetails", "metadata", "invocationId")
+    build_id = invocation.rpartition("/builds/")[2] if isinstance(invocation, str) else None
+    stated = _field(system, "BUILD_ID")
+    if None not in (build_id, stated) and stated != build_id:
+        raise _Refused("unknown_shape", "v1: the build id differs inside the statement", builder, source)
+    return {"binding": binding, "builder": builder, "source": source, "build_id": build_id}
+
+
+def _contradiction(first: dict, second: dict) -> str | None:
+    """Why two verified statements do not describe one build of one source (None when they do)."""
+    if not isinstance(first["build_id"], str) or not first["build_id"] or first["build_id"] != second["build_id"]:
+        return "the two statements do not name one build"
+    left, right = first["source"], second["source"]
+    if any(left[key] != right[key] for key in ("kind", "branch", "commit")):
+        return "the two statements name different sources"
+    if left["kind"] == "archive":
+        if len({source["uri"].replace("https://storage.googleapis.com/", "gs://", 1) for source in (left, right)}) != 1:
+            return "the two statements name different archives"
+        shared = set(left["digest"]) & set(right["digest"])
+        if not shared or any(_digest_bytes(left["digest"][key]) != _digest_bytes(right["digest"][key]) for key in shared):
+            return "the two statements' archive digests do not agree"
+    return None
+
+
+def _verify(document: dict | None, commit: str, allow_unbound: bool, repository: str | None, project: str,
+            digest: str | None, image: str | None) -> tuple[dict, str | None]:
+    """(verdict, why it was refused or None)."""
+
+    def refused(reason: str, detail: str, builder=None, source=None) -> tuple[dict, str]:
+        return {"verification": "refused", "refusal_reason": reason, "binding": None, "builder": builder, "source": source}, detail
+
+    entries = _field(document, "provenance_summary", "provenance")
+    if not entries:
+        return refused("missing_provenance", "no provenance entry")
+    if not isinstance(entries, list):
+        return refused("unknown_shape", "the provenance is not a list")
+    if not isinstance(digest, str) or not DIGEST_PATTERN.fullmatch(digest):
+        return refused("unknown_shape", "no image digest to compare the subjects with")
+    if _field(document, "image_summary", "digest") not in (None, digest):
+        return refused("unknown_shape", "the document describes another digest (image_summary)")
+    # The image asked for, or (none given) either service in this project's registry.
+    images = (image,) if image else tuple(f"{REGISTRY.format(project=project)}/{service}" for service in SERVICES)
+    context = {"commit": commit, "allow_unbound": allow_unbound, "repository": repository, "project": project,
+               "digest": digest, "images": images}
+    found: dict[str, dict] = {}
+    refusals: list[_Refused] = []
+    for entry in entries:
+        build = _field(entry, "build")
+        formats = [key for key in STATEMENT_KEYS if _field(build, key) is not None]
+        if len(formats) != 1 or formats[0] in found or not isinstance(build[formats[0]], dict):
+            return refused("unknown_shape", "an entry is of no documented format, of two, or repeats one")
+        if entry.get("kind", "BUILD") != "BUILD" or entry.get("resourceUri") not in (None, *(f"https://{name}@{digest}" for name in images)):
+            return refused("unknown_shape", "an entry is not the build record of this image digest")
+        try:
+            found[formats[0]] = (_verify_v01 if formats[0] == "intotoStatement" else _verify_v1)(build[formats[0]], context)
+        except _Refused as refusal:
+            found[formats[0]] = {}
+            refusals.append(refusal)
+    if refusals:
+        # archive_source is the one reason an owner exception can lift, so any other reason is the one reported.
+        first = next((refusal for refusal in refusals if refusal.reason != "archive_source"), refusals[0])
+        return refused(first.reason, first.detail, first.builder, first.source)
+    chosen = found.get("inTotoSlsaProvenanceV1") or found["intotoStatement"]
+    problem = _contradiction(*found.values()) if len(found) == 2 else None
+    if problem:
+        return refused("unknown_shape", problem, chosen["builder"], chosen["source"])
+    return {"verification": "fields_verified", "refusal_reason": None, "binding": chosen["binding"],
+            "builder": chosen["builder"], "source": chosen["source"]}, None
+
+
+def verify_provenance(document: dict | None, commit: str, allow_unbound: bool, repository: str | None = None,
+                      project: str = DEFAULT_PROJECT, *, digest: str | None = None, image: str | None = None) -> dict:
+    """Pure: the verdict on one provenance document. Keys: verification (fields_verified or refused), refusal_reason (one of
+    REFUSAL_REASONS, or None), binding (bound, unbound_owner_exception, or None when refused), builder, source (the SLSA v1
+    statement's when there is one). Every statement present must verify on its own, and two must agree. `digest` is the image
+    digest every subject must be: without one nothing verifies. `image` is the image the subjects must name (without one:
+    either service in `project`'s registry). allow_unbound admits only an archive source in `project`'s Cloud Build source
+    bucket with a material digest (the source then names it); it never overrides any other refusal. Without `repository` the
+    runbook is read here."""
+    return _verify(document, commit, allow_unbound, repository, project, digest, image)[0]
+
+
+def refusal_detail(digest: str, commit: str, document: dict | None, owner_exception: str | None, repository: str | None = None,
+                   project: str = DEFAULT_PROJECT, image: str | None = None) -> str | None:
+    """Why provenance_result refuses, in words (None when it does not): printed, never part of the result contract."""
+    return _verify(document, commit, owner_exception is not None, repository, project, digest, image)[1]
 
 
 def provenance_result(digest: str, commit: str, document: dict | None, owner_exception: str | None,
-                      repository: str | None = None, project: str = DEFAULT_PROJECT) -> dict:
+                      repository: str | None = None, project: str = DEFAULT_PROJECT, image: str | None = None) -> dict:
     """The result JSON (the contract deployment_record.py --provenance-result and Phase 12 read)."""
-    verdict = verify_provenance(document, commit, allow_unbound=owner_exception is not None, repository=repository, project=project)
+    verdict = verify_provenance(document, commit, allow_unbound=owner_exception is not None, repository=repository, project=project,
+                                digest=digest, image=image)
     return {
         "digest": digest,
         "commit": commit,
@@ -202,6 +420,11 @@ def provenance_result(digest: str, commit: str, document: dict | None, owner_exc
         "owner_exception": owner_exception if verdict["binding"] == "unbound_owner_exception" else None,
         "signature": SIGNATURE_NOT_VERIFIED,
     }
+
+
+def selection_arguments(project: str, region: str) -> str:
+    """The selected project and region as printed arguments with a leading space (empty for the defaults)."""
+    return "" if (project, region) == (DEFAULT_PROJECT, DEFAULT_REGION) else f" --project {project} --region {region}"
 
 
 def revision_tag(commit: str) -> str:
@@ -261,7 +484,7 @@ def tagged_revision(service_description: dict, tag: str) -> tuple[str, str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--service", required=True, choices=["qcai-api", "qcai-frontend"])
+    parser.add_argument("--service", required=True, choices=SERVICES)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--digest", help="sha256:..., if already known (else resolved from the commit tag)")
     parser.add_argument("--project", default=DEFAULT_PROJECT)
@@ -304,16 +527,18 @@ def main(argv: list[str] | None = None) -> int:
     image = f"{REGISTRY.format(project=args.project)}/{args.service}"
     digest = args.digest or resolve_digest(image, args.commit, args.project)
     # The provenance gate: after the digest is known, before any deploy command is built (design E17f).
-    result = provenance_result(digest, args.commit, read_provenance(image, digest, args.project), args.owner_exception,
-                               repository, args.project)
+    document = read_provenance(image, digest, args.project)
+    result = provenance_result(digest, args.commit, document, args.owner_exception, repository, args.project, image)
     print("provenance result:", json.dumps(result, sort_keys=True))
     if args.provenance_out is not None:
         args.provenance_out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     saved = args.provenance_out.as_posix() if args.provenance_out is not None else "<the provenance result above, saved to a file>"
+    selected = selection_arguments(args.project, args.region)
     if result["verification"] != "fields_verified":
         print(f"refused: provenance ({result['refusal_reason']}) for {image}@{digest}; no deploy command was built.", file=sys.stderr)
+        print("why:", refusal_detail(digest, args.commit, document, args.owner_exception, repository, args.project, image), file=sys.stderr)
         print("Record the refusal before any retry: python scripts/deployment_record.py --commit <serving commit> "
-              f"--provenance-result {saved} --write deploy/records", file=sys.stderr)
+              f"--provenance-result {saved}{selected} --write deploy/records", file=sys.stderr)
         return PROVENANCE_REFUSED
     if result["binding"] == "unbound_owner_exception":
         print(f"commit binding unverified: {image}@{digest} was built from an uploaded archive; admitted only under the owner "
@@ -325,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     print("2. deploy without traffic: gcloud", " ".join(deploy))
     print(f"3. check /health on the {tag} tagged URL reports {args.commit}")
     print("4. pin traffic: gcloud", " ".join(pin_command(args.service, "<new revision>", args.project, args.region)))
-    print(f"5. record: python scripts/deployment_record.py --commit {args.commit} --backup-id <backup id> --write deploy/records")
+    print(f"5. record: python scripts/deployment_record.py --commit {args.commit} --backup-id <backup id>{selected} --write deploy/records")
     print(f"   with --provenance-result {saved} (and one for every other serving digest) --sbom-digest "
           "<service>=<sbom sha256> per service --sbom-ci-run <CI run id> (the check_sbom.py CI output); without them the record fails")
     if not args.execute:
