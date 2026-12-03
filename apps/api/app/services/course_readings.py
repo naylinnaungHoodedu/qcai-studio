@@ -92,10 +92,13 @@ COURSE_READINGS: dict[str, list[tuple[str, str, str]]] = {
         ),
         (
             "QUBISS · experimental results on MME benchmarks and comparison baseline",
-            "QC+AI 2026 proceedings, PDF pp. 10 and 12",
-            "QUBISS selected one fifth (20%) of the 665,000 image–text pairs in the LLaVA v1.5 fine-tuning dataset. The "
-            "paper reports comparable or better performance than COINCIDE on both MME benchmarks. MME-C measures "
-            "cognition and MME-P measures perception. COINCIDE is the comparison baseline for both scores.",
+            "QC+AI 2026 proceedings, PDF pp. 10, 12 and 19–20",
+            "MME-C is the cognition score and MME-P is the perception score. Higher is better on each measure. "
+            "Interpret each QUBISS score against COINCIDE on that same measure. With the E5-V feature extractor, "
+            "QUBISS scored higher on cognition (349 versus 286) and lower on perception (1,336 versus 1,504). These "
+            "are benchmark points, not percentage gains (Table 1, PDF p. 20). For LLaVA v1.5 the paper describes a "
+            "one-fifth (20%) selection budget on the roughly 665,000-example instruction dataset. The selection "
+            "procedure operates on image–text examples, and the authors retained the text-only examples.",
         ),
         (
             "Capacitated vehicle routing and graph shrinking · consecutive papers by the same authors in the proceedings",
@@ -112,11 +115,14 @@ COURSE_READINGS: dict[str, list[tuple[str, str, str]]] = {
         ),
         (
             "Capacitated vehicle routing and graph shrinking · Q-ALM and RL-Q-ALM subproblem solvers and penalty updates",
-            "QC+AI 2026 proceedings, PDF pp. 27 and 29",
-            "Q-ALM embeds a quantum subproblem solver in a classical augmented Lagrangian method (ALM) for capacitated "
-            "vehicle routing. Lagrange terms enforce capacity constraints. A subproblem is reformulated as a QUBO, which "
-            "can be solved using either VQE or QAOA. These are alternative solvers. In RL-Q-ALM the role of Soft "
-            "Actor–Critic is to tune the Lagrange penalties.",
+            "QC+AI 2026 proceedings, PDF pp. 1, 27, 29, 36 and 40",
+            "The Singapore workshop's capacitated vehicle-routing paper at QC+AI 2026 distinguishes two parts of the "
+            "algorithm. ALM stands for augmented Lagrangian method, a classical method that updates how the "
+            "optimization handles constraints. In Q-ALM the classical loop and the quantum solver are separate: the "
+            "loop calls the solver for a QUBO subproblem. VQE or QAOA can fill the solver role; neither is the ALM "
+            "loop itself. The authors simulated VQE without hardware noise. Running on physical quantum hardware is "
+            "future work. In RL-Q-ALM, Soft Actor–Critic tunes the Lagrange penalties for the vehicle-routing "
+            "constraints.",
         ),
         (
             "Capacitated vehicle routing and graph shrinking · scope of the graph-shrinking method",
@@ -126,9 +132,10 @@ COURSE_READINGS: dict[str, list[tuple[str, str, str]]] = {
         (
             "Graph shrinking · cited gate-model hardware and qubit counts",
             "QC+AI 2026 proceedings, PDF p. 43",
-            "To illustrate limits on problem size and connectivity in gate-model hardware, the graph-shrinking study by Sharma and Lau "
-            "cites IBM Osprey (433 qubits), IBM Condor (1,121), Fujitsu–RIKEN (256) and Quantinuum Helios (98). These are "
-            "the capacities cited in the paper.",
+            "The graph-shrinking paper gives different qubit counts for the four gate-model processors. Sharma and "
+            "Lau cite IBM Condor (1,121 qubits), IBM Osprey (433), Fujitsu–RIKEN (256) and Quantinuum Helios (98). "
+            "Condor has more qubits than Helios in this list. These are the capacities cited by the authors to "
+            "illustrate limits on problem size and connectivity; qubit count alone does not rank their performance.",
         ),
     ],
     "hybrid-applications-healthcare-vision": [
