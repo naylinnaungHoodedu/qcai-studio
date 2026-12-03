@@ -256,11 +256,12 @@ def test_the_reading_prompt_digest_is_the_one_the_reader_registered():
 
     assert claude_tutor.READING_PROMPT_SHA256 == ledger.REGISTERED_READING_PROMPT_SHA256 != claude_tutor.PROMPT_SHA256
 
+
 def test_course_reading_preserves_metrics_methods_and_comparison_direction():
     readings = _service().claude_passages("Compare the E5-V QUBISS result to COINCIDE on MME cognition and perception.")
     result = next(p for _, p in readings if "experimental results" in p.section_title)
     assert "349" in result.text and "286" in result.text and "1,336" in result.text and "1,504" in result.text
     assert "349 versus 286" in result.text and "1,336 versus 1,504" in result.text
     assert "higher" in result.text and "lower" in result.text and "Table 1" in result.text
-    assert "20" in result.section_title and "E5-V" in result.text
-
+    # The locator names Table 1's pages ("2026" in the title also contains "20", so the page range itself is checked).
+    assert "19–20" in result.section_title and "E5-V" in result.text

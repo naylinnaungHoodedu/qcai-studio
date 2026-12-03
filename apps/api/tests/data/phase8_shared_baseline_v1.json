@@ -5680,7 +5680,7 @@
       "test_reading_rate_must_be_answered_by_the_draft_and_its_citation": "61c8fea7451620c2e682524f1b5f9997593ef8b62db36bf527c370af08840658",
       "test_lookup_cannot_substitute_another_percentage_after_register_rendering": "8268e5a9134dfb136009476dde8c938cef5f9292585a2cbac547333ac94c92ca",
       "test_the_reading_prompt_digest_is_the_one_the_reader_registered": "d14b08bdc7c1aec3f837d84a02577c3fa8a7f5041ba7d9a69c568deb70e84265",
-      "test_course_reading_preserves_metrics_methods_and_comparison_direction": "16007fd8543342a77411d588407a8a911a0bd381e2759d7ab38aba4adf0347a6"
+      "test_course_reading_preserves_metrics_methods_and_comparison_direction": "a0601c879d0d7becc488a48d617e62ae70e218e65fb118cffe6d6ffe1ad4c597"
     }
   },
   "removed_on_main": [],
