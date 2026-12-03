@@ -94,6 +94,10 @@ INVOCATION = re.compile(r"(?:(?:https://cloudbuild\.googleapis\.com/v1/)?project
 TRIGGER = re.compile(r"projects/([^/]+)/(?:locations/[^/]+/)?triggers/[^/]+")
 IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 SOURCE_BRANCH = "main"
+# A repository-connected trigger build (P2-12-D-37) is admitted only for these build configurations and with exactly this
+# declared substitution (the trigger definitions in the D-37 runbook; DI-170 read the first real document).
+TRIGGER_BUILD_CONFIG_PATHS = frozenset({"infra/cloudbuild/api-image.yaml", "infra/cloudbuild/frontend-image.yaml"})
+TRIGGER_DECLARED_SUBSTITUTIONS = {"_GIT_SHA": "$COMMIT_SHA"}
 ARCHIVE_SOURCE_PREFIXES = ("gs://", "https://storage.googleapis.com/")  # an uploaded build archive (INFERRED)
 # The only archive an owner exception may admit: this project's Cloud Build source bucket, where `gcloud builds submit`
 # uploads its archive (INFERRED, as the shape is), with a material digest so the record names the exact archive.
@@ -353,21 +357,40 @@ def _verify_v1(statement: dict, context: dict) -> dict:
         if configuration is not None:
             raise _Refused("unknown_shape", "v1: an archive source with a build configuration from a repository", builder, source)
         binding = "unbound_owner_exception"
+        declared = _field(definition, "externalParameters", "substitutions")
     else:
         named, separator, branch = uri.removeprefix("git+").rpartition("@refs/heads/")
         built_commit, system_branch = value.get("gitCommit"), _field(system, "BRANCH_NAME")
-        config_repository, config_ref = _field(configuration, "repository"), _field(configuration, "ref")
-        if (not separator or set(value) != {"gitCommit"}
-                or not all(isinstance(item, str) for item in (built_commit, system_branch, config_repository, config_ref))
-                or not config_repository.startswith("git+")):
-            raise _Refused("unknown_shape", "v1: the git source, its configuration source or its branch is not as documented", builder, source)
+        declared = _field(definition, "externalParameters", "substitutions")
+        if separator:
+            # Google's documented example: the branch in the dependency URI and a repository configuration source.
+            config_repository, config_ref = _field(configuration, "repository"), _field(configuration, "ref")
+            if (set(value) != {"gitCommit"}
+                    or not all(isinstance(item, str) for item in (built_commit, system_branch, config_repository, config_ref))
+                    or not config_repository.startswith("git+")):
+                raise _Refused("unknown_shape", "v1: the git source, its configuration source or its branch is not as documented", builder, source)
+            repositories = (named, config_repository.removeprefix("git+"))
+        else:
+            # A repository-connected trigger build (P2-12-D-37), as its first real document states it (build 352c86e2,
+            # DI-170): no ref in the dependency URI and no configuration source (the trigger reads its build
+            # configuration from the commit it builds), the branch and commit in the system substitutions beside the
+            # trigger's configuration path and its trigger, and the trigger's declared substitution unexpanded.
+            named, config_ref = uri.removeprefix("git+"), None
+            if (configuration is not None or set(value) != {"gitCommit"} or not isinstance(built_commit, str)
+                    or not isinstance(system_branch, str) or _field(system, "COMMIT_SHA") != built_commit
+                    or _field(system, "TRIGGER_BUILD_CONFIG_PATH") not in TRIGGER_BUILD_CONFIG_PATHS
+                    or _field(definition, "internalParameters", "triggerUri") is None
+                    or declared != TRIGGER_DECLARED_SUBSTITUTIONS):
+                raise _Refused("unknown_shape", "v1: a trigger build's source, branch, configuration path or declared substitutions "
+                               "are not as its trigger states them", builder, source)
+            branch, repositories, declared = system_branch, (named,), None
         source.update(branch=branch, commit=built_commit)
-        for repository in (named, config_repository.removeprefix("git+")):
+        for repository in repositories:
             _check_git(repository, branch, built_commit, context, builder, source)
-        if config_ref != f"refs/heads/{SOURCE_BRANCH}":
+        if separator and config_ref != f"refs/heads/{SOURCE_BRANCH}":
             raise _Refused("wrong_branch", "v1: the build configuration is from another ref", builder, source)
         binding = "bound"
-    for substitutions in (system, _field(definition, "externalParameters", "substitutions")):
+    for substitutions in (system, declared):
         if substitutions is not None:
             _check_substitutions(substitutions, context, builder, source)
     number = _field(system, "PROJECT_NUMBER")

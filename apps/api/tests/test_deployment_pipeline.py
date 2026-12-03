@@ -581,6 +581,30 @@ def _provenance_v1(*, commit: str = COMMIT, branch: str = "main", uri: str | Non
         {"kind": "BUILD", "build": {"inTotoSlsaProvenanceV1": statement}, "resourceUri": f"https://{image}@{digest}"}]}}
 
 
+TRIGGER_URI = "projects/1/locations/us-central1/triggers/b9ad69cf-a773-45a1-96a7-5418b91b95c4"
+
+
+def _provenance_trigger(*, commit: str = COMMIT, branch: str = "main", digest: str = DIGEST, image: str = IMAGE) -> dict:
+    """A repository-connected trigger build's document, in the shape of the first real one (P2-12-D-37; build 352c86e2,
+    2026-12-03; DI-170): a SLSA v0.1 statement as `_provenance` (builder `...@v0.3`) and a SLSA v1 statement whose git
+    dependency URI has no `@refs/heads/` suffix, with no `buildConfigSource`, the branch and commit stated in the system
+    substitutions beside the trigger's build configuration path, a `triggerUri`, and the trigger's declared substitution
+    unexpanded (`_GIT_SHA: $COMMIT_SHA`)."""
+    v01 = _provenance(commit=commit, branch=branch, digest=digest, image=image)
+    v01_statement = v01["provenance_summary"]["provenance"][0]["build"]["intotoStatement"]
+    v01_statement["slsaProvenance"]["recipe"]["arguments"]["substitutions"].update(
+        REF_NAME=branch, REVISION_ID=commit, SHORT_SHA=commit[:7], _GIT_SHA=commit, TRIGGER_NAME="qcai-api-image-main",
+        TRIGGER_BUILD_CONFIG_PATH="infra/cloudbuild/api-image.yaml")
+    v1 = _provenance_v1(commit=commit, branch=branch, digest=digest, image=image)
+    definition = v1["provenance_summary"]["provenance"][0]["build"]["inTotoSlsaProvenanceV1"]["predicate"]["buildDefinition"]
+    definition["externalParameters"] = {"substitutions": {"_GIT_SHA": "$COMMIT_SHA"}}
+    definition["internalParameters"]["systemSubstitutions"].update(
+        TRIGGER_BUILD_CONFIG_PATH="infra/cloudbuild/api-image.yaml", TRIGGER_NAME="qcai-api-image-main")
+    definition["internalParameters"]["triggerUri"] = TRIGGER_URI
+    definition["resolvedDependencies"][0] = {"digest": {"gitCommit": commit}, "uri": f"git+{REPOSITORY}.git"}
+    return _document(v01, v1, digest=digest)
+
+
 def _provenance_seam(monkeypatch, document: dict | None | str = "bound", reads: list | None = None) -> None:
     """Replace the one provenance read (never _gcloud): a bound document unless another is given (None: no provenance)."""
     chosen = _provenance() if document == "bound" else document
@@ -1518,6 +1542,55 @@ def test_the_gate_refuses_a_v1_statement_that_differs(path, value, reason):
     document = _set(_provenance_v1(), path, value)
     # Alone, beside a verified v0.1 statement, and with the owner exception, which lifts none of these.
     for candidate in (document, _document(_provenance(), document)):
+        for exception in (None, "FREEZE-R7"):
+            assert _verdict(candidate, exception) == ("refused", reason, None)
+
+
+def test_the_gate_binds_a_repository_connected_trigger_build():
+    # P2-12-D-37; DI-170: the first real document (build 352c86e2, 2026-12-03) of a trigger build on the GitHub connection
+    # holds a v0.1 statement the gate already verified and a v1 statement in the trigger shape (`_provenance_trigger`).
+    # Both, and the v1 statement alone, bind main@commit; the owner exception changes nothing for a git source.
+    document = _provenance_trigger()
+    v1_only = _document({"provenance_summary": {"provenance": document["provenance_summary"]["provenance"][1:]}})
+    for candidate in (document, v1_only):
+        for exception in (None, "FREEZE-R7"):
+            assert _verdict(candidate, exception) == BOUND
+    result = deploy.provenance_result(DIGEST, COMMIT, v1_only, None, REPOSITORY, deploy.DEFAULT_PROJECT, IMAGE)
+    assert result["source"] == {"kind": "git", "uri": f"git+{REPOSITORY}.git", "branch": "main", "commit": COMMIT}
+    # The frontend's build configuration is the other admitted path.
+    frontend = _set(document, f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", "infra/cloudbuild/frontend-image.yaml")
+    assert _verdict(frontend) == BOUND
+
+
+_TRIGGER_GIT = f"{_DEFINITION}/resolvedDependencies/0"
+
+
+@pytest.mark.parametrize(("path", "value", "reason"), [
+    # The branch, the commit and the repository the trigger build states.
+    (f"{_SYSTEM}/BRANCH_NAME", "release", "wrong_branch"), (f"{_SYSTEM}/BRANCH_NAME", ..., "unknown_shape"),
+    (f"{_SYSTEM}/REF_NAME", "release", "wrong_branch"),
+    (f"{_SYSTEM}/COMMIT_SHA", OTHER_COMMIT, "unknown_shape"), (f"{_SYSTEM}/COMMIT_SHA", ..., "unknown_shape"),
+    (f"{_TRIGGER_GIT}/digest", {"gitCommit": OTHER_COMMIT}, "unknown_shape"),
+    (f"{_TRIGGER_GIT}/digest", {"gitCommit": COMMIT, "sha1": COMMIT}, "unknown_shape"),
+    (f"{_TRIGGER_GIT}/uri", "git+https://github.com/evil/qcai-studio.git", "wrong_repository"),
+    (f"{_TRIGGER_GIT}/uri", f"git+{REPOSITORY}.git@refs/heads/main", "unknown_shape"),
+    # Where the build configuration came from: only the two image configs, read by a trigger of this project.
+    (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", "cloudbuild.yaml", "unknown_shape"),
+    (f"{_SYSTEM}/TRIGGER_BUILD_CONFIG_PATH", ..., "unknown_shape"),
+    (f"{_DEFINITION}/internalParameters/triggerUri", ..., "unknown_shape"),
+    (f"{_DEFINITION}/internalParameters/triggerUri", "projects/evil/locations/us-central1/triggers/x", "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters/buildConfigSource", {"path": "x.yaml", "ref": "refs/heads/main",
+                                                             "repository": f"git+{REPOSITORY}"}, "unknown_shape"),
+    # The trigger's declared substitutions are exactly the one this repository's triggers declare.
+    (f"{_DEFINITION}/externalParameters/substitutions", {"_GIT_SHA": COMMIT}, "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters/substitutions", {"_GIT_SHA": "$COMMIT_SHA", "_EXTRA": "1"}, "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters/substitutions", {}, "unknown_shape"),
+    (f"{_DEFINITION}/externalParameters", ..., "unknown_shape"),
+])
+def test_the_gate_refuses_a_trigger_build_that_differs(path, value, reason):
+    document = _set(_provenance_trigger(), path, value)
+    v1_only = _document({"provenance_summary": {"provenance": document["provenance_summary"]["provenance"][1:]}})
+    for candidate in (document, v1_only):
         for exception in (None, "FREEZE-R7"):
             assert _verdict(candidate, exception) == ("refused", reason, None)
 
