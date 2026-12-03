@@ -32,7 +32,9 @@ answers from them or abstains.
   * the earlier question sent (P2-12-D-27, earlier_question): that same previous question, the only one, and only when
     its lessons were selected and the message refers back to it: it only refers back, or it shares a course word and
     speaks of something said before (points_back: "does noise make it worse?", "and on noisy hardware?"). A course
-    question that names its own subject ("What is QUBO?", "What is routing and why is it hard?") carries none.
+    question that names its own subject ("What is QUBO?", "What is routing and why is it hard?") and a message that
+    states a change of topic ("new question: ...") carry none. It reads words, not meaning: a pronoun for a word of its
+    own clause ("why does a circuit lose its coherence?") is a pointer.
 
 Each selected lesson is sent as one passage: its authored text, rebuilt from its span registry records in order
 (overlaps merged, never a character that is not in a verified span), each record checked first (public plane, authored
@@ -174,19 +176,67 @@ def refers_back(text: str) -> bool:
 # What points at something said before, for a message with course words of its own (P2-12-D-27). "that" after a word that
 # is no function word or generic word joins a clause ("gates that commute"), as it does after the words named here.
 _POINTERS = re.compile(
-    r"\b(?:it|its|itself|they|them|their|theirs|this|these|those|same|instead|previous|previously|earlier|former|latter)\b"
-    r"|\b(?:that|ones?|too|as\s+well)(?=\s*(?:[.?!,;]|$))|\bthere\s+one\b|\b(?:you|your)\s+(?:just\s+)?(?:said|mean|meant|mentioned|told|wrote|answer|explanation|example)\b"
+    r"\b(?:it|its|itself|they|them|their|theirs|this|these|those|instead|former|latter)\b"
+    r"|\b(?:that|ones?|too|as\s+well)(?=\s*(?:[.?!,;]|$))|\bthere\s+one\b"
+    r"|\b(?:the|this|that)\s+(?:first|second|third|last|other)\s+one\b(?!\s+of\b)"
     r"|\beven\s+(?:more|less|worse|better|\w+er)\b(?!\s+than)", flags=re.I)
+# A word about the conversation, or a likeness to something not named: it points back whatever the message named first.
+_CONVERSATION = re.compile(
+    r"\byou\s+(?:just\s+)?(?:said|say|mean|meant|mention|mentioned|described?|explained|gave|listed|showed|told|wrote|used)\b"
+    r"|\byour\s+(?:answer|explanation|example)\b|\bprevious(?:ly)?\b(?!\s+(?:layer|gate|state|iteration)s?\b)"
+    r"|\bearlier\b(?!\s+than\b|\s+layers?\b)|\bthe\s+above\b|\b(?:said|mentioned|described|explained|listed)\s+above\b"
+    r"|\bsame\b(?!(?:\s+\w+){0,3}\s+as\b)", flags=re.I)
+# "How is it different from that?": compared with a second thing, so the first pointer alone can be the message's own subject.
+_COMPARED = re.compile(r"\b(?:it|its|they|their)\b[^.;?!]*\b(?:from|to|with|than|vs|versus|like|unlike|against)\s+"
+                       r"(?:this|that|these|those)(?=\s*(?:[.?!,;]|$))", flags=re.I)
 _THAT = re.compile(r"(?:(\w+)\s+)?\bthat\b", flags=re.I)
 _THAT_JOINS = frozenset("anything everything fact idea know mean means one say show so something such sure think thing true".split())
-# No pointer: "is it true that ...", "this course".
-_NO_POINTER = re.compile(r"\bit\s+(?:is\s+)?\w+\s+that\b|\b(?:this|these)\s+(?:app|course|platform|semester|site|term|tutor"
-                         r"|website|week|year)\b", flags=re.I)
-# An opening that continues ("what about noise?", "and on noisy hardware?"), not one that asks anew ("and what is MLIR?").
-_CONTINUES = re.compile(
-    r"^\W*(?:(?:ok|okay|so|and|but)\W+)*(?:(?:what|how)\s+about\b"
-    r"|(?:and|but|or)\W+(?!(?:what|who|whom|whose|which|how|why|when|where|is|are|was|were|do|does|did|can|could|will|would"
-    r"|should|has|have|also|now|then|explain|tell|define|describe|give|show|list|compare|please)\b))", flags=re.I)
+# No pointer: "it" that stands for nothing ("is it possible to explain QUBO?", "it is raining", "when it comes to QUBO"),
+# "this" that points forward or at the learner's own time and place ("this: ...", "this question", "this course"), and a
+# word on the answer just read before the question ("got it, ...", "that makes sense. ..."). "is it possible to avoid with
+# QUBO?" has no object of its own, so its "it" is read as a pointer.
+_NO_POINTER = re.compile("|".join((
+    r"\bit\s+(?:is\s+)?(?:(?!(?:with|from|to|than|like|unlike|against|vs|versus)\b)\w+\s+)?that\b",
+    r"\bit\s+(?:(?:is|was|would\s+be)\s+)?(?:\w+ly\s+)?(?:possible|impossible|worth|necessary|useful|important|feasible|hard"
+    r"|easy|difficult|good|better|best|ok|okay)\s+(?:\w+ing\s+(?!(?:with|in|on|for)\b)\w"
+    r"|to\s+\w+\s+(?!(?:with|without|in|on|by|for|from|using|when|if)\b)\w|for\b[^.;?!]*\bto\s+\w)",
+    r"\bit(?:\s+is|['\u2019]?s|\s+was)\s+(?:raining|snowing|late|early|time|cold|hot|sunny)\b",
+    r"\bit\s+(?:comes\s+(?:down\s+)?to|turns\s+out)\b",
+    r"\bdoes\s+it\s+(?:mean|take|require|cost)\s+(?:to|if|when|for\b[^.;?!]*\bto)\b",
+    r"\bit\s+(?:called\s+(?:when|if)|(?:fair|safe|right|correct|accurate)\s+to\s+say)\b",
+    r"\b(?:is|s)\s+it\s+(?:like\s+)?to\s+\w",
+    r"\b(?:this|these)(?:\s+\w+){0,2}\s*:",
+    r"\b(?:this|these)\s+(?:app|assignment|class|course|days|exam|homework|month|morning|paper|platform|questions?|semester"
+    r"|site|term|time|tutor|website|week|weekend|year)\b",
+    r"^\W*(?:(?:ah|great|i|now|ok|okay|so|thanks|yes)\W+)*(?:got|get|understand|understood)\s+(?:it|that|this)(?:\s+now)?\s*[,.;!:]",
+    r"\b(?:it|that|this)(?:\s+is|['\u2019]s|\s+was)?\s+(?:all\s+)?(?:makes\s+sense|helps|helped|helpful|clear|great|good|fine"
+    r"|enough|cool)\s*(?:now\s*|thanks\s*)?[,.;!]",
+    r"\bthank(?:s|\s+you)\s+for\s+(?:that|this|it)\b")), flags=re.I)
+# "it seems QUBO is hard" stands for nothing; "it seems worse with noise" and "it seems to need noise" do not.
+_SEEMS = re.compile(r"\bit\s+(?:seems|appears)\s+(?:like\s+|as\s+if\s+)?(\w+)", flags=re.I)
+# "its own" and "itself" stand for a course word before them in the message ("why does routing hurt its own circuit?").
+_OWN = re.compile(r"\b(?:its|their)\s+own\b|\b(?:itself|themselves)\b", flags=re.I)
+# A stated change of topic.
+_NEW_TOPIC = re.compile(
+    r"^\W*(?:(?:actually|and|but|no|now|oh|ok|okay|so|well)\W+)*(?:forget\s+(?:it|that|this)\b"
+    r"|never\s*mind(?:\s+(?:it|that|this))?\s*[,.;:!]"
+    r"|(?:(?:a|i\s+have\s+a|here\s+is\s+a)\s+)?(?:new|different|another|next|unrelated|separate)\s+(?:question|topic|subject)\b"
+    r"|(?:changing|switching)\s+(?:topics?|subjects?)\b|moving\s+on\b)"
+    r"|\blet(?:['\u2019]?s|\s+us)\s+(?:change|switch|move\s+on)\b"
+    r"|\b(?:change|switch)\s+(?:the\s+)?(?:topics?|subjects?)\b", flags=re.I)
+# An opening that continues ("what about noise?", "and on noisy hardware?", "and if the circuit is deep?"): what follows it
+# is a fragment, short after "and", "but" and "or", and no question, request or statement of its own ("and what is MLIR?",
+# "and today I want to learn QUBO", "but noise is random").
+_ABOUT = re.compile(r"^\W*(?:(?:ok|okay|so|and|but)\W+)*(?:what|how)\s+about\b([^.?!;]*)", flags=re.I)
+_CONNECTIVE = re.compile(r"^\W*(?:(?:ok|okay|so|and|but)\W+)*(?:and|but|or)\b([^.?!;]*)", flags=re.I)
+_FRAGMENT_WORDS = 8
+_ASKS = frozenset("what when who whom whose which how why where i we us me my let lets".split())
+_PREDICATES = frozenset("""
+    am are be been being can cannot cant could couldn couldnt d did didn didnt do does doesn doesnt doing don dont had hadn has
+    hasn have haven is isn isnt ll must shall should shouldn was wasn were weren will would wouldn you
+    also calculate compare compute define derive describe discuss draw explain give help introduce know learn list now
+    please show summarise summarize talk teach tell then today want write
+    """.split())
 # Where a new clause starts; "and" right before a pointer joins two names ("QUBO and this"), unless it is a possessive.
 _CLAUSE = re.compile(r"\b(?:and|but)\b(?!\s+(?:it|itself|they|them|this|that|these|those|ones?)\b)|[.;?!]", flags=re.I)
 
@@ -311,27 +361,57 @@ class LessonPassageIndex:
             return None
         return next((message for message in previous if not self._only_refers_back(message)), None)
 
+    def _continues(self, message: str) -> bool:
+        """Whether a message opens as a continuation and goes on with a fragment, not a clause of its own."""
+        for pattern, banned in ((_ABOUT, frozenset()), (_CONNECTIVE, _PREDICATES)):
+            match = pattern.search(message)
+            tokens = _tokens(match.group(1)) if match else []
+            # "and when the circuit is deep?" goes on; "and when is routing hard?" and "and if I use it, what is ..." ask.
+            if tokens[:1] in (["if"], ["when"]) and "," not in match.group(1):
+                if len(tokens) > 1 and not set(tokens[1:]) & (_ASKS - {"i", "we"}) and tokens[1] not in _PREDICATES:
+                    return True
+            elif tokens and not set(tokens) & (_ASKS | banned) and (not banned or len(tokens) <= _FRAGMENT_WORDS):
+                return True
+        return False
+
+    def _names(self, text: str) -> bool:
+        """Whether a text holds a course word."""
+        return any(term in self.idf for term in terms(text))
+
     def points_back(self, message: str) -> bool:
         """Whether a message with course words of its own speaks of something said before it: it opens as a continuation,
-        or a word of it points back and does not stand, after "and", "but" or a new sentence, for a course word the
-        message itself named ("What is routing and why is it hard?")."""
-        if _CONTINUES.search(message):
+        speaks of the conversation or compares with a thing it does not name, or a word of it points back and does not
+        stand, after "and", "but" or a new sentence, for a course word the message itself named ("What is routing and why
+        is it hard?")."""
+        def blank(match: re.Match) -> str:
+            return " " * len(match.group(0))  # the same length, so positions stay those of the message
+
+        text = _NO_POINTER.sub(blank, message)
+        text = _SEEMS.sub(lambda match: match.group(0) if match.group(1).casefold() == "to" or stem(match.group(1).casefold())
+                          in _GENERIC_STEMS - {stem(word) for word in FUNCTION_WORDS} else blank(match), text)
+        text = _OWN.sub(lambda match: blank(match) if self._names(text[:match.start()]) else match.group(0), text)
+        if self._continues(message) or _COMPARED.search(text):
             return True
-        # Blanked to the same length, so positions stay those of the message.
-        text = _NO_POINTER.sub(lambda match: " " * len(match.group(0)), message)
+        for match in _CONVERSATION.finditer(text):
+            sentence = re.split(r"[.;?!]", text[:match.start()])[-1]
+            # "QUBO and routing use the same gates" names the things alike.
+            alike = any(words(name) for name in re.findall(r"\band\s+(?:(?:the|an?)\s+)?(\w+)", sentence, flags=re.I))
+            if match.group(0).casefold() != "same" or not (alike and self._names(sentence)):
+                return True
         pointers = [match.start() for match in _POINTERS.finditer(text)]
         pointers += [match.end() - len("that") for match in _THAT.finditer(text)
                      if (before := (match.group(1) or "").casefold()) not in _THAT_JOINS and refers_back(before)]
         for start in pointers:
             clause = max((match.end() for match in _CLAUSE.finditer(text) if match.end() <= start), default=0)
-            named = any(term in self.idf for term in terms(text[:clause]))
-            if not named or any(stem(word) not in _GENERIC_STEMS for word in words(text[clause:start])):
+            if not self._names(text[:clause]) or any(stem(word) not in _GENERIC_STEMS for word in words(text[clause:start])):
                 return True
         return False
 
     def earlier_question(self, question: str, lesson_slug: str | None = None, previous: Sequence[str] = ()) -> str | None:
         """The one earlier message of the thread sent with this one (P2-12-D-27): the topic select() reads, when its
-        lessons were selected and this message refers back to it; else None."""
+        lessons were selected and this message refers back to it and states no change of topic; else None."""
+        if _NEW_TOPIC.search(question) is not None:
+            return None
         topic = self._topic(question, previous)
         if topic is None or not self._ranked(topic, lesson_slug):
             return None

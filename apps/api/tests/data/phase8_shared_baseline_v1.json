@@ -5188,8 +5188,8 @@
       "_question_sent": "dffe0d6d4b153a5b43bd31ac719531e1397d12044918b36acb218fb82887c578",
       "TOPIC": "1cb008c1b94df4d979d393ff005b58d6bb6caa12c464975105eaf3c63d8934b9",
       "_earlier": "0dd1c089da1d6b1f0ec4f827aff3085f3578a60366d3af7a546bf0853dfd88f2",
-      "test_a_follow_up_carries_the_one_earlier_question_that_names_its_topic": "f6f11b6553d589e17bb89094a7e06935c699437131baf4576e189a220c35ec38",
-      "test_a_new_topic_message_carries_no_earlier_question": "0c58b390a6d497a8b7848d0e9d27290618aec232c6588ac981c141063aa608da",
+      "test_a_follow_up_carries_the_one_earlier_question_that_names_its_topic": "d4c422c9188f55bade6171a7111829ebb9a78dfe76eb050857fbbcd51774f9d7",
+      "test_a_new_topic_message_carries_no_earlier_question": "405070d8af3037f5e135682a75f37e5bf25697243e392a09b1958991fa6bd18a",
       "test_a_first_message_and_one_about_this_lesson_carry_no_earlier_question": "11d83588108e7ac0b7f569cea1033ccd47a60a6587327988e2a38648b5b506d3",
       "test_an_earlier_question_that_selects_no_lesson_is_never_sent": "c27945ed7b3f5f2065f7df1f7032234dc6269dc4dbae47e1e99424d4a27df15f",
       "test_the_earlier_question_is_the_one_the_selector_resolved": "e1438416ffd6f2dfebcccc836d1c63276e2842e6691bb597a11108be6210583b",
@@ -5197,7 +5197,8 @@
       "test_no_text_of_another_thread_user_or_client_history_is_sent": "d6dd92b28e8ce53618c5f54cbcc87af8c600dfde99e16348609e7f104204dea4",
       "test_an_erased_message_is_never_sent": "c0ee0e067d40430f3e259a355a93fac9a75476c0cb54f4684c3a76f717f3805d",
       "test_the_search_and_the_stored_turn_keep_the_orchestrators_own_question": "c6b12a75accca8a44684c4eebfbe36c86f83532485ffb28419d2542970a0c98d",
-      "test_the_payload_register_and_the_deployment_notes_say_what_a_follow_up_sends": "5afce0de1ef89119603049c56372455f67165d66a935eae3d42bbf4eab0c792e"
+      "test_the_payload_register_and_the_deployment_notes_say_what_a_follow_up_sends": "5afce0de1ef89119603049c56372455f67165d66a935eae3d42bbf4eab0c792e",
+      "test_the_stated_limit_a_pointer_in_passing_carries_the_earlier_question": "66cd4e3d76cee70dc6a116f9d99414594d2612d54827a831d37b2c31a77b3a25"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",

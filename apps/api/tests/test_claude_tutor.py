@@ -2032,6 +2032,13 @@ def _earlier(history, question, **request) -> str | None:
     "Do kernels have the same problem?", "Can you give an example with QUBO instead?", "what did you mean by noise?",
     "Does noise make the gradients on a real device even smaller?", "And on noisy hardware?",
     "I was reading about circuit depth last night, so does it change when the circuit gets deeper?", *LONG_REFERS_BACK,
+    # A pointer at the conversation, or a comparison with a second one, although the message names a course word first.
+    "What is QUBO, and is it related to what you said earlier?", "What is QUBO? How is it different from that?",
+    "What is QUBO? Does it have the same problem?", "What is QUBO? Why is that worse than the previous one?",
+    "Compare QUBO with the above", "Compare QUBO with the one you described", "explain the first one with noise",
+    "How does QUBO differ from that?", "Is it related to QUBO?", "Is it possible to avoid with QUBO?",
+    "What does it mean for noise?", "I don't get it, does noise matter?", "It seems worse with noise",
+    "or hardware noise?", "And if the circuit is deep?", "what about circuits that have many qubits?",
 ])
 def test_a_follow_up_carries_the_one_earlier_question_that_names_its_topic(question):
     """P2-12-D-27, whatever the length: never the message just before when that one only refers back, never an older topic."""
@@ -2044,9 +2051,34 @@ def test_a_follow_up_carries_the_one_earlier_question_that_names_its_topic(quest
     "Which gates does the algorithm that reduces SWAP gates use?", "Is it true that routing adds SWAP gates?",
     "How is quantum computing used in finance?", "how do I reduce my energy bill", "What are VQAs and their limits?",
     "In this course, what is QUBO?", "Tell me something that uses QUBO", "what is the best gaming laptop",
+    # An opening "and" or "but" before a question or request of its own.
+    "But in QUBO, what is the penalty?", "and today I want to learn QUBO", "So, but I'd like to know MLIR",
+    "And don't circuits have noise?", "And don’t circuits have noise?", "And can't we use QUBO?", "And is routing hard?",
+    "but teach me MLIR", "How about we learn QUBO?", "And if I use QUBO, what is the penalty?",
+    # "it" and "this" that stand for nothing said before.
+    "Is it possible to explain QUBO?", "It is raining, what is QUBO?", "It seems QUBO is hard",
+    "What does it mean for a circuit to be noisy?", "What is it called when qubits lose coherence?",
+    "Is it worth learning QUBO?", "How important is it to learn QUBO?", "Is it fair to say QUBO is hard?",
+    "How long does it take to train a QNN?", "When it comes to QUBO, what is the penalty?",
+    "Let's change topic: explain this: QUBO", "Can you help me with this question: what is the parameter-shift rule?",
+    "Got it, what is QUBO?", "That makes sense. What is QUBO?", "Why does routing hurt its own circuit?",
+    "Is QUBO the same as an Ising model?", "Do QUBO and routing use the same gates?",
+    "What is routing and how does it change its circuit?",
+    # A stated change of topic, whatever follows it.
+    "New question: what does it take to train a QNN?", "Forget it, what is QUBO?", "Never mind, does noise make it worse?",
 ])
 def test_a_new_topic_message_carries_no_earlier_question(question):
     assert _earlier([TOPIC], question) is None
+
+
+@pytest.mark.parametrize("question", ["How do qubits interact with their environment?", "Why does a circuit lose its coherence?"])
+def test_the_stated_limit_a_pointer_in_passing_carries_the_earlier_question(question):
+    """The limit the payload register and deployment.md state, with these very questions: the rule reads words, not meaning."""
+    assert _earlier([TOPIC], question) == TOPIC
+    root = Path(__file__).resolve().parents[3]
+    for name in ("docs/security/payload-register.md", "infra/cloudrun/deployment.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "The rule reads words, not meaning" in text and f'"{question}"'.lower() in text.lower()
 
 
 def test_a_first_message_and_one_about_this_lesson_carry_no_earlier_question():
