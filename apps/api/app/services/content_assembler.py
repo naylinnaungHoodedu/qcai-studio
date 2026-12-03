@@ -20,6 +20,8 @@ from app.schemas import (
     SearchResult,
     SourceAsset,
 )
+from app.services.course_readings import COURSE_READINGS
+from app.services.reading_passages import READING_PREFIX
 from app.services.docx_parser import SectionRecord, parse_docx_sections
 from app.services.lexical_index import IndexEntry, LexicalIndex, RetrievalDecision, ScoredEntry
 # The Phase 1 score floor moved to retrieval_p1 (Phase 2); these names stay importable from here.
@@ -178,6 +180,7 @@ def _lesson_blueprint(
         "summary": summary,
         "key_ideas": key_ideas,
         "key_notes": key_notes,
+        "readings": COURSE_READINGS.get(slug, []),
         "formulas": formulas,
         "learner_questions": learner_questions,
         "section_refs": section_refs,
@@ -1073,12 +1076,14 @@ class CourseStore:
             if settings.enforce_corpus_governance:
                 raise CorpusGovernanceError("manifest drift: the authored curriculum differs from the manifest (regenerate it)")
             LOGGER.warning("Authored curriculum differs from the manifest", extra={FIELDS: {"event": "corpus.drift", "item_id": AUTHORED_ITEM_ID}})
-        authored_sections: dict[str, int] = {}
+        authored_sections: dict[str, list[int]] = {}
         if manifest_authored is None or manifest_authored.bound:
             authored = canonical_authored(MODULE_BLUEPRINTS, item_version=authored_version)
             items[authored.item_id] = authored
             records.extend(build_spans(authored, self._splitter))
-            authored_sections = {section.lesson_slug: section.ordinal for section in authored.sections if section.lesson_slug}
+            for section in authored.sections:
+                if section.lesson_slug:
+                    authored_sections.setdefault(section.lesson_slug, []).append(section.ordinal)
         span_registry = SpanRegistry(records)
         if span_registry.duplicate_ids and settings.enforce_corpus_governance:
             raise CorpusGovernanceError(f"{span_registry.duplicate_ids} duplicate span ids in a governed build")
@@ -1116,7 +1121,8 @@ class CourseStore:
                     title=lesson_blueprint["title"],
                     summary=lesson_blueprint["summary"],
                     key_ideas=lesson_blueprint["key_ideas"],
-                    key_notes=lesson_blueprint["key_notes"],
+                    key_notes=[*lesson_blueprint["key_notes"], *(f"{text}\n\nSource: {source}."
+                               for title, source, text in lesson_blueprint.get("readings", ()))],
                     formulas=lesson_blueprint["formulas"],
                     learner_questions=lesson_blueprint["learner_questions"],
                     sections=lesson_sections,
@@ -1140,7 +1146,8 @@ class CourseStore:
                 for section in matched_sections:
                     lesson_spans.extend(span_registry.for_section(registry.span_item_id(section.source_filename), section.ordinal))
                 if not lesson_spans and lesson_slug in authored_sections:
-                    lesson_spans = span_registry.for_section(AUTHORED_ITEM_ID, authored_sections[lesson_slug])
+                    for ordinal in authored_sections[lesson_slug]:
+                        lesson_spans.extend(span_registry.for_section(AUTHORED_ITEM_ID, ordinal))
                 for record in lesson_spans:
                     bound = attachments.setdefault(record.span_id, [])
                     if all(slug != lesson_slug for slug, _ in bound):
@@ -1176,19 +1183,21 @@ class CourseStore:
         self.items = items
         self.span_registry = span_registry
         self.duplicate_span_ids = span_registry.duplicate_ids + (len(entries) - len({entry.span_id for entry in entries}))
-        self.chunks = entries
+        # Reading supplements are public, citable context for the grounded explainer. The separately
+        # calibrated quotation gate and its vector mirror search the original quotation collection.
+        self.chunks = [e for e in entries if not (e.item_kind == "authored" and e.title.startswith(READING_PREFIX))]
         self.entry_by_span_id = {entry.span_id: entry for entry in entries}
         self.gate = settings.retrieval_gate or "p1-floor"
         # Fixed for the life of the store: /ready reports penalty_active (what this index applies), never a recomputed mode.
         self.penalty_active = _penalty_active(settings, self.package)
         self.penalties = _span_penalties(settings, self.package)
-        self.index = LexicalIndex(entries, self.package.retrieval, self.package.abstention, gate=self.gate, penalties=self.penalties)
+        self.index = LexicalIndex(self.chunks, self.package.retrieval, self.package.abstention, gate=self.gate, penalties=self.penalties)
         self.corpus_version = registry.corpus_version
         payload = {
             "corpus_version": self.corpus_version,
             "gate": self.gate,
             "retrieval_sha256": self.package.retrieval_sha256,
-            "entries": sorted([[entry.span_id, sorted(entry.lesson_slugs)] for entry in entries]),
+            "entries": sorted([[entry.span_id, sorted(entry.lesson_slugs)] for entry in self.chunks]),
         }
         if self.penalties:
             # Only when a penalty acts, so index_version is byte-identical whenever none does (Phase 7 spec 4.7).

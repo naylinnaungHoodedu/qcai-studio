@@ -2943,8 +2943,13 @@
       "test_the_v8_edits_v9_changes_are_exactly_the_ones_it_makes": "61b34700c63e5c5df65a401da194aafb5b08173953135677c84068be65d8b954",
       "test_v9_refuses_a_table_xvii_id_outside_paper_value": "62efc5d7056569334ef0587ed638065500ede81bd3426b350aa47901e94461ff",
       "V9_RAW": "8ab332048c4c175d54ae7a53151bf73238b5e4b8f87791312f9b2225448dd407",
-      "test_v9_still_loads": "f001a16751c85414e57796cc1cfef9cc76f71c920af1d3034f083aa053d24f48",
-      "test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes": "08dc21b17d3f7e860b024ac11aa6b0b288edbc5cc55c8264e8cdc11c0af15945"
+      "test_v9_still_loads": "b2a25157f5a7f8c62f262b54631f136575b3f5a2943059c4fabb83c04900d5bc",
+      "test_the_v9_edits_v10_changes_are_exactly_the_ones_it_makes": "63661d4440445bd35ca55f282c3f9fe343375c5bea17433709784ac6f37cd637",
+      "V10_RAW": "a17f66b5bf47a9df0f4c100398e5ba42b50aadab0012fb7bd69ddd2132dc1336",
+      "test_v10_still_loads": "2149916ec5325e923967d30f56f532547187506ab4f74df3aac689370b276ba7",
+      "test_the_v10_edits_v11_changes_are_exactly_the_ones_it_makes": "2629417cc3efe6db16aa54bbd2e5762fa89cc9c326d74e391bb719552e68bd1e",
+      "_ci_package_checks": "3a2a0191f51257da2438db963673503d5a01cbabd98161e971c9cfe4fc5aff53",
+      "test_ci_checks_the_shipped_package_and_every_retained_package_by_path": "aec5b691b18f074cf059a1cb40c9899e758e6a0691af30a67eccc987e4313f5b"
     },
     "test_configuration_overrides.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
@@ -3360,7 +3365,7 @@
       "_fidelity_failures": "381b15bae8f28c22d68b3f40f4109951a9f1f8bbcb11faa9b4228d3e7656228c",
       "test_plan_p_the_fidelity_check_reads_text_in_every_container": "1a22c22978117313a2c5c570171285ffd0da5807227ab62dbbebe3e9ac309a8b",
       "test_plan_p_the_fidelity_check_refuses_content_it_cannot_read_as_plain_text": "4385567eb718e79322922b546fc6bc384d4790de1c59f0b0124158d5686f953a",
-      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "fe5913f8fbdd7272944ec3ba1bb0ca9ff045254e990b8f6a7a86b3bdc4a09bd0",
+      "test_plan_p_the_public_payload_golden_states_the_r18_recapture": "7637f7927c47b968cfae07b9634df6bcaa9f54ed5a7a22a3790b05eaf0fd5d0d",
       "test_plan_p_the_fidelity_check_finds_the_absent_phrase_with_and_without_hidden_runs": "39573a5a80edc83e11582cfbaf8fcaf06702eabc4bc30a379726550769aa7a19",
       "test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and_table": "941356cf049949c05030229164e40029d12c8aa9df73ba979b4b2a4353d4d22c",
       "CONTEXT_MUTATIONS": "e4d465caffdd051c2871e735fa1cceb5fcd089a8a52f3bfade54cec937fcfd7a",
@@ -5680,6 +5685,34 @@
       "test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept": "343607e8d336a6fe2dd22493cec3ce191f0f81e682c1c879ad8abf8f37e074c7",
       "test_a_dispatch_never_opens_at_or_after_its_deadline": "5dd649344a3e0bbe7407b57207e1e2e07d694710d944ed31918749651b31b060",
       "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06"
+    },
+    "test_course_readings.py": {
+      "test_reader_gets_a_citable_passage_with_the_study_context": "7aa89e01447966d3fd1fca4576a3d24fa4cb8a9e295e0f13108a130e53f50c48",
+      "test_reported_percentages_must_be_supported_by_a_cited_passage": "219df3bc1cf84a28077d141bf343b46df67cd412c5085ee9c7d32932d47f60c3",
+      "test_publication_name_requires_a_source_cue_and_anaphora_retains_a_single_study": "8f9d4546ca82cdaa79bf9e45c7003b52200bbe7c390e8f170f4b9835e25380b4",
+      "test_two_named_editions_each_supply_evidence_for_their_own_clause": "21d1dc5f2cd6059f50cf561d17c981be24d0fb011174d0498a563b95fdedb090",
+      "test_an_explicit_new_industry_generation_uses_its_own_source_without_previous_text": "622c355ba544221dc2968851ba526dd2b7f1e44992e3e665ffc0643664f63019",
+      "test_quotation_search_and_citable_grounded_readings_have_distinct_membership": "cac0b38f5019cf5a4d2929220544f9a02b5847601cd2c971ec8865aa7c72478e",
+      "test_an_explicit_request_for_a_percentage_cannot_be_answered_by_a_qualitative_result": "4f842f66d25e260a53a0066b803ed4759e5f05b8118cef45da6feb8d78635646",
+      "test_the_industry_qaoa_reading_cites_its_own_application": "6cd7fa00e63e5e244972923e0bbd68276a6f5b9445eccb2111db659371c85a82",
+      "test_reading_response_and_record_use_the_dispatched_prompt_and_rendered_answer": "ef151a8f41a52f114bbadb4598ddbf8502e0631b462a7a36ad29942aaf434d79",
+      "test_lookup_renders_only_selected_authored_facts_in_citation_order": "9d81e74e9a4af71efb20004bd30c3b0f2d255fda98c5a31bd96abf126ff28273",
+      "test_lookup_rejects_a_source_without_authored_provenance_or_a_complete_locator": "0d91e244420a2ef926c6d7e1ca287c66f019dd7c1868c2333c2b7289b79f9445",
+      "test_explicit_register_changes_presentation_only_for_authored_readings": "f99bdffdcd509f37ebdc3a57fa8f1c57ddbfcba3a6d26e215c19cdf81c8d9404",
+      "test_ordinary_lesson_keeps_equivalent_percentage_wording": "2b49f63d017b54d5f854df1c3990e90b7d658ad7ffdc8784851403f5732f6236",
+      "test_reading_rate_must_be_answered_by_the_draft_and_its_citation": "61c8fea7451620c2e682524f1b5f9997593ef8b62db36bf527c370af08840658",
+      "test_lookup_cannot_substitute_another_percentage_after_register_rendering": "8268e5a9134dfb136009476dde8c938cef5f9292585a2cbac547333ac94c92ca",
+      "test_the_reading_prompt_digest_is_the_one_the_reader_registered": "d14b08bdc7c1aec3f837d84a02577c3fa8a7f5041ba7d9a69c568deb70e84265",
+      "test_course_reading_preserves_metrics_methods_and_comparison_direction": "047ea43e6ca39ef2e0a4a65d70eeb381888f161d5afc795b89254972e7fef796",
+      "test_solver_role_venue_and_hardware_comparison_are_citable": "39c0763797cbc15cc0a18d9bef7dda53a7559fae2492b8b9d2832f8617ac4c6a"
+    },
+    "test_spans.py": {
+      "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
+      "test_every_span_is_its_offsets_in_the_canonical_text": "470365eeab7c1840788697c9a3182306055c6046c1b5ffcec31a656538147886",
+      "test_the_library_versions_are_read_through_importlib_metadata": "3ffbbb18d14a9d75409d3d5698fe28a767ac19ede581b6a86c9a66a414b33217",
+      "test_the_span_id_hashes_exactly_scheme_item_offsets_and_content_hash": "73b1b0f751cae510429554372a5c97b89e0062a99e379399ef2f1be97f192b40",
+      "test_item_version_corpus_version_and_lesson_slugs_do_not_enter_the_id": "0dc26c798ea1538b84dfb94c30e526ea3d6cce6b087753c4b333fce0f21befe5",
+      "test_legacy_keys_are_the_lexical_and_semantic_display_excerpts": "3e43b5f9aa0e8cf1cc13919ee27a1268bee522ac3f85ad700f5f25882b770f7e"
     }
   },
   "removed_on_main": [],

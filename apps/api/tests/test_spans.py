@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.config_package import get_config_package
 from app.services import spans
 from app.services.content_assembler import MODULE_BLUEPRINTS
+from app.services.reading_passages import READING_PREFIX
 from app.services.spans import (
     SpanBuildError,
     build_spans,
@@ -42,7 +43,10 @@ def test_every_span_is_its_offsets_in_the_canonical_text():
             section = item.sections[record.section_ordinal]
             assert section.body_start <= record.start and record.end <= section.body_start + len(section.body)
         assert len({record.span_id for record in records}) == len(records)
-    assert len(build_spans(items[0], splitter)) == 41  # the authored lessons, as Phase 1 split them
+    authored = build_spans(items[0], splitter)
+    readings = [record for record in authored if items[0].sections[record.section_ordinal].heading.startswith(READING_PREFIX)]
+    assert len(authored) - len(readings) == 41  # the authored lessons, as Phase 1 split them
+    assert len(readings) == 46 and len(authored) == 87  # each course reading's own spans (owner decision P2-12-D-36)
 
 
 def test_the_library_versions_are_read_through_importlib_metadata(monkeypatch):

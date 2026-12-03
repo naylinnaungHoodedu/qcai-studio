@@ -122,6 +122,7 @@ class TeachingAssistantService:
                 section_title=lesson.title,
                 text=lesson.text[: claude_tutor.MAX_PASSAGE_CHARS],
                 span_ids=tuple(record.span_id for record in lesson.records),
+                authored_reading=lesson.title.startswith(tutor_passages.READING_PREFIX),
             )
             selected.append((citations, passage))
             if len(selected) >= claude_tutor.MAX_PASSAGES:
