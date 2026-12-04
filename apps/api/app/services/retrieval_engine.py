@@ -255,6 +255,22 @@ class RetrievalEngine:
 
     def search(self, query: str, lesson_slug: str | None = None, top_k: int = 8, *, surface: str = "search") -> RetrievalResponse:
         started = time.perf_counter()
+        if getattr(self.settings, "retrieval_kill_switch", "none") == "abstain_only":
+            floor, margin, threshold_version = self.store.index.thresholds
+            held = RetrievalResponse(
+                results=[], mode="lexical", abstained=True, reason="no_match", gate=self.store.gate,
+                index_version=self.store.index_version, floor=floor, margin=margin,
+            )
+            latency_ms = (time.perf_counter() - started) * 1000
+            record_decision(surface, held.mode, held.gate, held.abstained, held.reason, latency_ms)
+            DECISION_LOGGER.info(
+                "Retrieval decision",
+                extra={FIELDS: {"event": "retrieval.decision", "surface": surface, "mode": held.mode,
+                                "gate": held.gate, "abstained": True, "reason": held.reason, "results": 0,
+                                "near_floor": 0, "top_score": None, "latency_ms": round(latency_ms, 3),
+                                "index_version": held.index_version, "threshold_version": threshold_version}},
+            )
+            return held
         response = self._search(query, lesson_slug, top_k)
         latency_ms = (time.perf_counter() - started) * 1000
         record_decision(surface, response.mode, response.gate, response.abstained, response.reason, latency_ms)

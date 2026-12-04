@@ -150,7 +150,7 @@ The inventory in `core/phase12_settings.py` identifies the safe values and affec
 
 ## 7. File-by-file changes
 
-At entry the isolated branch-rules commit is `83b0b20`. W12-00 introduces this specification and its document guards. The test strategy gains one Phase 12 section and this specification gets an LF attribute. The test baseline registers the new module under row 15; the Phase 8 tracing paragraph records that addition. Subsequent shared changes must fit the numbered rows in §0.1.
+At entry the isolated branch-rules commit is `83b0b20`. W12-00 added this specification, its document guards, the test-strategy section, the LF attribute and the baseline registration under row 15. W12-01 added the settings module, its field block and its delegating validator under row 10. The production override reporter and event registry add five booleans under rows 9 and 14. W12-03 changes only the early stop in `RetrievalEngine.search` under row 29. The separate `evidence` implementation remains the subject of DI-420.
 
 ## 8. Database
 
@@ -158,7 +158,9 @@ No Phase 12 migration is planned. Canary admission inspects the supplied migrati
 
 ## 9. Routes and request-path behavior
 
-No new HTTP route is planned. The allowed retrieval change is a guarded early empty result in `RetrievalEngine.search`. Exercise all delivered and shadow consumers and verify empty results cause containment. The grounded tutor selects passages separately; its retrieval-switch wiring is a main-track handover. Existing provider gates on the grounded path can be tested with the fake client.
+The retrieval switch acts at the start of `RetrievalEngine.search`. In `abstain_only` mode it returns no spans, keeps the current gate, thresholds and index version, and emits one retrieval decision with the existing `no_match` reason. It never runs lexical or semantic search for that request. In contained mode the GET search endpoint returns an empty result and the three answer endpoints return an abstention with no citations.
+
+Two independent paths need explicit treatment. The grounded tutor uses its own passage selector (DI-418). Shadow retrieval calls `RetrievalEngine.evidence` directly from `apps/api/app/services/tutor_pipeline/retrieve.py`. A governed evidence request with an in-scope question still returned spans after the allowed search guard was installed. Row 29 permits an edit to `search` only. DI-420 records the outstanding scope decision. Search-route coverage does not prove either of these paths is held.
 
 ## 10. Startup, readiness, logs and SLIs
 
@@ -213,6 +215,10 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_settings.py` exercises environment defaults, each supported value, invalid inputs, trusted and untrusted package signals, the independent protective switch, and the surviving V1 and cohort holds.
 
+`apps/api/tests/test_phase12_retrieval.py` enumerates the four answer routes by response model, exercises an answerable control before the stop, and checks the backend and telemetry boundaries. A grounded case first requires actual delivery from an injected fake provider. A control that fails to generate an answer is a test failure. Strict expected-failure markers apply only to the specific observed handover defects.
+
+`apps/api/tests/rollout_fakes.py` supplies the shared HTTP requests and creates a governed tutor using the existing fake Anthropic client when dispatch is reached. Normal gateway checks and response validation stay active. The learner question and clock are fixed for the test.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -226,6 +232,8 @@ The existing frontend integration suite remains part of the full checklist. No P
 Document guards check consistency and evidence attribution. Independent copies of the documents were mutated separately: a missing numbered section, a duplicated ownership row, a changed SLI class, divergence in the strategy map, an unknown evidence ID, a duplicated PD, a closure without a date, a missing hand-back field, an unsupported production acceptance claim, a true exit signal, a detached DI row and a reference to a nonexistent inherited test. Each mutation failed the corresponding guard. Runtime mutation results belong with the implementing commit.
 
 The W12-01 tests failed on the previous settings constructor. In-memory mutations then changed a nondevelopment default, skipped the exit gate, accepted a truthy nonboolean signal, admitted a different package path, admitted an unverified package, removed the cohort hold, exit-gated a protective switch, and removed the tutor-mode inventory entry. Each change was caught by its settings test.
+
+Replacing the guarded search method with its W12-01 implementation made six checks fail: all four contained HTTP routes, the backend call boundary and the abstention telemetry check. The shadow and grounded paths have separate controls (DI-420 and DI-418).
 
 ## 14. CI changes
 
@@ -285,6 +293,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-417 | A database-backed runtime kill switch: a switch row read per request (an Alembic table and a read near gateway eligibility, on the gateway_stops pattern) with an operator command whose clear is audited as operator, so that a switch acts without a new revision. Phase 12 builds settings-only kill switches with no /ready exposure (PD-250, PD-259); a return from a safe value to none is an operator settings change on a new revision under D-05. A deferred design for after the freeze. Blocked by: learner-facing capability outside development and a production deploy under D-05 (the freeze). | Eng / PfO | Deferred |
 | DI-418 | Apply the retrieval switch to the separate grounded tutor passage path. Blocked by: the tutor and gateway ownership boundaries in rows 20, 21 and 31. The main track owns the integration. | Main track | Handed over |
 | DI-419 | Extend re-commissioning to the Claude adapter and its fallbacks. Keep the D-29 reporting exclusions until the main track provides the corresponding model and evidence contracts. Blocked by: the tutor and package ownership boundaries in rows 20, 21 and 31. | Main track | Handed over |
+| DI-420 | The shadow retriever reads spans through a separate lexical method that bypasses the permitted guard in `search`. Blocked by: §0.1 row 29 and rule 12. Owner question (open): may Phase 12 guard `RetrievalEngine.evidence` in the same file, or will the main track implement that guard? | Main track / Phase 12 | Stopped |
 
 ## 17. Verification, work order and exit
 

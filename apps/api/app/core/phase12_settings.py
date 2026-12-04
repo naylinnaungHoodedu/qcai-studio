@@ -30,7 +30,7 @@ KILL_SWITCHES: Mapping[str, ProtectiveSwitch] = {
     "MODEL_GATEWAY_DISABLED_ADAPTERS": ProtectiveSwitch(("disabled adapter id",), ("shadow gateway", "grounded tutor")),
     "MODEL_EGRESS_PROVIDERS": ProtectiveSwitch(("empty allowlist",), ("gateway egress", "grounded tutor")),
     "TUTOR_CLAUDE_MODE": ProtectiveSwitch(("off",), ("grounded tutor",)),
-    "RETRIEVAL_KILL_SWITCH": ProtectiveSwitch(("abstain_only",), ("contained search and answers", "shadow retrieval")),
+    "RETRIEVAL_KILL_SWITCH": ProtectiveSwitch(("abstain_only",), ("contained search and answers",)),
 }
 
 

@@ -5851,6 +5851,25 @@
       "test_phase12_inventory_separates_protective_switches_from_the_release_flags": "b1683958e1e01739e7efbf4ea6eb31fd3eab2f36494cf1da6c1c1e314beea1e4",
       "test_phase12_settings_load_the_normal_environment_keys": "19a8771828143d3dec49ecd6ae743ef34baa3fa3c3b20164fc0f5ff6c5497d36",
       "test_ac_12_3_safe_retrieval_setting_is_not_a_production_relaxation": "b852efdc5added9ee585a355f41427e21a6cb58756c50c18f4688b1dab8b1190"
+    },
+    "test_phase12_retrieval.py": {
+      "ShadowEvidenceStillActive": "321c65c9b90ce7bb4b59e7a320b0059d84c4f81930f30fe87cf8c3f2a9eadfc2",
+      "GroundedDispatchStillActive": "5fd694db62e2c096e15f12a2815dab28ee9dc8a2883943ecf8a8d6528666ec0c",
+      "test_phase12_retrieval_sweep_includes_each_answer_route": "b66314f22583b263b8066fa7b0908e94a8680e118dc03dbba44dad9daf6055b7",
+      "test_ac_12_3_the_contained_answer_routes_abstain_with_no_spans": "695af1480ebe074694f8393fccfc61210c5a65c058db1d0abad6d1851bfa7313",
+      "test_phase12_protective_switch_stops_before_searching_any_backend": "8d4a8a78ee30a310fe61c1335a5264205fe552df42de7f4ad8d7efdcc3541ce0",
+      "test_phase12_held_search_records_one_text_free_retrieval_decision": "124da9fe8d1d263ac148133af156e86181ab581eee431b961b5c8a8a7e4c8be7",
+      "test_phase12_shadow_retrieval_switch_withholds_the_evidence_bundle": "91c6c42abdabd798fb1581672960f78979dce5d9c9306c498a92b23319247579",
+      "test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor": "d2c3f82d0101c1d2abe8d994d1052e2d4ce0732026f0f4d34a56aa8c3379a2aa"
+    },
+    "rollout_fakes.py": {
+      "QUESTION": "95fc9b8fcfb299222206467729c024f9279dd2edf0d840ca2acf47f7d83a5a70",
+      "ANSWER_MODELS": "b503335d47cb8fdcb914893dc402bc3c216bc72ab0ac332717334405de2ec2fc",
+      "ANSWER_ROUTES": "547842893ff20e4435452dcdbb6de6cca15c77828e0b4306f7c19d270f91b3b4",
+      "CHAT_ROUTES": "f61675c495c8dc986ba5384fe038a4f16f227f70a2d71e971d0ec2163e32987e",
+      "answer_request": "5a5bb26c2c32ef18116971c197b1c7cbe500d9117fb80139f5ff04b77be9fd81",
+      "TutorClientProbe": "89d7a4ab49afd6427f9a980b1599e20797d42e27ae541db55fa048e97dc7d29e",
+      "install_grounded_service": "bad81185b8c018f78cbff28842fed9866e13350b1232dcdf43316e51f271db4b"
     }
   },
   "removed_on_main": [],
