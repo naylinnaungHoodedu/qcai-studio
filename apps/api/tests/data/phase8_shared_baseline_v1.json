@@ -5690,7 +5690,7 @@
       "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06"
     },
     "test_course_readings.py": {
-      "test_reader_gets_a_citable_passage_with_the_study_context": "7aa89e01447966d3fd1fca4576a3d24fa4cb8a9e295e0f13108a130e53f50c48",
+      "test_reader_gets_a_citable_passage_with_the_study_context": "adc540804d24d2128e0ccd68193c049991bc8b8a56c9a0125175b272da7c86eb",
       "test_reported_percentages_must_be_supported_by_a_cited_passage": "219df3bc1cf84a28077d141bf343b46df67cd412c5085ee9c7d32932d47f60c3",
       "test_publication_name_requires_a_source_cue_and_anaphora_retains_a_single_study": "8f9d4546ca82cdaa79bf9e45c7003b52200bbe7c390e8f170f4b9835e25380b4",
       "test_two_named_editions_each_supply_evidence_for_their_own_clause": "21d1dc5f2cd6059f50cf561d17c981be24d0fb011174d0498a563b95fdedb090",
@@ -5707,7 +5707,8 @@
       "test_lookup_cannot_substitute_another_percentage_after_register_rendering": "8268e5a9134dfb136009476dde8c938cef5f9292585a2cbac547333ac94c92ca",
       "test_the_reading_prompt_digest_is_the_one_the_reader_registered": "d14b08bdc7c1aec3f837d84a02577c3fa8a7f5041ba7d9a69c568deb70e84265",
       "test_course_reading_preserves_metrics_methods_and_comparison_direction": "047ea43e6ca39ef2e0a4a65d70eeb381888f161d5afc795b89254972e7fef796",
-      "test_solver_role_venue_and_hardware_comparison_are_citable": "39c0763797cbc15cc0a18d9bef7dda53a7559fae2492b8b9d2832f8617ac4c6a"
+      "test_solver_role_venue_and_hardware_comparison_are_citable": "39c0763797cbc15cc0a18d9bef7dda53a7559fae2492b8b9d2832f8617ac4c6a",
+      "test_common_names_without_the_processor_model_do_not_trigger_readings": "a931cab296492ffc9aa13f6cd206f75b0c40b93eb4f2b54f068d29d2f508823e"
     },
     "test_spans.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
