@@ -2293,8 +2293,8 @@ PAID_DISPATCH_HISTORIES = {
 @pytest.mark.parametrize("case", sorted(PAID_DISPATCH_HISTORIES))
 def test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_revision(case):
     # Once a record names a paid-request protection mode, every record from the target through the current release names
-    # the same verified one, and the current image was not redeployed under a new revision after the target (a settings
-    # change no record holds, such as the key ID); a history from before Slice A plans as before.
+    # the same verified one, and no image of those records appears under a second revision (a settings change no record
+    # holds, such as the key ID); a history from before Slice A plans as before.
     rollback = _load_rollback()
     rows, expected = PAID_DISPATCH_HISTORIES[case]
     history = [(f"2026-12-0{number + 1}T000000Z.json", _api_release(*row)) for number, row in enumerate(rows)]
@@ -2365,6 +2365,80 @@ def _refused(record: dict) -> dict:
     attempt = json.loads(json.dumps(record))
     attempt.update(kind="refused_attempt", ok=False)
     return attempt
+
+
+@pytest.mark.parametrize("unexplained", [True, False])
+def test_a_return_to_the_target_digest_preserves_revision_evidence(unexplained):
+    # Codex's recheck of PR #71 at e6d20a42, major (its patch): an observation of the target's image between two of the
+    # current image's must not hide that the current image was seen under another revision first.
+    rollback = _load_rollback()
+    target = _api_release(0, "r0", "uuidv7")
+    current = _api_release(1, "r1", "uuidv7")
+    first_observation = _refused(current)
+    if unexplained:
+        api = first_observation["services"][0]
+        api["traffic"][0]["revision"] = api["ready"]["revision"] = "r1-other"
+    history = [
+        ("target", target),
+        ("new-image-observed", first_observation),
+        ("target-observed-again", _refused(target)),
+        ("current", current),
+    ]
+    args = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if unexplained:
+        with pytest.raises(rollback.RollbackRefused, match="under a new revision"):
+            rollback.plan(*args)
+    else:
+        assert "  revision: r0" in rollback.plan(*args)
+
+
+def test_every_observation_sequence_around_the_current_release_plans_only_when_consistent():
+    # Codex's recheck of PR #71 at e6d20a42 enumerated refused-attempt observations between the target (image a, r0) and
+    # the current release (image b, r1). Each sees image a or b at its known revision and mode, at an unexplained revision
+    # or at replay-only. Here every sequence of up to three observations, with the current release at each position among
+    # them, plans exactly when every observation is the known one and none after the current release sees image a. A
+    # refusal names each kind of inconsistency the sequence holds; an observation of image a after the current release is
+    # refused before the guard, as an ambiguous current release (previous_record).
+    from itertools import product
+
+    rollback = _load_rollback()
+    target, current = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+    observations = {}
+    for image, release in (("a", target), ("b", current)):
+        for kind in ("known", "unexplained", "replay-only"):
+            attempt = _refused(release)
+            entry = attempt["services"][0]
+            if kind == "unexplained":
+                entry["traffic"][0]["revision"] = entry["ready"]["revision"] = entry["ready"]["revision"] + "x"
+            elif kind == "replay-only":
+                entry["health"]["tutor_submission_keys"] = "replay-only"
+            observations[(image, kind)] = attempt
+    judged = {"planned": 0, "refused": 0}
+    for count in range(4):
+        for seen in product(sorted(observations), repeat=count):
+            kinds = {kind for _image, kind in seen}
+            for position in range(count + 1):
+                rows = [target, *(observations[key] for key in seen[:position]), current, *(observations[key] for key in seen[position:])]
+                history = [(f"2026-12-04T{index:06d}Z.json", row) for index, row in enumerate(rows)]
+                case, ambiguous = (seen, position), any(image == "a" for image, _kind in seen[position:])
+                try:
+                    lines = rollback.plan(history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [],
+                                          deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+                except rollback.RollbackRefused as refused:
+                    message = str(refused)
+                    if ambiguous:
+                        assert message.startswith("the current release is ambiguous: "), (case, message)
+                    else:
+                        assert kinds - {"known"} and message.startswith("paid-request protection: "), (case, message)
+                        assert ("under a new revision" in message) is ("unexplained" in kinds), (case, message)
+                        assert (": replay-only" in message) is ("replay-only" in kinds), (case, message)
+                    judged["refused"] += 1
+                else:
+                    assert not ambiguous and kinds <= {"known"} and "  revision: r0" in lines, case
+                    judged["planned"] += 1
+    # 985 sequences: 1 + 6 * 2 + 36 * 3 + 216 * 4. The planned ones are known before the current release (a or b) and
+    # known b after it: 1 + (1 + 2) + (1 + 2 + 4) + (1 + 2 + 4 + 8).
+    assert judged == {"planned": 26, "refused": 959}
 
 
 @pytest.mark.parametrize("case", ["consistent-trailing", "trailing-new-revision-and-mode", "trailing-mode-change",

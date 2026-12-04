@@ -29,8 +29,8 @@ It refuses (exit 1, nothing printed as a plan) when:
   - the target's entry for the service names no one full commit (service_commit);
   - for qcai-api, after any record of the selected history shows paid-request protection (/health tutor_submission_keys,
     Slice A, D-30): when the records from the target on (deployment records, and refused attempts that read the traffic)
-    do not all show one verified mode, a refused attempt's snapshot is not one revision serving 100%, or the image was
-    redeployed under a new revision after the target (paid_dispatch_problems). A digest
+    do not all show one verified mode, a refused attempt's snapshot is not one revision serving 100%, or one image is
+    seen under two revisions in those records (paid_dispatch_problems). A digest
     identifies an image, not its settings: TUTOR_PROVIDER_ATTEMPTS_ENABLED, TUTOR_PROVIDER_ATTEMPTS_CUTOVER and
     TUTOR_PROVIDER_ANALYTICS_KEY_ID live on the revision, and no record holds them. A digest redeploy keeps the service's
     current settings and a revision-name rollback restores the target revision's own, so a plan across such a change could
@@ -272,9 +272,11 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
       - a refused attempt's snapshot shows one revision serving 100%, as a release's does (a split cannot confirm a mode);
       - every record of the evidence shows the same verified mode (submission_mode), so a target that names none (a stock
         revision, or one recorded before the cutover) is refused, however its evidence is verified;
-      - no record of the evidence serves the image of the record before it under a new revision: a new revision of one image
-        is a settings change that no record holds, as Slice A's step 2 turned paid dispatch on, on step 1's image. A
-        verified mode names its revision (_identity), so two records that name none never pass as one revision."""
+      - no image of the evidence is seen under two revisions: a new revision of one image is a settings change that no
+        record holds, as Slice A's step 2 turned paid dispatch on, on step 1's image. Each image is held to the first
+        revision the evidence shows it under, not only to the record before it, so an observation of another image in
+        between cannot hide the change (Codex's recheck of PR #71 at e6d20a42). A verified mode names its revision
+        (_identity), so two records that name none never pass as one revision."""
     if not any("tutor_submission_keys" in _api_health(record) for _name, record in records):
         return []
     names = [name for name, _record in records]
@@ -292,12 +294,16 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
     if None in modes or len(modes) > 1:
         problems.append("the records from the target on do not show one verified paid-request protection mode ("
                         + "; ".join(f"{name}: {what}" for name, _mode, what in shown) + ")")
-    for (before, earlier), (name, later) in zip(evidence, evidence[1:]):
-        digest = serving_digest(later, "qcai-api")
-        old, new = (serving_route(earlier, "qcai-api") or {}).get("revision"), (serving_route(later, "qcai-api") or {}).get("revision")
-        if digest is not None and digest == serving_digest(earlier, "qcai-api") and old != new:
-            problems.append(f"{name} serves the image of {before} under a new revision ({old} to {new}), a settings change "
-                            "that no record holds")
+    revisions_by_digest: dict[str, tuple[str, str]] = {}
+    for name, record in evidence:
+        digest = serving_digest(record, "qcai-api")
+        revision = _identity((serving_route(record, "qcai-api") or {}).get("revision"))
+        if digest is None or revision is None:
+            continue
+        first_name, first_revision = revisions_by_digest.setdefault(digest, (name, revision))
+        if revision != first_revision:
+            problems.append(f"{name} serves the image of {first_name} under a new revision ({first_revision} to {revision}), "
+                            "a settings change that no record holds")
     return problems
 
 

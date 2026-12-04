@@ -4826,7 +4826,9 @@
       "test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history": "f2e5e31dbb5a3c7b1a47d99ab53e45f88954d557a9093e96e4ba8146df7cd194",
       "_refused": "a242f7dc7d1d59e3a92d2308792746c3cb862f40fe8c067186e6044c1ebb9bdd",
       "test_a_refused_attempt_s_observation_must_agree_with_the_releases_around_it": "171a2f9941d5949c61f7c60651270dbe5ab326a84c2199c46fbf01e7c942fd60",
-      "test_the_plan_names_the_service_s_own_commit": "058ba417c5dc0672c9927265b4f8ea3982d115bc1886a977910436c8b4759ba7"
+      "test_the_plan_names_the_service_s_own_commit": "058ba417c5dc0672c9927265b4f8ea3982d115bc1886a977910436c8b4759ba7",
+      "test_a_return_to_the_target_digest_preserves_revision_evidence": "5ad0a926cd52380ca4d173cbfa24c9b400d3fbdfd852b4a155d69a8427c9a65a",
+      "test_every_observation_sequence_around_the_current_release_plans_only_when_consistent": "e20444da43e74e3023ac4f4d3ea64345a3cffe12fae77d7f7411e56a2bd79dcf"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
