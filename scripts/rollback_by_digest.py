@@ -210,17 +210,24 @@ def _api_health(record: dict) -> dict:
 
 
 def submission_mode(record: dict) -> tuple[str | None, str]:
-    """(mode, what the record shows) for qcai-api. The mode is "uuidv7" or "replay-only" only when the record's own checks
-    passed and its /health, with status ok and the record's commit, names that mode; otherwise it is None, and the second
-    value says what the record shows instead."""
+    """(mode, what the record shows) for qcai-api. The mode is "uuidv7" or "replay-only" only when the API entry's own
+    responses agree: /health has status ok and names that mode, /ready is ready and reports the same full commit, and
+    /ready's revision is the one serving 100%. The record's top-level commit and checks are not read: they cover every
+    service, so a release of the frontend alone fails them while the API's own evidence stands. Otherwise the mode is None,
+    and the second value says what the record shows instead."""
     health = _api_health(record)
     if "tutor_submission_keys" not in health:
         return None, "no mode"
     shown = health["tutor_submission_keys"]
     if shown not in SUBMISSION_MODES:
         return None, f"unknown mode {shown!r}"
-    if record.get("ok") is not True or health.get("status") != "ok" or health.get("commit") != record.get("commit"):
-        return None, f"{shown}, not verified (the record's checks or its /health failed, or /health names another commit)"
+    ready = (_entry(record, "qcai-api") or {}).get("ready")
+    ready = ready if isinstance(ready, dict) else {}
+    commit, revision = health.get("commit"), ready.get("revision")
+    if not (health.get("status") == "ok" and ready.get("status") == "ready" and isinstance(commit, str)
+            and COMMIT_PATTERN.fullmatch(commit) and ready.get("commit") == commit and isinstance(revision, str)
+            and revision == (serving_route(record, "qcai-api") or {}).get("revision")):
+        return None, f"{shown}, not verified (its /health, /ready and serving revision do not agree)"
     return shown, shown
 
 
@@ -230,7 +237,8 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
     `records` are plan()'s scoped records. Nothing is checked until some record names a tutor_submission_keys mode (a
     refused attempt's too: its /health shows what served), so a history from before Slice A plans as before. From then on:
       - every deployment record from the target through the current release shows the same verified mode
-        (submission_mode), so a target that names none (a stock revision, or one recorded before the cutover) is refused;
+        (submission_mode), so a target that names none (a stock revision, or one recorded before the cutover) is refused,
+        however its evidence is verified;
       - no deployment record after the target serves the image of the record before it under a new revision. The records
         after the target all serve the current digest (previous_record), and a new revision of one image is a settings
         change that no record holds: Slice A's step 2 turned paid dispatch on that way, on step 1's image."""

@@ -4820,10 +4820,10 @@
       "SLICE_A_STEPS": "a8617cb23aa78aebd18ab3af6e6bb7dbf5f11295e5c6b433b0cb06e464509beb",
       "API_REVISION": "b34017a6915fc4a9dc8e25e4f77863567f00860fad5059d9bf3ea4498b9b99fd",
       "test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover": "0d78df3499715de87e9b78c866583cf3d53463623e6c60183be3947ac563ec6d",
-      "_api_release": "2e0ae514c40389207027233eb18435f1f649f92c5d21f4c0c733ed46056b1415",
+      "_api_release": "8b4cabba52bf463ab7d713f7fcdcbd97046c050b3e2db6422bf0b8ed6afd9af4",
       "PAID_DISPATCH_HISTORIES": "066e84acb0161f78d79888ed1173cb593e07a1100057385463effb7d7337bbc4",
       "test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_revision": "bb736c5e68374faff997ad84466ca7d5461d38d54caec6d85214a10ab360aefc",
-      "test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history": "bd03332c35857a37a8b6b04a2e3e4067da68faddf811146b8ade46c05ff0f62b"
+      "test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history": "0328bd895b12b39c63a3903d308bdda6e3dfaa27bc0df74521bedc573a3d5f67"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

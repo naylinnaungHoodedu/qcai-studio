@@ -2262,7 +2262,7 @@ def _api_release(index: int, revision: str, mode: str | None, digest: int | None
     commit = str(index + 1) * 40
     health = {"status": "ok", "commit": commit, **({"tutor_submission_keys": mode} if mode else {})}
     entry = {"service": "qcai-api", "problems": [], "health": health,
-             "ready": {"status": "ready", "commit": commit, "corpus_version": "corpus-test", "asset_source": "mount"},
+             "ready": {"status": "ready", "commit": commit, "revision": revision, "corpus_version": "corpus-test", "asset_source": "mount"},
              "traffic": [{"revision": revision, "percent": 100, "image_digest": f"{IMAGE}@sha256:{'abcd'[index if digest is None else digest] * 64}"}]}
     return {"record_version": 3, "kind": "deployment", "commit": commit, "project": deploy.DEFAULT_PROJECT,
             "region": deploy.DEFAULT_REGION, "ok": True, "services": [entry]}
@@ -2307,23 +2307,38 @@ def test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_re
     assert ("do not show one verified paid-request protection mode" in message) is (case != "settings-only-same-mode")
 
 
-@pytest.mark.parametrize("fault", ["record-failed", "health-not-ok", "health-of-another-commit", "no-health",
-                                   "seen-in-a-refused-attempt", "seen-in-another-region"])
+@pytest.mark.parametrize("fault", ["health-not-ok", "ready-not-ready", "health-of-another-commit", "short-commit",
+                                   "ready-of-another-revision", "no-ready-revision", "no-health", "seen-in-a-refused-attempt",
+                                   "seen-in-another-region", "frontend-only-release"])
 def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(fault):
-    # A mode counts only from a passing record whose /health reports its commit with status ok. A refused attempt's /health
-    # shows what served, so it starts the check too; a record of another region is outside the selected history.
+    # A mode counts only when the API entry's own responses agree: /health ok, /ready ready at the same full commit, and
+    # /ready naming the revision that serves. The record's top-level commit and checks cover every service and are not read:
+    # a frontend-only release, recorded at the frontend's commit and failing the API's commit check, keeps the API's mode.
+    # A refused attempt's /health shows what served, so it starts the check too; another region is outside the history.
     rollback = _load_rollback()
     history = [("2026-12-01T000000Z.json", _api_release(0, "r0", "uuidv7")), ("2026-12-02T000000Z.json", _api_release(1, "r1", "uuidv7"))]
     target = history[0][1]
-    health = target["services"][0]["health"]
-    if fault == "record-failed":
-        target["ok"] = False
-    elif fault == "health-not-ok":
+    health, ready = target["services"][0]["health"], target["services"][0]["ready"]
+    if fault == "health-not-ok":
         health["status"] = "unavailable"
+    elif fault == "ready-not-ready":
+        ready["status"] = "starting"
     elif fault == "health-of-another-commit":
         health["commit"] = history[1][1]["commit"]
+    elif fault == "short-commit":
+        health["commit"] = ready["commit"] = target["commit"][:12]
+    elif fault == "ready-of-another-revision":
+        ready["revision"] = "r1"
+    elif fault == "no-ready-revision":
+        del ready["revision"]
     elif fault == "no-health":
         del target["services"][0]["health"]
+    elif fault == "frontend-only-release":
+        # The API is unchanged (r1 serves at its own commit); the record's commit is the frontend's, so the record fails.
+        release = _api_release(1, "r1", "uuidv7")
+        release.update(commit="9" * 40, ok=False)
+        release["services"][0]["problems"] = [f"/health reports commit {'2' * 40!r}, expected {'9' * 40}"]
+        history.append(("2026-12-03T000000Z.json", release))
     else:
         for _name, entry in history:
             del entry["services"][0]["health"]["tutor_submission_keys"]
@@ -2331,11 +2346,10 @@ def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(f
         seen.update(kind="refused_attempt", **({"region": "europe-west1"} if fault == "seen-in-another-region" else {}))
         history.append(("2026-12-02T120000Z.json", seen))
     arguments = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
-    if fault == "seen-in-another-region":
+    if fault in {"seen-in-another-region", "frontend-only-release"}:
         assert "  revision: r0" in rollback.plan(*arguments)
         return
     with pytest.raises(rollback.RollbackRefused, match="do not show one verified paid-request protection mode") as refused:
         rollback.plan(*arguments)
-    shown = {"record-failed": "uuidv7, not verified", "health-not-ok": "uuidv7, not verified",
-             "health-of-another-commit": "uuidv7, not verified", "no-health": "no mode", "seen-in-a-refused-attempt": "no mode"}
-    assert f"(2026-12-01T000000Z.json: {shown[fault]}" in str(refused.value)
+    shown = "no mode" if fault in {"no-health", "seen-in-a-refused-attempt"} else "uuidv7, not verified"
+    assert f"(2026-12-01T000000Z.json: {shown}" in str(refused.value)
