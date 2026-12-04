@@ -385,7 +385,7 @@ At the Phase 8 merge the reports were generated under package v8 from clean sour
 | `docs/evaluation/phase8/invariance_harness_report_v1.json` | `9499a999f08aaed31b49cfb7f07d8b187efa9015bf16ecd7431406db43593401` |
 | `docs/evaluation/phase9/ranking_replay_v1.json` | `fc8451abb76fbcce90a120bb7e86ee6152436e32204dd1b8ebc1d9302ca6f224` |
 
-`docs/evaluation/phase8/erasure_proof_v1.json` has record file SHA-256 after LF normalization `551caa3b40c7944b73ac355400947a54886f7d06d718a4b689c3ac4e5cf24204`. The proof has no inputs block.
+`docs/evaluation/phase8/erasure_proof_v1.json` has record file SHA-256 after LF normalization `d971dcabb474561284ecc38afe685333765ce3f10b434b01a029c2cb83f046d8`. The proof has no inputs block.
 
 | Local leg | Test paths | Main run passed | Split tests passed | Combined passed | Main baseline | Change | Skipped | Deselected after combining | xfailed |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
