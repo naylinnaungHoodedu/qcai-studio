@@ -26,12 +26,12 @@ type ChatBubble = {
   // them as its disclosure (a live reply's are in its panel).
   conflicts?: EvidenceConflictPayload[] | null;
   // P2-12-D-18: true for a reply Claude wrote from the course passages (a live reply's provider, or a stored reply's
-  // generated_by); the bubble carries the "AI-generated answer (Claude)" label.
+  // generated_by). This determines whether the response label is shown.
   aiGenerated?: boolean;
   isError?: boolean;
 };
 
-const AI_GENERATED_LABEL = "AI-generated answer (Claude)";
+const AI_GENERATED_LABEL = "Grounded AI response";
 
 function buildWelcomeMessage(): ChatBubble {
   return {
