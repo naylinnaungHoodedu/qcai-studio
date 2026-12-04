@@ -86,6 +86,10 @@ EVENTS: dict[str, frozenset[str]] = {
     # The media store (ASSET_SOURCE=mount, V-1): the start-up counts and each approved object that is missing.
     "media.store_checked": frozenset({"approved", "missing", "present"}),
     "media.object_missing": frozenset({"item_id"}),
+    # Lecture transcripts (Phase 11 slice 11-B, design E12): a transcript file the strict policy refused (the item and a
+    # contract rule id, never file text), and a refused media-text state file (once per process; no chapter is served).
+    "transcripts.rejected": frozenset({"item_id", "rule"}),
+    "transcripts.state_rejected": frozenset({"rule"}),
     # Analytics.
     "analytics.consent_withheld": frozenset({"reason"}),
     # Guest sessions: the event and the reason only, never a reference to the guest (design E18).

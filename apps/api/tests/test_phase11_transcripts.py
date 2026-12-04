@@ -114,12 +114,18 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_frozen_readers_import_only_the_frozen_chapters():
-    readers = (SERVICES / "retrieval_legacy_p1.py", SERVICES / "content_assembler.py", API_ROOT / "app" / "core" / "near_duplicates.py")
-    for path in readers:
+    # The two gate inputs read the frozen chapters only, and no transcripts directory.
+    for path in (SERVICES / "retrieval_legacy_p1.py", API_ROOT / "app" / "core" / "near_duplicates.py"):
         imports = _imports(path)
         assert "app.services.transcripts_legacy_curated.load_legacy_chapters" in imports, path.name
         assert not any(name.startswith("app.services.transcripts.") for name in imports), path.name
         assert "transcripts_dir" not in _lf(path), path.name
+    # The assembler: the frozen loader for legacy, the strict reader (C4) for strict; never the curated data itself.
+    imports = _imports(SERVICES / "content_assembler.py")
+    assert {name for name in imports if "transcripts" in name} == {
+        "app.services.transcripts_legacy_curated.load_legacy_chapters", "app.services.transcripts.load_media_text_state",
+        "app.services.transcripts.strict_chapters"}
+    assert "CURATED_VIDEO_CHAPTERS" not in _lf(SERVICES / "content_assembler.py")
     frozen = _lf(SERVICES / "transcripts_legacy_curated.py")
     # The frozen module reads no file and imports only the schema.
     assert _imports(SERVICES / "transcripts_legacy_curated.py") == {"app.schemas.VideoChapter"}
@@ -455,3 +461,314 @@ def test_the_facts_record_says_reported_and_not_verified():
     text = json.dumps(facts)
     assert not any(marker in text for marker in (":/", ":\\", "Users", "Downloads")) and V06_SHA not in text
     assert facts["source"]["sha256"] == "e90f89bd6729c41c5662897db020f67545e4b394df58d23b2c5d49876f8ffda1"
+
+
+# ============================================================================================ C4: the strict reader and the API
+
+import logging  # noqa: E402
+
+from app.core.config import ALL_VIDEO_NAMES, MEDIA_STORE_VIDEO_NAMES  # noqa: E402
+from app.core.manifest_v2 import compute_corpus_version  # noqa: E402
+from app.core.media_store import object_path  # noqa: E402
+from app.core.source_assets import source_asset_id  # noqa: E402
+import app.services.content_assembler as content_assembler  # noqa: E402
+import app.services.transcripts as transcripts_module  # noqa: E402
+from app.services.tutor_passages import LessonPassageIndex  # noqa: E402
+
+REPO_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
+ORIGINS = ["https://qantumlearn.academy"]
+V02 = "Industry Use Cases.mp4"
+V05_NAME = "Quantum Computing and Artificial Intelligence 2025.mp4"
+V13, V14, V15 = MEDIA_STORE_VIDEO_NAMES
+CUE_WORD = "Quokkaplanet"
+
+
+def _governed(**extra) -> Settings:
+    return Settings(_env_file=None, environment="production", enforce_corpus_governance=True, allowed_origins=ORIGINS, **extra)
+
+
+def _mount_settings(tmp_path: Path, names: list[str], *, edit=None, **extra) -> Settings:
+    """A governed mount build approving the named videos with synthetic objects of distinct sizes (real durations); its
+    SOURCE_ASSETS_ROOT is tmp_path/assets, so its transcripts directory is tmp_path/assets/transcripts."""
+    objects = {name: f"synthetic media object for {name}\n".encode() + b"." * (5000 * (index + 1)) for index, name in enumerate(names)}
+    root = tmp_path / "media"
+    for data in objects.values():
+        path = object_path(root, hashlib.sha256(data).hexdigest())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    payload = json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))
+    for item in payload["items"]:
+        name = (item["asset_filenames"] or [None])[0]
+        item["public_service"] = name in objects
+        if name in objects:
+            sha = hashlib.sha256(objects[name]).hexdigest()
+            item.update(sha256=sha, size_bytes=len(objects[name]), version=f"sha256:{sha[:16]}")
+    if edit:
+        edit(payload)
+    payload["corpus_version"] = compute_corpus_version(payload["items"], payload["span_scheme"])
+    manifest = tmp_path / "manifest" / "manifest.json"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    assets = tmp_path / "assets"
+    (assets / "transcripts" / "v2").mkdir(parents=True, exist_ok=True)
+    return _governed(corpus_manifest_path=str(manifest), asset_source="mount", source_media_root=str(root),
+                     source_assets_root=str(assets), **extra)
+
+
+def _transcript_bytes(item, kind: str = "aligned_transcript") -> bytes:
+    duration = item.media_duration_s
+    if kind == "author_note":
+        document = {"format": FORMAT, "kind": "author_note", "item_id": item.item_id, "sha256": item.sha256,
+                    "filename": item.asset_filenames[0],
+                    "attestation": {"class": "chapter_bounds", "role": "content_owner", "decision": "Q-10", "date": "2026-12-04",
+                                    "covers": ["bounds", "titles"]},
+                    "chapters": [{"id": "part-one", "title": "Part one", "start": 0.0, "end": 20.0},
+                                 {"id": "part-two", "title": "Part two", "start": 20.0, "end": duration}]}
+    else:
+        document = {"format": FORMAT, "kind": "aligned_transcript", "item_id": item.item_id, "sha256": item.sha256,
+                    "filename": item.asset_filenames[0], "source": {"basis": "asr", "tool": "synthetic-asr", "version": "1"},
+                    "attestation": {"class": "asr_review", "role": "content_owner", "decision": "P2-12-D-00", "date": "2026-12-04",
+                                    "covers": ["cues", "bounds", "titles"]},
+                    "cues": [{"start": 0.0, "end": 10.0, "text": f"first {CUE_WORD} words."},
+                             {"start": 10.0, "end": 20.5, "text": "second cue words."},
+                             {"start": 20.5, "end": duration, "text": "third cue words."}],
+                    "chapters": [{"id": "part-one", "title": f"Part {CUE_WORD}", "start": 0.0, "end": 20.5,
+                                  "excerpt": f"{CUE_WORD} words. second"},
+                                 {"id": "part-two", "title": "Part two", "start": 20.5, "end": duration, "excerpt": "third cue"}]}
+    return _bytes(document)
+
+
+def _install(tmp_path: Path, monkeypatch, settings: Settings, rows: dict[str, tuple[str, bytes | None]], *, files=None) -> Path:
+    """A fixture state naming rows {filename: (kind, transcript bytes)} for the build's registry items, pinned by the
+    monkeypatched code pin; the transcript bytes go to the build's transcripts/v2 (files overrides what is written)."""
+    registry = CorpusRegistry(settings)
+    videos = {}
+    for name, (kind, data) in rows.items():
+        item = registry.item_for_filename(name)
+        row = {"item_id": item.item_id, "transcript": kind}
+        if kind != "none":
+            row["transcript_sha256"] = sha256_hex(data)
+            written = (files or {}).get(name, data)
+            if written is not None:
+                (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(written)
+        videos[item.sha256] = row
+    state = _bytes({"format": contract.STATE_FORMAT, "note": "fixture", "videos": videos})
+    path = tmp_path / "pinned-state.json"
+    path.write_bytes(state)
+    monkeypatch.setattr(contract, "state_file_path", lambda: path)
+    monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", sha256_hex(state))
+    return path
+
+
+def _timestamped(store) -> list[tuple[str, str, int]]:
+    """Every chapter timestamp a store serves, primary and companion, with its status."""
+    found = []
+    for slug, lesson in sorted(store.lessons.items()):
+        found.extend((slug, chapter.transcript_status, chapter.timestamp_start) for chapter in lesson.chapters)
+        for chapters in lesson.companion_chapters.values():
+            found.extend((slug, chapter.transcript_status, chapter.timestamp_start) for chapter in chapters)
+    return found
+
+
+@pytest.mark.parametrize("policy", ["strict", "legacy"])
+@pytest.mark.parametrize("build", ["development", "governed checkout", "governed mount"])
+def test_timestamps_by_policy(tmp_path, policy, build):
+    approved = [name for name in ALL_VIDEO_NAMES if name != contract.EXCLUDED_FILENAME]
+    settings = {"development": lambda: Settings(_env_file=None, transcript_policy=policy),
+                "governed checkout": lambda: _governed(transcript_policy=policy),
+                "governed mount": lambda: _mount_settings(tmp_path, approved, transcript_policy=policy)}[build]()
+    store = CourseStore(settings)
+    found = _timestamped(store)
+    videos = [asset for asset in store.overview.source_assets if asset.kind == "video"]
+    if policy == "strict":
+        # AC-11-4 (vacuously: no transcript file exists): no unvalidated timestamp, primary or companion, in any build.
+        assert found == [] and all(lesson.chapters == [] and lesson.companion_chapters == {} for lesson in store.lessons.values())
+        assert videos and {asset.transcript_state for asset in videos} == {"none"}
+    else:
+        # The expected violation (R-17): legacy serves the frozen curated, unaligned timestamps of the primary videos.
+        assert found and {status for _, status, _ in found} == {"curated_chapter_summary"}
+        assert len(found) == 60  # every bound primary video's curated chapters; the 2026 video is never bound
+        for lesson in store.lessons.values():
+            expected = load_legacy_chapters(lesson.video_asset.filename) if lesson.video_asset else []
+            assert [c.model_dump() for c in lesson.chapters] == [c.model_dump() for c in expected]
+            assert lesson.companion_chapters == {}
+        assert all(asset.transcript_state is None for asset in videos)  # legacy bodies keep their keys
+
+
+def test_a_valid_fixture_transcript_is_served_for_a_primary_and_a_companion(tmp_path, monkeypatch):
+    settings = _mount_settings(tmp_path, [V02, V15])
+    registry = CorpusRegistry(settings)
+    primary, companion = registry.item_for_filename(V02), registry.item_for_filename(V15)
+    _install(tmp_path, monkeypatch, settings, {V02: ("aligned_transcript", _transcript_bytes(primary)),
+                                               V15: ("author_note", _transcript_bytes(companion, "author_note"))})
+    store = CourseStore(settings)
+    lesson = store.lessons["industry-use-cases"]
+    assert lesson.video_asset.filename == V02 and lesson.video_asset.transcript_state == "aligned_transcript"
+    assert [(c.id, c.timestamp_start, c.timestamp_end, c.transcript_status) for c in lesson.chapters] == [
+        ("part-one", 0, 20, "aligned_transcript"), ("part-two", 20, int(primary.media_duration_s), "aligned_transcript")]
+    documentary = lesson.companion_videos[0]
+    assert documentary.filename == V15 and documentary.transcript_state == "author_note"
+    assert list(lesson.companion_chapters) == [source_asset_id(V15, "video")]
+    assert [(c.id, c.transcript_excerpt, c.transcript_status) for c in lesson.companion_chapters[documentary.id]] == [
+        ("part-one", None, "author_note"), ("part-two", None, "author_note")]
+    body = lesson.model_dump(mode="json")
+    assert body["companion_chapters"][documentary.id][0]["timestamp_start"] == 0
+    # Legacy ignores every v2 file: the curated primary chapters, no companion chapters, no transcript_state.
+    legacy = CourseStore(settings.model_copy(update={"transcript_policy": "legacy"}))
+    lesson = legacy.lessons["industry-use-cases"]
+    assert {c.transcript_status for c in lesson.chapters} == {"curated_chapter_summary"} and lesson.companion_chapters == {}
+
+
+def _rejections(caplog) -> list[dict]:
+    from app.core.structured_logging import FIELDS
+
+    out = []
+    for record in caplog.records:
+        fields = getattr(record, FIELDS, None) if isinstance(FIELDS, str) else None
+        if fields and fields.get("event", "").startswith("transcripts."):
+            out.append(fields)
+    return out
+
+
+@pytest.mark.parametrize(("case", "rule"), [
+    ("bytes differ from the state row", "file.state_mismatch"),
+    ("malformed file named by its row", "json.malformed"),
+    ("a file of the other kind", "file.kind_mismatch"),
+    ("missing file", "file.missing"),
+    ("a file for another item", "item.identity"),
+])
+def test_a_mismatched_malformed_or_planted_file_serves_nothing_and_is_logged(tmp_path, monkeypatch, caplog, case, rule):
+    settings = _mount_settings(tmp_path, [V02, V15])
+    registry = CorpusRegistry(settings)
+    item, other = registry.item_for_filename(V02), registry.item_for_filename(V15)
+    good = _transcript_bytes(item)
+    rows = {"bytes differ from the state row": ({V02: ("aligned_transcript", good)}, {V02: good.replace(b"second", b"Second")}),
+            "malformed file named by its row": ({V02: ("aligned_transcript", b"{not json")}, None),
+            "a file of the other kind": ({V02: ("author_note", good)}, None),
+            "missing file": ({V02: ("aligned_transcript", good)}, {V02: None}),
+            "a file for another item": ({V02: ("aligned_transcript", _transcript_bytes(other))}, None)}[case]
+    _install(tmp_path, monkeypatch, settings, rows[0], files=rows[1])
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        store = CourseStore(settings)
+    lesson = store.lessons["industry-use-cases"]
+    assert lesson.chapters == [] and lesson.video_asset.transcript_state == "none" and lesson.companion_chapters == {}
+    events = _rejections(caplog)
+    assert events == [{"event": "transcripts.rejected", "item_id": item.item_id, "rule": rule}]
+    assert CUE_WORD not in caplog.text and "second cue" not in caplog.text
+
+
+def test_a_planted_state_and_transcript_pair_under_both_settings_serves_nothing(tmp_path, caplog):
+    # The committed state file and its code pin, unpatched: a state file planted under SOURCE_ASSETS_ROOT or beside
+    # CORPUS_MANIFEST_PATH, with a valid transcript for it, is never read.
+    settings = _mount_settings(tmp_path, [V02, V15])
+    item = CorpusRegistry(settings).item_for_filename(V02)
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    planted = _bytes({"format": contract.STATE_FORMAT, "note": "planted",
+                      "videos": {item.sha256: {"item_id": item.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}}})
+    for directory in (Path(settings.source_assets_root) / "corpus" / "public", Path(settings.corpus_manifest_path).parent):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "media_text_state.json").write_bytes(planted)
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        store = CourseStore(settings)
+    assert _timestamped(store) == [] and store.lessons["industry-use-cases"].video_asset.transcript_state == "none"
+    assert _rejections(caplog) == []  # the committed state was read, passed its pin and names no synthetic video
+
+
+def test_a_missing_or_altered_state_file_serves_none_and_logs_once(tmp_path, monkeypatch, caplog):
+    settings = _mount_settings(tmp_path, [V02, V15])
+    item = CorpusRegistry(settings).item_for_filename(V02)
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    altered = _bytes({"format": contract.STATE_FORMAT, "note": "altered",
+                      "videos": {item.sha256: {"item_id": item.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}}})
+    (tmp_path / "altered.json").write_bytes(altered)
+    for path, pin, rule in ((tmp_path / "missing.json", contract.MEDIA_TEXT_STATE_SHA256, "state.unreadable"),
+                            (tmp_path / "altered.json", contract.MEDIA_TEXT_STATE_SHA256, "state.off_pin"),
+                            (tmp_path / "malformed.json", None, "json.malformed")):
+        if path.name == "malformed.json":
+            path.write_bytes(b"{")
+            pin = sha256_hex(b"{")
+        monkeypatch.setattr(contract, "state_file_path", lambda path=path: path)
+        monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", pin)
+        monkeypatch.setattr(transcripts_module, "_STATE_REJECTION_LOGGED", False)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+            stores = [CourseStore(settings), CourseStore(settings)]  # start-up continues; two builds, one event
+        for store in stores:
+            assert _timestamped(store) == []
+            assert {asset.transcript_state for asset in store.overview.source_assets if asset.kind == "video"} == {"none"}
+        assert _rejections(caplog) == [{"event": "transcripts.state_rejected", "rule": rule}], path.name
+
+
+def test_strict_never_reads_curated_text(tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("strict read the curated chapters")
+
+    monkeypatch.setattr(content_assembler, "load_legacy_chapters", refuse)
+    for settings in (Settings(_env_file=None), _governed(), _mount_settings(tmp_path, [V02, V05_NAME, V15])):
+        assert _timestamped(CourseStore(settings)) == []
+    with pytest.raises(AssertionError, match="strict read the curated"):
+        CourseStore(Settings(_env_file=None, transcript_policy="legacy"))
+
+
+
+def test_chapters_and_cues_are_never_evidence(tmp_path, monkeypatch):
+    settings = _mount_settings(tmp_path, [V02, V15])
+    item = CorpusRegistry(settings).item_for_filename(V02)
+    _install(tmp_path, monkeypatch, settings, {V02: ("aligned_transcript", _transcript_bytes(item))})
+    store = CourseStore(settings)
+    assert any(CUE_WORD in chapter.title for chapter in store.lessons["industry-use-cases"].chapters)  # served as presentation
+    assert not any(CUE_WORD in entry.excerpt or CUE_WORD in entry.title for entry in store.entry_by_span_id.values())
+    assert not any(CUE_WORD in record.text for record in store.span_registry.records)
+    assert all(entry.source_kind in {"document", "lesson"} for entry in store.chunks)
+    passages = LessonPassageIndex(store)
+    assert not any(CUE_WORD in lesson.text for lesson in passages.lessons)
+    for query in (CUE_WORD, f"{CUE_WORD} words second"):
+        assert all(CUE_WORD not in result.excerpt for result in store.search(query, top_k=20))
+
+
+def test_v06_has_no_state_and_no_chapters_even_when_approved_in_a_fixture(tmp_path, monkeypatch):
+    def approve_2026(payload):
+        for entry in payload["items"]:
+            if contract.EXCLUDED_FILENAME in entry["asset_filenames"]:
+                entry["public_service"] = True
+
+    for policy in ("strict", "legacy"):
+        settings = _mount_settings(tmp_path / policy, [V02, contract.EXCLUDED_FILENAME], edit=approve_2026, transcript_policy=policy)
+        store = CourseStore(settings)
+        assert contract.EXCLUDED_FILENAME not in {asset.filename for asset in store.overview.source_assets}
+        clinical = next(lesson for lesson in store.lessons.values() if lesson.slug == "clinical-and-kernel-qcai-systems")
+        assert clinical.video_asset is None and clinical.chapters == [] and clinical.companion_chapters == {}
+    # The state file can never hold it, whatever a manifest says.
+    rows = parse_state(state_file_path().read_bytes())
+    assert contract.EXCLUDED_SHA256 not in rows
+
+
+def test_documents_and_companionless_lessons_keep_their_body_keys():
+    store = CourseStore(Settings(_env_file=None))
+    document = next(asset for asset in store.overview.source_assets if asset.kind == "document")
+    assert set(document.model_dump()) == {"id", "title", "kind", "filename", "size_bytes", "download_url", "description"}
+    lesson = store.lessons["industry-use-cases"].model_dump(mode="json")
+    assert "companion_chapters" not in lesson and "companion_videos" not in lesson
+    assert lesson["video_asset"]["transcript_state"] == "none"
+
+
+def test_a_row_that_is_none_reads_no_file(tmp_path, monkeypatch, caplog):
+    settings = _mount_settings(tmp_path, [V02, V15])
+    item = CorpusRegistry(settings).item_for_filename(V02)
+    planted = settings.transcripts_dir / "v2" / f"{item.sha256}.json"
+    _install(tmp_path, monkeypatch, settings, {V02: ("none", None)})
+    planted.write_bytes(_transcript_bytes(item))  # a valid file its row does not name
+    read: list[str] = []
+    real_read_bytes = Path.read_bytes
+
+    def recording_read_bytes(self):
+        read.append(self.name)
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", recording_read_bytes)
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        store = CourseStore(settings)
+    assert store.lessons["industry-use-cases"].chapters == [] and store.lessons["industry-use-cases"].video_asset.transcript_state == "none"
+    assert planted.name not in read and _rejections(caplog) == []

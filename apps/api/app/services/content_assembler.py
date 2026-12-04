@@ -47,6 +47,7 @@ from app.services.spans import (
 )
 from app.services.quiz_keys import QuizKey, QuizKeyStore
 from app.services.text_utils import lead_sentence, truncate_display_excerpt
+from app.services.transcripts import load_media_text_state, strict_chapters
 from app.services.transcripts_legacy_curated import load_legacy_chapters
 
 LOGGER = logging.getLogger("qcai.content")
@@ -1055,6 +1056,16 @@ class CourseStore:
         bound_names = {name for name in [*(path.name for path in documents), *(name for name, _ in video_entries)] if registry.is_indexable(name)}
         bound_assets = [asset for asset in assets if asset.filename in bound_names]
         bound_video_assets = [asset for asset in video_assets if asset.filename in bound_names]
+        # Design E12 (11-B C4): under TRANSCRIPT_POLICY=strict (the default) each listed video carries its transcript state and
+        # its chapters come only from a validated transcripts/v2 file named by the pinned state file (none exists, so none
+        # is served); the curated outlines are never read. Under legacy (the rollback, config.override outside development)
+        # the payload is exactly as before 11-B: the frozen curated chapters of the primary video, no transcript_state.
+        validated: dict[str, list] = {}
+        if settings.transcript_policy == "strict":
+            state = load_media_text_state()
+            for asset in video_assets:
+                validated[asset.filename], asset.transcript_state = strict_chapters(
+                    settings.transcripts_dir, registry, state, asset.filename, asset.sha256)
 
         items: dict[str, CanonicalItem] = {}
         records: list[SpanRecord] = []
@@ -1109,13 +1120,15 @@ class CourseStore:
                 )
                 lesson_sections = self._build_lesson_sections(matched_sections)
                 video_asset = next((asset for asset in bound_video_assets if asset.filename == lesson_blueprint["video_file"]), None)
-                # Design E12 / V-1 (D4): under TRANSCRIPT_POLICY=strict (the default) only a validated transcript backs
-                # timestamps and excerpts, and none exists, so no chapter is served; legacy (the rollback, logged as a
-                # config.override outside development) keeps the frozen curated chapter outlines (11-B C1; no file read).
-                chapters = (load_legacy_chapters(video_asset.filename)
-                            if video_asset and settings.transcript_policy == "legacy" else [])
+                # Design E12 / V-1 (D4): strict serves a validated file's chapters only; legacy the frozen outlines.
+                if settings.transcript_policy == "legacy":
+                    chapters = load_legacy_chapters(video_asset.filename) if video_asset else []
+                else:
+                    chapters = [chapter.model_copy(deep=True) for chapter in validated.get(video_asset.filename, [])] if video_asset else []
                 companion_files = lesson_blueprint.get("companion_video_files", [])
                 companion_videos = [asset for filename in companion_files for asset in bound_video_assets if asset.filename == filename]
+                companion_chapters = {asset.id: [chapter.model_copy(deep=True) for chapter in validated[asset.filename]]
+                                      for asset in companion_videos if validated.get(asset.filename)}
                 questions, keys = self._build_quiz(lesson_slug, lesson_blueprint.get("quiz", []))
                 quiz_keys.extend(keys)
 
@@ -1140,6 +1153,7 @@ class CourseStore:
                     video_asset=video_asset,
                     companion_videos=companion_videos,
                     chapters=chapters,
+                    companion_chapters=companion_chapters,
                     flashcards=self._build_flashcards(lesson_slug, lesson_blueprint.get("flashcards", [])),
                     quiz_questions=questions,
                 )
