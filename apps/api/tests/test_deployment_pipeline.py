@@ -1291,6 +1291,62 @@ def test_rollback_reads_the_new_record_version(monkeypatch, tmp_path):
     assert "  the target record's own checks: FAILED (read its problems first)" in lines
 
 
+def test_rollback_redeploys_a_bound_target_without_the_owner_exception(monkeypatch, capsys):
+    # Since P2-12-D-37 releases are built by the repository-connected triggers and their records state binding bound. The
+    # redeploy of such a target needs no owner exception: the plan omits both flags and says why, and deploy_by_digest.py
+    # accepts the step as written and binds the digest. The same command without the flags is refused for an archive-built
+    # image, and a target recorded under the exception, with no result, refused, or before slice 11-E keeps both flags.
+    rollback = _load_rollback()
+    frontend = IMAGE.replace("qcai-api", "qcai-frontend")
+    target_digest = "sha256:" + "b" * 64
+    latest = ("2026-12-03T000000Z.json", _release(COMMIT, DIGEST, "qcai-frontend-00052-ghi", record_version=3, kind="deployment"))
+    prefix, mark = "1. python scripts/deploy_by_digest.py ", f"  {rollback.WRITE_MARK}"
+    flags = " --allow-unbound-provenance --owner-exception <owner approval reference>"
+
+    def step_one(target: dict) -> tuple[str, str]:
+        lines = rollback.plan([("2026-12-02T000000Z.json", target), latest], "qcai-frontend", None, [], deploy.DEFAULT_PROJECT,
+                              deploy.DEFAULT_REGION)
+        index = next(number for number, line in enumerate(lines) if line.startswith("1. "))
+        return lines[index], lines[index + 1]
+
+    def version_3(**entry_fields) -> dict:
+        target = _release(OTHER_COMMIT, target_digest, "qcai-frontend-00051-def", record_version=3, kind="deployment")
+        target["services"][0].update(entry_fields)
+        return target
+
+    step, why = step_one(version_3(verification="fields_verified", binding="bound", owner_exception=None))
+    assert step.startswith(prefix) and step.endswith(mark), step
+    invocation = step.removeprefix(prefix).removesuffix(mark)
+    assert "--allow-unbound-provenance" not in invocation and "--owner-exception" not in invocation, invocation
+    assert "no owner exception is needed" in why and "refuses anything but bound" in why
+    parsed = deploy.build_parser().parse_args(invocation.split())
+    assert (parsed.service, parsed.commit, parsed.digest, parsed.execute, parsed.no_pin) == ("qcai-frontend", OTHER_COMMIT, target_digest, True, True)
+    assert (parsed.allow_unbound_provenance, parsed.owner_exception) == (False, None)
+    plan_only = [argument for argument in invocation.split() if argument != "--execute"]
+    reads: list = []
+    _provenance_seam(monkeypatch, _provenance(commit=OTHER_COMMIT, digest=target_digest, image=frontend), reads=reads)
+    monkeypatch.setattr(deploy, "_gcloud", lambda arguments: pytest.fail(f"gcloud must not run: {arguments}"))
+    assert deploy.main(plan_only) == 0
+    assert reads == [(frontend, target_digest, deploy.DEFAULT_PROJECT)]
+    out = capsys.readouterr().out
+    assert '"binding": "bound"' in out and "commit binding unverified" not in out
+    # Control: without the flags an archive-built image of the same digest is refused (exit 3), so leaving them out
+    # admits nothing the gate would not bind.
+    _provenance_seam(monkeypatch, _provenance(uri=ARCHIVE_URI, commit=OTHER_COMMIT, digest=target_digest, image=frontend))
+    assert deploy.main(plan_only) == 3
+    # Every other target keeps both flags.
+    for fields in ({"verification": "fields_verified", "binding": "unbound_owner_exception", "owner_exception": "P2-12-D-32"},
+                   {"verification": "fields_verified", "binding": "bound", "owner_exception": "P2-12-D-32"},
+                   {"verification": "refused", "binding": "bound"}, {"binding": "bound"}, {}):
+        step, why = step_one(version_3(**fields))
+        assert step.endswith(flags + mark), (fields, step)
+        assert "the exception is never a pass" in why, fields
+    before_11e = _release(OTHER_COMMIT, target_digest, "qcai-frontend-00051-def")
+    before_11e["services"][0].update(verification="fields_verified", binding="bound")
+    step, _ = step_one(before_11e)
+    assert step.endswith(flags + mark), step
+
+
 # --- Review fixes after C13 (SC-11E-43, SC-11E-44, SC-11E-45) --------------------------------------------------------
 # A record is a refused_attempt only when every result is refused, and a verified result for a digest nothing serves is
 # refused (F4); the rollback plan names each refused_attempt record it skips (F4); an archive admitted under the owner
