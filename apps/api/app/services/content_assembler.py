@@ -47,7 +47,7 @@ from app.services.spans import (
 )
 from app.services.quiz_keys import QuizKey, QuizKeyStore
 from app.services.text_utils import lead_sentence, truncate_display_excerpt
-from app.services.transcripts import load_video_chapters
+from app.services.transcripts_legacy_curated import load_legacy_chapters
 
 LOGGER = logging.getLogger("qcai.content")
 
@@ -1107,8 +1107,8 @@ class CourseStore:
                 video_asset = next((asset for asset in bound_video_assets if asset.filename == lesson_blueprint["video_file"]), None)
                 # Design E12 / V-1 (D4): under TRANSCRIPT_POLICY=strict (the default) only a validated transcript backs
                 # timestamps and excerpts, and none exists, so no chapter is served; legacy (the rollback, logged as a
-                # config.override outside development) keeps the curated chapter outlines.
-                chapters = (load_video_chapters(settings.transcripts_dir, video_asset.filename)
+                # config.override outside development) keeps the frozen curated chapter outlines (11-B C1; no file read).
+                chapters = (load_legacy_chapters(video_asset.filename)
                             if video_asset and settings.transcript_policy == "legacy" else [])
                 companion_files = lesson_blueprint.get("companion_video_files", [])
                 companion_videos = [asset for filename in companion_files for asset in bound_video_assets if asset.filename == filename]

@@ -1,5 +1,16 @@
-import json
-from pathlib import Path
+"""FROZEN: the 65 curated chapter outlines of 12 videos, moved unchanged from services/transcripts.py at c2643e0 (Phase 11
+slice 11-B, C1; design E12; SC-11B-4, SC-11B-5). Do not change them.
+
+They are hand-written outlines, not transcripts: their timestamps and excerpts were never aligned with any recording
+(R-17). Three readers keep them, and only these:
+- the legacy TRANSCRIPT_POLICY (the rollback; logged as config.override outside development), which serves the primary
+  videos' chapters exactly as before 11-B;
+- the near-duplicate gate (core/near_duplicates.chapter_text), whose curated-chapter input stays as it was;
+- the frozen AC-2-5 search (services/retrieval_legacy_p1.py), whose baseline stays as it was.
+The strict policy (the default) never reads this module. No file is read: a transcripts/<stem>.json beside the code
+changes none of these readers (SC-11B-5). The 2026 video's chapters stay here as frozen AC-2-5 data; that video is
+unbound (Q-10), so no policy serves them.
+"""
 
 from app.schemas import VideoChapter
 
@@ -557,21 +568,12 @@ CURATED_VIDEO_CHAPTERS: dict[str, list[VideoChapter]] = {
 }
 
 
-def _mark_curated_transcript_status(chapters: list[VideoChapter]) -> list[VideoChapter]:
-    return [
-        chapter
-        if chapter.transcript_status != "chapter_summary_only"
-        else chapter.model_copy(update={"transcript_status": "curated_chapter_summary"})
-        for chapter in chapters
-    ]
+# The status every legacy chapter is served with: a curated summary, never a transcript (V-1 relabelling, unchanged).
+LEGACY_STATUS = "curated_chapter_summary"
 
 
-def load_video_chapters(transcripts_dir: Path, filename: str) -> list[VideoChapter]:
-    transcript_file = transcripts_dir / f"{Path(filename).stem}.json"
-    if transcript_file.exists():
-        try:
-            data = json.loads(transcript_file.read_text(encoding="utf-8"))
-            return [VideoChapter.model_validate(item) for item in data.get("chapters", [])]
-        except Exception:
-            pass
-    return _mark_curated_transcript_status(CURATED_VIDEO_CHAPTERS.get(filename, []))
+def load_legacy_chapters(filename: str) -> list[VideoChapter]:
+    """The frozen chapters of one video as the legacy policy serves them: deep copies (a caller's change never reaches the
+    frozen data) with the curated status; [] for a video with none. Reads no file."""
+    return [chapter.model_copy(deep=True, update={"transcript_status": LEGACY_STATUS})
+            for chapter in CURATED_VIDEO_CHAPTERS.get(filename, [])]

@@ -116,9 +116,11 @@ def near_duplicate_pairs(candidates: list[Candidate], params: NearDuplicateParam
 
 
 def chapter_text(settings: Settings, filename: str) -> str:
-    from app.services.transcripts import load_video_chapters
+    """The curated-chapter input of the video rule: the frozen titles and summaries (11-B C1), never a file beside the code,
+    so a transcripts/<stem>.json changes no gate input (SC-11B-5). settings is kept for the callers."""
+    from app.services.transcripts_legacy_curated import load_legacy_chapters
 
-    return "\n".join(f"{chapter.title}\n{chapter.summary}" for chapter in load_video_chapters(settings.transcripts_dir, filename))
+    return "\n".join(f"{chapter.title}\n{chapter.summary}" for chapter in load_legacy_chapters(filename))
 
 
 def candidates_from_manifest(manifest: dict[str, Any], root: Path, package: ConfigPackage) -> list[Candidate]:

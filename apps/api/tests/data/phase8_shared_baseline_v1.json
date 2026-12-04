@@ -4422,7 +4422,7 @@
       "test_api_cloud_run_example_disables_demo_auth_and_documents_secret_injection": "baa0b2a95bc682851f616aafe2c3bcc8d45230c4a00bee6b89c722097229de1d",
       "test_display_excerpt_cleanup_removes_inline_reference_artifacts": "bb2ac5abf57028a80d7e97fd39b833e9724d7660ef9e73ef4e08f821182237d7",
       "test_display_excerpt_cleanup_repairs_common_mojibake": "f440dd2749eb3ea0e447bbc5c79c51e069efd2cdd2f3e1622357a64a1b79be51",
-      "test_curated_transcript_copy_is_public_safe": "2f565828fa2d2375ea554828760535ed434841c47a46a6f0b15df68e9a3c1fb6"
+      "test_curated_transcript_copy_is_public_safe": "9f70254bb172daf7a09ed000ca5eb0ba447b831909d64c2f441cab31d6b4df0c"
     },
     "test_phase11_ready.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
@@ -5714,6 +5714,25 @@
       "test_the_span_id_hashes_exactly_scheme_item_offsets_and_content_hash": "73b1b0f751cae510429554372a5c97b89e0062a99e379399ef2f1be97f192b40",
       "test_item_version_corpus_version_and_lesson_slugs_do_not_enter_the_id": "0dc26c798ea1538b84dfb94c30e526ea3d6cce6b087753c4b333fce0f21befe5",
       "test_legacy_keys_are_the_lexical_and_semantic_display_excerpts": "3e43b5f9aa0e8cf1cc13919ee27a1268bee522ac3f85ad700f5f25882b770f7e"
+    },
+    "test_phase11_transcripts.py": {
+      "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
+      "REPO_ROOT": "2bb838405fcf25894fbcd3586329e76c7df7efced3b96c1ffecc1f81aac8650e",
+      "SERVICES": "55a0a0506cd84672ada3e5fbe51c1b9f634bb76b3c62f0a7c789b00d51a4ad74",
+      "_canonical_sha256": "3a31ffefa13c12877c7702075dc6baa5e74e1fbce9ddf28e8c6c85dc449a3db8",
+      "_lf": "761829db94f51c749484e5b2a52438960502c6bacfe598642cc7237acfc51437",
+      "FROZEN_CHAPTERS_SHA256": "842e26fb1d24e5d10a7aa849ce299bd2248d8f0b6a50337d0deeeed862930abc",
+      "LEGACY_DEVELOPMENT_PAYLOAD_SHA256": "6f00b28acd6912cbc79c9432b046ef48345d1c79c6af86a812dbf02bd6bbe5f6",
+      "FROZEN_SEARCH_SHA256": "bba2fae78bc7cbc76dc4ed5999a85d46dea56af4af5c8474ef8fe70a39e971ef",
+      "SC_11B_4_EDITS": "9b6549a0fc0d260cee14ede16e9d0655df81a7c580ae0d1da1293ff904aee3e0",
+      "test_the_frozen_chapters_equal_the_c2643e0_data": "188e30e2e51aee9dbc196ba9f05a040346820a9dec4de7a9220b7ce8938928a4",
+      "test_legacy_policy_payload_equals_the_frozen_data": "095881dbb35611df7a2cb8583ddb87f5f3d676ce7cb37bb4550ec7f7f5f7a9f6",
+      "_planted_root": "a6969d4a8075a444ca7a764b2522f1f17896f284be53ae9733b3eb00474b08c9",
+      "test_a_stem_json_changes_neither_the_near_duplicate_inputs_nor_the_legacy_index": "c7c707d52530a94e0ae443dbe642e7fc866d674719a4405c97393306e0c5ff5e",
+      "_imports": "8e895e84dd751cad073cda0dbe1ca08594f2a4dd444becb8c2cf87fe11fb8f54",
+      "test_frozen_readers_import_only_the_frozen_chapters": "8f17b9f51c463a4cd1f77df27fe8184b21c305eb9057682ca8887197fa8bb505",
+      "test_returned_chapters_are_copies": "770ffdcba281931e7b5f7a8bd227ce82223553f9d8f45d57453d5474a2b6b49a",
+      "test_the_frozen_search_differs_only_by_the_recorded_import_call_and_header": "4becfd6db4e84bf277a26be25a2029713f24e896349c69d005e8db124c27461f"
     }
   },
   "removed_on_main": [],
