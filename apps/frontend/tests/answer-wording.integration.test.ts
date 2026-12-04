@@ -4,8 +4,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-// R-16 containment (plan task 1.11, Action 26; Release R1.2): no answer surface, and no public statement about
-// Q&A, may call answers "grounded" or "cited". Contained answers quote approved sources or abstain.
+// R-16 containment still applies to quoted answers and abstentions. The Claude tutor has a distinct response label.
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
 const read = (path: string) => readFileSync(resolve(SRC, path), "utf8");
 
@@ -20,9 +19,15 @@ const ANSWER_SURFACES = [
   "app/opengraph-image.tsx",
 ];
 
-test("answer surfaces never call an answer grounded", () => {
+test("only the Claude tutor label and its description use grounded on answer surfaces", () => {
   for (const path of ANSWER_SURFACES) {
-    assert.doesNotMatch(read(path), /grounded/i, path);
+    let source = read(path);
+    if (path === "components/teaching-assistant-chat.tsx") {
+      source = source.replace('const AI_GENERATED_LABEL = "Grounded AI response";', "");
+    } else if (path === "lib/public-status.ts" || path === "lib/public-course.ts") {
+      source = source.replace(/an answer written by Claude, labelled \\"Grounded AI response\\"/, "");
+    }
+    assert.doesNotMatch(source, /grounded/i, path);
   }
 });
 

@@ -5371,12 +5371,12 @@
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
-      "the chat labels a live or stored Claude answer and only that": "1a9a71025326cc0974542a5b05c788286bfbae603bb7be42a843c3fcca20ca1a",
+      "the chat labels a live or stored Claude answer and only that": "090b7a03c0458fe812acee6baeca8adcd03058a158717773bf09f6041b047c04",
       "with the tutor off the chat's welcome and waiting copy are what they were before P2-12-D-18": "a4ceff89a892cdb101d5760dad2c79ef5c44d2a3b76b9386bd0731319ae5d6b5",
       "the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once": "8f0b52d4a5989685ac204ef257fbbda3f65d25a615476822232bd9315d191cf8",
       "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "ecd01d352c11494b27dc9a3474d340ede4f2ca9a03eee4542e0876fd11551869",
-      "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "61c4953bcb6a60f8ff3a649d3eaa10fef8e049ff0c56c189d659289dfca240c5",
-      "public copy about Q&A and the tutor is true with AI answers on or off": "03b608e15dde07736b1aab2d4ee9bf75eb1c5c81bdfc79cd8bdcb87207b4184d",
+      "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "2cca9d3caa5a4e8c24f54edcbdac5567b021a977b746b0aac624cf03fb7af829",
+      "public copy about Q&A and the tutor is true with AI answers on or off": "8ba2bc8c1142c2db1fb0e08e11d1b94bce99b125c13ab934292a6083b8056f22",
       "the composer shows only the owner's one sentence, and the privacy page keeps the Anthropic disclosure (P2-12-D-24)": "b0f8044f060f50543ea083e7e6ee098952d6d823aa65d8e1adab440f7aada411"
     },
     "apps/frontend/tests/cs595-increment.integration.test.ts": {
@@ -5816,6 +5816,12 @@
     },
     "test_frontend_public_api_contract.py": {
       "test_v11_frontend_reuses_the_pinned_api_export_surface_and_extends_health": "e91ec117d8151dd4a39e231321bf8683a2a62c3321bb4eea332ef7bf4dde9bb1"
+    },
+    "apps/frontend/tests/answer-wording.integration.test.ts": {
+      "module setup": "98046e17ca48ea7c170b4a40027873bf1904ea969f16b124b06c85bf8201f8c9",
+      "public descriptions do not promise grounded, cited or model-generated Q&A": "891ad67a2178eb181016ebd08d67e581be73c9e98d5850351ef418d58d6e5ca8",
+      "a withheld history answer is shown as a muted notice": "e30de2052348f18d486226b7339ac1b97efec6633db9aff8369786c493dc9b6d",
+      "only the Claude tutor label and its description use grounded on answer surfaces": "a408090cde1ec330061001fafa94b4dfff24cb8dc0211ddd921d0f13ee4e8582"
     }
   },
   "removed_on_main": [],
