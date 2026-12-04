@@ -1,0 +1,143 @@
+{
+  "attempts": [],
+  "backup_id": "1796414047051",
+  "commit": "5880ed0ee9e0fe5707ce1a79859c98ceb927de08",
+  "kind": "deployment",
+  "ok": true,
+  "problems": [],
+  "project": "naylinnaung",
+  "record_version": 3,
+  "recorded_utc": "2026-12-04T19:56:28Z",
+  "region": "us-central1",
+  "sbom_ci_run": "47408196827",
+  "services": [
+    {
+      "binding": "bound",
+      "binding_note": null,
+      "health": {
+        "app": "QC+AI Studio Frontend",
+        "commit": "5880ed0ee9e0fe5707ce1a79859c98ceb927de08",
+        "environment": "production",
+        "status": "ok"
+      },
+      "owner_exception": null,
+      "problems": [],
+      "provenance": {
+        "binding": "bound",
+        "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+        "commit": "5880ed0ee9e0fe5707ce1a79859c98ceb927de08",
+        "digest": "sha256:afdde21cb09b189987b84a6e8a531eb8b33a819fb0b655b1d19e6b6431f3b4b8",
+        "owner_exception": null,
+        "refusal_reason": null,
+        "signature": "not_verified_od3",
+        "source": {
+          "branch": "main",
+          "commit": "5880ed0ee9e0fe5707ce1a79859c98ceb927de08",
+          "kind": "git",
+          "uri": "git+https://github.com/naylinnaungHoodedu/qcai-studio.git"
+        },
+        "verification": "fields_verified"
+      },
+      "public_url": "https://qantumlearn.academy",
+      "ready": {
+        "api_status": "ready",
+        "status": "ready"
+      },
+      "run_url": "https://qcai-frontend-55f6mkphiq-uc.a.run.app",
+      "sbom_digest": "sha256:501e9713c6731c7c49ca579feb4459f7eac7170c3cf725dd65067121df4b7967",
+      "service": "qcai-frontend",
+      "signature": "not_verified_od3",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00062-sin",
+          "tag": "c-f0beef5147dd"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00065-tav",
+          "tag": "c-7b5e340c264d"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00067-his",
+          "tag": "c-8b3331ecc7b1"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00069-rij",
+          "tag": "c-5e07010aae2f"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00071-bax",
+          "tag": "c-28153b65dda3"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00073-huq",
+          "tag": "c-822e41d25085"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00075-mub",
+          "tag": "c-f1518824fc2b"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00077-dac",
+          "tag": "c-2a82afc8104a"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00079-foj",
+          "tag": "c-0d553ed6fdea"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00081-der",
+          "tag": "c-77953a98ad71"
+        },
+        {
+          "created_utc": "2026-12-04T19:55:13.496522Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-frontend@sha256:afdde21cb09b189987b84a6e8a531eb8b33a819fb0b655b1d19e6b6431f3b4b8",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-frontend-00083-tak",
+          "tag": "c-5880ed0ee9e0"
+        }
+      ],
+      "verification": "fields_verified"
+    }
+  ]
+}
