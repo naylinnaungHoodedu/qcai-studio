@@ -15,6 +15,9 @@ skipped; a record without kind is a deployment. The plan names the target's dige
 (from its /ready versions; a record before slice 11-A has none, and the plan says "not recorded") and its provenance
 verification and binding (a record before slice 11-E has none: "not recorded"). Every record version from 1 (no
 record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
+The redeploy step carries `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target
+record states that the digest passed the provenance gate as bound (version 3 or later: fields_verified, binding bound, no
+owner exception), as an image from the repository-connected triggers does (P2-12-D-37); that target needs no exception.
 
 It refuses (exit 1, nothing printed as a plan) when:
   - the current release is ambiguous: no deployment record, the newest one without a single serving digest for the
@@ -122,6 +125,17 @@ def provenance_state(name: str, record: dict, service: str) -> str:
     if entry.get("binding") == "unbound_owner_exception":
         state += f" (commit binding unverified; owner exception {entry.get('owner_exception')})"
     return state
+
+
+def recorded_bound(name: str, record: dict, service: str) -> bool:
+    """True only when the record (version 3 or later) states that this service's serving digest passed the provenance gate
+    as bound: fields_verified, binding bound, no owner exception. A redeploy of that digest needs no owner exception (the
+    gate still runs and refuses anything else); every other target keeps the owner-exception flags."""
+    if record_version(name, record) < PROVENANCE_RECORD_VERSION:
+        return False
+    entry = _entry(record, service) or {}
+    return (entry.get("verification") == "fields_verified" and entry.get("binding") == "bound"
+            and entry.get("owner_exception") is None)
 
 
 def snapshot_digests(record: dict, service: str) -> set[str]:
@@ -276,11 +290,22 @@ def plan(
             " step 0 the rollback revision never starts (V1-R3-01). Routing traffic to the target revision by name (step 2's"
             " second form) keeps that revision's own environment and needs no step 0.",
         ]
+    redeploy = (f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin "
+                f"--project {project} --region {region}")
+    if recorded_bound(target_name, target, service):
+        lines += [
+            f"{redeploy}  {WRITE_MARK}",
+            "   (the target record states this digest passed the provenance gate as bound, so no owner exception is needed; "
+            "the gate reads its provenance again and refuses anything but bound)",
+        ]
+    else:
+        lines += [
+            f"{redeploy} --allow-unbound-provenance --owner-exception <owner approval reference>  {WRITE_MARK}",
+            "   (the target record does not state a bound digest; the provenance gate refuses an image built from an uploaded "
+            "archive unless the owner approves that exception, and refuses an image with no stored provenance whatever the "
+            "flags; the exception is never a pass)",
+        ]
     lines += [
-        f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin "
-        f"--project {project} --region {region} --allow-unbound-provenance --owner-exception <owner approval reference>  {WRITE_MARK}",
-        "   (its provenance gate refuses an image built from an uploaded archive unless the owner approves that exception; "
-        "while OD-3 is open every image is one, and the exception is never a pass)",
         f"   which runs, once its provenance gate passes: gcloud run deploy {service} --image {image}@{digest} --project {project} --region {region} --no-traffic "
         f"--tag c-{commit[:12]} --quiet  {WRITE_MARK}",
         f"2. gcloud run services update-traffic {service} --to-revisions <the revision step 1 printed>=100 --project {project} "
