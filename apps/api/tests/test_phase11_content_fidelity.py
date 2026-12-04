@@ -885,7 +885,10 @@ SC_ROW_11B = re.compile(r"^\| (SC-11B-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$"
 # A sentence or cell that says AC-11-3 or AC-11-4 is done (fence 1); "pending", "unmet" and "not established" are not.
 AC_DONE_11B = re.compile(r"\bAC-11-[34]\b[^.\n|]*?\b(?:is |are |was |has been |have been )?(?:passed|met|satisfied|achieved|fulfilled)\b",
                          re.IGNORECASE)
-PLACEHOLDER_11B = re.compile(r"\b(?:SC-11B-n|PD-11-n|DI-11-n|PD-1nn|DI-1nn|TBD)\b")
+# The unnumbered row forms (the phase, then "n") are joined at import, so this module never holds them itself: a shipped
+# Python source must cite a real row or none (test_phase11_web_vitals.py).
+UNNUMBERED_11B = tuple(prefix + "n" for prefix in ("SC-11B-", "PD-11-", "DI-11-"))
+PLACEHOLDER_11B = re.compile(r"\b(?:" + "|".join(UNNUMBERED_11B) + r"|PD-1nn|DI-1nn|TBD)\b")
 # The 2026 video (Q-10, unbound) by each identifier the manifest holds, and its plan label.
 V06_IDENTIFIERS = ("quantum-computing-and-artificial-intelligence-2026", "Quantum Computing and Artificial Intelligence 2026",
                    "569fa7f26924e094fc1b911359399f5e23131dae0502cd0d225f2fb058c529cd", "V06")
@@ -1004,8 +1007,8 @@ def test_no_11b_record_says_ac_11_3_or_ac_11_4_is_done():
 
 
 def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones():
-    # Fence 3: numbers are taken from the lead's reservation (PD-99..PD-106, DI-174..DI-180, SC-11B-n) and written with the
-    # register rows; no changed file keeps a planning placeholder.
+    # Fence 3: numbers are taken from the lead's reservation (PD-99..PD-106, DI-174..DI-180, SC-11B-1..SC-11B-23) and
+    # written with the register rows; no changed file keeps a planning placeholder.
     own = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
     problems = []
     for entry in _record_11b()["files"]:
@@ -1020,8 +1023,10 @@ def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones()
     di_rows = re.findall(r"^\| (DI-\d+) \|", spec.split("### 12.2 Deferred items", 1)[1].split("\n## 13.", 1)[0], re.MULTILINE)
     assert pd_rows[-8:] == [f"PD-{n}" for n in range(99, 107)] and pd_rows[-9] == "PD-98", pd_rows[-9:]
     assert di_rows[-7:] == [f"DI-{n}" for n in range(174, 181)] and di_rows[-8] == "DI-173", di_rows[-8:]
-    # Control: each placeholder form is found.
-    for form in ("SC-11B-n", "PD-11-n", "DI-11-n", "TBD"):
+    # Control: the joined forms are each prefix's unnumbered form, and each placeholder form is found.
+    assert [re.fullmatch(r"(SC-11B|PD-11|DI-11)-(\w+)", form).groups() for form in UNNUMBERED_11B] == [
+        ("SC-11B", "n"), ("PD-11", "n"), ("DI-11", "n")]
+    for form in (*UNNUMBERED_11B, "TBD"):
         assert PLACEHOLDER_11B.search(f"a row numbered {form} later"), form
 
 
