@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.routes.assistant import TUTOR_TURN_RATE_LIMIT_SCOPE, deliver_tutor_turn, require_tutor_learner_subject, tutor_turn_rate_limit
+from app.api.routes.assistant import TUTOR_TURN_RATE_LIMIT_SCOPE, deliver_tutor_turn, paid_submission, require_tutor_learner_subject, tutor_turn_rate_limit
 from app.core.auth import AuthUser, get_current_user
 from app.core.config import get_settings
 from app.core.config_package import get_config_package
@@ -29,7 +29,7 @@ from app.core.db import get_db
 from app.core.rate_limit import limiter
 from app.db_models import TutorTurnIdempotency
 from app.schemas import AssistantChatRequest, AssistantChatResponse, TutorTurnRequest, TutorTurnResponse
-from app.services import turn_idempotency
+from app.services import provider_attempts, turn_idempotency
 from app.services.ledger import ledger_canonical
 from app.services.text_utils import sanitize_user_text
 
@@ -61,6 +61,11 @@ def create_tutor_turn(
     if not clean_message:
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
     chat = AssistantChatRequest(message=clean_message, thread_id=payload.thread_id, lesson_slug=payload.lesson_slug)
+    if settings.tutor_provider_attempts_enabled or provider_attempts.uuid7(key) is not None:
+        issued = provider_attempts.issued_at(key, datetime.now(UTC))
+        if issued is not None and (settings.tutor_provider_attempts_enabled or provider_attempts.tracked(db, key)):
+            return paid_submission(request, response, chat, background_tasks, db, user, key=key, issued=issued,
+                                   route="/tutor/turns", presentation_plan=payload.presentation_plan)
     if key is None or params is None:
         delivered = deliver_tutor_turn(request, response, chat, background_tasks, db, user, presentation_plan=payload.presentation_plan)
         return TutorTurnResponse(**delivered.model_dump(), delivery="legacy")

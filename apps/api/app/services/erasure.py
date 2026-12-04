@@ -57,6 +57,10 @@ def _deletion_conditions(leaf: LeafCondition) -> dict[str, ColumnElement[bool]]:
 
 
 def _delete_children_first(db: Session, conditions: dict[str, ColumnElement[bool]]) -> dict[str, int]:
+    if "tutor_turn_idempotency" in conditions:
+        from app.services.provider_attempts import release_bound_reservations
+
+        release_bound_reservations(db, conditions["tutor_turn_idempotency"])
     counts: dict[str, int] = {}
     for table in reversed(Base.metadata.sorted_tables):
         condition = conditions.get(table.name)
@@ -137,7 +141,8 @@ def guest_retention_age_columns(privacy_on: bool) -> dict[str, str]:
         return {table.name: "created_at" for table in user_keyed_tables() if "created_at" in table.c}
     from app.services.retention import retention_classes
 
-    columns = {"guest-created/durable-until-erasure": "created_at", "guest-updated/durable-until-erasure": "updated_at"}
+    columns = {"guest-created/durable-until-erasure": "created_at", "guest-updated/durable-until-erasure": "updated_at",
+               "linked-key-expiry/otherwise-guest-created/durable-until-erasure": "created_at"}
     return {
         name: columns[kind] for name, kind in retention_classes().items()
         if kind in columns and name not in RETENTION_EXEMPT_TABLES

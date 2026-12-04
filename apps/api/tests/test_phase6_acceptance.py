@@ -746,18 +746,19 @@ def test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows(f
     from app.core.db import Base
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_TABLES
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_TABLES
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     assert script.get_heads() == [SCHEMA_REVISION]
-    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE8_REVISION
+    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE11_REVISION
+    assert script.get_revision(PHASE11_REVISION).down_revision == PHASE8_REVISION
     assert script.get_revision(PHASE8_REVISION).down_revision == PHASE9_REVISION
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
     engine = create_engine(fresh_database_url, connect_args=connect_args)
     try:
         Base.metadata.create_all(engine)
         # The Phase 7, 9, 8 and 11 tables follow the Phase 6 revision, so "upgrade head" from the Phase 5 stamp creates them too.
-        newer = V3_TABLES | {"ehmf_stops"} | PHASE9_TABLES | PHASE8_TABLES | PHASE11_TABLES
+        newer = V3_TABLES | {"ehmf_stops"} | PHASE9_TABLES | PHASE8_TABLES | PHASE11_TABLES | SLICE_A_TABLES
         Base.metadata.drop_all(engine, tables=[Base.metadata.tables[name] for name in newer])
         others = set(sa_inspect(engine).get_table_names())
         engine.dispose()
@@ -1336,18 +1337,19 @@ def test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_h
 
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
     step = runbook.split("3. **Check the stamp:** `alembic current`.", 1)[1].split("\n4. ", 1)[0]
-    # Since Phase 11 the head is 20261128_phase11_operations. Its bullet takes the Phase 11 step, then the Phase 8,
-    # Phase 9, Phase 7, Phase 6 and Phase 5 steps.
-    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261128_phase11_operations"]
+    # Slice A must retire its financial fences before an operator can start the Phase 11 downgrade sequence.
+    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261204_d21_outbox_slice_a"]
     head_bullet = next(line for line in step.splitlines() if f"`{SCHEMA_REVISION} (head)`" in line)
-    assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in head_bullet
-    assert head_bullet.index("allow_phase11_drop=true") < head_bullet.index("alembic downgrade 20261123_phase9_ranking")
+    assert "alembic downgrade 20261128_phase11_operations" in head_bullet and "refuses" in head_bullet
+    phase11_bullet = next(line for line in step.splitlines() if line.strip().startswith("- `20261128_phase11_operations`:"))
+    assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in phase11_bullet
+    assert phase11_bullet.index("allow_phase11_drop=true") < phase11_bullet.index("alembic downgrade 20261123_phase9_ranking")
     assert any(line.strip().startswith("- `20261123_phase8_learner`:") for line in step.splitlines())
-    assert "allow_ranking_drop=true downgrade 20261123_phase7_ehmf" in head_bullet
-    assert "allow_ehmf_drop=true downgrade 20261122_phase6_v3_audit" in head_bullet
-    assert "allow_v3_drop=true downgrade 20261122_phase5_gateway_controls" in head_bullet and "export-gold --all" in head_bullet
+    assert "allow_ranking_drop=true downgrade 20261123_phase7_ehmf" in phase11_bullet
+    assert "allow_ehmf_drop=true downgrade 20261122_phase6_v3_audit" in phase11_bullet
+    assert "allow_v3_drop=true downgrade 20261122_phase5_gateway_controls" in phase11_bullet and "export-gold --all" in phase11_bullet
     assert any(line.strip().startswith("- `20261122_phase6_v3_audit`:") for line in step.splitlines())
-    assert "alembic downgrade 20261119_phase3_response_ledger" in head_bullet
+    assert "alembic downgrade 20261119_phase3_response_ledger" in phase11_bullet
     assert any(line.strip().startswith("- `20261122_phase5_gateway_controls`:") for line in step.splitlines())
     assert step.rstrip().splitlines()[-1].strip() == "- Anything else: stop."
 

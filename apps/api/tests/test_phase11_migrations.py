@@ -22,7 +22,7 @@ from app.core.db import Base
 from app.core.schema_upgrades import run_schema_upgrades
 from app.services.ledger import SCHEMA_REVISION
 
-from test_response_ledger_migrations import PHASE8_REVISION, PHASE11_REVISION, PHASE11_TABLES, _alembic, _stamp, _tables
+from test_response_ledger_migrations import PHASE8_REVISION, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_TABLES, _alembic, _stamp, _tables
 
 
 API_ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +69,7 @@ def _phase8_shapes() -> sa.MetaData:
 def _phase8_database(engine) -> None:
     """A database as a Phase 8 image's create_all left it: every other table from the models, the two changed tables
     in their Phase 8 shape, and no gateway_budget_windows."""
-    Base.metadata.create_all(engine, tables=[table for table in Base.metadata.sorted_tables if table.name not in CHANGED])
+    Base.metadata.create_all(engine, tables=[table for table in Base.metadata.sorted_tables if table.name not in CHANGED | SLICE_A_TABLES])
     _phase8_shapes().create_all(engine)
 
 
@@ -140,13 +140,13 @@ def _assert_phase8_shape(engine) -> None:
     assert not PHASE11_TABLES & _tables(engine)
 
 
-def _at_head(url: str):
-    """A Phase 8 database stamped at the Phase 8 revision and upgraded to the head by the Phase 11 revision."""
+def _at_phase11(url: str):
+    """A Phase 8 database stamped at the Phase 8 revision and upgraded to the historical Phase 11 revision."""
     engine = _engine(url)
     _phase8_database(engine)
     engine.dispose()
     assert _alembic(url, "stamp", PHASE8_REVISION).returncode == 0
-    upgraded = _alembic(url, "upgrade", "head")
+    upgraded = _alembic(url, "upgrade", PHASE11_REVISION)
     assert upgraded.returncode == 0, upgraded.stderr[-2000:]
     assert _stamp(engine) == [PHASE11_REVISION]
     return engine
@@ -157,9 +157,10 @@ def test_phase11_revision_up_down_up(fresh_database_url):
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
-    assert script.get_heads() == [SCHEMA_REVISION] == [PHASE11_REVISION] and len(PHASE11_REVISION) <= 32
+    assert script.get_heads() == [SCHEMA_REVISION] and len(SCHEMA_REVISION) <= 32
+    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE11_REVISION
     assert script.get_revision(PHASE11_REVISION).down_revision == PHASE8_REVISION
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
         _assert_phase11_shape(engine)
         down = _alembic(fresh_database_url, *DOWNGRADE)  # no Phase 11 value yet: no flag needed
@@ -199,7 +200,7 @@ def _seed_each_phase11_value(engine) -> list[tuple[str, str]]:
 
 
 def test_phase11_downgrade_refuses_with_rows(fresh_database_url):
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
         # Each kind of Phase 11 value alone is enough to refuse.
         for statement, named in (
@@ -236,7 +237,7 @@ def test_phase11_downgrade_refuses_with_rows(fresh_database_url):
 
 
 def test_phase11_downgrade_refuses_allow_flag_1(fresh_database_url):
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
         named = _seed_each_phase11_value(engine)
         for flag in ("1", "True", "yes"):
@@ -250,7 +251,7 @@ def test_phase11_downgrade_refuses_allow_flag_1(fresh_database_url):
 
 
 def test_phase11_downgrade_allows_allow_flag_true(fresh_database_url):
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
         _seed_each_phase11_value(engine)
         dropped = _alembic(fresh_database_url, *ALLOW_TRUE)
@@ -277,7 +278,7 @@ def test_phase11_downgrade_allows_allow_flag_true(fresh_database_url):
 def test_phase11_downgrade_refuses_a_row_with_no_path_alone(fresh_database_url):
     # A row with no path and no build_sha, form_factor or route: only the "no path" condition refuses it, and without
     # that refusal the downgrade would delete it (the earlier schema cannot hold it) with no flag given.
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
         if engine.dialect.name != "postgresql":
             # SQLite keeps path NOT NULL (spec conflict), so such a row cannot exist there to be lost.
@@ -495,8 +496,11 @@ def test_phase11_startup_dedupe_logs_its_event_only_when_it_deletes_and_always_l
 
 def test_phase11_head_matches_metadata_for_the_new_tables(fresh_database_url):
     # The revision, not create_all, makes the Phase 11 objects here; the result equals the models (alembic check).
-    engine = _at_head(fresh_database_url)
+    engine = _at_phase11(fresh_database_url)
     try:
+        assert SLICE_A_TABLES.isdisjoint(_tables(engine))
+        current = _alembic(fresh_database_url, "upgrade", "head")
+        assert current.returncode == 0, current.stderr[-2000:]
         assert _differences(engine) == []
         if engine.dialect.name == "postgresql":
             checked = _alembic(fresh_database_url, "check")

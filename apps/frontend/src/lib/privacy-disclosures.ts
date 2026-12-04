@@ -1,5 +1,17 @@
 export const RETENTION_SCHEDULE = [
   {
+    dataClass: "Duplicate AI tutor requests",
+    personalData: "When duplicate-request protection is active, we keep a fingerprint of the submission key and its expiry. The fingerprint contains no name or question text.",
+    retention: "7 days after the submission key expires, including if you erase your account during that period.",
+    trigger: "Account erasure removes your link to the cached reply. The retention job removes expired reply copies and deletes each fingerprint once its seven-day period ends.",
+  },
+  {
+    dataClass: "AI tutor billing",
+    personalData: "Restricted billing records contain charges and usage counts. They contain no learner identifier, question or answer.",
+    retention: "13 calendar months after the invoice closes for the original UTC billing month.",
+    trigger: "Erasing your account removes its replay link. The retention job deletes final billing records when their retention period ends. Outstanding charges remain until settled.",
+  },
+  {
     dataClass: "Guest continuity cookies",
     personalData: "Random guest identifier in a server-signed token, and a CSRF token derived from it.",
     retention: "365 days from issuance or refresh.",
@@ -137,6 +149,12 @@ export const COOKIE_INVENTORY = [
 ] as const;
 
 export const BROWSER_STORAGE_INVENTORY = [
+  {
+    key: "qcai-tutor-pending-submission",
+    purpose: "Recovers one pending AI tutor request after a reload. It holds the question, thread and lesson context, bounded chat history, a random submission key and a fingerprint of the current account or guest session.",
+    storedWhere: "This tab's session storage",
+    setWhen: "Saved on a deliberate protected send. Cleared after success, discard, local account change, tab closure, or the next access after the 24-hour retry window.",
+  },
   {
     key: "qcai-theme",
     purpose: "Remembers the light or dark theme choice.",

@@ -159,7 +159,9 @@ def test_phase8_docs_the_consent_schema_matches_the_record_model():
 
 
 def test_plan_j_all_user_keyed_tables_have_a_retention_class():
-    assert set(retention_classes()) == {table.name for table in user_keyed_tables()}
+    assert set(retention_classes()) == {table.name for table in user_keyed_tables()} | {
+        "tutor_provider_attempts", "tutor_provider_accounting_movements", "tutor_provider_invoice_months",
+    }
 
 
 def test_ac_8_7_the_privacy_inventory_equals_the_cookies_and_storage_keys_in_code():
@@ -353,7 +355,7 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
     from sqlalchemy.orm import Session
 
     from app.db_models import Base, LearnerRecord, LearnerRecordOperation, LearnerReplica
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, PHASE11_REVISION, _alembic, _stamp
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, SLICE_A_REVISION, _alembic, _stamp
 
     models = (LearnerRecord, LearnerReplica, LearnerRecordOperation)
 
@@ -387,8 +389,8 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
             "key_digest", "erased", "erasure_epoch", "last_used_at",
         }
         assert rows(engine) == original_rows
-        # alembic check needs the head: since Phase 11 the Phase 11 step follows (create_all already made its objects).
-        upgrade = _alembic(fresh_database_url, "upgrade", PHASE11_REVISION)
+        # alembic check needs the head: apply every later revision through Slice A before checking the metadata.
+        upgrade = _alembic(fresh_database_url, "upgrade", SLICE_A_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         assert rows(engine) == original_rows
         check = _alembic(fresh_database_url, "check")

@@ -192,6 +192,7 @@ def test_phase8_route_policies_form_one_block_after_the_learner_record_rows():
     assert "export async function issueLearnerRecordReplica" in (lib / "learner-record-api.ts").read_text(encoding="utf-8")
 
 
+
 def test_phase8_keeps_protected_acceptance_tests_at_the_phase7_baseline():
     # The Phase 9 merge updates the main baseline. Exclude only the permitted Phase 3 migration function.
     phase3 = (TESTS / "test_phase3_acceptance.py").read_text(encoding="utf-8")
@@ -325,7 +326,7 @@ def test_phase8_docs_spec_headings_shapes_and_plan_quotes():
     ):
         assert command in rollout and command in _section(17)
     stamps = deployment.split("3. **Check the stamp:** `alembic current`.", 1)[1].split("\n4. ", 1)[0]
-    revision_lines = re.findall(r"(?m)^   - `(20\d{6}_phase\w+)( \(head\))?`:", stamps)
+    revision_lines = re.findall(r"(?m)^   - `(20\d{6}_[a-z0-9_]+)( \(head\))?`:", stamps)
     create_all = next(line for line in stamps.splitlines() if "the tables came from `create_all`" in line)
     older_revisions = {revision for revision, head in revision_lines if not head}
     assert {revision for revision, head in revision_lines if head} == {SCHEMA_REVISION}
@@ -530,7 +531,9 @@ def test_phase8_docs_the_consent_schema_lists_the_retention_classes_in_code():
     doc = (ROOT / "docs" / "security" / "consent-schema.md").read_text(encoding="utf-8")
     names = {table.name for table in user_keyed_tables()}
     assert dict(re.findall(r"^\| `(\w+)` \| `([^\x60]+)\x60 \|$", doc, re.M)) == retention_classes()
-    assert names == retention_classes().keys() and retention_classes()["user_accounts"] == "until-erasure"
+    assert names | {"tutor_provider_attempts", "tutor_provider_accounting_movements",
+                    "tutor_provider_invoice_months"} == retention_classes().keys()
+    assert retention_classes()["user_accounts"] == "until-erasure"
     assert all(cls in doc for cls in (*CONSENT_CLASSES, CONSENT_VERSION, "LEARNER_PRIVACY=on"))
 
 

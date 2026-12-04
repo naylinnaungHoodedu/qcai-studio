@@ -34,9 +34,29 @@ The digest-keyed `learner_write_guards` table holds active guards and erasure ep
 | `qa_interactions` | `guest-created/durable-until-erasure` |
 | `quiz_attempts` | `guest-created/durable-until-erasure` |
 | `tutor_threads` | `guest-created/durable-until-erasure` |
-| `tutor_turn_idempotency` | `guest-created/durable-until-erasure` |
+| `tutor_turn_idempotency` | `linked-key-expiry/otherwise-guest-created/durable-until-erasure` |
 | `tutor_turns` | `guest-created/durable-until-erasure` |
 | `user_accounts` | `until-erasure` |
 | `user_sessions` | `session-expiry` |
 | `v3_claims` | `until-erasure` |
 | `v3_flags` | `guest-created/durable-until-erasure` |
+| `tutor_provider_invoice_months` | `invoice-closure-13-months` |
+| `tutor_provider_attempts` | `invoice-closure-13-months` |
+| `tutor_provider_accounting_movements` | `invoice-closure-13-months` |
+
+### AI tutor submission keys
+
+| Financial or operational table | Contents | Current retention |
+|---|---|---|
+| `tutor_provider_attempts` | Restricted, learner-free accounting state and measured usage | P2-12-D-41. Keep for 13 calendar months after the original UTC month's invoice closes. Purge only final accounting states. |
+| `tutor_provider_accounting_movements` | Charges and releases, settlement or adjustment and its evidence digest | Delete with the eligible attempt, before deleting its parent row. |
+| `tutor_provider_invoice_months` | Original month and final-invoice marker | Delete last, once its retention period has elapsed and every attempt for that month is gone. |
+| `tutor_provider_dispatch_policy` | Database-wide UTC cutover | Retained across revisions, erasure and routine cleanup. Retired only when decommissioning protected dispatch. |
+
+Under P2-12-D-30 (A-2), enabling duplicate-request protection gives each eligible submission a replay window of at most 24 hours. The personal binding and cached reply use `tutor_turn_idempotency`. Its optional `tutor_provider_replay_links` row identifies the attempt, route and expiry. Erasure removes the binding and reply. The retention job also removes expired replay copies. Ordinary conversation history follows the study-record policy above.
+
+A separate `tutor_provider_key_tombstones` row contains only the submission-key fingerprint and key expiry. It survives erasure so that the same submission cannot be claimed again. The retention job deletes it seven days after the key expires. The restricted `tutor_provider_attempts` and `tutor_provider_accounting_movements` tables record amounts, times and accounting state for reconciliation. They contain no learner identifier, question, answer or raw submission key.
+
+An uncertain charge remains on its original UTC day and becomes an estimate 48 hours after the request deadline. Restricted attribution fields hold the tutor's nonsecret provider key ID, model and token counts from a measured response, and a digest for an owner-imported adjustment. The application discards the recovered message content. No provider request reference is collected. The monthly invoice marker closes adjustments. Financial settlement does not extend retention of the learner's replay or the seven-day fingerprint.
+
+Under D-30 and D-41, account export and erasure cover the personal conversation and replay binding. The independent financial rows have no learner identifier. They stay outside personal exports and survive erasure until the financial retention job removes them.

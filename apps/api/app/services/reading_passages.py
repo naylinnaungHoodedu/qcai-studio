@@ -12,7 +12,7 @@ _PUBLICATION = re.compile(
     r"editors?|authored|edition|corpus|submissions?|committee)\b", re.I)
 _TOPIC = re.compile(
     r"\b(?:QUBISS|COINCIDE|MME[- ]?[CP]|QGShap|QuCoWE|QDM(?:-\w+)?|Q-ALM|"
-    r"D-Wave|Majorana|Grover|Shor|MIMIC-III|hypotension|few[- ]shot|drug discovery|"
+    r"IBM\s+Condor|Quantinuum\s+Helios|D-Wave|Majorana|Grover|Shor|MIMIC-III|hypotension|few[- ]shot|drug discovery|"
     r"industrial revolution|Industry [45]\.0|blockchain)\b", re.I)
 _REFERENCE = re.compile(r"\b(?:it|its|they|their|them|that (?:chapter|paper|passage|volume|study)|"
                         r"the (?:volume|paper)|follow[- ]on)\b", re.I)

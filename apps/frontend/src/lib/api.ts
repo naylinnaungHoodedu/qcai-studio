@@ -1,6 +1,6 @@
+import { clearTutorSession, type TutorSubmissionPayload } from "./tutor-submission";
 import {
   AuthAction,
-  AssistantChatMessage,
   AssistantChatResponse,
   AuthSession,
   ArenaLeaderboardEntry,
@@ -40,7 +40,7 @@ import {
   UserProfile,
 } from "@/lib/types";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
-import { describeApiError } from "@/lib/api-errors";
+import { ApiError, describeApiError } from "@/lib/api-errors";
 import { AUTH_CSRF_COOKIE_NAME, AUTH_CSRF_HEADER, AUTH_TOKEN_COOKIE_NAME } from "@/lib/auth";
 
 const DEFAULT_PRODUCTION_API_BASE_URL = "https://api.qantumlearn.academy";
@@ -194,7 +194,8 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
     } catch {
       // Keep the status-based fallback when the error body is not JSON.
     }
-    throw new Error(detail);
+    const terminal = response.status === 503 && response.headers.get("X-Tutor-Submission-Status") === "new-submission-required";
+    throw new ApiError(response.status, detail, terminal);
   }
 
   return response.json() as Promise<T>;
@@ -268,16 +269,10 @@ export async function askQuestion(
   });
 }
 
-export async function chatWithTeachingAssistant(payload: {
-  message: string;
-  thread_id?: string | null;
-  lesson_slug?: string | null;
-  page_path?: string | null;
-  history?: AssistantChatMessage[];
-  top_k?: number;
-}): Promise<AssistantChatResponse> {
+export async function chatWithTeachingAssistant(payload: TutorSubmissionPayload, submissionKey?: string): Promise<AssistantChatResponse> {
   return apiFetch<AssistantChatResponse>("/assistant/chat", {
     method: "POST",
+    headers: submissionKey ? { "Idempotency-Key": submissionKey } : undefined,
     body: JSON.stringify({
       message: payload.message,
       thread_id: payload.thread_id ?? null,
@@ -351,30 +346,38 @@ export async function fetchMe(): Promise<UserProfile> {
 }
 
 export async function registerAccount(email: string, password: string): Promise<AuthSession> {
-  return apiFetch<AuthSession>("/auth/register", {
+  const result = await apiFetch<AuthSession>("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  clearTutorSession();
+  return result;
 }
 
 export async function loginAccount(email: string, password: string): Promise<AuthSession> {
-  return apiFetch<AuthSession>("/auth/login", {
+  const result = await apiFetch<AuthSession>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  clearTutorSession();
+  return result;
 }
 
 export async function logoutAccount(): Promise<AuthAction> {
-  return apiFetch<AuthAction>("/auth/logout", {
+  const result = await apiFetch<AuthAction>("/auth/logout", {
     method: "POST",
   });
+  clearTutorSession();
+  return result;
 }
 
 export async function deleteAccount(password: string): Promise<AuthAction> {
-  return apiFetch<AuthAction>("/auth/account", {
+  const result = await apiFetch<AuthAction>("/auth/account", {
     method: "DELETE",
     body: JSON.stringify({ password }),
   });
+  clearTutorSession();
+  return result;
 }
 
 export async function postAnalyticsEvent(
@@ -442,8 +445,8 @@ export async function fetchPublicWebVitalsSummary(): Promise<PublicWebVitalSumma
   });
 }
 
-export async function fetchServiceHealth(): Promise<ServiceHealth> {
-  return apiFetch<ServiceHealth>("/health", { cacheMode: "public" });
+export async function fetchServiceHealth(cacheMode: "public" | "private" = "public"): Promise<ServiceHealth> {
+  return apiFetch<ServiceHealth>("/health", { cacheMode });
 }
 
 export async function submitSupportRequest(payload: {
