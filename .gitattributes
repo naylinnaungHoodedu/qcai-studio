@@ -23,3 +23,4 @@ docs/architecture/phase8-implementation-spec.md text eol=lf
 docs/evaluation/phase8/erasure_proof_v1.json text eol=lf
 # Phase 11: the spec stays LF in every checkout.
 docs/architecture/phase11-implementation-spec.md text eol=lf
+docs/architecture/phase12-implementation-spec.md text eol=lf

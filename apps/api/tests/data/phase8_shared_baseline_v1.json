@@ -5822,6 +5822,22 @@
       "public descriptions do not promise grounded, cited or model-generated Q&A": "891ad67a2178eb181016ebd08d67e581be73c9e98d5850351ef418d58d6e5ca8",
       "a withheld history answer is shown as a muted notice": "e30de2052348f18d486226b7339ac1b97efec6633db9aff8369786c493dc9b6d",
       "only the Claude tutor label and its description use grounded on answer surfaces": "a408090cde1ec330061001fafa94b4dfff24cb8dc0211ddd921d0f13ee4e8582"
+    },
+    "test_phase12_docs.py": {
+      "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
+      "SPEC": "52a29aff15a54604e1763f1db239ffe19e3c288b0987b3efb7849aa2d787e2fc",
+      "STRATEGY": "0893825c530b282c2fb9d5df3d28b39b6490aca537e5ac5aa00426dd943c9e8c",
+      "STRATEGY_HEADING": "5822413878cc02ce0e8bf1e92e5e5cfadca238e644854d0488dbae3f7bfabaa6",
+      "MAP_HEADER": "4f737289c4ef77b5919ab296c3cd2219cb0978bd437b3073997a296380568e5a",
+      "PLAN_ITEMS": "3bae525f1f4249ac71b468981a28792c7155fa8b60f1b3dd0149fffdc5de9325",
+      "HAND_BACK_FIELDS": "3bbe8ae26510fd7be52aa62133280587bc3d31432ffb539b21d17136830db679",
+      "_table": "8ec6e4c306294cd4b30dd7970ebe0502dfa35792f259402762dbbe5cd82ba458",
+      "test_phase12_entry_spec_has_all_sections_and_one_review_register": "8053b504a682c44c266f7fc6f5fd8c3c4559d37432b01890ade14635db348edf",
+      "test_phase12_entry_sli_inventory_matches_the_shipped_operations_contract": "0c07e9e5e823ecc94345c130c437ecd709e07a77ca1f3a48d0c5e1c408199a25",
+      "test_phase12_acceptance_map_matches_strategy_and_identifies_deferred_evidence": "a69ee486457a55177520f63af5b6e3a32fa514244b4647ab09419d322b330a03",
+      "test_phase12_defaults_and_deferred_items_have_distinct_contiguous_ids": "dbc19c718bb83f24f261f4f7fcad03a1676ae35b2fc77bb0271afb8c10742113",
+      "test_phase12_handback_requires_all_fields_in_order": "47fe8e1a7066ba6f1974fbf4c573726d1002f8fab56bc24429d34acf92ffdbf1",
+      "test_phase12_entry_keeps_production_acceptance_open": "82cb09007c779817e2cafadb3b60fc7fc0f776fec8494988567dffa2e1419dec"
     }
   },
   "removed_on_main": [],

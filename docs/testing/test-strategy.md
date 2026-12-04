@@ -603,3 +603,44 @@ Every test below is mapped to its module and AC in the module list and AC table 
 | the Codex review fixes (SC-11E-49 to SC-11E-54) and their recheck | One hundred and three, each alone, against `apps/api/tests/test_deployment_pipeline.py` with `apps/api/tests/test_rollback_by_digest.py`, or the lock tests. The gate: each v0.1 and v1 check removed (builder, predicate, subject digest and name, one source, step-image digest, git digest keys, configuration repository and ref, substitutions, build id, archive with a repository configuration), the two-statement checks (one build, source, archive, digest), a repeated format, two formats in one entry, the entry kind, the digest to compare, the image not passed, the reason reported. The plan and record commands without the selection; the registry check; the trailing, middle and unknown-digest stops; the skipped and current names; attempts and kind by what serves; the failed traffic read; the exclusive creation and the microsecond; the interpreter and pip checks. Added by the recheck: the six checks it found unguarded (the three exception classes of a failed read, subjects of both services, the subject tag, `git+` of the configuration repository, the 0% route), each stated-evidence check (substitutions, project id and number, invocation, trigger, the four `image_summary` fields), each shape check of a describe output, and what is known to serve. The first run of each set left three and two, then killed by added assertions | the twenty new tests |
 
 **Exit gate.** The Phase 11 exit needs every AC from AC-11-1 to AC-11-8 to pass and the SLOs, runbooks and RACI to be filed (plan Phase 11 P: "AC-11-1 to AC-11-8 passed; SLOs, runbooks, RACI filed."). Phase 11 entered with its preconditions and holds unmet (DI-149, P2-12-D-10). The exit is not passed.
+
+## Phase 12 acceptance map (plan Phase 12 J and K)
+
+These observations and mutations define the acceptance work. At branch entry the runtime mechanisms require implementation. The inherited tests establish their own contracts.
+
+| Item | Mechanism | Required observation | Mutation to detect | Deferred evidence |
+|---|---|---|---|---|
+| AC-12-1 | Shadow isolation | Compare learner bodies across shadow modes and require 0% learner traffic on the shadow plan. | A routed shadow request or exposed shadow text must fail. | DI-403 |
+| AC-12-2 | Breach and rollback record | Inject a candidate breach into a matched window and require one eligible incumbent target with both digests and commits recorded. | A missing incumbent, unsafe API mode or omitted digest must prevent an executable-looking rollback plan. | DI-404, DI-414 |
+| AC-12-3 | Containment under kill switches | Cover every contained answer route and shadow path; exercise each existing grounded-provider gate with a fake client. Record delivered paths on which a switch is vacuous. | A delivered generated answer after a supported kill switch, or a relaxation of V1, must fail. | DI-408, DI-418 |
+| AC-12-4 | Model re-commissioning | Simulate a provider model change; verify alpha and beta multiplication by 0.3, the cap at C, X5 elevation and the shadow-only gate while 40 of 50 items are available. | Removing either the changed-model cap or the golden-set target check must permit a forbidden promotion in the test. | DI-409, DI-419 |
+| AC-12-5 | Independent quarterly X6 audit | Reconcile every X6-selected delivery exactly once within UTC quarter boundaries. Report X5 and excluded Claude deliveries separately and reject a non-independent reviewer. | Dropping a draw or accepting the author as reviewer must fail. | DI-406 |
+| AC-12-6 | Refresh and historical citations | Require two independent approvals and rights review; resolve stored citations to the original span after changed and removed material in a new manifest. | Replacing or discarding the earlier binding, or accepting duplicate approval identities, must fail. | DI-410 |
+| J-shadow | Shadow evidence | Require a shadow record and unchanged learner output with the tutor off. | Leaking the shadow record into the learner body must fail. | DI-403 |
+| J-soak | Canary soak | Inject a clock and counts at both boundaries, with an inconclusive rollback after the seven-day deadline. | Checking time or volume alone must fail. | DI-403 |
+| J-smoke | Public post-release smoke | Exercise the public out-of-scope abstentions and provenance of every prompt; check the three D-29 conditions independently. | Accepting a missing cap check or treating generated Claude text as verified must fail. | DI-412 |
+| J-drills | Injected failures | Exercise provider outage, retrieval failure, V2-panel loss, ledger write failure and an SLI breach in process with tutor mode off. | An unverified delivery or a drill record lacking its observed outcome must fail. | DI-405 |
+| G | Expand-only migration window | Exercise the previous application's database contract on both dialects and reject contracting changes. | A narrowing or destructive migration admitted to a canary must fail. | DI-415 |
+| H | Product opt-in and fixture boundaries | Use synthetic cohort membership, verify research consent stays separate and reject non-public probes and missing per-image scan evidence. | Admitting held enrolment or an unapproved fixture must fail. | DI-407, DI-403 |
+| I | Comparative SLIs | Read the Phase 11 catalogue and compare the same SLI in the same time window across both named revisions. | Treating absent observations as a pass must fail. | DI-414 |
+| L | Two-rollback freeze | Freeze new canaries after two consecutive rollbacks on the same service until a dated clearing record. | A counter that crosses services, or a freeze that blocks a rollback, must fail. | DI-402 |
+| D5 | Section 15 re-commissioning | List every covered row, rerun repository-backed production-group checks and identify the evidence owner for deferred rows. | An omitted retest or silent promotion through a deferred row must fail. | DI-409 |
+
+The following inherited tests establish prerequisites. Each Phase 12 observation in the preceding table requires its own implementation and regression evidence.
+
+| Criterion | Inherited test under `apps/api/tests/` | Scope at entry |
+|---|---|---|
+| AC-12-1 | `test_phase3_acceptance.py::test_ac_3_6_in_shadow_the_learner_response_is_byte_identical_to_the_legacy_contained_answer_and_a_shadow_record_exists` | Existing in-process shadow isolation |
+| AC-12-2 | `test_slo_report.py::test_report_names_both_revisions_and_commits` | Identity of both sides in the supplied report |
+| AC-12-3 | `test_phase5_acceptance.py::test_ac_5_6_a_mid_response_loss_and_each_kill_switch` | Existing gateway switches and loss during response |
+| AC-12-4 | `test_phase9_acceptance.py::test_ac_9_5_a_model_version_change_deflates_caps_at_c_and_raises_x5_until_the_golden_regression_passes` | Existing model-change cap, deflation and audit escalation |
+| AC-12-5 | `test_phase6_acceptance.py::test_ac_6_2_one_thousand_synthetic_deliveries_draw_33_to_69_and_a_same_seed_replay_draws_identical_ids` | Reproducibility of the underlying draw |
+| AC-12-6 | `test_phase2_acceptance.py::test_ac_2_3_every_stored_citation_resolves` | Existing citation resolver before a refresh |
+
+### Phase 12 test files
+
+| Test module | Coverage |
+|---|---|
+| `test_phase12_docs.py` | Compares the implementation specification with this acceptance map, checks the measured package catalogue, verifies decision and deferred-item rows, and protects the distinction between repository checks and production evidence. |
+
+**Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.
