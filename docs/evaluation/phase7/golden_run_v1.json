@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-04T04:45:04+00:00",
- "commit": "4ad030701fead7dc6b34e57c08cda47a05bf35f8",
+ "created_at": "2026-12-04T12:54:11+00:00",
+ "commit": "a849daa5eb37e64495cd6e68fcb46e3a142a89a0",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -612,7 +612,7 @@
    "apps/api/app/services/ranking/trust.py": "400c9c4d1b59c5771e760b5154ce597f5fcca4773a0ea4e399c146e9f22389d6",
    "apps/api/app/services/ranking/types.py": "c6b5924d928108b6754e60389df31d39e527b9eb3447f4aac23ad2e737dcbd21",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
-   "apps/api/app/services/reading_passages.py": "ae9d79c2c14fde912b21ac0df1ed9547b56308cb0002498773909c43993be861",
+   "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
    "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
    "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
    "apps/api/app/services/retrieval_legacy_p1.py": "d83c988921a832379001ef1dacfb433938f12ca1c4ff13bc6b3af6b0c5660ec1",
@@ -709,6 +709,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "b8c5bf34df7fb8c50ca1323d70efc8429fa7fff323bdf92e4fc87e48261b866b"
+  "sha256": "619e3d895a2b49453e247bb4812ccedfe1702d2744feeb54bd4589fad9407f64"
  }
 }
