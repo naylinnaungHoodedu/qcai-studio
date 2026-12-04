@@ -1,5 +1,5 @@
 """The source-fidelity check over the 12 tracked DOCX (plan F-7 "Remedy: source-fidelity CI check"; plan Phase 7 P (R-18);
-Phase 11 task 3 and AC-11-3, slice 11-B; Phase 7 spec 4.12; PD-49, PD-99).
+Phase 11 task 3 and AC-11-3, slice 11-B; Phase 7 spec 4.12; PD-49, PD-99, PD-100, PD-101).
 
 Run: python scripts/check_source_fidelity.py --write docs/evaluation/phase11/source_fidelity_report_v2.json
      python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json
@@ -46,14 +46,50 @@ drawing, equation, struck or hidden run) inside a bound sentence or registered c
 other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register names, "present"/"absent",
 "bound"/"not bound", block hashes and the candidates' cell and paragraph counts. Engineering edits no DOCX (D-16, D-31).
 "registered_checks" is "match" when every entry and pin matches; "ac_11_3" stays "pending", and "ac_11_3_open" names what
-AC-11-3 still needs.
-Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, or a
-register location that is not found or not unique; 7 mismatches under --require-zero.
+AC-11-3 still needs. The report's "inventory" block holds every count of the numeric inventory below (statuses, forms,
+kinds, DI-105's numeric cells and text items apart, images, and the out-of-scope counts); it never refuses content.
+
+The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phase11/numeric_inventory_v1.json):
+     python scripts/check_source_fidelity.py --require-inventory-current [--base-ref FETCH_HEAD]   (a CI step since 11-B)
+     python scripts/check_source_fidelity.py --write-inventory --authority <decision id>          (after review only)
+- reading: every w:p of the main document once, with visible_text's reading (hidden runs in, tracked deletions out,
+  insertions in) and OPAQUE removed, so hidden and struck runs count; a paragraph or content control in a table cell (at
+  any depth) is a "cell" token's, every other one a "body" token's;
+- the token (PD-100): an optional sign ("-" or U+2212, not after a word character or ")"), a number with optional thousands
+  separators and dotted parts, then optionally "%", " percent", " per cent" or " percentage point(s)"; listed when it has a
+  dot, a thousands separator or a percent expression, as its exact string, with form decimal, percent, thousands or dotted
+  (two or more dots: "5.0.1" and a footnote-glued "0.828.1" alike). Bare integers, number words, fractions, superscript
+  digits, automatic list numbers and images are out (counted in the report);
+- the allow-list: a part whose content type is not main document, styles, settings, webSettings, numbering, fontTable,
+  fonts, theme, core or extended properties or PNG is exit 2 whether or not it holds a digit (header, footer, notes,
+  comments, glossary, chart, SmartArt, embedded workbook or object, altChunk, another image type), and so is a body element
+  outside visible_text's vocabulary (an equation, text box, AlternateContent, object, altChunk, symbol, note reference), a
+  drawing that is not a picture or whose alt text holds a digit, and a VML pict other than the bare horizontal-rule rect.
+  R-18 reads headers and notes for terms and phrases, which needs no location; the inventory has no identity rule there;
+- identity: per DOCX an ordered list of tokens, each with kind, heading-trail hash (the Heading 1-4 text above, masked),
+  context hash (the paragraph; for a cell also its table's header row, the row's key cell, the column label, the cell's
+  text and the nearest non-empty paragraphs before and after the table; masked: listed tokens as "#"), occurrence, form,
+  value and status; each PNG part's sha256. Only hashes, values and ordinals are stored, never DOCX text. A changed value,
+  sign, unit, neighbour word, order, heading or caption is drift; NOT_DRIFT names what the identity cannot see;
+- status (PD-101), derived, never hand-set: "registered_match" when the token is exactly the cell of a number entry or
+  exactly a figure slot of a bound statement (a footnote glued after the slot's figure ignored) and that entry matches;
+  "known_mismatch_candidate" in a DI-105 numeric candidate's cell; else "unverified";
+- the gate: exit 8 when the committed inventory differs from a fresh run (identities only are named), when an earlier
+  "changes" entry was edited or removed, when an identity changed since --base-ref without a later "changes" entry naming
+  it, or when the base holds an inventory and head does not. A base without one passes with "no base inventory at <ref>:
+  append-only not checked" (the 11-B pull request itself); on a push to main the base is main itself (vacuous). Exit 2 for
+  an unknown ref, an unreadable git object, a missing inventory with no base copy, a malformed inventory, register or base,
+  and a refused part or element. --write-inventory appends {authority, identities} to "changes"; the authority id is
+  checked for form only, so review of the diff is the control (the author of a bad change could rewrite the inventory).
+Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, a
+register location that is not found or not unique, or a refused part or element; 7 mismatches under --require-zero; 8 the
+numeric inventory is not current or not append-only.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 from decimal import Decimal
 import hashlib
 import json
@@ -107,7 +143,6 @@ UNSEEN_RUN = HIDDEN_RUN | {"strike", "dstrike"}
 # What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105, DI-179). Register v2 is
 # built (11-B C6); the items 11-B builds later leave this list in the commit that builds them.
 AC_11_3_OPEN = (
-    "the inventory gate (11-B C7)",
     "check_source_fidelity.py --require-zero as a CI step (11-B C8; DI-105)",
     "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included (DI-105, DI-179)",
 )
@@ -340,6 +375,11 @@ def row_key(entry: dict, source: Source) -> dict[str, str]:
 
 def number_cell(entry: dict, source: Source) -> str:
     """The text of a number entry's cell: the row of its key cells, the column of its label, in its located table."""
+    return source.cell(number_tc(entry, source))
+
+
+def number_tc(entry: dict, source: Source):
+    """The w:tc element of a number entry's cell (number_cell reads its text; the inventory marks its token)."""
     key = list(row_key(entry, source).values())
     spec = source.tables[entry["location"]["table"]]
     rows = _table_rows(source, source.located_tables[spec["id"]])
@@ -351,7 +391,7 @@ def number_cell(entry: dict, source: Source) -> str:
     matched = [row for row in rows[1:] if [source.cell(row.cells[index]._tc) for index in columns] == key]
     if len(matched) != 1:
         raise FidelityError(f"{entry['id']}: {len(matched)} rows hold its key")
-    return source.cell(matched[0].cells[column]._tc)
+    return matched[0].cells[column]._tc
 
 
 def check_entry(entry: dict, source: Source) -> dict:
@@ -579,6 +619,20 @@ def check_register(register: dict) -> None:
             raise FidelityError(f"{entry['id']}: an index location is register v1's")
 
 
+def candidate_tcs(candidate: dict, source: Source) -> list:
+    """The w:tc elements of a numeric candidate's column below the header row of its located table; a label that is
+    missing or repeated, or a table without a data row, is exit 2."""
+    locator = candidate["locator"]
+    rows = _table_rows(source, source.located_tables[locator["table"]])
+    header = [source.cell(cell._tc) for cell in rows[0].cells]
+    if header.count(locator["column_label"]) != 1 or len(rows) < 2:
+        raise FidelityError(f"candidate {candidate['id']}: its column resolves to no current cell")
+    column = header.index(locator["column_label"])
+    if any(len(row.cells) <= column for row in rows[1:]):
+        raise FidelityError(f"candidate {candidate['id']}: its column resolves to no current cell")
+    return [row.cells[column]._tc for row in rows[1:]]
+
+
 def resolve_candidates(register: dict, sources: dict) -> list[dict]:
     """DI-105's candidates, located and counted, never valued (Q-11 answers stay the Content Owner's). A numeric candidate
     is a column of a registered table by its label; a text candidate is one body paragraph by its anchor. A locator that
@@ -590,11 +644,7 @@ def resolve_candidates(register: dict, sources: dict) -> list[dict]:
         if source is None or not str(candidate.get("di", "")).startswith("DI-"):
             raise FidelityError(f"candidate {candidate.get('id')}: needs a registered DOCX and a DI reference")
         if candidate.get("kind") == "number" and set(locator) == {"table", "column_label"} and locator["table"] in source.located_tables:
-            rows = _table_rows(source, source.located_tables[locator["table"]])
-            header = [source.cell(cell._tc) for cell in rows[0].cells]
-            if header.count(locator["column_label"]) != 1 or len(rows) < 2:
-                raise FidelityError(f"candidate {candidate['id']}: its column resolves to no current cell")
-            resolved.append({"id": candidate["id"], "kind": "number", "di": candidate["di"], "cells": len(rows) - 1})
+            resolved.append({"id": candidate["id"], "kind": "number", "di": candidate["di"], "cells": len(candidate_tcs(candidate, source))})
         elif candidate.get("kind") == "text" and set(locator) == {"anchor"}:
             found = anchored(source, locator["anchor"])
             if len(found) != 1:
@@ -603,6 +653,616 @@ def resolve_candidates(register: dict, sources: dict) -> list[dict]:
         else:
             raise FidelityError(f"candidate {candidate.get('id')}: malformed locator")
     return resolved
+
+
+# ===================================================================== the numeric inventory (11-B C7; E11, PD-100, PD-101)
+
+# PD-100, the in-scope numeric token: an optional sign ("-" or U+2212, not after a word character or ")"), a number with
+# optional thousands separators and dotted parts, then optionally "%", " percent", " per cent" or " percentage point(s)".
+# It is listed when it has a dot, a thousands separator or a percent expression, as its exact string, sign included.
+TOKEN = re.compile(r"(?P<sign>(?<![\w)])[-\u2212])?(?<![0-9])"
+                   r"(?P<number>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+)*)(?![0-9])"
+                   r"(?P<percent>[ \u00a0]?%|\s+(?i:percentage\s+points?|percent|per\s+cent)(?!\w))?")
+TOKEN_FORMS = ("decimal", "percent", "thousands", "dotted")
+TOKEN_KINDS = ("body", "cell")
+TOKEN_STATUSES = ("registered_match", "known_mismatch_candidate", "unverified")
+TOKEN_KEYS = frozenset({"id", "kind", "trail", "context", "occurrence", "form", "value", "status"})
+# Out of the token, counted in the report's inventory block (never listed): digit runs outside a listed token (bare
+# integers, also inside words), cardinal number words, fractions, superscript digits (exponents and note marks alike),
+# automatic list numbers (paragraphs with a numbering property) and images (PNG parts, hashed in the inventory, not read).
+NUMBER_WORDS = re.compile(r"(?<!\w)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
+                          r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+                          r"|hundred|thousand|million|billion|trillion)(?!\w)", re.IGNORECASE)
+FRACTIONS = re.compile(r"(?<![0-9])[0-9]+/[0-9]+(?![0-9])|[\u00bc-\u00be\u2150-\u215e]")
+SUPERSCRIPT_DIGITS = re.compile(r"[\u00b2\u00b3\u00b9\u2070\u2074-\u2079]")
+EXIT_INVENTORY = 8
+DEFAULT_INVENTORY = REPO_ROOT / "docs" / "evaluation" / "phase11" / "numeric_inventory_v1.json"
+INVENTORY_RECORD = "qcai-numeric-inventory"
+INVENTORY_FORMAT_VERSION = 1
+# --authority: a recorded decision id (checked for form only; review of the diff is the control, PD-101).
+AUTHORITY = re.compile(r"(?:P[0-9]+(?:-[0-9]+)?-D|PD|DI|D)-[0-9]+")
+# The parts a tracked DOCX may hold, by content type; any other part is refused whether or not it holds a digit (a header,
+# footer, footnotes, endnotes, comments, glossary, chart, SmartArt, embedded workbook or object, altChunk, another image
+# type): the inventory has no identity rule for a token there, so it stops instead of passing it (R-18 reads headers and
+# notes for terms and phrases, which needs no location).
+_CT = "application/vnd.openxmlformats-officedocument."
+ALLOWED_PARTS = frozenset({
+    _CT + "wordprocessingml.document.main+xml", _CT + "wordprocessingml.styles+xml", _CT + "wordprocessingml.settings+xml",
+    _CT + "wordprocessingml.webSettings+xml", _CT + "wordprocessingml.numbering+xml", _CT + "wordprocessingml.fontTable+xml",
+    _CT + "obfuscatedFont", "application/x-font-ttf", _CT + "theme+xml",
+    "application/vnd.openxmlformats-package.core-properties+xml", _CT + "extended-properties+xml", "image/png"})
+PICTURE_URI = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+_WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_PIC = "{http://schemas.openxmlformats.org/drawingml/2006/picture}"
+_V = "{urn:schemas-microsoft-com:vml}"
+# The body elements the inventory reads (visible_text's vocabulary); "drawing" and "pict" are checked on their own.
+READ = frozenset({"p", "r", "t", *RUN_CHARACTERS, *TRANSPARENT})
+# Stated in the inventory, PD-100 and DI-179: what the ordered identity cannot see.
+NOT_DRIFT = (
+    "an inserted paragraph without a listed token (a trade-off; directly beside a table it changes the table's context and is drift)",
+    "a move past paragraphs without a listed token only, under the same heading",
+    "a moved or swapped heading that is not in a Heading 1-4 style",
+    "a swap of table captions that are neither the nearest non-empty paragraph before nor after the table",
+    "a change to anything outside the token: bare integers, number words, fractions, superscript digits, list numbers "
+    "(counted in the report, not listed) and the content of images (each PNG part is hashed, so a changed, added or removed "
+    "image is drift, but its figures are unread)",
+)
+
+
+def token_form(match: re.Match) -> str | None:
+    """The listed token's form, or None for a bare integer (not listed)."""
+    number = match.group("number")
+    if match.group("percent"):
+        return "percent"
+    if number.count(".") >= 2:
+        return "dotted"  # a version-like "5.0.1" and a footnote-glued "0.828.1" look alike: both listed whole
+    if "," in number:
+        return "thousands"
+    return "decimal" if "." in number else None
+
+
+def listed_tokens(text: str) -> list[tuple[int, int, str, str]]:
+    """(start, end, exact string, form) of every listed token of the text, in order."""
+    return [(match.start(), match.end(), match.group(), form) for match in TOKEN.finditer(text) if (form := token_form(match))]
+
+
+def masked(text: str) -> str:
+    """A context without its figures: every listed token as "#", NFC, whitespace as single spaces."""
+    replaced = TOKEN.sub(lambda match: "#" if token_form(match) else match.group(), text)
+    return " ".join(unicodedata.normalize("NFC", replaced).split())
+
+
+def _digest(value) -> str:
+    return canonical_sha256(value)[:32]
+
+
+def token_id(kind: str, trail: str, context: str, occurrence: int) -> str:
+    return canonical_sha256([kind, trail, context, occurrence])[:16]
+
+
+def inventory_text(element, styles: dict) -> str:
+    """A paragraph's or cell's text as the inventory reads it: visible_text with hidden runs and tracked changes accepted
+    (insertions in, deletions out), OPAQUE removed, so hidden and struck runs count."""
+    return visible_text(element, hidden=True, styles=styles).replace(OPAQUE, "")
+
+
+def _label(element) -> str:
+    local = element.tag.rsplit("}", 1)[-1]
+    return f"{element.prefix}:{local}" if element.prefix else local
+
+
+def refused_part(document) -> str | None:
+    """The first part outside ALLOWED_PARTS, by content type and part name (never its content)."""
+    for part in document.part.package.iter_parts():
+        if part.content_type not in ALLOWED_PARTS:
+            return f"refused part: {part.content_type} ({part.partname})"
+    return None
+
+
+def refused_element(element) -> str | None:
+    """The first body element the inventory cannot read: an equation, text box, AlternateContent, object, altChunk, symbol,
+    note reference or any element not named in READ; a drawing that is not a picture or whose alt text holds a digit; a
+    VML pict that is not the bare horizontal-rule rect. Properties and tracked deletions are not content."""
+    for child in element.iterchildren():
+        if not isinstance(child.tag, str):
+            continue
+        name = _name(child)
+        if name in SILENT or name == "sectPr" or name.endswith(("RangeStart", "RangeEnd")):
+            continue
+        if name == "drawing":
+            refused = _refused_drawing(child)
+        elif name == "pict":
+            refused = None if _is_rule(child) else "refused element: w:pict (a VML shape or text box)"
+        elif name in READ:
+            refused = refused_element(child)
+        else:
+            refused = f"refused element: {_label(child)}"
+        if refused:
+            return refused
+    return None
+
+
+def _refused_drawing(drawing) -> str | None:
+    frames = [child for child in drawing.iterchildren() if isinstance(child.tag, str)]
+    if not frames or any(frame.tag not in (_WP + "inline", _WP + "anchor") for frame in frames):
+        return "refused element: w:drawing (not an inline or anchored picture)"
+    data = list(drawing.iter(_A + "graphicData"))
+    if not data or any(item.get("uri") != PICTURE_URI for item in data):
+        return "refused element: w:drawing (a chart, diagram, shape or other graphic, not a picture)"
+    inside = [element for element in drawing.iter() if element is not drawing and isinstance(element.tag, str)]
+    if any(element.tag.startswith(_W) or element.tag == _A + "t" for element in inside):
+        return "refused element: w:drawing (text inside a drawing)"
+    for properties in drawing.iter(_WP + "docPr", _PIC + "cNvPr"):
+        if any(re.search(r"\d", properties.get(attribute) or "") for attribute in ("descr", "title")):
+            return "refused element: picture alt text holds a digit"
+    return None
+
+
+def _is_rule(pict) -> bool:
+    """The one VML form read: a pict holding only a v:rect without children (a horizontal rule)."""
+    children = [child for child in pict.iterchildren() if isinstance(child.tag, str)]
+    return (len(children) == 1 and children[0].tag == _V + "rect"
+            and not any(isinstance(grandchild.tag, str) for grandchild in children[0].iterchildren()))
+
+
+def heading_levels(document) -> dict[str, int]:
+    """Per paragraph style id, its level when the style is named "heading 1" to "heading 4"."""
+    levels = {}
+    for style in document.styles.element.iterchildren(_W + "style"):
+        name = style.find(_W + "name")
+        found = re.fullmatch(r"heading ([1-4])", (name.get(_W + "val") or "").strip().lower()) if name is not None else None
+        if found and style.get(_W + "type") == "paragraph":
+            levels[style.get(_W + "styleId")] = int(found.group(1))
+    return levels
+
+
+def _nearest(element, name: str):
+    return next((above for above in element.iterancestors() if _name(above) == name), None)
+
+
+def _same(element, items) -> int:
+    found = [index for index, item in enumerate(items) if item is element]
+    if len(found) != 1:
+        raise FidelityError("a table, row or cell the inventory cannot place")
+    return found[0]
+
+
+def statement_figure_spans(entry: dict, source: Source) -> list[tuple[int, int]]:
+    """The figure slots of a bound statement in its anchored paragraph, as (start, end) in the inventory's reading of it
+    (OPAQUE removed)."""
+    paragraph = source.located_paragraphs[entry["location"]["paragraph"]]
+    text = visible_text(paragraph, styles=source.styles)
+    statement = [resolve_slot(item, entry, source.entries) for item in entry["statement"]]
+    pattern = statement_pattern(statement)
+    spans = []
+    for found in re.finditer(_whole_term(statement[0]), text, re.IGNORECASE):
+        matched = pattern.match(text, found.start())
+        if matched is not None:
+            spans += [(matched.start(group) - text.count(OPAQUE, 0, matched.start(group)),
+                       matched.end(group) - text.count(OPAQUE, 0, matched.end(group))) for group in range(1, len(matched.groups()) + 1)]
+    return spans
+
+
+def status_marks(register: dict, sources: dict) -> dict[str, dict]:
+    """PD-101, per registered DOCX: the cells and statement figure slots whose token is "registered_match" (only while the
+    entry matches) and the numeric candidates' cells ("known_mismatch_candidate"). Elements are held, so their ids stay
+    theirs while the marks live."""
+    marks = {}
+    for name, source in sources.items():
+        cells, spans = {}, {}
+        for entry in source.entries.values():
+            try:
+                matched = check_entry(entry, source)["match"]
+            except MovedLocation:
+                matched = False
+            if not matched:
+                continue
+            if entry["kind"] == "number":
+                cell = number_tc(entry, source)
+                cells[id(cell)] = (cell, "registered_match")
+            elif entry["kind"] == "bound_statement":
+                paragraph = source.located_paragraphs[entry["location"]["paragraph"]]
+                spans.setdefault(id(paragraph), (paragraph, []))[1].extend(statement_figure_spans(entry, source))
+        for candidate in register["candidates"]:
+            if candidate["docx"] == name and candidate["kind"] == "number":
+                for cell in candidate_tcs(candidate, source):
+                    cells.setdefault(id(cell), (cell, "known_mismatch_candidate"))
+        marks[name] = {"cells": cells, "spans": spans}
+    return marks
+
+
+def _token_status(start: int, end: int, value: str, text: str, paragraph, cell, marks: dict | None, styles: dict) -> str:
+    if marks is None:
+        return "unverified"
+    if cell is not None and id(cell) in marks["cells"]:
+        held, status = marks["cells"][id(cell)]
+        if held is cell and (status != "registered_match" or inventory_text(cell, styles).strip() == value):
+            return status
+    held = marks["spans"].get(id(paragraph))
+    if held is not None and held[0] is paragraph:
+        # A figure slot exactly; a footnote number glued after the statement's full stop ("0.40.1") is ignored.
+        if any(start == slot_start and (end == slot_end or re.fullmatch(r"\.[0-9]+", text[slot_end:end]))
+               for slot_start, slot_end in held[1]):
+            return "registered_match"
+    return "unverified"
+
+
+def read_inventory_document(document, styles: dict, marks: dict | None) -> tuple[list[dict], dict[str, int]]:
+    """The listed tokens of one DOCX in document order, each with its identity (kind, heading-trail hash, context hash,
+    occurrence), form, value and derived status; and its out-of-scope counts. Each w:p is read once: a body paragraph or
+    one inside a content control is "body", one in a table cell (of any depth) "cell". Text in a paragraph nested in
+    another paragraph (a text box) is never read here; refused_element stops the gate before that."""
+    levels = heading_levels(document)
+    trail: dict[int, str] = {}
+    tables: dict[int, tuple] = {}
+    tokens: list[dict] = []
+    counts = dict.fromkeys(("bare_integers", "number_words", "fractions", "superscript_digit_runs", "superscript_digit_characters",
+                            "list_numbered_paragraphs"), 0)
+    for paragraph in document.element.body.iter(_W + "p"):
+        if _inside(paragraph, "p"):
+            continue
+        text = inventory_text(paragraph, styles)
+        cell = _nearest(paragraph, "tc")
+        level = levels.get(_style(paragraph, "pPr", "pStyle"))
+        if cell is None and level is not None:
+            trail = {key: value for key, value in trail.items() if key < level}
+            trail[level] = masked(text)
+        found = listed_tokens(text)
+        spans = [(start, end) for start, end, _, _ in found]
+        counts["bare_integers"] += sum(1 for run in re.finditer(r"[0-9]+", text)
+                                       if not any(start <= run.start() and run.end() <= end for start, end in spans))
+        counts["number_words"] += len(NUMBER_WORDS.findall(text))
+        counts["fractions"] += len(FRACTIONS.findall(text))
+        counts["superscript_digit_characters"] += len(SUPERSCRIPT_DIGITS.findall(text))
+        counts["superscript_digit_runs"] += sum(
+            1 for run in paragraph.iter(_W + "r") if not _inside(run, "del") and not _inside(run, "moveFrom")
+            and (align := run.find(f"{_W}rPr/{_W}vertAlign")) is not None and align.get(_W + "val") == "superscript"
+            and re.search(r"[0-9]", "".join(t.text or "" for t in run.iter(_W + "t"))))
+        counts["list_numbered_paragraphs"] += paragraph.find(f"{_W}pPr/{_W}numPr") is not None
+        if not found:
+            continue
+        kind = "body" if cell is None else "cell"
+        context = _digest(["body", masked(text)]) if cell is None else _digest(["cell", *_cell_context(cell, paragraph, styles, tables), masked(text)])
+        trail_hash = _digest(sorted(trail.items()))
+        for occurrence, (start, end, value, form) in enumerate(found):
+            tokens.append({"id": token_id(kind, trail_hash, context, occurrence), "kind": kind, "trail": trail_hash,
+                           "context": context, "occurrence": occurrence, "form": form, "value": value,
+                           "status": _token_status(start, end, value, text, paragraph, cell, marks, styles)})
+    return tokens, counts
+
+
+def _cell_context(cell, paragraph, styles: dict, tables: dict) -> list:
+    """A cell token's context: its table's header row, its row's key cell, its column's label, the cell's text and the
+    paragraph's place in it, and the nearest non-empty paragraphs before and after the table (all masked)."""
+    table = _nearest(cell, "tbl")
+    if id(table) not in tables:
+        rows = list(_visible_children(table, {"tr"}))
+        header = [masked(inventory_text(tc, styles)) for tc in _visible_children(rows[0], {"tc"})] if rows else []
+        container = next(above for above in table.iterancestors() if _name(above) in ("body", "tc"))
+        blocks = list(_visible_children(container, {"p", "tbl"}))
+        index = _same(table, blocks)
+        neighbours = []
+        for side in (reversed(blocks[:index]), blocks[index + 1:]):
+            neighbours.append(next((text for block in side if _name(block) == "p" and (text := masked(inventory_text(block, styles)))), ""))
+        tables[id(table)] = (table, header, *neighbours)
+    _, header, before, after = tables[id(table)]
+    cells = list(_visible_children(_nearest(cell, "tr"), {"tc"}))
+    column = _same(cell, cells)
+    in_cell = [item for item in cell.iter(_W + "p") if _nearest(item, "tc") is cell]
+    return [header, masked(inventory_text(cells[0], styles)), header[column] if column < len(header) else None,
+            masked(inventory_text(cell, styles)), _same(paragraph, in_cell), before, after]
+
+
+def media_parts(document) -> list[dict]:
+    """Each PNG part's name and sha256: a changed, added or removed image is drift although its figures are unread."""
+    return sorted(({"part": str(part.partname), "sha256": hashlib.sha256(part.blob).hexdigest()}
+                   for part in document.part.package.iter_parts() if part.content_type == "image/png"), key=lambda item: item["part"])
+
+
+def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
+    tokens = [token for document in documents for token in document["tokens"]]
+    return {
+        "documents": len(documents), "tokens": len(tokens),
+        "by_status": {status: sum(token["status"] == status for token in tokens) for status in TOKEN_STATUSES},
+        "by_form": {form: sum(token["form"] == form for token in tokens) for form in TOKEN_FORMS},
+        "by_kind": {kind: sum(token["kind"] == kind for token in tokens) for kind in TOKEN_KINDS},
+        "signed": sum(token["value"][0] in "-\u2212" for token in tokens),
+        "worded_percent": sum(token["form"] == "percent" and bool(re.search(r"[A-Za-z]", token["value"])) for token in tokens),
+        "images": sum(len(document["media"]) for document in documents),
+        # DI-105's candidates, counted apart: numeric cells (their tokens are known_mismatch_candidate) and text items
+        # (outside every token count).
+        "numeric_candidate_cells": sum(item["cells"] for item in candidates if item["kind"] == "number"),
+        "text_candidates": sum(item["paragraphs"] for item in candidates if item["kind"] == "text"),
+    }
+
+
+INVENTORY_NOTE = (
+    "Engineering record (Phase 11 slice 11-B, design E11, PD-100, PD-101): every in-scope numeric token of the 12 tracked "
+    "DOCX in document order, by identity, form, value and derived status, and each PNG part's sha256. It holds hashes, "
+    "values and ordinals only, never DOCX text. registered_match means equal to the registered source value; no primary "
+    "page was checked by this tool. Nearly every token is unverified: Q-11 is open (DI-105, DI-179), so AC-11-3 stays pending.")
+INVENTORY_DEFINITIONS = {
+    "registered_match": "the token is exactly the cell of a register number entry, or exactly a figure slot of a bound "
+                        "statement, and that entry matches; equals the registered value; no primary page was checked by this tool",
+    "known_mismatch_candidate": "a token in a cell of a DI-105 numeric candidate (located and counted, never valued)",
+    "unverified": "every other token, a registered one whose entry does not match included",
+    "identity": "kind (body or cell), heading-trail hash (Heading 1-4 text above, masked), context hash (the paragraph; for "
+                "a cell also its table's header row, the row's key cell, the column label, the cell's text, the paragraph's "
+                "place in the cell and the nearest non-empty paragraphs before and after the table; masked: listed tokens "
+                "as #) and occurrence in the paragraph; id is the first 16 hex of the sha256 of the four",
+    "token": "PD-100: an optional sign, a number with optional thousands separators and dotted parts, an optional percent "
+             "expression; listed with a dot, a thousands separator or a percent expression. Out (counted in the report's "
+             "inventory block): bare integers, number words, fractions, superscript digits, list numbers, images",
+}
+
+
+def compute_inventory(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, docx_paths: dict[str, Path] | None = None) -> dict:
+    """The inventory (without its changes). A part or body element outside the allow-list, a DOCX count other than 12 or
+    a register fault is exit 2. docx_paths maps a tracked DOCX name to a file to read instead (a test's edited copy)."""
+    import docx
+
+    register = json.loads(Path(register_path).read_text(encoding="utf-8"))
+    check_register(register)
+    listed = tracked_docx(root)
+    if len(listed) != DOCX_COUNT:
+        raise FidelityError(f"expected {DOCX_COUNT} tracked DOCX, found {len(listed)}")
+    paths = {relative: Path((docx_paths or {}).get(relative, root / relative)) for relative in listed}
+    named = register_docx(register, listed)
+    opened = {name: docx.Document(str(paths[name])) for name in named}
+    for relative in listed:
+        document = opened.get(relative)
+        refused = (refused_part(document) or refused_element(document.element.body)) if document is not None else unregistered_reading(paths[relative])[0]
+        if refused:
+            raise FidelityError(f"{relative}: {refused}")
+    sources = {name: Source(opened[name], register, name) for name in named}
+    marks = status_marks(register, sources)
+    documents = []
+    for relative in listed:
+        if relative in sources:
+            tokens, _ = read_inventory_document(opened[relative], sources[relative].styles, marks[relative])
+            media = media_parts(opened[relative])
+        else:
+            _, tokens, _, media = unregistered_reading(paths[relative])
+        documents.append({"path": relative, "tokens": copy.deepcopy(tokens), "media": copy.deepcopy(media)})
+    return {"record": INVENTORY_RECORD, "format_version": INVENTORY_FORMAT_VERSION, "note": INVENTORY_NOTE,
+            "definitions": INVENTORY_DEFINITIONS, "not_drift": list(NOT_DRIFT),
+            "counts": token_counts(documents, resolve_candidates(register, sources)), "documents": documents}
+
+
+def register_docx(register: dict, listed: list[str]) -> list[str]:
+    """The DOCX the register names, in register order; one that is not tracked is exit 2."""
+    named = []
+    for item in (*register["entries"], *register["tables"], *register["paragraphs"], *register["candidates"]):
+        name = item.get("docx")
+        if name not in listed:
+            raise FidelityError(f"register DOCX {name} is not tracked")
+        if name not in named:
+            named.append(name)
+    return named
+
+
+_UNREGISTERED: dict[str, tuple] = {}
+
+
+def unregistered_reading(path: Path) -> tuple:
+    """(refusal or None, tokens, out-of-scope counts, media) of a DOCX the register names nowhere (all its tokens are
+    unverified, whatever the register says), kept per sha256 of its bytes for the process. Callers copy before changing."""
+    import docx
+
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if digest not in _UNREGISTERED:
+        document = docx.Document(str(path))
+        refused = refused_part(document) or refused_element(document.element.body)
+        _UNREGISTERED[digest] = (refused, *read_inventory_document(document, style_marks(document), None), media_parts(document))
+    return _UNREGISTERED[digest]
+
+
+def _no_duplicate_keys(pairs):
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def load_inventory(text: str, where: str) -> dict:
+    """A committed inventory, shape-checked; anything else is exit 2 ("malformed inventory")."""
+    try:
+        value = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except ValueError:
+        raise FidelityError(f"malformed inventory {where}") from None
+    problem = _inventory_problem(value)
+    if problem:
+        raise FidelityError(f"malformed inventory {where}: {problem}")
+    return value
+
+
+def _inventory_problem(value) -> str | None:
+    if not isinstance(value, dict) or value.get("record") != INVENTORY_RECORD or value.get("format_version") != INVENTORY_FORMAT_VERSION:
+        return "not a numeric inventory v1"
+    if not isinstance(value.get("documents"), list) or not isinstance(value.get("changes"), list) or not value["changes"]:
+        return "documents and a non-empty changes list are required"
+    for document in value["documents"]:
+        if not isinstance(document, dict) or set(document) != {"path", "tokens", "media"} or not isinstance(document["path"], str):
+            return "a document needs exactly path, tokens and media"
+        if not isinstance(document["tokens"], list) or not isinstance(document["media"], list):
+            return "tokens and media are lists"
+        for token in document["tokens"]:
+            if not isinstance(token, dict) or set(token) != TOKEN_KEYS:
+                return "a token has exactly id, kind, trail, context, occurrence, form, value and status"
+            if (token["kind"] not in TOKEN_KINDS or token["form"] not in TOKEN_FORMS or token["status"] not in TOKEN_STATUSES
+                    or type(token["occurrence"]) is not int or not isinstance(token["value"], str)
+                    or not all(isinstance(token[key], str) and re.fullmatch(r"[0-9a-f]{32}", token[key]) for key in ("trail", "context"))
+                    or token["id"] != token_id(token["kind"], token["trail"], token["context"], token["occurrence"])):
+                return "a token's kind, form, status, hashes or id is not one the checker writes"
+        for item in document["media"]:
+            if not isinstance(item, dict) or set(item) != {"part", "sha256"} or not re.fullmatch(r"[0-9a-f]{64}", str(item["sha256"])):
+                return "a media item has exactly part and sha256"
+    for change in value["changes"]:
+        if not isinstance(change, dict) or not AUTHORITY.fullmatch(str(change.get("authority", ""))):
+            return "every change names an authority id"
+        if set(change) == {"authority", "created"} and type(change["created"]) is int:
+            continue
+        if set(change) != {"authority", "identities"} or not isinstance(change["identities"], list) or not change["identities"] \
+                or not all(isinstance(name, str) for name in change["identities"]):
+            return "a change holds an authority and the identities it changed, or the created count"
+    if any("created" in change for change in value["changes"][1:]):
+        return "only the first change creates the inventory"
+    return None
+
+
+def _token_key(token: dict) -> tuple:
+    return tuple(token[key] for key in sorted(TOKEN_KEYS))
+
+
+def inventory_differences(old: dict, new: dict) -> list[str]:
+    """What differs between two inventories, as identities only: "<document index>:<token id>" for each token the ordered
+    comparison does not pair equal (so a swap, move, addition, deletion or changed value, form or status), "<document
+    index>:media:<part>" for a changed, added or removed image, "documents" for another DOCX list, then "field:<name>" for
+    another definition or count. Never a value or DOCX text."""
+    fields = [f"field:{key}" for key in sorted((old.keys() | new.keys()) - {"changes", "documents"}) if old.get(key) != new.get(key)]
+    if [document["path"] for document in old["documents"]] != [document["path"] for document in new["documents"]]:
+        return ["documents", *fields]
+    import difflib
+
+    names = []
+
+    for index, (before, after) in enumerate(zip(old["documents"], new["documents"], strict=True)):
+        pairs = difflib.SequenceMatcher(None, [_token_key(t) for t in before["tokens"]], [_token_key(t) for t in after["tokens"]],
+                                        autojunk=False).get_opcodes()
+        for tag, i1, i2, j1, j2 in pairs:
+            if tag != "equal":
+                names += [f"{index}:{token['id']}" for token in (*before["tokens"][i1:i2], *after["tokens"][j1:j2])]
+        media = {(item["part"], item["sha256"]) for item in before["media"]} ^ {(item["part"], item["sha256"]) for item in after["media"]}
+        names += [f"{index}:media:{part}" for part in sorted({part for part, _ in media})]
+    return list(dict.fromkeys([*names, *fields]))
+
+
+def base_inventory(ref: str, path: Path, git_root: Path = REPO_ROOT) -> dict | None:
+    """The inventory as the base tree holds it, or None when the base has none. An unknown ref, an unreadable git object
+    or a malformed base inventory is exit 2."""
+    if not ref or ref.startswith("-"):
+        raise FidelityError(f"unknown ref {ref!r}")
+    try:
+        relative = Path(path).resolve().relative_to(Path(git_root).resolve()).as_posix()
+    except ValueError:
+        raise FidelityError("the inventory must lie inside the repository to be compared with a base") from None
+
+    def git(*args: str):
+        return subprocess.run(["git", *args], cwd=git_root, capture_output=True, timeout=60)
+
+    if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+        raise FidelityError(f"unknown ref {ref!r}")
+    if git("cat-file", "-e", f"{ref}:{relative}").returncode != 0:
+        return None
+    shown = git("show", f"{ref}:{relative}")
+    if shown.returncode != 0:
+        raise FidelityError(f"unreadable git object {ref}:{relative}")
+    try:
+        text = shown.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        raise FidelityError(f"malformed inventory at {ref}") from None
+    return load_inventory(text, f"at {ref}")
+
+
+def _named(names: list[str], limit: int = 12) -> str:
+    return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def inventory_gate(fresh: dict, path: Path, base_ref: str | None, git_root: Path = REPO_ROOT) -> tuple[int, str]:
+    """--require-inventory-current. Exit 8 when the committed inventory differs from a fresh run (identities named), when
+    an earlier changes entry was edited or removed, when an identity changed since the base without a later changes
+    entry naming it, or when the base holds an inventory and head does not. Exit 2 (FidelityError) for an unknown ref, an
+    unreadable git object, a malformed inventory or base, or a missing inventory with no base copy."""
+    base = base_inventory(base_ref, path, git_root) if base_ref is not None else None
+    if not Path(path).is_file():
+        if base is not None:
+            return EXIT_INVENTORY, f"numeric inventory: present at {base_ref} and absent at head"
+        raise FidelityError(f"no numeric inventory at {path}")
+    committed = load_inventory(Path(path).read_text(encoding="utf-8"), str(path))
+    names = inventory_differences(committed, fresh)
+    if names:
+        return EXIT_INVENTORY, (f"numeric inventory: {len(names)} identities differ from a fresh run: {_named(names)} "
+                                "(after review, record the change with --write-inventory --authority <decision id>)")
+    if base_ref is None:
+        appended = "no --base-ref: append-only not checked"
+    elif base is None:
+        appended = f"no base inventory at {base_ref}: append-only not checked"
+    else:
+        earlier = base["changes"]
+        if committed["changes"][:len(earlier)] != earlier:
+            return EXIT_INVENTORY, f"numeric inventory: an earlier changes entry was edited or removed since {base_ref}"
+        recorded = {name for change in committed["changes"][len(earlier):] for name in change.get("identities", [])}
+        unrecorded = [name for name in inventory_differences(base, committed) if name not in recorded]
+        if unrecorded:
+            return EXIT_INVENTORY, (f"numeric inventory: {len(unrecorded)} identities changed since {base_ref} without a changes "
+                                    f"entry naming them: {_named(unrecorded)}")
+        appended = f"append-only against {base_ref}: {len(committed['changes']) - len(earlier)} new changes entries"
+    counts = fresh["counts"]
+    return EXIT_OK, (f"numeric inventory is current: {counts['tokens']} tokens over {counts['documents']} DOCX ("
+                     + ", ".join(f"{status} {count}" for status, count in counts["by_status"].items())
+                     + f"); text candidates {counts['text_candidates']} (not counted as tokens); {counts['images']} images hashed; "
+                     + appended)
+
+
+def write_inventory(fresh: dict, path: Path, authority: str | None) -> tuple[int, str]:
+    """--write-inventory: the fresh inventory with the committed changes and one appended entry naming the authority and the
+    identities that differ (the first write records "created"). Nothing is written when nothing differs."""
+    if not AUTHORITY.fullmatch(authority or ""):
+        raise FidelityError("--write-inventory needs --authority <decision id> (for example P2-12-D-16 or PD-100)")
+    path = Path(path)
+    if path.exists():
+        existing = load_inventory(path.read_text(encoding="utf-8"), str(path))
+        names = inventory_differences(existing, fresh)
+        if not names:
+            return EXIT_OK, "numeric inventory unchanged: nothing appended"
+        changes = [*existing["changes"], {"authority": authority, "identities": names}]
+    else:
+        changes = [{"authority": authority, "created": fresh["counts"]["tokens"]}]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(inventory_json({**fresh, "changes": changes}), encoding="utf-8", newline="\n")
+    return EXIT_OK, f"wrote {path.name}: {fresh['counts']['tokens']} tokens; changes entry {len(changes)} by {authority}"
+
+
+def inventory_json(value: dict) -> str:
+    """The inventory as written: one token, image or change per line, so a reviewed diff shows each identity once."""
+    def one(item) -> str:
+        return json.dumps(item, ensure_ascii=False, separators=(", ", ": "))
+
+    def rows(items: list, indent: str) -> str:
+        return "[]" if not items else "[\n" + ",\n".join(indent + " " + one(item) for item in items) + "\n" + indent + "]"
+
+    fields = []
+    for key, item in value.items():
+        if key == "documents":
+            documents = [f'  {{"path": {one(document["path"])},\n   "tokens": {rows(document["tokens"], "   ")},\n'
+                         f'   "media": {rows(document["media"], "   ")}}}' for document in item]
+            fields.append(' "documents": [\n' + ",\n".join(documents) + "\n ]")
+        elif key == "changes":
+            fields.append(f' "changes": {rows(item, " ")}')
+        else:
+            fields.append(f" {one(key)}: " + json.dumps(item, indent=1, ensure_ascii=False).replace("\n", "\n "))
+    return "{\n" + ",\n".join(fields) + "\n}\n"
+
+
+def inventory_summary(register: dict, sources: dict, listed: list[str], paths: dict[str, Path]) -> dict:
+    """The report's inventory block: every count (statuses, forms, kinds, candidates apart, images and the out-of-scope
+    counts). It reads like the inventory without its allow-list (refused content is the inventory gate's exit 2), so it
+    never stops the register checks."""
+    marks = status_marks(register, sources)
+    documents, outside = [], {}
+    for relative in listed:
+        if relative in sources:
+            document = sources[relative].document
+            tokens, counts = read_inventory_document(document, sources[relative].styles, marks[relative])
+            media = media_parts(document)
+        else:
+            _, tokens, counts, media = unregistered_reading(paths[relative])
+        documents.append({"path": relative, "tokens": tokens, "media": media})
+        for key, count in counts.items():
+            outside[key] = outside.get(key, 0) + count
+    summary = token_counts(documents, resolve_candidates(register, sources))
+    return {**summary, "out_of_scope": {**outside, "images": summary["images"]}}
 
 
 def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, docx_paths: dict[str, Path] | None = None) -> dict:
@@ -636,11 +1296,12 @@ def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, d
             entries.append({"id": entry["id"], "docx_value": "location changed",
                             "source_value": entry["source_value"], "match": False})
     candidates = resolve_candidates(register, sources)
+    inventory = inventory_summary(register, sources, listed, {relative: Path(overrides.get(relative, root / relative)) for relative in listed})
     mismatches = sum(not check["match"] for check in (*entries, *blocks))
     return {
         "report": "qcai-source-fidelity-report", "format_version": REPORT_FORMAT_VERSION,
         "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "blocks": blocks,
-        "candidates": candidates, "mismatches": mismatches,
+        "candidates": candidates, "inventory": inventory, "mismatches": mismatches,
         "result": "mismatches_present" if mismatches else "zero_mismatches",
         "registered_checks": "mismatch" if mismatches else "match",
         "ac_11_3": "pending",
@@ -654,12 +1315,31 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--write", type=Path)
     mode.add_argument("--check", type=Path)
     mode.add_argument("--require-zero", action="store_true")
+    mode.add_argument("--require-inventory-current", action="store_true")
+    mode.add_argument("--write-inventory", action="store_true")
     parser.add_argument("--register", type=Path, default=DEFAULT_REGISTER)
+    parser.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
+    parser.add_argument("--base-ref")
+    parser.add_argument("--authority")
     try:
         args = parser.parse_args(argv)
     except SystemExit:
         return EXIT_USAGE
+    if args.base_ref is not None and not args.require_inventory_current:
+        print("source fidelity: --base-ref is accepted only with --require-inventory-current", file=sys.stderr)
+        return EXIT_USAGE
+    if (args.authority is not None) != args.write_inventory:
+        print("source fidelity: --authority is required with --write-inventory and accepted only there", file=sys.stderr)
+        return EXIT_USAGE
     try:
+        if args.require_inventory_current or args.write_inventory:
+            fresh = compute_inventory(register_path=args.register)
+            if args.write_inventory:
+                code, line = write_inventory(fresh, args.inventory, args.authority)
+            else:
+                code, line = inventory_gate(fresh, args.inventory, args.base_ref)
+            print(line, file=sys.stdout if code == EXIT_OK else sys.stderr)
+            return code
         fresh = compute(register_path=args.register)
     except FidelityError as exc:
         print(f"source fidelity: {exc}", file=sys.stderr)

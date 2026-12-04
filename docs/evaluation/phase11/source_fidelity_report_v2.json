@@ -181,12 +181,44 @@
    "paragraphs": 1
   }
  ],
+ "inventory": {
+  "documents": 12,
+  "tokens": 582,
+  "by_status": {
+   "registered_match": 10,
+   "known_mismatch_candidate": 2,
+   "unverified": 570
+  },
+  "by_form": {
+   "decimal": 402,
+   "percent": 145,
+   "thousands": 23,
+   "dotted": 12
+  },
+  "by_kind": {
+   "body": 388,
+   "cell": 194
+  },
+  "signed": 4,
+  "worded_percent": 2,
+  "images": 277,
+  "numeric_candidate_cells": 2,
+  "text_candidates": 1,
+  "out_of_scope": {
+   "bare_integers": 3285,
+   "number_words": 180,
+   "fractions": 65,
+   "superscript_digit_runs": 1339,
+   "superscript_digit_characters": 0,
+   "list_numbered_paragraphs": 763,
+   "images": 277
+  }
+ },
  "mismatches": 0,
  "result": "zero_mismatches",
  "registered_checks": "match",
  "ac_11_3": "pending",
  "ac_11_3_open": [
-  "the inventory gate (11-B C7)",
   "check_source_fidelity.py --require-zero as a CI step (11-B C8; DI-105)",
   "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included (DI-105, DI-179)"
  ]

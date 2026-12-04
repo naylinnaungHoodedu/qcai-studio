@@ -1679,9 +1679,9 @@ def test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work(ca
     report = fidelity.compute()
     assert report["format_version"] == 3 and report["registered_checks"] == "match" and report["ac_11_3"] == "pending"
     open_items = " | ".join(report["ac_11_3_open"])
-    for requirement in ("inventory gate", "--require-zero", "Q-11"):
+    for requirement in ("--require-zero", "Q-11"):
         assert requirement in open_items, requirement
-    assert "register v2" not in open_items  # built by 11-B C6
+    assert "register v2" not in open_items and "inventory gate" not in open_items  # built by 11-B C6 and C7
     assert not any("zero DOCX mismatches" in item for item in report["ac_11_3_open"])
     committed = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_report_v2.json"
     assert fidelity.main(["--check", str(committed)]) == 0

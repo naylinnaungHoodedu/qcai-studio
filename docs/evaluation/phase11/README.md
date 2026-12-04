@@ -1,0 +1,61 @@
+# Phase 11 content-fidelity records (slice 11-B)
+
+Change-control records, not research results and not a statement that AC-11-3 or AC-11-4 has passed (Phase 11 design E11,
+E12; slice 11-B; PD-99..PD-106; DI-174..DI-180). The DOCX are the Content Owner's: engineering edits none of them (D-16,
+D-31), and no file here holds DOCX text.
+
+| File | What it is | Reproduce |
+|---|---|---|
+| `source_fidelity_register_v2.json` | register v2 (format 2, PD-99): the R-18 register's 8 entries and 2 tables, located by label and anchor, never by index (former indices kept as `seen_at`); block pins keyed by register id and role; DI-105's two candidates, located and counted, never valued. It supersedes register v1 (`docs/evaluation/phase7/source_fidelity_register.json`), which stays byte-unchanged as a dated, hash-pinned record of main `1ca74df4` (SC-11B-20) | edited only when a source fact is established (Q-11 is open) |
+| `source_fidelity_report_v2.json` | the source-fidelity check over the 12 tracked DOCX with register v2: every entry and pin, the candidates, and the `inventory` block (every count of the numeric inventory: statuses, forms, kinds, DI-105's numeric cells and text items apart, images, and the out-of-scope counts of bare integers, number words, fractions, superscript digits and list numbers). `"ac_11_3"` stays `"pending"`; `"ac_11_3_open"` lists what AC-11-3 still needs | `python scripts/check_source_fidelity.py --write docs/evaluation/phase11/source_fidelity_report_v2.json`; CI runs `--check` |
+| `numeric_inventory_v1.json` | the numeric inventory (PD-100, PD-101): every in-scope numeric token of the 12 DOCX in document order, with its identity (kind, heading-trail hash, context hash, occurrence), form, value and derived status, each PNG part's sha256, and the append-only `changes` list | `python scripts/check_source_fidelity.py --write-inventory --authority <decision id>` after review only; CI runs `--require-inventory-current --base-ref FETCH_HEAD` |
+| `media_text_facts_v1.json` | the reported caption facts of the 14 approved videos (subtitle stream, sidecar, `burned_in: not_verified`), read from the verifier inventory; reported, not checked by CI | written once at 11-B C3 |
+
+## The numeric inventory
+
+The token (PD-100) is an optional sign (`-` or U+2212, not after a word character or `)`), a number with optional
+thousands separators and dotted parts, then optionally `%`, ` percent`, ` per cent` or ` percentage point(s)`. A token is
+listed when it has a dot, a thousands separator or a percent expression, as its exact string, with form `decimal`,
+`percent`, `thousands` or `dotted` (two or more dots: a version-like `5.0.1` and a footnote-glued `0.828.1` look alike and
+are both listed whole). Bare integers, number words, fractions, superscript digits, automatic list numbers and the
+content of images are out; the report counts them.
+
+Measured by the checker's own reader at 11-B (P-3): 582 tokens over the 12 DOCX (402 decimal, 145 percent, 23 thousands,
+12 dotted; 4 signed, 2 worded percents; 388 in body paragraphs, 194 in table cells), 277 PNG parts. The plan's
+independent `w:t` reader counted 582 under the same token, so the two readers agree; its 454 decimals and 143 percent
+tokens were counted under the narrower patterns, which is why they differ from the form counts here.
+
+Status (PD-101) is derived, never hand-set: `registered_match` when the token is exactly the cell of a register number
+entry or exactly a figure slot of a bound statement (a footnote glued after the statement's full stop ignored) and that
+entry matches: equal to the registered value, with no primary page checked by this tool; `known_mismatch_candidate` in a
+cell of DI-105's numeric candidate (the External Dice column); `unverified` otherwise. Today 10 tokens are
+`registered_match`, 2 `known_mismatch_candidate` and 570 `unverified`: nearly every figure in the DOCX is unverified
+(Q-11, DI-179), and "zero DOCX mismatches" over the 12 DOCX is not established.
+
+What the gate catches (exit 8): a changed value, sign, unit or form of a listed token; a changed word in its paragraph or
+cell; a swap, addition, deletion or verbatim move past another token; a move under another Heading 1-4; a changed
+caption or neighbour of a table holding tokens (the nearest non-empty paragraph before and after it); a changed, added or
+removed image. What it cannot see (stated in the file's `not_drift`, in PD-100 and in DI-179): an inserted paragraph
+without a listed token (directly beside a table it is drift); a move past token-free paragraphs only, under the same
+heading; a moved or swapped heading that is not in a Heading 1-4 style; a swap of captions that are neither the nearest
+paragraph before nor after their tables; any change outside the token, and the figures inside images.
+
+What the gate refuses (exit 2): a part whose content type is not main document, styles, settings, webSettings,
+numbering, fontTable, fonts, theme, core or extended properties or PNG (so a header, footer, footnotes, endnotes,
+comments, glossary, chart, SmartArt, embedded workbook or object, altChunk or another image type stops it, whether or not
+it holds a digit), and a body element outside the reader's vocabulary (an equation, text box, AlternateContent, object,
+altChunk, symbol, note reference, a drawing that is not a picture, or a picture whose alt text holds a digit). R-18
+reads headers and notes for terms and phrases, which needs no location; the inventory has no identity rule for a token
+there, so it stops instead of passing it.
+
+## Recording a correction (K6, K7)
+
+A Content Owner correction at source changes the DOCX, so the inventory gate fails (exit 8) and names the identities that
+changed, never their values or text. After review, the change is recorded with
+`python scripts/check_source_fidelity.py --write-inventory --authority <decision id>` (for example `P2-12-D-16`): the
+file is regenerated and one entry `{authority, identities}` is appended to `changes`. In a pull request CI compares the
+inventory with the base branch's: an earlier `changes` entry edited or removed, an identity changed without a later entry
+naming it, or an inventory present at the base and absent at head is exit 8. A base without an inventory passes with
+"no base inventory at <ref>: append-only not checked" (the 11-B pull request itself), and on a push to `main` the base is
+`main` itself, so that comparison is vacuous; the pull-request run is the evidence. The authority id is checked for form
+only: the author of a bad change could rewrite the inventory with any id, so review of the diff is the control.
