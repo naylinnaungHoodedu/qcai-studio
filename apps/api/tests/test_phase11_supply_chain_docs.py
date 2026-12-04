@@ -1,13 +1,15 @@
 """Slice 11-E's documents (Phase 11 design E17f, E25; build plan C9, C11, C13). Offline; reads tracked docs only.
 
 The disaster-recovery repoint and the 11-A deployment runbook's repoint line pass the provenance gate of
-scripts/deploy_by_digest.py: while OD-3 is open every image is built from an uploaded archive, so each repoint command
-carries --allow-unbound-provenance with an owner-exception reference, and the runbook says the exception is never a pass.
+scripts/deploy_by_digest.py: each repoint command carries --allow-unbound-provenance with an owner-exception reference,
+which an archive-built image needs and a trigger-built (bound) image ignores, and the runbook says the exception is never
+a pass. Since P2-12-D-37 section 1 builds a release with the repository-connected triggers and section 2 deploys it bound,
+with no exception; the archive build and its exception remain the fallback.
 
 docs/security/threat-model.md's supply-chain row states the controls in place and the ones that wait on OD-3, and
 infra/cloudrun/deployment.md's "### Supply chain" subsection (inside 11-A's operations-core section) states the pin rule,
 the refresh path, the provenance gate with its refusal reasons and exit code read from the script, the result contract,
-the owner exception and the recorded refusal; sections 2 and 3 carry the flags and inputs the scripts now require.
+the owner exception and the recorded refusal; sections 1 to 3 carry the commands, flags and inputs the scripts require.
 """
 
 import importlib.util
@@ -199,20 +201,30 @@ def test_deployment_md_says_the_owner_exception_is_never_a_pass():
     for needed in ("refused as `archive_source`", "admits that one reason and never overrides any other refusal",
                    "The two flags go together", "\"commit binding unverified\"", "`binding: unbound_owner_exception`",
                    "an owner-approved exception, never a pass",
-                   "every real deploy (section 2), every rollback redeploy and the disaster-recovery repoint need it"):
+                   "Every deploy of an archive-built image (section 2's commands with the two flags), every rollback "
+                   "redeploy of one and the disaster-recovery repoint of one need it",
+                   "is bound to `main` at its commit and needs no exception",
+                   "the gate still answers `binding: bound` with `owner_exception` null"):
         assert needed in exception, needed
-    # Section 2's commands are what the operator runs: while OD-3 is open each carries the exception and its result file,
-    # and the script accepts each as written.
+    # Section 2's commands are what the operator runs for a trigger-built image (P2-12-D-37): bound, so no exception;
+    # each keeps its result file, and the script accepts each as written. The exception is stated for an archive image only.
     runbook = _text(DEPLOYMENT)
     deploys = runbook.split("## 2. Deploy by digest, check, then move traffic\n", 1)[1].split("\n## ", 1)[0]
     commands = [line.split("  #", 1)[0].strip() for line in deploys.splitlines() if line.startswith("python scripts/deploy_by_digest.py ")]
     assert len(commands) == 3 and sum("--execute" in command for command in commands) == 2, commands
     for command in commands:
-        assert RELEASE_FLAGS in command and "--provenance-out <" in command, command
+        assert "--allow-unbound-provenance" not in command and "--owner-exception" not in command, command
+        assert "--provenance-out <" in command, command
         parsed = deploy.build_parser().parse_args(_filled(command))
-        assert parsed.allow_unbound_provenance and deploy.OWNER_EXCEPTION_PATTERN.fullmatch(parsed.owner_exception)
+        assert (parsed.allow_unbound_provenance, parsed.owner_exception) == (False, None)
         assert parsed.provenance_out is not None
-    assert "an owner-approved exception, never a pass" in _flat(deploys)
+    prose = _flat(deploys)
+    for needed in ("`verification: fields_verified` and `binding: bound`", "so these commands carry no exception",
+                   f"each command also carries `{RELEASE_FLAGS}`", "an owner-approved exception, never a pass"):
+        assert needed in prose, needed
+    # The flags a section 2 command takes for an archive image are the ones the script accepts.
+    parsed = deploy.build_parser().parse_args(_filled(commands[0] + " " + RELEASE_FLAGS))
+    assert parsed.allow_unbound_provenance and deploy.OWNER_EXCEPTION_PATTERN.fullmatch(parsed.owner_exception)
     # Section 3's record command names every input a version-3 record needs, for both services.
     record = _record_module()
     records = runbook.split("## 3. Record, and commit the record\n", 1)[1].split("\n## ", 1)[0]
@@ -222,6 +234,33 @@ def test_deployment_md_says_the_owner_exception_is_never_a_pass():
                    "--sbom-ci-run <CI run id>", "--write deploy/records"):
         assert needed in line, needed
     assert f"`record_version` ({record.RECORD_VERSION}; a record without one is version 1)" in _flat(records)
+
+
+def test_deployment_md_section_1_builds_by_the_repository_triggers():
+    """P2-12-D-37: a release is built by the two manual triggers on main, run at once after the merge, each build checked
+    against the merged commit; the archive build stays only as the owner-exception path, and it keeps the one clone
+    line the provenance gate reads its repository from."""
+    deploy = _deploy_module()
+    runbook = _text(DEPLOYMENT)
+    build = runbook.split("## 1. Build one commit, in Cloud Build\n", 1)[1].split("\n## ", 1)[0]
+    triggers, archive = build.split("**Archive build, only under an owner exception.**", 1)
+    lines = [line for line in triggers.splitlines() if line.startswith("gcloud ")]
+    for name, config in (("qcai-api-image-main", "infra/cloudbuild/api-image.yaml"),
+                         ("qcai-frontend-image-main", "infra/cloudbuild/frontend-image.yaml")):
+        (run,) = [line for line in lines if line.startswith(f"gcloud builds triggers run {name} ")]
+        assert "--region us-central1" in run and "--branch main" in run and run.endswith("# cloud write, D-05 approval"), run
+        assert f"`{name}` (`{config}`)" in triggers and (REPO_ROOT / config).is_file()
+    (describe,) = [line for line in lines if line.startswith("gcloud builds describe ")]
+    assert "substitutions.COMMIT_SHA" in describe and describe.endswith("# cloud read")
+    prose = _flat(triggers)
+    for needed in ("P2-12-D-37", "`_GIT_SHA=$COMMIT_SHA`", "merge nothing else until both builds have started",
+                   "must be the merged commit", "`binding: bound`", "no owner exception"):
+        assert needed in prose, needed
+    assert "refused as `archive_source` unless the owner approves the exception" in _flat(archive)
+    assert "gcloud builds submit" not in triggers and archive.count("gcloud builds submit ") == 2
+    # The gate's repository still comes from exactly one clone line, the archive build's.
+    assert len(deploy.CLONE_LINE.findall(runbook)) == 1 and deploy.CLONE_LINE.search(archive)
+    assert deploy.source_repository() == "https://github.com/naylinnaungHoodedu/qcai-studio"
 
 
 def test_deployment_md_names_the_refresh_path():
