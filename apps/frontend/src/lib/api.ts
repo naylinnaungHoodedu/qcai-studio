@@ -40,7 +40,7 @@ import {
   UserProfile,
 } from "@/lib/types";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
-import { describeApiError } from "@/lib/api-errors";
+import { ApiError, describeApiError } from "@/lib/api-errors";
 import { AUTH_CSRF_COOKIE_NAME, AUTH_CSRF_HEADER, AUTH_TOKEN_COOKIE_NAME } from "@/lib/auth";
 
 const DEFAULT_PRODUCTION_API_BASE_URL = "https://api.qantumlearn.academy";
@@ -148,10 +148,6 @@ async function applyServerRequestHeaders(headers: Headers): Promise<void> {
   } catch {
     // Requests made outside a Next request context do not have incoming headers to forward.
   }
-}
-
-export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly requiresNewTutorSubmission = false) { super(message); }
 }
 
 async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
@@ -271,11 +267,6 @@ export async function askQuestion(
       top_k: 4,
     }),
   });
-}
-
-export async function fetchTutorSubmissionMode(): Promise<"uuidv7" | "replay-only" | null> {
-  const info = await apiFetch<{ tutor_submission_keys?: string }>("/health");
-  return info.tutor_submission_keys === "uuidv7" || info.tutor_submission_keys === "replay-only" ? info.tutor_submission_keys : null;
 }
 
 export async function chatWithTeachingAssistant(payload: TutorSubmissionPayload, submissionKey?: string): Promise<AssistantChatResponse> {
@@ -454,8 +445,8 @@ export async function fetchPublicWebVitalsSummary(): Promise<PublicWebVitalSumma
   });
 }
 
-export async function fetchServiceHealth(): Promise<ServiceHealth> {
-  return apiFetch<ServiceHealth>("/health", { cacheMode: "public" });
+export async function fetchServiceHealth(cacheMode: "public" | "private" = "public"): Promise<ServiceHealth> {
+  return apiFetch<ServiceHealth>("/health", { cacheMode });
 }
 
 export async function submitSupportRequest(payload: {

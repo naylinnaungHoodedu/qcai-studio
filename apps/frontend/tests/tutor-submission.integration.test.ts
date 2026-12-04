@@ -93,7 +93,8 @@ test("the API client and both tutor proxy routes forward exactly one submission"
 });
 
 test("the API client distinguishes terminal and retryable tutor failures", async () => {
-  const { ApiError, chatWithTeachingAssistant } = await import("../src/lib/api");
+  const { chatWithTeachingAssistant } = await import("../src/lib/api");
+  const { ApiError } = await import("../src/lib/api-errors");
   const originalFetch = globalThis.fetch;
   try {
     for (const terminal of [true, false]) {

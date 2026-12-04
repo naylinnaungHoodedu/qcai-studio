@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
-import { ApiError, chatWithTeachingAssistant, fetchMe, fetchTutorSubmissionMode, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
+import { chatWithTeachingAssistant, fetchMe, fetchServiceHealth, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
 import { AssistantChatMessage, AssistantChatResponse, EvidenceConflictPayload } from "@/lib/types";
 
 import {
@@ -252,7 +253,9 @@ export function TeachingAssistantChat() {
     let retrying = false;
     let preserveDraft = true;
     try {
-      const mode = await fetchTutorSubmissionMode().catch(() => null);
+      const health = await fetchServiceHealth("private").catch(() => null);
+      const advertised = health?.tutor_submission_keys;
+      const mode = advertised === "uuidv7" || advertised === "replay-only" ? advertised : null;
       let hasSaved = !!pending;
       try {
         hasSaved ||= !!window.sessionStorage.getItem(TUTOR_SUBMISSION_STORAGE_KEY);

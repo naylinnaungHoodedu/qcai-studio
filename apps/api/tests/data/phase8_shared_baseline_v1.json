@@ -5679,7 +5679,7 @@
       "an expired retry preserves the draft for an explicit new submission": "7e4d233336b5ed5a85e5f1a3cecdcc481632416e49dfa9207249830e3249e872",
       "failing to save a keyed request stops it before sending": "e7a7ee7609ff41b182a0df70d0d69a3850d0786157b570760bbb36d75834188e",
       "the API client and both tutor proxy routes forward exactly one submission": "3d88c544d1e1e9a9d364c41edae448748c053630ca39055c9e7c7d05d71d8886",
-      "the API client distinguishes terminal and retryable tutor failures": "550d7102f2714a1dc5a40441847552efc9a48fe38f0f17f08136b070223d51dd"
+      "the API client distinguishes terminal and retryable tutor failures": "46e96a53d9f18c89a2f06a433f73a6581dd096f2725573ab6e3ec680709457e0"
     },
     "test_provider_billing.py": {
       "NOW": "bf8f7b02f407c05cec5de9cac0c7ef26825d5a3f58d6014d3d89c236de4f0fb3",
