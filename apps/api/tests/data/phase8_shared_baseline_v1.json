@@ -5421,7 +5421,7 @@
       "test_threat_model_names_the_unmet_controls_with_their_decisions": "9829c6e97afefe4138cad620fb40643744a4728b767790be5a17925c00c79010",
       "test_deployment_md_names_every_refusal_reason_and_the_exit_code": "ba4c56a492fa6a4dd232567a5a465ccbc41a8debad376876c1702a2425d93fa9",
       "test_deployment_md_requires_a_recorded_refusal_before_any_retry": "de789db233703cdf31fb510d59a3b735fb17693e348b298ea29a222b84513ecb",
-      "test_deployment_md_says_the_owner_exception_is_never_a_pass": "71a7a14ff68ad6a88ad7580709c1c9483ce16070f9990c5dd3b5ac706e1ff835",
+      "test_deployment_md_says_the_owner_exception_is_never_a_pass": "0d99a31092325b3945ea64b0f4fb223adf1bc6a9910551c3b413424bc82ce2ca",
       "test_deployment_md_names_the_refresh_path": "e8008ef50c82ff32159956963c01b9229d9eeffbd144101ff634b62274d71763",
       "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52",
       "test_no_supply_chain_doc_says_signatures_verify": "b2325f264f7717e164979ebd333381387e4a71c083b91d1dc9adbc6971c3bdae",
@@ -5440,7 +5440,8 @@
       "test_every_11e_changed_file_is_in_the_design_list_or_has_an_sc_row": "322c4eb155d95ef49e925f9ac834bbd466a6eb0ef732184fe4454277f0dc2153",
       "_placeholder_pattern": "6eb723c4d4db1f5cb41c703ec5d9d76df1379147f7ddcc7c8d8a390b25d63b06",
       "_placeholder_problems": "7bf712fd489728df65844c9421e9402017195d9b66e3a1fed8866b46e254145a",
-      "test_no_committed_file_keeps_a_pd_11_n_or_di_11_n_placeholder": "93b46dbf2ebd9f6fa88de2f82575d3e98a308ce565624a21d631b367ca0cbc05"
+      "test_no_committed_file_keeps_a_pd_11_n_or_di_11_n_placeholder": "93b46dbf2ebd9f6fa88de2f82575d3e98a308ce565624a21d631b367ca0cbc05",
+      "test_deployment_md_section_1_builds_by_the_repository_triggers": "876783c712ba84a05ce49595c2705901765707c13c4e425ae65339ea19e20b14"
     },
     "test_supply_chain_pins.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5685,7 +5686,8 @@
       "test_a_worker_whose_client_is_ready_after_the_deadline_never_opens_although_the_turn_still_waits": "a6b8967000b70b231446de6ff376aa9a3718d8d2fd6ebeed7f373d48374d1c6c",
       "test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept": "343607e8d336a6fe2dd22493cec3ce191f0f81e682c1c879ad8abf8f37e074c7",
       "test_a_dispatch_never_opens_at_or_after_its_deadline": "5dd649344a3e0bbe7407b57207e1e2e07d694710d944ed31918749651b31b060",
-      "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06"
+      "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06",
+      "test_the_operator_text_states_the_measured_first_turn_wait_and_the_release_takes_it": "46c74af27be8fa0f759ac3c88c2f1f14a354232090013ea24a5fb87bed0854e2"
     },
     "test_course_readings.py": {
       "test_reader_gets_a_citable_passage_with_the_study_context": "7aa89e01447966d3fd1fca4576a3d24fa4cb8a9e295e0f13108a130e53f50c48",

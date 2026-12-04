@@ -509,6 +509,26 @@ def test_the_operator_text_says_what_the_bound_costs_a_cold_start():
         assert part in paragraph, part
 
 
+def test_the_operator_text_states_the_measured_first_turn_wait_and_the_release_takes_it():
+    """W-1: the Cloud Run measurements replace the inference, and the staged release sends the first turn of the new
+    always-on instance itself, through the public path, right after the API reaches 100%."""
+    text = (API_ROOT.parents[1] / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    paragraph = next(row for row in text.splitlines() if row.startswith("**Start-up preparation"))
+    assert "**Inferred, not proven:**" not in paragraph
+    for part in ("**Measured on Cloud Run (W-1, 2026-12-02 to 2026-12-04).**", "`run.googleapis.com/startup-cpu-boost`",
+                 "`import_ms` 56,769 to 332,877", "4 of the 78 `claude_tutor.call` lines", "`sdk_ms` 4,772 to 26,857",
+                 f"inside the {claude_tutor.STREAM_DEADLINE_SECONDS:g} s deadline", "no learner turn waited",
+                 "step 5 of the staged release", "a cloud write and a standing cost, the owner's",
+                 "A longer bound is not the fix"):
+        assert part in paragraph, part
+    staged = text.split("### Staged release with the tutor on (P2-12-D-29)", 1)[1].split("**Stop.**", 1)[0]
+    (step,) = [row for row in staged.splitlines() if row.startswith("5. **API to 100%**")]
+    for part in ("at once one smoke turn through the public frontend path", "`/api/backend/assistant/chat`",
+                 "its first Claude turn waits for the SDK import", "so that turn is the release's, not a learner's",
+                 f"within the {claude_tutor.STREAM_DEADLINE_SECONDS:g} s deadline", "then the record (section 3)"):
+        assert part in step, part
+
+
 # --- together with the rebuilt selector and the earlier question (P2-12-D-23, P2-12-D-27) -------------------------------
 
 EARLIER = "What is a barren plateau? My address is learner-27@example.invalid"
