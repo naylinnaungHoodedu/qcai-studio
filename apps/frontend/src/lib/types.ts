@@ -650,6 +650,7 @@ export type PeerReview = {
 export type ServiceHealth = {
   status: string;
   app: string;
+  tutor_submission_keys?: string;
 };
 
 // Phase 6 V3 reviewer console (docs/architecture/phase6-implementation-spec.md section 11): the API's reviewer views only.

@@ -63,7 +63,9 @@ def _seed_everything(db, user_id: str, created_at: datetime = NOW, existing: dic
                 values[column.name] = user_id
             elif column.foreign_keys:
                 foreign_key = next(iter(column.foreign_keys))
-                values[column.name] = rows[foreign_key.column.table.name][foreign_key.column.name]
+                parent = foreign_key.column.table.name
+                # An unfunded replay is personal and erasable before it has a financial journal row.
+                values[column.name] = None if column.nullable and parent not in rows else rows[parent][foreign_key.column.name]
             else:
                 values[column.name] = _value(column, user_id, created_at)
         result = db.execute(table.insert().values(**values))
@@ -147,8 +149,10 @@ def test_retention_removes_stale_guest_rows_in_every_table_and_keeps_the_rest():
 
         timestamped = {table.name for table in _covered_tables() if "created_at" in table.c}
         everything = {table.name for table in _covered_tables()}
+        # A stale guest's replay link follows its deleted idempotency parent via ON DELETE CASCADE.
         # Binding, account, and unexpired credentials have scope-specific retention.
-        assert _surviving(db, stale_rows) == (everything - timestamped) | {"learner_subjects", "user_accounts", "user_sessions"}
+        surviving_without_timestamp = everything - timestamped - {"tutor_provider_replay_links"}
+        assert _surviving(db, stale_rows) == surviving_without_timestamp | {"learner_subjects", "user_accounts", "user_sessions"}
         assert _surviving(db, fresh_rows) == everything
         assert _surviving(db, account_rows) == everything
     assert {"tutor_threads", "tutor_messages", "notes"} <= set(counts)

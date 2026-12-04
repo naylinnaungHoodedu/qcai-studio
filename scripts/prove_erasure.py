@@ -62,7 +62,12 @@ def _seed(db, subject, *, existing=None, exclude=()):
                 values[column.name] = subject
             elif column.foreign_keys:
                 fk = next(iter(column.foreign_keys))
-                values[column.name] = keys[fk.column.table.name][fk.column.name]
+                # Replay links also reference a separate, learner-free financial row.
+                # The FK is nullable for a replay which has no paid attempt.
+                if column.nullable and column.table.name == "tutor_provider_replay_links" and column.name == "attempt_id":
+                    values[column.name] = None
+                else:
+                    values[column.name] = keys[fk.column.table.name][fk.column.name]
             else:
                 values[column.name] = _value(column)
         result = db.execute(table.insert().values(**values))

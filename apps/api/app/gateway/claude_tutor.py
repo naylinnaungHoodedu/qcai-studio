@@ -105,6 +105,7 @@ from app.services.reading_passages import present_reading, reading_register
 from app.core.claude_tutor_settings import FALLBACK_PRICES, PRICES, ClaudeTutorSettings, get_claude_tutor_settings
 from app.core.structured_logging import FIELDS
 from app.gateway.secrets import EnvironmentSecretStore, SecretStore
+from app.services import provider_attempts, provider_billing
 
 LOGGER = logging.getLogger("qcai.gateway")
 
@@ -735,6 +736,11 @@ def answer(
 
 
 def _answer(question, passages, *, principal, settings, claude, secrets, client_factory, budget, turns, now, started, earlier=""):
+    owner = provider_attempts.current.get()
+    if getattr(settings, "tutor_provider_attempts_cutover", None) is not None and not settings.tutor_provider_attempts_enabled:
+        return None
+    if getattr(settings, "tutor_provider_attempts_enabled", False) and (owner is None or owner.writer.identifier != principal):
+        return None
     began = time.monotonic()
     if started is None:
         started = _turn_started.get()
@@ -751,6 +757,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     passages = list(passages)[:MAX_PASSAGES]
     if not passages or not principal or not (question.strip() or earlier.strip()):
         return None
+    if owner is None and provider_attempts.unfenced_dispatch_blocked():
+        return None
     if began >= turn_began + STREAM_DEADLINE_SECONDS:
         # The turn's work before the call used up its time: no counter is taken and nothing is sent.
         _log({"mode": claude.mode, "decision": "none", "reason": "deadline"})
@@ -758,16 +766,13 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     gated = time.monotonic()
     request = build_request(question, passages, claude, earlier)
     turns = turns if turns is not None else PrincipalTurns(claude.principal_daily_turns)
-    if not turns.available(principal, now):
+    if owner is None and not turns.available(principal, now):
         _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
         return None
     budget = budget if budget is not None else default_budget(claude)
     reserved = reservation_micro_usd(request)
-    charge = budget.reserve_charge(reserved)
-    if charge is None:
-        _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
-        return None
-    token = uuid.uuid4().hex  # names this turn's take, so only this turn can give it back
+    charge = None
+    token = uuid.uuid4().hex
 
     def give_back_turn() -> None:
         try:
@@ -776,18 +781,31 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             LOGGER.warning("Claude tutor turn not given back", extra={FIELDS: {
                 "event": "claude_tutor.failed", "error": type(exc).__name__}})
 
-    try:
-        taken = turns.take(principal, now, token)
-    except BaseException:
-        # A counter fault after the reservation, before or after the counter changed (a lost acknowledgement): nothing
-        # was sent, so the money goes back, and the turn too if it was taken (answer() logs the fault).
-        budget.release(reserved, charge)
-        give_back_turn()
-        raise
-    if not taken:
-        budget.release(reserved, charge)
-        _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
-        return None
+    if owner is not None:
+        owner.deadline_at = _utc_now() + timedelta(seconds=turn_began + STREAM_DEADLINE_SECONDS - time.monotonic())
+        owner.billing_key_id = settings.tutor_provider_analytics_key_id
+        reason = owner.reserve(budget, turns, reserved, now, _seconds_to_midnight(now))
+        if reason is not None:
+            _log({"mode": claude.mode, "decision": "none", "reason": reason})
+            return None
+    else:
+        charge = budget.reserve_charge(reserved)
+        if charge is None:
+            _log({"mode": claude.mode, "decision": "none", "reason": "daily_cap"})
+            return None
+
+        try:
+            taken = turns.take(principal, now, token)
+        except BaseException:
+            # A counter fault after the reservation, before or after the counter changed (a lost acknowledgement): nothing
+            # was sent, so the money goes back, and the turn too if it was taken (answer() logs the fault).
+            budget.release(reserved, charge)
+            give_back_turn()
+            raise
+        if not taken:
+            budget.release(reserved, charge)
+            _log({"mode": claude.mode, "decision": "none", "reason": "principal_cap"})
+            return None
     deadline = turn_began + STREAM_DEADLINE_SECONDS
 
     def refusal() -> str | None:
@@ -796,6 +814,8 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         before it opens the stream."""
         current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
         reason = closed_reason(settings, requested, now=current, secrets=secrets)
+        if reason is None and owner is None and provider_attempts.unfenced_dispatch_blocked():
+            return "protected_dispatch_required"
         if reason is None and time.monotonic() >= deadline:
             reason = "deadline"
         return reason
@@ -809,8 +829,11 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             if given:
                 return
             given.append(True)
-        budget.release(reserved, charge)
-        give_back_turn()
+        if owner is not None:
+            owner.account(budget, turns, "unsent", 0)
+        else:
+            budget.release(reserved, charge)
+            give_back_turn()
 
     state: dict[str, _Dispatch] = {}
     try:
@@ -823,8 +846,19 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
             unsent()
             _log({"mode": claude.mode, "decision": "none", "reason": reason})
             return None
+        worker_refusal = refusal
+        if owner is not None:
+            if not owner.dispatch(_utc_now()):
+                unsent()
+                return None
+
+            def worker_refusal():
+                if not owner.permits_stream(_utc_now()):
+                    return "submission_closed"
+                return refusal()
+
         return _call(request, passages, audience_request=reading_register(selection_text(question)), asks_percentage=bool(_ASKS_PERCENTAGE.search(question)), claude=claude, key=key, client_factory=client_factory or default_client,
-                     budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=refusal, unsent=unsent,
+                     budget=budget, reserved=reserved, charge=charge, deadline=deadline, refusal=worker_refusal, unsent=unsent,
                      state=state, before_gates_ms=int((began - turn_began) * 1000),
                      budget_ms=int((time.monotonic() - gated) * 1000))
     except BaseException:
@@ -854,6 +888,7 @@ class _Dispatch:
         self._lock = threading.Lock()
         self._opened = False
         self._deadline = deadline
+        self.recover_late_usage = None
 
     def open(self) -> bool:
         """The worker is about to open the stream; False (it must not) when the turn gave up first or the deadline has
@@ -904,6 +939,15 @@ def _stream_final(client_factory, key, request, dispatch: _Dispatch, holder: dic
             if not cancelled.is_set():
                 holder["message"] = message
             done.set()
+            if dispatch.recover_late_usage is not None and (
+                cancelled.is_set() or (dispatch._deadline is not None and holder["finished"] > dispatch._deadline)
+            ):
+                try:
+                    dispatch.recover_late_usage(message)
+                except Exception as exc:  # The caller has already left; retain its conservative charge.
+                    LOGGER.warning("Late tutor usage could not be settled", extra={FIELDS: {
+                        "event": "claude_tutor.failed", "reason": "recover_late_usage", "error": type(exc).__name__,
+                    }})
     except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
         holder.setdefault("error", exc)
     finally:
@@ -952,6 +996,7 @@ def _call(request, passages, *, audience_request, asks_percentage, claude, key, 
     if unsent is None:
         def unsent() -> None:
             budget.release(reserved, charge)
+    owner = provider_attempts.current.get()
     entered = time.monotonic()
     try:
         import anthropic
@@ -974,6 +1019,14 @@ def _call(request, passages, *, audience_request, asks_percentage, claude, key, 
     refund = False
     message = None
     dispatch = _Dispatch(deadline)
+    if owner is not None:
+        def recover_late_usage(message):
+            from app.core.db import SessionLocal
+
+            with SessionLocal.begin() as db:
+                provider_billing.recover_response(db, owner.attempt_id, owner.generation, message, request["model"], budget)
+
+        dispatch.recover_late_usage = recover_late_usage
     if state is not None:
         state["dispatch"] = dispatch
     try:
@@ -1013,6 +1066,8 @@ def _call(request, passages, *, audience_request, asks_percentage, claude, key, 
         sent = dispatch.cancel()
         if not sent:
             unsent()  # the reservation and the learner's turn
+        elif owner is not None:
+            owner.account(budget, None, "unbilled" if refund else "uncertain", 0 if refund else None)
         elif refund:
             budget.release(reserved, charge)
         if error == "deadline" and not sent:
@@ -1027,7 +1082,12 @@ def _call(request, passages, *, audience_request, asks_percentage, claude, key, 
         prompt_hash = READING_PROMPT_SHA256 if request["system"][0]["text"] == READING_SYSTEM_PROMPT else PROMPT_SHA256
         outcome = replace(outcome, prompt_sha256=prompt_hash)
     cost = actual_micro_usd(message, request["model"])
-    if cost is not None and cost < reserved:
+    if owner is not None:
+        owner.account(budget, None, "settled" if cost is not None else "uncertain", cost,
+                      provider_billing.quantities(message, request["model"]) if cost is not None else None)
+        if cost is not None and cost > reserved:
+            outcome = ClaudeOutcome("abstain", "accounting_overrun", outcome.model)
+    elif cost is not None and cost < reserved:
         budget.release(reserved - cost, charge)
     elif cost is not None and cost > reserved:
         # An accounting overrun (the reservation is meant to be the worst case): record the excess on the charged day,

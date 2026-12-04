@@ -7,8 +7,10 @@ from app.core import phase8_settings
 from app.core.config import get_settings
 from app.db_models import (
     GuestLegacyUpgrade, LearnerClaimAudit, LearnerErasureAudit, LearnerGuestRevocation, LearnerWriteGuard,
-    PublicWebVital, RateLimitCounter, SecurityEvent, SupportRequest, UserSession,
+    PublicWebVital, RateLimitCounter, SecurityEvent, SupportRequest, TutorProviderKeyTombstone,
+    TutorProviderReplayLink, TutorTurnIdempotency, UserSession,
 )
+from app.services.provider_billing import FINANCIAL_TABLES, purge_closed_finances
 from app.services.erasure import erase_stale_guest_rows
 from app.services.guest_sessions import guest_credential_digest
 from app.services.learner_record_lock import insert_for
@@ -17,6 +19,7 @@ from app.services.learner_record_lock import insert_for
 PUBLIC_WEB_VITAL_RETENTION_DAYS = 30
 SUPPORT_REQUEST_RETENTION_DAYS = 540
 GUEST_STUDY_RETENTION_DAYS = 365
+TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS = 7
 # The security log's DELETE trigger (app.core.schema_upgrades) refuses rows younger than this.
 SECURITY_EVENT_RETENTION_DAYS = 365
 
@@ -24,10 +27,11 @@ _GUEST_CREATED_TABLES = (
     "analytics_events", "arena_match_records", "arena_profiles", "builder_runs", "builder_shares",
     "learner_consent_changes", "learner_issued_replicas", "learner_profiles", "learner_record_operations",
     "learner_records", "learner_replicas", "learning_pulses", "notes", "project_submissions", "public_handles",
-    "qa_interactions", "quiz_attempts", "tutor_threads", "tutor_turn_idempotency", "learner_assessment_facts",
+    "qa_interactions", "quiz_attempts", "tutor_threads", "learner_assessment_facts",
     "peer_reviews", "tutor_turns", "v3_flags",
 )
 _RETENTION_CLASSES = {
+    **dict.fromkeys(FINANCIAL_TABLES, "invoice-closure-13-months"),
     **dict.fromkeys(_GUEST_CREATED_TABLES, "guest-created/durable-until-erasure"),
     "guest_legacy_upgrades": "guest-upgrade-age",
     "guest_revocations": "credential-protection",
@@ -35,6 +39,7 @@ _RETENTION_CLASSES = {
     "learner_subjects": "until-erasure",
     "user_accounts": "until-erasure",
     "user_sessions": "session-expiry",
+    "tutor_turn_idempotency": "linked-key-expiry/otherwise-guest-created/durable-until-erasure",
     "v3_claims": "until-erasure",
 }
 
@@ -50,6 +55,12 @@ def utc_now() -> datetime:
 def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str, int]:
     """Apply every retention rule once and return the rows deleted per table."""
     now = now or utc_now()
+    from app.services.provider_attempts import retire_expired_attempts
+
+    retire_expired_attempts(db, now)
+    from app.services.provider_billing import estimate_due
+
+    estimate_due(db, now)
     counts: dict[str, int] = {}
 
     def record(table: str, deleted: int | None) -> None:
@@ -57,6 +68,16 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
             counts[table] = counts.get(table, 0) + deleted
 
     record("user_sessions", db.execute(delete(UserSession).where(UserSession.expires_at < now)).rowcount)
+    # Only Slice A binds a replay to an expiry. Its link is removed with the cached body.
+    expired_replays = select(TutorProviderReplayLink.replay_id).where(TutorProviderReplayLink.expires_at <= now)
+    record("tutor_turn_idempotency", db.execute(delete(TutorTurnIdempotency).where(
+        TutorTurnIdempotency.id.in_(expired_replays)
+    ).execution_options(synchronize_session=False)).rowcount)
+    record("tutor_provider_key_tombstones", db.execute(delete(TutorProviderKeyTombstone).where(
+        TutorProviderKeyTombstone.expires_at <= now - timedelta(days=TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS)
+    )).rowcount)
+    for table, deleted in purge_closed_finances(db, now).items():
+        record(table, deleted)
     # Expired rate-limit and lockout windows; an increment restarts an expired row anyway.
     record(
         "rate_limit_counters",

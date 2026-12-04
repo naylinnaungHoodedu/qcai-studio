@@ -1,15 +1,20 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.auth import AuthUser, get_current_user, require_bearer_subject
+from app.core.auth import AuthUser, get_current_user, require_bearer_subject, require_verified_principal
 from app.core.config import Settings, get_settings
 from app.core.db import get_db
+from app.core.config_package import get_config_package
 from app.core.rate_limit import limiter
 from app.db_models import QAInteraction
 from app.gateway import claude_tutor
-from app.schemas import AssistantChatRequest, AssistantChatResponse, TutorThreadCreate, TutorThreadDetail, TutorThreadRead
+from app.schemas import AssistantChatRequest, AssistantChatResponse, TutorThreadCreate, TutorThreadDetail, TutorThreadRead, TutorTurnResponse
+from app.services import provider_attempts, turn_idempotency
+from app.services.learner_record_lock import guard_request_writes
 from app.services.span_store import persist_cited_spans
 from app.services.store import get_course_store, get_tutor_orchestrator
 from app.services.text_utils import sanitize_user_text
@@ -52,6 +57,17 @@ def deliver_tutor_turn(
     its idempotency record commit together or not at all."""
     orchestrator = get_tutor_orchestrator()
     extra = {"presentation_plan": presentation_plan} if presentation_plan is not None else {}
+    raw_key = request.headers.get(turn_idempotency.IDEMPOTENCY_HEADER)
+    if provider_attempts.current.get() is None:
+        policy = get_settings()
+        if policy.tutor_provider_attempts_enabled:
+            extra["allow_generation"] = False
+            response.headers["x-tutor-submission-status"] = "refresh-required"
+        elif (policy.tutor_provider_attempts_cutover is not None or provider_attempts.cutover_observed()
+              or provider_attempts.uuid7(raw_key) is not None):
+            # Attempt-aware rollback can serve contained responses to fresh v7 keys, never an unfenced paid call.
+            extra["allow_generation"] = False
+            response.headers["x-tutor-submission-status"] = "replay-only"
     # P2-12-D-18: a Claude call's deadline counts from when the API received this request (set by main.log_http_request),
     # so retrieval and thread work before the call shorten it and the whole turn stays under the web proxy's 45 s.
     with claude_tutor.turn_clock(getattr(request.state, "monotonic_started", None)):
@@ -76,6 +92,44 @@ def deliver_tutor_turn(
     return assistant_response
 
 
+def paid_submission(request, response, payload, background_tasks, db, user, *, key, issued, route, presentation_plan=None):
+    require_verified_principal(user)
+    try:
+        owner = provider_attempts.claim(db, user, key, issued, route, payload, presentation_plan, datetime.now(UTC), get_settings())
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise provider_attempts.unavailable() from exc
+    if isinstance(owner, Response):
+        return owner
+    guard_request_writes(db, owner.writer)
+    serialized = None
+
+    def remember(result):
+        nonlocal serialized
+        body = TutorTurnResponse(**result.model_dump(), delivery="legacy") if route == "/tutor/turns" else result
+        serialized = body.model_dump_json()
+        owner.publish(db, result.turn_id, serialized, result.provider)
+
+    try:
+        with owner.active():
+            deliver_tutor_turn(request, response, payload, background_tasks, db, user,
+                               before_commit=remember, presentation_plan=presentation_plan)
+    except Exception as exc:
+        db.rollback()
+        try:
+            terminal = owner.publication_failed()
+        except SQLAlchemyError as recovery_error:
+            raise provider_attempts.unavailable() from recovery_error
+        if isinstance(exc, HTTPException) and exc.status_code < 500:
+            raise
+        if terminal is not None:
+            raise terminal from exc
+        if isinstance(exc, HTTPException):
+            raise
+        raise provider_attempts.unavailable() from exc
+    return provider_attempts.replay_response(serialized)
+
+
 @router.post("/chat", response_model=AssistantChatResponse)
 @limiter.shared_limit(tutor_turn_rate_limit, scope=TUTOR_TURN_RATE_LIMIT_SCOPE)
 def chat_with_teaching_assistant(
@@ -90,7 +144,16 @@ def chat_with_teaching_assistant(
     clean_message = sanitize_user_text(payload.message)
     if not clean_message:
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
-    return deliver_tutor_turn(request, response, payload.model_copy(update={"message": clean_message}), background_tasks, db, user)
+    clean = payload.model_copy(update={"message": clean_message})
+    key = request.headers.get(turn_idempotency.IDEMPOTENCY_HEADER)
+    enabled = get_settings().tutor_provider_attempts_enabled
+    if enabled or provider_attempts.uuid7(key) is not None:
+        key = turn_idempotency.parse_key(key, get_config_package().tutor_pipeline)
+        issued = provider_attempts.issued_at(key, datetime.now(UTC))
+        if issued is not None and (enabled or provider_attempts.tracked(db, key)):
+            return paid_submission(request, response, clean, background_tasks, db, user,
+                                   key=key, issued=issued, route="/assistant/chat")
+    return deliver_tutor_turn(request, response, clean, background_tasks, db, user)
 
 
 @router.get("/threads", response_model=list[TutorThreadRead])
