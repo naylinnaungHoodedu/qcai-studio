@@ -192,6 +192,7 @@ def test_phase8_route_policies_form_one_block_after_the_learner_record_rows():
     assert "export async function issueLearnerRecordReplica" in (lib / "learner-record-api.ts").read_text(encoding="utf-8")
 
 
+
 def test_phase8_keeps_protected_acceptance_tests_at_the_phase7_baseline():
     # The Phase 9 merge updates the main baseline. Exclude only the permitted Phase 3 migration function.
     phase3 = (TESTS / "test_phase3_acceptance.py").read_text(encoding="utf-8")
