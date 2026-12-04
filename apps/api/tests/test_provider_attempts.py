@@ -49,13 +49,23 @@ def test_paid_reading_keeps_its_evidence_checks_and_replays_once(grounded_api, r
     assert state[:3] == ("completed", "actual", "counted") and [p[0] for p in postings] == ["reserve", "settle"]
 
 
+def _test_dispatch_policy(monkeypatch, *, enabled, cutover):
+    # Imported startup settings and per-request settings share this cache entry.
+    # Change only our two fields and restore them with the rest of the fixture.
+    monkeypatch.setattr(get_settings(), "tutor_provider_attempts_enabled", enabled)
+    monkeypatch.setattr(get_settings(), "tutor_provider_attempts_cutover", cutover)
+    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", str(enabled).lower())
+    if cutover is None:
+        monkeypatch.delenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", raising=False)
+    else:
+        monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", cutover.isoformat())
+
+
 @pytest.fixture
 def grounded_api(monkeypatch):
     # These requests share TestClient's address. Keep the actual per-learner and budget counters active.
     monkeypatch.setattr(assistant_route.limiter, "enabled", False)
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "true")
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (datetime.now(UTC) - timedelta(days=3)).isoformat())
-    get_settings.cache_clear()
+    _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(days=3))
     settings = Settings(model_egress_providers=OPEN.model_egress_providers,
                         enforce_corpus_governance=True, retrieval_gate=OPEN.retrieval_gate,
                         corpus_manifest_path=OPEN.corpus_manifest_path)
@@ -83,7 +93,6 @@ def grounded_api(monkeypatch):
                 marker = db.get(TutorProviderDispatchPolicy, 1)
                 if marker is not None:
                     db.delete(marker)
-        get_settings.cache_clear()
 
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
@@ -183,15 +192,13 @@ def test_completed_send_replays_exact_bytes_and_charges_once(grounded_api, route
 
 def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch):
     client, provider = grounded_api
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (datetime.now(UTC) - timedelta(minutes=1)).isoformat())
-    get_settings.cache_clear()
+    _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(minutes=1))
     assert client.get("/health").json()["tutor_submission_keys"] == "uuidv7"
     headers = {"Idempotency-Key": submission_key()}
     payload = {"message": QUESTION}
     original = client.post("/assistant/chat", json=payload, headers=headers)
     assert original.status_code == 200 and original.json()["provider"] == "anthropic"
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "false")
-    get_settings.cache_clear()
+    _test_dispatch_policy(monkeypatch, enabled=False, cutover=get_settings().tutor_provider_attempts_cutover)
     assert client.get("/health").json()["tutor_submission_keys"] == "replay-only"
     replay = client.post("/assistant/chat", json=payload, headers=headers)
     assert replay.status_code == 200 and replay.content == original.content and len(provider.calls) == 1
@@ -341,8 +348,7 @@ def test_submission_windows_and_cutover_refuse_without_call(grounded_api, monkey
         assert result.status_code == 410
     with SessionLocal() as db:
         assert db.get(TutorProviderKeyTombstone, key_sha256(old)) is None
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", (now + timedelta(seconds=15)).isoformat())
-    get_settings.cache_clear()
+    _test_dispatch_policy(monkeypatch, enabled=True, cutover=now + timedelta(seconds=15))
     assert client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": k}).status_code == 410
     assert not provider.calls
 
@@ -655,9 +661,7 @@ def test_dark_revision_with_missing_environment_remembers_an_enabled_peer(ground
     paid_key = {"Idempotency-Key": submission_key()}
     delivered = client.post("/assistant/chat", json=data, headers=paid_key)
     assert delivered.status_code == 200 and delivered.json()["provider"] == "anthropic"
-    monkeypatch.delenv("TUTOR_PROVIDER_ATTEMPTS_CUTOVER", raising=False)
-    monkeypatch.setenv("TUTOR_PROVIDER_ATTEMPTS_ENABLED", "false")
-    get_settings.cache_clear()
+    _test_dispatch_policy(monkeypatch, enabled=False, cutover=None)
     dark = Settings(
         model_egress_providers=OPEN.model_egress_providers,
         enforce_corpus_governance=True,

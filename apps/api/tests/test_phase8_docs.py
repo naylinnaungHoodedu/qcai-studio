@@ -531,7 +531,9 @@ def test_phase8_docs_the_consent_schema_lists_the_retention_classes_in_code():
     doc = (ROOT / "docs" / "security" / "consent-schema.md").read_text(encoding="utf-8")
     names = {table.name for table in user_keyed_tables()}
     assert dict(re.findall(r"^\| `(\w+)` \| `([^\x60]+)\x60 \|$", doc, re.M)) == retention_classes()
-    assert names == retention_classes().keys() and retention_classes()["user_accounts"] == "until-erasure"
+    assert names | {"tutor_provider_attempts", "tutor_provider_accounting_movements",
+                    "tutor_provider_invoice_months"} == retention_classes().keys()
+    assert retention_classes()["user_accounts"] == "until-erasure"
     assert all(cls in doc for cls in (*CONSENT_CLASSES, CONSENT_VERSION, "LEARNER_PRIVACY=on"))
 
 

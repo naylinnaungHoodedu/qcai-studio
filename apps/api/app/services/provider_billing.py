@@ -1,12 +1,13 @@
 """Accounting for indeterminate tutor calls. None of these paths grants a send right."""
 
+from calendar import monthrange
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_EVEN
 from hashlib import sha256
 import json
 import re
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 
 from app.db_models import (
     TutorProviderAccountingMovement as Movement,
@@ -43,6 +44,38 @@ def estimate_due(db, now):
     )
     db.add_all(Movement(attempt_id=key, kind="estimate", micro_usd_delta=0, slot_delta=0) for key in ids)
     return len(ids)
+
+
+FINANCIAL_RETENTION_MONTHS = 13
+FINANCIAL_TABLES = (Movement.__tablename__, Attempt.__tablename__, Invoice.__tablename__)
+
+
+def _after_months(value, months):
+    year, month = divmod(value.year * 12 + value.month - 1 + months, 12)
+    return value.replace(year=year, month=month + 1, day=min(value.day, monthrange(year, month + 1)[1]))
+
+
+def purge_closed_finances(db, now):
+    """D-41. The closure timestamp starts the calendar-month clock; original UTC days select its rows."""
+    now = _utc(now)
+    counts = dict.fromkeys(FINANCIAL_TABLES, 0)
+    invoices = db.scalars(select(Invoice).where(Invoice.final_at.is_not(None)).order_by(Invoice.month).with_for_update())
+    for invoice in invoices:
+        if _after_months(_utc(invoice.final_at), FINANCIAL_RETENTION_MONTHS) > now:
+            continue
+        first = datetime.strptime(invoice.month, "%Y-%m").date()
+        in_month = Attempt.accounting_day.between(first, _after_months(first, 1) - timedelta(days=1))
+        eligible = (in_month, Attempt.settlement_state.in_(("actual", "released", "adjusted", "estimated")),
+                    Attempt.slot_state != "held")
+        attempts = select(Attempt.id).where(*eligible)
+        counts[Movement.__tablename__] += db.execute(delete(Movement).where(Movement.attempt_id.in_(attempts))
+                                                      .execution_options(synchronize_session=False)).rowcount
+        counts[Attempt.__tablename__] += db.execute(delete(Attempt).where(*eligible)
+                                                     .execution_options(synchronize_session=False)).rowcount
+        remaining = select(Attempt.id).where(in_month).exists()
+        counts[Invoice.__tablename__] += db.execute(delete(Invoice).where(Invoice.month == invoice.month, ~remaining)
+                                                     .execution_options(synchronize_session=False)).rowcount
+    return counts
 
 
 def lock_invoice(db, month):
@@ -168,7 +201,7 @@ def _quantum_counts(usage):
     }
 
 
-def _report(pages, kind, key, start, end, now):
+def _report(pages, kind, key, start, end, mature_at, now):
     from app.gateway.claude_tutor import ANSWERING_MODELS
 
     if not isinstance(pages, list) or not pages:
@@ -184,7 +217,7 @@ def _report(pages, kind, key, start, end, now):
         if not isinstance(raw["data"], list) or page["endpoint"] != "/v1/organizations/analytics/" + kind:
             raise EvidenceError("Expected a page from the specified provider analytics endpoint.")
         refreshed = _stamp(raw["data_refreshed_at"])
-        if refreshed < end + timedelta(hours=24) or refreshed > now:
+        if not mature_at <= refreshed <= now:
             raise EvidenceError("The provider report has not matured for this dispatch window.")
         for item in raw["data"]:
             first = _stamp(item["starting_at"])
@@ -247,8 +280,10 @@ def _provider_groups(doc, row, start, end, now):
         or end <= start
     ):
         raise EvidenceError("Export must cover the requested UTC range for the tutor API key.")
-    usage = _report(doc["usage_pages"], "usage", row.billing_key_id, start, end, now)
-    cost = _report(doc["cost_pages"], "cost", row.billing_key_id, start, end, now)
+    original_month_start = datetime.combine(row.accounting_day.replace(day=1), datetime.min.time(), UTC)
+    mature_at = _after_months(original_month_start, 1) + timedelta(days=7)
+    usage = _report(doc["usage_pages"], "usage", row.billing_key_id, start, end, mature_at, now)
+    cost = _report(doc["cost_pages"], "cost", row.billing_key_id, start, end, mature_at, now)
     if set(usage) != set(cost):
         raise EvidenceError("Usage and cost rows do not cover the same groups.")
     groups = {}

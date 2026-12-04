@@ -117,7 +117,7 @@ EVENTS: dict[str, frozenset[str]] = {
     "claude_tutor.call": frozenset({"before_gates_ms", "budget_ms", "cache_creation_input_tokens", "cache_read_input_tokens",
         "cited", "decision", "error", "estimated_micro_usd", "fallback_used", "input_tokens", "latency_ms", "mode", "model", "output_tokens", "passages",
         "reason", "refusal_category", "requested_model", "sdk_ms", "stop_reason"}),
-    "claude_tutor.failed": frozenset({"error"}),
+    "claude_tutor.failed": frozenset({"reason", "error"}),
     # The start-up preparation (gateway/tutor_warmup.py): whether every step ran (ready, incomplete or failed), durations
     # and a failure's class only.
     "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms", "status"}),

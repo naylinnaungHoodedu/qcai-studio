@@ -10,6 +10,7 @@ from app.db_models import (
     PublicWebVital, RateLimitCounter, SecurityEvent, SupportRequest, TutorProviderKeyTombstone,
     TutorProviderReplayLink, TutorTurnIdempotency, UserSession,
 )
+from app.services.provider_billing import FINANCIAL_TABLES, purge_closed_finances
 from app.services.erasure import erase_stale_guest_rows
 from app.services.guest_sessions import guest_credential_digest
 from app.services.learner_record_lock import insert_for
@@ -30,6 +31,7 @@ _GUEST_CREATED_TABLES = (
     "peer_reviews", "tutor_turns", "v3_flags",
 )
 _RETENTION_CLASSES = {
+    **dict.fromkeys(FINANCIAL_TABLES, "invoice-closure-13-months"),
     **dict.fromkeys(_GUEST_CREATED_TABLES, "guest-created/durable-until-erasure"),
     "guest_legacy_upgrades": "guest-upgrade-age",
     "guest_revocations": "credential-protection",
@@ -74,6 +76,8 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
     record("tutor_provider_key_tombstones", db.execute(delete(TutorProviderKeyTombstone).where(
         TutorProviderKeyTombstone.expires_at <= now - timedelta(days=TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS)
     )).rowcount)
+    for table, deleted in purge_closed_finances(db, now).items():
+        record(table, deleted)
     # Expired rate-limit and lockout windows; an increment restarts an expired row anyway.
     record(
         "rate_limit_counters",

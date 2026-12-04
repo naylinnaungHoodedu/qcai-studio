@@ -56,7 +56,7 @@ PHASE11_REVISION = "20261128_phase11_operations"
 PHASE11_TABLES = {"gateway_budget_windows"}
 SLICE_A_REVISION = "20261204_d21_outbox_slice_a"
 SLICE_A_TABLES = {"tutor_provider_attempts", "tutor_provider_key_tombstones", "tutor_provider_replay_links",
-                  "tutor_provider_accounting_movements"}
+                  "tutor_provider_accounting_movements", "tutor_provider_dispatch_policy", "tutor_provider_invoice_months"}
 
 
 def fresh_sessions(database_url: str):

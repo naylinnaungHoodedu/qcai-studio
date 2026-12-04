@@ -87,7 +87,7 @@ def test_live_route_records_absolute_deadline_including_pre_gateway_elapsed_time
 # The dispatch crosses a UTC month boundary. All money stays on its October day.
 START = datetime(2026, 10, 31, 23, 59, 50, tzinfo=UTC)
 END = START + timedelta(seconds=40)
-CHECK = END + timedelta(hours=48)
+CHECK = datetime(2026, 11, 8, tzinfo=UTC)
 MODEL = "claude-opus-5-5"
 
 
@@ -541,3 +541,97 @@ def test_owner_export_must_reconcile_independent_settled_day_usage(fault):
         with pytest.raises(billing.EvidenceError):
             billing.adjust_from_analytics(db, row.id, data, CHECK, budget)
         assert db.get(Movement, (row.id, "adjust")) is None
+
+
+@pytest.mark.parametrize("kind", ["usage_pages", "cost_pages"])
+@pytest.mark.parametrize("control", [False, True])
+def test_correction_waits_for_each_provider_page_to_mature(kind, control):
+    from app.services import provider_billing as billing
+
+    with SessionLocal() as db:
+        row, budget = financial_fixture(db)
+        billing.estimate_due(db, CHECK)
+        data = evidence(row.billing_key_id, 0, 0)
+        pages = data["control_exports"][-1] if control else data
+        raw = pages[kind][0]["response"]
+        raw["data_refreshed_at"] = (CHECK - timedelta(seconds=1)).isoformat()
+        with pytest.raises(billing.EvidenceError, match="matur"):
+            billing.adjust_from_analytics(db, row.id, data, CHECK, budget)
+        assert db.get(Movement, (row.id, "adjust")) is None
+        raw["data_refreshed_at"] = CHECK.isoformat()
+        assert billing.adjust_from_analytics(db, row.id, data, CHECK, budget) == 0
+
+
+def test_retention_purges_final_financial_rows_in_dependency_order(fresh_database_url):
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session
+    from app.db_models import Base, TutorProviderInvoiceMonth as Invoice
+
+    # Jan 31 plus thirteen calendar months lands on leap day.
+    closed = datetime(2023, 1, 31, 12, tzinfo=UTC)
+    due = datetime(2024, 2, 29, 12, tzinfo=UTC)
+    engine = create_engine(fresh_database_url)
+    deleted = []
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            for month, final in (("2022-11", closed), ("2022-12", None)):
+                db.add(Invoice(month=month, final_at=final))
+            for tag, month, settlement in (("final", 11, "adjusted"), ("hold", 11, "held"), ("open", 12, "actual")):
+                db.add(Attempt(id=tag, state="uncertain", generation=1,
+                               accounting_day=closed.date().replace(year=2022, month=month, day=1),
+                               slot_state="counted", settlement_state=settlement, reserved_micro_usd=1))
+                db.flush()
+                db.add(Movement(attempt_id=tag, kind="reserve", micro_usd_delta=1, slot_delta=1))
+            db.commit()
+            run_retention_cleanup(db, due - timedelta(seconds=1))
+            assert db.get(Attempt, "final") is not None
+
+            @event.listens_for(engine, "before_cursor_execute")
+            def track(conn, cursor, statement, params, context, many):
+                if statement.startswith("DELETE FROM tutor_provider_"):
+                    deleted.append(statement.split()[2])
+
+            counts = run_retention_cleanup(db, due)
+            assert counts[Movement.__tablename__] == counts[Attempt.__tablename__] == 1
+            assert deleted.index(Movement.__tablename__) < deleted.index(Attempt.__tablename__)
+            assert db.get(Attempt, "final") is None and db.get(Movement, ("final", "reserve")) is None
+            assert db.get(Attempt, "hold") and db.get(Invoice, "2022-11")
+            assert db.get(Attempt, "open") and db.get(Invoice, "2022-12")
+            db.get(Attempt, "hold").settlement_state = "estimated"
+            db.commit()
+            deleted.clear()
+            run_retention_cleanup(db, due)
+            assert deleted.index(Movement.__tablename__) < deleted.index(Attempt.__tablename__) < deleted.index(Invoice.__tablename__)
+            assert db.get(Invoice, "2022-11") is None
+            assert db.get(Invoice, "2022-12") is not None
+    finally:
+        engine.dispose()
+
+
+def test_erasure_removes_paid_replay_but_retains_only_independent_finances(grounded_api):
+    import json
+    from app.api.routes import assistant
+    from app.core.config import get_settings
+    from app.db_models import TutorProviderReplayLink, TutorTurnIdempotency
+    from app.services import learner_record_privacy
+    from app.services.provider_billing import FINANCIAL_TABLES
+    from test_provider_attempts import QUESTION, submission_key
+
+    client, fake = grounded_api
+    user = client.app.dependency_overrides[assistant.get_current_user]()
+    res = client.post("/assistant/chat", json={"message": QUESTION}, headers={"Idempotency-Key": submission_key()})
+    assert res.status_code == 200 and len(fake.calls) == 1
+    with SessionLocal.begin() as db:
+        replay = db.scalars(select(TutorTurnIdempotency).where(TutorTurnIdempotency.user_id == user.user_id)).one()
+        link = db.get(TutorProviderReplayLink, replay.id)
+        replay_id, attempt_id = replay.id, link.attempt_id
+        tables = {json.loads(line)["table"] for line in learner_record_privacy.iter_export(db, user.provider, user.user_id)}
+        assert TutorProviderReplayLink.__tablename__ in tables and tables.isdisjoint(FINANCIAL_TABLES)
+        receipt = learner_record_privacy.erase_subject(db, user.provider, user.user_id, get_settings())
+        assert receipt["zero_counts"] and set(receipt["zero_counts"].values()) == {0}
+    with SessionLocal() as db:
+        assert db.get(TutorProviderReplayLink, replay_id) is None
+        assert db.get(TutorTurnIdempotency, replay_id) is None
+        assert db.get(Attempt, attempt_id).settlement_state == "actual"
+        assert db.get(Movement, (attempt_id, "settle")) is not None

@@ -3525,7 +3525,7 @@
       "PHASE11_REVISION": "b218c641c5f15ebc625f3ca5705fef6195105f5650728a091e42e085802321cc",
       "PHASE11_TABLES": "c0f182efd68afe1948580e879bdbe29dcd1be43832fc131d336ba44ba35b26e8",
       "SLICE_A_REVISION": "e7c3bace77406aac8279ca86248ba910b9c3324478c5f26134135ddc2c88011d",
-      "SLICE_A_TABLES": "d774a3f90dce108bff2a18df4916c36014580dba36d2be3813d0a2c12ed75dfe"
+      "SLICE_A_TABLES": "646d023b08e5f980f5986061352897e032b4d2514732bcba730538f0bb0df6e1"
     },
     "evaluation/tests/conftest.py": {
       "REPO_ROOT": "1040065b1ae3274d3319311f9f2704f4a6d6fba3441d46ffe50248e82808a99c",
@@ -5722,22 +5722,22 @@
       "every cookie the code sets or reads is in the privacy page cookie inventory, and nothing else": "84bdc4b8043848ff54e13986eb5844ac7924adb7d2efe099d7469142f920bdad",
       "every browser-storage key the code uses is in the privacy page storage inventory, and nothing else": "8506fbf2e35baa6b77d5e885fdc4d5ebbe99b34cdbed333d10f4eee2af4fc6c4",
       "storage writes only use keys this test can see": "d6dad19c5476f4ee190ce793b52129d2bad398d22926b4e61ee4bea34c7ef7ac",
-      "privacy page retention periods equal the API's retention constants": "d19a98f9a862873b45e8f673b77131b0a2c96c20d1704ff08b671b22b926074c"
+      "privacy page retention periods equal the API's retention constants": "77d267dddc99ce43a307a3ee39bfcff8f455fe10b12928cdefb07d5adb301e8d"
     },
     "test_provider_attempts.py": {
       "submission_key": "e6dc33f76c36b35200d4eac78a7c8e6713edecc26cbfd14db685c5efdf8c6a11",
-      "grounded_api": "57a6678ffb4e1cb75ec463e9ed1836bb47e8ae7c53bc57ee65c02bd5a6a3f227",
+      "grounded_api": "fd67a92f703fe0b4dd3873ba511a571d28596003cf208ec4219ea2d30496b53e",
       "test_a_paid_turn_rolled_back_before_delivery_is_never_dispatched_again": "982fdb4be1546ceaf9f024129463e635d366db905f78d07648a2c84e6e4db314",
       "test_an_old_tab_without_a_submission_key_receives_containment": "85b5ae6c02fa6e95ff86e443cadbf2a17e89d6f3cff55ee672bf8f9edc9e83d2",
       "attempt_record": "c6eae6a06b17684afa7f5e957a4ca90ca46ab867c8594d0d0845364ddc89b1c2",
       "test_completed_send_replays_exact_bytes_and_charges_once": "4dd010fa2fed7a397b7fa5599ee4dd7354cb68f94d7bade8575eeb7801dc6b3c",
-      "test_replay_is_still_fenced_after_flag_rollback": "7d6510c81ec63ea82652dbe68c134d3912e101b8d67eaa24aa55aa1380222dfd",
+      "test_replay_is_still_fenced_after_flag_rollback": "49358ee43d187951af3ca461136c5e96895f7b9721cf9732f71173026f95e5c1",
       "test_unknown_stream_keeps_one_hold_and_no_generated_answer": "7e80de5f5f12836cd347840f3a9502c080fce49d88400b103b0c7127d31fc387",
       "test_quota_fault_rolls_back_money_slot_and_journal_together": "9d7a626f817e3a0454a88ff8ca65a1242189a3255db7c46a844838dcc9eff8fd",
       "test_another_authenticated_subject_cannot_replay": "1af30a912e3c7c340102264d5cbee24c9aff1bd509a66a9cf60ceab404dfa6c3",
       "test_loss_after_delivery_commit_replays_the_committed_body": "20fa22b382a66503660ea4e270de26a313c13c11845cb55ab64368b657c315fd",
       "test_failure_before_stream_releases_both_holds": "07cad6f2dd374d2e30e2e3684ffcc5971eec85ee1b9359b7b5dcbb1556c6c188",
-      "test_submission_windows_and_cutover_refuse_without_call": "ddd50174c18afd4e7ae950311a0f6bb067d0edfe3397aa3ebbca89f655e45067",
+      "test_submission_windows_and_cutover_refuse_without_call": "43666de0eb60804d5f08b7a9063d0d249ffc784973bfa957e10f711283f66840",
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5",
       "test_recovered_pre_send_reservation_is_refunded_if_gate_has_closed": "55373474e438aea9626fcde90ce2fe70f1f1535cc114fe3d11b747e41974c2ca",
       "test_unsent_hold_is_released_before_erasure_or_expiry": "6294b48aba96920da6a1fb85143110cc40ecd459133e27f57e8c279f44854bf5",
@@ -5746,9 +5746,10 @@
       "test_late_usage_failure_logs_only_a_class_and_reason": "dfaf48955947ffc65545d0fa139948870fba77511be6b1617db4b41d131fc009",
       "test_expired_orphan_reservation_after_stock_erasure": "71ac74d003b7961a10b13156e5b79f0fd5e4798accc321f26a2f9c29f12150e7",
       "test_changed_reservation_requires_a_new_submission_without_publishing": "ab0d8e3ae86432f02c76663ae763e5dac2f81d6a83ae09a6d8dc45e402b7ecf0",
-      "test_dark_revision_with_missing_environment_remembers_an_enabled_peer": "9da3495ccb91de4f5317167f8355ef2f1317cef8a5e6080b01f007a21e143b59",
+      "test_dark_revision_with_missing_environment_remembers_an_enabled_peer": "1f37e8eeb923c35b3f3680ffdc09f81020d0dea38711ac4b9f7c8e2b483200a3",
       "test_final_worker_guard_reads_cutover_set_by_another_revision": "5d69e401feea44f4d73e6735c8f5e4916f5f7e579604727dbadf192456159a8d",
-      "test_paid_reading_keeps_its_evidence_checks_and_replays_once": "ec3c68911b690d1c523f7053f9f732158667b072ff82f117f6316c52907c4b40"
+      "test_paid_reading_keeps_its_evidence_checks_and_replays_once": "ec3c68911b690d1c523f7053f9f732158667b072ff82f117f6316c52907c4b40",
+      "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
@@ -5779,7 +5780,7 @@
       "test_live_route_records_absolute_deadline_including_pre_gateway_elapsed_time": "79734780a10f9e92e5f8fa900ff8e7dabd13538ae5067683272a14742b62be5c",
       "START": "a2db4b9ae06852986448d7b7688a5d38ee4fa608b121b44cb730b172aa6eb73f",
       "END": "0ba3b3b8b067b1cd4873d69dae34e97b4d99aaf7db442363e1852ec666593a9e",
-      "CHECK": "a60e21e211ef5648e9f6786f0e16cd8ffa0ee43933d9c23adc554bea12f9e7c2",
+      "CHECK": "a9384b0f1a8cc458bfd15f6fa17f752dbcb4d1ded91253a90d5027e9fe4f5974",
       "MODEL": "272a404e9c353ce0dd9dd796c8c04179fd7cc7a72deeb717e7634cd2a4e8a22b",
       "financial_fixture": "a4f79dc5e28589ca2d49f53bf3c6baaec1f27707b4a776cf0225e3c234d826fd",
       "evidence": "1d5d01cd0e7ad841e1f59782477498081f917916308aa04060a2d1d4d7a8b229",
@@ -5792,7 +5793,10 @@
       "test_downward_adjustment_needs_each_padding_minute_explained": "cc6f7bf1248504d0b8f0c0f7cd5896af168d3de2d0c452a8dca5947b0a7a090a",
       "test_owner_export_must_reconcile_independent_settled_day_usage": "0b89b386b0ac4b5476fbf31e104d6463795d78c3c34f7abf6d57f0a002adb2c7",
       "test_adjust_cli_requires_the_attempts_original_invoice_month": "e577fbe972075a8bcdf9cc6577571141df41a6087b0637439b3e9c35284910ff",
-      "test_linked_replays_have_specific_expiry_and_legacy_guest_aging": "0c3070ff4397cb136be34d8d9ca7d12a0952b9887169539f4c14e553b81cc22a"
+      "test_linked_replays_have_specific_expiry_and_legacy_guest_aging": "0c3070ff4397cb136be34d8d9ca7d12a0952b9887169539f4c14e553b81cc22a",
+      "test_correction_waits_for_each_provider_page_to_mature": "0d412629c8588f08e0901a9f933f7b23cd77903644fde5adf41a18cebc6efbd2",
+      "test_retention_purges_final_financial_rows_in_dependency_order": "4530b8235664069a9d4bda67303005630769f25c9519b43b83c47ed3be2715eb",
+      "test_erasure_removes_paid_replay_but_retains_only_independent_finances": "8ef7a377d97fc15955222189aa3cf5227978cfbefbb9b52cddfc3b0d6f25b29d"
     },
     "test_frontend_public_api_contract.py": {
       "test_v11_frontend_reuses_the_pinned_api_export_surface_and_extends_health": "e91ec117d8151dd4a39e231321bf8683a2a62c3321bb4eea332ef7bf4dde9bb1"

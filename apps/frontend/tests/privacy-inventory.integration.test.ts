@@ -71,6 +71,8 @@ test("storage writes only use keys this test can see", () => {
 
 test("privacy page retention periods equal the API's retention constants", () => {
   const days = (seconds: number) => seconds / (60 * 60 * 24);
+  const financialMonths = apiConstant("services/provider_billing.py", "FINANCIAL_RETENTION_MONTHS");
+  assert.ok(retentionFor("AI tutor billing").includes(`${financialMonths} calendar months after the invoice closes`));
   const fingerprintDays = apiConstant("services/retention.py", "TUTOR_KEY_RETENTION_AFTER_EXPIRY_DAYS");
   assert.ok(retentionFor("Duplicate AI tutor requests").includes(`${fingerprintDays} days after the submission key expires`));
   assert.match(retentionFor("Duplicate AI tutor requests"), /erase your account/);

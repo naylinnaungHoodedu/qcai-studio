@@ -6,6 +6,12 @@ export const RETENTION_SCHEDULE = [
     trigger: "Account erasure removes your link to the cached reply. The retention job removes expired reply copies and deletes each fingerprint once its seven-day period ends.",
   },
   {
+    dataClass: "AI tutor billing",
+    personalData: "Restricted billing records contain charges and usage counts. They contain no learner identifier, question or answer.",
+    retention: "13 calendar months after the invoice closes for the original UTC billing month.",
+    trigger: "Erasing your account removes its replay link. The retention job deletes final billing records when their retention period ends. Outstanding charges remain until settled.",
+  },
+  {
     dataClass: "Guest continuity cookies",
     personalData: "Random guest identifier in a server-signed token, and a CSRF token derived from it.",
     retention: "365 days from issuance or refresh.",
