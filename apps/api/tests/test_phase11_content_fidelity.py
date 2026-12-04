@@ -851,3 +851,12 @@ def test_the_report_keeps_ac_11_3_pending_with_q11_open(fidelity):
     for path in (REPO_ROOT / "docs" / "evaluation" / "phase11").glob("*"):
         flat = " ".join(path.read_text(encoding="utf-8").split())
         assert '"ac_11_3": "met"' not in flat and "AC-11-3 is met" not in flat and "AC-11-3 passed" not in flat, path.name
+
+
+def test_require_zero_says_it_proves_the_registered_entries_only(fidelity, capsys):
+    # The CI step's own output: a pass names the registered entries and AC-11-3's state, never "zero DOCX mismatches"
+    # (not established over the 12 DOCX: Q-11; DI-105, DI-179).
+    assert fidelity.main(["--require-zero"]) == fidelity.EXIT_OK
+    out = capsys.readouterr().out
+    assert out == "source fidelity: 0 mismatches among the registered entries; AC-11-3 pending (1 open)\n"
+    assert "zero DOCX mismatches" not in out

@@ -1360,7 +1360,9 @@ def main(argv: list[str] | None = None) -> int:
     if fresh["mismatches"]:
         print(f"source fidelity: {fresh['mismatches']} DOCX mismatch(es) against the source (AC-11-3 needs zero)", file=sys.stderr)
         return EXIT_MISMATCH
-    print("source fidelity: zero DOCX mismatches")
+    # The registered entries only: "zero DOCX mismatches" over the 12 DOCX is not established (Q-11; DI-105, DI-179).
+    print(f"source fidelity: 0 mismatches among the registered entries; AC-11-3 {fresh['ac_11_3']} "
+          f"({len(fresh['ac_11_3_open'])} open)")
     return EXIT_OK
 
 

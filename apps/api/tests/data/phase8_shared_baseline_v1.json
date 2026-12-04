@@ -5953,7 +5953,8 @@
       "_comment_above": "cd194428877bdd01835de0b5237d036a82bb53988c40c5ee4e4502b156c8bb9d",
       "test_ci_runs_the_three_fidelity_gates_in_order_with_v2_paths": "76e8565ecdfa1cf0f3b4a3de20cc995e6130beb39737b0898ffa0bcff3d1619b",
       "test_the_inventory_step_fetches_its_own_base_first": "858cf60c91a8ec512fd5455e7ed9f2264c967b88cba79232663de67e8c896b4c",
-      "test_the_report_keeps_ac_11_3_pending_with_q11_open": "62e06bea7b97219f21a27faeaf44ac9f74b97cf0ab47b37e25b33a6f36f8ddbe"
+      "test_the_report_keeps_ac_11_3_pending_with_q11_open": "62e06bea7b97219f21a27faeaf44ac9f74b97cf0ab47b37e25b33a6f36f8ddbe",
+      "test_require_zero_says_it_proves_the_registered_entries_only": "aba52f0aab5b1e8ae95b769e9b187c0b7bfc7fa411f89f3ddb21e05a76b0d742"
     },
     "test_phase11_transcripts.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
