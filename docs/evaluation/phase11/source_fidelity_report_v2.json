@@ -219,7 +219,6 @@
  "registered_checks": "match",
  "ac_11_3": "pending",
  "ac_11_3_open": [
-  "check_source_fidelity.py --require-zero as a CI step (11-B C8; DI-105)",
-  "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included (DI-105, DI-179)"
+  "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included, and nearly every inventoried figure is unverified (DI-105, DI-179)"
  ]
 }

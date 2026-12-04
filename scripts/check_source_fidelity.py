@@ -140,11 +140,11 @@ REMOVED_ROW = frozenset({"del", "hidden"})
 REMOVED_CELL = frozenset({"cellDel", "cellMerge"})
 HIDDEN_RUN = frozenset({"vanish", "specVanish", "webHidden"})
 UNSEEN_RUN = HIDDEN_RUN | {"strike", "dstrike"}
-# What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105, DI-179). Register v2 is
-# built (11-B C6); the items 11-B builds later leave this list in the commit that builds them.
+# What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105, DI-179). Register v2,
+# the inventory gate and the --require-zero CI step are built (11-B C6-C8); what is left is the Content Owner's.
 AC_11_3_OPEN = (
-    "check_source_fidelity.py --require-zero as a CI step (11-B C8; DI-105)",
-    "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included (DI-105, DI-179)",
+    "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included, and nearly every inventoried "
+    "figure is unverified (DI-105, DI-179)",
 )
 AC_11_3_MISMATCHES = "zero DOCX mismatches: the correction at source is the Content Owner's (D-16; DI-105)"
 

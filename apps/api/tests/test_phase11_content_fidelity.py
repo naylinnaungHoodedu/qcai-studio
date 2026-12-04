@@ -776,3 +776,78 @@ def test_a_change_since_the_base_needs_a_changes_entry_naming_it(fidelity, commi
 ])
 def test_the_pd_100_token(fidelity, text, listed):
     assert [(value, form) for _, _, value, form in fidelity.listed_tokens(text)] == listed
+
+
+# ============================================================================================ C8: the content gates in CI
+# E25 and plan L (L1790): the three content gates are required steps of the api-and-evaluation job, in order, each naming
+# its v2 paths. What this proves: the mechanism runs on every pull request. What it cannot prove: AC-11-3 (Q-11 is open);
+# on a push to main the append-only comparison is main with itself (vacuous), so the pull-request run is the evidence.
+
+CHECK_STEP = ("python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json "
+              "--register docs/evaluation/phase11/source_fidelity_register_v2.json")
+INVENTORY_STEP = ("python scripts/check_source_fidelity.py --require-inventory-current "
+                  "--inventory docs/evaluation/phase11/numeric_inventory_v1.json --base-ref FETCH_HEAD")
+ZERO_STEP = "python scripts/check_source_fidelity.py --require-zero --register docs/evaluation/phase11/source_fidelity_register_v2.json"
+CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _ci_steps() -> list[dict]:
+    import yaml
+
+    return yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["api-and-evaluation"]["steps"]
+
+
+def _step_index(steps: list[dict], command: str) -> int:
+    found = [index for index, step in enumerate(steps) if command in str(step.get("run", "")).splitlines()]
+    assert len(found) == 1, (command, found)
+    return found[0]
+
+
+def _comment_above(lines: list[str], index: int) -> list[str]:
+    above = index
+    while above > 0 and lines[above - 1].lstrip().startswith("#"):
+        above -= 1
+    return [line.strip() for line in lines[above:index]]
+
+
+def test_ci_runs_the_three_fidelity_gates_in_order_with_v2_paths():
+    steps = _ci_steps()
+    check, inventory, zero = (_step_index(steps, command) for command in (CHECK_STEP, INVENTORY_STEP, ZERO_STEP))
+    assert check + 1 == inventory and inventory + 1 == zero
+    # Fence 7: after the golden-set gate and before the residual report, so outside the "stays readable" chain and not
+    # between the payload capture and the invariance harness.
+    golden = next(i for i, step in enumerate(steps) if "scripts/run_golden_set.py --check" in str(step.get("run", "")))
+    residual = next(i for i, step in enumerate(steps) if "scripts/run_v3_residual_report.py --check" in str(step.get("run", "")))
+    assert golden + 1 == check and zero + 1 == residual
+    text = CI.read_text(encoding="utf-8")
+    assert text.count("check_source_fidelity.py") == 3 and "phase7/source_fidelity_report_v1.json" not in text
+    # Each new step's comment block begins "# Phase 11 (content):" (fence 7).
+    lines = text.splitlines()
+    env = [i for i, line in enumerate(lines) if line == "      - env:" and INVENTORY_STEP in "\n".join(lines[i:i + 5])]
+    zero_line = [i for i, line in enumerate(lines) if line == "      - run: " + ZERO_STEP]
+    assert len(env) == 1 and len(zero_line) == 1
+    for index in (env[0], zero_line[0]):
+        comment = _comment_above(lines, index)
+        assert comment and comment[0].startswith("# Phase 11 (content):"), comment
+
+
+def test_the_inventory_step_fetches_its_own_base_first():
+    steps = _ci_steps()
+    step = steps[_step_index(steps, INVENTORY_STEP)]
+    assert step["env"] == {"BASE_REF": "${{ github.base_ref || 'main' }}"}
+    assert step["run"].splitlines() == ['git fetch --no-tags --depth=1 origin "$BASE_REF"', INVENTORY_STEP]
+
+
+def test_the_report_keeps_ac_11_3_pending_with_q11_open(fidelity):
+    report = json.loads(fidelity.DEFAULT_REPORT.read_text(encoding="utf-8"))
+    assert report["ac_11_3"] == "pending" and report == fidelity.compute()
+    assert len(report["ac_11_3_open"]) == 1 and report["ac_11_3_open"][0].startswith("Q-11:")
+    assert "DI-105" in report["ac_11_3_open"][0] and "DI-179" in report["ac_11_3_open"][0]
+    # The comment text with its line breaks and "#" markers folded away.
+    text = " ".join(" ".join(line.strip().removeprefix("#") for line in CI.read_text(encoding="utf-8").splitlines()).split())
+    assert "--require-zero (exit 7 on a mismatch) proves the registered entries only" in text
+    assert "so AC-11-3 stays pending (DI-105, DI-179)" in text
+    assert "On a push to main the base is main itself, so the append-only comparison is vacuous there" in text
+    for path in (REPO_ROOT / "docs" / "evaluation" / "phase11").glob("*"):
+        flat = " ".join(path.read_text(encoding="utf-8").split())
+        assert '"ac_11_3": "met"' not in flat and "AC-11-3 is met" not in flat and "AC-11-3 passed" not in flat, path.name

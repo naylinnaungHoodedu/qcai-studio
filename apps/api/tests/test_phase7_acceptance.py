@@ -1673,21 +1673,23 @@ def _write_json(value) -> Path:
 
 
 def test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work(capsys):
-    # Codex review of 04da9bf, finding 3: matching registered checks are not AC-11-3; the Phase 11 spec still assigns
-    # register v2, the inventory gate and the --require-zero CI step to 11-B, and Q-11 is open (DI-105).
+    # Codex review of 04da9bf, finding 3: matching registered checks are not AC-11-3. Phase 11 slice 11-B built register v2,
+    # the inventory gate and the --require-zero CI step (C6-C8); Q-11 is open (DI-105), so AC-11-3 stays pending.
     fidelity = scripts_module("check_source_fidelity")
     report = fidelity.compute()
     assert report["format_version"] == 3 and report["registered_checks"] == "match" and report["ac_11_3"] == "pending"
     open_items = " | ".join(report["ac_11_3_open"])
-    for requirement in ("--require-zero", "Q-11"):
-        assert requirement in open_items, requirement
-    assert "register v2" not in open_items and "inventory gate" not in open_items  # built by 11-B C6 and C7
+    assert "Q-11" in open_items
+    for built in ("register v2", "inventory gate", "--require-zero"):
+        assert built not in open_items, built
     assert not any("zero DOCX mismatches" in item for item in report["ac_11_3_open"])
     committed = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_report_v2.json"
     assert fidelity.main(["--check", str(committed)]) == 0
     assert "registered checks match; AC-11-3 pending" in capsys.readouterr().out
     spec11 = (REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md").read_text(encoding="utf-8")
-    assert "Gap: register v2, the inventory gate and the prepared `--require-zero` (11-B)" in spec11
+    ac_11_3 = next(line for line in spec11.splitlines() if line.startswith("| AC-11-3 Zero DOCX mismatches"))
+    assert "Built by 11-B: register v2" in ac_11_3 and "the numeric inventory gate" in ac_11_3 and "`--require-zero` as a CI step" in ac_11_3
+    assert "Gap: register v2" not in spec11 and "the prepared `--require-zero`" not in spec11
     spec7 = spec_text()
     assert '"ac_11_3": "met"' not in spec7 and '"ac_11_3": "pending"' in spec7
 
@@ -1706,13 +1708,19 @@ def test_phase7_records_state_the_applied_correction_and_the_remaining_work():
             assert stale not in flat, stale
     for text in (" ".join(readme.split()), pd49):
         assert "2026-12-01" in text and "P2-12-D-16" in text and "DI-105" in text and "Q-11" in text and "--require-zero" in text
+    # Phase 11 slice 11-B (C8): register v2, the inventory gate and --require-zero as a CI step are built, not remaining.
+    assert "Phase 11 slice 11-B built register v2, the inventory gate and `--require-zero` as a CI step" in " ".join(readme.split())
+    assert "built by Phase 11 slice 11-B: register v2" in pd49 and "remaining (DI-105): Q-11;" in pd49
     # verifier V-3: the DI-104 and DI-105 register rows agree: the correction no longer blocks, and DI-105 names all the remaining work
     di104 = next(line for line in spec7.splitlines() if line.startswith("| DI-104 |"))
     di105 = next(line for line in spec7.splitlines() if line.startswith("| DI-105 |"))
     assert "Blocked by: the Content Owner's correction" not in di104 and "the Content Owner's correction at source (D-16, DI-105)" not in di104
     assert "R-18" in di104 and "--require-zero" in di104 and "Q-11" in di104
-    for remaining in ("--require-zero", "register v2", "the inventory gate", "11-B", "Q-11"):
-        assert remaining in di105, remaining
+    assert "for Q-11 (DI-105; `--require-zero` is a CI step since Phase 11 slice 11-B)" in di104
+    for named in ("--require-zero", "register v2", "the inventory gate", "11-B", "Q-11"):
+        assert named in di105, named
+    assert "Built by Phase 11 slice 11-B: register v2, the inventory gate and `check_source_fidelity.py --require-zero` as a CI step" in di105
+    assert "Remaining: answer Q-11" in di105 and "add `check_source_fidelity.py --require-zero` to CI" not in di105
 
 
 # ===================================================================================================== golden set, routing
