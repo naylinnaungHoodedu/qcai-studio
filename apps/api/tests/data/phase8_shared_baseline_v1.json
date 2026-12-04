@@ -5689,7 +5689,7 @@
       "test_a_completion_after_the_deadline_is_discarded_and_its_reservation_kept": "343607e8d336a6fe2dd22493cec3ce191f0f81e682c1c879ad8abf8f37e074c7",
       "test_a_dispatch_never_opens_at_or_after_its_deadline": "5dd649344a3e0bbe7407b57207e1e2e07d694710d944ed31918749651b31b060",
       "test_a_start_up_whose_store_never_arrives_logs_an_incomplete_preparation": "24d2578005e27adabb335bdc91345ea1e2059328c7f0fa6e632dd4400feb1d06",
-      "test_the_operator_text_states_the_measured_first_turn_wait_and_the_release_takes_it": "46c74af27be8fa0f759ac3c88c2f1f14a354232090013ea24a5fb87bed0854e2"
+      "test_the_operator_text_states_the_measured_first_turn_wait_and_the_smoke_checks_it": "31aca2f5f3a5e9ed023a1a6db7536a5f5d4e89df85ea83b37336f53c7340be47"
     },
     "test_course_readings.py": {
       "test_reader_gets_a_citable_passage_with_the_study_context": "adc540804d24d2128e0ccd68193c049991bc8b8a56c9a0125175b272da7c86eb",
