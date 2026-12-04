@@ -78,9 +78,13 @@ The label's fields come from `corpus/public/media_provenance.json` (schema 1.2),
 
 ## Transcripts and captions
 
-- **`TRANSCRIPT_POLICY=strict`** (the default) serves no chapter timestamps or excerpts, because no validated transcript exists.
-- **`legacy`** brings the curated chapter outlines back. It is a rollback, and it is logged as `config.override`. The page labels the outlines "Outline (not a transcript)".
-- **No empty captions track is rendered.** Under either policy, the page says that no transcript or caption track is available; under `legacy` the note sits above the chapter outline (V1-R3-01).
+- **`TRANSCRIPT_POLICY=strict`** (the default) serves a video's chapter times and excerpts only from a transcript file `transcripts/v2/<video sha256>.json` that passes the transcript contract v2 (`apps/api/app/services/transcript_contract.py`, Phase 11 slice 11-B) and that the state file `corpus/public/media_text_state.json` names with its hash. The state file is pinned in code, so every change to it is a reviewed code change with regenerated records. All 14 rows are `none`: no validated transcript or author note exists (Q-10, DI-174), so strict serves no chapter timestamps or excerpts, and `validate_corpus.py --check-transcripts` prints "0 transcript files; alignment is not evidenced". A refused file serves nothing and logs `transcripts.rejected`; a missing, malformed or off-pin state file serves no chapter, sets every video's `transcript_state` to `none` and logs `transcripts.state_rejected` once.
+- **API fields.** Under strict each listed video carries `transcript_state` (`none`, `author_note` or `aligned_transcript`), and a lesson carries `companion_chapters` (each companion's own validated chapters, by asset id) when a companion has any.
+- **`legacy`** brings the frozen curated chapter outlines back, times and excerpts included, exactly as before slice 11-B. It is a rollback, and it is logged as `config.override`; the outlines are not aligned with the recordings (R-17). The page shows their titles and summaries under "Outline (not a transcript)" and hides their times and excerpts; the API body still carries them.
+- **What the page shows.** "Transcript excerpts" with times, excerpts and seek only when the video's state and every chapter are `aligned_transcript`; attested author-note bounds show times only, under "Outline (not a transcript)"; legacy, mixed or unknown chapters show no time, excerpt or seek.
+- **No empty captions track is rendered.** Under either policy, the page says that no transcript or caption track is available (over validated transcript excerpts it says that no caption track is available in the app); under `legacy` the note sits above the chapter outline (V1-R3-01).
+- **The 2026 video** is unbound: it has no state row, it is never listed or served, and a transcript file naming it is refused (DI-178).
+- **Open:** transcripts or author notes for the 14 videos (DI-174), ASR tooling (DI-175), the rights of derived transcripts (DI-176), W-2 captions (DI-177), and the policy and caption state production runs (DI-180).
 - **Out of scope:** SRT caption ingestion (W-2) and the slice 11-D generalisation.
 
 ## Bindings

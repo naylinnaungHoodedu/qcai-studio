@@ -1,6 +1,6 @@
 # Phase 11 content-fidelity records (slice 11-B)
 
-Change-control records, not research results and not a statement that AC-11-3 or AC-11-4 has passed (Phase 11 design E11,
+Change-control records, not research results; AC-11-3 and AC-11-4 stay pending (Phase 11 design E11,
 E12; slice 11-B; PD-99..PD-106; DI-174..DI-180). The DOCX are the Content Owner's: engineering edits none of them (D-16,
 D-31), and no file here holds DOCX text.
 

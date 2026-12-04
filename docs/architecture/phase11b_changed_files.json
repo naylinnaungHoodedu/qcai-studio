@@ -1,0 +1,218 @@
+{
+  "description": "Slice 11-B's changed files (build plan C11): each path of git diff --name-only origin/main...HEAD at the records commit, that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list or the SC-11B row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-B; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
+  "slice": "11-B",
+  "base": "1ca74df4",
+  "merge_comparison_base": "739bf96",
+  "branch": "phase11/11-B-content-fidelity",
+  "recorded": "2026-12-04",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "source": "SC-11B-9"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/api/routes/assets.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/corpus_governance.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/log_events.py",
+      "source": "SC-11B-7"
+    },
+    {
+      "path": "apps/api/app/core/near_duplicates.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/schemas.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/content_assembler.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/retrieval_legacy_p1.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/transcript_contract.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/transcripts.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/services/transcripts_legacy_curated.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/data/phase8_shared_baseline_v1.json",
+      "source": "SC-11B-15"
+    },
+    {
+      "path": "apps/api/tests/test_api.py",
+      "source": "SC-11B-11"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_artifacts.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_ehmf_units.py",
+      "source": "SC-11B-11"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_catalogue.py",
+      "source": "SC-11B-16"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_content_fidelity.py",
+      "source": "SC-11B-16"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_transcripts.py",
+      "source": "SC-11B-16"
+    },
+    {
+      "path": "apps/api/tests/test_phase2_acceptance.py",
+      "source": "SC-11B-11"
+    },
+    {
+      "path": "apps/api/tests/test_phase7_acceptance.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/frontend/src/app/lessons/[slug]/page.tsx",
+      "source": "SC-11B-10"
+    },
+    {
+      "path": "apps/frontend/src/components/video-panel.tsx",
+      "source": "design list"
+    },
+    {
+      "path": "apps/frontend/src/lib/media-text.ts",
+      "source": "SC-11B-10"
+    },
+    {
+      "path": "apps/frontend/src/lib/types.ts",
+      "source": "design list"
+    },
+    {
+      "path": "apps/frontend/tests/media-text.integration.test.ts",
+      "source": "SC-11B-10"
+    },
+    {
+      "path": "apps/frontend/tests/video-panel.integration.test.ts",
+      "source": "SC-11B-10"
+    },
+    {
+      "path": "corpus/public/media_text_state.json",
+      "source": "SC-11B-6"
+    },
+    {
+      "path": "docs/adr/ADR-010-ehmf-operationalization.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "docs/architecture/phase11-implementation-spec.md",
+      "source": "SC-11B-15"
+    },
+    {
+      "path": "docs/architecture/phase11b_changed_files.json",
+      "source": "SC-11B-15"
+    },
+    {
+      "path": "docs/architecture/phase2-implementation-spec.md",
+      "source": "SC-11B-4"
+    },
+    {
+      "path": "docs/architecture/phase7-implementation-spec.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "docs/evaluation/phase11/README.md",
+      "source": "SC-11B-8"
+    },
+    {
+      "path": "docs/evaluation/phase11/media_text_facts_v1.json",
+      "source": "SC-11B-19"
+    },
+    {
+      "path": "docs/evaluation/phase11/numeric_inventory_v1.json",
+      "source": "SC-11B-8"
+    },
+    {
+      "path": "docs/evaluation/phase11/source_fidelity_register_v2.json",
+      "source": "design list"
+    },
+    {
+      "path": "docs/evaluation/phase11/source_fidelity_report_v2.json",
+      "source": "design list"
+    },
+    {
+      "path": "docs/evaluation/phase3/three_plan_replay_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase4/v1_fixture_report_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase5/v2_fixture_report_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase6/v3_residual_report_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase7/README.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "docs/evaluation/phase7/golden_run_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase8/invariance_harness_report_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/evaluation/phase9/ranking_replay_v1.json",
+      "source": "SC-11B-14"
+    },
+    {
+      "path": "docs/operations/video-serving.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "docs/testing/test-strategy.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "scripts/check_source_fidelity.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/validate_corpus.py",
+      "source": "design list"
+    },
+    {
+      "path": "transcripts/README.md",
+      "source": "design list"
+    },
+    {
+      "path": "transcripts/_example.chapter-transcript.json",
+      "source": "SC-11B-17"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -860,3 +861,201 @@ def test_require_zero_says_it_proves_the_registered_entries_only(fidelity, capsy
     out = capsys.readouterr().out
     assert out == "source fidelity: 0 mismatches among the registered entries; AC-11-3 pending (1 open)\n"
     assert "zero DOCX mismatches" not in out
+
+
+# --- C11: the slice 11-B records (the Phase 11 spec's 11-B parts, the changed-file record, the test strategy) ---
+
+
+PHASE11_SPEC = REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md"
+CHANGED_FILES_11B = REPO_ROOT / "docs" / "architecture" / "phase11b_changed_files.json"
+TEST_STRATEGY = REPO_ROOT / "docs" / "testing" / "test-strategy.md"
+# The design's slice 11-B file list (p11_design.txt L866-873, as build plan section 3 states it). A changed file outside it
+# names an SC-11B row of the spec whose conflict cell names it in backticks.
+DESIGN_LIST_11B = (
+    "scripts/check_source_fidelity.py", "docs/evaluation/phase11/source_fidelity_register_v2.json",
+    "docs/evaluation/phase11/source_fidelity_report_v2.json", ".github/workflows/ci.yml",
+    "apps/api/app/services/transcript_contract.py", "apps/api/app/services/transcripts.py",
+    "apps/api/app/services/transcripts_legacy_curated.py", "apps/api/app/services/retrieval_legacy_p1.py",
+    "apps/api/app/core/near_duplicates.py", "apps/api/app/schemas.py", "apps/api/app/services/content_assembler.py",
+    "apps/api/app/api/routes/assets.py", "apps/api/app/core/corpus_governance.py", "scripts/validate_corpus.py",
+    "transcripts/README.md", "apps/frontend/src/components/video-panel.tsx", "apps/frontend/src/lib/types.ts",
+    "apps/api/tests/test_deployment_artifacts.py", "apps/api/tests/test_phase7_acceptance.py",
+)
+SC_ROW_11B = re.compile(r"^\| (SC-11B-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
+# A sentence or cell that says AC-11-3 or AC-11-4 is done (fence 1); "pending", "unmet" and "not established" are not.
+AC_DONE_11B = re.compile(r"\bAC-11-[34]\b[^.\n|]*?\b(?:is |are |was |has been |have been )?(?:passed|met|satisfied|achieved|fulfilled)\b",
+                         re.IGNORECASE)
+PLACEHOLDER_11B = re.compile(r"\b(?:SC-11B-n|PD-11-n|DI-11-n|PD-1nn|DI-1nn|TBD)\b")
+# The 2026 video (Q-10, unbound) by each identifier the manifest holds, and its plan label.
+V06_IDENTIFIERS = ("quantum-computing-and-artificial-intelligence-2026", "Quantum Computing and Artificial Intelligence 2026",
+                   "569fa7f26924e094fc1b911359399f5e23131dae0502cd0d225f2fb058c529cd", "V06")
+# What the API image or the frontend serves or ships about media text, and the record of the approved videos' facts.
+SERVED_MEDIA_TEXT = ("corpus/public/media_text_state.json", "transcripts/README.md", "transcripts/_example.chapter-transcript.json",
+                     "apps/frontend/src/lib/media-text.ts", "apps/frontend/src/components/video-panel.tsx",
+                     "apps/api/tests/data/phase4_public_payloads_v1.json", "docs/evaluation/phase11/media_text_facts_v1.json")
+OWN_TEST_MODULES_11B = ("apps/api/tests/test_phase11_transcripts.py", "apps/api/tests/test_phase11_catalogue.py",
+                        "apps/api/tests/test_phase11_content_fidelity.py")
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _record_11b() -> dict:
+    return json.loads(_text(CHANGED_FILES_11B))
+
+
+def _slice_11b_text(spec: str) -> str:
+    """Every part of the spec slice 11-B wrote: each block that starts with "**Slice 11-B" at the start of a line, up to the
+    next slice's block or the next heading, and its rows of sections 1, 7, 12 and 14."""
+    parts = re.findall(r"(?ms)^\*\*Slice 11-B\b.*?(?=^\*\*Slice 11-|^#{2,3} |\Z)", spec)
+    rows = [line for line in spec.splitlines()
+            if re.match(r"\| (?:11-B\b|SC-11B-\d+ |PD-(?:99|10[0-6]) |DI-(?:17[4-9]|180) |AC-11-[34] )", line)]
+    return "\n".join(parts + rows)
+
+
+def _strategy_11b(strategy: str) -> str:
+    section = strategy.split("### Slice 11-B: new tests, changed existing tests and mutation checks", 1)[1]
+    rows = [line for line in strategy.splitlines() if line.startswith(("| AC-11-3 |", "| AC-11-4 |"))]
+    return section.split("**Exit gate.**", 1)[0] + "\n".join(rows)
+
+
+def _changed_file_problems_11b(record: dict, spec: str) -> list[str]:
+    rows = {match.group(1): match.group(3) for match in SC_ROW_11B.finditer(spec)}
+    problems = []
+    paths = [entry["path"] for entry in record["files"]]
+    if paths != sorted(set(paths)):
+        problems.append("the paths are not sorted and unique")
+    for own in (CHANGED_FILES_11B, PHASE11_SPEC):
+        if own.relative_to(REPO_ROOT).as_posix() not in paths:
+            problems.append(f"the record does not list {own.relative_to(REPO_ROOT).as_posix()}")
+    for entry in record["files"]:
+        path, source = entry["path"], entry["source"]
+        if source == "design list":
+            if path not in DESIGN_LIST_11B:
+                problems.append(f"{path}: not in the design list and names no SC row")
+        elif source not in rows:
+            problems.append(f"{path}: {source} is not an SC-11B row of the spec")
+        elif path not in re.findall(r"`([^`]+)`", rows[source]):
+            problems.append(f"{path}: {source} does not name it")
+    return problems
+
+
+def test_every_11b_changed_file_is_in_the_design_list_or_has_an_sc_row():
+    # Build plan C11: the dated record names every changed file with the design list or the SC-11B row that admits it,
+    # and the branch point and the merge comparison base separately. No git call: the record is the dated list.
+    record, spec = _record_11b(), _text(PHASE11_SPEC)
+    assert record["slice"] == "11-B" and record["base"] == "1ca74df4" and record["branch"] == "phase11/11-B-content-fidelity"
+    assert re.fullmatch(r"[0-9a-f]{7,40}", record["merge_comparison_base"]) and record["merge_comparison_base"] != record["base"]
+    assert _changed_file_problems_11b(record, spec) == []
+    numbers = [int(match.group(2)) for match in SC_ROW_11B.finditer(spec)]
+    assert numbers == list(range(1, 24)), numbers
+    assert f"`docs/architecture/phase11b_changed_files.json` ({len(record['files'])} paths)" in spec
+    # Control: a file outside the design list with no SC row, a deleted SC row and a row that does not name the file fail.
+    planted = {**record, "files": sorted([*record["files"], {"path": "zz/outside.py", "source": "design list"}],
+                                         key=lambda entry: entry["path"])}
+    assert any("zz/outside.py" in problem for problem in _changed_file_problems_11b(planted, spec))
+    without = "\n".join(line for line in spec.splitlines() if not line.startswith("| SC-11B-14 |"))
+    assert any("SC-11B-14 is not an SC-11B row" in problem for problem in _changed_file_problems_11b(record, without))
+    renamed = {**record, "files": [entry if entry["source"] != "SC-11B-6" else {**entry, "source": "SC-11B-7"}
+                                   for entry in record["files"]]}
+    assert any("does not name it" in problem for problem in _changed_file_problems_11b(renamed, spec))
+
+
+def _claims_11b(path: str, text: str) -> str:
+    """What a changed file says. A test module's code plants and refuses the forms as data, so it says only its test names
+    (pytest's, with `ac_11_3` read as AC-11-3) and titles (node's); any other file says its whole text."""
+    if path.endswith(".py") and "/tests/" in f"/{path}":
+        names = re.findall(r"^(?:async )?def (test_\w+)\(", text, flags=re.MULTILINE)
+        return ". ".join(re.sub(r"\bac 11 ([34])\b", r"AC-11-\1", name.replace("_", " ")) for name in names)
+    if path.endswith(".test.ts"):
+        return ". ".join(re.findall(r'^test\("((?:[^"\\]|\\.)*)"', text, flags=re.MULTILINE))
+    return text
+
+
+def test_no_11b_record_says_ac_11_3_or_ac_11_4_is_done():
+    # Scope fence 1: no test name, record, report, log line or page says AC-11-3 or AC-11-4 passed or is met. Read: the
+    # slice's parts and rows of the spec, its test-strategy subsection and AC rows, the test names of every test module it
+    # changed and every other file it changed.
+    spec, strategy = _text(PHASE11_SPEC), _text(TEST_STRATEGY)
+    texts = {"spec 11-B": _slice_11b_text(spec), "strategy 11-B": _strategy_11b(strategy)}
+    record = _record_11b()["files"]
+    for entry in record:
+        path = entry["path"]
+        if path.endswith(("phase11-implementation-spec.md", "test-strategy.md")):
+            continue
+        texts[path] = _claims_11b(path, (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace"))
+    assert len(texts) == len(record)
+    assert "the report keeps AC-11-3 pending with q11 open" in texts["apps/api/tests/test_phase11_content_fidelity.py"]
+    found = {name: AC_DONE_11B.search(" ".join(text.split())).group(0) for name, text in texts.items()
+             if AC_DONE_11B.search(" ".join(text.split()))}
+    assert found == {}
+    for name in ("spec 11-B", "strategy 11-B"):
+        assert "AC-11-3" in texts[name] and "AC-11-4" in texts[name] and "pending" in texts[name], name
+    # Control: each form is found, in a document, a pytest name and a node title, and the stated forms are not.
+    for sample in ("AC-11-3 is met", "AC-11-4 passed in CI", "AC-11-3 has been satisfied", "AC-11-4 was achieved"):
+        assert AC_DONE_11B.search(sample), sample
+    assert AC_DONE_11B.search(_claims_11b("apps/api/tests/test_x.py", "def test_ac_11_4_is_met():\n    pass\n"))
+    assert AC_DONE_11B.search(_claims_11b("apps/frontend/tests/x.test.ts", 'test("AC-11-3 passed", () => {});\n'))
+    assert not AC_DONE_11B.search(_claims_11b("apps/api/tests/test_x.py", "def test_x():\n    assert 'AC-11-3 met'\n"))
+    for sample in ("AC-11-3 stays pending (DI-105, DI-179)", "AC-11-4: vacuously today, no file exists",
+                   "zero mismatches over the 12 DOCX is not established", "AC-11-3 Zero DOCX mismatches; QUEN row reads"):
+        assert not AC_DONE_11B.search(sample), sample
+
+
+def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones():
+    # Fence 3: numbers are taken from the lead's reservation (PD-99..PD-106, DI-174..DI-180, SC-11B-n) and written with the
+    # register rows; no changed file keeps a planning placeholder.
+    own = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
+    problems = []
+    for entry in _record_11b()["files"]:
+        if entry["path"] == own:
+            continue
+        found = PLACEHOLDER_11B.search((REPO_ROOT / entry["path"]).read_text(encoding="utf-8", errors="replace"))
+        if found:
+            problems.append(f"{entry['path']}: {found.group(0)}")
+    assert problems == []
+    spec = _text(PHASE11_SPEC)
+    pd_rows = re.findall(r"^\| (PD-\d+) \|", spec.split("### 12.1 Provisional defaults", 1)[1].split("### 12.2", 1)[0], re.MULTILINE)
+    di_rows = re.findall(r"^\| (DI-\d+) \|", spec.split("### 12.2 Deferred items", 1)[1].split("\n## 13.", 1)[0], re.MULTILINE)
+    assert pd_rows[-8:] == [f"PD-{n}" for n in range(99, 107)] and pd_rows[-9] == "PD-98", pd_rows[-9:]
+    assert di_rows[-7:] == [f"DI-{n}" for n in range(174, 181)] and di_rows[-8] == "DI-173", di_rows[-8:]
+    # Control: each placeholder form is found.
+    for form in ("SC-11B-n", "PD-11-n", "DI-11-n", "TBD"):
+        assert PLACEHOLDER_11B.search(f"a row numbered {form} later"), form
+
+
+def test_no_served_media_text_names_the_2026_video():
+    # Build plan C11 and K10: the 2026 video (Q-10, unbound) appears in no state row, shipped transcript file, page text,
+    # captured public payload or facts record. Code that refuses it (transcript_contract.py) and runbooks that explain the
+    # binding are not served claims and are not read here.
+    found = {path: name for path in SERVED_MEDIA_TEXT for name in V06_IDENTIFIERS
+             if name in (REPO_ROOT / path).read_text(encoding="utf-8")}
+    assert found == {}
+    state = json.loads(_text(REPO_ROOT / "corpus" / "public" / "media_text_state.json"))
+    assert V06_IDENTIFIERS[2] not in state["videos"] and len(state["videos"]) == 14
+    # Control: the identifiers are the manifest's own, so a planted one would be found.
+    manifest = json.loads(_text(REPO_ROOT / "corpus" / "public" / "manifest.json"))
+    item = next(entry for entry in manifest["items"] if entry["id"] == V06_IDENTIFIERS[0])
+    assert item["bound"] is False and item["sha256"] == V06_IDENTIFIERS[2]
+    assert item["asset_filenames"] == [f"{V06_IDENTIFIERS[1]}.mp4"]
+
+
+def test_the_strategy_names_every_11b_test_and_mutation_check():
+    # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
+    # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks.
+    section = _strategy_11b(_text(TEST_STRATEGY))
+    table = section.split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
+    rows = {}
+    for line in table.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+        if len(cells) == 3 and cells[0].isdigit():
+            rows[cells[1].split("`")[1]] = (int(cells[0]), re.findall(r"`(test_\w+)`", cells[2]))
+    assert sorted(rows) == sorted(OWN_TEST_MODULES_11B)
+    for module in OWN_TEST_MODULES_11B:
+        declared = sorted(set(re.findall(r"^def (test_\w+)\(", _text(REPO_ROOT / module), flags=re.MULTILINE)))
+        count, named = rows[module]
+        assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
+    mutations = section.split("**Mutation checks of slice 11-B**", 1)[1]
+    commits = re.findall(r"^\| (C\d+) \|", mutations, flags=re.MULTILINE)
+    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11"], commits
