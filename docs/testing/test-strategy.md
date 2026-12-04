@@ -642,5 +642,6 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | Test module | Coverage |
 |---|---|
 | `test_phase12_docs.py` | Compares the implementation specification with this acceptance map, checks the measured package catalogue, verifies decision and deferred-item rows, and protects the distinction between repository checks and production evidence. |
+| `test_phase12_settings.py` | Exercises the Phase 12 settings through the normal settings constructor, including invalid exit signals, wrong-path packages, unverified hashes, environment overrides and protective switches before the release exit. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

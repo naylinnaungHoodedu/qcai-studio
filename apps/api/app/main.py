@@ -501,6 +501,11 @@ def _record_configuration_overrides() -> None:
             # RATE_LIMIT_STORAGE_OVERRIDE; design E22e) and the legacy transcript payload, which re-exposes R-17 (E12).
             ("rate_limit_storage_memory_override", settings.rate_limit_storage == "memory"),
             ("transcript_policy_legacy", settings.transcript_policy == "legacy"),
+            ("rollout_controller_plan", settings.rollout_controller == "plan"),
+            ("rollout_cohort_on", settings.rollout_cohort == "on"),
+            ("rollout_smoke_on", settings.rollout_smoke == "on"),
+            ("rollout_audit_on", settings.rollout_audit == "on"),
+            ("rollout_refresh_on", settings.rollout_refresh == "on"),
         )
         if active
     }

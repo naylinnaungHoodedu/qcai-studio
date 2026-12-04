@@ -284,6 +284,14 @@ class Settings(BaseSettings):
     # so the development request path is unchanged.
     ranking_shadow_generation: bool = False
 
+    # Phase 12 (progressive rollout; docs/architecture/phase12-implementation-spec.md section 6).
+    rollout_controller: Literal["off", "plan"] | None = None
+    rollout_cohort: Literal["off", "on"] | None = None
+    rollout_smoke: Literal["off", "on"] | None = None
+    rollout_audit: Literal["off", "on"] | None = None
+    rollout_refresh: Literal["off", "on"] | None = None
+    retrieval_kill_switch: Literal["none", "abstain_only"] = "none"
+
     @field_validator("model_egress_providers", "model_gateway_disabled_adapters", mode="before")
     @classmethod
     def parse_name_list(cls, value: Any) -> Any:
@@ -577,6 +585,13 @@ class Settings(BaseSettings):
         from app.core.phase8_settings import resolve_phase8_settings
 
         resolve_phase8_settings(self)
+        return self
+
+    @model_validator(mode="after")
+    def resolve_phase12_settings(self) -> "Settings":
+        from app.core.phase12_settings import resolve_phase12_settings
+
+        resolve_phase12_settings(self)
         return self
 
 

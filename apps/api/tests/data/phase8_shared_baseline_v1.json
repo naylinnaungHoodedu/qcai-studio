@@ -5838,6 +5838,19 @@
       "test_phase12_defaults_and_deferred_items_have_distinct_contiguous_ids": "dbc19c718bb83f24f261f4f7fcad03a1676ae35b2fc77bb0271afb8c10742113",
       "test_phase12_handback_requires_all_fields_in_order": "47fe8e1a7066ba6f1974fbf4c573726d1002f8fab56bc24429d34acf92ffdbf1",
       "test_phase12_entry_keeps_production_acceptance_open": "82cb09007c779817e2cafadb3b60fc7fc0f776fec8494988567dffa2e1419dec"
+    },
+    "test_phase12_settings.py": {
+      "ACTIVE": "d9ebb9c77fd4e915d3ed81190721e0312888da0cb469301972cd1b02f57e4a02",
+      "ENVIRONMENTS": "2095b4cfc5b59737e860ded5fea4d7bd1a458c0c5d0469241d331a701d4634b4",
+      "test_phase12_defaults_and_explicit_off_do_not_require_a_phase12_exit": "401f064ea6186f289520886f065348dac6edd5c54bc48e92da982ca06f3a20a9",
+      "test_phase12_active_flags_respect_environment_and_invalid_values": "19db83efb157994709109c5cb1a6cbc0265585a1617d82d8a9c47bc8a7d505d4",
+      "test_phase12_safe_retrieval_switch_is_independent_of_rollout_and_package": "3dc3642d04065e892bc4f6caf2f4f1acd6a417358f860f37b094e9cf46ee9c6c",
+      "test_phase12_exit_requires_the_exact_boolean_and_shipped_verified_package": "5fbc2018b122877b2457dcdfa789d382488af8cd896d741334570bbf942509d9",
+      "test_phase12_invalid_package_refuses_startup": "ac230e5fe56acc6e3f0877e7fc57b804de6e2187d392a1aad1675f4261f5e08d",
+      "test_phase12_verified_exit_admits_planning_but_preserves_cohort_and_v1_holds": "1d1ee1b355b342796b31ede39308e10b141eb308c962b42c4f1d4952cc1db5e4",
+      "test_phase12_inventory_separates_protective_switches_from_the_release_flags": "b1683958e1e01739e7efbf4ea6eb31fd3eab2f36494cf1da6c1c1e314beea1e4",
+      "test_phase12_settings_load_the_normal_environment_keys": "19a8771828143d3dec49ecd6ae743ef34baa3fa3c3b20164fc0f5ff6c5497d36",
+      "test_ac_12_3_safe_retrieval_setting_is_not_a_production_relaxation": "b852efdc5added9ee585a355f41427e21a6cb58756c50c18f4688b1dab8b1190"
     }
   },
   "removed_on_main": [],

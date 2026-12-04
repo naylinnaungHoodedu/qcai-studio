@@ -4,7 +4,7 @@
 
 Repository: the project's GitHub repository. Plan: the owner's upgrade plan, Appendix A extracts L1801–1857, 2263, 2292, 2343–2344, 2371–2405 and 2430–2435. The branch was cut at `5880ed0ee9e0fe5707ce1a79859c98ceb927de08`. The current integration base is `main` at `739bf96dfac62c6f53571a4f30ad48a1e6446edd`, integrated in merge `b57099ad34ccd2a8feeb857f7c438e8f59f5bb8f`.
 
-**Implementation state.** This is the entry design for `phase12/progressive-rollout`. Sections 2–15 define the contracts for subsequent work. The observations in §0.2 and §17.1 concern existing repository mechanisms. The rollout controller, stage records, drills and quarterly report described here still require implementation and verification.
+**Implementation state.** The branch `phase12/progressive-rollout` implements configuration admission and the protective-switch inventory described in §6. The observations in §0.2 and §17.1 identify the entry baseline. The stage controller, stage records, drills and quarterly report are design requirements for subsequent work.
 
 ## 0. Ground rules, measured facts and plan readings
 
@@ -135,7 +135,18 @@ The entry package remains v11. At integration select the highest committed major
 
 ## 6. Settings
 
-Stage, cohort, smoke, independent-audit and refresh settings default off outside development. A non-off value requires a hash-verified shipped exit signal and any additional owner decision specific to that operation. The proposed `RETRIEVAL_KILL_SWITCH` defaults to `none`; `abstain_only` must be available in every environment, including before the exit. `MODEL_GATEWAY_KILL_SWITCH`, `MODEL_GATEWAY_DISABLED_ADAPTERS`, `MODEL_EGRESS_PROVIDERS` and `TUTOR_CLAUDE_MODE` keep their current owners. Disabling the ledger relaxes an audit control and is recorded separately.
+The settings constructor resolves omitted values by environment. Outside development, an active rollout flag requires the literal boolean `flag_policy.phase12_exit_passed` to be true in the shipped, hash-verified package. An invalid or absent exit signal stops startup. Under H10 and D-27 the cohort setting remains development-only even with a verified exit. The release flags and the protective retrieval switch have independent validators.
+
+| Setting | Allowed values | Development default | Other environments |
+|---|---|---|---|
+| `ROLLOUT_CONTROLLER` | off, plan | plan | off; planning requires the verified exit |
+| `ROLLOUT_COHORT` | off, on | off | off; synthetic development use only |
+| `ROLLOUT_SMOKE` | off, on | off | off; activation requires the verified exit |
+| `ROLLOUT_AUDIT` | off, on | off | off; activation requires the verified exit |
+| `ROLLOUT_REFRESH` | off, on | off | off; activation requires the verified exit |
+| `RETRIEVAL_KILL_SWITCH` | none, abstain_only | none | none; the protective setting is accepted without an exit check |
+
+The inventory in `core/phase12_settings.py` identifies the safe values and affected surfaces for retrieval, the gateway kill switch, disabled adapters, the egress allowlist and tutor mode. Disabling the ledger relaxes an audit control and is tracked separately. Admission of a setting does not authorize an operator action.
 
 ## 7. File-by-file changes
 
@@ -151,7 +162,7 @@ No new HTTP route is planned. The allowed retrieval change is a guarded early em
 
 ## 10. Startup, readiness, logs and SLIs
 
-The planned readiness extension is a final, additive package-derived field block shared with startup. Preserve field order, make no new readiness database query and keep operator switch values out of the public body. Emit constant event names and a closed set of fields, and test each configuration relaxation. Use only the package's SLI IDs for comparisons.
+The production `config.override` event has five additional boolean fields: `rollout_controller_plan`, `rollout_cohort_on`, `rollout_smoke_on`, `rollout_audit_on` and `rollout_refresh_on`. The default configuration and a protective retrieval setting produce no Phase 12 override. The proposed readiness extension is a final package-derived block shared with startup, with no new database read. Operator switch values stay out of the public body. SLI comparisons use the package catalogue.
 
 ## 11. Frontend
 
@@ -200,9 +211,11 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_docs.py` checks the design and evidence registers against the acceptance map. Mechanism tests accompany their respective work items and enter this section when implemented.
 
+`apps/api/tests/test_phase12_settings.py` exercises environment defaults, each supported value, invalid inputs, trusted and untrusted package signals, the independent protective switch, and the surviving V1 and cohort holds.
+
 ### 13.3 Changes to existing tests
 
-No existing test declaration changes in the pre-code design. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it. All repins use the declaration-level refresh helper.
+`test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
 
 ### 13.4 Frontend coverage
 
@@ -211,6 +224,8 @@ The existing frontend integration suite remains part of the full checklist. No P
 ### 13.5 Mutation evidence
 
 Document guards check consistency and evidence attribution. Independent copies of the documents were mutated separately: a missing numbered section, a duplicated ownership row, a changed SLI class, divergence in the strategy map, an unknown evidence ID, a duplicated PD, a closure without a date, a missing hand-back field, an unsupported production acceptance claim, a true exit signal, a detached DI row and a reference to a nonexistent inherited test. Each mutation failed the corresponding guard. Runtime mutation results belong with the implementing commit.
+
+The W12-01 tests failed on the previous settings constructor. In-memory mutations then changed a nondevelopment default, skipped the exit gate, accepted a truthy nonboolean signal, admitted a different package path, admitted an unverified package, removed the cohort hold, exit-gated a protective switch, and removed the tutor-mode inventory entry. Each change was caught by its settings test.
 
 ## 14. CI changes
 
