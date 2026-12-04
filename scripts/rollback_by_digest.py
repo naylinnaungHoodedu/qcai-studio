@@ -24,6 +24,14 @@ It refuses (exit 1, nothing printed as a plan) when:
     service, or a refused_attempt record whose traffic snapshot shows a digest that no deployment record explains;
   - the target record has no serving image digest for the service (a digest is the only thing a rollback deploys);
   - the target's image is not in --project's registry (every printed command uses --project and --region);
+  - for qcai-api, after any record of the selected history shows paid-request protection (/health tutor_submission_keys,
+    Slice A, D-30): when the deployment records from the target through the current release do not all show one verified
+    mode, or the current image was redeployed under a new revision after the target (paid_dispatch_problems). A digest
+    identifies an image, not its settings: TUTOR_PROVIDER_ATTEMPTS_ENABLED, TUTOR_PROVIDER_ATTEMPTS_CUTOVER and
+    TUTOR_PROVIDER_ANALYTICS_KEY_ID live on the revision, and no record holds them. A digest redeploy keeps the service's
+    current settings and a revision-name rollback restores the target revision's own, so a plan across such a change could
+    route traffic to a revision without the paid-dispatch interlock (a stock revision from before Slice A). That rollback
+    is made by a revision name whose /health is checked live, with the stored cutover marker kept (deployment.md);
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
     `git show <commit>:corpus/public/manifest.json`) has a corpus_version other than the one the target record names;
   - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
@@ -62,6 +70,11 @@ COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 # these fields, so it reads without an edit here.
 PROVENANCE_RECORD_VERSION = 3
 RECORD_KINDS = ("deployment", "refused_attempt")
+# The paid-request protection modes the API's /health names in tutor_submission_keys (apps/api/app/main.py healthcheck):
+# "uuidv7" while TUTOR_PROVIDER_ATTEMPTS_ENABLED is on, "replay-only" while it is off with a cutover set or observed. A
+# stock revision from before Slice A, and an attempt-aware one before any cutover, name none.
+SUBMISSION_MODES = ("uuidv7", "replay-only")
+PAID_DISPATCH_RUNBOOK = 'infra/cloudrun/deployment.md, "Paid tutor submissions at package v11 (D-30)"'
 
 
 class RollbackRefused(Exception):
@@ -191,6 +204,55 @@ def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[
     return [name for name, record in records[names.index(target_name) + 1:] if record_kind(name, record) == "refused_attempt"]
 
 
+def _api_health(record: dict) -> dict:
+    health = (_entry(record, "qcai-api") or {}).get("health")
+    return health if isinstance(health, dict) else {}
+
+
+def submission_mode(record: dict) -> tuple[str | None, str]:
+    """(mode, what the record shows) for qcai-api. The mode is "uuidv7" or "replay-only" only when the record's own checks
+    passed and its /health, with status ok and the record's commit, names that mode; otherwise it is None, and the second
+    value says what the record shows instead."""
+    health = _api_health(record)
+    if "tutor_submission_keys" not in health:
+        return None, "no mode"
+    shown = health["tutor_submission_keys"]
+    if shown not in SUBMISSION_MODES:
+        return None, f"unknown mode {shown!r}"
+    if record.get("ok") is not True or health.get("status") != "ok" or health.get("commit") != record.get("commit"):
+        return None, f"{shown}, not verified (the record's checks or its /health failed, or /health names another commit)"
+    return shown, shown
+
+
+def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) -> list[str]:
+    """Why a qcai-api digest plan to `target_name` is not shown to keep paid dispatch protected; empty when it is.
+
+    `records` are plan()'s scoped records. Nothing is checked until some record names a tutor_submission_keys mode (a
+    refused attempt's too: its /health shows what served), so a history from before Slice A plans as before. From then on:
+      - every deployment record from the target through the current release shows the same verified mode
+        (submission_mode), so a target that names none (a stock revision, or one recorded before the cutover) is refused;
+      - no deployment record after the target serves the image of the record before it under a new revision. The records
+        after the target all serve the current digest (previous_record), and a new revision of one image is a settings
+        change that no record holds: Slice A's step 2 turned paid dispatch on that way, on step 1's image."""
+    if not any("tutor_submission_keys" in _api_health(record) for _name, record in records):
+        return []
+    names = [name for name, _record in records]
+    window = [(name, record) for name, record in records[names.index(target_name):] if record_kind(name, record) == "deployment"]
+    problems = []
+    shown = [(name, *submission_mode(record)) for name, record in window]
+    modes = {mode for _name, mode, _what in shown}
+    if None in modes or len(modes) > 1:
+        problems.append("the records from the target through the current release do not show one verified paid-request "
+                        "protection mode (" + "; ".join(f"{name}: {what}" for name, _mode, what in shown) + ")")
+    for (before, earlier), (name, later) in zip(window, window[1:]):
+        digest = serving_digest(later, "qcai-api")
+        old, new = (serving_route(earlier, "qcai-api") or {}).get("revision"), (serving_route(later, "qcai-api") or {}).get("revision")
+        if digest is not None and digest == serving_digest(earlier, "qcai-api") and old != new:
+            problems.append(f"{name} serves the image of {before} under a new revision ({old} to {new}), a settings change "
+                            "that no record holds")
+    return problems
+
+
 def load_withdrawals(path: Path) -> list[dict]:
     """corpus/public/withdrawals.json: a list of {"item_id": ..., "sha256": ...} entries (at least one of the two), or an
     object holding that list under "withdrawals". Missing: an empty list until slice 11-D adds the file."""
@@ -232,6 +294,14 @@ def plan(
     if not records:
         raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
     target_name, target = previous_record(records, service)
+    problems = paid_dispatch_problems(records, target_name) if service == "qcai-api" else []
+    if problems:
+        raise RollbackRefused(
+            "paid-request protection: " + "; ".join(problems) + ". A digest redeploy keeps the service's current settings and "
+            "a revision-name rollback restores the target revision's own, so neither is shown to keep paid dispatch "
+            "protected. Roll back by a revision name whose /health is checked live, keeping the stored cutover marker "
+            f"({PAID_DISPATCH_RUNBOOK})"
+        )
     current_name = records[current_record(records, service)[0]][0]
     digest_ref = serving_digest(target, service)
     if digest_ref is None:
