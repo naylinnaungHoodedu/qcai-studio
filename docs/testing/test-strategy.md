@@ -645,5 +645,6 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `test_phase12_settings.py` | Exercises the Phase 12 settings through the normal settings constructor, including invalid exit signals, wrong-path packages, unverified hashes, environment overrides and protective switches before the release exit. |
 | `test_phase12_retrieval.py` | Derives the learner-facing route set, checks an answerable control and empty results under the retrieval stop, and separately tests the shadow evidence path and both grounded tutor routes with synthetic requests. |
 | `rollout_fakes.py` | Supplies the shared route inventory and governed in-process tutor service used by Phase 12 tests. The injected client records stream calls and returns synthetic responses through the established tutor test interface. |
+| `test_phase12_kill_switches.py` | Compares contained response bytes and grounded refusal reasons on the HTTP routes, then checks the shadow record and adapter calls for a full panel, a targeted exclusion, complete exclusion and a panel-wide stop. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

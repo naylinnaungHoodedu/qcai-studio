@@ -148,6 +148,8 @@ The settings constructor resolves omitted values by environment. Outside develop
 
 The inventory in `core/phase12_settings.py` identifies the safe values and affected surfaces for retrieval, the gateway kill switch, disabled adapters, the egress allowlist and tutor mode. Disabling the ledger relaxes an audit control and is tracked separately. Admission of a setting does not authorize an operator action.
 
+A panel-wide stop records an abstention and makes zero verifier calls. Removing every eligible adapter or provider also prevents verifier calls, but the panel records a withheld candidate and selects the existing extractive fallback. Excluding just one member leaves two eligible verifiers active. On the four contained answer routes the provider settings leave the response body byte-identical after normalizing issued IDs. On both grounded chat routes each provider stop returns the ordinary containment response before constructing a provider client. Successful grounded dispatch has a separate positive control in the retrieval suite.
+
 ## 7. File-by-file changes
 
 At entry the isolated branch-rules commit is `83b0b20`. W12-00 added this specification, its document guards, the test-strategy section, the LF attribute and the baseline registration under row 15. W12-01 added the settings module, its field block and its delegating validator under row 10. The production override reporter and event registry add five booleans under rows 9 and 14. W12-03 changes only the early stop in `RetrievalEngine.search` under row 29. The separate `evidence` implementation remains the subject of DI-420.
@@ -219,6 +221,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/rollout_fakes.py` supplies the shared HTTP requests and creates a governed tutor using the existing fake Anthropic client when dispatch is reached. Normal gateway checks and response validation stay active. The learner question and clock are fixed for the test.
 
+`apps/api/tests/test_phase12_kill_switches.py` checks delivered response bytes, the actual grounded refusal reason, adapter call counts and the shadow verification record. Its three-member control exercises full, reduced and zero-member panels using in-process adapters.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -234,6 +238,8 @@ Document guards check consistency and evidence attribution. Independent copies o
 The W12-01 tests failed on the previous settings constructor. In-memory mutations then changed a nondevelopment default, skipped the exit gate, accepted a truthy nonboolean signal, admitted a different package path, admitted an unverified package, removed the cohort hold, exit-gated a protective switch, and removed the tutor-mode inventory entry. Each change was caught by its settings test.
 
 Replacing the guarded search method with its W12-01 implementation made six checks fail: all four contained HTTP routes, the backend call boundary and the abstention telemetry check. The shadow and grounded paths have separate controls (DI-420 and DI-418).
+
+Disabling the grounded-provider checks made eight route-and-setting cases fail. Ignoring the panel stop made both protective-value cases fail. Ignoring disabled adapters or egress eligibility failed four cases covering complete and partial removal. Enabling generation on the ordinary contained path failed its call-count assertion.
 
 ## 14. CI changes
 

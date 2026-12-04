@@ -5870,6 +5870,17 @@
       "answer_request": "5a5bb26c2c32ef18116971c197b1c7cbe500d9117fb80139f5ff04b77be9fd81",
       "TutorClientProbe": "89d7a4ab49afd6427f9a980b1599e20797d42e27ae541db55fa048e97dc7d29e",
       "install_grounded_service": "bad81185b8c018f78cbff28842fed9866e13350b1232dcdf43316e51f271db4b"
+    },
+    "test_phase12_kill_switches.py": {
+      "PROVIDER_STOPS": "5dc80ed992a6b80d8eaa352cd670dd51d130c97135da1674ff96146738c70559",
+      "_delivered_body_digest": "c44b90f505905cffb73c2cf7c6313abe326ff87caaa7e36eba70ea2f497d2f82",
+      "test_ac_12_3_the_v2_and_provider_switches_are_vacuous_on_the_contained_path_today_di_408": "7f74ca50c34a8e659d4a9572bc8f768e0c7b98358257d45435f06b6eacb27ed0",
+      "test_ac_12_3_each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment": "499630994f9da8d438535c063f40f6dd37e532401a7980d324442cf97967935d",
+      "_panel_record": "7c1cf3648b4decbb2ccea4d552098647958db69693c8ce9f7dd99fc9dc8fc880",
+      "test_phase12_shadow_panel_open_control_judges_with_all_three_adapters": "358bc82f7597ac22d137c2a0cdb2ec7b62eca5f5d0247c6372b92d8259dbc338",
+      "test_phase12_panel_wide_stop_is_a_recorded_abstention": "38ac3df811b3ce5fb381ba990c46b01b6ba3ec38a2b6e245264af7c0722b2777",
+      "test_phase12_removing_every_eligible_verifier_withholds_the_generated_candidate": "fcbbabae994757bf1d49ded6b7947d34fcade6bece982a742d6b6ea79ae2821b",
+      "test_phase12_a_targeted_provider_stop_preserves_eligible_verifiers": "5a3645a22491f065956ff2c21e9cd14433f6d2b06b63239819327fc82763680f"
     }
   },
   "removed_on_main": [],
