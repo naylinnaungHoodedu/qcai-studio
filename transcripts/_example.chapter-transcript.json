@@ -1,13 +1,26 @@
 {
+  "format": "qcai-transcript-v2",
+  "kind": "aligned_transcript",
+  "item_id": "example-video",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "filename": "example-video.mp4",
+  "source": {"basis": "asr", "tool": "example-asr-tool", "version": "0.0.0"},
+  "attestation": {
+    "class": "asr_review",
+    "role": "content_owner",
+    "decision": "P2-12-D-00",
+    "date": "2026-01-01",
+    "covers": ["cues", "bounds", "titles", "summaries"]
+  },
+  "cues": [
+    {"start": 0.0, "end": 4.5, "text": "Placeholder cue one."},
+    {"start": 4.5, "end": 9.0, "text": "Placeholder cue two."},
+    {"start": 9.0, "end": 14.0, "text": "Placeholder cue three."}
+  ],
   "chapters": [
-    {
-      "id": "example-intro",
-      "title": "Example transcript span",
-      "timestamp_start": 0,
-      "timestamp_end": 45,
-      "summary": "Example summary for an aligned transcript chapter.",
-      "transcript_excerpt": "This is where the time-synced transcript excerpt would go.",
-      "transcript_status": "aligned_transcript"
-    }
+    {"id": "example-part-one", "title": "Placeholder title", "start": 0.0, "end": 9.0,
+     "summary": "Placeholder summary.", "excerpt": "Placeholder cue one. Placeholder cue two."},
+    {"id": "example-part-two", "title": "Placeholder title two", "start": 9.0, "end": 14.0,
+     "excerpt": "Placeholder cue three."}
   ]
 }

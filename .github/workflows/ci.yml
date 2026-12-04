@@ -126,6 +126,10 @@ jobs:
       - run: python scripts/replay_tutor_plans.py --check docs/evaluation/phase3/three_plan_replay_v1.json
       - run: python scripts/generate_manifest.py --check
       - run: python scripts/validate_corpus.py --check-hashes --check-near-duplicates
+      # Phase 11 (content): the media-text state file (its code pin, one row per approved video) and every transcripts/v2
+      # file (design E12, AC-11-4). With no transcript file it prints "0 transcript files; alignment is not evidenced": strict
+      # then serves no chapter timestamp, which holds vacuously, not as evidence of alignment.
+      - run: python scripts/validate_corpus.py --check-transcripts
       - run: python scripts/calibrate_abstention.py --check docs/evaluation/phase2/calibration_record_v1.json
       # Phase 11 (design E19, AC-11-8, exit P): monitoring as code. Every alerting and metric filter names a registered
       # event and field, every alert has a severity, its channel and a runbook (and every runbook an alert), every
