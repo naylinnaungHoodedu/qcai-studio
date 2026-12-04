@@ -1,0 +1,102 @@
+"""Offline checks over evidence supplied for one service's proposed revision."""
+
+import re
+
+from app.services.rollout.provenance import COMMIT_PATTERN, RESULT_DIGEST_PATTERN, stage_provenance_problems
+
+
+BUILD_CONDITIONS = ("main_ci", "tagged_health_ready", "build_provenance")
+SERVICES = ("qcai-api", "qcai-frontend")
+IMAGE_REGISTRY = "us-central1-docker.pkg.dev/naylinnaung/qcai-repo"
+
+
+def _main_ci_matches(run, commit, repository):
+    if not isinstance(run, dict) or not isinstance(run.get("repository"), dict):
+        return False
+    return (
+        run["repository"].get("html_url") == repository and run.get("path") == ".github/workflows/ci.yml"
+        and run.get("head_branch") == "main" and run.get("head_sha") == commit and run.get("event") == "push"
+        and run.get("status") == "completed" and run.get("conclusion") == "success"
+    )
+
+
+def _candidate_origin(export, service, revision, commit):
+    if not isinstance(export, dict):
+        return None
+    metadata, status = export.get("metadata"), export.get("status")
+    if not isinstance(metadata, dict) or metadata.get("name") != service or not isinstance(status, dict):
+        return None
+    traffic = status.get("traffic")
+    if not isinstance(traffic, list) or not all(isinstance(row, dict) for row in traffic):
+        return None
+    tag = "c-" + commit[:12]
+    matches = [row for row in traffic if row.get("tag") == tag]
+    if len(matches) != 1:
+        return None
+    row = matches[0]
+    if row.get("revisionName") != revision or row.get("latestRevision", False) is not False:
+        return None
+    origin = row.get("url")
+    if isinstance(origin, str) and re.fullmatch(rf"https://{tag}---[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", origin):
+        return origin
+    return None
+
+
+def _endpoint_problem(proof, endpoint, *, origin, commit, revision, service):
+    if (not isinstance(proof, dict) or proof.get("url") != f"{origin}/{endpoint}"
+            or type(proof.get("http_status")) is not int or proof["http_status"] != 200):
+        return f"refused: /{endpoint} response from the candidate tag not established"
+    body = proof.get("body")
+    if not isinstance(body, dict) or body.get("commit") != commit:
+        return f"refused: /{endpoint} candidate commit not established"
+    if body.get("status") != ("ok" if endpoint == "health" else "ready"):
+        return f"refused: /{endpoint} status check failed"
+    if endpoint == "ready":
+        if "revision" in body and body["revision"] != revision:
+            return "refused: /ready reports a different revision"
+        if service == "qcai-api":
+            served, approved = body.get("source_assets"), body.get("source_assets_approved")
+            if (body.get("governance_enforced") is not True or type(served) is not int
+                    or type(approved) is not int or served < 0 or served != approved):
+                return "refused: /ready service checks failed"
+        elif body.get("api_status") != "ready":
+            return "refused: /ready service checks failed"
+    return None
+
+
+def _revision_matches(export, service, revision, digest):
+    if not isinstance(export, dict):
+        return False
+    metadata, status = export.get("metadata"), export.get("status")
+    return (isinstance(metadata, dict) and metadata.get("name") == revision and isinstance(status, dict)
+            and status.get("imageDigest") == f"{IMAGE_REGISTRY}/{service}@{digest}")
+
+
+def candidate_build_problems(evidence: object, *, service: str, revision: str, commit: str,
+                             digest: str, repository: str) -> list[str]:
+    """Check three PD-252 prerequisites. Candidate identity comes from the caller, independently of the evidence."""
+    if (service not in SERVICES or not isinstance(revision, str) or len(revision) > 63
+            or not re.fullmatch(rf"{service}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", revision)
+            or not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit)
+            or not isinstance(digest, str) or not RESULT_DIGEST_PATTERN.fullmatch(digest)
+            or not isinstance(repository, str) or not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)):
+        return ["refused: invalid candidate identity"]
+    if not isinstance(evidence, dict):
+        return ["refused: missing candidate evidence"]
+    problems = []
+    if not _main_ci_matches(evidence.get("run"), commit, repository):
+        problems.append("refused: green main CI not established for the candidate")
+    if not _revision_matches(evidence.get("revision_export"), service, revision, digest):
+        problems.append("refused: revision export does not establish the candidate image digest")
+    origin = _candidate_origin(evidence.get("service_export"), service, revision, commit)
+    if origin is None:
+        problems.append("refused: candidate tag or revision unconfirmed")
+    else:
+        for endpoint in ("health", "ready"):
+            reason = _endpoint_problem(evidence.get(endpoint), endpoint, origin=origin, commit=commit,
+                                       revision=revision, service=service)
+            if reason:
+                problems.append(reason)
+    problems.extend(stage_provenance_problems(evidence.get("provenance"), record_kind=evidence.get("record_kind"),
+                                              commit=commit, digest=digest, repository=repository))
+    return problems

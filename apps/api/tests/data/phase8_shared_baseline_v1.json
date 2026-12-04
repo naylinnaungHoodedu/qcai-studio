@@ -5900,6 +5900,20 @@
       "_write_sites": "fbcde8ec034e8f86b455977119adb152e8a26f333b13488c9998549f11ab2376",
       "test_phase12_deploy_write_sites_match_the_entry_git_blob": "202be33aa929ee647fabb6ecee864f5e4515d38fce40d682697d1418a8a41cb2",
       "test_phase12_offline_guard_detects_a_changed_write_site": "a4ec8f4e6e48710d7f6a38afbee5a295d71783810a93842fda83858d4b9f0072"
+    },
+    "test_phase12_stage_build.py": {
+      "_packet": "f9086696403b0ebb46e40b74407e463d1439431ddff2ec43dd388e3f3f8806ae",
+      "_check": "2e9c4455973b15996ab6609314c30307e14b2f110e8d47c6f952eb70cce4951a",
+      "test_phase12_complete_tagged_build_evidence_satisfies_the_three_conditions": "bec7234db7ed7ecfb6f3231b2dd0a9545854b1fab0259eae4f94cf30d2a4a027",
+      "test_phase12_requires_completed_main_ci_on_the_exact_commit": "2ee47b16fba0c7eb0d65df67d2f6147ce6246280a21ea8341e58611e7941a15c",
+      "test_phase12_requires_an_unambiguous_exported_tag_for_the_named_revision": "5a278ce2f0d91d02af08fa5233ca8d617470bb41813662e9eb7c960900510ec7",
+      "test_phase12_endpoint_proofs_are_independent_and_bound_to_the_tag": "f14848c143cb383aedbbc1b8d82bbae258f989c5dae7e78edf973f34ed1a3156",
+      "test_phase12_frontend_ready_with_current_phase11_fields_holds_the_candidate": "0ad9bd5cec3969319fe8cff44bdd3b71c011aa4ecfb8b0d426191f16ab7ae232",
+      "test_phase12_preserves_service_specific_readiness_evidence": "752930cdd473ca521f1ed76d3c70c20fe1de1afbe3e63e41b05a29468484c14b",
+      "test_phase12_ties_the_provenance_digest_to_the_revision_serving_the_tag": "6905b19fcaf0bf6411bfaf7ac0848db81b9a6dc6982f23749104e14ab19af13a",
+      "test_phase12_missing_evidence_never_passes": "cbb185828a421d8b1c89f4db4f17c16fa11de5cb75eb685f019bb5f2a0751fef",
+      "test_phase12_offline_build_check_cli_reports_its_scope_and_fails_on_a_bad_digest": "5561311c465369b5a88a025bb7b7ec23607198fbd292176cb5a5e71c76608bd7",
+      "test_phase12_cli_refuses_unreadable_or_ambiguous_evidence_without_echoing_it": "82fe26ef947b5a937ee4f4f498238eb5bb5ef04cb6f8e6210eb299c33dbeacc4"
     }
   },
   "removed_on_main": [],

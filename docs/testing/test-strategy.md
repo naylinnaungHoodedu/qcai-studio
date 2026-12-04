@@ -648,5 +648,6 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `test_phase12_kill_switches.py` | Compares contained response bytes and grounded refusal reasons on the HTTP routes, then checks the shadow record and adapter calls for a full panel, a targeted exclusion, complete exclusion and a panel-wide stop. |
 | `test_phase12_provenance.py` | Pins the result grammar and diagnostics to the deployment recorder, checks offline build evidence against the candidate digest and commit, and exercises refusal, archive exception, source mismatch and process isolation. |
 | `test_phase12_stage_boundary.py` | Compares the deploy tool's cloud write verbs and call sites with the entry Git blob using syntax trees. Planted changes cover duplicating, moving and replacing a write call without running any command from the tool. |
+| `test_phase12_stage_build.py` | Evaluates main CI, the tag-to-revision-to-digest link, both endpoint responses, and bound provenance through the offline build check. A complete packet satisfies three conditions while a current frontend readiness body holds the build. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

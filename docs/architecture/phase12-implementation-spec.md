@@ -117,6 +117,8 @@ The current golden set contains 40 of 50 target items. A changed model stays in 
 
 ## 2. Architecture
 
+PD-252 requires both tagged endpoints to report the candidate commit. At the integration base the frontend's `/health` includes the image commit, while its successful `/ready` returns `status`, `api_origin` and `api_status`. The main-track resolution is open under DI-421. Until resolved the build check refuses this frontend evidence. The backend commit cannot establish which frontend image answered.
+
 The stage controller consumes a service's ordered records, package and supplied evidence. A pure evaluator returns a decision with the reasons and input identities. A CLI can serialize the record and print the permitted plan. Execution and the collection of production evidence remain owner operations. Reuse the existing Phase 11 report, Phase 9 model-change and CUSUM contracts, and Phase 6 draw rules. Route payloads remain on their established paths.
 
 ## 3. Data shapes
@@ -176,6 +178,8 @@ No frontend change. The operator interface consists of repository tools and rele
 
 ## 12. Scripts, fixtures and records
 
+`scripts/rollout_stage.py --check-build` evaluates three PD-252 conditions offline. Supply trusted `--service`, `--revision`, `--commit`, `--digest` and `--repository` values separately from the JSON on standard input. The packet contains the GitHub Actions workflow run (`run`), the Cloud Run service and revision descriptions (`service_export`, `revision_export`), the two tagged endpoint observations (`health`, `ready`, each with its effective `url`, `http_status` and decoded `body`), the deployment `record_kind` and the Phase 11 `provenance` result. Use only those fields from the exports. The checker reads no network resource. It requires a completed successful push run of the repository's main CI on the exact commit, an unambiguous candidate tag resolving to the named revision, a matching service image and digest in the revision export, and commit evidence from both tagged responses. A zero exit covers only these build checks. The result always reports `promotion_authorized: false`.
+
 `rollout_stage.py` and `rollout_guard.py` will print plans over supplied evidence. The smoke, audit, refresh, citation-resolvability, re-commissioning and drill tools read bounded public or synthetic inputs. Public fixtures are hash-pinned. Every generated artifact must be reproducible via its check command. A split needs a complete provenance result per participating digest. Stage records extend version 3 to version 4 without adding a new record kind. Real stage, audit and drill records stay with the operator.
 
 ## 13. Tests
@@ -229,6 +233,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_stage_boundary.py` compares the deployment tool's write commands and their call sites with the syntax tree of its Phase 12 entry blob. The comparison retains duplicate calls, ignores line-number differences, and uses the existing Phase 11 argument resolver. The deployed tool itself is never executed.
 
+`apps/api/tests/test_phase12_stage_build.py` drives the checker with synthetic CI, service, revision, HTTP and build exports. It covers crossed service and revision identities, a missing frontend commit, a different digest on the tagged revision, HTTP failures, malformed packets, and the scope of a successful CLI result.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -248,6 +254,8 @@ Replacing the guarded search method with its W12-01 implementation made six chec
 Disabling the grounded-provider checks made eight route-and-setting cases fail. Ignoring the panel stop made both protective-value cases fail. Ignoring disabled adapters or egress eligibility failed four cases covering complete and partial removal. Enabling generation on the ordinary contained path failed its call-count assertion.
 
 Allowing the provenance check to admit a result at each tested refusal point failed all sixteen negative admission cases. Each failure asserted that the proposed candidate should have been refused.
+
+Twenty build-check cases failed their expected assertions when the corresponding CI, tag, revision, image-digest or endpoint-commit check was weakened in isolation. One mutation silently substituted the expected commit for a missing frontend readiness commit. The ordinary frontend readiness body exposed that change.
 
 ## 14. CI changes
 
@@ -308,6 +316,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-418 | Apply the retrieval switch to the separate grounded tutor passage path. Blocked by: the tutor and gateway ownership boundaries in rows 20, 21 and 31. The main track owns the integration. | Main track | Handed over |
 | DI-419 | Extend re-commissioning to the Claude adapter and its fallbacks. Keep the D-29 reporting exclusions until the main track provides the corresponding model and evidence contracts. Blocked by: the tutor and package ownership boundaries in rows 20, 21 and 31. | Main track | Handed over |
 | DI-420 | The shadow retriever reads spans through a separate lexical method that bypasses the permitted guard in `search`. Blocked by: §0.1 row 29 and rule 12. Owner question (open): may Phase 12 guard `RetrievalEngine.evidence` in the same file, or will the main track implement that guard? | Main track / Phase 12 | Stopped |
+| DI-421 | The tagged frontend readiness contract omits its own image commit. PD-252 requires evidence from both endpoints. Blocked by: §8.2 item 3 reserves the frontend for the main track. For Claude: should the main track report the frontend commit on `/ready`, or will the owner revise PD-252 to accept the tagged frontend health commit plus ready status? Pending resolution, the frontend fails this check. | Main track / owner | Stopped |
 
 ## 17. Verification, work order and exit
 
