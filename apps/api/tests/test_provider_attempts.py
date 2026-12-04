@@ -20,6 +20,34 @@ def submission_key(at: datetime | None = None) -> str:
     milliseconds = int((at or datetime.now(UTC)).timestamp() * 1000)
     return str(UUID(int=(milliseconds << 80) | (7 << 76) | (randbits(12) << 64) | (2 << 62) | randbits(62)))
 
+@pytest.mark.parametrize(("route", "question", "draft", "expected", "audience"), [
+    ("/assistant/chat", "What percentage of the QUBISS training dataset was selected? Explain for a beginner reader.",
+     "The study selected 20% of the available training pairs.", "answer", "beginner"),
+    ("/tutor/turns", "What percentage of QUBISS experiments failed to converge?",
+     "The study selected 20% of the training data. No convergence failure rate is reported.", "abstain", None),
+])
+def test_paid_reading_keeps_its_evidence_checks_and_replays_once(grounded_api, route, question, draft, expected, audience):
+    from unittest.mock import patch
+
+    from app.gateway import claude_tutor as gateway
+
+    client, fake = grounded_api
+    citations = _service().claude_passages(question)
+    index = next(i for i, (_, passage) in enumerate(citations, 1) if "COINCIDE" in passage.text and "20%" in passage.text)
+    fake.outcomes[:] = [final_message(answer_payload(f"S{index}", text=draft))]
+    key = submission_key()
+    with patch.object(gateway, "_call", wraps=gateway._call) as worker:
+        original = client.post(route, json={"message": question}, headers={"Idempotency-Key": key})
+        replay = client.post(route, json={"message": question}, headers={"Idempotency-Key": key})
+    assert original.status_code == replay.status_code == 200
+    assert original.content == replay.content and replay.headers["Idempotent-Replayed"] == "true"
+    assert worker.call_count == len(fake.calls) == 1
+    assert worker.call_args.kwargs["asks_percentage"] and worker.call_args.kwargs["audience_request"][1] == audience
+    body = original.json()
+    assert body["decision"] == expected and bool(body["citations"]) == (expected == "answer")
+    _, state, postings = attempt_record(key)
+    assert state[:3] == ("completed", "actual", "counted") and [p[0] for p in postings] == ["reserve", "settle"]
+
 
 @pytest.fixture
 def grounded_api(monkeypatch):
@@ -31,7 +59,7 @@ def grounded_api(monkeypatch):
     settings = Settings(model_egress_providers=OPEN.model_egress_providers,
                         enforce_corpus_governance=True, retrieval_gate=OPEN.retrieval_gate,
                         corpus_manifest_path=OPEN.corpus_manifest_path)
-    assert get_config_package(settings).package_version == "10.0.0"
+    assert get_config_package(settings).package_version == "11.0.0"
     fake = FakeAnthropicClient(*(final_message(answer_payload("S1")) for _ in range(2)))
     # The isolated fake stays eligible whenever the suite runs.
     authorization = GROUNDED.model_copy(update={"expires_at": datetime.now(UTC) + timedelta(minutes=10)})

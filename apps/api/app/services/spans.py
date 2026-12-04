@@ -215,6 +215,7 @@ def authored_payload(blueprints: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "summary": lesson["summary"],
             "key_ideas": list(lesson["key_ideas"]),
             "key_notes": list(lesson["key_notes"]),
+            **({"readings": list(lesson["readings"])} if lesson.get("readings") else {}),
             "formulas": list(lesson["formulas"]),
             "learner_questions": list(lesson["learner_questions"]),
         }
@@ -231,7 +232,13 @@ def authored_sha256(blueprints: list[dict[str, Any]]) -> str:
 
 
 def canonical_authored(blueprints: list[dict[str, Any]], *, item_version: str) -> CanonicalItem:
-    entries = [(lesson["title"], authored_body(lesson), lesson["slug"]) for _, lesson in _lessons(blueprints)]
+    lessons = [lesson for _, lesson in _lessons(blueprints)]
+    entries = [(lesson["title"], authored_body(lesson), lesson["slug"]) for lesson in lessons]
+    # Each reading has its own addressable spans and page locator within the authored curriculum.
+    from app.services.reading_passages import READING_PREFIX
+
+    entries.extend((f"{READING_PREFIX}{title} ({source})", f"{text}\n\nSource: {source}.", lesson["slug"])
+                   for lesson in lessons for title, source, text in lesson.get("readings", ()))
     text, sections = _join_sections(entries)
     return CanonicalItem(
         item_id=AUTHORED_ITEM_ID,

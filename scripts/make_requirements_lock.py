@@ -19,8 +19,9 @@ continuation and `    --hash=sha256:<hex>`, sorted by PEP 503 name, under a head
 with LF line ends. It is installed with `pip install --require-hashes --no-deps -r requirements.lock`, then
 `pip check`. Options (b) pip-tools and (c) uv are the owner's (OD-5) and are not used.
 
-Every process goes through run_process, whose argv must start with `python -m pip` and then `--version`,
-`install --dry-run`, `download --no-deps` or `hash` (ALLOWED_PREFIXES). It needs the package index, so it runs in CI.
+Every process goes through run_process, whose argv must be this interpreter (sys.executable, never a python found on PATH)
+with `-m pip` and then `--version`, `install --dry-run`, `download --no-deps` or `hash` (ALLOWED_ARGUMENTS). Its pip must be
+the version CI installs (EXPECTED_PIP), or nothing is resolved. It needs the package index, so it runs in CI.
 Standard library only.
 
 Exit 0 when the lock is written, 1 on any problem (nothing written; each printed on its own line), 2 on a usage error.
@@ -49,12 +50,16 @@ DEFAULT_OUTPUT = "apps/api/requirements.lock"
 PLATFORM = {"sys_platform": "linux", "platform_machine": "x86_64", "implementation_name": "cpython", "python_version": "3.13"}
 PLATFORM_TEXT = "linux/x86_64 CPython 3.13"
 
-# The only processes this script starts: pip's version, a resolution that installs nothing, a fetch, and a hash.
-ALLOWED_PREFIXES = (
-    ("python", "-m", "pip", "--version"),
-    ("python", "-m", "pip", "install", "--dry-run"),
-    ("python", "-m", "pip", "download", "--no-deps"),
-    ("python", "-m", "pip", "hash"),
+# The pip every CI job installs (`pip==26.3`); the lock is made with no other.
+EXPECTED_PIP = "26.3"
+
+# The only processes this script starts, after this interpreter: pip's version, a resolution that installs nothing, a fetch
+# and a hash.
+ALLOWED_ARGUMENTS = (
+    ("-m", "pip", "--version"),
+    ("-m", "pip", "install", "--dry-run"),
+    ("-m", "pip", "download", "--no-deps"),
+    ("-m", "pip", "hash"),
 )
 PROCESS_TIMEOUT_SECONDS = 900
 
@@ -206,7 +211,7 @@ def render_lock(packages: list[Package], hashes: dict[str, str], input_name: str
 
 def run_process(argv: list[str]) -> tuple[int, str, str]:
     """(exit code, stdout, stderr) of one allowed pip command. Any other argv is refused before it starts."""
-    if not any(tuple(argv[: len(prefix)]) == prefix for prefix in ALLOWED_PREFIXES):
+    if not sys.executable or argv[0] != sys.executable or not any(tuple(argv[1: len(allowed) + 1]) == allowed for allowed in ALLOWED_ARGUMENTS):
         raise ValueError(f"process not on the allow-list: {' '.join(argv[:5])}")
     environment = {**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1"}
     try:
@@ -241,13 +246,16 @@ def make_lock(requirements_path: Path, work: Path, input_name: str) -> tuple[str
     requirements, problems = parse_requirements(text)
     if problems:
         return None, [], problems
-    code, out, err = run_process(["python", "-m", "pip", "--version"])
+    python = sys.executable or "python"  # run_process refuses anything but sys.executable
+    code, out, err = run_process([python, "-m", "pip", "--version"])
     found = PIP_VERSION.match(out.strip()) if code == 0 else None
     if found is None:
         return None, [], [f"pip --version failed (exit {code}): {_last_line(err or out)}"]
+    if found["version"] != EXPECTED_PIP:
+        return None, [], [f"pip is {found['version']}, not {EXPECTED_PIP}: the lock is made with the pip CI installs"]
     lines = [f"pip {found['version']} (python {found['python']})"]
     report_path = work / "report.json"
-    code, out, err = run_process(["python", "-m", "pip", "install", "--dry-run", "--ignore-installed", "--quiet",
+    code, out, err = run_process([python, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--quiet",
                                   "--report", str(report_path), "-r", str(requirements_path)])
     if code != 0 or not report_path.is_file():
         return None, lines, [f"resolve: pip install --dry-run failed (exit {code}): {_last_line(err or out)}"]
@@ -259,7 +267,7 @@ def make_lock(requirements_path: Path, work: Path, input_name: str) -> tuple[str
     for index, package in enumerate(packages):
         destination = work / "files" / f"{index:03d}"
         destination.mkdir(parents=True)
-        code, out, err = run_process(["python", "-m", "pip", "download", "--no-deps", "--quiet", "--dest", str(destination),
+        code, out, err = run_process([python, "-m", "pip", "download", "--no-deps", "--quiet", "--dest", str(destination),
                                       f"{package.name}=={package.version}"])
         fetched = sorted(path for path in destination.iterdir() if path.is_file())
         if code != 0:
@@ -271,7 +279,7 @@ def make_lock(requirements_path: Path, work: Path, input_name: str) -> tuple[str
     if problems:
         return None, lines, problems
     paths = [str(files[package.name]) for package in packages]
-    code, out, err = run_process(["python", "-m", "pip", "hash", "--algorithm", "sha256", *paths])
+    code, out, err = run_process([python, "-m", "pip", "hash", "--algorithm", "sha256", *paths])
     by_file = _pip_hashes(out) if code == 0 else {}
     if code != 0:
         return None, lines, [f"hash: pip hash failed (exit {code}): {_last_line(err or out)}"]

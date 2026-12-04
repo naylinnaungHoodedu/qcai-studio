@@ -47,6 +47,9 @@ substitutions:
 
 # requestedVerifyOption VERIFIED requests verified build provenance for the pushed image; whether a manual
 # `gcloud builds submit` then fails or only records provenance is shown by the next owner-approved build.
+# logging CLOUD_LOGGING_ONLY: a repository-connected trigger names its build service account (P2-12-D-37), and a
+# build that names one needs a supported log destination; the legacy logs bucket is not one.
 options:
   substitutionOption: MUST_MATCH
   requestedVerifyOption: VERIFIED
+  logging: CLOUD_LOGGING_ONLY

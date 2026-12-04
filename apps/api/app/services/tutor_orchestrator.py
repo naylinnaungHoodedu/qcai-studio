@@ -463,6 +463,7 @@ class TutorOrchestrator:
             policy_version=self.settings.grounding_policy_version,
             surface="legacy",
             generator_id=generator_id,
+            prompt_sha256=getattr(getattr(candidate, "_claude", None), "prompt_sha256", None) if generator_id else None,
         )
 
     def _shadow_followup(

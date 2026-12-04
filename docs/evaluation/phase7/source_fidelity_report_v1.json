@@ -1,7 +1,7 @@
 {
  "report": "qcai-source-fidelity-report",
  "format_version": 2,
- "register_sha256": "eb31e7efdec8291553442b85336d7b9c83f42e0c8adefa90ed0197a224853bb6",
+ "register_sha256": "ec9c717a58bbecadd9189a0c2fac64db0dbb5db6cb8c9fef199398e820d111a5",
  "docx": [
   {
    "path": "Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.docx",
@@ -84,6 +84,12 @@
    "match": true
   },
   {
+   "id": "subgraphx-ba2motif-gea",
+   "docx_value": "0.40",
+   "source_value": "0.40",
+   "match": true
+  },
+  {
    "id": "quen-external-prose",
    "docx_value": "bound",
    "source_value": "ADAM (external): QUEN FP rate 1.143 against 1.583 (Quantum Encoder Only), at sensitivity 0.828",
@@ -93,6 +99,71 @@
    "id": "gea-measured-values",
    "docx_value": "bound",
    "source_value": "QGSHAP GEA 0.40 on BA2-Motif (equal to SubgraphX); 1.00 on Bridge",
+   "match": true
+  }
+ ],
+ "blocks": [
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:48",
+   "expected_sha256": "b2fd2d1c557784a2cdf5bf1c361f258725f9a6adab1ba51c59f282bc582c8bb0",
+   "observed_sha256": "b2fd2d1c557784a2cdf5bf1c361f258725f9a6adab1ba51c59f282bc582c8bb0",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:49",
+   "expected_sha256": "8b3b2799fcf3864f166e433940b4e8c4c782831bd17bf85a2b042f7ce76a17eb",
+   "observed_sha256": "8b3b2799fcf3864f166e433940b4e8c4c782831bd17bf85a2b042f7ce76a17eb",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:50",
+   "expected_sha256": "39f00ff4ed0d3f771f267ec9bce27897ceec5f986366e8999c4b81a4e9d3fbc4",
+   "observed_sha256": "39f00ff4ed0d3f771f267ec9bce27897ceec5f986366e8999c4b81a4e9d3fbc4",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:66",
+   "expected_sha256": "6bc0af94d62ed100e920b31b62257402266cd03ec9fef4b07a15c49f35d1737d",
+   "observed_sha256": "6bc0af94d62ed100e920b31b62257402266cd03ec9fef4b07a15c49f35d1737d",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:67",
+   "expected_sha256": "3cbae8677b893d0d19ec56859048aaf784dccab3b125c18d6e98eaec8e9568d2",
+   "observed_sha256": "3cbae8677b893d0d19ec56859048aaf784dccab3b125c18d6e98eaec8e9568d2",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:68",
+   "expected_sha256": "17cc78abb03f3e1d53bbc1b11043ec096998aa85c481bc3f10f4a7720c53a571",
+   "observed_sha256": "17cc78abb03f3e1d53bbc1b11043ec096998aa85c481bc3f10f4a7720c53a571",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "paragraph:69",
+   "expected_sha256": "e995da5bf09a51b39ad5212c8a12730e7365e1f8e0e3c47b0be7080bf6c56f7f",
+   "observed_sha256": "e995da5bf09a51b39ad5212c8a12730e7365e1f8e0e3c47b0be7080bf6c56f7f",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "table:4",
+   "expected_sha256": "6411dbc6ba5b6379ead545222108687660c6b81ffc77e26256c250ed864ad2b0",
+   "observed_sha256": "6411dbc6ba5b6379ead545222108687660c6b81ffc77e26256c250ed864ad2b0",
+   "match": true
+  },
+  {
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "block": "table:6",
+   "expected_sha256": "f013a5ed42a95d06a2b1fb840a5205a5d16be4612750d6858b2b040a7c69f4d1",
+   "observed_sha256": "f013a5ed42a95d06a2b1fb840a5205a5d16be4612750d6858b2b040a7c69f4d1",
    "match": true
   }
  ],

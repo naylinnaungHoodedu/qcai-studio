@@ -7,7 +7,10 @@ Outside development every learner-facing answer body must equal Phase 4's for th
 on the Phase 4 application tree (main 98f7cc4), before any Phase 5 application change. One exception: R-18 (owner
 decision P2-12-D-16) corrected a DOCX at source, so the inputs of the all_approved configuration changed, and on
 2026-12-01 that configuration alone was re-captured, on the application tree of main 7b5e340 and the corrected DOCX: 292
-of its 596 hashes changed. The governed (shipped, D-31) hashes are Phase 4's, unchanged. CONFIGURATION_PROVENANCE records
+of its 596 hashes changed. On 2026-12-03 the course readings (owner decision P2-12-D-36) changed the all_approved
+corpus_version stamp, and that configuration alone was re-captured on the application tree of f778ad2 (PR #58): the same 292
+hashes changed, and every body equals the previous capture's with corpus_version blanked. The governed (shipped, D-31)
+hashes are Phase 4's, unchanged. CONFIGURATION_PROVENANCE records
 each configuration's capture and the sha256 of its rows; --write refuses rows that are not the recorded capture's, so a
 new capture first needs its own recorded reason. For every query of the public
 score-floor fixture (apps/api/tests/data/score_floor_queries.json: 174 in-domain, 100 off-topic and 24 stopword-only
@@ -20,7 +23,7 @@ Configurations:
                 answer abstains)
   all_approved  the same settings with a temporary manifest approving every public-plane, bound item
 No body is stored (bodies hold corpus text), only hashes. --check recomputes on the current tree and exits 1 on any
-difference, also in the recorded provenance; it writes nothing.
+difference, also in the recorded provenance, the query count and path and every other declared field; it writes nothing.
 """
 
 from __future__ import annotations
@@ -50,10 +53,15 @@ CAPTURED_ON_APP_TREE = "98f7cc4"  # the first capture of the file; CONFIGURATION
 CONFIGURATION_PROVENANCE = {
     "governed": {"captured_on_app_tree": "98f7cc4", "rows_sha256": "8d60245fb675596dfbd7f4fd6f39fec7edca9da18ded60040b4b9737af053481"},
     "all_approved": {
-        "captured_on_app_tree": "7b5e340", "recaptured_on": "2026-12-01",
-        "reason": "R-18 (P2-12-D-16): the corrected DOCX changes the all-approved corpus",
-        "rows_changed": 292, "rows_sha256": "ac49b3856d736960620b5fe2c7d87310c79209d40855c2d5e0690a5ff2eb70e7",
-        "previous": {"captured_on_app_tree": "98f7cc4", "rows_sha256": "cc999abbb82de280d471d494a7a6949b3578eea23011e74fb0a8d448d73477ac"}},
+        "captured_on_app_tree": "f778ad2", "recaptured_on": "2026-12-03",
+        "reason": "course readings (P2-12-D-36): the readings change only the all-approved corpus_version stamp; every "
+                  "body is identical to the previous capture's with corpus_version blanked (1,192 rows)",
+        "rows_changed": 292, "rows_sha256": "c9aff2722dde216e7f35aff15bb2ef70a046c8e02f98c6cd31b55c850a1d7abf",
+        "previous": {
+            "captured_on_app_tree": "7b5e340", "recaptured_on": "2026-12-01",
+            "reason": "R-18 (P2-12-D-16): the corrected DOCX changes the all-approved corpus",
+            "rows_changed": 292, "rows_sha256": "ac49b3856d736960620b5fe2c7d87310c79209d40855c2d5e0690a5ff2eb70e7",
+            "previous": {"captured_on_app_tree": "98f7cc4", "rows_sha256": "cc999abbb82de280d471d494a7a6949b3578eea23011e74fb0a8d448d73477ac"}}},
 }
 CONFIGURATIONS = ("governed", "all_approved")
 SURFACES = ("qa", "tutor")
@@ -145,15 +153,29 @@ def compute(items: list[str] | None = None) -> dict:
             "configurations": configurations}
 
 
+def _same_json(left, right) -> bool:
+    # Python equates True, 1 and 1.0. The captured record also pins their serialized types.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def differences(committed: dict, fresh: dict) -> list[str]:
-    problems = []
-    for name in CONFIGURATIONS:
-        old = {(row["surface"], row["query_index"]): row["sha256"] for row in committed.get("configurations", {}).get(name, [])}
-        new = {(row["surface"], row["query_index"]): row["sha256"] for row in fresh["configurations"][name]}
-        if set(old) != set(new):
-            problems.append(f"{name}: the captured (surface, query) set differs")
-        problems.extend(f"{name}: {surface} body of query {index} differs from the golden's"
-                        for (surface, index), digest in sorted(new.items()) if old.get((surface, index)) not in (None, digest))
+    """Compare the declared metadata and each configuration's ordered response rows."""
+    if not isinstance(committed, dict):
+        return ["the golden must be a JSON object"]
+    problems = [f"{key}: the declared value differs from the fresh capture's"
+                for key in sorted((committed.keys() | fresh.keys()) - {"configurations"})
+                if key not in committed or key not in fresh or not _same_json(committed[key], fresh[key])]
+    configurations = committed.get("configurations")
+    if not isinstance(configurations, dict) or configurations.keys() != fresh["configurations"].keys():
+        return problems + ["the captured configurations differ"]
+    for name, expected in fresh["configurations"].items():
+        rows = configurations[name]
+        if not isinstance(rows, list) or len(rows) != len(expected):
+            problems.append(f"{name}: the captured rows differ")
+            continue
+        for row, original in zip(rows, expected, strict=True):
+            if not _same_json(row, original):
+                problems.append(f"{name}: {original['surface']} row for query {original['query_index']} differs from the golden's")
     return problems
 
 
@@ -176,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {args.write}: {sum(len(rows) for rows in fresh['configurations'].values())} body hashes")
         return 0
     committed = json.loads(args.check.read_text(encoding="utf-8"))
-    problems = differences(committed, fresh) + provenance_problems(committed)
+    problems = differences(committed, fresh) or provenance_problems(committed)
     if problems:
         for problem in problems[:20]:
             print(problem, file=sys.stderr)

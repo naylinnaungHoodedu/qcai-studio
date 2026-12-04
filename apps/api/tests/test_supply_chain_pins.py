@@ -1350,7 +1350,7 @@ class _Pip:
     def run(self, argv, **kwargs):
         argv = list(argv)
         self.calls.append(argv)
-        assert argv[:3] == ["python", "-m", "pip"], argv
+        assert argv[:3] == [sys.executable, "-m", "pip"], argv
         if argv[3:4] == ["--version"]:
             return subprocess.CompletedProcess(argv, *self.version_result)
         if argv[3:5] == ["install", "--dry-run"]:
@@ -1471,7 +1471,11 @@ def test_lock_generator_refuses_a_direct_reference_another_report_version_or_an_
 @pytest.mark.parametrize("version_result, expected", [
     ((2, "", "ERROR: pip is broken\n"), "pip --version failed (exit 2): ERROR: pip is broken"),
     ((0, "not a pip version line\n", ""), "pip --version failed (exit 0): not a pip version line"),
-], ids=["nonzero-exit", "unreadable-output"])
+    ((0, "pip 26.2 from /opt/python/site-packages/pip (python 3.13)\n", ""),
+     "pip is 26.2, not 26.3: the lock is made with the pip CI installs"),
+    ((0, "pip 26.3.1 from /opt/python/site-packages/pip (python 3.13)\n", ""),
+     "pip is 26.3.1, not 26.3: the lock is made with the pip CI installs"),
+], ids=["nonzero-exit", "unreadable-output", "an-older-pip", "a-newer-pip"])
 def test_lock_generator_stops_when_pip_version_fails(tmp_path, monkeypatch, capsys, version_result, expected):
     pip = _Pip(version_result=version_result)
     code, output = _make_lock(tmp_path, monkeypatch, pip)
@@ -1479,6 +1483,19 @@ def test_lock_generator_stops_when_pip_version_fails(tmp_path, monkeypatch, caps
     assert code == 1 and not output.parent.exists()
     assert out == [expected, "requirements lock: 1 problem(s); nothing written"]
     assert [call[3] for call in pip.calls] == ["--version"]  # nothing resolved, fetched or hashed
+
+
+def test_the_lock_runs_this_interpreter_with_the_pip_ci_installs(tmp_path, monkeypatch, capsys):
+    # The pip that makes the lock is the one this interpreter has, at the version every CI job installs; without an
+    # interpreter path nothing runs (never a python found on PATH).
+    assert f"pip=={lock.EXPECTED_PIP}" == PIP_PIN
+    monkeypatch.setattr(lock.sys, "executable", "")
+    pip = _Pip()
+    with pytest.raises(ValueError, match="not on the allow-list"):
+        _make_lock(tmp_path, monkeypatch, pip)
+    with pytest.raises(ValueError, match="not on the allow-list"):
+        lock.run_process(["", "-m", "pip", "--version"])
+    assert pip.calls == [] and capsys.readouterr().out == ""
 
 
 def test_the_real_requirements_parse_for_the_lock():
@@ -1492,15 +1509,17 @@ def test_the_real_requirements_parse_for_the_lock():
 
 
 def test_every_lock_process_is_on_the_argv_allow_list(tmp_path, monkeypatch):
-    assert lock.ALLOWED_PREFIXES == (("python", "-m", "pip", "--version"), ("python", "-m", "pip", "install", "--dry-run"),
-                                     ("python", "-m", "pip", "download", "--no-deps"), ("python", "-m", "pip", "hash"))
+    assert lock.ALLOWED_ARGUMENTS == (("-m", "pip", "--version"), ("-m", "pip", "install", "--dry-run"),
+                                      ("-m", "pip", "download", "--no-deps"), ("-m", "pip", "hash"))
     pip = _Pip()
     assert _make_lock(tmp_path, monkeypatch, pip)[0] == 0
-    used = {prefix for call in pip.calls for prefix in lock.ALLOWED_PREFIXES if tuple(call[: len(prefix)]) == prefix}
-    assert all(any(tuple(call[: len(prefix)]) == prefix for prefix in lock.ALLOWED_PREFIXES) for call in pip.calls)
-    assert used == set(lock.ALLOWED_PREFIXES)
+    used = {allowed for call in pip.calls for allowed in lock.ALLOWED_ARGUMENTS if tuple(call[1: len(allowed) + 1]) == allowed}
+    assert all(any(tuple(call[1: len(allowed) + 1]) == allowed for allowed in lock.ALLOWED_ARGUMENTS) for call in pip.calls)
+    assert used == set(lock.ALLOWED_ARGUMENTS) and {call[0] for call in pip.calls} == {sys.executable}
     count = len(pip.calls)
-    for argv in (["python", "-m", "pip", "install", "-r", "x.txt"], ["python", "-m", "pip", "download", "x"], ["pip", "--version"],
+    # A python found on PATH is refused even for an allowed pip command: only this interpreter runs.
+    for argv in ([sys.executable, "-m", "pip", "install", "-r", "x.txt"], [sys.executable, "-m", "pip", "download", "x"],
+                 ["pip", "--version"], ["python", "-m", "pip", "--version"], ["", "-m", "pip", "--version"],
                  ["curl", "https://example.invalid"], ["gcloud", "auth", "list"]):
         with pytest.raises(ValueError, match="not on the allow-list"):
             lock.run_process(argv)
