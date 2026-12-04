@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-04T00:55:13+00:00",
- "commit": "9468432f9454cae87f129774e65d24e8ea69708a",
+ "created_at": "2026-12-04T04:45:04+00:00",
+ "commit": "4ad030701fead7dc6b34e57c08cda47a05bf35f8",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -509,7 +509,7 @@
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-   "apps/api/app/core/log_events.py": "4e5530f0c3a2348bde1a878264c6669d44dad3902b9a48d91c8328c8244bd81b",
+   "apps/api/app/core/log_events.py": "6565b431d9bef6266dc75090b06c52ad8e00290aa012ff1049daab9132158cd7",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/media_store.py": "87c3d81980ce0edff513fb57d7b3925718845ea171f3f0fd4b89c16ffafb0f2d",
@@ -585,7 +585,7 @@
    "apps/api/app/services/project_studio.py": "f28d57683f88d8d7eefd62d4eea29e343de21e8f9cc520eb1b1fbc6290a5829d",
    "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
    "apps/api/app/services/provider_attempts.py": "b3f2a2b740caa9dc637afcad54e6d96e9d3dad38106b89652c590305d48765ed",
-   "apps/api/app/services/provider_billing.py": "25f7cd8fef5b2823d37bcc9d617922868cfe4242f0d7db0da7abc8063638fffd",
+   "apps/api/app/services/provider_billing.py": "49f6bf4ba4cc159ba6aac42273fac3167c8b79e93c5169ab973a9f1a9e38f3e6",
    "apps/api/app/services/public_handles.py": "75b7c513355c7dc8ca9f97d09b5a2735b746caa3208af9cb44a60337fbe03e66",
    "apps/api/app/services/qa_engine.py": "678ab941468f21da8376ec305a82cc904ee16bc0da2551165146eebd0d4a41ca",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
@@ -613,7 +613,7 @@
    "apps/api/app/services/ranking/types.py": "c6b5924d928108b6754e60389df31d39e527b9eb3447f4aac23ad2e737dcbd21",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "ae9d79c2c14fde912b21ac0df1ed9547b56308cb0002498773909c43993be861",
-   "apps/api/app/services/retention.py": "c7c8d5c7df7f964b8bca7cf51c4d8d3cd9788b114d8eaca78f0d529869a44776",
+   "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
    "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
    "apps/api/app/services/retrieval_legacy_p1.py": "d83c988921a832379001ef1dacfb433938f12ca1c4ff13bc6b3af6b0c5660ec1",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
@@ -709,6 +709,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "bbe7ca8a66acb89427645997a34fb79d6c5de81dc88964206e62ff2d62a49ef8"
+  "sha256": "b8c5bf34df7fb8c50ca1323d70efc8429fa7fff323bdf92e4fc87e48261b866b"
  }
 }

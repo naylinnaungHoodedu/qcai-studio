@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-04T00:54:48+00:00",
- "commit": "9468432f9454cae87f129774e65d24e8ea69708a",
+ "created_at": "2026-12-04T04:45:16+00:00",
+ "commit": "4ad030701fead7dc6b34e57c08cda47a05bf35f8",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.043,
-   "panel": 7.001
+   "gateway_call": 0.032,
+   "panel": 5.097
   }
  },
  "result": "pass",
@@ -254,6 +254,7 @@
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
+   "apps/api/app/gateway/controls.py": "03a7ca121b2f4551d9940d2b9c22f7430e1d88213d984a774799a886c8fcba90",
    "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
    "apps/api/app/gateway/embeddings.py": "565b58f6c664c776431d10bb09499455691c7be33a270971b142ac3774a83acf",
    "apps/api/app/gateway/gateway.py": "9c645920b0b2af70e761f2bae7865eb89e5f3cf5c7b11d6974384e6db19a8321",
@@ -282,11 +283,12 @@
    "apps/api/app/services/ledger.py": "2a1f0e390d723463f02d830816dec9fd872efeb030a0557b55cc05bdadadf2ab",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
+   "apps/api/app/services/provider_billing.py": "49f6bf4ba4cc159ba6aac42273fac3167c8b79e93c5169ab973a9f1a9e38f3e6",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "ae9d79c2c14fde912b21ac0df1ed9547b56308cb0002498773909c43993be861",
-   "apps/api/app/services/retention.py": "c7c8d5c7df7f964b8bca7cf51c4d8d3cd9788b114d8eaca78f0d529869a44776",
+   "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
    "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
@@ -338,6 +340,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "589c9ec4b69411284926ffb019914b4ff315890c0ec510718ec6dd4a7d1caa42"
+  "sha256": "027d00c9d9217a84d3da106cc353fba9b45c78ce52120a6c3c2c36d54908716f"
  }
 }
