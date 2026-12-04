@@ -2284,6 +2284,9 @@ PAID_DISPATCH_HISTORIES = {
     "switched-on": ([(1, "r1", "replay-only"), (2, "r2", "uuidv7")], None),
     "stock-current": ([(0, "r0", "uuidv7"), (1, "r1", "uuidv7"), (2, "r2", None)], None),
     "unknown-mode": ([(1, "r1", "uuidv8"), (2, "r2", "uuidv8")], None),
+    # Codex's recheck of 07dba9cb, minor: a blank name in both /ready and the route is no revision identity.
+    "blank-revision-re-record": ([(1, "r1", "uuidv7"), (2, "", "uuidv7"), (2, "", "uuidv7")], None),
+    "whitespace-revision-re-record": ([(1, "r1", "uuidv7"), (2, "  ", "uuidv7"), (2, "  ", "uuidv7")], None),
 }
 
 
@@ -2308,8 +2311,8 @@ def test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_re
 
 
 @pytest.mark.parametrize("fault", ["health-not-ok", "ready-not-ready", "health-of-another-commit", "short-commit",
-                                   "ready-of-another-revision", "no-ready-revision", "no-health", "seen-in-a-refused-attempt",
-                                   "seen-in-another-region", "frontend-only-release"])
+                                   "ready-of-another-revision", "no-ready-revision", "blank-revision", "no-health",
+                                   "seen-in-a-refused-attempt", "seen-in-another-region", "frontend-only-release"])
 def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(fault):
     # A mode counts only when the API entry's own responses agree: /health ok, /ready ready at the same full commit, and
     # /ready naming the revision that serves. The record's top-level commit and checks cover every service and are not read:
@@ -2331,6 +2334,8 @@ def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(f
         ready["revision"] = "r1"
     elif fault == "no-ready-revision":
         del ready["revision"]
+    elif fault == "blank-revision":
+        ready["revision"] = target["services"][0]["traffic"][0]["revision"] = " "
     elif fault == "no-health":
         del target["services"][0]["health"]
     elif fault == "frontend-only-release":
@@ -2353,3 +2358,105 @@ def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(f
         rollback.plan(*arguments)
     shown = "no mode" if fault in {"no-health", "seen-in-a-refused-attempt"} else "uuidv7, not verified"
     assert f"(2026-12-01T000000Z.json: {shown}" in str(refused.value)
+
+
+def _refused(record: dict) -> dict:
+    """`record` as a refused attempt: its snapshot is what served when the refusal was recorded."""
+    attempt = json.loads(json.dumps(record))
+    attempt.update(kind="refused_attempt", ok=False)
+    return attempt
+
+
+@pytest.mark.parametrize("case", ["consistent-trailing", "trailing-new-revision-and-mode", "trailing-mode-change",
+                                  "consistent-intervening", "intervening-new-revision-and-mode", "unread-trailing",
+                                  "split-trailing"])
+def test_a_refused_attempt_s_observation_must_agree_with_the_releases_around_it(case):
+    # Codex's review of PR #71, major 2 (open at 07dba9cb): a refused attempt is never a target, but its snapshot observed
+    # what served. One that read the traffic is evidence: it shows one revision serving 100%, and its revision and verified
+    # mode agree with the records around it. One whose traffic was not read observed nothing.
+    rollback = _load_rollback()
+    target, current = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+    attempt = _refused(target if "intervening" in case else current)
+    entry = attempt["services"][0]
+    if "new-revision" in case:
+        entry["traffic"][0]["revision"] = entry["ready"]["revision"] = entry["traffic"][0]["revision"] + "b"
+    if "new-revision" in case or case == "trailing-mode-change":
+        entry["health"]["tutor_submission_keys"] = "replay-only"
+    if case == "unread-trailing":
+        entry["traffic"] = []
+        del entry["health"], entry["ready"]
+    if case == "split-trailing":
+        entry["traffic"] = [{**entry["traffic"][0], "percent": 50}, {**entry["traffic"][0], "revision": "r1b", "percent": 50}]
+    names = ["2026-12-01T000000Z.json", "2026-12-02T000000Z.json", "2026-12-03T000000Z.json"]
+    ordered = [target, attempt, current] if "intervening" in case else [target, current, attempt]
+    history = list(zip(names, ordered))
+    arguments = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if case in {"consistent-trailing", "consistent-intervening", "unread-trailing"}:
+        lines = rollback.plan(*arguments)
+        assert "  revision: r0" in lines and any(line.startswith("  skipped refused_attempt record(s): ") for line in lines)
+        return
+    with pytest.raises(rollback.RollbackRefused, match="^paid-request protection: ") as refused:
+        rollback.plan(*arguments)
+    message = str(refused.value)
+    attempt_name = names[ordered.index(attempt)]
+    if "new-revision" in case:
+        old = "r0" if "intervening" in case else "r1"
+        assert f"{attempt_name}: replay-only" in message and f"under a new revision ({old} to {old}b)" in message, message
+    elif case == "trailing-mode-change":
+        assert f"{attempt_name}: replay-only" in message and "under a new revision" not in message, message
+    else:
+        assert f"{attempt_name} (a refused attempt) shows qcai-api traffic that is not one revision serving 100%" in message
+
+
+@pytest.mark.parametrize("case", ["api-target-recorded-by-a-frontend-release", "api-re-record", "frontend-target-recorded-by-an-api-release",
+                                  "entry-commits-disagree", "failed-record-names-no-commit"])
+def test_the_plan_names_the_service_s_own_commit(case):
+    # Codex's recheck of PR #71 (07dba9cb), new major: a record's top-level commit is its release's, and deployment_record.py
+    # checks every service against it, so a release of one service records the other at its earlier commit. The plan takes
+    # the target service's commit from its own entry (/health, /ready, provenance) for every line that names one, and
+    # refuses when the entry cannot establish it; the record's commit stands in only for a passing record whose entry
+    # names none (the synthetic records of test_rollback_by_digest.py).
+    rollback = _load_rollback()
+    if case.startswith("frontend"):
+        older = _release(OTHER_COMMIT, "sha256:" + "a" * 64, "qcai-frontend-00050-abc")
+        older["services"][0]["health"] = {"status": "ok", "commit": OTHER_COMMIT}
+        service, own, manifest = "qcai-frontend", OTHER_COMMIT, None
+        newer = _release("3" * 40, "sha256:" + "b" * 64, "qcai-frontend-00052-ghi")
+    else:
+        older, newer = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+        service, own, manifest = "qcai-api", older["commit"], {"corpus_version": "corpus-test", "items": []}
+    target = json.loads(json.dumps(older))
+    if case.endswith("release"):
+        # The other service's release: the record names its commit and fails this service's commit check.
+        target.update(commit=COMMIT, ok=False)
+        target["services"][0]["problems"] = [f"/health reports commit {own!r}, expected {COMMIT}"]
+    elif case == "entry-commits-disagree":
+        target["services"][0]["provenance"] = {"commit": COMMIT}
+    elif case == "failed-record-names-no-commit":
+        service, manifest = "qcai-frontend", None
+        older = target = _release(OTHER_COMMIT, "sha256:" + "a" * 64, "qcai-frontend-00050-abc", ok=False)
+        newer = _release("3" * 40, "sha256:" + "b" * 64, "qcai-frontend-00052-ghi")
+    history = [("2026-12-01T000000Z.json", older), ("2026-12-02T000000Z.json", target), ("2026-12-03T000000Z.json", newer)]
+    arguments = (history, service, manifest, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if case == "entry-commits-disagree":
+        with pytest.raises(rollback.RollbackRefused, match=f"names no full commit for qcai-api that its /health, /ready and provenance agree on .*'{COMMIT}'"):
+            rollback.plan(*arguments)
+        return
+    if case == "failed-record-names-no-commit":
+        with pytest.raises(rollback.RollbackRefused, match="names no commit for qcai-frontend, and its checks failed"):
+            rollback.plan(*arguments)
+        return
+    lines = rollback.plan(*arguments)
+    text = "\n".join(lines)
+    assert lines[0].startswith(f"Rollback plan for {service}: target 2026-12-02T000000Z.json ") and f"  commit: {own}" in lines
+    (redeploy,) = [line for line in lines if line.startswith("1. python scripts/deploy_by_digest.py")]
+    assert f" --commit {own} " in redeploy and f"--tag c-{own[:12]} " in text
+    assert f"3. python scripts/deployment_record.py --commit {own} " in text
+    if service == "qcai-api":
+        assert f"  manifest: the target commit's corpus/public/manifest.json (git show {own}:corpus/public/manifest.json)" in lines
+    if case.endswith("release"):
+        # The record's own commit is named once, as what the service did not serve, and never in a command.
+        assert [line for line in lines if COMMIT in line] == [
+            f"  the record's release commit: {COMMIT} (not what {service} served; the commit above is {service}'s own)"]
+    else:
+        assert not any(line.startswith("  the record's release commit") for line in lines)

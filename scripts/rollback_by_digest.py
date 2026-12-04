@@ -13,7 +13,9 @@ A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, wri
 serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
 skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
 (from its /ready versions; a record before slice 11-A has none, and the plan says "not recorded") and its provenance
-verification and binding (a record before slice 11-E has none: "not recorded"). Every record version from 1 (no
+verification and binding (a record before slice 11-E has none: "not recorded"). The commit is the service's own, from its
+entry's /health, /ready and provenance (service_commit), never the record's release commit alone: a release of one
+service records the other service at its earlier commit. Every printed command uses it. Every record version from 1 (no
 record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
 The redeploy step carries `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target
 record states that the digest passed the provenance gate as bound (version 3 or later: fields_verified, binding bound, no
@@ -24,9 +26,11 @@ It refuses (exit 1, nothing printed as a plan) when:
     service, or a refused_attempt record whose traffic snapshot shows a digest that no deployment record explains;
   - the target record has no serving image digest for the service (a digest is the only thing a rollback deploys);
   - the target's image is not in --project's registry (every printed command uses --project and --region);
+  - the target's entry for the service names no one full commit (service_commit);
   - for qcai-api, after any record of the selected history shows paid-request protection (/health tutor_submission_keys,
-    Slice A, D-30): when the deployment records from the target through the current release do not all show one verified
-    mode, or the current image was redeployed under a new revision after the target (paid_dispatch_problems). A digest
+    Slice A, D-30): when the records from the target on (deployment records, and refused attempts that read the traffic)
+    do not all show one verified mode, a refused attempt's snapshot is not one revision serving 100%, or the image was
+    redeployed under a new revision after the target (paid_dispatch_problems). A digest
     identifies an image, not its settings: TUTOR_PROVIDER_ATTEMPTS_ENABLED, TUTOR_PROVIDER_ATTEMPTS_CUTOVER and
     TUTOR_PROVIDER_ANALYTICS_KEY_ID live on the revision, and no record holds them. A digest redeploy keeps the service's
     current settings and a revision-name rollback restores the target revision's own, so a plan across such a change could
@@ -204,17 +208,43 @@ def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[
     return [name for name, record in records[names.index(target_name) + 1:] if record_kind(name, record) == "refused_attempt"]
 
 
+def service_commit(name: str, record: dict, service: str) -> str:
+    """The commit `service` ran when the record was taken, from its own entry: the /health commit, the /ready commit and the
+    provenance result's commit, each where the entry records one, must all name one full commit. The record's top-level
+    commit is the release's, and deployment_record.py checks every service against it, so a release of the frontend alone
+    names the frontend's commit there while the API still serves its own (Codex's recheck of PR #71): it stands in only
+    for a passing record whose entry names no commit. Raises RollbackRefused when the entry cannot establish one commit."""
+    entry = _entry(record, service) or {}
+    named = [part["commit"] for part in (entry.get("health"), entry.get("ready"), entry.get("provenance"))
+             if isinstance(part, dict) and "commit" in part]
+    if not named:
+        if record.get("ok") is not True:
+            raise RollbackRefused(f"{name} names no commit for {service}, and its checks failed, so its top-level commit is not "
+                                  f"shown to be the one {service} served")
+        named = [record.get("commit")]
+    commit = named[0]
+    if not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit) or any(other != commit for other in named):
+        raise RollbackRefused(f"{name} names no full commit for {service} that its /health, /ready and provenance agree on "
+                              f"({', '.join(repr(other) for other in named)})")
+    return commit
+
+
 def _api_health(record: dict) -> dict:
     health = (_entry(record, "qcai-api") or {}).get("health")
     return health if isinstance(health, dict) else {}
 
 
+def _identity(value) -> str | None:
+    """A revision name that can identify a revision: a nonblank string with no surrounding whitespace, else None."""
+    return value if isinstance(value, str) and value and value == value.strip() else None
+
+
 def submission_mode(record: dict) -> tuple[str | None, str]:
     """(mode, what the record shows) for qcai-api. The mode is "uuidv7" or "replay-only" only when the API entry's own
     responses agree: /health has status ok and names that mode, /ready is ready and reports the same full commit, and
-    /ready's revision is the one serving 100%. The record's top-level commit and checks are not read: they cover every
-    service, so a release of the frontend alone fails them while the API's own evidence stands. Otherwise the mode is None,
-    and the second value says what the record shows instead."""
+    /ready names the revision serving 100% (a nonblank name, _identity). The record's top-level commit and checks are not
+    read: they cover every service, so a release of the frontend alone fails them while the API's own evidence stands.
+    Otherwise the mode is None, and the second value says what the record shows instead."""
     health = _api_health(record)
     if "tutor_submission_keys" not in health:
         return None, "no mode"
@@ -223,9 +253,9 @@ def submission_mode(record: dict) -> tuple[str | None, str]:
         return None, f"unknown mode {shown!r}"
     ready = (_entry(record, "qcai-api") or {}).get("ready")
     ready = ready if isinstance(ready, dict) else {}
-    commit, revision = health.get("commit"), ready.get("revision")
+    commit, revision = health.get("commit"), _identity(ready.get("revision"))
     if not (health.get("status") == "ok" and ready.get("status") == "ready" and isinstance(commit, str)
-            and COMMIT_PATTERN.fullmatch(commit) and ready.get("commit") == commit and isinstance(revision, str)
+            and COMMIT_PATTERN.fullmatch(commit) and ready.get("commit") == commit and revision is not None
             and revision == (serving_route(record, "qcai-api") or {}).get("revision")):
         return None, f"{shown}, not verified (its /health, /ready and serving revision do not agree)"
     return shown, shown
@@ -235,24 +265,34 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
     """Why a qcai-api digest plan to `target_name` is not shown to keep paid dispatch protected; empty when it is.
 
     `records` are plan()'s scoped records. Nothing is checked until some record names a tutor_submission_keys mode (a
-    refused attempt's too: its /health shows what served), so a history from before Slice A plans as before. From then on:
-      - every deployment record from the target through the current release shows the same verified mode
-        (submission_mode), so a target that names none (a stock revision, or one recorded before the cutover) is refused,
-        however its evidence is verified;
-      - no deployment record after the target serves the image of the record before it under a new revision. The records
-        after the target all serve the current digest (previous_record), and a new revision of one image is a settings
-        change that no record holds: Slice A's step 2 turned paid dispatch on that way, on step 1's image."""
+    refused attempt's too: its /health shows what served), so a history from before Slice A plans as before. From then on
+    the evidence is every record from the target on: each deployment record, and each refused attempt whose snapshot read
+    the API's traffic (Codex's recheck of PR #71, major 2). A refused attempt is never a target, but it observed what served
+    when it was recorded; one whose traffic was not read observed nothing and is passed over. Then:
+      - a refused attempt's snapshot shows one revision serving 100%, as a release's does (a split cannot confirm a mode);
+      - every record of the evidence shows the same verified mode (submission_mode), so a target that names none (a stock
+        revision, or one recorded before the cutover) is refused, however its evidence is verified;
+      - no record of the evidence serves the image of the record before it under a new revision: a new revision of one image
+        is a settings change that no record holds, as Slice A's step 2 turned paid dispatch on, on step 1's image. A
+        verified mode names its revision (_identity), so two records that name none never pass as one revision."""
     if not any("tutor_submission_keys" in _api_health(record) for _name, record in records):
         return []
     names = [name for name, _record in records]
-    window = [(name, record) for name, record in records[names.index(target_name):] if record_kind(name, record) == "deployment"]
-    problems = []
-    shown = [(name, *submission_mode(record)) for name, record in window]
+    problems, evidence = [], []
+    for name, record in records[names.index(target_name):]:
+        if record_kind(name, record) == "refused_attempt":
+            if not any(int(route.get("percent") or 0) > 0 for route in (_entry(record, "qcai-api") or {}).get("traffic", [])):
+                continue
+            if serving_digest(record, "qcai-api") is None:
+                problems.append(f"{name} (a refused attempt) shows qcai-api traffic that is not one revision serving 100%, so it "
+                                "cannot confirm the mode that served")
+        evidence.append((name, record))
+    shown = [(name, *submission_mode(record)) for name, record in evidence]
     modes = {mode for _name, mode, _what in shown}
     if None in modes or len(modes) > 1:
-        problems.append("the records from the target through the current release do not show one verified paid-request "
-                        "protection mode (" + "; ".join(f"{name}: {what}" for name, _mode, what in shown) + ")")
-    for (before, earlier), (name, later) in zip(window, window[1:]):
+        problems.append("the records from the target on do not show one verified paid-request protection mode ("
+                        + "; ".join(f"{name}: {what}" for name, _mode, what in shown) + ")")
+    for (before, earlier), (name, later) in zip(evidence, evidence[1:]):
         digest = serving_digest(later, "qcai-api")
         old, new = (serving_route(earlier, "qcai-api") or {}).get("revision"), (serving_route(later, "qcai-api") or {}).get("revision")
         if digest is not None and digest == serving_digest(earlier, "qcai-api") and old != new:
@@ -316,9 +356,9 @@ def plan(
         raise RollbackRefused(f"{target_name} records no serving image digest for {service}; a rollback deploys a digest only")
     if digest_ref.split("/")[1] != project:
         raise RollbackRefused(f"{target_name}'s image of {service} is not in --project {project}'s registry")
-    commit = target.get("commit")
-    if not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit):
-        raise RollbackRefused(f"{target_name} names no full commit")
+    # The service's own commit, never the record's release commit (service_commit): every line below that names a commit,
+    # the manifest, the redeploy, the tag and the new record, names this one.
+    commit = service_commit(target_name, target, service)
     image, digest = SERVING_DIGEST.fullmatch(digest_ref).group("image", "digest")
     revision = serving_route(target, service).get("revision")
     ready = (_entry(target, service) or {}).get("ready") or {}
@@ -330,6 +370,8 @@ def plan(
         f"  image digest: {image}@{digest}",
         f"  revision: {revision or 'not recorded'}",
         f"  commit: {commit}",
+        *([] if target.get("commit") == commit else
+          [f"  the record's release commit: {target.get('commit')} (not what {service} served; the commit above is {service}'s own)"]),
         f"  the target record's own checks: {'passed' if target.get('ok') is True else 'FAILED (read its problems first)'}",
         f"  corpus_version: {corpus_version or 'not recorded (a record before slice 11-A)'}",
         f"  config package sha256: {config_sha or 'not recorded (a record before slice 11-A)'}",
@@ -340,7 +382,8 @@ def plan(
         lines.append(f"  skipped refused_attempt record(s): {', '.join(skipped)} (each records a refusal, not a release)")
     if service == "qcai-api":
         if manifest is None:
-            raise RollbackRefused("qcai-api needs --manifest: the target commit's corpus/public/manifest.json")
+            raise RollbackRefused(f"qcai-api needs --manifest: the target commit's corpus/public/manifest.json "
+                                  f"(git show {commit}:corpus/public/manifest.json)")
         if corpus_version and manifest.get("corpus_version") != corpus_version:
             raise RollbackRefused(
                 f"the manifest's corpus_version {manifest.get('corpus_version')!r} is not the target's {corpus_version!r}"
@@ -348,9 +391,10 @@ def plan(
         withdrawn = withdrawn_approvals(manifest, withdrawals)
         if withdrawn:
             raise RollbackRefused(f"the target's manifest approves withdrawn item(s): {', '.join(withdrawn)}")
+        lines.append(f"  manifest: the target commit's corpus/public/manifest.json (git show {commit}:corpus/public/manifest.json)")
         lines.append(
             f"  withdrawals: none of the {len(withdrawals)} listed is approved by the target manifest"
-            + ("" if corpus_version else " (the record names no corpus_version: confirm the manifest is the target commit's)")
+            + ("" if corpus_version else f" (the record names no corpus_version: confirm the manifest is the target commit's, {commit})")
         )
     pre_v1_api = service == "qcai-api" and not ready.get("asset_source")
     if service == "qcai-api":

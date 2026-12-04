@@ -4821,9 +4821,12 @@
       "API_REVISION": "b34017a6915fc4a9dc8e25e4f77863567f00860fad5059d9bf3ea4498b9b99fd",
       "test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover": "0d78df3499715de87e9b78c866583cf3d53463623e6c60183be3947ac563ec6d",
       "_api_release": "8b4cabba52bf463ab7d713f7fcdcbd97046c050b3e2db6422bf0b8ed6afd9af4",
-      "PAID_DISPATCH_HISTORIES": "066e84acb0161f78d79888ed1173cb593e07a1100057385463effb7d7337bbc4",
+      "PAID_DISPATCH_HISTORIES": "4912f1b12c65512e775dea3c13392398122987db91a6f50baf0d9d9457931c18",
       "test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_revision": "bb736c5e68374faff997ad84466ca7d5461d38d54caec6d85214a10ab360aefc",
-      "test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history": "0328bd895b12b39c63a3903d308bdda6e3dfaa27bc0df74521bedc573a3d5f67"
+      "test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history": "f2e5e31dbb5a3c7b1a47d99ab53e45f88954d557a9093e96e4ba8146df7cd194",
+      "_refused": "a242f7dc7d1d59e3a92d2308792746c3cb862f40fe8c067186e6044c1ebb9bdd",
+      "test_a_refused_attempt_s_observation_must_agree_with_the_releases_around_it": "171a2f9941d5949c61f7c60651270dbe5ab326a84c2199c46fbf01e7c942fd60",
+      "test_the_plan_names_the_service_s_own_commit": "058ba417c5dc0672c9927265b4f8ea3982d115bc1886a977910436c8b4759ba7"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
