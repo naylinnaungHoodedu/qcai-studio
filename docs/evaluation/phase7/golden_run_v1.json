@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-04T22:35:00+00:00",
- "commit": "826851da07d84eafc1241096ff7fad6092f86aa3",
+ "created_at": "2026-12-04T23:30:57+00:00",
+ "commit": "5ba90c517306920b7d3bab71964ec63cd8e8271f",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -621,6 +621,8 @@
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/rollout/__init__.py": "10b52644c49a120fb3cd61d10d41a0f66b43e4d530ceaae8fb81f3f7ae97fdaa",
    "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
+   "apps/api/app/services/rollout/stages.py": "9c8993a5db3c00ac7ec2543413f68416c37b4991beb913bfac73e98136766db3",
+   "apps/api/app/services/rollout/tutor_policy.py": "ec6b059d9b1ef5e7e38aef87fd1230aace7f871b4752422627eac9eb7161acbd",
    "apps/api/app/services/security_log.py": "2cc14d3f25f27009654e190f102509ba66f0faa83cb1b7503a0c812191e9778a",
    "apps/api/app/services/sign_in_lockout.py": "9584e4ba046cb1d067c616567ffe113e7c04041db2c6f8e6138cbab3fca7ce40",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -712,6 +714,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "9a860abe68b9d77a37107db10d71da1dc5e9fb42cf5fd72e8e8222a828e4e010"
+  "sha256": "434e6495c45cbc38ea53cd58995e3b2f223dd0c5431f4b87fc057b6092e8221d"
  }
 }
