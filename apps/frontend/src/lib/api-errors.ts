@@ -1,3 +1,7 @@
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly requiresNewTutorSubmission = false) { super(message); }
+}
+
 type ValidationIssue = {
   loc?: Array<string | number>;
   msg?: string;

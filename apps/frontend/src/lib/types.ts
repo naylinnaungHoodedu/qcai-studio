@@ -218,7 +218,7 @@ export type AssistantChatResponse = {
   // Phase 3 (task 3.8): present only when the API enables the evidence panel (development by default).
   evidence?: EvidencePanelPayload | null;
   // P2-12-D-18: provider is "anthropic" (and model the Claude model that answered) on an answer Claude wrote from the
-  // course passages; the chat labels it "AI-generated answer (Claude)".
+  // course passages; the chat labels it "Grounded AI response".
 };
 
 // The evidence panel of a contained tutor answer: labels only, never a "verified" claim (plan Phase 3 task 3.8).
@@ -660,6 +660,7 @@ export type PeerReview = {
 export type ServiceHealth = {
   status: string;
   app: string;
+  tutor_submission_keys?: string;
 };
 
 // Phase 6 V3 reviewer console (docs/architecture/phase6-implementation-spec.md section 11): the API's reviewer views only.

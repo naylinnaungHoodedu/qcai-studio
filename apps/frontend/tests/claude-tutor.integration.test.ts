@@ -19,7 +19,7 @@ const read = (path: string) => readFileSync(resolve(SRC, path), "utf8");
 
 test("the chat labels a live or stored Claude answer and only that", () => {
   const chat = read("components/teaching-assistant-chat.tsx");
-  assert.match(chat, /const AI_GENERATED_LABEL = "AI-generated answer \(Claude\)";/);
+  assert.match(chat, /const AI_GENERATED_LABEL = "Grounded AI response";/);
   assert.match(chat, /aiGenerated: response\.provider === "anthropic",/);
   assert.match(chat, /aiGenerated: message\.generated_by === "anthropic",/);
   assert.match(chat, /\{message\.aiGenerated \? <p className="assistant-ai-label">\{AI_GENERATED_LABEL\}<\/p> : null\}/);
@@ -123,6 +123,7 @@ test("the privacy page names Anthropic as the processor and says which identifie
   const entry = RETENTION_SCHEDULE.find((item) => item.dataClass === "Teaching Assistant (AI)");
   assert.ok(entry);
   assert.match(entry.personalData, /Only while AI-generated answers are switched on/);
+  assert.ok(entry.personalData.includes('Answers it writes are labelled "Grounded AI response".'));
   // The owner's approved wording (P2-12-D-27), in both places and nothing of the old one; true with AI answers on (what
   // a call sends) and off (the sentence opens "Only while ... switched on").
   const sent =
@@ -167,7 +168,7 @@ test("public copy about Q&A and the tutor is true with AI answers on or off", as
     assert.doesNotMatch(text, /Q&A and the tutor (only )?quote/i);
     assert.match(text, /Q&A (only quotes|quotes|answers only by quoting) approved course sources word for word/);
     assert.match(text, /AI answers are switched on/);
-    assert.match(text, /AI-generated answer \(Claude\)/);
+    assert.match(text, /Grounded AI response/);
     assert.match(text, /cannot answer/);
     // With AI answers on, the tutor still quotes or says it cannot answer whenever Claude does not answer: the copy is
     // additive ("may instead"), never "except ... then Claude, or cannot answer", which drops the quotations.

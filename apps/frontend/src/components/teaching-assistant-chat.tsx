@@ -5,8 +5,14 @@ import { usePathname } from "next/navigation";
 
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
-import { chatWithTeachingAssistant, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
+import { chatWithTeachingAssistant, fetchMe, fetchServiceHealth, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
 import { AssistantChatMessage, AssistantChatResponse, EvidenceConflictPayload } from "@/lib/types";
+
+import {
+  beginSubmission, forgetSubmission, readSubmission, submissionExpired, submissionOwner,
+  TUTOR_SESSION_CHANGED, TUTOR_SUBMISSION_STORAGE_KEY, type PendingSubmission,
+} from "@/lib/tutor-submission";
 
 type ChatBubble = {
   id: string;
@@ -20,12 +26,12 @@ type ChatBubble = {
   // them as its disclosure (a live reply's are in its panel).
   conflicts?: EvidenceConflictPayload[] | null;
   // P2-12-D-18: true for a reply Claude wrote from the course passages (a live reply's provider, or a stored reply's
-  // generated_by); the bubble carries the "AI-generated answer (Claude)" label.
+  // generated_by). This determines whether the response label is shown.
   aiGenerated?: boolean;
   isError?: boolean;
 };
 
-const AI_GENERATED_LABEL = "AI-generated answer (Claude)";
+const AI_GENERATED_LABEL = "Grounded AI response";
 
 function buildWelcomeMessage(): ChatBubble {
   return {
@@ -108,6 +114,9 @@ export function TeachingAssistantChat() {
   const [isSending, setIsSending] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingSubmission | null>(null);
+  const inFlight = useRef(false);
+  const sessionEpoch = useRef(0);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -122,10 +131,47 @@ export function TeachingAssistantChat() {
   }, [isOpen]);
 
   useEffect(() => {
+    const changed = () => {
+      sessionEpoch.current++;
+      setMessages([buildWelcomeMessage()]);
+      setThreadId(null);
+      setDraft("");
+      setPending(null);
+      setError(null);
+    };
+    window.addEventListener(TUTOR_SESSION_CHANGED, changed);
+    return () => window.removeEventListener(TUTOR_SESSION_CHANGED, changed);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const epoch = sessionEpoch.current;
+    async function restoreDraft() {
+      const storage = window.sessionStorage;
+      if (!storage.getItem(TUTOR_SUBMISSION_STORAGE_KEY)) return;
+      const owner = await submissionOwner(await fetchMe());
+      if (!active || epoch !== sessionEpoch.current || inFlight.current) return;
+      const saved = readSubmission(storage, owner);
+      setPending(saved);
+      if (!saved) return;
+      setDraft((current) => current || saved.payload.message);
+      if (submissionExpired(saved)) {
+        forgetSubmission(storage, saved.key);
+        setPending(null);
+        setError("Your previous submission expired. Review the question before sending it again.");
+      }
+    }
+    void restoreDraft().catch(() => {});
+    return () => { active = false; };
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!isOpen || threadId) {
       return;
     }
     let active = true;
+    const epoch = sessionEpoch.current;
     void fetchTutorThreads()
       .then(async (threads) => {
         const latest = threads[0];
@@ -133,9 +179,7 @@ export function TeachingAssistantChat() {
           return;
         }
         const detail = await fetchTutorThread(latest.id);
-        if (!active) {
-          return;
-        }
+        if (!active || epoch !== sessionEpoch.current || inFlight.current) return;
         setThreadId(detail.id);
         if (detail.messages.length) {
           setMessages(
@@ -184,10 +228,12 @@ export function TeachingAssistantChat() {
   async function submitMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
-    if (!message || isSending) {
+    if (!message || inFlight.current) {
       return;
     }
 
+    inFlight.current = true;
+    const epoch = sessionEpoch.current;
     const userBubble: ChatBubble = {
       id: buildMessageId("user"),
       role: "user",
@@ -201,19 +247,54 @@ export function TeachingAssistantChat() {
       })),
     );
 
-    setDraft("");
     setError(null);
-    setMessages((current) => [...current, userBubble]);
     setIsSending(true);
-
+    let operation: PendingSubmission | null = null;
+    let retrying = false;
+    let preserveDraft = true;
     try {
-      const response = await chatWithTeachingAssistant({
-        message,
-        thread_id: threadId,
-        lesson_slug: lessonSlug,
-        page_path: pathname,
-        history,
-      });
+      const health = await fetchServiceHealth("private").catch(() => null);
+      const advertised = health?.tutor_submission_keys;
+      const mode = advertised === "uuidv7" || advertised === "replay-only" ? advertised : null;
+      let hasSaved = !!pending;
+      try {
+        hasSaved ||= !!window.sessionStorage.getItem(TUTOR_SUBMISSION_STORAGE_KEY);
+      } catch {
+        if (mode === "uuidv7") throw new Error("This tab could not save the submission. Your question is still here.");
+      }
+      const payload = { message, thread_id: threadId, lesson_slug: lessonSlug, page_path: pathname, history };
+      if (mode === "uuidv7" || hasSaved) {
+        const profile = await fetchMe();
+        if (epoch !== sessionEpoch.current) return;
+        const owner = await submissionOwner(profile);
+        const saved = readSubmission(window.sessionStorage, owner);
+        if ((hasSaved && !saved) || (pending && pending.owner !== owner)) {
+          preserveDraft = false;
+          setPending(null);
+          setDraft("");
+          setThreadId(null);
+          setMessages([buildWelcomeMessage()]);
+          throw new Error("Your tutor session changed. Enter a question for this session.");
+        }
+        if (saved && saved.payload.message === message && !mode) {
+          throw new Error("Your previous submission is pending. Protected retries are temporarily unavailable.");
+        }
+        retrying = saved?.payload.message === message;
+        if (profile.auth_provider !== "demo" && (mode === "uuidv7" || (mode === "replay-only" && retrying))) {
+          operation = beginSubmission(window.sessionStorage, owner, payload);
+          setPending(operation);
+        }
+      }
+      if (epoch !== sessionEpoch.current) return;
+      setDraft("");
+      const bubble = operation ? { ...userBubble, id: `submission-${operation.key}` } : userBubble;
+      setMessages((current) => current.some(item => item.id === bubble.id) ? current : [...current, bubble]);
+      const response = await chatWithTeachingAssistant(operation?.payload ?? payload, operation?.key);
+      if (epoch !== sessionEpoch.current) return;
+      if (operation) {
+        forgetSubmission(window.sessionStorage, operation.key);
+        setPending(null);
+      }
       if (response.thread_id) {
         setThreadId(response.thread_id);
       }
@@ -227,7 +308,20 @@ export function TeachingAssistantChat() {
         evidence: response.evidence ?? null,
         aiGenerated: response.provider === "anthropic",
       };
-      setMessages((current) => [...current, assistantBubble]);
+      if (retrying && response.thread_id) {
+        const thread = await fetchTutorThread(response.thread_id).catch(() => null);
+        if (epoch !== sessionEpoch.current) return;
+        if (thread) {
+          setMessages(thread.messages.map((item) => ({
+            id: item.id, role: item.role, content: item.content, createdAt: item.created_at,
+            conflicts: item.conflicts ?? null, aiGenerated: item.generated_by === "anthropic",
+          })));
+        } else {
+          setMessages((current) => [...current, assistantBubble]);
+        }
+      } else {
+        setMessages((current) => [...current, assistantBubble]);
+      }
       void postAnalyticsEvent("teaching_assistant_message", lessonSlug, {
         page_path: pathname,
         provider: response.provider,
@@ -237,6 +331,15 @@ export function TeachingAssistantChat() {
         grounding_decision: response.decision ?? "answer",
       }).catch(() => null);
     } catch (nextError) {
+      if (epoch !== sessionEpoch.current) return;
+      if (nextError instanceof ApiError && (nextError.requiresNewTutorSubmission || [401, 403, 410].includes(nextError.status)) && (operation || pending)) {
+        forgetSubmission(window.sessionStorage, (operation ?? pending)!.key);
+        setPending(null);
+        if ([401, 403].includes(nextError.status)) { preserveDraft = false; setDraft(""); }
+      } else if (pending && submissionExpired(pending)) {
+        setPending(null);
+      }
+      if (preserveDraft) setDraft((current) => current || message);
       const messageText = toErrorMessage(nextError);
       setError(messageText);
       setMessages((current) => [
@@ -250,6 +353,7 @@ export function TeachingAssistantChat() {
         },
       ]);
     } finally {
+      inFlight.current = false;
       setIsSending(false);
     }
   }
@@ -262,9 +366,13 @@ export function TeachingAssistantChat() {
 
   function openAssistant() {
     setError(null);
+    // Restore a pending question only after this opening has confirmed the current account.
+    if (pending && pending.payload.message === draft.trim()) setDraft("");
     setIsOpen(true);
     focusComposer();
   }
+
+  const sendLabel = isSending ? "Sending message" : pending?.payload.message === draft.trim() ? "Retry submission" : "Send message";
 
   return (
     <div className="assistant-shell" data-open={isOpen ? "true" : "false"}>
@@ -362,19 +470,26 @@ export function TeachingAssistantChat() {
                 value={draft}
               />
               <button
-                aria-label={isSending ? "Sending message" : "Send message"}
+                aria-label={sendLabel}
                 className="primary-button assistant-send-button"
                 disabled={isSending || !draft.trim()}
                 type="submit"
               >
                 <SendIcon />
-                <span className="sr-only">{isSending ? "Sending message" : "Send message"}</span>
+                <span className="sr-only">{sendLabel}</span>
               </button>
             </div>
             <p className="assistant-compose-note muted" id="assistant-compose-note">
               Ask me about qubits, gates, algorithms, or our course materials.
             </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
+            {pending && !isSending ? (
+              <button type="button" className="secondary-button" onClick={() => {
+                forgetSubmission(window.sessionStorage, pending.key);
+                setPending(null);
+                setError(null);
+              }}>Discard pending submission</button>
+            ) : null}
           </form>
         </aside>
       ) : null}

@@ -70,10 +70,13 @@ class DatabaseStorage(Storage):
         """One more on a counter only while it is below limit, in one atomic upsert (two takes at the last place never
         both pass, and the one refused changes nothing). With a token, a marker row of this take is written in the same
         transaction, so release_taken() can later undo exactly this take, once, and nothing when it never happened."""
+        with _engine().begin() as connection:
+            return self.take_bounded_in(connection, key, expiry, limit, token)
+
+    def take_bounded_in(self, connection, key: str, expiry: int, limit: int, token: str | None) -> bool:
         now = time.time()
         table = _table()
-        engine = _engine()
-        insert = postgresql_insert if engine.dialect.name == "postgresql" else sqlite_insert
+        insert = postgresql_insert if connection.dialect.name == "postgresql" else sqlite_insert
         expired = table.c.expires_at <= now
         statement = (
             insert(table)
@@ -88,13 +91,12 @@ class DatabaseStorage(Storage):
             )
             .returning(table.c.count)
         )
-        with engine.begin() as connection:
-            if limit <= 0 or connection.execute(statement).first() is None:
-                return False
-            if token is not None:
-                connection.execute(insert(table).values(key=self._digest(self._taken_key(key, token)), count=1,
-                                                        expires_at=now + expiry))
-            return True
+        if limit <= 0 or connection.execute(statement).first() is None:
+            return False
+        if token is not None:
+            connection.execute(insert(table).values(key=self._digest(self._taken_key(key, token)), count=1,
+                                                    expires_at=now + expiry))
+        return True
 
     @staticmethod
     def _taken_key(key: str, token: str) -> str:
@@ -103,14 +105,17 @@ class DatabaseStorage(Storage):
     def release_taken(self, key: str, token: str) -> bool:
         """Undo the take_bounded() of this token: its marker row goes and the counter goes one down, in one transaction.
         False, changing nothing, when that take never happened or was already undone."""
-        table = _table()
         with _engine().begin() as connection:
-            gone = connection.execute(delete(table).where(table.c.key == self._digest(self._taken_key(key, token)))).rowcount
-            if gone != 1:
-                return False
-            connection.execute(update(table).where(table.c.key == self._digest(key), table.c.count > 0)
-                               .values(count=table.c.count - 1))
-            return True
+            return self.release_taken_in(connection, key, token)
+
+    def release_taken_in(self, connection, key: str, token: str) -> bool:
+        table = _table()
+        gone = connection.execute(delete(table).where(table.c.key == self._digest(self._taken_key(key, token)))).rowcount
+        if gone != 1:
+            return False
+        connection.execute(update(table).where(table.c.key == self._digest(key), table.c.count > 0)
+                           .values(count=table.c.count - 1))
+        return True
 
     def _live(self, key: str):
         table = _table()

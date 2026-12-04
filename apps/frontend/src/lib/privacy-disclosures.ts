@@ -1,5 +1,17 @@
 export const RETENTION_SCHEDULE = [
   {
+    dataClass: "Duplicate AI tutor requests",
+    personalData: "When duplicate-request protection is active, we keep a fingerprint of the submission key and its expiry. The fingerprint contains no name or question text.",
+    retention: "7 days after the submission key expires, including if you erase your account during that period.",
+    trigger: "Account erasure removes your link to the cached reply. The retention job removes expired reply copies and deletes each fingerprint once its seven-day period ends.",
+  },
+  {
+    dataClass: "AI tutor billing",
+    personalData: "Restricted billing records contain charges and usage counts. They contain no learner identifier, question or answer.",
+    retention: "13 calendar months after the invoice closes for the original UTC billing month.",
+    trigger: "Erasing your account removes its replay link. The retention job deletes final billing records when their retention period ends. Outstanding charges remain until settled.",
+  },
+  {
     dataClass: "Guest continuity cookies",
     personalData: "Random guest identifier in a server-signed token, and a CSRF token derived from it.",
     retention: "365 days from issuance or refresh.",
@@ -62,7 +74,7 @@ export const RETENTION_SCHEDULE = [
   {
     dataClass: "Teaching Assistant (AI)",
     personalData:
-      "Only while AI-generated answers are switched on: the text of your question, with an earlier question from the same conversation when yours refers back to it, and the course passages that match either one, or the lesson you are on when you ask about it, are sent to Anthropic, which processes them as our processor to write the answer with its Claude model. Your account's name, email and id, your thread id, progress and other history are not sent. Email addresses, phone numbers, IP addresses, web addresses carrying credentials, credential parameters in a web address (such as token= or password=) and API keys and access tokens in common formats typed into a question are removed before it is sent; other personal details typed into a question, such as a name, an address written out in words or a key in an unusual format, cannot be removed reliably and are sent as typed, so please leave them out. Answers it writes are labelled \"AI-generated answer (Claude)\".",
+      "Only while AI-generated answers are switched on: the text of your question, with an earlier question from the same conversation when yours refers back to it, and the course passages that match either one, or the lesson you are on when you ask about it, are sent to Anthropic, which processes them as our processor to write the answer with its Claude model. Your account's name, email and id, your thread id, progress and other history are not sent. Email addresses, phone numbers, IP addresses, web addresses carrying credentials, credential parameters in a web address (such as token= or password=) and API keys and access tokens in common formats typed into a question are removed before it is sent; other personal details typed into a question, such as a name, an address written out in words or a key in an unusual format, cannot be removed reliably and are sent as typed, so please leave them out. Answers it writes are labelled \"Grounded AI response\".",
     retention:
       "Here: as your tutor turns (see the account and guest entries above). At Anthropic: only as its commercial terms and data processing addendum allow, which the operator confirms before switching the feature on.",
     trigger:
@@ -137,6 +149,12 @@ export const COOKIE_INVENTORY = [
 ] as const;
 
 export const BROWSER_STORAGE_INVENTORY = [
+  {
+    key: "qcai-tutor-pending-submission",
+    purpose: "Recovers one pending AI tutor request after a reload. It holds the question, thread and lesson context, bounded chat history, a random submission key and a fingerprint of the current account or guest session.",
+    storedWhere: "This tab's session storage",
+    setWhen: "Saved on a deliberate protected send. Cleared after success, discard, local account change, tab closure, or the next access after the 24-hour retry window.",
+  },
   {
     key: "qcai-theme",
     purpose: "Remembers the light or dark theme choice.",

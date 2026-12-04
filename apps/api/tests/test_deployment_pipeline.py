@@ -2199,3 +2199,338 @@ def test_concurrent_record_publications_preserve_every_payload(tmp_path):
     assert len(set(paths)) == 24
     assert [json.loads(path.read_bytes())["sequence"] for path in paths] == list(range(24))
     assert set(paths) == set(tmp_path.iterdir())
+
+
+# --- Rollback across the paid-dispatch cutover (Slice A step 2; Codex's review of PR #70, finding 1) ---
+# Slice A's steps 1 and 2 serve one API image: step 2 set TUTOR_PROVIDER_ATTEMPTS_ENABLED, TUTOR_PROVIDER_ATTEMPTS_CUTOVER
+# and TUTOR_PROVIDER_ANALYTICS_KEY_ID on a new revision. The digest walk skipped step 1's record and planned the stock
+# qcai-api-00068-qep, which predates the paid-dispatch interlock. The two step records are fixtures here; the step 2 record
+# reaches deploy/records with PR #70.
+
+SLICE_A_RECORDS = REPO_ROOT / "apps" / "api" / "tests" / "data" / "slice_a_cutover_records"
+SLICE_A_STEPS = ("2026-12-04T152711Z_084198_0000.json", "2026-12-04T161650Z_923264_0000.json")
+API_REVISION = re.compile(r"qcai-api-(\d{5})-[a-z]{3}")
+
+
+def test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover(monkeypatch, tmp_path, capsys):
+    rollback = _load_rollback()
+    committed = REPO_ROOT / "deploy" / "records"
+    # Each fixture is the committed record wherever deploy/records holds it (step 1 since PR #69, step 2 once #70 merges).
+    assert (committed / SLICE_A_STEPS[0]).exists()
+    for name in SLICE_A_STEPS:
+        if (committed / name).exists():
+            assert json.loads((committed / name).read_bytes()) == json.loads((SLICE_A_RECORDS / name).read_bytes()), name
+    # The history the planner read after step 2: every committed record before step 1, then the two steps.
+    history = [(name, entry) for name, entry in rollback.load_records(committed) if name < SLICE_A_STEPS[0]]
+    history += rollback.load_records(SLICE_A_RECORDS)
+    (_, step1), (_, step2) = history[-2:]
+    assert rollback.serving_digest(step1, "qcai-api") == rollback.serving_digest(step2, "qcai-api") is not None
+    assert [rollback.serving_route(entry, "qcai-api")["revision"] for entry in (step1, step2)] == ["qcai-api-00071-tag", "qcai-api-00075-yer"]
+    assert [rollback.submission_mode(entry) for entry in (step1, step2)] == [(None, "no mode"), ("uuidv7", "uuidv7")]
+    # The digest walk alone passes over step 1 (same digest) to the stock revision; without the guard, that is the plan.
+    target_name, target = rollback.previous_record(history, "qcai-api")
+    assert (target_name, rollback.serving_route(target, "qcai-api")["revision"]) == ("2026-12-04T133010Z_620438_0000.json", "qcai-api-00068-qep")
+    manifest = {"corpus_version": rollback._entry(target, "qcai-api")["ready"]["corpus_version"], "items": []}
+    with monkeypatch.context() as patch:
+        patch.setattr(rollback, "paid_dispatch_problems", lambda records, name: [])
+        assert "  revision: qcai-api-00068-qep" in rollback.plan(history, "qcai-api", manifest, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+
+    # The planner itself, run on those records: refused with no plan, and no revision at or before 00068 named anywhere.
+    directory = tmp_path / "records"
+    directory.mkdir()
+    for name, entry in history:
+        (directory / name).write_text(json.dumps(entry), encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    common = ["--records", str(directory), "--withdrawals", str(tmp_path / "withdrawals.json")]
+    code = rollback.main(["--service", "qcai-api", "--manifest", str(tmp_path / "manifest.json"), *common])
+    out, err = capsys.readouterr()
+    assert (code, out) == (1, "") and err.startswith("Rollback refused: paid-request protection: "), err
+    assert (f"({target_name}: no mode; {SLICE_A_STEPS[0]}: no mode; {SLICE_A_STEPS[1]}: uuidv7)" in err
+            and f"{SLICE_A_STEPS[1]} serves the image of {SLICE_A_STEPS[0]} under a new revision "
+                "(qcai-api-00071-tag to qcai-api-00075-yer)" in err and "keeping the stored cutover marker" in err), err
+    assert API_REVISION.findall(out + err) and all(int(number) > 68 for number in API_REVISION.findall(out + err)), err
+    # The frontend has no paid dispatch: its plan over the same records is unchanged.
+    code = rollback.main(["--service", "qcai-frontend", *common])
+    out, err = capsys.readouterr()
+    assert (code, err) == (0, "") and out.startswith(f"Rollback plan for qcai-frontend: target {target_name} ")
+    assert "  revision: qcai-frontend-00079-foj" in out.splitlines()
+
+
+def _api_release(index: int, revision: str, mode: str | None, digest: int | None = None) -> dict:
+    """A version 3 qcai-api deployment record of commit `index` serving digest `digest` (default `index`) as `revision`;
+    its /health names `mode` when one is given."""
+    commit = str(index + 1) * 40
+    health = {"status": "ok", "commit": commit, **({"tutor_submission_keys": mode} if mode else {})}
+    entry = {"service": "qcai-api", "problems": [], "health": health,
+             "ready": {"status": "ready", "commit": commit, "revision": revision, "corpus_version": "corpus-test", "asset_source": "mount"},
+             "traffic": [{"revision": revision, "percent": 100, "image_digest": f"{IMAGE}@sha256:{'abcd'[index if digest is None else digest] * 64}"}]}
+    return {"record_version": 3, "kind": "deployment", "commit": commit, "project": deploy.DEFAULT_PROJECT,
+            "region": deploy.DEFAULT_REGION, "ok": True, "services": [entry]}
+
+
+# Each case: (index, revision, /health mode, digest when not the index's own) oldest first, and the target revision a
+# plan names, or None when the plan is refused.
+PAID_DISPATCH_HISTORIES = {
+    "before-slice-a": ([(0, "r0", None), (1, "r1", None), (2, "r2", None)], "r1"),
+    "settings-only-before-slice-a": ([(0, "r0", None), (1, "r1", None), (2, "r1b", None, 1)], "r0"),
+    "protected-throughout": ([(0, "r0", "uuidv7"), (1, "r1", "uuidv7"), (2, "r2", "uuidv7")], "r1"),
+    "replay-only-throughout": ([(1, "r1", "replay-only"), (2, "r2", "replay-only")], "r1"),
+    "re-recorded-current": ([(1, "r1", "uuidv7"), (2, "r2", "uuidv7"), (2, "r2", "uuidv7")], "r1"),
+    "settings-only-before-the-target": ([(0, "r0", "uuidv7"), (1, "r0b", "uuidv7", 0), (2, "r2", "uuidv7")], "r0b"),
+    "slice-a-cutover-on-one-image": ([(0, "r0", None), (1, "r1", None), (2, "r1b", "uuidv7", 1)], None),
+    "stock-target-new-image": ([(1, "r1", None), (2, "r2", "uuidv7")], None),
+    "settings-only-same-mode": ([(1, "r1", "uuidv7"), (2, "r2", "uuidv7"), (3, "r2b", "uuidv7", 2)], None),
+    "switched-off": ([(1, "r1", "uuidv7"), (2, "r2", "replay-only")], None),
+    "switched-on": ([(1, "r1", "replay-only"), (2, "r2", "uuidv7")], None),
+    "stock-current": ([(0, "r0", "uuidv7"), (1, "r1", "uuidv7"), (2, "r2", None)], None),
+    "unknown-mode": ([(1, "r1", "uuidv8"), (2, "r2", "uuidv8")], None),
+    # Codex's recheck of 07dba9cb, minor: a blank name in both /ready and the route is no revision identity.
+    "blank-revision-re-record": ([(1, "r1", "uuidv7"), (2, "", "uuidv7"), (2, "", "uuidv7")], None),
+    "whitespace-revision-re-record": ([(1, "r1", "uuidv7"), (2, "  ", "uuidv7"), (2, "  ", "uuidv7")], None),
+}
+
+
+@pytest.mark.parametrize("case", sorted(PAID_DISPATCH_HISTORIES))
+def test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_revision(case):
+    # Once a record names a paid-request protection mode, every record from the target through the current release names
+    # the same verified one, and no image of those records appears under a second revision (a settings change no record
+    # holds, such as the key ID); a history from before Slice A plans as before.
+    rollback = _load_rollback()
+    rows, expected = PAID_DISPATCH_HISTORIES[case]
+    history = [(f"2026-12-0{number + 1}T000000Z.json", _api_release(*row)) for number, row in enumerate(rows)]
+    arguments = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if expected:
+        assert f"  revision: {expected}" in rollback.plan(*arguments)
+        return
+    with pytest.raises(rollback.RollbackRefused, match="^paid-request protection: ") as refused:
+        rollback.plan(*arguments)
+    message = str(refused.value)
+    assert message.endswith("keeping the stored cutover marker (infra/cloudrun/deployment.md, \"Paid tutor submissions at package v11 (D-30)\")")
+    assert ("under a new revision" in message) is case.startswith(("slice-a", "settings-only"))
+    assert ("do not show one verified paid-request protection mode" in message) is (case != "settings-only-same-mode")
+
+
+@pytest.mark.parametrize("fault", ["health-not-ok", "ready-not-ready", "health-of-another-commit", "short-commit",
+                                   "ready-of-another-revision", "no-ready-revision", "blank-revision", "no-health",
+                                   "seen-in-a-refused-attempt", "seen-in-another-region", "frontend-only-release"])
+def test_the_paid_dispatch_guard_reads_verified_health_in_the_selected_history(fault):
+    # A mode counts only when the API entry's own responses agree: /health ok, /ready ready at the same full commit, and
+    # /ready naming the revision that serves. The record's top-level commit and checks cover every service and are not read:
+    # a frontend-only release, recorded at the frontend's commit and failing the API's commit check, keeps the API's mode.
+    # A refused attempt's /health shows what served, so it starts the check too; another region is outside the history.
+    rollback = _load_rollback()
+    history = [("2026-12-01T000000Z.json", _api_release(0, "r0", "uuidv7")), ("2026-12-02T000000Z.json", _api_release(1, "r1", "uuidv7"))]
+    target = history[0][1]
+    health, ready = target["services"][0]["health"], target["services"][0]["ready"]
+    if fault == "health-not-ok":
+        health["status"] = "unavailable"
+    elif fault == "ready-not-ready":
+        ready["status"] = "starting"
+    elif fault == "health-of-another-commit":
+        health["commit"] = history[1][1]["commit"]
+    elif fault == "short-commit":
+        health["commit"] = ready["commit"] = target["commit"][:12]
+    elif fault == "ready-of-another-revision":
+        ready["revision"] = "r1"
+    elif fault == "no-ready-revision":
+        del ready["revision"]
+    elif fault == "blank-revision":
+        ready["revision"] = target["services"][0]["traffic"][0]["revision"] = " "
+    elif fault == "no-health":
+        del target["services"][0]["health"]
+    elif fault == "frontend-only-release":
+        # The API is unchanged (r1 serves at its own commit); the record's commit is the frontend's, so the record fails.
+        release = _api_release(1, "r1", "uuidv7")
+        release.update(commit="9" * 40, ok=False)
+        release["services"][0]["problems"] = [f"/health reports commit {'2' * 40!r}, expected {'9' * 40}"]
+        history.append(("2026-12-03T000000Z.json", release))
+    else:
+        for _name, entry in history:
+            del entry["services"][0]["health"]["tutor_submission_keys"]
+        seen = _api_release(1, "r1", "uuidv7")
+        seen.update(kind="refused_attempt", **({"region": "europe-west1"} if fault == "seen-in-another-region" else {}))
+        history.append(("2026-12-02T120000Z.json", seen))
+    arguments = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if fault in {"seen-in-another-region", "frontend-only-release"}:
+        assert "  revision: r0" in rollback.plan(*arguments)
+        return
+    with pytest.raises(rollback.RollbackRefused, match="do not show one verified paid-request protection mode") as refused:
+        rollback.plan(*arguments)
+    shown = "no mode" if fault in {"no-health", "seen-in-a-refused-attempt"} else "uuidv7, not verified"
+    assert f"(2026-12-01T000000Z.json: {shown}" in str(refused.value)
+
+
+def _refused(record: dict) -> dict:
+    """`record` as a refused attempt: its snapshot is what served when the refusal was recorded."""
+    attempt = json.loads(json.dumps(record))
+    attempt.update(kind="refused_attempt", ok=False)
+    return attempt
+
+
+@pytest.mark.parametrize("unexplained", [True, False])
+def test_a_return_to_the_target_digest_preserves_revision_evidence(unexplained):
+    # Codex's recheck of PR #71 at e6d20a42, major (its patch): an observation of the target's image between two of the
+    # current image's must not hide that the current image was seen under another revision first.
+    rollback = _load_rollback()
+    target = _api_release(0, "r0", "uuidv7")
+    current = _api_release(1, "r1", "uuidv7")
+    first_observation = _refused(current)
+    if unexplained:
+        api = first_observation["services"][0]
+        api["traffic"][0]["revision"] = api["ready"]["revision"] = "r1-other"
+    history = [
+        ("target", target),
+        ("new-image-observed", first_observation),
+        ("target-observed-again", _refused(target)),
+        ("current", current),
+    ]
+    args = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if unexplained:
+        with pytest.raises(rollback.RollbackRefused, match="under a new revision"):
+            rollback.plan(*args)
+    else:
+        assert "  revision: r0" in rollback.plan(*args)
+
+
+def test_every_observation_sequence_around_the_current_release_plans_only_when_consistent():
+    # Codex's recheck of PR #71 at e6d20a42 enumerated refused-attempt observations between the target (image a, r0) and
+    # the current release (image b, r1). Each sees image a or b at its known revision and mode, at an unexplained revision
+    # or at replay-only. Here every sequence of up to three observations, with the current release at each position among
+    # them, plans exactly when every observation is the known one and none after the current release sees image a. A
+    # refusal names each kind of inconsistency the sequence holds; an observation of image a after the current release is
+    # refused before the guard, as an ambiguous current release (previous_record).
+    from itertools import product
+
+    rollback = _load_rollback()
+    target, current = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+    observations = {}
+    for image, release in (("a", target), ("b", current)):
+        for kind in ("known", "unexplained", "replay-only"):
+            attempt = _refused(release)
+            entry = attempt["services"][0]
+            if kind == "unexplained":
+                entry["traffic"][0]["revision"] = entry["ready"]["revision"] = entry["ready"]["revision"] + "x"
+            elif kind == "replay-only":
+                entry["health"]["tutor_submission_keys"] = "replay-only"
+            observations[(image, kind)] = attempt
+    judged = {"planned": 0, "refused": 0}
+    for count in range(4):
+        for seen in product(sorted(observations), repeat=count):
+            kinds = {kind for _image, kind in seen}
+            for position in range(count + 1):
+                rows = [target, *(observations[key] for key in seen[:position]), current, *(observations[key] for key in seen[position:])]
+                history = [(f"2026-12-04T{index:06d}Z.json", row) for index, row in enumerate(rows)]
+                case, ambiguous = (seen, position), any(image == "a" for image, _kind in seen[position:])
+                try:
+                    lines = rollback.plan(history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [],
+                                          deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+                except rollback.RollbackRefused as refused:
+                    message = str(refused)
+                    if ambiguous:
+                        assert message.startswith("the current release is ambiguous: "), (case, message)
+                    else:
+                        assert kinds - {"known"} and message.startswith("paid-request protection: "), (case, message)
+                        assert ("under a new revision" in message) is ("unexplained" in kinds), (case, message)
+                        assert (": replay-only" in message) is ("replay-only" in kinds), (case, message)
+                    judged["refused"] += 1
+                else:
+                    assert not ambiguous and kinds <= {"known"} and "  revision: r0" in lines, case
+                    judged["planned"] += 1
+    # 985 sequences: 1 + 6 * 2 + 36 * 3 + 216 * 4. The planned ones are known before the current release (a or b) and
+    # known b after it: 1 + (1 + 2) + (1 + 2 + 4) + (1 + 2 + 4 + 8).
+    assert judged == {"planned": 26, "refused": 959}
+
+
+@pytest.mark.parametrize("case", ["consistent-trailing", "trailing-new-revision-and-mode", "trailing-mode-change",
+                                  "consistent-intervening", "intervening-new-revision-and-mode", "unread-trailing",
+                                  "split-trailing"])
+def test_a_refused_attempt_s_observation_must_agree_with_the_releases_around_it(case):
+    # Codex's review of PR #71, major 2 (open at 07dba9cb): a refused attempt is never a target, but its snapshot observed
+    # what served. One that read the traffic is evidence: it shows one revision serving 100%, and its revision and verified
+    # mode agree with the records around it. One whose traffic was not read observed nothing.
+    rollback = _load_rollback()
+    target, current = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+    attempt = _refused(target if "intervening" in case else current)
+    entry = attempt["services"][0]
+    if "new-revision" in case:
+        entry["traffic"][0]["revision"] = entry["ready"]["revision"] = entry["traffic"][0]["revision"] + "b"
+    if "new-revision" in case or case == "trailing-mode-change":
+        entry["health"]["tutor_submission_keys"] = "replay-only"
+    if case == "unread-trailing":
+        entry["traffic"] = []
+        del entry["health"], entry["ready"]
+    if case == "split-trailing":
+        entry["traffic"] = [{**entry["traffic"][0], "percent": 50}, {**entry["traffic"][0], "revision": "r1b", "percent": 50}]
+    names = ["2026-12-01T000000Z.json", "2026-12-02T000000Z.json", "2026-12-03T000000Z.json"]
+    ordered = [target, attempt, current] if "intervening" in case else [target, current, attempt]
+    history = list(zip(names, ordered))
+    arguments = (history, "qcai-api", {"corpus_version": "corpus-test", "items": []}, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if case in {"consistent-trailing", "consistent-intervening", "unread-trailing"}:
+        lines = rollback.plan(*arguments)
+        assert "  revision: r0" in lines and any(line.startswith("  skipped refused_attempt record(s): ") for line in lines)
+        return
+    with pytest.raises(rollback.RollbackRefused, match="^paid-request protection: ") as refused:
+        rollback.plan(*arguments)
+    message = str(refused.value)
+    attempt_name = names[ordered.index(attempt)]
+    if "new-revision" in case:
+        old = "r0" if "intervening" in case else "r1"
+        assert f"{attempt_name}: replay-only" in message and f"under a new revision ({old} to {old}b)" in message, message
+    elif case == "trailing-mode-change":
+        assert f"{attempt_name}: replay-only" in message and "under a new revision" not in message, message
+    else:
+        assert f"{attempt_name} (a refused attempt) shows qcai-api traffic that is not one revision serving 100%" in message
+
+
+@pytest.mark.parametrize("case", ["api-target-recorded-by-a-frontend-release", "api-re-record", "frontend-target-recorded-by-an-api-release",
+                                  "entry-commits-disagree", "failed-record-names-no-commit"])
+def test_the_plan_names_the_service_s_own_commit(case):
+    # Codex's recheck of PR #71 (07dba9cb), new major: a record's top-level commit is its release's, and deployment_record.py
+    # checks every service against it, so a release of one service records the other at its earlier commit. The plan takes
+    # the target service's commit from its own entry (/health, /ready, provenance) for every line that names one, and
+    # refuses when the entry cannot establish it; the record's commit stands in only for a passing record whose entry
+    # names none (the synthetic records of test_rollback_by_digest.py).
+    rollback = _load_rollback()
+    if case.startswith("frontend"):
+        older = _release(OTHER_COMMIT, "sha256:" + "a" * 64, "qcai-frontend-00050-abc")
+        older["services"][0]["health"] = {"status": "ok", "commit": OTHER_COMMIT}
+        service, own, manifest = "qcai-frontend", OTHER_COMMIT, None
+        newer = _release("3" * 40, "sha256:" + "b" * 64, "qcai-frontend-00052-ghi")
+    else:
+        older, newer = _api_release(0, "r0", "uuidv7"), _api_release(1, "r1", "uuidv7")
+        service, own, manifest = "qcai-api", older["commit"], {"corpus_version": "corpus-test", "items": []}
+    target = json.loads(json.dumps(older))
+    if case.endswith("release"):
+        # The other service's release: the record names its commit and fails this service's commit check.
+        target.update(commit=COMMIT, ok=False)
+        target["services"][0]["problems"] = [f"/health reports commit {own!r}, expected {COMMIT}"]
+    elif case == "entry-commits-disagree":
+        target["services"][0]["provenance"] = {"commit": COMMIT}
+    elif case == "failed-record-names-no-commit":
+        service, manifest = "qcai-frontend", None
+        older = target = _release(OTHER_COMMIT, "sha256:" + "a" * 64, "qcai-frontend-00050-abc", ok=False)
+        newer = _release("3" * 40, "sha256:" + "b" * 64, "qcai-frontend-00052-ghi")
+    history = [("2026-12-01T000000Z.json", older), ("2026-12-02T000000Z.json", target), ("2026-12-03T000000Z.json", newer)]
+    arguments = (history, service, manifest, [], deploy.DEFAULT_PROJECT, deploy.DEFAULT_REGION)
+    if case == "entry-commits-disagree":
+        with pytest.raises(rollback.RollbackRefused, match=f"names no full commit for qcai-api that its /health, /ready and provenance agree on .*'{COMMIT}'"):
+            rollback.plan(*arguments)
+        return
+    if case == "failed-record-names-no-commit":
+        with pytest.raises(rollback.RollbackRefused, match="names no commit for qcai-frontend, and its checks failed"):
+            rollback.plan(*arguments)
+        return
+    lines = rollback.plan(*arguments)
+    text = "\n".join(lines)
+    assert lines[0].startswith(f"Rollback plan for {service}: target 2026-12-02T000000Z.json ") and f"  commit: {own}" in lines
+    (redeploy,) = [line for line in lines if line.startswith("1. python scripts/deploy_by_digest.py")]
+    assert f" --commit {own} " in redeploy and f"--tag c-{own[:12]} " in text
+    assert f"3. python scripts/deployment_record.py --commit {own} " in text
+    if service == "qcai-api":
+        assert f"  manifest: the target commit's corpus/public/manifest.json (git show {own}:corpus/public/manifest.json)" in lines
+    if case.endswith("release"):
+        # The record's own commit is named once, as what the service did not serve, and never in a command.
+        assert [line for line in lines if COMMIT in line] == [
+            f"  the record's release commit: {COMMIT} (not what {service} served; the commit above is {service}'s own)"]
+    else:
+        assert not any(line.startswith("  the record's release commit") for line in lines)
