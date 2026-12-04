@@ -1,49 +1,54 @@
 """The source-fidelity check over the 12 tracked DOCX (plan F-7 "Remedy: source-fidelity CI check"; plan Phase 7 P (R-18);
-Phase 11 task 3 and AC-11-3 brought forward; Phase 7 spec 4.12; PD-49).
+Phase 11 task 3 and AC-11-3, slice 11-B; Phase 7 spec 4.12; PD-49, PD-99).
 
-Run: python scripts/check_source_fidelity.py --write docs/evaluation/phase7/source_fidelity_report_v1.json
-     python scripts/check_source_fidelity.py --check docs/evaluation/phase7/source_fidelity_report_v1.json
-     python scripts/check_source_fidelity.py --require-zero        (part of AC-11-3; not yet a CI step: 11-B, DI-105)
+Run: python scripts/check_source_fidelity.py --write docs/evaluation/phase11/source_fidelity_report_v2.json
+     python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json
+     python scripts/check_source_fidelity.py --require-zero        (AC-11-3's registered half; a CI step since 11-B)
 
-The register (docs/evaluation/phase7/source_fidelity_register.json) holds only established source facts: the plan's
-measured facts (F-7, E-30: the QUEN row's External Sens. and External FP Rate, and the "perfectly aligned" wording where
-GEA = 0.40) and the source values of the Content Owner's correction at source of 2026-12-01 (P2-12-D-16: the Quantum
-Encoder Only External FP Rate, the QGSHAP BA2-Motif GEA, the corrected QUEN prose and the GEA sentence). Q-11 (other
-DOCX-source discrepancies) is unresolved, so nothing else is in it. The checker lists the DOCX with
-`git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx:
-- a number entry compares the cell at its table, row and column with the source value as decimals; the cell holds a
-  plain decimal. Its table is one of the register's "tables": the whole header row and, per row, the cells of the key
-  columns (the explainer and the dataset, or the model variant) equal the registered ones, so a moved, renamed, added,
-  hidden or deleted row or column, or another dataset in either GEA row, is exit 2 "register location moved";
-- an absent_phrase entry requires its anchor in the paragraph and matches when the phrase is absent from the whole
-  document, compared without case, whitespace, hyphens and characters that show nothing (visible_letters:
-  "perfectly-aligned" is "perfectly aligned"), in each paragraph with its hidden runs and in each without them;
-- a bound_statement entry requires its anchor in the paragraph (else exit 2) and binds each figure of one sentence to
-  its metric, comparator and dataset. The statement is the whole sentence: its terms (whole words; a space in a term
-  stands for any whitespace) and its figure slots in order, with only whitespace, commas, semicolons and parentheses
-  between terms, and beside a figure only whitespace (after it also a comma or semicolon, and "(" before the next term),
-  up to its full stop. So no word ("not", "unlike Lausanne where"), other figure, sign, comparison, approximation or
-  percent mark can enter, and "?" does not end it; each slot equals its value (a slot names a number entry, whose source
-  value it takes, or gives a value of its own). An equality term ("equal to SubgraphX") names two number entries of one
-  dataset, the figure's and the comparator's, and holds only while both DOCX cells hold their equal source values.
-  "follows" names how the paragraph's first sentence starts, the statement being the second (the subject of "Its GEA").
-  "mentions" close the document to a second statement of the same metric, dataset or comparator: a term occurs only in
-  the registered contexts, each as often as registered (a cell context is a whole table cell paragraph,
-  and "{figure}" in a context is any one plain decimal, so the words around an unregistered figure are pinned without it).
-  Whole-block pins are checked independently of these explanatory values. The register holds only SHA-256 digests
-  of normalized visible paragraphs and structural table content, including the adjacent paragraphs in the same section.
-  The statement's first term must occur in the paragraph, and every occurrence of it (found without case) must start a sentence that binds, so a second, contradictory copy is a mismatch.
-Paragraph and cell text is read with tracked changes accepted (visible_text): every run, also inside
-tracked insertions, content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not
-plain text (a symbol, drawing, equation, struck or hidden run) inside a bound sentence or registered cell never matches.
-It never prints or stores other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register
-names, "present"/"absent" and "bound"/"not bound". Engineering edits no DOCX on its own authority (D-16, D-31): the
-correction at source is the Content Owner's (applied 2026-12-01, P2-12-D-16, DI-105), and the committed report states
-what the check finds (0 mismatches since that correction). "registered_checks" is "match" when every entry matches;
-"ac_11_3" stays "pending", and "ac_11_3_open" names what AC-11-3 still needs (Phase 11 spec, AC-11-3 row: register v2,
-the inventory gate and the --require-zero CI step, all 11-B; Q-11, DI-105).
-Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, or an invalid register location in an
-unchanged block; 7 mismatches under --require-zero (including a changed block whose value can no longer be located).
+The register is v2 (docs/evaluation/phase11/source_fidelity_register_v2.json, format_version 2; Phase 11 slice 11-B, design
+E11, PD-99). Register v1 (docs/evaluation/phase7/source_fidelity_register.json) and its report v1 are dated, hash-pinned
+records of main 1ca74df4; --register with a format_version 1 register is exit 2 (SC-11B-20). The register holds only
+established source facts: the plan's measured facts (F-7, E-30: the QUEN row's External Sens. and External FP Rate, and the
+"perfectly aligned" wording where GEA = 0.40) and the source values of the Content Owner's correction at source of
+2026-12-01 (P2-12-D-16). Q-11 (other DOCX-source discrepancies) is unresolved, so nothing else is in it; its two "candidates"
+(DI-105's External Dice column and "vastly outperforming" wording) are located, never valued. The checker lists the DOCX
+with `git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx. Locations are by label and
+anchor, never by index (former indices are kept as "seen_at" and never read):
+- a table is the one top-level table of its entry's DOCX whose whole header row, key columns and full list of key cells (per
+  data row, the cells of the key columns) equal the registered ones; none or several, or a removed (tracked-deleted or
+  hidden) row or cell, is exit 2 ("register table not found"). An equal table in another DOCX is not counted;
+- a number entry's row is the one whose key cells equal its registered key, its column the one whose header equals its
+  column label (a repeated label is exit 2); the cell holds a plain decimal compared with the source value as decimals;
+- a paragraph is the one body paragraph (content controls and accepted insertions included) whose text holds the
+  registered anchor (both read as plain text: spaces and dashes as one space, hidden runs included); several are exit 2; none makes its entries "location changed" (a mismatch, exit 7 under
+  --require-zero), so an inserted, deleted or moved paragraph or table elsewhere moves no location;
+- an absent_phrase entry requires its anchored paragraph and matches when the phrase is absent from the whole document,
+  compared without case, whitespace, hyphens and characters that show nothing (visible_letters), in each paragraph with its
+  hidden runs and in each without them;
+- a bound_statement entry binds each figure of one sentence of its anchored paragraph to its metric, comparator and
+  dataset. The statement is the whole sentence: its terms (whole words; a space in a term stands for any whitespace) and its
+  figure slots in order, with only whitespace, commas, semicolons and parentheses between terms, and beside a figure only
+  whitespace (after it also a comma or semicolon, and "(" before the next term), up to its full stop. So no word, other
+  figure, sign, comparison, approximation or percent mark can enter, and "?" does not end it; each slot equals its value (a
+  slot names a number entry, whose source value it takes, or gives a value of its own). An equality term ("equal to
+  SubgraphX") names two number entries of one table and dataset, and holds only while both DOCX cells hold their equal
+  source values. "follows" names how the paragraph's first sentence starts, the statement being the second. "mentions"
+  close the document to a second statement of the same metric, dataset or comparator: a term occurs only in the registered
+  contexts, each as often as registered ("{figure}" in a context is any one plain decimal). The statement's first term must
+  occur in the paragraph, and every occurrence of it must start a sentence that binds.
+- block pins: the register pins the SHA-256 of each located table and anchored paragraph ("table:<id>", "paragraph:<id>")
+  and of the nearest paragraph before and after each within its section (":before", ":after"; a block already pinned keeps
+  its first key). An edit inside a pinned block, or a move of a registered block to new neighbours, is a mismatch until the
+  register's pins are deliberately re-approved; an insertion away from them changes nothing.
+Paragraph and cell text is read with tracked changes accepted (visible_text): every run, also inside tracked insertions,
+content controls, smart tags, hyperlinks and fields, without tracked deletions. Content that is not plain text (a symbol,
+drawing, equation, struck or hidden run) inside a bound sentence or registered cell never matches. It never prints or stores
+other DOCX text: the report holds the DOCX paths and sha256s, the cell values the register names, "present"/"absent",
+"bound"/"not bound", block hashes and the candidates' cell and paragraph counts. Engineering edits no DOCX (D-16, D-31).
+"registered_checks" is "match" when every entry and pin matches; "ac_11_3" stays "pending", and "ac_11_3_open" names what
+AC-11-3 still needs.
+Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, or a
+register location that is not found or not unique; 7 mismatches under --require-zero.
 """
 
 from __future__ import annotations
@@ -59,10 +64,13 @@ import sys
 import unicodedata
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"
+DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_register_v2.json"
+DEFAULT_REPORT = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_report_v2.json"
 DOCX_COUNT = 12
 EXIT_OK, EXIT_DIFFERS, EXIT_USAGE, EXIT_MISMATCH = 0, 1, 2, 7
-REPORT_FORMAT_VERSION = 2
+REGISTER_FORMAT_VERSION = 2
+# Format 3: register v2 (label and anchor locations, id-keyed block pins, candidates). Format 2 was register v1's.
+REPORT_FORMAT_VERSION = 3
 # The separators of a statement's sentence. Beside a figure nothing else may stand (no sign, comparison, approximation,
 # percent or other mark): whitespace before it; whitespace after it, with a comma or semicolon before and "(" after that.
 TERM_GAP = r"[\s,;()]+"
@@ -96,12 +104,12 @@ REMOVED_ROW = frozenset({"del", "hidden"})
 REMOVED_CELL = frozenset({"cellDel", "cellMerge"})
 HIDDEN_RUN = frozenset({"vanish", "specVanish", "webHidden"})
 UNSEEN_RUN = HIDDEN_RUN | {"strike", "dstrike"}
-# What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105).
+# What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105, DI-179). Register v2 is
+# built (11-B C6); the items 11-B builds later leave this list in the commit that builds them.
 AC_11_3_OPEN = (
-    "register v2 (11-B)",
-    "the inventory gate (11-B)",
-    "check_source_fidelity.py --require-zero as a CI step (11-B; DI-105)",
-    "Q-11: other DOCX-source discrepancies are unresolved (DI-105)",
+    "the inventory gate (11-B C7)",
+    "check_source_fidelity.py --require-zero as a CI step (11-B C8; DI-105)",
+    "Q-11: other DOCX-source discrepancies are unresolved, the two DI-105 candidates included (DI-105, DI-179)",
 )
 AC_11_3_MISMATCHES = "zero DOCX mismatches: the correction at source is the Content Owner's (D-16; DI-105)"
 
@@ -111,10 +119,10 @@ class FidelityError(RuntimeError):
 
 
 class MovedLocation(FidelityError):
+    """A paragraph entry whose anchor occurs in no body paragraph: its entries are "location changed" (a mismatch)."""
+
     def __init__(self, entry):
-        location = entry["location"]
-        kind = "table" if "table" in location else "paragraph"
-        self.block = f"{kind}:{location[kind]}"
+        self.block = f"paragraph:{entry['location']['paragraph']}"
         super().__init__(f"register location moved: {entry['id']}")
 
 
@@ -136,8 +144,13 @@ class Source:
     def __init__(self, document, register: dict, name: str):
         self.document = document
         self.entries = {entry["id"]: entry for entry in register["entries"] if entry["docx"] == name}
-        self.tables = {table["table"]: table for table in register["tables"] if table["docx"] == name}
+        self.tables = {table["id"]: table for table in register["tables"] if table["docx"] == name}
+        self.paragraph_specs = {paragraph["id"]: paragraph for paragraph in register.get("paragraphs", []) if paragraph["docx"] == name}
         self.styles = style_marks(document)
+        self.body = list(_visible_children(document.element.body, {"p", "tbl"}))
+        # Register v2: every registered table located by its labels, every registered paragraph by its anchor, once.
+        self.located_tables = {table_id: locate_table(self, spec) for table_id, spec in self.tables.items()}
+        self.located_paragraphs = {paragraph_id: locate_paragraph(self, spec) for paragraph_id, spec in self.paragraph_specs.items()}
         paragraphs = [paragraph for root in (document.element.body, *_second_parts(document)) for paragraph in root.iter(_W + "p")
                       if not _inside(paragraph, "p")]
         # per reading (with and without hidden runs): (paragraph text, its plain_text, whether the paragraph is in a table cell)
@@ -189,20 +202,20 @@ def _starts_heading(paragraph, document) -> bool:
 
 
 def block_hashes(source: Source) -> dict[str, str]:
-    """Hash each registered body block and its nearest paragraphs within its section, once."""
+    """Hash each located registered block ("table:<id>", "paragraph:<id>") and the nearest paragraph before and after it
+    within its section ("<key>:before", "<key>:after"). Targets are keyed first, in register order, then neighbours; a
+    block already keyed keeps its first key, so each block is hashed once."""
     document = source.document
-    blocks = list(_visible_children(document.element.body, {"p", "tbl"}))
-    locations = {}
-    for tag, kind in (("p", "paragraph"), ("tbl", "table")):
-        locations.update((block, f"{kind}:{i}") for i, block in enumerate(b for b in blocks if _name(b) == tag))
-    paragraph_indices = {e["location"]["paragraph"] for e in source.entries.values() if "paragraph" in e["location"]}
-    targets = {table._tbl for i, table in enumerate(document.tables) if i in source.tables}
-    targets.update(paragraph._p for i, paragraph in enumerate(document.paragraphs) if i in paragraph_indices)
-    selected = targets.copy()
-    for index, block in enumerate(blocks):
-        if block not in targets:
-            continue
-        for step in (-1, 1):
+    blocks = source.body
+    position = {id(block): index for index, block in enumerate(blocks)}
+    targets = [(f"table:{key}", block) for key, block in source.located_tables.items()]
+    targets += [(f"paragraph:{key}", block) for key, block in source.located_paragraphs.items() if block is not None]
+    keyed: dict[int, tuple[str, object]] = {}
+    for key, block in targets:
+        keyed.setdefault(id(block), (key, block))
+    for key, block in targets:
+        index = position[id(block)]
+        for step, role in ((-1, "before"), (1, "after")):
             pos = index
             while 0 <= pos + step < len(blocks):
                 left, right = sorted((pos, pos + step))
@@ -210,9 +223,62 @@ def block_hashes(source: Source) -> dict[str, str]:
                     break
                 pos += step
                 if _name(blocks[pos]) == "p":
-                    selected.add(blocks[pos])
+                    keyed.setdefault(id(blocks[pos]), (f"{key}:{role}", blocks[pos]))
                     break
-    return {locations[b]: canonical_sha256(_block_value(b, source.styles)) for b in blocks if b in selected}
+    return {key: canonical_sha256(_block_value(block, source.styles)) for key, block in keyed.values()}
+
+
+def _table_rows(source: Source, table_element):
+    from docx.table import Table
+
+    return list(Table(table_element, source.document._body).rows)
+
+
+def table_signature(source: Source, table_element, spec: dict):
+    """(header, keys) of a table read as the register reads it, or None when it cannot be the registered table: a row or
+    cell is removed (a tracked deletion accepted, or hidden), or a key column label is missing or repeated."""
+    try:
+        rows = _table_rows(source, table_element)
+        header = [source.cell(cell._tc) for cell in rows[0].cells]
+    except IndexError:
+        return None
+    if any(_holds(row._tr.find(_W + "trPr"), REMOVED_ROW)
+           or any(_holds(tc.find(_W + "tcPr"), REMOVED_CELL) for tc in row._tr.iterchildren(_W + "tc")) for row in rows):
+        return None
+    if any(header.count(label) != 1 for label in spec["key_columns"]):
+        return None
+    columns = [header.index(label) for label in spec["key_columns"]]
+    try:
+        keys = [[source.cell(row.cells[index]._tc) for index in columns] for row in rows[1:]]
+    except IndexError:
+        return None
+    return header, keys
+
+
+def locate_table(source: Source, spec: dict):
+    """The one top-level table of the DOCX whose whole header row and full key-cell list equal the registered ones; none or
+    several is exit 2."""
+    found = [block for block in source.body if _name(block) == "tbl"
+             and table_signature(source, block, spec) == (spec["header"], spec["keys"])]
+    if len(found) != 1:
+        raise FidelityError(f"register table not found: {spec['id']} matches {len(found)} tables of its DOCX")
+    return found[0]
+
+
+def anchored(source: Source, anchor: str) -> list:
+    """The body paragraphs whose text holds the anchor, both read as a mention is (plain_text: any space or dash a space,
+    without what shows no glyph), hidden runs included. A location is identity only: a struck or otherwise opaque run in the
+    paragraph does not move it, and the content checks still refuse what they cannot read as plain text."""
+    wanted = plain_text(anchor)
+    return [block for block in source.body if _name(block) == "p" and wanted in plain_text(visible_text(block, styles=source.styles))]
+
+
+def locate_paragraph(source: Source, spec: dict):
+    """The one body paragraph holding the registered anchor; several is exit 2, none is None (its entries: location changed)."""
+    found = anchored(source, spec["anchor"])
+    if len(found) > 1:
+        raise FidelityError(f"register anchor not unique: {spec['id']} occurs in {len(found)} body paragraphs")
+    return found[0] if found else None
 
 
 def check_block_pins(sources: dict, register: dict) -> list[dict]:
@@ -261,34 +327,31 @@ def style_marks(document) -> dict[str, frozenset]:
 
 
 def row_key(entry: dict, source: Source) -> dict[str, str]:
-    """The entry's key cells, by column label, as the register's table holds them."""
-    spec = source.tables.get(entry["location"]["table"])
-    row = entry["location"]["row"]
-    if spec is None or not 1 <= row <= len(spec["keys"]):
+    """The entry's key cells, by column label: its registered key, which must be one of its table's registered rows."""
+    location = entry["location"]
+    spec = source.tables.get(location.get("table"))
+    key = location.get("key")
+    if spec is None or not isinstance(key, list) or key not in spec["keys"] or len(key) != len(spec["key_columns"]):
         raise FidelityError(f"{entry['id']}: the register holds no such table row")
-    return dict(zip(spec["key_columns"], spec["keys"][row - 1], strict=True))
+    if key[0] != entry["row_label"]:
+        raise FidelityError(f"{entry['id']}: the row label is not the key's first cell")
+    return dict(zip(spec["key_columns"], key, strict=True))
 
 
 def number_cell(entry: dict, source: Source) -> str:
-    """The text of a number entry's cell, once its whole table is the registered one (header row, key cells, row count)."""
-    key = row_key(entry, source)
+    """The text of a number entry's cell: the row of its key cells, the column of its label, in its located table."""
+    key = list(row_key(entry, source).values())
     spec = source.tables[entry["location"]["table"]]
-    column = entry["location"]["column"]
-    moved = MovedLocation(entry)
-    try:
-        rows = list(source.document.tables[spec["table"]].rows)
-        header = [source.cell(cell._tc) for cell in rows[0].cells]
-        key_columns = [header.index(label) for label in spec["key_columns"]]
-        keys = [[source.cell(row.cells[index]._tc) for index in key_columns] for row in rows[1:]]
-        cell = rows[entry["location"]["row"]].cells[column]._tc
-    except (IndexError, ValueError) as exc:
-        raise moved from exc
-    removed = any(_holds(row._tr.find(_W + "trPr"), REMOVED_ROW)
-                  or any(_holds(tc.find(_W + "tcPr"), REMOVED_CELL) for tc in row._tr.iterchildren(_W + "tc")) for row in rows)
-    if (header != spec["header"] or keys != spec["keys"] or removed or header[column] != entry["column_label"]
-            or next(iter(key.values())) != entry["row_label"]):
-        raise moved
-    return source.cell(cell)
+    rows = _table_rows(source, source.located_tables[spec["id"]])
+    header = [source.cell(cell._tc) for cell in rows[0].cells]
+    if header.count(entry["column_label"]) != 1:
+        raise FidelityError(f"{entry['id']}: column label {entry['column_label']!r} occurs {header.count(entry['column_label'])} times")
+    column = header.index(entry["column_label"])
+    columns = [header.index(label) for label in spec["key_columns"]]
+    matched = [row for row in rows[1:] if [source.cell(row.cells[index]._tc) for index in columns] == key]
+    if len(matched) != 1:
+        raise FidelityError(f"{entry['id']}: {len(matched)} rows hold its key")
+    return source.cell(matched[0].cells[column]._tc)
 
 
 def check_entry(entry: dict, source: Source) -> dict:
@@ -300,12 +363,12 @@ def check_entry(entry: dict, source: Source) -> dict:
                 "match": value is not None and value == Decimal(entry["source_value"])}
     if entry["kind"] not in ("absent_phrase", "bound_statement"):
         raise FidelityError(f"unknown register entry kind {entry['kind']!r}")
-    try:
-        text = visible_text(source.document.paragraphs[location["paragraph"]]._p, styles=source.styles)
-    except IndexError as exc:
-        raise MovedLocation(entry) from exc
-    if location["anchor"] not in text:
+    if location.get("paragraph") not in source.paragraph_specs:
+        raise FidelityError(f"{entry['id']}: the register holds no such paragraph")
+    paragraph = source.located_paragraphs[location["paragraph"]]
+    if paragraph is None:
         raise MovedLocation(entry)
+    text = visible_text(paragraph, styles=source.styles)
     if entry["kind"] == "absent_phrase":
         present = any(phrase_in(entry["phrase"], other) for reading in source.readings for other, _, _ in reading)
         return {"id": entry["id"], "docx_value": "present" if present else "absent", "source_value": entry["source_value"], "match": not present}
@@ -496,11 +559,58 @@ def statement_is_bound(text: str, statement: list, follows: str | None = None) -
     return bool(re.match(_whole_term(follows), before)) and [match.end() for match in SENTENCE_BOUNDARY.finditer(before)] == [len(before)]
 
 
+def check_register(register: dict) -> None:
+    """Register v2's own shape; a v1 register (a dated record, SC-11B-20) or a malformed one is exit 2."""
+    if not isinstance(register, dict) or register.get("format_version") != REGISTER_FORMAT_VERSION:
+        raise FidelityError("register format_version 1 is a historical record (docs/evaluation/phase7); use register v2"
+                            if isinstance(register, dict) and register.get("format_version") == 1 else "register v2 expected")
+    for name in ("tables", "paragraphs", "entries", "candidates"):
+        if not isinstance(register.get(name), list):
+            raise FidelityError(f"register v2 needs a {name} list")
+    ids = [item.get("id") for name in ("tables", "paragraphs", "entries", "candidates") for item in register[name]]
+    if any(not isinstance(value, str) or not value for value in ids) or len(ids) != len(set(ids)):
+        raise FidelityError("register ids must be unique non-empty strings")
+    for table in register["tables"]:
+        keys = table.get("keys")
+        if not isinstance(keys, list) or len({json.dumps(key) for key in keys}) != len(keys):
+            raise FidelityError(f"register table {table['id']}: its keys must be unique")
+    for entry in register["entries"]:
+        if any(name in entry["location"] for name in ("row", "column")) or isinstance(entry["location"].get("paragraph"), int):
+            raise FidelityError(f"{entry['id']}: an index location is register v1's")
+
+
+def resolve_candidates(register: dict, sources: dict) -> list[dict]:
+    """DI-105's candidates, located and counted, never valued (Q-11 answers stay the Content Owner's). A numeric candidate
+    is a column of a registered table by its label; a text candidate is one body paragraph by its anchor. A locator that
+    resolves to no current cell or not to exactly one paragraph is exit 2."""
+    resolved = []
+    for candidate in register["candidates"]:
+        source = sources.get(candidate.get("docx"))
+        locator = candidate.get("locator", {})
+        if source is None or not str(candidate.get("di", "")).startswith("DI-"):
+            raise FidelityError(f"candidate {candidate.get('id')}: needs a registered DOCX and a DI reference")
+        if candidate.get("kind") == "number" and set(locator) == {"table", "column_label"} and locator["table"] in source.located_tables:
+            rows = _table_rows(source, source.located_tables[locator["table"]])
+            header = [source.cell(cell._tc) for cell in rows[0].cells]
+            if header.count(locator["column_label"]) != 1 or len(rows) < 2:
+                raise FidelityError(f"candidate {candidate['id']}: its column resolves to no current cell")
+            resolved.append({"id": candidate["id"], "kind": "number", "di": candidate["di"], "cells": len(rows) - 1})
+        elif candidate.get("kind") == "text" and set(locator) == {"anchor"}:
+            found = anchored(source, locator["anchor"])
+            if len(found) != 1:
+                raise FidelityError(f"candidate {candidate['id']}: its anchor resolves to {len(found)} paragraphs")
+            resolved.append({"id": candidate["id"], "kind": "text", "di": candidate["di"], "paragraphs": 1})
+        else:
+            raise FidelityError(f"candidate {candidate.get('id')}: malformed locator")
+    return resolved
+
+
 def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, docx_paths: dict[str, Path] | None = None) -> dict:
     """The report. docx_paths maps a register DOCX name to a file to read instead (a test's corrected copy)."""
     import docx
 
     register = json.loads(Path(register_path).read_text(encoding="utf-8"))
+    check_register(register)
     listed = tracked_docx(root)
     if len(listed) != DOCX_COUNT:
         raise FidelityError(f"expected {DOCX_COUNT} tracked DOCX, found {len(listed)}")
@@ -511,26 +621,26 @@ def compute(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_REGISTER, d
         hashes.append({"path": relative, "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()})
     sources: dict = {}
     entries = []
-    for entry in register["entries"]:
-        name = entry["docx"]
+    for item in (*register["entries"], *register["tables"], *register["paragraphs"], *register["candidates"]):
+        name = item.get("docx")
         if name not in listed:
             raise FidelityError(f"register DOCX {name} is not tracked")
         if name not in sources:
             sources[name] = Source(docx.Document(str(overrides.get(name, root / name))), register, name)
     blocks = check_block_pins(sources, register)
-    drift = {(b["docx"], b["block"]) for b in blocks if not b["match"] and b["expected_sha256"] is not None}
     for entry in register["entries"]:
         try:
             entries.append(check_entry(entry, sources[entry["docx"]]))
-        except MovedLocation as exc:
-            if (entry["docx"], exc.block) not in drift:
-                raise  # The register points to the wrong location in an unchanged block.
+        except MovedLocation:
+            # The anchor left every body paragraph: a content change, reported as a mismatch (its pin is absent too).
             entries.append({"id": entry["id"], "docx_value": "location changed",
                             "source_value": entry["source_value"], "match": False})
+    candidates = resolve_candidates(register, sources)
     mismatches = sum(not check["match"] for check in (*entries, *blocks))
     return {
         "report": "qcai-source-fidelity-report", "format_version": REPORT_FORMAT_VERSION,
-        "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "blocks": blocks, "mismatches": mismatches,
+        "register_sha256": canonical_sha256(register), "docx": hashes, "entries": entries, "blocks": blocks,
+        "candidates": candidates, "mismatches": mismatches,
         "result": "mismatches_present" if mismatches else "zero_mismatches",
         "registered_checks": "mismatch" if mismatches else "match",
         "ac_11_3": "pending",

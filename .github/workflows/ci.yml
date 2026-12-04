@@ -104,7 +104,8 @@ jobs:
           python scripts/run_golden_set.py --check docs/evaluation/phase7/golden_run_v1.json --base-ref FETCH_HEAD
       # Plan Phase 7 P (R-18) and Phase 11 task 3: the source-fidelity check over the 12 DOCX. --check proves the committed report
       # (0 mismatches since the Content Owner's correction at source of 2026-12-01) is current; --require-zero (AC-11-3) is DI-105's.
-      - run: python scripts/check_source_fidelity.py --check docs/evaluation/phase7/source_fidelity_report_v1.json
+      # Phase 11 (content): register v2 locates by label and anchor (11-B); register v1 and its report are dated, hash-pinned records.
+      - run: python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json --register docs/evaluation/phase11/source_fidelity_register_v2.json
       # Plan Phase 6 F/K: the residual report (synthetic telemetry, not research results): the seeded draw over 6070 synthetic
       # deliveries, the Wilson bound of 0 errors in 300 audited items below 1.3% (AC-6-5), the gold chain and an unchanged ledger.
       - run: python scripts/run_v3_residual_report.py --check docs/evaluation/phase6/v3_residual_report_v1.json
