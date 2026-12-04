@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-03T19:17:31+00:00",
- "commit": "85b99b0b7e98e72e0d50f27f2254288d9aab0f70",
+ "created_at": "2026-12-04T01:20:27+00:00",
+ "commit": "971d65ab72336cce5592b5bd08604cfc8f9ebbd4",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -205,7 +205,7 @@
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
-   "apps/api/app/services/reading_passages.py": "ae9d79c2c14fde912b21ac0df1ed9547b56308cb0002498773909c43993be861",
+   "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
    "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
@@ -251,6 +251,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "c03332246a16df9ba568d00666a054c12d116590c6b5c9276237398b07027a0b"
+  "sha256": "21e6bd548eb9a02d7484da5eb87dbef8272bdede4624ec864a37ea27ea79cfd9"
  }
 }

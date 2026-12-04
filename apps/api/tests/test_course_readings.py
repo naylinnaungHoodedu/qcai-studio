@@ -11,6 +11,10 @@ from test_claude_tutor import _service
      ("MIMIC-III", "synthetic", "GAN", "PDF")),
     ("How do label-guided diffusion methods make few-shot predictions?",
      ("QDM-LGGI", "QDM-LGNAI", "QDM-LGDI", "PDF")),
+    ("How do the qubit counts of IBM Condor and Quantinuum Helios compare?",
+     ("IBM Condor (1,121", "Quantinuum Helios (98)", "PDF p. 43")),
+    ("How many qubits does IBM Condor have?", ("IBM Condor (1,121", "PDF p. 43")),
+    ("How many qubits does Quantinuum Helios have?", ("Quantinuum Helios (98)", "PDF p. 43")),
 ])
 def test_reader_gets_a_citable_passage_with_the_study_context(prompt, terms):
     service = _service()
@@ -76,6 +80,19 @@ def test_an_explicit_new_industry_generation_uses_its_own_source_without_previou
     question = "Is there a follow-on chapter about Industry 5.0?"
     assert index.earlier_question(question, previous=previous) is None
     assert "Gharib" in index.select(question, previous=previous)[0].text
+
+@pytest.mark.parametrize("question", [
+    "Where do wild condors nest?",
+    "Who was Helios in Greek mythology?",
+    "When does IBM report its quarterly earnings?",
+])
+def test_common_names_without_the_processor_model_do_not_trigger_readings(question):
+    from app.services.tutor_passages import lesson_index
+
+    readings = lesson_index(_service().retrieval_engine.store).readings
+    assert not readings.names_subject(question)
+    assert readings.select(question) == []
+
 
 def test_quotation_search_and_citable_grounded_readings_have_distinct_membership():
     from app.services.reading_passages import READING_PREFIX
