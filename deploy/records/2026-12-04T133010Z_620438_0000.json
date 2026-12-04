@@ -1,0 +1,248 @@
+{
+  "attempts": [],
+  "backup_id": "1796388306637",
+  "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+  "kind": "deployment",
+  "ok": true,
+  "problems": [],
+  "project": "naylinnaung",
+  "record_version": 3,
+  "recorded_utc": "2026-12-04T13:30:10Z",
+  "region": "us-central1",
+  "sbom_ci_run": "47336955068",
+  "services": [
+    {
+      "binding": "bound",
+      "binding_note": null,
+      "health": {
+        "app": "QC+AI Learning API",
+        "claude_tutor": "grounded",
+        "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+        "environment": "production",
+        "status": "ok"
+      },
+      "owner_exception": null,
+      "problems": [],
+      "provenance": {
+        "binding": "bound",
+        "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+        "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+        "digest": "sha256:2eef43aacd850bae50ab9e81b78fe06ef289942dac1552c149e4ae44598a6e44",
+        "owner_exception": null,
+        "refusal_reason": null,
+        "signature": "not_verified_od3",
+        "source": {
+          "branch": "main",
+          "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+          "kind": "git",
+          "uri": "git+https://github.com/naylinnaungHoodedu/qcai-studio.git"
+        },
+        "verification": "fields_verified"
+      },
+      "public_url": "https://api.qantumlearn.academy",
+      "ready": {
+        "asset_source": "mount",
+        "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+        "config_package_sha256": "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b",
+        "config_package_version": "11.0.0",
+        "corpus_version": "corpus-a27c9b047c7a9938",
+        "governance_enforced": true,
+        "revision": "qcai-api-00068-qep",
+        "source_assets": 14,
+        "source_assets_approved": 14,
+        "status": "ready"
+      },
+      "run_url": "https://qcai-api-55f6mkphiq-uc.a.run.app",
+      "sbom_digest": "sha256:a6b26ea5df47612ebfc12af28bb37f547c2bf6444871c49d404430a9a589d3d5",
+      "service": "qcai-api",
+      "signature": "not_verified_od3",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00047-lor",
+          "tag": "c-f0beef5147dd"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00050-yon",
+          "tag": "c-7b5e340c264d"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00052-boc",
+          "tag": "c-8b3331ecc7b1"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00054-vic",
+          "tag": "c-5e07010aae2f"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00056-hed",
+          "tag": "c-28153b65dda3"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00059-ket",
+          "tag": "c-822e41d25085"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00062-yax",
+          "tag": "c-f1518824fc2b"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00065-qoz",
+          "tag": "c-2a82afc8104a"
+        },
+        {
+          "created_utc": "2026-12-04T12:48:53.982950Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2eef43aacd850bae50ab9e81b78fe06ef289942dac1552c149e4ae44598a6e44",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-api-00068-qep",
+          "tag": "c-0d553ed6fdea"
+        }
+      ],
+      "verification": "fields_verified"
+    },
+    {
+      "binding": "bound",
+      "binding_note": null,
+      "health": {
+        "app": "QC+AI Studio Frontend",
+        "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+        "environment": "production",
+        "status": "ok"
+      },
+      "owner_exception": null,
+      "problems": [],
+      "provenance": {
+        "binding": "bound",
+        "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+        "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+        "digest": "sha256:2a60bab6cfebfb5a730a051cde6ff5be61b89380673f43798c6d4a643ec1642b",
+        "owner_exception": null,
+        "refusal_reason": null,
+        "signature": "not_verified_od3",
+        "source": {
+          "branch": "main",
+          "commit": "0d553ed6fdea33b5009224bde22d01258f5cc0ae",
+          "kind": "git",
+          "uri": "git+https://github.com/naylinnaungHoodedu/qcai-studio.git"
+        },
+        "verification": "fields_verified"
+      },
+      "public_url": "https://qantumlearn.academy",
+      "ready": {
+        "api_status": "ready",
+        "status": "ready"
+      },
+      "run_url": "https://qcai-frontend-55f6mkphiq-uc.a.run.app",
+      "sbom_digest": "sha256:43fd882ae0f9d28edc5bb3a2c271d7b70b02d663498735ed2d194c4efcf204be",
+      "service": "qcai-frontend",
+      "signature": "not_verified_od3",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00062-sin",
+          "tag": "c-f0beef5147dd"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00065-tav",
+          "tag": "c-7b5e340c264d"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00067-his",
+          "tag": "c-8b3331ecc7b1"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00069-rij",
+          "tag": "c-5e07010aae2f"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00071-bax",
+          "tag": "c-28153b65dda3"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00073-huq",
+          "tag": "c-822e41d25085"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00075-mub",
+          "tag": "c-f1518824fc2b"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-frontend-00077-dac",
+          "tag": "c-2a82afc8104a"
+        },
+        {
+          "created_utc": "2026-12-04T12:50:47.194755Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-frontend@sha256:2a60bab6cfebfb5a730a051cde6ff5be61b89380673f43798c6d4a643ec1642b",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-frontend-00079-foj",
+          "tag": "c-0d553ed6fdea"
+        }
+      ],
+      "verification": "fields_verified"
+    }
+  ]
+}
