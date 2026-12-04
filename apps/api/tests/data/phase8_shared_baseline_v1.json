@@ -5881,6 +5881,25 @@
       "test_phase12_panel_wide_stop_is_a_recorded_abstention": "38ac3df811b3ce5fb381ba990c46b01b6ba3ec38a2b6e245264af7c0722b2777",
       "test_phase12_removing_every_eligible_verifier_withholds_the_generated_candidate": "fcbbabae994757bf1d49ded6b7947d34fcade6bece982a742d6b6ea79ae2821b",
       "test_phase12_a_targeted_provider_stop_preserves_eligible_verifiers": "5a3645a22491f065956ff2c21e9cd14433f6d2b06b63239819327fc82763680f"
+    },
+    "test_phase12_provenance.py": {
+      "_result": "ca35f690ddd795d0cbf113703bf83bc427b01dd622e9662a21a104d0a915a680",
+      "_stage": "f89c74e9cdcfd5acc3ae3b77b0b19fd84f9823f0e767d24abd42e7c3bb9a9555",
+      "test_phase12_provenance_constants_and_patterns_match_the_record_writer": "765ca94b643c80dc6057cfc632b79a22128cdbb43852774a09db9c66e7550333",
+      "test_phase12_provenance_result_problems_equal_the_record_writer_including_order": "147b32d9b3eba6c4ca6b668ee83f35cc50f02f2bc4e326835d3909856c17c405",
+      "test_phase12_missing_or_malformed_provenance_is_never_admitted": "85517583e446b37bc97cf54d8345fef64f0e937b3526ee86afc4c154b996a04a",
+      "test_phase12_accepts_bound_provenance_from_each_supported_synthetic_build": "3213ab33005614422c64fd3c29da765327aeb3da114a5b2a16ac179b15da4514",
+      "test_phase12_stage_requires_deployment_with_exact_candidate_and_bound_result": "19f84a5eb67359a7b6307e27590df37d2f255fd23991aaaff96d6e01491f94c4",
+      "test_phase12_stage_refuses_a_bound_label_contradicted_by_its_source": "bafe6575f25004696b60878564e343ec9faa083aacb7899529d0164a0021f378"
+    },
+    "test_phase12_stage_boundary.py": {
+      "ENTRY_COMMIT": "e970ef5a961b88ca4efa0bd26720cea4619628999f337eb003adbedad3711ff4",
+      "DEPLOY_PATH": "c4de7a6b2d171211c7765764720bc6ab83f5f6d2002ba0243440f37773283198",
+      "ENTRY_BLOB": "6430ab16af9ff3f18df3223d3a7a76e647776c6417b2e4a4e9d644192ece2972",
+      "_entry_source": "c6d5fd033ee201ec880c8baa6e681b8fcca773d980225c95411c86d9c4e55ab0",
+      "_write_sites": "fbcde8ec034e8f86b455977119adb152e8a26f333b13488c9998549f11ab2376",
+      "test_phase12_deploy_write_sites_match_the_entry_git_blob": "202be33aa929ee647fabb6ecee864f5e4515d38fce40d682697d1418a8a41cb2",
+      "test_phase12_offline_guard_detects_a_changed_write_site": "a4ec8f4e6e48710d7f6a38afbee5a295d71783810a93842fda83858d4b9f0072"
     }
   },
   "removed_on_main": [],

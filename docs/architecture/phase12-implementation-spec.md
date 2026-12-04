@@ -101,6 +101,8 @@ The entry workflow runs these jobs in declaration order: API and evaluation, API
 
 The labelled release associated with the record-only merge has two service identities. Its frontend serves commit `5880ed0e` and its API serves `77953a98`. A stage must preserve that distinction when deriving a rollback target or verifying health.
 
+The older W12-05 assumption that every build used an uploaded archive predates the repository-connected trigger. The plan can accept a bound result for the candidate's commit and digest. The result's signature status is still `not_verified_od3`; the separate image-scan requirement under DI-168 remains open.
+
 ### 0.3 Interpretation of the evidence
 
 Shadow evidence is meaningful only if the traffic plan gives shadow zero learner traffic and learner-facing payloads remain identical. Automatic rollback here means a deterministic decision and a single eligible revision-name traffic instruction. An operator-executed restoration, an independent quarterly audit, and two measured release cycles require separate evidence. The V2 switch on contained delivery and the provider switches on surfaces that never call a provider have no observable delivered-path effect. The canary CUSUM has no input without verified outcomes. These cases remain identified in PD-257 and DI-408.
@@ -223,6 +225,10 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_kill_switches.py` checks delivered response bytes, the actual grounded refusal reason, adapter call counts and the shadow verification record. Its three-member control exercises full, reduced and zero-member panels using in-process adapters.
 
+`apps/api/tests/test_phase12_provenance.py` compares the offline parser in `services/rollout/provenance.py` with the Phase 11 recorder, including diagnostic order. It checks candidate admission with synthetic v0.1, v1 and repository-trigger results from the existing verifier, and requires the deployment kind, exact digest, commit, builder and source on main. This check addresses only the provenance condition of PD-252.
+
+`apps/api/tests/test_phase12_stage_boundary.py` compares the deployment tool's write commands and their call sites with the syntax tree of its Phase 12 entry blob. The comparison retains duplicate calls, ignores line-number differences, and uses the existing Phase 11 argument resolver. The deployed tool itself is never executed.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -240,6 +246,8 @@ The W12-01 tests failed on the previous settings constructor. In-memory mutation
 Replacing the guarded search method with its W12-01 implementation made six checks fail: all four contained HTTP routes, the backend call boundary and the abstention telemetry check. The shadow and grounded paths have separate controls (DI-420 and DI-418).
 
 Disabling the grounded-provider checks made eight route-and-setting cases fail. Ignoring the panel stop made both protective-value cases fail. Ignoring disabled adapters or egress eligibility failed four cases covering complete and partial removal. Enabling generation on the ordinary contained path failed its call-count assertion.
+
+Allowing the provenance check to admit a result at each tested refusal point failed all sixteen negative admission cases. Each failure asserted that the proposed candidate should have been refused.
 
 ## 14. CI changes
 
