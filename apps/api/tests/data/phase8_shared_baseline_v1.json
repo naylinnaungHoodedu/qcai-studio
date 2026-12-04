@@ -5822,6 +5822,22 @@
       "public descriptions do not promise grounded, cited or model-generated Q&A": "891ad67a2178eb181016ebd08d67e581be73c9e98d5850351ef418d58d6e5ca8",
       "a withheld history answer is shown as a muted notice": "e30de2052348f18d486226b7339ac1b97efec6633db9aff8369786c493dc9b6d",
       "only the Claude tutor label and its description use grounded on answer surfaces": "a408090cde1ec330061001fafa94b4dfff24cb8dc0211ddd921d0f13ee4e8582"
+    },
+    "apps/frontend/tests/audit-tooling.integration.test.ts": {
+      "module setup": "2e71c8c76f9601f3831d458746d18e83326e0c8086ea75ae53a41073d6dd1fe6",
+      "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
+      "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
+      "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
+      "the digest is equal for CRLF and LF input and changes with a runner or dispositions change": "02d5dd2e5262144e2fe7eff1bc49e8d696143f1388c2a1d0cc439d0cb509d6a2",
+      "every color-contrast incomplete maps to a named token pair": "59470800d23bf91936d0230d3e4848b7e1a19b86aeab6a32fdad8181c3f7029b",
+      "base url other than localhost is refused": "7ce9be8fc451aefb6e45dd81005e2229e1d3cf02ec8d534605ff056384c65a43",
+      "summarizeAxe fails on one critical violation": "e1c82efd5885aa1cd7aadc115e9c4e76ab93e679a4c196535a49ed31fc8034c7",
+      "summarizeAxe fails on a missing route x theme x state cell": "04d68e9f3ad62a79341f8663a03bfa297da829cac46c3be9d8dfdbd6a7ed4bf1",
+      "summarizeAxe lists every critical incomplete and fails when one has no disposition": "a7704001d8c9da1ff4a2e79daa28864c83a94d783f8976489d724c92660fd874",
+      "summarizeAxe passes serious-only fixtures and reports them": "c1d1500f26581fc22f423d9450be343bfe4ef4765071b47f07812a011cfb6857",
+      "records hold rule, impact, tags, node count and selector and no page text or html": "69727d7923114dd062c6e2fd5d1385d95d3c920b2c7fc4147ffeb1af6a85916d",
+      "median of three, and two runs is refused": "92326e3f533541651ff90825219262f56ab61e3d1c270ab6cb9c12faa4e75035",
+      "declared versions equal the lock and are exact": "74455a1ec4a176a27cfb36b0ff581182386bb5c34fe95e7cd575250aa2a68abc"
     }
   },
   "removed_on_main": [],

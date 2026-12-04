@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "test:integration": "tsx --test tests/**/*.test.ts",
     "test:lighthouse": "node ./scripts/run-lighthouse-audit.mjs",
-    "test:a11y": "node ./scripts/run-lighthouse-audit.mjs --mode=a11y"
+    "test:a11y": "node ./scripts/run-lighthouse-audit.mjs --mode=a11y",
+    "test:axe": "node ./scripts/run-axe-audit.mjs",
+    "test:flow": "node ./scripts/run-lighthouse-flow.mjs",
+    "test:keyboard": "node ./scripts/run-keyboard-walk.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.95.2",
@@ -24,10 +27,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.0",
     "chrome-launcher": "^1.2.1",
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
     "lighthouse": "^13.6.0",
+    "puppeteer-core": "25.16.0",
     "tsx": "^4.23.15",
     "typescript": "^5"
   }
