@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { getClientApiBaseUrl } from "@/lib/api";
 import { mediaDisclosure } from "@/lib/media-disclosure";
+import { mediaTextView } from "@/lib/media-text";
 import { SourceAsset, VideoChapter } from "@/lib/types";
 
 function formatTimestamp(seconds: number): string {
@@ -33,9 +34,13 @@ export function VideoPanel({
   const resolvedVideoUrl =
     videoAsset?.download_url != null ? `${getClientApiBaseUrl()}${videoAsset.download_url}` : null;
   const showStreamRecoveryControls = streamState !== "ready";
+  // Phase 11 slice 11-B (design E12, SC-11B-18): times, excerpts and seek only for validated chapters (lib/media-text.ts).
+  const view = mediaTextView(videoAsset?.transcript_state, chapters);
+  const showTimes = view.showTimes;
 
   useEffect(() => {
-    if (!videoRef.current || chapters.length === 0) {
+    // The active-chapter highlight follows the playhead only when the chapters' times are shown.
+    if (!videoRef.current || chapters.length === 0 || !showTimes) {
       return;
     }
     const video = videoRef.current;
@@ -50,7 +55,7 @@ export function VideoPanel({
     };
     video.addEventListener("timeupdate", updateActiveChapter);
     return () => video.removeEventListener("timeupdate", updateActiveChapter);
-  }, [chapters]);
+  }, [chapters, showTimes]);
 
   useEffect(() => {
     // Without a video URL the panel renders its document-only notice and reads none of the stream state;
@@ -188,21 +193,23 @@ export function VideoPanel({
           >
             {videoUrl ? <source src={videoUrl} type="video/mp4" /> : null}
           </video>
-          {/* Shown whether or not curated chapter outlines are served (TRANSCRIPT_POLICY=legacy): an outline is not a
-              transcript, and no caption track exists for any video (VERIFIER_RELEASE_PLAN G5.3, V1-R3-01). */}
-          <p className="muted">No transcript or caption track is available for this video in the app.</p>
+          {/* Rendered once for every state (lib/media-text.ts): an outline is not a transcript, and no caption track exists
+              for any video in the app (VERIFIER_RELEASE_PLAN G5.3, V1-R3-01; Phase 11 E12). */}
+          <p className="muted">{view.note}</p>
           {hasChapters ? (
           <div className="chapter-list">
             {chapters.map((chapter) => (
               <article className="chapter-card" key={chapter.id}>
-                <div className="chapter-stamp">
-                  <span>{formatTimestamp(chapter.timestamp_start)}</span>
-                  <span>{formatTimestamp(chapter.timestamp_end)}</span>
-                </div>
+                {view.showTimes ? (
+                  <div className="chapter-stamp">
+                    <span>{formatTimestamp(chapter.timestamp_start)}</span>
+                    <span>{formatTimestamp(chapter.timestamp_end)}</span>
+                  </div>
+                ) : null}
                 <div>
                   <h3>{chapter.title}</h3>
                   <p>{chapter.summary}</p>
-                  {chapter.transcript_excerpt ? (
+                  {view.showExcerpts && chapter.transcript_excerpt ? (
                     <p className="muted">{chapter.transcript_excerpt}</p>
                   ) : null}
                 </div>
@@ -216,25 +223,36 @@ export function VideoPanel({
         <aside className="transcript-panel">
           <div className="panel-header">
             <div>
-              {/* Authored chapter outlines, not a transcript of the narration (VERIFIER_RELEASE_PLAN G5.4). */}
-              <p className="eyebrow">Outline (not a transcript)</p>
+              {/* "Transcript excerpts" only over validated aligned chapters; every other list is an outline, never a
+                  transcript of the narration (VERIFIER_RELEASE_PLAN G5.4; Phase 11 E12, SC-11B-18). */}
+              <p className="eyebrow">{view.heading}</p>
               <h3>Chapter outline</h3>
             </div>
           </div>
           <ol className="transcript-list">
             {chapters.map((chapter, index) => (
               <li key={chapter.id}>
-                <button
-                  className={`transcript-segment ${chapter.id === activeChapterId ? "is-active" : ""}`}
-                  onClick={() => seekToChapter(chapter)}
-                  type="button"
-                >
-                  <span className="eyebrow">
-                    {index + 1}. {formatTimestamp(chapter.timestamp_start)}
-                  </span>
-                  <strong>{chapter.title}</strong>
-                  <p>{chapter.transcript_excerpt || chapter.summary}</p>
-                </button>
+                {view.seek ? (
+                  <button
+                    className={`transcript-segment ${chapter.id === activeChapterId ? "is-active" : ""}`}
+                    onClick={() => seekToChapter(chapter)}
+                    type="button"
+                  >
+                    <span className="eyebrow">
+                      {index + 1}. {formatTimestamp(chapter.timestamp_start)}
+                    </span>
+                    <strong>{chapter.title}</strong>
+                    <p>{(view.showExcerpts && chapter.transcript_excerpt) || chapter.summary}</p>
+                  </button>
+                ) : (
+                  <div className="transcript-segment">
+                    <span className="eyebrow">
+                      {index + 1}.{view.showTimes ? ` ${formatTimestamp(chapter.timestamp_start)}` : ""}
+                    </span>
+                    <strong>{chapter.title}</strong>
+                    <p>{chapter.summary}</p>
+                  </div>
+                )}
               </li>
             ))}
           </ol>

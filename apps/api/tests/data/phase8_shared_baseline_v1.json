@@ -5050,15 +5050,16 @@
     },
     "apps/frontend/tests/video-panel.integration.test.ts": {
       "module setup": "077794f4fc16483755a22fe0753e195944bac335871fd1d3b86a3ba1e53626f7",
-      "video panel bootstraps lesson media with a tiny byte-range request before attaching the source": "e19bfeef30242ae895eb7b5b08fd13c0f0826700014585f321019e245a0f7bfb",
+      "video panel bootstraps lesson media with a tiny byte-range request before attaching the source": "6484e4f0fb6b143ce9ddd0e1f04e405f260b5c5e1dbca68691480e1a9851b8b0",
       "video panel renders no captions track without a src": "9e0031e23b61d8b239dae87332a6c0f0b406e4f88946abc8238f50f615d0e641",
-      "authored chapter outlines are labelled as an outline, never as a transcript": "dc1eef5bce046128ac80b8b29bba663898a6976c19d329315246827c64fd12f1",
+      "authored chapter outlines are labelled as an outline, never as a transcript": "fdf93f83628c525f6438e3cc9e05d2c1dbc249a6ec55e890a57e44db67bd3390",
       "the AI-generated label comes before the video element, as visible text described by the player": "295c7d42363b20024ef8120c9eaf57cc2bda2e1d85f39489612cc0c7cb2f6d84",
       "the stream error messages no longer promise a transcript": "46a0306cb63a5c5b6f60f6cb890987e002f35b129be0d8b5966a8715c948bb0c",
       "the lesson page renders companion videos and the label with the SHA-256 prefix in the source list": "2fa280e3be3bfba5bb8d2e661a070d76322ddc3caf7108ecd0701e73363b4071",
       "the player's accessible name carries the visible eyebrow, never a hard-coded content type (V1-R2-04)": "ac4bf80c4ec29ded4b10a92653232107d7233590e31f4b5cbcc8e1643774947f",
       "the lesson downloads panel never heads an AI-generated video as a source asset (V1-R2-01)": "8d8ec5bc4eddc8d2eb8d6d69bec5b68e8e91f1108c969a4663b039ea5eccb44c",
-      "the no-transcript note renders with and without chapter outlines (G5.3, V1-R3-01)": "9298999e6fb02f363f19b3f8c3847a6a127b59c6ffafcfc3d24ce5f39d26af86"
+      "the media-text note renders once, directly after the video, with and without chapters (G5.3, V1-R3-01; 11-B)": "e3f1bdc64a5f019888a67625d181c917e9fa92839ee4fb162ef3032b9a875bc8",
+      "times, excerpts and seek buttons render only where the media-text view allows them (11-B, SC-11B-18)": "d1d3dbbf5965495ec462f2fde2ca0602acfcd9127d37cca285701812d799f48f"
     },
     "test_manifest_v2.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5818,6 +5819,12 @@
       "test_the_legacy_baseline_inputs_still_hold_the_2026_video": "fe6925eadf637e4a074b7b11309e53b80f746e88af389e3f3ad97c083548ea7c",
       "test_a_lesson_without_a_video_is_accepted": "af1d6f966faf00c22e0a9e8ad547890f61703f2970beb38d7f63eb36d58c3e93",
       "test_validate_corpus_runs_the_catalogue_invariant": "e07410c1168fe818ade74e7ff3ebae28a8edb1897b585e0bc517033335b4048b"
+    },
+    "apps/frontend/tests/media-text.integration.test.ts": {
+      "module setup": "8c8cb3f1d9301bab7502223d6fad92f886d54731d3160ff7996633ef1ac24425",
+      "the V-1 note is kept verbatim for every state except aligned": "11fd7100010f1a65ce8dcb5d640eac4faf3fe1d4d4e123bc4c53a194d3db3894",
+      "legacy chapters that carry times and excerpts get no timed or excerpted view": "5e1cfa92a7b9fdc12a6ccac1dfa277f3eb3b0a482da9948df86ebb2d70825cae",
+      "only an all-aligned list with an aligned state seeks (every, never some)": "195af69e59b4bc40c36c00d9f0b5912b79d0d203f6efd79e19e8c05bb05efcee"
     }
   },
   "removed_on_main": [],

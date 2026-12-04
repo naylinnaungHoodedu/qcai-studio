@@ -17,6 +17,8 @@ test("video panel bootstraps lesson media with a tiny byte-range request before 
 // V-1 (owner decisions P2-12-D-14, P2-12-D-15; VERIFIER_RELEASE_PLAN G5): the AI-generated label is visible beside the
 // player before playback, authored chapter outlines are never called a transcript, and no empty captions track renders.
 const LESSON_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/lessons/[slug]/page.tsx"), "utf8");
+// Phase 11 slice 11-B (design E12, SC-11B-18): the panel's note and heading come from lib/media-text.ts.
+const MEDIA_TEXT_SOURCE = readFileSync(resolve(TEST_DIR, "../src/lib/media-text.ts"), "utf8");
 
 test("video panel renders no captions track without a src", () => {
   assert.doesNotMatch(VIDEO_PANEL_SOURCE, /<track(?![^>]*\bsrc=)[^>]*>/);
@@ -24,22 +26,37 @@ test("video panel renders no captions track without a src", () => {
 
 test("authored chapter outlines are labelled as an outline, never as a transcript", () => {
   assert.doesNotMatch(VIDEO_PANEL_SOURCE, />\s*Transcript\s*</);
-  assert.match(VIDEO_PANEL_SOURCE, /Outline \(not a transcript\)/);
-  assert.match(VIDEO_PANEL_SOURCE, /No transcript or caption track is available for this video in the app\./);
+  assert.match(MEDIA_TEXT_SOURCE, /Outline \(not a transcript\)/);
+  assert.match(MEDIA_TEXT_SOURCE, /No transcript or caption track is available for this video in the app\./);
+  assert.match(VIDEO_PANEL_SOURCE, /mediaTextView\(videoAsset\?\.transcript_state, chapters\)/);
 });
 
-test("the no-transcript note renders with and without chapter outlines (G5.3, V1-R3-01)", () => {
-  // Under TRANSCRIPT_POLICY=legacy the curated outlines come back; the note must still say no transcript or captions exist.
-  const note = '<p className="muted">No transcript or caption track is available for this video in the app.</p>';
+test("the media-text note renders once, directly after the video, with and without chapters (G5.3, V1-R3-01; 11-B)", () => {
+  // The note's text for each state is media-text.integration.test.ts's behaviour table; here: rendered exactly once, as
+  // {view.note}, directly after </video>, with no condition (hasChapters, ?:, &&, a call) wrapping it.
+  const note = '<p className="muted">{view.note}</p>';
   const at = VIDEO_PANEL_SOURCE.indexOf(note);
   assert.ok(at > 0, "the note is rendered as its own paragraph");
   assert.equal(VIDEO_PANEL_SOURCE.indexOf(note, at + 1), -1, "the note is rendered once");
-  // Its JSX sibling before it is the closing </video>: no condition (hasChapters, ?:, &&) wraps it.
+  assert.equal(VIDEO_PANEL_SOURCE.split("view.note").length - 1, 1, "view.note is read once");
   const before = VIDEO_PANEL_SOURCE.slice(VIDEO_PANEL_SOURCE.lastIndexOf("</video>", at), at);
   assert.ok(before.startsWith("</video>"), "the note follows the video element");
   assert.doesNotMatch(before.replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /hasChapters|\?|&&|\(/);
-  // And the note comes before the chapter list, so it is above the outline when one is shown.
   assert.ok(at < VIDEO_PANEL_SOURCE.indexOf('className="chapter-list"'));
+});
+
+test("times, excerpts and seek buttons render only where the media-text view allows them (11-B, SC-11B-18)", () => {
+  const stamp = VIDEO_PANEL_SOURCE.indexOf('className="chapter-stamp"');
+  assert.ok(stamp > 0 && VIDEO_PANEL_SOURCE.lastIndexOf("{view.showTimes ? (", stamp) > VIDEO_PANEL_SOURCE.lastIndexOf("chapters.map", stamp));
+  assert.match(VIDEO_PANEL_SOURCE, /\{view\.showExcerpts && chapter\.transcript_excerpt \? \(/);
+  const button = VIDEO_PANEL_SOURCE.indexOf("onClick={() => seekToChapter(chapter)}");
+  assert.ok(button > 0 && VIDEO_PANEL_SOURCE.lastIndexOf("{view.seek ? (", button) > VIDEO_PANEL_SOURCE.lastIndexOf("chapters.map", button));
+  assert.equal(VIDEO_PANEL_SOURCE.split("seekToChapter(chapter)").length - 1, 1, "one seek control, under view.seek");
+  assert.match(VIDEO_PANEL_SOURCE, /<p className="eyebrow">\{view\.heading\}<\/p>/);
+  // The highlight follows the playhead only when times are shown.
+  assert.match(VIDEO_PANEL_SOURCE, /if \(!videoRef\.current \|\| chapters\.length === 0 \|\| !showTimes\) \{/);
+  // Each companion gets its own validated chapters, never the primary's.
+  assert.match(LESSON_PAGE_SOURCE, /chapters=\{lesson\.companion_chapters\?\.\[companion\.id\] \?\? \[\]\}/);
 });
 
 test("the AI-generated label comes before the video element, as visible text described by the player", () => {
