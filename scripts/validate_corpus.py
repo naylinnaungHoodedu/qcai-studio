@@ -4,7 +4,9 @@ Run: python scripts/validate_corpus.py --check-public-assets   (AC-1-5; task 1.8
      python scripts/validate_corpus.py --check-recall-stop     (plan Phase 2 L, spec conflict 29: no approved document
                                                                  under the p1-floor gate outside development)
      python scripts/validate_corpus.py --check-hashes          (AC-2-6: every manifest hash matches disk)
-     python scripts/validate_corpus.py --check-near-duplicates (AC-2-8; task 2.9: no two bound items are near-duplicates)
+     python scripts/validate_corpus.py --check-near-duplicates (AC-2-8; task 2.9: no two bound items are near-duplicates;
+                                                                 Phase 11 E13: no catalogue holds two near-duplicate or an
+                                                                 unbound video, governed or development)
 
 --check-hashes accepts a Git LFS pointer's oid as the content hash (CI checks out without LFS) and recomputes
 each item's span count and span-set digest and the corpus_version. --video-hash size checks a pointer by oid and
@@ -126,7 +128,30 @@ def check_near_duplicates(registry: CorpusRegistry, root: Path) -> tuple[list[st
     pairs = near_duplicate_pairs(candidates, package.near_duplicate)
     problems = [f"{pair.a} ~ {pair.b}: {'; '.join(pair.reasons)}" for pair in pairs]
     lines = [f"near-duplicate gate ({package.raw['near_duplicate']['version']}): {len(candidates)} bound public items, {len(pairs)} near-duplicate pair(s)"]
+    for label, catalogue_registry in (("governed", registry), ("development", CorpusRegistry(Settings(
+            enforce_corpus_governance=False, corpus_manifest_path=str(registry.manifest_path))))):
+        names = catalogue_names(catalogue_registry)
+        found = catalogue_problems(catalogue_registry, names, package)
+        problems.extend(f"catalogue ({label}): {problem}" for problem in found)
+        lines.append(f"catalogue invariant ({label}, design E13): {len(names)} servable or lesson-bound video(s), {len(found)} problem(s)")
     return problems, lines
+
+
+def catalogue_names(registry: CorpusRegistry) -> list[str]:
+    """Every video a build with this registry could list, serve or bind (any asset source): the application's videos the
+    registry may serve (is_servable_asset), then the lessons' primary and companion videos it may serve, each once."""
+    from app.services.content_assembler import MODULE_BLUEPRINTS, _module_lessons
+
+    bound = [name for blueprint in MODULE_BLUEPRINTS for lesson in _module_lessons(blueprint)
+             for name in [lesson.get("video_file"), *lesson.get("companion_video_files", [])] if name]
+    return [name for name in dict.fromkeys([*ALL_VIDEO_NAMES, *bound]) if registry.is_servable_asset(name)]
+
+
+def catalogue_problems(registry: CorpusRegistry, names: list[str], package) -> list[str]:
+    from app.core.near_duplicates import catalogue_candidates, catalogue_duplicates, unbound_item_ids
+
+    return catalogue_duplicates(catalogue_candidates(names, registry, registry.settings), package.near_duplicate,
+                                unbound_item_ids(registry, names))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -137,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Require every approved asset to have a reviewed license-register row (AC-1-5; task 1.8).",
     )
     parser.add_argument("--check-hashes", action="store_true", help="every manifest hash matches disk (AC-2-6)")
-    parser.add_argument("--check-near-duplicates", action="store_true", help="the fingerprint gate (AC-2-8, task 2.9)")
+    parser.add_argument("--check-near-duplicates", action="store_true",
+                        help="the fingerprint gate (AC-2-8, task 2.9) and the catalogue invariant (Phase 11 design E13, AC-11-4)")
     parser.add_argument(
         "--check-recall-stop",
         action="store_true",

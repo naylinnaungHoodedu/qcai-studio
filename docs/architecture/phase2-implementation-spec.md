@@ -270,7 +270,7 @@ Each item gives the conflict and the resolution this spec implements. Every reso
     - The unbound 2026 video's chapters disappear because its lesson no longer binds that video.
 20. **Unbound items in development.**
     - "CourseStore must not bind an unbound item to any lesson" (D8) is enforced in every mode, including `lesson.video_asset`, `lesson.chapters` and `lesson.source_assets` [R11].
-    - The development overview and `/source-assets` still list and serve the 2026 file, as today, so the dev-only tests stay unchanged.
+    - Until Phase 11 slice 11-B the development overview and `/source-assets` still listed and served the 2026 file. Since 11-B (design E13, PD-105) an unbound item is neither listed nor served in any mode (`CorpusRegistry.is_servable_asset`); `served()` and `is_public_asset`, the AC-2-5 inputs, are unchanged.
     - Governed builds never serve an unbound item, even if it is approved.
 21. **Span registration and D-31.**
     - Jobs register text-free span identity for public-plane items present on disk, approved or not; legacy matching needs it.

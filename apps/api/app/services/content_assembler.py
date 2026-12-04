@@ -1041,13 +1041,17 @@ class CourseStore:
             documents = []
             video_entries = [(media.filename, media.size_bytes) for media in get_media_store(settings).present_objects()]
         else:
-            documents = registry.served(settings.source_documents)
-            video_entries = [(path.name, path.stat().st_size if path.exists() else None) for path in registry.served(settings.source_videos)]
+            # Design E13 (PD-105): the catalogue holds only servable assets (approved as served() says, and bound), so an
+            # unbound item (Q-10: the 2026 video) is neither listed nor served in any mode. served() itself is unchanged: it
+            # is the AC-2-5 baseline's and the calibration record's input.
+            documents = [path for path in registry.served(settings.source_documents) if registry.is_servable_asset(path.name)]
+            video_entries = [(path.name, path.stat().st_size if path.exists() else None) for path in registry.served(settings.source_videos)
+                             if registry.is_servable_asset(path.name)]
         doc_assets = [self._build_source_asset(path.name, "document", path.stat().st_size if path.exists() else None, registry) for path in documents]
         video_assets = [self._build_source_asset(name, "video", size, registry) for name, size in video_entries]
         assets = doc_assets + video_assets
         # An unbound item (Q-10) or a private-plane one never reaches a lesson, the index or a quotation, in any
-        # mode; development still lists and serves the 2026 file as before (spec conflict 20).
+        # mode; since slice 11-B (E13) it is not listed or served either, development included (Phase 2 spec conflict 20).
         bound_names = {name for name in [*(path.name for path in documents), *(name for name, _ in video_entries)] if registry.is_indexable(name)}
         bound_assets = [asset for asset in assets if asset.filename in bound_names]
         bound_video_assets = [asset for asset in video_assets if asset.filename in bound_names]
