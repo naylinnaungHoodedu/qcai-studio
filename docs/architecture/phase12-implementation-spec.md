@@ -117,7 +117,7 @@ The current golden set contains 40 of 50 target items. A changed model stays in 
 
 ## 2. Architecture
 
-PD-252 requires both tagged endpoints to report the candidate commit. At the integration base the frontend's `/health` includes the image commit, while its successful `/ready` returns `status`, `api_origin` and `api_status`. The main-track resolution is open under DI-421. Until resolved the build check refuses this frontend evidence. The backend commit cannot establish which frontend image answered.
+PD-252 requires both tagged endpoints to report the candidate commit. At the integration base the frontend's `/health` includes the image commit, while its successful `/ready` returns `status`, `api_origin` and `api_status`. On 2026-12-04 the owner assigned the main track to add the frontend image commit to `/ready` (DI-421). The build check continues to require both responses. The backend commit cannot establish which frontend image answered.
 
 The stage controller consumes a service's ordered records, package and supplied evidence. A pure evaluator returns a decision with the reasons and input identities. A CLI can serialize the record and print the permitted plan. Execution and the collection of production evidence remain owner operations. Reuse the existing Phase 11 report, Phase 9 model-change and CUSUM contracts, and Phase 6 draw rules. Route payloads remain on their established paths.
 
@@ -316,7 +316,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-418 | Apply the retrieval switch to the separate grounded tutor passage path. Blocked by: the tutor and gateway ownership boundaries in rows 20, 21 and 31. The main track owns the integration. | Main track | Handed over |
 | DI-419 | Extend re-commissioning to the Claude adapter and its fallbacks. Keep the D-29 reporting exclusions until the main track provides the corresponding model and evidence contracts. Blocked by: the tutor and package ownership boundaries in rows 20, 21 and 31. | Main track | Handed over |
 | DI-420 | The shadow retriever reads spans through a separate lexical method that bypasses the permitted guard in `search`. Blocked by: §0.1 row 29 and rule 12. Owner question (open): may Phase 12 guard `RetrievalEngine.evidence` in the same file, or will the main track implement that guard? | Main track / Phase 12 | Stopped |
-| DI-421 | The tagged frontend readiness contract omits its own image commit. PD-252 requires evidence from both endpoints. Blocked by: §8.2 item 3 reserves the frontend for the main track. For Claude: should the main track report the frontend commit on `/ready`, or will the owner revise PD-252 to accept the tagged frontend health commit plus ready status? Pending resolution, the frontend fails this check. | Main track / owner | Stopped |
+| DI-421 | On 2026-12-04 the owner assigned the main track to add the frontend image commit to successful `/ready` responses. PD-252 continues to require the commit from both tagged endpoints. Blocked by: §8.2 item 3 reserves the frontend for the main track. The current response holds the frontend candidate until the addition lands and is evidenced. | Main track | Handed over |
 
 ## 17. Verification, work order and exit
 
