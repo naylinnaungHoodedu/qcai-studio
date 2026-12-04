@@ -182,6 +182,8 @@ No frontend change. The operator interface consists of repository tools and rele
 
 `rollout_stage.py` and `rollout_guard.py` will print plans over supplied evidence. The smoke, audit, refresh, citation-resolvability, re-commissioning and drill tools read bounded public or synthetic inputs. Public fixtures are hash-pinned. Every generated artifact must be reproducible via its check command. A split needs a complete provenance result per participating digest. Stage records extend version 3 to version 4 without adding a new record kind. Real stage, audit and drill records stay with the operator.
 
+For a stage or smoke that depends on the API, `--check-tutor-policy --utc-day YYYY-MM-DD` first performs the same build checks on the named API candidate. Supply the tutor modes observed in relevant stage records as `recorded_tutor_modes` (an empty list means there were none). A grounded entry there or a grounded tagged `/health` response requires a `tutor_policy` with the recorded owner decision P2-12-D-29. Bind the effective limits to the revision and check the `claude-tutor` budget row for that UTC day. Its integer `spent` value already includes outstanding reservations in micro-US-dollars. The checker accepts limits up to USD 7 and 30 turns per learner per day and applies any lower configured ceiling. It requires an explicit scope statement for the primary tutor model and its fallbacks covering re-commissioning, CUSUM and X6, plus the AC-12-4 and AC-12-5 evidence exclusions. Grounded answers remain unverified. A completed policy check alone provides no split-release approval or mixed-version ledger evidence.
+
 ## 13. Tests
 
 ### 13.1 Acceptance and plan-item map
@@ -235,6 +237,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_stage_build.py` drives the checker with synthetic CI, service, revision, HTTP and build exports. It covers crossed service and revision identities, a missing frontend commit, a different digest on the tagged revision, HTTP failures, malformed packets, and the scope of a successful CLI result.
 
+`apps/api/tests/test_phase12_grounded_policy.py` exercises the offline D-29 policy check. It ties the supplied UTC-day spend to the real gateway's reservation and release accounting, including a partial release after midnight on both supported PostgreSQL drivers and SQLite.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -256,6 +260,8 @@ Disabling the grounded-provider checks made eight route-and-setting cases fail. 
 Allowing the provenance check to admit a result at each tested refusal point failed all sixteen negative admission cases. Each failure asserted that the proposed candidate should have been refused.
 
 Twenty build-check cases failed their expected assertions when the corresponding CI, tag, revision, image-digest or endpoint-commit check was weakened in isolation. One mutation silently substituted the expected commit for a missing frontend readiness commit. The ordinary frontend readiness body exposed that change.
+
+Twenty D-29 cases failed under isolated changes that removed an owner-decision, limit, spend or coverage refusal, or ignored a grounded record after the current mode returned to off.
 
 ## 14. CI changes
 

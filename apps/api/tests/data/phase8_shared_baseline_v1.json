@@ -5914,6 +5914,19 @@
       "test_phase12_missing_evidence_never_passes": "cbb185828a421d8b1c89f4db4f17c16fa11de5cb75eb685f019bb5f2a0751fef",
       "test_phase12_offline_build_check_cli_reports_its_scope_and_fails_on_a_bad_digest": "5561311c465369b5a88a025bb7b7ec23607198fbd292176cb5a5e71c76608bd7",
       "test_phase12_cli_refuses_unreadable_or_ambiguous_evidence_without_echoing_it": "82fe26ef947b5a937ee4f4f498238eb5bb5ef04cb6f8e6210eb299c33dbeacc4"
+    },
+    "test_phase12_grounded_policy.py": {
+      "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
+      "REVISION": "2f1e55df63ee09f530f50b613ca518baffa4ff4d8835d07492cff829799ab774",
+      "_grounded_packet": "358259fe1b9e477031c4f7c56e95356edfcc895fd02ec63208c44a8aca6927e8",
+      "_policy": "dc9f1d7328a8bb0e1e49154cf8202f261d1d0ab3ea203dd5755f88eb844ebc0d",
+      "test_phase12_d29_accepts_grounded_within_the_cap_and_records_the_evidence_limits": "65a12d6615e8ec11713c653e205fa3e147c572c0f34f7cc958e9704b5a0f41b4",
+      "test_phase12_d29_reads_the_api_health_contract_and_the_modes_in_stage_records": "22216533d81831a04264a8ec17343e11aaf84fd585513474965bab3425643aab",
+      "test_phase12_d29_refuses_missing_authority_bounds_and_incomplete_scope": "466bbe4010204a7a7211164f864118a7d1438fb93155f83530b0a92d17cc4c13",
+      "test_phase12_unknown_tutor_mode_cannot_be_interpreted_as_off": "89afc4039939c6656e954f39fcbb7d6f7e3d95d4e01eb457c5d6856bf59b6268",
+      "test_phase12_stricter_operating_limits_apply_to_the_actual_day_charge": "a47dbff5cae9c57dc692093420ad618e1ab5a61b6ccd3856a6b58be830229fab",
+      "test_phase12_grounded_policy_counts_an_outstanding_reservation_on_its_original_day": "38a49c9e7c283936ed14d86a5e16dfc14dea0ead2c6eb51d3084f74f8cec4ccb",
+      "test_phase12_grounded_cli_binds_the_policy_to_the_correct_tag_and_utc_day": "40d2fe27541e262443a34a4ed4f7fd04b10e0968cfa1e4b2c766ae66ef693d84"
     }
   },
   "removed_on_main": [],
