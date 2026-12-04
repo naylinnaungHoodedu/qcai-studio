@@ -4814,7 +4814,8 @@
       "test_the_gate_binds_a_repository_connected_trigger_build": "cfebf4a6fbaf6cec3780129257fff3dbdc25dfd61d07b082808391b88b7950ff",
       "_TRIGGER_GIT": "1628a46b1ce932cde5121347268ececfc1ff70fa53f5ef4ae9638fd4c1259da0",
       "test_the_gate_refuses_a_trigger_build_that_differs": "814574de4fa2da02098f802b1f4dd162de65f91f01a56d5db562314dc43e63ff",
-      "test_a_malformed_trigger_field_is_a_recorded_refusal_not_a_crash": "0c700413f77d4f78665ef7a74f3a22503eb564dfc254ca02ec9699547649ada3"
+      "test_a_malformed_trigger_field_is_a_recorded_refusal_not_a_crash": "0c700413f77d4f78665ef7a74f3a22503eb564dfc254ca02ec9699547649ada3",
+      "test_rollback_redeploys_a_bound_target_without_the_owner_exception": "7fca1f3f35ce8e1515eee860ca615cbc0872140306b9b1d9c9bd61f83d8ead67"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
