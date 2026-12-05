@@ -150,7 +150,7 @@ export default async function StatusPage() {
             `median: ${LAB_METRIC_BUDGETS.map((item) => `${item.metric} below ${item.below}${item.unit ? ` ${item.unit}` : ""}${item.provisional ? " (provisional)" : ""}`).join(", ")}, ` +
             "and the accessibility score against the table. A lab result supports the field budget below and never replaces it."}
         </p>
-        <div className="panel-table-wrap">
+        <div className="panel-table-wrap" role="region" aria-label="Lighthouse thresholds per lab page" tabIndex={0}>
           <table className="governance-table">
             <thead>
               <tr>
@@ -187,7 +187,7 @@ export default async function StatusPage() {
           ))}
         </ul>
         {budget.rows.length ? (
-          <div className="panel-table-wrap">
+          <div className="panel-table-wrap" role="region" aria-label="Field budget per metric and form factor" tabIndex={0}>
             <table className="governance-table">
               <thead>
                 <tr>
@@ -226,7 +226,7 @@ export default async function StatusPage() {
               This summary mixes every build, CI builds, older samples without a build, and phone and desktop, and
               rounds its p75. It is not judged against the budget.
             </p>
-            <div className="panel-table-wrap">
+            <div className="panel-table-wrap" role="region" aria-label="All samples, a mixed summary" tabIndex={0}>
               <table className="governance-table">
                 <thead>
                   <tr>

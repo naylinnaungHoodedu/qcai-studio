@@ -5930,7 +5930,7 @@
       "a read budget shows each metric and form factor with samples, p75, budget, provisional flag, window and verdict": "7e900e8e9e9c38eb4cf83cb0c74984e121e46b92fce37e848297d85359c15d8c",
       "the stated window and sample rule is the shipped package's": "141f986dca26b2b90d832e4cabc88b7a3048f35ce2187714c28faf536bc25f5e",
       "the budget reader is its own server-side fetch, cached 300 s, outside lib/api.ts": "388ac837242ec4a99a8fd857544107636cf19f1a143715cc4dc9ad11f9ddadcd",
-      "/status reads the budget for its own build, labels the old summary mixed and never says passed": "9fed0cff03926b87d9eec4f54eb860cba39fbeb39e74fbaec077b3cae433c48a",
+      "/status reads the budget for its own build, labels the old summary mixed and never says passed": "a1a94158f3a61776002effcbe52df1c93551f8920472a530c29563fe0f0a6b67",
       "what /status says CI runs is the frontend-browser job's steps": "0cd2151b43d0d5a730d8367dc4536bfb3ab0d455d25ee80d8032dbb31be826bc",
       "the lab thresholds and budgets on /status are the runners' own": "dbbe722b406043b0c6237f02e317f181fec5352add4bde8dcec41177a9172ebd"
     }

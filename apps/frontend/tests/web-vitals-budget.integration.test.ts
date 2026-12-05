@@ -227,6 +227,14 @@ test("/status reads the budget for its own build, labels the old summary mixed a
   for (const field of ["row.samples", "row.p75", "row.budget", "row.provisional", "row.windowComplete", "row.verdict"]) {
     assert.ok(page.includes(`{${field}}`), field);
   }
+  // A table wider than a phone scrolls in its wrap: each wrap is a named region the keyboard reaches (axe
+  // scrollable-region-focusable, measured serious at phone width in CI run 47456372246), with the accent ring.
+  const wraps = page.match(/<div className="panel-table-wrap"[^>]*>/g) ?? [];
+  assert.equal(wraps.length, 3);
+  for (const wrap of wraps) {
+    assert.match(wrap, / role="region" aria-label="[^"]+" tabIndex=\{0\}>$/, wrap);
+  }
+  assert.match(read("apps/frontend/src/app/globals.css"), /\.panel-table-wrap:focus-visible \{\n {2}outline: 3px solid var\(--accent\);\n {2}outline-offset: 3px;\n\}/);
   assert.match(page, /<h2>All samples: a mixed summary, not judged<\/h2>/);
   assert.match(page, /It is not judged against the budget\./);
   assert.doesNotMatch(page, /Lighthouse-based browser checks now cover/);

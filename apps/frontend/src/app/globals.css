@@ -1089,6 +1089,13 @@ select option:focus {
   background: rgba(255, 255, 255, 0.03);
 }
 
+/* Phase 11 slice 11-C (plan C6): a table wider than a phone scrolls inside its wrap, so a page makes the wrap a named,
+   focusable region (axe scrollable-region-focusable) and the keyboard focus on it shows the accent ring. */
+.panel-table-wrap:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .governance-table {
   width: 100%;
   border-collapse: collapse;
