@@ -86,10 +86,11 @@ def test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only(steps,
     {"claude": ClaudeTutorSettings(mode="off")},
     {"claude": ClaudeTutorSettings(mode="grounded", expires_at=claude_tutor._utc_now() - timedelta(days=1))},
     {"settings": SimpleNamespace(**{**vars(OPEN), "model_gateway_kill_switch": "all"})},
+    {"settings": SimpleNamespace(**{**vars(OPEN), "retrieval_kill_switch": "abstain_only"})},
     {"settings": SimpleNamespace(**{**vars(OPEN), "model_gateway_disabled_adapters": ["claude-tutor"]})},
     {"settings": SimpleNamespace(**{**vars(OPEN), "model_egress_providers": []})},
     {"secrets": Secrets(None)},
-], ids=["off", "expired", "kill_switch", "disabled", "egress", "no_key"])
+], ids=["off", "expired", "kill_switch", "retrieval_kill_switch", "disabled", "egress", "no_key"])
 def test_a_closed_gate_prepares_nothing_and_logs_nothing(steps, caplog, overrides):
     with caplog.at_level(logging.INFO, logger="qcai.gateway"):
         warmup = _start(**overrides)

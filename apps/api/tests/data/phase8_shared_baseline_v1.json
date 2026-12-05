@@ -5225,7 +5225,7 @@
       "call": "6679a8348798d04a25ec29ba79b56a90a7a6cb6b42f836ef1ec154f169a6d939",
       "test_settings_default_off_and_accept_only_off_or_grounded": "17441a6ae21ff963beb2787f7f363990d48a7e0169b8f899912df45cea0ff72a",
       "test_default_off_makes_no_call_and_changes_nothing": "8150a002d6f12227bc856ed5cec9ddc64c9a2d28e6ed9ff1c8636fb6642cea4e",
-      "test_each_closed_gate_makes_no_call": "012df1aea6c3e88e2f44fa9416518d22317e9f32f1977e602f6e613a6860c726",
+      "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea",
       "test_no_eligible_passage_makes_no_call_and_spends_nothing": "fe0d3136b523f7643cf94cd6b1772310425a56dd39b4a2d88eca1507736a2c1a",
       "test_the_daily_cap_and_the_principal_cap_make_no_call": "a18ef704b4f9a9bcb3e7b415e73f07b09987066ab69a3aed43baceb171604786",
       "test_the_principal_cap_counts_one_turn_per_call": "3386ccf382ac55be617ef761a6922c369a815ee8f627126a9b1fa095cd6f0f5f",
@@ -5367,7 +5367,20 @@
       "test_a_lost_acknowledgement_after_the_counter_changed_gives_the_turn_and_the_money_back": "bc0526434650558129965a3ececc9ced572689329c855deea1371359de42a5e6",
       "test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_back": "d97e655de9de50b7f50bc28fe041d0515014c4ba40dbbd74bc19e68e256adc64",
       "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
-      "test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause": "cbbac850823aba2e6a470290f7eb3bc877e61e5c8d467f76d1dbaddd956ae1e1"
+      "test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause": "cbbac850823aba2e6a470290f7eb3bc877e61e5c8d467f76d1dbaddd956ae1e1",
+      "_set_retrieval_switch": "eaca4687dff61308d2c0a4031b1be96f188af7febc4014eec15880e9099e86a6",
+      "_retrieval_switch": "c603561f193943865ae48536d34fc4f02417d2226780e1780ed992106c5ef6e8",
+      "test_the_retrieval_kill_switch_closes_gate_3_at_every_value_but_none": "4d130bcb38b8e9e4bae792ec1f11c41cc6ad5f2210b36b528d940c38fb7c1e5c",
+      "_call_lines": "9b047dc900bc9299504172a64b2f75c76306c7a6b7ef75c2774f4b558daee6f5",
+      "test_a_retrieval_switch_set_while_the_turn_reserves_sends_nothing_and_gives_everything_back": "9d70e47353912f96efdd9357e2025b7f0f7796d29a14c2f6261b0ea765902e47",
+      "test_a_retrieval_switch_set_while_the_client_is_built_never_opens_the_stream": "e4cfe765a7bc9e5d1c470b1b0239884e8e0c0633f110da819ec1aee48f4e633d",
+      "_tutor_api": "da06a093ab0ac71d7bbce1a36ab198305d2677409cabd40795e4e9c9d9bda5a3",
+      "_without_ids": "91700d27080e5b12a2f5bb1c0bf2b65b204e266c36abd0c6283cf587c9bfc753",
+      "SWITCH_QUESTIONS": "aa8dd72390b4bdb8f824d5bc2a08d8ed366cefc82f55cfe750e4d224c9de57ac",
+      "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "f2040381a578716475917e7bcd87ae8825d53fc0da51cb87045663d50e52cfab",
+      "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "32b504a3212088ca18af9d3e56c0a4d8933a3d9d2645b1bbe3e497285cd3a8ad",
+      "test_with_the_retrieval_switch_set_health_still_reports_the_grounded_mode": "0dabb3a7ec52722633b4d040edb2c70aadf282daa7c07fcfcadb0be9aac2f21e",
+      "test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays": "e7b25544ca64f3d5c7a9c8db0a298bd7abc3d1615e8367e05582084cc49ea97c"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
@@ -5661,7 +5674,7 @@
       "_open_at": "6af5be8c7cb4ab6441c0f4b4454acae886982ed0a0c5f15c2bd6ce1b9614b121",
       "_start": "fca43d2f5ba449913b8bbe18c0ba3bf90abce61756a574afae84b43f9ba21d68",
       "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc",
-      "test_a_closed_gate_prepares_nothing_and_logs_nothing": "10ecbcacf3f58fc9e9b447a75e9b784a7a89aac3cf42c3eb885031a77173231e",
+      "test_a_closed_gate_prepares_nothing_and_logs_nothing": "3965d14226a1ae1a09d67acec99cba803b9c9b45a37474b3611f62c3ebce7e54",
       "test_a_failed_step_is_logged_by_class_and_never_raises": "4c07b4e971d638b3eb4dadbc381b1b1744c45c4f917b18c2e246b5d15fb72c63",
       "test_a_failure_to_start_or_finish_never_raises": "96ee4a72bb4371674b5495cfbdd355129923364ecc9025c3441bec7bd6ff3c65",
       "test_start_up_waits_at_most_the_bound_and_the_work_goes_on": "e08c85a17f2e221e5ef301b4a7435a9ff1bb016e6c12dd34988ff840afc0b418",
@@ -5747,7 +5760,7 @@
       "test_an_old_tab_without_a_submission_key_receives_containment": "85b5ae6c02fa6e95ff86e443cadbf2a17e89d6f3cff55ee672bf8f9edc9e83d2",
       "attempt_record": "c6eae6a06b17684afa7f5e957a4ca90ca46ab867c8594d0d0845364ddc89b1c2",
       "test_completed_send_replays_exact_bytes_and_charges_once": "4dd010fa2fed7a397b7fa5599ee4dd7354cb68f94d7bade8575eeb7801dc6b3c",
-      "test_replay_is_still_fenced_after_flag_rollback": "49358ee43d187951af3ca461136c5e96895f7b9721cf9732f71173026f95e5c1",
+      "test_replay_is_still_fenced_after_flag_rollback": "c172b5e84cf204155fa5ac15dbf1e0deeec54d6554b2f616da2c6946fe1a7be4",
       "test_unknown_stream_keeps_one_hold_and_no_generated_answer": "7e80de5f5f12836cd347840f3a9502c080fce49d88400b103b0c7127d31fc387",
       "test_quota_fault_rolls_back_money_slot_and_journal_together": "9d7a626f817e3a0454a88ff8ca65a1242189a3255db7c46a844838dcc9eff8fd",
       "test_another_authenticated_subject_cannot_replay": "1af30a912e3c7c340102264d5cbee24c9aff1bd509a66a9cf60ceab404dfa6c3",
@@ -5765,7 +5778,8 @@
       "test_dark_revision_with_missing_environment_remembers_an_enabled_peer": "1f37e8eeb923c35b3f3680ffdc09f81020d0dea38711ac4b9f7c8e2b483200a3",
       "test_final_worker_guard_reads_cutover_set_by_another_revision": "5d69e401feea44f4d73e6735c8f5e4916f5f7e579604727dbadf192456159a8d",
       "test_paid_reading_keeps_its_evidence_checks_and_replays_once": "ec3c68911b690d1c523f7053f9f732158667b072ff82f117f6316c52907c4b40",
-      "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d"
+      "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d",
+      "test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed": "74e89fc9bc978f182c64052925959fc60dc886cd59f8ab0f6c4a9806f028cf38"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
