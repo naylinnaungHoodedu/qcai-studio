@@ -1,0 +1,216 @@
+"""Exercise the per-service rollback freeze exclusively with synthetic deployment history."""
+
+from hashlib import sha1
+from io import StringIO
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+from test_phase12_stage_order import ORDER, SERVICE, TARGET, _record
+
+
+SAMPLES = Path(__file__).resolve().parents[3] / "docs/evaluation/phase12"
+CLEAR = "2026-11-01T000004Z.freeze-clearance"
+
+
+def _event(second, stage="canary", outcome="rolled_back", release=2, service=SERVICE):
+    stamp = f"2026-11-01T00:00:{second:02}Z"
+    document = _record(stage, outcome=outcome, stamp=stamp)
+    entry = document["services"][0]
+    entry["service"] = service
+    for key, row, number in zip(("candidate", "incumbent"), entry["traffic"], (release, 1)):
+        rev = f"{service}-{number:05}-{'new' if key == 'candidate' else 'old'}"
+        entry["stage"][key]["revision"] = row["revision"] = rev
+        row["image_digest"] = row["image_digest"].replace("/qcai-api@", f"/{service}@")
+    return {stamp.replace(":", "") + ".json": json.dumps(document)}
+
+
+def _pin(files):
+    # Independent Git tree encoding, including modes and sorted names.
+    entries = []
+    for name, source in sorted(files.items()):
+        blob = source.encode()
+        oid = sha1(b"blob %d\0" % len(blob) + blob).digest()
+        entries.append(b"100644 " + name.encode() + b"\0" + oid)
+    body = b"".join(entries)
+    return sha1(b"tree %d\0" % len(body) + body).hexdigest()
+
+
+def _cli(monkeypatch, capsys, files, action="canary", service=SERVICE, *, pin=None, extra=None):
+    from scripts import rollout_stage
+
+    packet = {"record_files": files} | (extra or {})
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(packet)))
+    args = ["--check-freeze", "--action", action, "--service", service, "--records-tree", pin or _pin(files)]
+    rc = rollout_stage.main(args)
+    result = json.loads(capsys.readouterr().out)
+    assert rc == int(bool(result["problems"]))
+    assert result["promotion_authorized"] is False
+    return result
+
+
+def _clearing():
+    return {CLEAR: (SAMPLES / CLEAR).read_text(encoding="utf-8")}
+
+
+def test_plan_l_two_consecutive_canary_rollbacks_freeze_new_canaries_until_cleared(monkeypatch, capsys):
+    first, second = _event(1), _event(3, release=3)
+    for files, count in ((first, 1), (second | first, 2), (first | second | _clearing(), 0)):
+        result = _cli(monkeypatch, capsys, files)
+        assert result["consecutive_rollbacks"] == count
+        assert result["frozen"] is (count == 2)
+        assert bool(result["problems"]) is (count == 2)
+
+
+@pytest.mark.parametrize("action", ["rollback", "safe-kill-switch", "fix-forward", "shadow", "internal", "opt-in-cohort"])
+def test_plan_l_a_rollback_is_never_refused_by_the_freeze(monkeypatch, capsys, action):
+    result = _cli(monkeypatch, capsys, {}, action=action, pin="unavailable")
+    assert result["problems"] == [] and result["frozen"] is None
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_freeze_is_per_service_and_latched_until_a_clearance(monkeypatch, capsys, service):
+    other = "qcai-frontend" if service == SERVICE else SERVICE
+    records = _event(1, service=service) | _event(2, service=other) | _event(3, service=service, release=3)
+    records.update(_event(4, "production", "passed", release=4, service=service))
+    assert _cli(monkeypatch, capsys, records, "production", service)["frozen"] is True
+    assert _cli(monkeypatch, capsys, records, "canary", other)["consecutive_rollbacks"] == 1
+
+
+@pytest.mark.parametrize(("stage", "outcome", "expected"), [
+    ("production", "passed", 1), ("canary", "passed", 2), ("production", "held", 2),
+    ("internal", "rolled_back", 2), ("canary", "rolled_back", 3),
+])
+def test_only_a_successful_promotion_breaks_the_pre_freeze_streak(monkeypatch, capsys, stage, outcome, expected):
+    records = _event(1) | _event(2, stage, outcome, release=3) | _event(3, release=4)
+    assert _cli(monkeypatch, capsys, records)["consecutive_rollbacks"] == expected
+
+
+def test_repeat_snapshots_count_once_and_a_restarted_attempt_can_count_again(monkeypatch, capsys):
+    both = _event(1) | _event(2)
+    assert _cli(monkeypatch, capsys, both)["consecutive_rollbacks"] == 1
+    retry = both | _event(3, "shadow", "passed") | _event(4)
+    assert _cli(monkeypatch, capsys, retry)["frozen"] is True
+
+
+@pytest.mark.parametrize("outcome", ["passed", "held"])
+def test_an_observed_new_ten_percent_split_proves_a_second_attempt(monkeypatch, capsys, outcome):
+    name, text = next(iter(_event(2, "canary", "passed").items()))
+    stage = json.loads(text)
+    stage["services"][0]["stage"]["outcome"] = outcome
+    records = _event(1) | {name: json.dumps(stage)} | _event(3)
+    assert _cli(monkeypatch, capsys, records)["frozen"] is True
+
+
+def test_inconclusive_rollback_counts_and_stale_clearance_cannot_clear_a_later_rollback(monkeypatch, capsys):
+    first = _event(1)
+    name, text = next(iter(_event(3, release=3).items()))
+    stage = json.loads(text)
+    stage["services"][0]["stage"]["reason"] = "inconclusive_soak"
+    history = first | {name: json.dumps(stage)}
+    assert _cli(monkeypatch, capsys, history)["trigger_record"] == name
+    later = _event(5, release=4)
+    old_clear = json.loads(_clearing()[CLEAR])
+    old_clear["recorded_utc"] = "2026-11-01T00:00:06Z"
+    history.update(later | {CLEAR.replace("04Z", "06Z"): json.dumps(old_clear)})
+    assert _cli(monkeypatch, capsys, history)["trigger_record"] == next(iter(later))
+
+
+def test_legacy_records_are_readable_but_cannot_break_a_streak(monkeypatch, capsys):
+    legacy = {"recorded_utc": "2026-11-01T00:00:02Z", "services": [{"service": SERVICE}]}
+    base = _event(1) | _event(3, release=3)
+    for version in (1, 2, 3):
+        history = base | {"2026-11-01T000002Z.json": json.dumps(legacy | {"record_version": version})}
+        assert _cli(monkeypatch, capsys, history)["frozen"] is True
+
+
+def test_a_refused_attempt_cannot_change_or_poison_later_deployment_history(monkeypatch, capsys):
+    name, source = next(iter(_event(2, "production", "passed", release=4).items()))
+    refused = json.loads(source) | {"kind": "refused_attempt", "ok": False}
+    files = _event(1) | {name: json.dumps(refused)} | _event(3, release=3)
+    result = _cli(monkeypatch, capsys, files)
+    assert result["frozen"] is True and result["consecutive_rollbacks"] == 2
+
+
+def test_an_unattributable_stage_cannot_be_counted_as_no_rollback(monkeypatch, capsys):
+    name, source = next(iter(_event(2).items()))
+    row = json.loads(source)
+    del row["services"][0]["service"]
+    result = _cli(monkeypatch, capsys, _event(1) | {name: json.dumps(row)})
+    assert result["problems"] and result["frozen"] is None
+
+
+def test_unfrozen_canary_entry_still_requires_the_ladder_in_the_trusted_history(monkeypatch, capsys):
+    from scripts import rollout_stage
+
+    complete = {}
+    for index, stage in enumerate(ORDER[:3], 1):
+        complete.update(_event(index, stage, "passed"))
+    claim = [json.loads(s) for s in complete.values()]
+    for files, expected in ((complete, 0), (_event(1, "shadow", "passed"), 1)):
+        monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files, "stage_records": claim})))
+        args = ["--check-stage-order", "--stage", "canary", "--service", SERVICE, "--environment", "development",
+                "--revision", TARGET["revision"], "--commit", TARGET["commit"], "--digest", TARGET["digest"],
+                "--records-tree", _pin(files)]
+        assert rollout_stage.main(args) == expected
+        result = json.loads(capsys.readouterr().out)
+        assert not result["freeze"]["frozen"] and result["promotion_authorized"] is False
+
+
+@pytest.mark.parametrize("fault", ["omit", "edit", "rename", "packet_pin", "duplicate_json", "future", "bad_traffic"])
+def test_untrustworthy_freeze_history_holds(monkeypatch, capsys, fault):
+    files = _event(1, "production", "passed")
+    name, source = next(iter(files.items()))
+    pin = _pin(files)
+    if fault == "omit":
+        files.clear()
+    elif fault == "edit":
+        files[name] += " "
+    elif fault == "rename":
+        files = {name.replace("01Z", "02Z"): source}
+    elif fault == "packet_pin":
+        pin = "missing"
+    elif fault == "duplicate_json":
+        files[name] = source.replace('"ok": true', '"ok": false, "ok": true')
+        pin = _pin(files)
+    elif fault == "future":
+        files = {name.replace("2026", "2099"): source.replace("2026", "2099")}
+        pin = _pin(files)
+    else:
+        deployment = json.loads(source)
+        traffic = deployment["services"][0]["traffic"]
+        traffic[0]["percent"], traffic[1]["percent"] = 90, 10
+        files[name] = json.dumps(deployment)
+        pin = _pin(files)
+    assert _cli(monkeypatch, capsys, files, pin=pin, extra={"records_tree": _pin(files)})["problems"]
+
+
+@pytest.mark.parametrize(("field", "value"), [("clears", "2026-11-01T000001Z.json"), ("owner_role", "Reviewer"),
+                                             ("decision", ""), ("recorded_utc", "2026-11-01T00:00:00Z")])
+def test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries(monkeypatch, capsys, field, value):
+    clear = json.loads(_clearing()[CLEAR])
+    clear[field] = value
+    records = _event(1) | _event(3, release=3) | {CLEAR: json.dumps(clear)}
+    assert _cli(monkeypatch, capsys, records)["problems"]
+
+
+def test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary(monkeypatch, capsys):
+    from scripts import rollout_stage
+
+    files = _event(1, release=3) | _event(2, release=4)
+    ladder = []
+    for index, stage in enumerate(ORDER[:3], 3):
+        row = _event(index, stage, "passed")
+        ladder.append(json.loads(next(iter(row.values()))))
+        files.update(row)
+    args = ["--check-stage-order", "--stage", "canary", "--environment", "development", "--service", SERVICE,
+            "--revision", TARGET["revision"], "--commit", TARGET["commit"], "--digest", TARGET["digest"]]
+    for extra in ([], ["--records-tree", _pin(files)]):
+        monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"stage_records": ladder, "record_files": files})))
+        assert rollout_stage.main([*args, *extra]) == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["problems"] and result["promotion_authorized"] is False
+        if extra:
+            assert result["freeze"]["frozen"] is True

@@ -6067,6 +6067,28 @@
       "test_phase12_d29_primary_and_fallback_claims_do_not_supply_verified_outcomes": "21f54c15872ccc4dbbf96a5faa7b821d8292c776ceeeaf9f034a2ad1077ca1f4",
       "test_phase12_unresolved_phase9_skips_hold_the_delivered_chart": "70b93aaf70a8f49fbeb3c0670cb9df5848ed7634cf81c8e220a64010bc3e3eda",
       "test_phase12_combined_result_exposes_the_confirmed_stop_even_if_sli_measurement_fails": "9f4c25aab83ba108544c81472bb2fa278de47159a03f5b17c4492c86bc8ab32e"
+    },
+    "test_phase12_rollback_freeze.py": {
+      "SAMPLES": "d2304e6aa2580eb1da9407f400b8294b10a25a0c0f5dfdccabbd8bf47f3cb34d",
+      "CLEAR": "b71d025ede8dc098159d565e38111ba061514c1ec6b5803d329f6d3350fae733",
+      "_event": "aeea387a61ed49b5fa0bc3680815718fe48e2b7d62ff4f60bd34648da7d12d00",
+      "_pin": "bae28309a70c845a14312f8dfd8b55e4821dd01e9b352ef67046b9ef9cb9ef21",
+      "_cli": "d4cb8ccd60c2e0e2c15de331da8d9c911ab02d31e74eaad595176ae697a54a36",
+      "_clearing": "2ae04d2c339d50e9a91fbe2343a143d45b56f3e1b7ed34871f5fb90b195dbf15",
+      "test_plan_l_two_consecutive_canary_rollbacks_freeze_new_canaries_until_cleared": "d5f979c06cb5b7b0c65e7c680099b8dd7ef15eacc81d38f2dc1a000472542d8f",
+      "test_plan_l_a_rollback_is_never_refused_by_the_freeze": "6f1e166e21e3f4c45cd9185cbd88277858b6f2c2c0a844c8b9a47cb15a60ea9a",
+      "test_freeze_is_per_service_and_latched_until_a_clearance": "be080e8e6c624e87aeee96876694e52752a784ada95f4a75fa19a2da4bd6928f",
+      "test_only_a_successful_promotion_breaks_the_pre_freeze_streak": "2001ff8f1def1ba1a8c1f3bd5ec7aa21c23e8f51dc305c1fb52fc7fa4b51847b",
+      "test_repeat_snapshots_count_once_and_a_restarted_attempt_can_count_again": "1277277dd178bd0d71c7b6b49dafe8e35834f20b60632728b92346f6eb1fd265",
+      "test_an_observed_new_ten_percent_split_proves_a_second_attempt": "d103fe003f40d36cb8ca96e9d2bc1b7d903c980e96d1ad014da6cf387bc8cd15",
+      "test_inconclusive_rollback_counts_and_stale_clearance_cannot_clear_a_later_rollback": "84ab8cdacfa2bc1065ed06cbd9be23d4e039273a4d35bdc0796df2276c7cc2a8",
+      "test_legacy_records_are_readable_but_cannot_break_a_streak": "b8634d4fc9be2fb3e69db2eeb5adc381afba3f07ad70fd15589d36cbee99447c",
+      "test_unfrozen_canary_entry_still_requires_the_ladder_in_the_trusted_history": "257f11a0a03e48c9d071ea0925e808a4abc9b9f4325d9e33570311242af2ed19",
+      "test_untrustworthy_freeze_history_holds": "6937ba23b53e8c1219fb58182ca3a8dfc504586aaccd450c174052742c9f4cc0",
+      "test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries": "a3baca9aee3d7a20e9a86a1e407d8b32d2dc8cbf3fae65c53a1b224971e89885",
+      "test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary": "d4e34458f983f1a99a611999e71f799b376bfc07bc3d3b1041c63ad5fc07fdc0",
+      "test_a_refused_attempt_cannot_change_or_poison_later_deployment_history": "ab2ce164d7758a55cb197f6c3bff2369161dc9fd810ba81de2bd3403817d71d6",
+      "test_an_unattributable_stage_cannot_be_counted_as_no_rollback": "d1301241182b9c91a5d4a31a59356ea5ad9c1ae6b422f4bfc480472277b8d8ac"
     }
   },
   "removed_on_main": [],

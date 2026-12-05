@@ -1,0 +1,8 @@
+{
+  "kind": "canary_freeze_clearance",
+  "recorded_utc": "2026-11-01T00:00:04Z",
+  "service": "qcai-api",
+  "owner_role": "Platform Owner",
+  "decision": "synthetic-fixture-only",
+  "clears": "2026-11-01T000003Z.json"
+}
