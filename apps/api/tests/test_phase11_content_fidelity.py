@@ -1504,14 +1504,20 @@ def _git_11b(*args: str, root: Path = REPO_ROOT):
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=120)
 
 
-def _pull_request_base_11b(root: Path = REPO_ROOT) -> tuple[str | None, str]:
-    """The base commit of a pull-request run (GITHUB_BASE_REF set and the base fetched with history shared with HEAD), or
-    None and why the comparison is skipped (D6-02)."""
+def _pull_request_base_11b(root: Path = REPO_ROOT, branch: str | None = None) -> tuple[str | None, str]:
+    """The base commit of a pull-request run of 11-B's own branch (GITHUB_BASE_REF set, the head 11-B's branch, and the
+    base fetched with history shared with HEAD), or None and why the comparison is skipped (D6-02). The record is 11-B's
+    alone: a later slice's pull request changes other files, so its run is never compared with it (D6-04)."""
     import os
 
+    branch = branch or _record_11b()["branch"]
     name = os.environ.get("GITHUB_BASE_REF", "")
     if not name:
         return None, "GITHUB_BASE_REF is not set: not a pull-request run, so the record is not compared with git"
+    # On GitHub's merge ref HEAD is detached and GITHUB_HEAD_REF names the pull request's branch; elsewhere the checkout's.
+    head = os.environ.get("GITHUB_HEAD_REF", "") or _git_11b("symbolic-ref", "--quiet", "--short", "HEAD", root=root).stdout.strip()
+    if head != branch:
+        return None, f"the head is {head or 'a detached commit'}, not {branch}: the record is that branch's, so it is not compared"
     for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}"):
         found = _git_11b("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", root=root)
         if found.returncode == 0:
@@ -1522,8 +1528,8 @@ def _pull_request_base_11b(root: Path = REPO_ROOT) -> tuple[str | None, str]:
 
 
 def test_the_record_comparison_runs_only_where_the_base_is_fetched_and_says_why_not(tmp_path, monkeypatch):
-    # D6-02: no GITHUB_BASE_REF, a base not fetched and a shallow checkout each skip with their reason; a fetched base
-    # with shared history is compared.
+    # D6-02: no GITHUB_BASE_REF, a base not fetched, a shallow checkout and a head that is not the record's branch (a
+    # later slice's pull request, D6-04) each skip with their reason; a fetched base with shared history is compared.
     import os
     import subprocess
 
@@ -1559,12 +1565,26 @@ def test_the_record_comparison_runs_only_where_the_base_is_fetched_and_says_why_
     git(tmp_path, "clone", "-q", "-b", "feature", origin.as_uri(), str(full))
     git(tmp_path, "clone", "-q", "--depth", "1", "--no-single-branch", "-b", "feature", origin.as_uri(), str(shallow))
     monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
-    assert _pull_request_base_11b(full) == (None, "GITHUB_BASE_REF is not set: not a pull-request run, so the record is not compared with git")
+    monkeypatch.delenv("GITHUB_HEAD_REF", raising=False)
+    assert _pull_request_base_11b(full, "feature") == (None, "GITHUB_BASE_REF is not set: not a pull-request run, so the record is not compared with git")
     monkeypatch.setenv("GITHUB_BASE_REF", "release")
-    assert _pull_request_base_11b(full) == (None, "the base release is not fetched in this checkout: not compared")
+    assert _pull_request_base_11b(full, "feature") == (None, "the base release is not fetched in this checkout: not compared")
     monkeypatch.setenv("GITHUB_BASE_REF", "main")
-    assert _pull_request_base_11b(shallow)[0] is None and "shallow" in _pull_request_base_11b(shallow)[1]
-    assert _pull_request_base_11b(full) == (git(full, "rev-parse", "origin/main"), "")
+    assert _pull_request_base_11b(shallow, "feature")[0] is None and "shallow" in _pull_request_base_11b(shallow, "feature")[1]
+    assert _pull_request_base_11b(full, "feature") == (git(full, "rev-parse", "origin/main"), "")
+    # A later slice's pull request (D6-04): its head is another branch, named by GITHUB_HEAD_REF on GitHub's detached merge
+    # ref or by the checkout's own branch elsewhere; either way the record is not compared.
+    assert _pull_request_base_11b(full, "slice-11-b") == (
+        None, "the head is feature, not slice-11-b: the record is that branch's, so it is not compared")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "slice-11-c")
+    assert _pull_request_base_11b(full, "feature") == (
+        None, "the head is slice-11-c, not feature: the record is that branch's, so it is not compared")
+    git(full, "checkout", "-q", "--detach")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "feature")
+    assert _pull_request_base_11b(full, "feature") == (git(full, "rev-parse", "origin/main"), "")
+    monkeypatch.delenv("GITHUB_HEAD_REF")
+    assert _pull_request_base_11b(full, "feature") == (
+        None, "the head is a detached commit, not feature: the record is that branch's, so it is not compared")
 
 
 def _git_record_problems_11b(record: dict, listed: list[str], merge_base: str, absent: list[str]) -> list[str]:
@@ -1583,10 +1603,11 @@ def _git_record_problems_11b(record: dict, listed: list[str], merge_base: str, a
 
 
 def test_the_changed_file_record_equals_git_on_a_pull_request_run():
-    # D6-02: on a pull-request run (GITHUB_BASE_REF set, the base fetched with history shared with HEAD) the record's paths
-    # are git's and its merge_comparison_base is git's merge base. On GitHub's merge ref the pull request's head is HEAD's
-    # second parent. Elsewhere (a push run, CI's shallow checkout) it skips and says why. What it cannot prove: a run that
-    # skips compares nothing (the other test checks the record against the spec alone).
+    # D6-02: on a pull-request run of 11-B's own branch (GITHUB_BASE_REF set, the head 11-B's branch, the base fetched
+    # with history shared with HEAD) the record's paths are git's and its merge_comparison_base is git's merge base. On
+    # GitHub's merge ref the pull request's head is HEAD's second parent. Elsewhere (a push run, a later slice's pull
+    # request, CI's checkout, where this step runs at depth 1 before any base is fetched) it skips and says why. What it
+    # cannot prove: a run that skips compares nothing (the other test checks the record against the spec alone).
     import os
 
     base, reason = _pull_request_base_11b()
