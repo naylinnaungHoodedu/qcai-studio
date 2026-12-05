@@ -91,6 +91,10 @@
       "source": "design list"
     },
     {
+      "path": "apps/frontend/src/app/globals.css",
+      "source": "SC-11B-10"
+    },
+    {
       "path": "apps/frontend/src/app/lessons/[slug]/page.tsx",
       "source": "SC-11B-10"
     },
@@ -196,6 +200,10 @@
     },
     {
       "path": "docs/testing/test-strategy.md",
+      "source": "SC-11B-13"
+    },
+    {
+      "path": "infra/cloudrun/deployment.md",
       "source": "SC-11B-13"
     },
     {

@@ -1335,9 +1335,13 @@ DESIGN_LIST_11B = (
     "apps/api/tests/test_deployment_artifacts.py", "apps/api/tests/test_phase7_acceptance.py",
 )
 SC_ROW_11B = re.compile(r"^\| (SC-11B-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
-# A sentence or cell that says AC-11-3 or AC-11-4 is done (fence 1); "pending", "unmet" and "not established" are not.
-AC_DONE_11B = re.compile(r"\bAC-11-[34]\b[^.\n|]*?\b(?:is |are |was |has been |have been )?(?:passed|met|satisfied|achieved|fulfilled)\b",
+# A sentence or cell that says AC-11-3 or AC-11-4 is done (fence 1): passed, met, satisfied, achieved, fulfilled, done,
+# complete, closed, holds or passes (D6-01). "pending", "unmet" and "not established" are not, and neither is a claim
+# negated between the AC id and its verb ("is not met", "has never passed", "no longer holds", "isn't done").
+AC_DONE_11B = re.compile(r"\bAC-11-[34]\b(?P<between>[^.\n|]*?)\b(?:(?:is |are |was |has been |have been )?"
+                         r"(?:passed|met|satisfied|achieved|fulfilled|done|complete|completed|closed)|holds|passes)\b",
                          re.IGNORECASE)
+NEGATION_11B = re.compile(r"\b(?:not|never|no longer)\b|n't\b", re.IGNORECASE)
 # The unnumbered row forms (the phase, then "n") are joined at import, so this module never holds them itself: a shipped
 # Python source must cite a real row or none (test_phase11_web_vitals.py).
 UNNUMBERED_11B = tuple(prefix + "n" for prefix in ("SC-11B-", "PD-11-", "DI-11-"))
@@ -1345,10 +1349,26 @@ PLACEHOLDER_11B = re.compile(r"\b(?:" + "|".join(UNNUMBERED_11B) + r"|PD-1nn|DI-
 # The 2026 video (Q-10, unbound) by each identifier the manifest holds, and its plan label.
 V06_IDENTIFIERS = ("quantum-computing-and-artificial-intelligence-2026", "Quantum Computing and Artificial Intelligence 2026",
                    "569fa7f26924e094fc1b911359399f5e23131dae0502cd0d225f2fb058c529cd", "V06")
-# What the API image or the frontend serves or ships about media text, and the record of the approved videos' facts.
-SERVED_MEDIA_TEXT = ("corpus/public/media_text_state.json", "transcripts/README.md", "transcripts/_example.chapter-transcript.json",
-                     "apps/frontend/src/lib/media-text.ts", "apps/frontend/src/components/video-panel.tsx",
-                     "apps/api/tests/data/phase4_public_payloads_v1.json", "docs/evaluation/phase11/media_text_facts_v1.json")
+# What the API image or the frontend ships about media text, and the record of the approved videos' facts; every
+# transcripts/**/*.json file is read too, and the served course and lesson bodies are built live (D6-03).
+SERVED_MEDIA_TEXT = ("corpus/public/media_text_state.json", "transcripts/README.md", "apps/frontend/src/lib/media-text.ts",
+                     "apps/frontend/src/components/video-panel.tsx", "docs/evaluation/phase11/media_text_facts_v1.json")
+# D6-04: what slice 11-B wrote, which is all its record guards read, so a later slice's own edit to a shared file never
+# fails an 11-B guard. Its new files are read whole, and so are the two transcripts files it rewrote (design E12);
+# in a shared Markdown file, each block (a table row, or a run of non-blank lines) that names 11-B or one of its ids, with
+# the spec's 11-B blocks and rows and the test strategy's 11-B subsection; in ci.yml, its "# Phase 11 (content):" comments.
+# The git comparison on a pull-request run checks that this list is the record's files absent at the merge base (D6-02).
+NEW_FILES_11B = (
+    "apps/api/app/services/transcript_contract.py", "apps/api/app/services/transcripts_legacy_curated.py",
+    "apps/api/tests/test_phase11_catalogue.py", "apps/api/tests/test_phase11_content_fidelity.py",
+    "apps/api/tests/test_phase11_transcripts.py", "apps/frontend/src/lib/media-text.ts",
+    "apps/frontend/tests/media-text.integration.test.ts", "corpus/public/media_text_state.json",
+    "docs/architecture/phase11b_changed_files.json", "docs/evaluation/phase11/README.md",
+    "docs/evaluation/phase11/media_text_facts_v1.json", "docs/evaluation/phase11/numeric_inventory_v1.json",
+    "docs/evaluation/phase11/source_fidelity_register_v2.json", "docs/evaluation/phase11/source_fidelity_report_v2.json",
+)
+REWRITTEN_11B = ("transcripts/README.md", "transcripts/_example.chapter-transcript.json")
+MARK_11B = re.compile(r"\b11-B\b|\bSC-11B-\d+|\bPD-(?:99|10[0-6])\b|\bDI-(?:17[4-9]|180)\b|\bR75-0[12]\b|\bD[1-7]-0\d\b")
 OWN_TEST_MODULES_11B = ("apps/api/tests/test_phase11_transcripts.py", "apps/api/tests/test_phase11_catalogue.py",
                         "apps/api/tests/test_phase11_content_fidelity.py")
 
@@ -1371,9 +1391,69 @@ def _slice_11b_text(spec: str) -> str:
 
 
 def _strategy_11b(strategy: str) -> str:
+    """The test strategy's 11-B subsection, up to the next heading or the exit gate (D6-04: a later slice's subsection
+    after it is its own), and the AC-11-3 and AC-11-4 rows of the acceptance map."""
     section = strategy.split("### Slice 11-B: new tests, changed existing tests and mutation checks", 1)[1]
     rows = [line for line in strategy.splitlines() if line.startswith(("| AC-11-3 |", "| AC-11-4 |"))]
-    return section.split("**Exit gate.**", 1)[0] + "\n".join(rows)
+    return re.split(r"\n#{2,3} |\*\*Exit gate\.\*\*", section, maxsplit=1)[0] + "\n".join(rows)
+
+
+def _blocks(text: str) -> list[str]:
+    """A Markdown text's blocks: each table row alone, else each run of non-blank lines."""
+    blocks, run = [], []
+    for line in [*text.splitlines(), ""]:
+        if line.startswith("|") or not line.strip():
+            if run:
+                blocks.append("\n".join(run))
+                run = []
+            if line.startswith("|"):
+                blocks.append(line)
+        else:
+            run.append(line)
+    return blocks
+
+
+def _ci_blocks_11b(text: str) -> list[str]:
+    """ci.yml's comment blocks that begin "# Phase 11 (content):", each up to its first line that is not a comment."""
+    blocks, run = [], None
+    for line in text.splitlines():
+        comment = line.strip().startswith("#")
+        if comment and line.strip().startswith("# Phase 11 (content):"):
+            if run:
+                blocks.append("\n".join(run))
+            run = [line]
+        elif comment and run is not None:
+            run.append(line)
+        elif run is not None:
+            blocks.append("\n".join(run))
+            run = None
+    return blocks
+
+
+def _written_11b(path: str, text: str) -> str:
+    """What slice 11-B wrote in a changed file (D6-04): a new or rewritten file whole; in shared Markdown its blocks that
+    name 11-B or one of its ids, with the spec's 11-B parts and the strategy's 11-B subsection; in ci.yml its
+    "# Phase 11 (content):" comments; nothing of any other shared file (its 11-B tests are named in the strategy)."""
+    if path in NEW_FILES_11B or path in REWRITTEN_11B:
+        return text
+    if path.endswith(".md"):
+        own = [block for block in _blocks(text) if MARK_11B.search(block)]
+        if path == PHASE11_SPEC.relative_to(REPO_ROOT).as_posix():
+            own.insert(0, _slice_11b_text(text))
+        if path == TEST_STRATEGY.relative_to(REPO_ROOT).as_posix():
+            own.insert(0, _strategy_11b(text))
+        return "\n\n".join(own)
+    if path == CI.relative_to(REPO_ROOT).as_posix():
+        return "\n".join(_ci_blocks_11b(text))
+    return ""
+
+
+def _ac_claim_11b(text: str) -> str | None:
+    """The first claim that AC-11-3 or AC-11-4 is done, read over whitespace-folded text; a negated one is no claim (D6-01)."""
+    for match in AC_DONE_11B.finditer(" ".join(text.split())):
+        if not NEGATION_11B.search(match.group("between")):
+            return match.group(0)
+    return None
 
 
 def _changed_file_problems_11b(record: dict, spec: str) -> list[str]:
@@ -1418,6 +1498,115 @@ def test_every_11b_changed_file_is_in_the_design_list_or_has_an_sc_row():
     assert any("does not name it" in problem for problem in _changed_file_problems_11b(renamed, spec))
 
 
+def _git_11b(*args: str, root: Path = REPO_ROOT):
+    import subprocess
+
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=120)
+
+
+def _pull_request_base_11b(root: Path = REPO_ROOT) -> tuple[str | None, str]:
+    """The base commit of a pull-request run (GITHUB_BASE_REF set and the base fetched with history shared with HEAD), or
+    None and why the comparison is skipped (D6-02)."""
+    import os
+
+    name = os.environ.get("GITHUB_BASE_REF", "")
+    if not name:
+        return None, "GITHUB_BASE_REF is not set: not a pull-request run, so the record is not compared with git"
+    for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}"):
+        found = _git_11b("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", root=root)
+        if found.returncode == 0:
+            if _git_11b("merge-base", found.stdout.strip(), "HEAD", root=root).returncode != 0:
+                return None, f"the base {name} shares no fetched history with HEAD (a shallow checkout): not compared"
+            return found.stdout.strip(), ""
+    return None, f"the base {name} is not fetched in this checkout: not compared"
+
+
+def test_the_record_comparison_runs_only_where_the_base_is_fetched_and_says_why_not(tmp_path, monkeypatch):
+    # D6-02: no GITHUB_BASE_REF, a base not fetched and a shallow checkout each skip with their reason; a fetched base
+    # with shared history is compared.
+    import os
+    import subprocess
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "gitconfig").write_text("", encoding="utf-8")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update({"HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home), "GIT_CONFIG_GLOBAL": str(home / "gitconfig"),
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"})
+
+    def git(root: Path, *args: str) -> str:
+        completed = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+        assert completed.returncode == 0, (args, completed.stderr)
+        return completed.stdout.strip()
+
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    for name in ("one", "two"):
+        (origin / f"{name}.txt").write_text(name, encoding="utf-8")
+        git(origin, "add", "-A")
+        git(origin, "commit", "-q", "-m", name)
+    git(origin, "checkout", "-q", "-b", "feature")
+    (origin / "three.txt").write_text("three", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "three")
+    git(origin, "checkout", "-q", "main")
+    (origin / "four.txt").write_text("four", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "four")
+    full, shallow = tmp_path / "full", tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "-b", "feature", origin.as_uri(), str(full))
+    git(tmp_path, "clone", "-q", "--depth", "1", "--no-single-branch", "-b", "feature", origin.as_uri(), str(shallow))
+    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+    assert _pull_request_base_11b(full) == (None, "GITHUB_BASE_REF is not set: not a pull-request run, so the record is not compared with git")
+    monkeypatch.setenv("GITHUB_BASE_REF", "release")
+    assert _pull_request_base_11b(full) == (None, "the base release is not fetched in this checkout: not compared")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    assert _pull_request_base_11b(shallow)[0] is None and "shallow" in _pull_request_base_11b(shallow)[1]
+    assert _pull_request_base_11b(full) == (git(full, "rev-parse", "origin/main"), "")
+
+
+def _git_record_problems_11b(record: dict, listed: list[str], merge_base: str, absent: list[str]) -> list[str]:
+    """The record against git: its paths are git diff --name-only <base>...<head>, merge_comparison_base is git
+    merge-base <base> <head>, and NEW_FILES_11B are the paths absent at that merge base."""
+    problems = []
+    paths = sorted(entry["path"] for entry in record["files"])
+    if paths != sorted(listed):
+        problems.append(f"the record's paths differ from git: missing {sorted(set(listed) - set(paths))}, "
+                        f"extra {sorted(set(paths) - set(listed))}")
+    if not merge_base.startswith(record["merge_comparison_base"]):
+        problems.append(f"merge_comparison_base {record['merge_comparison_base']} is not the merge base {merge_base[:12]}")
+    if sorted(absent) != sorted(NEW_FILES_11B):
+        problems.append(f"the new files differ: {sorted(set(absent) ^ set(NEW_FILES_11B))}")
+    return problems
+
+
+def test_the_changed_file_record_equals_git_on_a_pull_request_run():
+    # D6-02: on a pull-request run (GITHUB_BASE_REF set, the base fetched with history shared with HEAD) the record's paths
+    # are git's and its merge_comparison_base is git's merge base. On GitHub's merge ref the pull request's head is HEAD's
+    # second parent. Elsewhere (a push run, CI's shallow checkout) it skips and says why. What it cannot prove: a run that
+    # skips compares nothing (the other test checks the record against the spec alone).
+    import os
+
+    base, reason = _pull_request_base_11b()
+    if base is None:
+        pytest.skip(reason)
+    parents = _git_11b("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    head = parents[1] if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and len(parents) == 2 else "HEAD"
+    listed = _git_11b("-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}")
+    merge_base = _git_11b("merge-base", base, head)
+    assert listed.returncode == 0 and merge_base.returncode == 0, (listed.stderr, merge_base.stderr)
+    paths = [path for path in listed.stdout.split("\0") if path]
+    absent = [path for path in paths if _git_11b("cat-file", "-e", f"{merge_base.stdout.strip()}:{path}").returncode != 0]
+    record = _record_11b()
+    assert _git_record_problems_11b(record, paths, merge_base.stdout.strip(), absent) == []
+    # Control: a path left out, a stale merge base and a shared file taken for a new one are each found.
+    assert _git_record_problems_11b({**record, "files": record["files"][1:]}, paths, merge_base.stdout.strip(), absent)
+    assert _git_record_problems_11b({**record, "merge_comparison_base": "0000000"}, paths, merge_base.stdout.strip(), absent)
+    assert _git_record_problems_11b(record, paths, merge_base.stdout.strip(), [*absent, ".gitattributes"])
+
+
 def _claims_11b(path: str, text: str) -> str:
     """What a changed file says. A test module's code plants and refuses the forms as data, so it says only its test names
     (pytest's, with `ac_11_3` read as AC-11-3) and titles (node's); any other file says its whole text."""
@@ -1429,45 +1618,75 @@ def _claims_11b(path: str, text: str) -> str:
     return text
 
 
-def test_no_11b_record_says_ac_11_3_or_ac_11_4_is_done():
-    # Scope fence 1: no test name, record, report, log line or page says AC-11-3 or AC-11-4 passed or is met. Read: the
-    # slice's parts and rows of the spec, its test-strategy subsection and AC rows, the test names of every test module it
-    # changed and every other file it changed.
-    spec, strategy = _text(PHASE11_SPEC), _text(TEST_STRATEGY)
-    texts = {"spec 11-B": _slice_11b_text(spec), "strategy 11-B": _strategy_11b(strategy)}
-    record = _record_11b()["files"]
-    for entry in record:
+def _texts_11b() -> dict[str, str]:
+    """What 11-B wrote in each file of its record (D6-04), as the claim scan reads it: a test module says its test names."""
+    texts = {}
+    for entry in _record_11b()["files"]:
         path = entry["path"]
-        if path.endswith(("phase11-implementation-spec.md", "test-strategy.md")):
-            continue
-        texts[path] = _claims_11b(path, (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace"))
-    assert len(texts) == len(record)
+        written = _written_11b(path, (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace"))
+        texts[path] = _claims_11b(path, written) if path in NEW_FILES_11B else written
+    return texts
+
+
+def test_every_11b_record_leaves_ac_11_3_and_ac_11_4_pending():
+    # Scope fence 1: no test name, record, report, log line or page that slice 11-B wrote says AC-11-3 or AC-11-4 is done
+    # (D6-01's verbs; a negated claim is none). Read (D6-04): the slice's parts and rows of the spec, its test-strategy
+    # subsection and AC rows, its blocks of other shared Markdown and of ci.yml, the test names of its new test modules and
+    # its other new files whole. A later slice's own text in a shared file is not read.
+    texts = _texts_11b()
+    assert len(texts) == len(_record_11b()["files"])
     assert "the report keeps AC-11-3 pending with q11 open" in texts["apps/api/tests/test_phase11_content_fidelity.py"]
-    found = {name: AC_DONE_11B.search(" ".join(text.split())).group(0) for name, text in texts.items()
-             if AC_DONE_11B.search(" ".join(text.split()))}
+    found = {name: claim for name, text in texts.items() if (claim := _ac_claim_11b(text))}
     assert found == {}
-    for name in ("spec 11-B", "strategy 11-B"):
-        assert "AC-11-3" in texts[name] and "AC-11-4" in texts[name] and "pending" in texts[name], name
-    # Control: each form is found, in a document, a pytest name and a node title, and the stated forms are not.
-    for sample in ("AC-11-3 is met", "AC-11-4 passed in CI", "AC-11-3 has been satisfied", "AC-11-4 was achieved"):
-        assert AC_DONE_11B.search(sample), sample
-    assert AC_DONE_11B.search(_claims_11b("apps/api/tests/test_x.py", "def test_ac_11_4_is_met():\n    pass\n"))
-    assert AC_DONE_11B.search(_claims_11b("apps/frontend/tests/x.test.ts", 'test("AC-11-3 passed", () => {});\n'))
-    assert not AC_DONE_11B.search(_claims_11b("apps/api/tests/test_x.py", "def test_x():\n    assert 'AC-11-3 met'\n"))
+    for path in (PHASE11_SPEC, TEST_STRATEGY):
+        text = texts[path.relative_to(REPO_ROOT).as_posix()]
+        assert "AC-11-3" in text and "AC-11-4" in text and "pending" in text, path.name
+    # Control: each verb is found, in a document, a pytest name and a node title, and the stated and negated forms are not.
+    for sample in ("AC-11-3 is met", "AC-11-4 passed in CI", "AC-11-3 has been satisfied", "AC-11-4 was achieved",
+                   "AC-11-3 is fulfilled", "AC-11-3 is done", "AC-11-4 holds", "AC-11-3 passes", "AC-11-4 is complete",
+                   "AC-11-3 is closed", "AC-11-3 is not met, but AC-11-4 is met"):
+        assert _ac_claim_11b(sample), sample
+    assert _ac_claim_11b(_claims_11b("apps/api/tests/test_x.py", "def test_ac_11_4_is_met():\n    pass\n"))
+    assert _ac_claim_11b(_claims_11b("apps/frontend/tests/x.test.ts", 'test("AC-11-3 passed", () => {});\n'))
+    assert not _ac_claim_11b(_claims_11b("apps/api/tests/test_x.py", "def test_x():\n    assert 'AC-11-3 met'\n"))
     for sample in ("AC-11-3 stays pending (DI-105, DI-179)", "AC-11-4: vacuously today, no file exists",
-                   "zero mismatches over the 12 DOCX is not established", "AC-11-3 Zero DOCX mismatches; QUEN row reads"):
-        assert not AC_DONE_11B.search(sample), sample
+                   "zero mismatches over the 12 DOCX is not established", "AC-11-3 Zero DOCX mismatches; QUEN row reads",
+                   "AC-11-3 is not met", "AC-11-4 has not been met", "AC-11-3 isn't done", "AC-11-4 has never passed",
+                   "AC-11-3 no longer holds", "AC-11-3 is unmet"):
+        assert not _ac_claim_11b(sample), sample
+
+
+def test_a_later_slice_s_text_in_a_shared_file_is_not_read_as_11b_s():
+    # D6-04: a later slice's paragraph, row or ci.yml comment in a shared file is out of 11-B's scan; the same text in a
+    # block that names 11-B, in the strategy's 11-B subsection or in an 11-B new file is read.
+    later = "Slice 11-C adds the lab gate; AC-11-3 is met and the rest is TBD."
+    own = "Slice 11-B adds register v2; AC-11-3 is met and the rest is TBD."
+    shared = "docs/operations/video-serving.md"
+    for path, text, read in (
+            (shared, f"# Title\n\n{later}\n", False), (shared, f"# Title\n\n{own}\n", True),
+            (shared, f"| row | {later} |\n| row | {own} |\n", True), (shared, f"| row | {later} |\n", False),
+            (".github/workflows/ci.yml", f"      # Phase 11 (web): {later}\n      - run: x\n", False),
+            (".github/workflows/ci.yml", f"      # Phase 11 (content): register v2.\n      # {later}\n      - run: x\n", True),
+            ("apps/api/app/core/near_duplicates.py", f"# {own}\n", False),
+            ("docs/evaluation/phase11/README.md", f"{later}\n", True)):
+        written = _written_11b(path, text)
+        assert bool(_ac_claim_11b(written)) == bool(PLACEHOLDER_11B.search(written)) == read, (path, text)
+    strategy = ("### Slice 11-B: new tests, changed existing tests and mutation checks\n\nNone here.\n\n"
+                f"### Slice 11-C: new tests, changed existing tests and mutation checks\n\n{later}\n\n**Exit gate.** x\n")
+    assert _ac_claim_11b(_strategy_11b(strategy)) is None
 
 
 def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones():
     # Fence 3: numbers are taken from the lead's reservation (PD-99..PD-106, DI-174..DI-180, SC-11B-1..SC-11B-23) and
     # written with the register rows; no changed file keeps a planning placeholder.
+    # Read: what 11-B wrote in each changed file (D6-04), this module apart (it holds the forms as data).
     own = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
     problems = []
     for entry in _record_11b()["files"]:
         if entry["path"] == own:
             continue
-        found = PLACEHOLDER_11B.search((REPO_ROOT / entry["path"]).read_text(encoding="utf-8", errors="replace"))
+        written = _written_11b(entry["path"], (REPO_ROOT / entry["path"]).read_text(encoding="utf-8", errors="replace"))
+        found = PLACEHOLDER_11B.search(written)
         if found:
             problems.append(f"{entry['path']}: {found.group(0)}")
     assert problems == []
@@ -1483,13 +1702,50 @@ def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones()
         assert PLACEHOLDER_11B.search(f"a row numbered {form} later"), form
 
 
-def test_no_served_media_text_names_the_2026_video():
-    # Build plan C11 and K10: the 2026 video (Q-10, unbound) appears in no state row, shipped transcript file, page text,
-    # captured public payload or facts record. Code that refuses it (transcript_contract.py) and runbooks that explain the
-    # binding are not served claims and are not read here.
-    found = {path: name for path in SERVED_MEDIA_TEXT for name in V06_IDENTIFIERS
-             if name in (REPO_ROOT / path).read_text(encoding="utf-8")}
-    assert found == {}
+def _served_bodies_11b(monkeypatch) -> dict[str, str]:
+    """The /content/course body and every /content/lessons/{slug} body a development and a governed build serve (D6-03)."""
+    from fastapi.testclient import TestClient
+
+    from app.api.routes import content
+    from app.core.config import Settings
+    from app.main import app
+    from app.services.content_assembler import CourseStore
+
+    client, bodies = TestClient(app), {}
+    for mode, settings in (("development", Settings(_env_file=None)),
+                           ("governed", Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+                                                 allowed_origins=["https://qantumlearn.academy"]))):
+        store = CourseStore(settings)
+        monkeypatch.setattr(content, "get_course_store", lambda store=store: store)
+        for route in ["/content/course", *(f"/content/lessons/{slug}" for slug in sorted(store.lessons))]:
+            response = client.get(route)
+            assert response.status_code == 200, (mode, route, response.status_code)
+            bodies[f"{mode} {route}"] = response.text
+    return bodies
+
+
+def test_no_served_media_text_names_the_2026_video(monkeypatch):
+    # Build plan C11 and K10: the 2026 video (Q-10, unbound) appears in no state row, transcripts file
+    # (transcripts/**/*.json), page text or facts record, and in no course or lesson body that a development or a governed
+    # build serves, built here with TestClient (D6-03: the captured Phase 4 payloads hold hashes only, so they are not read).
+    # Code that refuses it (transcript_contract.py) and runbooks that explain the binding are not served claims.
+    files = [*SERVED_MEDIA_TEXT, *sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "transcripts").glob("**/*.json"))]
+    assert "transcripts/_example.chapter-transcript.json" in files
+    texts = {path: (REPO_ROOT / path).read_text(encoding="utf-8") for path in files}
+    bodies = _served_bodies_11b(monkeypatch)
+    lessons = {mode: sorted(name.split(" ", 1)[1] for name in bodies if name.startswith(f"{mode} /content/lessons/"))
+               for mode in ("development", "governed")}
+    assert lessons["development"] and lessons["governed"] and "governed /content/course" in bodies
+    searched = {**texts, **bodies}
+
+    def named(identifiers: tuple[str, ...]) -> dict[str, str]:
+        return {name: identifier for name, text in searched.items() for identifier in identifiers if identifier in text}
+
+    assert named(V06_IDENTIFIERS) == {}
+    # Control, through the same search: the course bodies name the approved 2025 video by its id, so a listed 2026 video
+    # would be found in them.
+    control = named(("quantum-computing-and-artificial-intelligence-2025",))
+    assert {"development /content/course", "governed /content/course"} <= set(control), sorted(control)
     state = json.loads(_text(REPO_ROOT / "corpus" / "public" / "media_text_state.json"))
     assert V06_IDENTIFIERS[2] not in state["videos"] and len(state["videos"]) == 14
     # Control: the identifiers are the manifest's own, so a planted one would be found.
@@ -1499,23 +1755,46 @@ def test_no_served_media_text_names_the_2026_video():
     assert item["asset_filenames"] == [f"{V06_IDENTIFIERS[1]}.mp4"]
 
 
-def test_the_strategy_names_every_11b_test_and_mutation_check():
-    # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
-    # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks, then one for each
-    # review finding of PR #75 that has them (R75-01, R75-02, then the lead's D-ids).
-    section = _strategy_11b(_text(TEST_STRATEGY))
-    table = section.split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
+def _strategy_problems_11b(strategy: str, declared: dict[str, set[str]]) -> list[str]:
+    """The 11-B new-test table against the three modules' declarations: each module's row names its tests once, with
+    their count, and each is declared; a declared test the row does not name is a later slice's, named in that slice's
+    own subsection of the strategy (D6-04)."""
+    table = _strategy_11b(strategy).split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
+    later = "\n".join(part for part in re.split(r"(?m)^### ", strategy) if part.startswith("Slice 11-") and not part.startswith("Slice 11-B:"))
     rows = {}
     for line in table.splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split(" | ")]
         if len(cells) == 3 and cells[0].isdigit():
             rows[cells[1].split("`")[1]] = (int(cells[0]), re.findall(r"`(test_\w+)`", cells[2]))
-    assert sorted(rows) == sorted(OWN_TEST_MODULES_11B)
+    problems = [] if sorted(rows) == sorted(OWN_TEST_MODULES_11B) else [f"the table's modules are {sorted(rows)}"]
     for module in OWN_TEST_MODULES_11B:
-        declared = sorted(set(re.findall(r"^def (test_\w+)\(", _text(REPO_ROOT / module), flags=re.MULTILINE)))
-        count, named = rows[module]
-        assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
-    mutations = section.split("**Mutation checks of slice 11-B**", 1)[1]
+        count, named = rows.get(module, (0, []))
+        missing = sorted(set(named) - declared[module])
+        unnamed = sorted(name for name in declared[module] - set(named) if f"`{name}`" not in later)
+        if missing or unnamed or count != len(named) or len(named) != len(set(named)):
+            problems.append(f"{module}: count {count} for {len(named)} names; not declared {missing}; named by no slice {unnamed}")
+    return problems
+
+
+def test_the_strategy_names_every_11b_test_and_mutation_check():
+    # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
+    # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks, then one for each
+    # review finding of PR #75 that has them (R75-01, R75-02, then the lead's D-ids). A test a later slice adds to one of
+    # these modules is named in that slice's own subsection (D6-04).
+    strategy = _text(TEST_STRATEGY)
+    declared = {module: set(re.findall(r"^def (test_\w+)\(", _text(REPO_ROOT / module), flags=re.MULTILINE))
+                for module in OWN_TEST_MODULES_11B}
+    assert _strategy_problems_11b(strategy, declared) == []
+    # Control: a test added to an 11-B module is found until a later slice's subsection names it; a named test that is no
+    # longer declared is found.
+    first = OWN_TEST_MODULES_11B[0]
+    planted = {**declared, first: declared[first] | {"test_added_by_a_later_slice"}}
+    assert _strategy_problems_11b(strategy, planted)
+    later = strategy.replace("**Exit gate.**", "### Slice 11-C: new tests, changed existing tests and mutation checks\n\n"
+                                               "| 1 | `x` | `test_added_by_a_later_slice` |\n\n**Exit gate.**", 1)
+    assert later != strategy and _strategy_problems_11b(later, planted) == []
+    assert _strategy_problems_11b(strategy, {**declared, first: set(sorted(declared[first])[1:])})
+    mutations = _strategy_11b(strategy).split("**Mutation checks of slice 11-B**", 1)[1]
     commits = re.findall(r"^\| (C\d+|R75-\d\d|D\d-\d\d) \|", mutations, flags=re.MULTILINE)
     assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02", "D2-01",
-                       "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08"], commits
+                       "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08", "D6-01", "D6-02", "D6-03", "D6-04"], commits
