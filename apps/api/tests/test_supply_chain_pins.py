@@ -1714,7 +1714,7 @@ def test_image_installs_only_from_the_lock_with_require_hashes():
                 assert run == LOCK_INSTALL and PIP_CHECK in runs[index + 1:], (name, run)
                 installing.add(name)
     assert installing == {"ci.yml:api-and-evaluation", "ci.yml:api-image-boundary-scan", "ci.yml:api-postgres-driver",
-                          "ci.yml:release-artifacts"}
+                          "ci.yml:frontend-browser", "ci.yml:release-artifacts"}
     # Controls: the image as it was before the lock, the lock without pip check, and the lock beside requirements.txt.
     tail = "ARG GIT_SHA=unknown\n"
     before = "COPY apps/api/requirements.txt ./requirements.txt\nRUN pip install --no-cache-dir -r requirements.txt\n"
@@ -2168,4 +2168,5 @@ def test_every_workflow_installs_one_pinned_pip():
     assert found, "no job installs pip"
     assert {command for _path, _name, command in found} == {f"pip install {PIP_PIN}"}, found
     jobs = {name for path, name, _command in found if path == "ci.yml"}
-    assert jobs == {"api-and-evaluation", "api-image-boundary-scan", "api-postgres-driver", "requirements-lock", "release-artifacts"}
+    assert jobs == {"api-and-evaluation", "api-image-boundary-scan", "api-postgres-driver", "frontend-browser", "requirements-lock",
+                    "release-artifacts"}
