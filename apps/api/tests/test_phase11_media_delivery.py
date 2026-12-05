@@ -326,7 +326,7 @@ def test_a_withdrawn_object_is_removed_never_uploaded_and_an_approved_withdrawn_
     # A withdrawals file that is not the PD-116 shape refuses too (one parser, app.core.withdrawals).
     media.withdrawals.write_text(json.dumps([{"item_id": media.ids["D"]}]), encoding="utf-8")
     code, out, err = _stage(media, capsys, "--staging", str(media.staging))
-    assert (code, out) == (1, "") and "withdrawals.json" in err
+    assert (code, out) == (1, "") and err.count("withdrawals.json") == 1  # named once, by the parser
 
 
 def test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_item(media, capsys):

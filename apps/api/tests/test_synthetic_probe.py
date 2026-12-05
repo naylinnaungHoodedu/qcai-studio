@@ -1,8 +1,9 @@
 """The external synthetic probe, offline (Phase 11 design E20; plan Phase 11 I and exit P). Real runs: the workflow.
 
 Per-host checks (M 5.10): the API host's /health and /ready (status, commit, governance_enforced, source_assets equal to
-source_assets_approved) and the frontend host's /health and /ready (status, api_status), each commit against the newest
-committed deployment record in which every service has one route serving 100% (DI-198: never a split, canary, record).
+source_assets_approved) and the frontend host's /health and /ready (status, api_status), each against the commit its own
+service reported in the newest committed deployment record in which that service has one route serving 100% (DI-198:
+never a split, canary, record; a release of one service leaves the other at its own earlier release).
 A field a host does not report fails as "not yet reported". Read-only GETs only.
 Synthetic responses only; nothing here reaches a network.
 """
@@ -151,8 +152,10 @@ def test_probe_makes_only_get_requests(monkeypatch, tmp_path, capsys):
     ]
     assert all("Cookie" not in request.headers and "Authorization" not in request.headers for request in requests)
     report = json.loads(record.read_text(encoding="utf-8"))
-    # The commit comes from the newest record by name, not from any host.
-    assert (report["ok"], report["commit"], report["record"]) == (True, COMMIT, "2026-11-18T063307Z.json")
+    # Each host's commit comes from its own service's newest release record by name, not from any host.
+    assert report["ok"] is True
+    assert report["commits"] == {"qcai-api": COMMIT, "qcai-frontend": COMMIT}
+    assert report["records"] == {"qcai-api": "2026-11-18T063307Z.json", "qcai-frontend": "2026-11-18T063307Z.json"}
     assert "Every check passed." in summary.read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         probe.fetch(API, "/api/tutor/turns")
@@ -164,6 +167,17 @@ def test_probe_makes_only_get_requests(monkeypatch, tmp_path, capsys):
     errors = capsys.readouterr().err
     assert f"::error title=Synthetic probe::{API} /ready status: reports 'degraded', expected 'ready'" in errors
     assert f"::error title=Synthetic probe::{API} /ready commit: not yet reported" in errors
+
+    # A release of the frontend alone (as deploy/records holds today): the frontend host is checked against its new
+    # commit and the API host against its own earlier release, never against the frontend's (DI-198, SC-11D-31).
+    history = _records(tmp_path / "frontend-only")
+    (history / "2026-11-19T000000Z.json").write_text(
+        json.dumps({"commit": OTHER_COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}), encoding="utf-8")
+    _fake_hosts(monkeypatch, {**bodies, f"{FRONTEND}/health": {**FRONTEND_HEALTH, "commit": OTHER_COMMIT}})
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(history), "--json", str(record)]) == 0
+    report = json.loads(record.read_text(encoding="utf-8"))
+    assert report["commits"] == {"qcai-api": COMMIT, "qcai-frontend": OTHER_COMMIT}
+    assert report["records"] == {"qcai-api": "2026-11-18T063307Z.json", "qcai-frontend": "2026-11-19T000000Z.json"}
 
 
 def test_the_workflow_is_dispatch_only_read_only_and_tag_pinned_like_main():
@@ -200,31 +214,57 @@ def _history(directory: Path, *records: dict) -> Path:
     return directory
 
 
-def test_the_record_is_the_newest_in_which_every_service_has_one_full_route(tmp_path):
-    # DI-198 (P2-12-D-44): a split (canary) record's top-level commit is the incumbent's while the candidate also serves,
-    # so it never names what every host serves. The Phase 12 brief's three split sequences (incumbent OTHER_COMMIT,
-    # candidate COMMIT): two consecutive splits, a split then the candidate at 100%, a split then the incumbent back.
+def test_each_host_is_checked_against_its_own_services_newest_full_route(tmp_path):
+    # DI-198 (P2-12-D-44; SC-11D-31), per service: each host's commit is the one its own service reported in the newest
+    # record in which that service has one route serving 100%. A split (canary) record's top-level commit is the
+    # incumbent's while the candidate also serves, so it is never read for the split service. The Phase 12 brief's three
+    # split sequences (incumbent OTHER_COMMIT, candidate COMMIT, the API split, the frontend at 100% throughout):
     split = _released(OTHER_COMMIT, api=(90, 10))
-    for name, records, expected in (
-        ("two-splits", (_released(OTHER_COMMIT), split, split), ("2026-12-01T000000Z.json", OTHER_COMMIT)),
-        ("promoted", (_released(OTHER_COMMIT), split, _released(COMMIT)), ("2026-12-03T000000Z.json", COMMIT)),
-        ("rolled-back", (_released(OTHER_COMMIT), split, _released(OTHER_COMMIT)), ("2026-12-03T000000Z.json", OTHER_COMMIT)),
+    for name, records, api, frontend in (
+        ("two-splits", (_released(OTHER_COMMIT), split, split), ("2026-12-01T000000Z.json", OTHER_COMMIT),
+         ("2026-12-03T000000Z.json", OTHER_COMMIT)),
+        ("promoted", (_released(OTHER_COMMIT), split, _released(COMMIT)), ("2026-12-03T000000Z.json", COMMIT),
+         ("2026-12-03T000000Z.json", COMMIT)),
+        ("rolled-back", (_released(OTHER_COMMIT), split, _released(OTHER_COMMIT)), ("2026-12-03T000000Z.json", OTHER_COMMIT),
+         ("2026-12-03T000000Z.json", OTHER_COMMIT)),
     ):
-        path, record = probe.latest_record(_history(tmp_path / name, *records))
-        assert (path.name, record["commit"]) == expected, name
-    # Every service the record lists: a split of the frontend alone is skipped too, and a record of one service at 100%
-    # (a release of that service alone) is read.
+        assert probe.release_commits(_history(tmp_path / name, *records)) == {"qcai-api": api, "qcai-frontend": frontend}, name
+    # A release of the frontend alone names the frontend's commit; the API stays at its own earlier release.
+    frontend_only = {"commit": COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}
+    assert probe.release_commits(_history(tmp_path / "frontend-only", _released(OTHER_COMMIT), frontend_only)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-02T000000Z.json", COMMIT)}
+    # A service's own /health, /ready or provenance commit is read before the record's top-level commit.
+    own = _released(COMMIT)
+    own["services"][0]["health"] = {"status": "ok", "commit": OTHER_COMMIT}
+    assert probe.release_commits(_history(tmp_path / "own", own)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", COMMIT)}
+    # A split of the frontend alone is skipped for the frontend only; a record that lists no service, or a service whose
+    # traffic was not read, shows that service nothing serving.
     frontend_split = _released(COMMIT, frontend=(50, 50))
-    one_service = {"commit": COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}
-    assert probe.latest_record(_history(tmp_path / "frontend", _released(OTHER_COMMIT), frontend_split))[1]["commit"] == OTHER_COMMIT
-    assert probe.latest_record(_history(tmp_path / "one", _released(OTHER_COMMIT), one_service))[0].name == "2026-12-02T000000Z.json"
-    # A record that lists no service, or a service whose traffic was not read, shows nothing serving: never read.
+    assert probe.release_commits(_history(tmp_path / "frontend", _released(OTHER_COMMIT), frontend_split)) == {
+        "qcai-api": ("2026-12-02T000000Z.json", COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", OTHER_COMMIT)}
     empty, unread = {"commit": COMMIT, "ok": True, "services": []}, _released(COMMIT, api=())
-    assert probe.latest_record(_history(tmp_path / "unread", _released(OTHER_COMMIT), empty, unread))[1]["commit"] == OTHER_COMMIT
-    # No such record: the probe stops (exit 2), never falling back to the newest file.
-    directory = _history(tmp_path / "none", split, split)
-    with pytest.raises(LookupError, match="every service it lists has one route serving 100%"):
-        probe.latest_record(directory)
-    with pytest.raises(SystemExit) as stopped:
-        probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory)])
-    assert stopped.value.code == 2
+    assert probe.release_commits(_history(tmp_path / "unread", _released(OTHER_COMMIT), empty, unread)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-03T000000Z.json", COMMIT)}
+    # A refused attempt records a refusal, not a release: never read, even with every service at 100%.
+    attempt = {**_released(COMMIT), "kind": "refused_attempt"}
+    assert probe.release_commits(_history(tmp_path / "attempt", _released(OTHER_COMMIT), attempt)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", OTHER_COMMIT)}
+    # latest_record without a service keeps its reading: the newest record in which every service it lists has one route
+    # serving 100% (a one-service record among them); with a service, that service's own newest release.
+    assert probe.latest_record(_history(tmp_path / "every", _released(OTHER_COMMIT), frontend_only))[0].name == "2026-12-02T000000Z.json"
+    assert probe.latest_record(_history(tmp_path / "split-last", _released(OTHER_COMMIT), split))[0].name == "2026-12-01T000000Z.json"
+    assert probe.latest_record(_history(tmp_path / "api", _released(OTHER_COMMIT), frontend_only), "qcai-api")[0].name == (
+        "2026-12-01T000000Z.json")
+    # A service with no such record, or whose record cannot show one commit: the probe stops (exit 2), never falling back
+    # to the newest file.
+    for name, records, message in (
+        ("none", (split, split), "in which qcai-api has one route serving 100%"),
+        ("failed", ({**_released(COMMIT), "ok": False},), "its checks failed"),
+    ):
+        directory = _history(tmp_path / name, *records)
+        with pytest.raises(LookupError, match=message):
+            probe.release_commits(directory)
+        with pytest.raises(SystemExit) as stopped:
+            probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory)])
+        assert stopped.value.code == 2, name

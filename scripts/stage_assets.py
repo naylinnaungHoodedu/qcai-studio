@@ -122,7 +122,7 @@ def load_entries(path: Path) -> list[dict[str, str]]:
     try:
         return load_withdrawals_file(path)
     except WithdrawalsError as error:
-        raise Refused(f"{path.name}: {error}") from error
+        raise Refused(str(error)) from error
 
 
 def withdrawn_hashes(entries: list[dict[str, str]], *manifests: dict) -> set[str]:

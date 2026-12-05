@@ -1,16 +1,19 @@
 """External synthetic probe of the public API and frontend hosts (Phase 11 design E20; plan Phase 11 I and exit P).
 
 Read-only GETs of /health and /ready on each host, and nothing else: no answer-pipeline POST, no learner data, no
-credential, no cookie. The commit each host must report is the commit of the newest committed deployment record
-(deploy/records/, by file name) in which every service it lists has exactly one route serving 100%
-(rollback_by_digest.every_service_released; DI-198): a split (canary) record's top-level commit is the incumbent's while
-the candidate also serves, so it is never read, and with no such record the probe stops (exit 2). The checks are per host (design E20, corrected under G6, M 5.10), because the
+credential, no cookie. Each host is checked against its own service's commit (release_commits): the newest committed
+deployment record (deploy/records/, by file name; refused attempts are not releases) whose entry for that service has
+exactly one route serving 100% (rollback_by_digest.serving_route; DI-198: a split, canary, record is never read), and
+the commit that service reported there (rollback_by_digest.service_commit: its /health, /ready and provenance commits,
+the record's top-level commit only for a passing record whose entry names none). A release of the frontend alone names
+the frontend's commit and leaves the API at its own earlier release. With no such record for a service, or no commit
+for it, the probe stops (exit 2). The checks are per host (design E20, corrected under G6, M 5.10), because the
 frontend's /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts):
 
-  API host       /health commit equals the record's commit;
-                 /ready status is "ready", its commit equals the record's, governance_enforced is true, and
+  API host       /health commit equals the API's commit;
+                 /ready status is "ready", its commit equals the API's, governance_enforced is true, and
                  source_assets equals source_assets_approved (AC-11-5's /ready probe; design E15).
-  frontend host  /health commit (the image's GIT_SHA) equals the record's commit;
+  frontend host  /health commit (the image's GIT_SHA) equals the frontend's commit;
                  /ready status is "ready" and api_status is "ready".
 
 A field a response does not carry is reported "not yet reported" and FAILS the probe; it never passes it. Production
@@ -65,19 +68,39 @@ class Check:
     detail: str
 
 
-def latest_record(directory: Path) -> tuple[Path, dict]:
-    """The newest committed deployment record in which every service it lists has one route serving 100% (file names are
-    the recorded UTC time, so they sort in time order). A split (canary) record is skipped (DI-198). Raises
-    FileNotFoundError with no record at all and LookupError with none of that kind."""
+def latest_record(directory: Path, service: str | None = None) -> tuple[Path, dict]:
+    """The newest committed deployment record (file names are the recorded UTC time, so they sort in time order; a
+    refused attempt records a refusal, not a release) whose entry for `service` has one route serving 100%; without a
+    service, the newest in which every service it lists has one (rollback_by_digest.every_service_released). A split
+    (canary) record, or one whose traffic was not read, is skipped (DI-198). Raises FileNotFoundError with no record at all,
+    LookupError with none of that kind, and RollbackRefused for a record the planner cannot read."""
     paths = sorted(directory.glob("*.json"))
     if not paths:
         raise FileNotFoundError(f"no deployment record in {directory}")
     for path in reversed(paths):
         record = json.loads(path.read_text(encoding="utf-8"))
-        if rollback_by_digest.every_service_released(record):
+        if rollback_by_digest.record_kind(path.name, record) != "deployment":
+            continue
+        if (rollback_by_digest.every_service_released(record) if service is None
+                else rollback_by_digest.serving_route(record, service) is not None):
             return path, record
-    raise LookupError(f"no deployment record in {directory} in which every service it lists has one route serving 100% "
+    which = "every service it lists has" if service is None else f"{service} has"
+    raise LookupError(f"no deployment record in {directory} in which {which} one route serving 100% "
                       "(a split, canary, record is never read: DI-198)")
+
+
+def release_commits(directory: Path) -> dict[str, tuple[str, str]]:
+    """{service: (record name, commit)} for each service in rollback_by_digest.SERVICES: its own newest release record
+    (latest_record with the service) and the commit the service itself reported there (service_commit). Raises
+    FileNotFoundError with no record at all and LookupError when a service has no such record or no one commit in it."""
+    commits = {}
+    for service in rollback_by_digest.SERVICES:
+        try:
+            path, record = latest_record(directory, service)
+            commits[service] = (path.name, rollback_by_digest.service_commit(path.name, record, service))
+        except rollback_by_digest.RollbackRefused as refusal:
+            raise LookupError(str(refusal)) from refusal
+    return commits
 
 
 def fetch(base_url: str, path: str) -> dict:
@@ -160,10 +183,10 @@ def frontend_checks(host: str, health: dict, ready: dict, commit: str) -> list[C
     ]
 
 
-def run_probe(api: str, frontend: str, commit: str) -> list[Check]:
+def run_probe(api: str, frontend: str, api_commit: str, frontend_commit: str) -> list[Check]:
     return [
-        *api_checks(api, fetch(api, "/health"), fetch(api, "/ready"), commit),
-        *frontend_checks(frontend, fetch(frontend, "/health"), fetch(frontend, "/ready"), commit),
+        *api_checks(api, fetch(api, "/health"), fetch(api, "/ready"), api_commit),
+        *frontend_checks(frontend, fetch(frontend, "/health"), fetch(frontend, "/ready"), frontend_commit),
     ]
 
 
@@ -171,7 +194,8 @@ def summary_markdown(report: dict) -> str:
     lines = [
         "## Synthetic probe",
         "",
-        f"Probed {report['probed_utc']} against the commit of `{report['record']}`: `{report['commit']}`.",
+        f"Probed {report['probed_utc']}: the API against `{report['commits']['qcai-api']}` (`{report['records']['qcai-api']}`), "
+        f"the frontend against `{report['commits']['qcai-frontend']}` (`{report['records']['qcai-frontend']}`).",
         "",
         "| Host | Check | Result | Detail |",
         "|---|---|---|---|",
@@ -196,17 +220,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        record_path, record = latest_record(args.records)
-    except (FileNotFoundError, LookupError) as error:
+        releases = release_commits(args.records)
+    except (OSError, ValueError, LookupError) as error:  # FileNotFoundError is an OSError; a JSON error a ValueError
         parser.error(str(error))
-    commit = record.get("commit")
-    if not isinstance(commit, str):
-        parser.error(f"{record_path.name} names no commit")
-    checks = run_probe(args.api, args.frontend, commit)
+    checks = run_probe(args.api, args.frontend, releases["qcai-api"][1], releases["qcai-frontend"][1])
     report = {
         "probed_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "record": record_path.name,
-        "commit": commit,
+        "records": {service: name for service, (name, _commit) in releases.items()},
+        "commits": {service: commit for service, (_name, commit) in releases.items()},
         "checks": [asdict(check) for check in checks],
         "ok": all(check.ok for check in checks),
     }

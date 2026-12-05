@@ -11,8 +11,11 @@ it. The current release is the newest matching record of kind "deployment", whic
 target is the previous release: the newest deployment record before it whose serving image digest for that service differs.
 A release shows one route serving 100% of the service (full_route), so a split (canary) record is never one (DI-198): as
 the newest deployment record it leaves the current release ambiguous (refused), and before it it is skipped and named, so
-after a completed or rolled-back canary the target is the newest single-100% release with another digest. release_pair
-is this one selection; PD-123's retention reads it too (scripts/stage_assets.py, scripts/check_asset_store.py).
+after a completed or rolled-back canary the target is the newest single-100% release with another digest. Only a true
+split is skipped (is_split: some route serving and none at 100%); an entry whose traffic was not read, or with nothing
+serving, is no canary: it stays a candidate target and is refused for its missing digest. A refused attempt whose
+snapshot shows exactly the digests of a skipped split is explained by that split. release_pair is this one selection;
+PD-123's retention reads it too (scripts/stage_assets.py, scripts/check_asset_store.py).
 A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, written with the commit the services were
 serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
 skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
@@ -127,12 +130,19 @@ def serving_route(record: dict, service: str) -> dict | None:
 
 
 def every_service_released(record: dict) -> bool:
-    """True when the record lists a service and every service it lists has one route serving 100% (full_route): the
-    records scripts/synthetic_probe.py reads (DI-198). A split (canary) record's top-level commit is the incumbent's while
-    the candidate also serves, so it never names what every host serves."""
+    """True when the record lists a service and every service it lists has one route serving 100% (full_route):
+    scripts/synthetic_probe.py's latest_record without a service (DI-198). A split (canary) record's top-level commit is
+    the incumbent's while the candidate also serves, so it never names what every host serves."""
     entries = record.get("services")
     return (isinstance(entries, list) and bool(entries)
             and all(isinstance(entry, dict) and full_route(entry) is not None for entry in entries))
+
+
+def is_split(record: dict, service: str) -> bool:
+    """A true split (canary) snapshot of the service: some route serving above 0% and no single route serving 100%
+    (DI-198). Traffic that was not read, or a snapshot with nothing serving, is no split."""
+    entry = _entry(record, service) or {}
+    return full_route(entry) is None and any(int(route.get("percent") or 0) > 0 for route in entry.get("traffic", []))
 
 
 def serving_digest(record: dict, service: str) -> str | None:
@@ -209,22 +219,25 @@ def current_record(records: list[tuple[str, dict]], service: str) -> tuple[int, 
 
 def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
     """The newest deployment record before the current release (current_record) whose serving digest for `service` differs
-    from it, skipping each refused_attempt record (it records a refusal, not a release) and each deployment record without
-    one route serving 100% of the service (a split, canary, record is not a release: DI-198). A skipped split's candidate
-    served beside the incumbent and was never released, so it is not a digest that needs a record of its own."""
+    from it, skipping each refused_attempt record (it records a refusal, not a release) and each deployment record that is
+    a true split of the service (is_split: a canary is not a release, DI-198). A skipped split's candidate served beside
+    the incumbent and was never released, so a refused attempt whose snapshot shows exactly a skipped split's digests is
+    explained by that split; any other digest an attempt shows besides the current and the target needs a record of its
+    own. A record whose traffic was not read, or with nothing serving, is no split: it stays a candidate target."""
     current, current_digest = current_record(records, service)
-    snapshots: dict[str, str] = {}
+    attempts: list[tuple[str, frozenset[str]]] = []
+    splits: set[frozenset[str]] = set()
     for name, record in reversed(records[:current]):
         record_version(name, record)
         if record_kind(name, record) == "refused_attempt":
-            for seen in snapshot_digests(record, service) - {current_digest}:
-                snapshots.setdefault(seen, name)
+            attempts.append((name, frozenset(snapshot_digests(record, service))))
             continue
-        if serving_route(record, service) is None:
+        if is_split(record, service):
+            splits.add(frozenset(snapshot_digests(record, service)))
             continue
         digest = serving_digest(record, service)
         if digest != current_digest:
-            unexplained = [attempt for seen, attempt in snapshots.items() if seen != digest]
+            unexplained = [attempt for attempt, seen in attempts if seen - {current_digest, digest} and seen not in splits]
             if unexplained:
                 raise RollbackRefused(f"the previous release is ambiguous: {unexplained[0]} (a refused attempt) shows a digest of "
                                       f"{service} serving that no deployment record after {name} records")
@@ -239,11 +252,11 @@ def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[
 
 
 def skipped_splits(records: list[tuple[str, dict]], target_name: str, service: str) -> list[str]:
-    """The deployment records after the target without one route serving 100% of `service`, which previous_record skipped
+    """The deployment records after the target that are true splits of `service` (is_split), which previous_record skipped
     (DI-198): the plan names them."""
     names = [name for name, _record in records]
     return [name for name, record in records[names.index(target_name) + 1:]
-            if record_kind(name, record) == "deployment" and serving_route(record, service) is None]
+            if record_kind(name, record) == "deployment" and is_split(record, service)]
 
 
 def scoped_records(records: list[tuple[str, dict]], service: str, project: str, region: str) -> list[tuple[str, dict]]:
@@ -373,7 +386,7 @@ def load_withdrawals(path: Path) -> list[dict]:
     try:
         return load_withdrawals_file(path)
     except WithdrawalsError as error:
-        raise RollbackRefused(f"{path.name}: {error}; a qcai-api rollback needs the withdrawals list") from error
+        raise RollbackRefused(f"{error}; a qcai-api rollback needs the withdrawals list") from error
 
 
 def approved_items(manifest: dict) -> list[dict]:

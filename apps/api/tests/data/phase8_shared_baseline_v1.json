@@ -4876,12 +4876,12 @@
       "_Response": "1946327093181d35545029b4b2809e530b748db2172d9ed3e341de24fecccef1",
       "_fake_hosts": "87adbc1f87138ab54fff1eead91a604be50e3bb9f9de1bb3dd19b6e6d156b65c",
       "_records": "38563f70e1295ca4ca86b18816911d826e95f95628aa59376558402184b7003d",
-      "test_probe_makes_only_get_requests": "ec01013a54d18acf5655a57986665687b04d002c21c0ffbf3d11bca29679317a",
+      "test_probe_makes_only_get_requests": "a347a44a8cda4d4a49465c8b27ce1a8c94ad4a7fc3461fd2f4a62c179f3a63b8",
       "test_the_workflow_is_dispatch_only_read_only_and_tag_pinned_like_main": "4191f238cff9771c5a69b485de00f3acfe2342d3b0199319608ce96408128e39",
       "_entry": "47fd97628c92f1b6df585b3589e37784fdb0f68167ecfd361ff8eab826912404",
       "_released": "f1accd23d8bd943b76d1e43f80dacf032a8a8b6be678a121a308e6df411e6f38",
       "_history": "7b28eab0799941c1e64980f28b719cfdadcd60bdd155a448f48f6501c0eb330a",
-      "test_the_record_is_the_newest_in_which_every_service_has_one_full_route": "39a61535c3f11bb68fee5d83eaadd8ce3d0242c9c942ef5e6b6d421718e3179c"
+      "test_each_host_is_checked_against_its_own_services_newest_full_route": "da8bc34f83c81cbf2205cef15a15f0f4e71296ab204e8b9e7e578f19d79b7bf3"
     },
     "test_rollback_by_digest.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4904,11 +4904,14 @@
       "test_a_pre_v1_api_target_resets_asset_source_before_the_digest_deploy": "ed0ce3321106b990db785baa2fae31802c954879ea6ff8757c34668acfcfc5f3",
       "test_deployment_records_keep_asset_source_for_the_rollback_plan": "d0f357df92eb4a73c6511a4d9925285926b900145a0eb244df0b8d1b09b6c96c",
       "_withdrawals": "b949a2cce9beacb9f5e209e640240bf36fb297bde114a48eacc7b0aebc0cd7c5",
-      "test_a_missing_withdrawals_file_refuses_an_api_plan": "7dbdd432e0811dadb81a2e61c248aeac14d12ccf6c223d9345cb5dc531675efb",
+      "test_a_missing_withdrawals_file_refuses_an_api_plan": "0f46d397497e0c604cc2d5fa59d2e680413d4e1277c2616f8af6d1bcb0f0522c",
       "_split": "8650959a56af4aa5f6aab0371155e9d975ac8dd08706f0bd22178ea0f121fc63",
       "test_a_split_record_is_never_a_release_and_the_target_skips_it": "1c2f469eec918b6629b4699c29ec6d310db6351a3f67817f546a950ad86f0f2b",
       "test_a_split_record_after_paid_request_protection_still_refuses_an_api_plan": "a5eb764889ecd4010fc96899d908d509bc0b56ce6157a936e8e59bef24ba73ea",
-      "test_over_the_committed_records_a_release_is_never_a_split_record": "b507486b42d84374531d546d8a6fbbaf08e9e7fe9fb4c447736862887dac9b40"
+      "test_over_the_committed_records_a_release_is_never_a_split_record": "b507486b42d84374531d546d8a6fbbaf08e9e7fe9fb4c447736862887dac9b40",
+      "_attempt": "f97ff752f70d23ef8e16ea8495d2d2839439ab7a6b5726ea116d05a25f4304f8",
+      "test_a_refused_attempt_taken_mid_canary_is_explained_by_the_split": "cafcde47b2ae078cf35803dc5f549dc0b04c5984e584860ff378d8694a82b365",
+      "test_a_record_whose_traffic_was_not_read_is_no_canary": "965b54b13841b3ccd2295453d692c25a22f282b5ee62af1eca88c5ad9260f24b"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5930,7 +5933,7 @@
       "_withdraw": "720eabfb234439184d96ac2d8ee667c1d8cdf34b4a6485662daa20e5e539bbe2",
       "_stage": "ab47d76c1a88b68a919c5a5a237697af5c8021a0cfeee8c4dcfba19fdd0ec9ff",
       "test_stage_assets_prints_every_write_with_the_mark_and_runs_none": "00980847e5a0fb49c1fddb4b0ae88d85c5233006068c9076831fc6cba0cac3c6",
-      "test_a_withdrawn_object_is_removed_never_uploaded_and_an_approved_withdrawn_item_refuses": "1e9c8cdc3d32354024d7eb1aefa823355530a249e01100d38fbf50e3061a4303",
+      "test_a_withdrawn_object_is_removed_never_uploaded_and_an_approved_withdrawn_item_refuses": "2a1794b0ab01f7436c742a9ae389c8c2a48cd0876bd0fe4906c38d7b91d416ca",
       "test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_item": "654409796a53ac485fb6ab4584102a00e9960b4d01b31c483a69af70f7350bbc",
       "test_stage_assets_refuses_bad_inputs": "209834d83cf89c2e3c44511755ce2ae22cd3303be910272ce99ffc4faa1de094",
       "PASSING_BINDINGS": "cecbd9b9e34c2c38cad3bb7921fb53e8f1b29044f3b148039dee818b713da5b1",

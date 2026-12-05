@@ -99,14 +99,18 @@ def parse_withdrawals(payload: object) -> list[dict[str, str]]:
 
 
 def load_withdrawals_file(path: Path) -> list[dict[str, str]]:
-    """Read and check one withdrawals file; a missing, unreadable or malformed file raises WithdrawalsError."""
+    """Read and check one withdrawals file; a missing, unreadable or malformed file raises WithdrawalsError, whose message
+    names the file once (callers add no name of their own)."""
     if not path.is_file():
         raise WithdrawalsError(f"{path.name} is missing; the withdrawals list is a required governance input")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise WithdrawalsError(f"{path.name} cannot be read ({type(error).__name__})") from error
-    return parse_withdrawals(payload)
+    try:
+        return parse_withdrawals(payload)
+    except WithdrawalsError as error:
+        raise WithdrawalsError(f"{path.name}: {error}") from error
 
 
 def is_listed(item_id: str | None, sha256: str | None, entries: list[dict[str, str]]) -> bool:

@@ -160,8 +160,14 @@ def test_a_missing_withdrawals_file_refuses_an_api_plan(tmp_path, run, capsys):
     code, out, _ = run(tmp_path, [_record(0), _record(1), _record(2)], _manifest(CORPUS[1]))
     assert code == 0 and "none of the 0 listed is approved by the target manifest" in out
     # A missing file is no longer an empty list: a qcai-api plan is refused with no plan printed.
-    with pytest.raises(rollback.RollbackRefused, match="a qcai-api rollback needs the withdrawals list"):
+    with pytest.raises(rollback.RollbackRefused, match="a qcai-api rollback needs the withdrawals list") as refused:
         rollback.load_withdrawals(tmp_path / "absent.json")
+    # The refusal names the file once: the parser names it, missing or malformed, and the planner adds no name of its own.
+    assert str(refused.value).count("absent.json") == 1
+    (tmp_path / "malformed.json").write_text(json.dumps({"schema_version": "1.0", "withdrawals": "x"}), encoding="utf-8")
+    with pytest.raises(rollback.RollbackRefused) as refused:
+        rollback.load_withdrawals(tmp_path / "malformed.json")
+    assert str(refused.value).count("malformed.json") == 1
     directory = _write_records(tmp_path / "missing" / "records", [_record(0), _record(1), _record(2)])
     (tmp_path / "missing" / "manifest.json").write_text(json.dumps(_manifest(CORPUS[1])), encoding="utf-8")
     common = ["--records", str(directory), "--withdrawals", str(tmp_path / "missing" / "absent.json")]
@@ -283,6 +289,54 @@ def test_a_split_record_is_never_a_release_and_the_target_skips_it(tmp_path, run
     records = [(f"{number}.json", record) for number, record in enumerate([_record(0), _record(1), _split(1, 2), _record(1)])]
     (current, _), (previous, _) = rollback.release_pair(records, "qcai-api")
     assert (current, previous) == ("3.json", "0.json")
+
+
+def _attempt(incumbent: int, candidate: int | None = None) -> dict:
+    """A refused_attempt record (slice 11-E) whose traffic snapshot shows the incumbent's release alone, or the split of
+    _split(incumbent, candidate) when a candidate is given (an attempt recorded while a canary served)."""
+    record = _record(incumbent) if candidate is None else _split(incumbent, candidate)
+    return {**record, "kind": "refused_attempt"}
+
+
+def test_a_refused_attempt_taken_mid_canary_is_explained_by_the_split(tmp_path, run):
+    # DI-198 (P2-12-D-44): the Phase 12 brief's sequence 3 (a split, then the incumbent back at 100%) with a refused
+    # attempt recorded while the canary served, before or after the split record. Its snapshot shows exactly the split's
+    # digests, and the candidate served beside the incumbent and was never released, so the split explains it.
+    for order, history in (("attempt-first", [_record(0), _record(1), _attempt(1, 2), _split(1, 2), _record(1)]),
+                           ("split-first", [_record(0), _record(1), _split(1, 2), _attempt(1, 2), _record(1)])):
+        code, out, err = run(tmp_path / order, history, _manifest(CORPUS[0]))
+        assert (code, err) == (0, ""), (order, err)
+        assert "target 2026-11-10T000000Z.json" in out and f"{IMAGE}@{DIGESTS[0]}" in out and DIGESTS[2] not in out, order
+    # An attempt that shows the candidate alone at 100%, which no deployment record released, is no split's: refused.
+    code, out, err = run(tmp_path / "unrecorded", [_record(0), _record(1), _split(1, 2), _attempt(2), _record(1)],
+                         _manifest(CORPUS[0]))
+    assert (code, out) == (1, "")
+    assert ("the previous release is ambiguous: 2026-11-13T000000Z.json (a refused attempt) shows a digest of qcai-api "
+            "serving that no deployment record after 2026-11-10T000000Z.json records") in err
+    # A split's digests explain only an attempt that shows exactly them: one that also shows a third digest is refused.
+    third = _attempt(1, 2)
+    third["services"][0]["traffic"].append({**_record(0)["services"][0]["traffic"][0], "percent": 5})
+    code, out, _ = run(tmp_path / "third", [_record(0), _record(1), _split(1, 2), third, _record(1)], _manifest(CORPUS[0]))
+    assert (code, out) == (1, "")
+
+
+def test_a_record_whose_traffic_was_not_read_is_no_canary(tmp_path, run):
+    # DI-198 skips a true split only: some route serving above 0% and no single route at 100% (is_split). An entry whose
+    # traffic was not read, or with nothing serving, is no canary: it stays the target and is refused for its missing
+    # digest, as before DI-198, and the plan never names it a split.
+    unread, idle = _record(1), _record(1)
+    unread["services"][0]["traffic"] = []
+    idle["services"][0]["traffic"] = [{**idle["services"][0]["traffic"][0], "percent": 0}]
+    for name, middle in (("unread", unread), ("idle", idle)):
+        code, out, err = run(tmp_path / name, [_record(0), middle, _record(2)], _manifest(CORPUS[0]))
+        assert (code, out) == (1, ""), name
+        assert "Rollback refused: 2026-11-11T000000Z.json records no serving image digest for qcai-api" in err, name
+    assert not rollback.is_split(unread, "qcai-api") and not rollback.is_split(idle, "qcai-api")
+    assert rollback.is_split(_split(1, 2), "qcai-api") and not rollback.is_split(_record(1), "qcai-api")
+    # The selection PD-123's retention shares chooses it too, never skipping to the release before it; the plan above and
+    # stage_assets.release_manifests (no single route serving 100%) then refuse it.
+    pair = rollback.release_pair([("0.json", _record(0)), ("1.json", unread), ("2.json", _record(2))], "qcai-api")
+    assert (pair[0][0], pair[1][0]) == ("2.json", "1.json")
 
 
 def test_a_split_record_after_paid_request_protection_still_refuses_an_api_plan(tmp_path, run):
