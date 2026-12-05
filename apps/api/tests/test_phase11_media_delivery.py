@@ -384,9 +384,26 @@ def test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_
         assert _stage(media, capsys, "--withdraw", media.ids["C"], *extra)[0] == 2
 
 
-# A manifest whose item has no id (CorpusGovernanceError) and one of another schema (stage_media's SystemExit).
+# A manifest whose item has no id (CorpusGovernanceError), one of another schema (stage_media's SystemExit), and approved
+# items whose id or sha256 is a list or a dict: the withdrawal check, which runs first, must not raise on them.
+_APPROVED = {"public_service": True, "plane": "public"}
 _UNGOVERNED_MANIFESTS = {"no-id.json": {"schema_version": "2.0", "items": [{"id": 1}]},
-                         "old-schema.json": {"schema_version": "1.0", "items": []}}
+                         "old-schema.json": {"schema_version": "1.0", "items": []},
+                         "list-id.json": {"schema_version": "2.0", "items": [{"id": [1], **_APPROVED}]},
+                         "dict-id.json": {"schema_version": "2.0", "items": [{"id": {"a": 1}, **_APPROVED}]},
+                         "list-sha256.json": {"schema_version": "2.0", "items": [{"id": "x", "sha256": ["a"], **_APPROVED}]},
+                         "dict-sha256.json": {"schema_version": "2.0", "items": [{"id": "x", "sha256": {"a": 1}, **_APPROVED}]}}
+
+
+def test_the_withdrawal_check_compares_string_ids_and_hashes_only():
+    # An approved item is listed when a withdrawal names its string id or its string sha256; an id that is no string is
+    # listed as "?", and an id or a hash that is no string never raises (a list or a dict cannot be looked up).
+    check = _script("stage_assets").rollback_by_digest.withdrawn_approvals
+    withdrawals = [{"item_id": "a", "sha256": "1" * 64}, {"item_id": "b", "sha256": "2" * 64}]
+    items = [{"id": "a", **_APPROVED}, {"id": [1], "sha256": "2" * 64, **_APPROVED}, {"id": "c", "sha256": {"x": 1}, **_APPROVED},
+             {"id": {"b": 1}, "sha256": ["1" * 64], **_APPROVED}, {"id": "b", "public_service": False, "plane": "public"}]
+    assert check({"items": items}, withdrawals) == ["?", "a"]
+    assert check({"items": items}, [{"item_id": ["a"], "sha256": {"h": 1}}]) == []
 
 
 def test_stage_assets_refuses_bad_inputs(media, capsys):

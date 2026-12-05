@@ -399,9 +399,18 @@ def approved_items(manifest: dict) -> list[dict]:
 
 
 def withdrawn_approvals(manifest: dict, withdrawals: list[dict]) -> list[str]:
-    ids = {entry["item_id"] for entry in withdrawals if entry.get("item_id")}
-    hashes = {entry["sha256"] for entry in withdrawals if entry.get("sha256")}
-    return sorted(item.get("id", "?") for item in approved_items(manifest) if item.get("id") in ids or item.get("sha256") in hashes)
+    """The ids of the approved items (approved_items) that a withdrawal names by item_id or by sha256 ("?" for an item whose
+    id is no string), sorted (PD-123). Only string ids and hashes are compared: one that is a list or a dict matches
+    nothing and never raises, so stage_assets and check_asset_store, which call this first, still reach corpus governance
+    and refuse that manifest as an unreadable input (exit 2)."""
+    ids = {entry["item_id"] for entry in withdrawals if isinstance(entry.get("item_id"), str) and entry["item_id"]}
+    hashes = {entry["sha256"] for entry in withdrawals if isinstance(entry.get("sha256"), str) and entry["sha256"]}
+    listed = []
+    for item in approved_items(manifest):
+        item_id, digest = item.get("id"), item.get("sha256")
+        if (isinstance(item_id, str) and item_id in ids) or (isinstance(digest, str) and digest in hashes):
+            listed.append(item_id if isinstance(item_id, str) else "?")
+    return sorted(listed)
 
 
 def plan(

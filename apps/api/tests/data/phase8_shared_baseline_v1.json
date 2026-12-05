@@ -4911,7 +4911,8 @@
       "test_over_the_committed_records_a_release_is_never_a_split_record": "b507486b42d84374531d546d8a6fbbaf08e9e7fe9fb4c447736862887dac9b40",
       "_attempt": "f97ff752f70d23ef8e16ea8495d2d2839439ab7a6b5726ea116d05a25f4304f8",
       "test_a_refused_attempt_taken_mid_canary_is_explained_by_the_split": "cafcde47b2ae078cf35803dc5f549dc0b04c5984e584860ff378d8694a82b365",
-      "test_a_record_whose_traffic_was_not_read_is_no_canary": "965b54b13841b3ccd2295453d692c25a22f282b5ee62af1eca88c5ad9260f24b"
+      "test_a_record_whose_traffic_was_not_read_is_no_canary": "965b54b13841b3ccd2295453d692c25a22f282b5ee62af1eca88c5ad9260f24b",
+      "test_a_refused_attempt_taken_mid_canary_of_the_frontend_is_explained_by_its_split": "fe5b751c7daca01ba9997b661047ed75350930bda768d71c525c40eb1877ef8c"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5965,7 +5966,9 @@
       "test_pd123_manifests_must_be_the_releases": "d2d5f1f3b401a587d18ee25a109213048cd110765b5f7db5244cfe82d7180f9a",
       "test_the_committed_withdrawals_file_is_stored_lf": "53dd18c63cc583302496c346292016ae464990f16d4dbca0bddbe0ca8d44f768",
       "test_a_repeated_key_is_refused": "a261910537620a39a23aebcbc4fbcc0f7bb3e2fe27bb00f2de55085c64c3cb63",
-      "_UNGOVERNED_MANIFESTS": "5290c8c028fb212e6802dc322e91fd7fdd826a69eeada3120427a0a480170a5a"
+      "_UNGOVERNED_MANIFESTS": "a4503d80030e85cd67fddc69caa2e06fe292ee94be4ea0248238aeecd60b91b5",
+      "_APPROVED": "548ac71460e874c1c927a6e7067a8ef39a37ca4462a11aa85fb3bd61b8306c96",
+      "test_the_withdrawal_check_compares_string_ids_and_hashes_only": "63d36a5fc4b0bf7bad7a4bc5b1af9c1f7cc50bc570a4602d741819418b86ee72"
     }
   },
   "removed_on_main": [],

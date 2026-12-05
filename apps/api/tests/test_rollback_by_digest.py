@@ -320,6 +320,30 @@ def test_a_refused_attempt_taken_mid_canary_is_explained_by_the_split(tmp_path, 
     assert (code, out) == (1, "")
 
 
+def test_a_refused_attempt_taken_mid_canary_of_the_frontend_is_explained_by_its_split(tmp_path, run):
+    # DI-198 per service: the same sequences for qcai-frontend, whose split record covers the frontend too. The frontend's
+    # plan reads no manifest.
+    for order, history in (("attempt-first", [_record(0), _record(1), _attempt(1, 2), _split(1, 2), _record(1)]),
+                           ("split-first", [_record(0), _record(1), _split(1, 2), _attempt(1, 2), _record(1)])):
+        code, out, err = run(tmp_path / order, history, None, service="qcai-frontend")
+        assert (code, err) == (0, ""), (order, err)
+        assert "target 2026-11-10T000000Z.json" in out and f"{FRONTEND_IMAGE}@{DIGESTS[0]}" in out and DIGESTS[2] not in out, order
+    code, out, err = run(tmp_path / "unrecorded", [_record(0), _record(1), _split(1, 2), _attempt(2), _record(1)], None,
+                         service="qcai-frontend")
+    assert (code, out) == (1, "")
+    assert ("the previous release is ambiguous: 2026-11-13T000000Z.json (a refused attempt) shows a digest of qcai-frontend "
+            "serving that no deployment record after 2026-11-10T000000Z.json records") in err
+    third = _attempt(1, 2)
+    third["services"][1]["traffic"].append({**_record(0)["services"][1]["traffic"][0], "percent": 5})
+    code, out, _ = run(tmp_path / "third", [_record(0), _record(1), _split(1, 2), third, _record(1)], None, service="qcai-frontend")
+    assert (code, out) == (1, "")
+    # A split of the API alone is a frontend release, never a frontend split: it explains no frontend attempt that shows
+    # the candidate's frontend digest.
+    code, out, err = run(tmp_path / "api-split", [_record(0), _record(1), _split(1, 2, frontend=False), _attempt(1, 2), _record(1)],
+                         None, service="qcai-frontend")
+    assert (code, out) == (1, "") and "(a refused attempt) shows a digest of qcai-frontend serving" in err
+
+
 def test_a_record_whose_traffic_was_not_read_is_no_canary(tmp_path, run):
     # DI-198 skips a true split only: some route serving above 0% and no single route at 100% (is_split). An entry whose
     # traffic was not read, or with nothing serving, is no canary: it stays the target and is refused for its missing
