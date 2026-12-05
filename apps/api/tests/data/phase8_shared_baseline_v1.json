@@ -5913,13 +5913,21 @@
       "test_a_url_password_holding_a_slash_query_fragment_or_at_sign_fails": "354a29ea2f9c268b678cec8dc504dcfed4a06210f2638cfdb18ee6e7eacd7fb8",
       "test_a_signed_decimal_or_a_coordinate_is_no_phone_number": "28b45e2d3b2e57afbf665f27417922273d9fd7d4b2d39d631931546cf7fa919f",
       "test_the_amended_rules_stay_linear_on_long_lines": "cd353cdb5a9a4009703c1d085cb04aed176845548e574b1b0b0a105a3e530fc6",
-      "test_the_scanner_states_its_remaining_content_limits": "f029e23bcd8d8269c89f516ebe4fc3fc9c2b2de620a427ca7a0daed9d216e7a5",
+      "test_the_scanner_states_its_remaining_content_limits": "fc7a5d15c62e73a3f6be8abc156941a5d3c54b0ae312bf6667e2e672d504fba7",
       "test_a_corrupt_lzma_bzip2_or_zstandard_member_exits_2": "7689823b674bc887ddd3c6966290f2ffe8ad61b63c33d12a347080b80a2bc674",
       "test_a_pdf_header_on_a_later_line_or_a_legacy_office_file_fails_by_content": "fac7e6e165644d4cb0306414081fa06eca1685dbacdc71e4035118e94aa92d97",
       "test_a_docker_save_archive_with_dot_slash_names_is_read_by_its_manifest": "09ff7364141e98fbfcbe9d2d34e82279c3e28e7e219bfd41dff794d0e0b98f6f",
       "test_more_archive_formats_fail_a_release_by_name_or_first_bytes": "0dfacc1c22edcfffb1a514b9a80d11d358a492c06b8525ec70e5c1fae967a0ab",
       "test_a_worktree_rename_an_r_named_source_and_a_hidden_edit_are_refused": "147401e45963e34e240a49fb725b01820f30d9ca7870a2a4f3d49c6120cd3fd3",
-      "test_a_bare_import_of_a_namespace_package_outside_the_bundle_is_refused": "498612773a36ddbac4815231861b7019d236926d7583b602804271a24f522482"
+      "test_a_bare_import_of_a_namespace_package_outside_the_bundle_is_refused": "498612773a36ddbac4815231861b7019d236926d7583b602804271a24f522482",
+      "CORPUS": "0756e0c1e3af92d8f1168ebaa0e48cb4319074cc6b5ae85f3f5719b1887e2eca",
+      "_CORPUS_PLACEHOLDER": "0f570c4df2421ffc2c98b8a244b8e37271ebe1f0887be2c467749006825927da",
+      "_corpus_values": "bd1e27567fa4b6885893e6f3493bca0d9837b9e74a9d68a1622c7ccd46917574",
+      "_corpus_rows": "5240ac29ce5735c782212ec82fe372138b3324a4b76a7898d447b9989ce4ef22",
+      "test_the_regression_corpus_gives_every_form_its_expected_rules": "8c14aa5315bfb4cddbf1b5c5a0cae7dfddd856b8927fdd66ea888fec742f812f",
+      "_distinct_characters": "84a68b279f1774a3a1a8bd1b5a9631380f8942b369a71ec5a6acc549108f4d78",
+      "test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear": "86fcbbdd8587721ce07cb923414d7f674f31482889313079343c8b6f7b7d5df3",
+      "test_a_bom_less_utf16_member_is_read_while_half_its_code_units_are_latin_1": "a9eef7d52bf332a8e4f32203bf5143739079030606e30530f27a48dd4a709e73"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

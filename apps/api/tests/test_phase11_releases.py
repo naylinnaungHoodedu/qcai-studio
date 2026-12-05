@@ -950,10 +950,113 @@ def test_the_scanner_states_its_remaining_content_limits():
     doc = " ".join((scanner.__doc__ or "").split())
     for limit in ("a run-together name other than those above (`dbkey`, `mytoken`) and an all-capital one with no "
                   "separator before its last word (`MYAPIKEY`) are not secret names",
-                  "an unquoted configuration value holding `=` or `:` is read up to it",
-                  "a BOM-less UTF-16 member whose first 4 KB is mostly not ASCII is decoded as UTF-8, so its text is not "
-                  "read"):
+                  "in an INI, CFG or CONF member an unquoted value holding `,` or `;` is read up to it",
+                  "a URL password holding `://` is read up to the scheme before it",
+                  "a BOM-less UTF-16 member is decoded as UTF-8 when fewer than half of the code units in its first 4096 "
+                  "bytes are at most U+00FF, or more than a tenth have a zero low byte, so its text is not read"):
         assert limit in doc, limit
+    assert "is read up to it; a BOM-less" not in doc and "holding `=` or `:`" not in doc
+
+
+# PD-121's regression corpus: one line per assignment, URL, token and personal-data form seen over the 11-D reviews, with
+# the rules each must give (apps/api/tests/data/scan_boundary_corpus_v1.tsv), so a scanner change that loses a form, or
+# gains a false one, fails here. The values are generated from a fixed seed at run time and never written down.
+CORPUS = REPO_ROOT / "apps" / "api" / "tests" / "data" / "scan_boundary_corpus_v1.tsv"
+_CORPUS_PLACEHOLDER = re.compile(r"<<(\w+)>>")
+
+
+def _corpus_values() -> dict[str, str]:
+    """Every <<name>> of the corpus: synthetic values from a fixed seed, and the at sign, plus sign and tab."""
+    import base64
+    import random
+    import string
+
+    rng = random.Random(20261205)
+    alnum = string.ascii_letters + string.digits
+
+    def text(length: int, alphabet: str = alnum) -> str:
+        return "".join(rng.choice(alphabet) for _ in range(length))
+
+    values = {f"alnum{length}": text(length) for length in (40, 32, 30)}
+    values.update({
+        "hex40": text(40, "0123456789abcdef"), "hex64": text(64, "0123456789abcdef"),
+        "b64pad": base64.b64encode(rng.randbytes(31)).decode("ascii"),
+        "urlsafe": base64.urlsafe_b64encode(rng.randbytes(30)).decode("ascii").rstrip("="),
+        "jwtish": text(20) + "." + text(20) + "." + text(12),
+        "colon": "base64:" + base64.b64encode(rng.randbytes(32)).decode("ascii"),
+        "idcolon": text(12) + ":" + text(30), "eqmid": text(20) + "=" + text(20),
+        "pwslash": text(20) + "/?#" + text(20), "pwat": text(20) + "@" + text(20), "pwpct": text(20) + "%2F" + text(20),
+        "ghp": "gh" + "p_" + text(36), "akia": "AK" + "IA" + text(16, string.ascii_uppercase + string.digits),
+        "aiza": "AI" + "za" + text(35, alnum + "_-"), "skant": "sk-" + "ant-" + "api03-" + text(24),
+        "xoxb": "xo" + "xb-" + text(10, string.digits) + "-" + text(16), "xoxe": "xo" + "xe-1-" + text(16),
+        "xapp": "xa" + "pp-1-" + text(16), "rsablock": "-----BEGIN " + "RSA PRIVATE KEY-----",
+        "pkcs8block": "-----BEGIN " + "PRIVATE KEY-----", "at": "@", "plus": "+", "tab": "\t",
+    })
+    return values
+
+
+def _corpus_rows() -> list[tuple[int, str, str, str]]:
+    """(line number, member, expected rules, line template) of every corpus line that is not a comment."""
+    rows = []
+    for number, raw in enumerate(CORPUS.read_text(encoding="utf-8").splitlines(), start=1):
+        if raw.startswith("#"):
+            continue
+        member, expected, template, _note = raw.split("\t")
+        rows.append((number, member, expected, template))
+    return rows
+
+
+def test_the_regression_corpus_gives_every_form_its_expected_rules():
+    # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
+    # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
+    values, rows = _corpus_values(), _corpus_rows()
+    assert len(rows) == 986
+    mismatches = []
+    for number, member, expected, template in rows:
+        line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
+        found = ",".join(sorted(rule for _, rule, _ in scanner.content_findings(member, (line + "\n").encode("utf-8"))))
+        if (found or "-") != expected:
+            mismatches.append(f"line {number} {member}: expected {expected}, found {found or '-'}: {template}")
+    assert mismatches == [], f"{len(mismatches)} corpus line(s) changed:\n" + "\n".join(mismatches[:60])
+    # The corpus file itself holds no finding: its values exist at run time only.
+    assert scanner.content_findings(CORPUS.relative_to(REPO_ROOT).as_posix(), CORPUS.read_bytes()) == []
+
+
+def _distinct_characters(count: int) -> str:
+    """count different characters from U+4E00 upward, surrogates skipped: a literal in which every character is new."""
+    characters = (chr(code) for code in range(0x4E00, 0x4E00 + count + 0x800) if not 0xD800 <= code <= 0xDFFF)
+    return "".join(characters)[:count]
+
+
+def test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear():
+    # An address inside each of many URL userinfos, a literal of 333,333 distinct characters (its entropy counted in one
+    # pass), unquoted values holding `=`, `:` or a substitution, list values, comparisons, annotation-shaped text,
+    # failover lists and user parts holding `@`: each line of about 1 MB is read in linear time.
+    import time
+
+    distinct = _distinct_characters(333_333)
+    start = time.perf_counter()
+    assert scanner.shannon_bits(distinct) > 18
+    assert time.perf_counter() - start < 5
+    for line, lists in (("a://u@b.cc " * 90_909, False), (f'api_key = "{distinct}"', False), (f"api_key={distinct}", False),
+                        ("key=" * 250_000, False), ("key=a:" * 166_666, False), ('key="' + "key=" * 250_000, False),
+                        ("key=${a:-" * 111_111, False), ("key=a," * 166_666, True), ("key: a <=" * 111_111, False),
+                        ("key: a b c d e f " * 58_823, False), ("a://:p@h," * 111_111, False), ("a://u@h:" * 125_000, False),
+                        ("a://" + "u@" * 500_000 + ":p@h", False), ("a://u:p@h;" * 100_000, False)):
+        start = time.perf_counter()
+        scanner.line_findings(line, config=True, lists=lists)
+        assert time.perf_counter() - start < 5, line[:20]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_a_bom_less_utf16_member_is_read_while_half_its_code_units_are_latin_1(tmp_path, encoding):
+    # A mostly-ASCII member with a Han comment is still read as UTF-16; once fewer than half of the code units of its
+    # first 4096 bytes are at most U+00FF it is decoded as UTF-8 (a stated limit), so its text is not read.
+    for share, read in ((0.4, True), (0.6, False)):
+        comment = "".join("\u4e2d" if index < int(2000 * share) else "a" for index in range(2000))
+        data = f'# {comment}\nAPI_KEY = "{_high_entropy(40)}"\n'.encode(encoding)
+        rules = [(number, rule) for number, rule, _ in scanner.content_findings("app/notes.py", data)]
+        assert rules == ([(2, "high_entropy_assignment")] if read else []), (encoding, share)
 
 
 # --- C8: the code-only packager (PD-120; SC-11D-12, SC-11D-13, SC-11D-22, SC-11D-26) over temporary git repositories ---

@@ -1,0 +1,992 @@
+# The scan_boundary regression corpus (PD-121), version 1: one line per assignment, URL, token and personal-data form
+# seen over the 11-D review rounds. Columns, tab-separated: member name, expected rules (sorted, comma-separated; - for
+# none), line, note. A line names its values as <<name>>; test_phase11_releases.py generates them from a fixed seed at
+# run time (never written down, never real), and <<at>>, <<plus>> and <<tab>> stand for the at sign, the plus sign and
+# a tab, so this file holds no address, phone number or secret. A change to scripts/scan_boundary.py keeps every
+# line's expected rules, and a new form is a new line.
+app/forms.py	high_entropy_assignment	API_KEY = "<<alnum40>>"	
+app/forms.py	hex_assignment	API_KEY = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<colon>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	API_KEY = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	api_key='<<alnum40>>'	
+app/forms.py	hex_assignment	api_key='<<hex40>>'	
+app/forms.py	high_entropy_assignment	api_key='<<b64pad>>'	
+app/forms.py	high_entropy_assignment	api_key='<<urlsafe>>'	
+app/forms.py	high_entropy_assignment	api_key='<<jwtish>>'	
+app/forms.py	high_entropy_assignment	api_key='<<colon>>'	
+app/forms.py	high_entropy_assignment	api_key='<<idcolon>>'	
+app/forms.py	high_entropy_assignment	api_key='<<eqmid>>'	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<alnum40>>"	
+app/forms.py	hex_assignment	os.environ["API_KEY"] = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<colon>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	os.environ["API_KEY"] = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<alnum40>>'	
+app/forms.py	hex_assignment	os.environ['API_KEY']='<<hex40>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<b64pad>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<urlsafe>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<jwtish>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<colon>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<idcolon>>'	
+app/forms.py	high_entropy_assignment	os.environ['API_KEY']='<<eqmid>>'	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<alnum40>>"}	
+app/forms.py	hex_assignment	settings = {"api_key": "<<hex40>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<b64pad>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<urlsafe>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<jwtish>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<colon>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<idcolon>>"}	
+app/forms.py	high_entropy_assignment	settings = {"api_key": "<<eqmid>>"}	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<alnum40>>")	
+app/forms.py	hex_assignment	client = Client(api_key="<<hex40>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<b64pad>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<urlsafe>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<jwtish>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<colon>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<idcolon>>")	
+app/forms.py	high_entropy_assignment	client = Client(api_key="<<eqmid>>")	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<alnum40>>"	
+app/forms.py	hex_assignment	API_KEY: str = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<colon>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	API_KEY: str = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<alnum40>>"	
+app/forms.py	hex_assignment	self.api_key = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<colon>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	self.api_key = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<alnum40>>"	
+app/forms.py	hex_assignment	db_password = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<colon>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	db_password = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<alnum40>>"	
+app/forms.py	hex_assignment	PASSWORD = r"<<hex40>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<b64pad>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<jwtish>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<colon>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<idcolon>>"	
+app/forms.py	high_entropy_assignment	PASSWORD = r"<<eqmid>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<alnum40>>"	
+app/forms.py	hex_assignment	secret = b"<<hex40>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<b64pad>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<jwtish>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<colon>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<idcolon>>"	
+app/forms.py	high_entropy_assignment	secret = b"<<eqmid>>"	
+app/forms.py	high_entropy_assignment	token = f"<<alnum40>>"	
+app/forms.py	hex_assignment	token = f"<<hex40>>"	
+app/forms.py	high_entropy_assignment	token = f"<<b64pad>>"	
+app/forms.py	high_entropy_assignment	token = f"<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	token = f"<<jwtish>>"	
+app/forms.py	high_entropy_assignment	token = f"<<colon>>"	
+app/forms.py	high_entropy_assignment	token = f"<<idcolon>>"	
+app/forms.py	high_entropy_assignment	token = f"<<eqmid>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<alnum40>>"	
+app/forms.py	hex_assignment	config["secret_key"] = "<<hex40>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<b64pad>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<urlsafe>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<jwtish>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<colon>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<idcolon>>"	
+app/forms.py	high_entropy_assignment	config["secret_key"] = "<<eqmid>>"	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<alnum40>>'  # comment x=1	
+app/forms.py	hex_assignment	SECRET_KEY = '<<hex40>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<b64pad>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<urlsafe>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<jwtish>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<colon>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<idcolon>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	SECRET_KEY = '<<eqmid>>'  # comment x=1	
+app/forms.py	high_entropy_assignment	dict(password="<<alnum40>>")	
+app/forms.py	hex_assignment	dict(password="<<hex40>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<b64pad>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<urlsafe>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<jwtish>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<colon>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<idcolon>>")	
+app/forms.py	high_entropy_assignment	dict(password="<<eqmid>>")	
+app/forms.py	high_entropy_assignment	API_KEY="<<alnum40>>"; OTHER=1	
+app/forms.py	hex_assignment	API_KEY="<<hex40>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<b64pad>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<urlsafe>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<jwtish>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<colon>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<idcolon>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	API_KEY="<<eqmid>>"; OTHER=1	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<alnum40>>", "mode": "a"}	
+app/forms.py	hex_assignment	x = {"client_secret":"<<hex40>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<b64pad>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<urlsafe>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<jwtish>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<colon>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<idcolon>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	x = {"client_secret":"<<eqmid>>", "mode": "a"}	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<alnum40>>"):	
+app/forms.py	hex_assignment	def f(api_key: str = "<<hex40>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<b64pad>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<urlsafe>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<jwtish>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<colon>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<idcolon>>"):	
+app/forms.py	high_entropy_assignment	def f(api_key: str = "<<eqmid>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<alnum40>>"):	
+app/forms.py	hex_assignment	if (api_key := "<<hex40>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<b64pad>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<urlsafe>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<jwtish>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<colon>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<idcolon>>"):	
+app/forms.py	high_entropy_assignment	if (api_key := "<<eqmid>>"):	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<alnum40>>", retries=3)	
+app/forms.py	hex_assignment	kwargs = dict(auth_token="<<hex40>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<b64pad>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<urlsafe>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<jwtish>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<colon>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<idcolon>>", retries=3)	
+app/forms.py	high_entropy_assignment	kwargs = dict(auth_token="<<eqmid>>", retries=3)	
+app/forms.py	-	auth = ("user", "<<alnum40>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<hex40>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<b64pad>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<urlsafe>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<jwtish>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<colon>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<idcolon>>")  # password	a value with no secret name before it
+app/forms.py	-	auth = ("user", "<<eqmid>>")  # password	a value with no secret name before it
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<alnum40>>";	
+web/src/forms.ts	hex_assignment	const API_KEY = "<<hex40>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<b64pad>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<urlsafe>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<jwtish>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<colon>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<idcolon>>";	
+web/src/forms.ts	high_entropy_assignment	const API_KEY = "<<eqmid>>";	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<alnum40>>';	
+web/src/forms.ts	hex_assignment	const apiKey = '<<hex40>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<b64pad>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<urlsafe>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<jwtish>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<colon>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<idcolon>>';	
+web/src/forms.ts	high_entropy_assignment	const apiKey = '<<eqmid>>';	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<alnum40>>`;	
+web/src/forms.ts	hex_assignment	export const API_KEY = `<<hex40>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<b64pad>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<urlsafe>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<jwtish>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<colon>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<idcolon>>`;	
+web/src/forms.ts	high_entropy_assignment	export const API_KEY = `<<eqmid>>`;	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<alnum40>>" }	
+web/src/forms.ts	hex_assignment	{ apiKey: "<<hex40>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<b64pad>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<urlsafe>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<jwtish>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<colon>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<idcolon>>" }	
+web/src/forms.ts	high_entropy_assignment	{ apiKey: "<<eqmid>>" }	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<alnum40>>',	
+web/src/forms.ts	hex_assignment	  apiKey: '<<hex40>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<b64pad>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<urlsafe>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<jwtish>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<colon>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<idcolon>>',	
+web/src/forms.ts	high_entropy_assignment	  apiKey: '<<eqmid>>',	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<alnum40>>";	
+web/src/forms.ts	hex_assignment	process.env.API_KEY = "<<hex40>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<b64pad>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<urlsafe>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<jwtish>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<colon>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<idcolon>>";	
+web/src/forms.ts	high_entropy_assignment	process.env.API_KEY = "<<eqmid>>";	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<alnum40>>"	
+web/src/forms.ts	hex_assignment	process.env["API_KEY"] = "<<hex40>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<b64pad>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<urlsafe>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<jwtish>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<colon>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<idcolon>>"	
+web/src/forms.ts	high_entropy_assignment	process.env["API_KEY"] = "<<eqmid>>"	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<alnum40>>";	
+web/src/forms.ts	hex_assignment	let token: string = "<<hex40>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<b64pad>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<urlsafe>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<jwtish>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<colon>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<idcolon>>";	
+web/src/forms.ts	high_entropy_assignment	let token: string = "<<eqmid>>";	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<alnum40>>" };	
+web/src/forms.ts	hex_assignment	const config = { "client_secret": "<<hex40>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<b64pad>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<urlsafe>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<jwtish>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<colon>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<idcolon>>" };	
+web/src/forms.ts	high_entropy_assignment	const config = { "client_secret": "<<eqmid>>" };	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<alnum40>>" } })	
+web/src/forms.ts	hex_assignment	fetch(url, { headers: { "x-api-key": "<<hex40>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<b64pad>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<urlsafe>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<jwtish>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<colon>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<idcolon>>" } })	
+web/src/forms.ts	high_entropy_assignment	fetch(url, { headers: { "x-api-key": "<<eqmid>>" } })	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<alnum40>>";	
+web/src/forms.ts	hex_assignment	this.apiKey = "<<hex40>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<b64pad>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<urlsafe>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<jwtish>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<colon>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<idcolon>>";	
+web/src/forms.ts	high_entropy_assignment	this.apiKey = "<<eqmid>>";	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<alnum40>>';	
+web/src/forms.ts	hex_assignment	  private readonly secret = '<<hex40>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<b64pad>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<urlsafe>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<jwtish>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<colon>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<idcolon>>';	
+web/src/forms.ts	high_entropy_assignment	  private readonly secret = '<<eqmid>>';	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<alnum40>>" } = opts;	
+web/src/forms.ts	hex_assignment	const { apiKey = "<<hex40>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<b64pad>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<urlsafe>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<jwtish>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<colon>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<idcolon>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	const { apiKey = "<<eqmid>>" } = opts;	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<alnum40>>", mode: "x" };	
+web/src/forms.ts	hex_assignment	export default { authToken: "<<hex40>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<b64pad>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<urlsafe>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<jwtish>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<colon>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<idcolon>>", mode: "x" };	
+web/src/forms.ts	high_entropy_assignment	export default { authToken: "<<eqmid>>", mode: "x" };	
+infra/app.yaml	high_entropy_assignment	api_key: <<alnum40>>	
+infra/app.yaml	hex_assignment	api_key: <<hex40>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<b64pad>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<jwtish>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<colon>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<idcolon>>	
+infra/app.yaml	high_entropy_assignment	api_key: <<eqmid>>	
+infra/app.yaml	high_entropy_assignment	api_key: "<<alnum40>>"	
+infra/app.yaml	hex_assignment	api_key: "<<hex40>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<b64pad>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<urlsafe>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<jwtish>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<colon>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<idcolon>>"	
+infra/app.yaml	high_entropy_assignment	api_key: "<<eqmid>>"	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<alnum40>>'	
+infra/app.yaml	hex_assignment	  API_KEY: '<<hex40>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<b64pad>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<urlsafe>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<jwtish>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<colon>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<idcolon>>'	
+infra/app.yaml	high_entropy_assignment	  API_KEY: '<<eqmid>>'	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<alnum40>>	
+infra/app.yaml	hex_assignment	  - API_KEY=<<hex40>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<b64pad>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<jwtish>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<colon>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<idcolon>>	
+infra/app.yaml	high_entropy_assignment	  - API_KEY=<<eqmid>>	
+infra/app.yaml	high_entropy_assignment	password: <<alnum40>>	
+infra/app.yaml	hex_assignment	password: <<hex40>>	
+infra/app.yaml	high_entropy_assignment	password: <<b64pad>>	
+infra/app.yaml	high_entropy_assignment	password: <<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	password: <<jwtish>>	
+infra/app.yaml	high_entropy_assignment	password: <<colon>>	
+infra/app.yaml	high_entropy_assignment	password: <<idcolon>>	
+infra/app.yaml	high_entropy_assignment	password: <<eqmid>>	
+infra/app.yaml	high_entropy_assignment	apiKey: <<alnum40>>  # comment	
+infra/app.yaml	hex_assignment	apiKey: <<hex40>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<b64pad>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<urlsafe>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<jwtish>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<colon>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<idcolon>>  # comment	
+infra/app.yaml	high_entropy_assignment	apiKey: <<eqmid>>  # comment	
+infra/app.yaml	high_entropy_assignment	token: <<alnum40>> # len=40	
+infra/app.yaml	hex_assignment	token: <<hex40>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<b64pad>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<urlsafe>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<jwtish>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<colon>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<idcolon>> # len=40	
+infra/app.yaml	high_entropy_assignment	token: <<eqmid>> # len=40	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<alnum40>>, MODE: prod}	
+infra/app.yaml	hex_assignment	env: {API_KEY: <<hex40>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<b64pad>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<urlsafe>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<jwtish>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<colon>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<idcolon>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	env: {API_KEY: <<eqmid>>, MODE: prod}	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<alnum40>>"]	
+infra/app.yaml	hex_assignment	args: ["--api-key=<<hex40>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<b64pad>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<urlsafe>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<jwtish>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<colon>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<idcolon>>"]	
+infra/app.yaml	high_entropy_assignment	args: ["--api-key=<<eqmid>>"]	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<alnum40>>	
+infra/app.yaml	hex_assignment	  - --api-key=<<hex40>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<b64pad>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<jwtish>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<colon>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<idcolon>>	
+infra/app.yaml	high_entropy_assignment	  - --api-key=<<eqmid>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<alnum40>>	
+infra/app.yaml	hex_assignment	secret_key: <<hex40>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<b64pad>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<jwtish>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<colon>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<idcolon>>	
+infra/app.yaml	high_entropy_assignment	secret_key: <<eqmid>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<alnum40>>	
+infra/app.yaml	hex_assignment	  client_secret: <<hex40>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<b64pad>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<urlsafe>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<jwtish>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<colon>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<idcolon>>	
+infra/app.yaml	high_entropy_assignment	  client_secret: <<eqmid>>	
+infra/app.yaml	-	    value: <<alnum40>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<hex40>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<b64pad>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<urlsafe>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<jwtish>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<colon>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<idcolon>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	-	    value: <<eqmid>>  # API_KEY	the secret name is in a comment
+infra/app.yaml	high_entropy_assignment	api_token: <<alnum40>> # rotate: yearly	
+infra/app.yaml	hex_assignment	api_token: <<hex40>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<b64pad>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<urlsafe>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<jwtish>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<colon>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<idcolon>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	api_token: <<eqmid>> # rotate: yearly	
+infra/app.yaml	high_entropy_assignment	auth_token: <<alnum40>>, other=1	
+infra/app.yaml	hex_assignment	auth_token: <<hex40>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<b64pad>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<urlsafe>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<jwtish>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<colon>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<idcolon>>, other=1	
+infra/app.yaml	high_entropy_assignment	auth_token: <<eqmid>>, other=1	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<alnum40>> #see a=b	
+infra/app.yaml	hex_assignment	  secretKey: <<hex40>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<b64pad>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<urlsafe>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<jwtish>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<colon>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<idcolon>> #see a=b	
+infra/app.yaml	high_entropy_assignment	  secretKey: <<eqmid>> #see a=b	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<alnum40>>	
+scripts/deploy.sh	hex_assignment	export API_KEY=<<hex40>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<b64pad>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<urlsafe>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<jwtish>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<colon>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<idcolon>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY=<<eqmid>>	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<alnum40>>"	
+scripts/deploy.sh	hex_assignment	export API_KEY="<<hex40>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<b64pad>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<urlsafe>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<jwtish>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<colon>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<idcolon>>"	
+scripts/deploy.sh	high_entropy_assignment	export API_KEY="<<eqmid>>"	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<alnum40>>' ./run.sh	
+scripts/deploy.sh	hex_assignment	API_KEY='<<hex40>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<b64pad>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<urlsafe>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<jwtish>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<colon>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<idcolon>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	API_KEY='<<eqmid>>' ./run.sh	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<alnum40>>" https://h	
+scripts/deploy.sh	hex_assignment	curl -H "X-Api-Key: <<hex40>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<b64pad>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<urlsafe>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<jwtish>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<colon>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<idcolon>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	curl -H "X-Api-Key: <<eqmid>>" https://h	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<alnum40>> image	
+scripts/deploy.sh	hex_assignment	docker run -e API_KEY=<<hex40>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<b64pad>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<urlsafe>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<jwtish>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<colon>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<idcolon>> image	
+scripts/deploy.sh	high_entropy_assignment	docker run -e API_KEY=<<eqmid>> image	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<alnum40>>,OTHER=x	
+scripts/deploy.sh	hex_assignment	gcloud run deploy --set-env-vars=API_KEY=<<hex40>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<b64pad>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<urlsafe>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<jwtish>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<colon>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<idcolon>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=API_KEY=<<eqmid>>,OTHER=x	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<alnum40>>"	
+scripts/deploy.sh	hex_assignment	gcloud run deploy --set-env-vars="API_KEY=<<hex40>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<b64pad>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<urlsafe>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<jwtish>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<colon>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<idcolon>>"	
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars="API_KEY=<<eqmid>>"	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<alnum40>> psql -h db	
+scripts/deploy.sh	hex_assignment	PGPASSWORD=<<hex40>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<b64pad>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<urlsafe>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<jwtish>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<colon>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<idcolon>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	PGPASSWORD=<<eqmid>> psql -h db	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<alnum40>> # x=y	
+scripts/deploy.sh	hex_assignment	export SECRET_KEY=<<hex40>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<b64pad>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<urlsafe>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<jwtish>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<colon>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<idcolon>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	export SECRET_KEY=<<eqmid>> # x=y	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<alnum40>>; export API_TOKEN	
+scripts/deploy.sh	hex_assignment	API_TOKEN=<<hex40>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<b64pad>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<urlsafe>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<jwtish>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<colon>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<idcolon>>; export API_TOKEN	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<eqmid>>; export API_TOKEN	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<alnum40>>"	
+scripts/setup.ps1	hex_assignment	$env:API_KEY = "<<hex40>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<b64pad>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<urlsafe>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<jwtish>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<colon>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<idcolon>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<eqmid>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<alnum40>>"	
+scripts/setup.ps1	hex_assignment	$ApiKey = "<<hex40>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<b64pad>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<urlsafe>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<jwtish>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<colon>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<idcolon>>"	
+scripts/setup.ps1	high_entropy_assignment	$ApiKey = "<<eqmid>>"	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<alnum40>>'	
+scripts/setup.ps1	hex_assignment	$apiKey = '<<hex40>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<b64pad>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<urlsafe>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<jwtish>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<colon>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<idcolon>>'	
+scripts/setup.ps1	high_entropy_assignment	$apiKey = '<<eqmid>>'	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<alnum40>>" }	
+scripts/setup.ps1	hex_assignment	$headers = <<at>>{ "x-api-key" = "<<hex40>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<b64pad>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<urlsafe>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<jwtish>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<colon>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<idcolon>>" }	
+scripts/setup.ps1	high_entropy_assignment	$headers = <<at>>{ "x-api-key" = "<<eqmid>>" }	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<alnum40>>"	
+scripts/setup.ps1	hex_assignment	$env:API_KEY="<<hex40>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<b64pad>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<urlsafe>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<jwtish>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<colon>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<idcolon>>"	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY="<<eqmid>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<alnum40>>	
+infra/Dockerfile	hex_assignment	ENV API_KEY=<<hex40>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<urlsafe>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<jwtish>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<colon>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<idcolon>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<eqmid>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<alnum40>>	
+infra/Dockerfile	hex_assignment	ENV API_KEY <<hex40>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<urlsafe>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<jwtish>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<colon>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<idcolon>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<eqmid>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<alnum40>>"	
+infra/Dockerfile	hex_assignment	ENV API_KEY="<<hex40>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<b64pad>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<urlsafe>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<jwtish>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<colon>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<idcolon>>"	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY="<<eqmid>>"	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<alnum40>>	
+infra/Dockerfile	hex_assignment	ARG API_TOKEN=<<hex40>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<urlsafe>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<jwtish>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<colon>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<idcolon>>	
+infra/Dockerfile	high_entropy_assignment	ARG API_TOKEN=<<eqmid>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<alnum40>>	
+infra/Dockerfile	hex_assignment	ENV A=1 API_KEY=<<hex40>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<urlsafe>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<jwtish>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<colon>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<idcolon>>	
+infra/Dockerfile	high_entropy_assignment	ENV A=1 API_KEY=<<eqmid>>	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<alnum40>> ./build.sh	
+infra/Dockerfile	hex_assignment	RUN API_KEY=<<hex40>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<b64pad>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<urlsafe>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<jwtish>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<colon>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<idcolon>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	RUN API_KEY=<<eqmid>> ./build.sh	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<alnum40>> \	
+infra/Dockerfile	hex_assignment	ENV API_KEY=<<hex40>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<b64pad>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<urlsafe>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<jwtish>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<colon>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<idcolon>> \	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<eqmid>> \	
+infra/app.ini	high_entropy_assignment	api_key = <<alnum40>>	
+infra/app.ini	hex_assignment	api_key = <<hex40>>	
+infra/app.ini	high_entropy_assignment	api_key = <<b64pad>>	
+infra/app.ini	high_entropy_assignment	api_key = <<urlsafe>>	
+infra/app.ini	high_entropy_assignment	api_key = <<jwtish>>	
+infra/app.ini	high_entropy_assignment	api_key = <<colon>>	
+infra/app.ini	high_entropy_assignment	api_key = <<idcolon>>	
+infra/app.ini	high_entropy_assignment	api_key = <<eqmid>>	
+infra/app.ini	high_entropy_assignment	api_key=<<alnum40>>	
+infra/app.ini	hex_assignment	api_key=<<hex40>>	
+infra/app.ini	high_entropy_assignment	api_key=<<b64pad>>	
+infra/app.ini	high_entropy_assignment	api_key=<<urlsafe>>	
+infra/app.ini	high_entropy_assignment	api_key=<<jwtish>>	
+infra/app.ini	high_entropy_assignment	api_key=<<colon>>	
+infra/app.ini	high_entropy_assignment	api_key=<<idcolon>>	
+infra/app.ini	high_entropy_assignment	api_key=<<eqmid>>	
+infra/app.ini	high_entropy_assignment	password = <<alnum40>>	
+infra/app.ini	hex_assignment	password = <<hex40>>	
+infra/app.ini	high_entropy_assignment	password = <<b64pad>>	
+infra/app.ini	high_entropy_assignment	password = <<urlsafe>>	
+infra/app.ini	high_entropy_assignment	password = <<jwtish>>	
+infra/app.ini	high_entropy_assignment	password = <<colon>>	
+infra/app.ini	high_entropy_assignment	password = <<idcolon>>	
+infra/app.ini	high_entropy_assignment	password = <<eqmid>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<alnum40>>	
+infra/app.ini	hex_assignment	secret_key: <<hex40>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<b64pad>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<urlsafe>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<jwtish>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<colon>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<idcolon>>	
+infra/app.ini	high_entropy_assignment	secret_key: <<eqmid>>	
+infra/app.ini	high_entropy_assignment	api_key = "<<alnum40>>"	
+infra/app.ini	hex_assignment	api_key = "<<hex40>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<b64pad>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<urlsafe>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<jwtish>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<colon>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<idcolon>>"	
+infra/app.ini	high_entropy_assignment	api_key = "<<eqmid>>"	
+infra/app.ini	high_entropy_assignment	client_secret = <<alnum40>> ; comment a=b	
+infra/app.ini	hex_assignment	client_secret = <<hex40>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<b64pad>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<urlsafe>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<jwtish>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<colon>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<idcolon>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	client_secret = <<eqmid>> ; comment a=b	
+infra/app.ini	high_entropy_assignment	token=<<alnum40>>	
+infra/app.ini	hex_assignment	token=<<hex40>>	
+infra/app.ini	high_entropy_assignment	token=<<b64pad>>	
+infra/app.ini	high_entropy_assignment	token=<<urlsafe>>	
+infra/app.ini	high_entropy_assignment	token=<<jwtish>>	
+infra/app.ini	high_entropy_assignment	token=<<colon>>	
+infra/app.ini	high_entropy_assignment	token=<<idcolon>>	
+infra/app.ini	high_entropy_assignment	token=<<eqmid>>	
+infra/app.toml	high_entropy_assignment	api_key = "<<alnum40>>"	
+infra/app.toml	hex_assignment	api_key = "<<hex40>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<b64pad>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<urlsafe>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<jwtish>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<colon>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<idcolon>>"	
+infra/app.toml	high_entropy_assignment	api_key = "<<eqmid>>"	
+infra/app.toml	high_entropy_assignment	api_key = '<<alnum40>>'	
+infra/app.toml	hex_assignment	api_key = '<<hex40>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<b64pad>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<urlsafe>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<jwtish>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<colon>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<idcolon>>'	
+infra/app.toml	high_entropy_assignment	api_key = '<<eqmid>>'	
+infra/app.toml	high_entropy_assignment	password = "<<alnum40>>"	
+infra/app.toml	hex_assignment	password = "<<hex40>>"	
+infra/app.toml	high_entropy_assignment	password = "<<b64pad>>"	
+infra/app.toml	high_entropy_assignment	password = "<<urlsafe>>"	
+infra/app.toml	high_entropy_assignment	password = "<<jwtish>>"	
+infra/app.toml	high_entropy_assignment	password = "<<colon>>"	
+infra/app.toml	high_entropy_assignment	password = "<<idcolon>>"	
+infra/app.toml	high_entropy_assignment	password = "<<eqmid>>"	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<alnum40>>", user = "x" }	
+infra/app.toml	hex_assignment	creds = { api_key = "<<hex40>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<b64pad>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<urlsafe>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<jwtish>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<colon>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<idcolon>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	creds = { api_key = "<<eqmid>>", user = "x" }	
+infra/app.toml	high_entropy_assignment	token="<<alnum40>>"	
+infra/app.toml	hex_assignment	token="<<hex40>>"	
+infra/app.toml	high_entropy_assignment	token="<<b64pad>>"	
+infra/app.toml	high_entropy_assignment	token="<<urlsafe>>"	
+infra/app.toml	high_entropy_assignment	token="<<jwtish>>"	
+infra/app.toml	high_entropy_assignment	token="<<colon>>"	
+infra/app.toml	high_entropy_assignment	token="<<idcolon>>"	
+infra/app.toml	high_entropy_assignment	token="<<eqmid>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<alnum40>>"	
+tools/main.go	hex_assignment	apiKey := "<<hex40>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<colon>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	apiKey := "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<alnum40>>"	
+tools/main.go	hex_assignment	var apiKey = "<<hex40>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<colon>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	var apiKey = "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<alnum40>>"	
+tools/main.go	hex_assignment	const APIKey = "<<hex40>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<colon>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	const APIKey = "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<alnum40>>"	
+tools/main.go	hex_assignment	var apiKey string = "<<hex40>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<colon>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	var apiKey string = "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<alnum40>>",	
+tools/main.go	hex_assignment	<<tab>>APIKey: "<<hex40>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<b64pad>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<urlsafe>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<jwtish>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<colon>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<idcolon>>",	
+tools/main.go	high_entropy_assignment	<<tab>>APIKey: "<<eqmid>>",	
+tools/main.go	high_entropy_assignment	apiKey = "<<alnum40>>"	
+tools/main.go	hex_assignment	apiKey = "<<hex40>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<colon>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	apiKey = "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	apiKey := `<<alnum40>>`	
+tools/main.go	hex_assignment	apiKey := `<<hex40>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<b64pad>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<urlsafe>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<jwtish>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<colon>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<idcolon>>`	
+tools/main.go	high_entropy_assignment	apiKey := `<<eqmid>>`	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<alnum40>>"	
+tools/main.go	hex_assignment	<<tab>>apiKey = "<<hex40>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<b64pad>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<urlsafe>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<jwtish>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<colon>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<idcolon>>"	
+tools/main.go	high_entropy_assignment	<<tab>>apiKey = "<<eqmid>>"	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<alnum40>>"}	
+tools/main.go	hex_assignment	cfg := Config{APIKey: "<<hex40>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<b64pad>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<urlsafe>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<jwtish>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<colon>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<idcolon>>"}	
+tools/main.go	high_entropy_assignment	cfg := Config{APIKey: "<<eqmid>>"}	
+tools/main.go	-	var apiKey, other string = "<<alnum40>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<hex40>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<b64pad>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<urlsafe>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<jwtish>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<colon>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<idcolon>>", "x"	a Go declaration of several names
+tools/main.go	-	var apiKey, other string = "<<eqmid>>", "x"	a Go declaration of several names
+web/src/config.json	high_entropy_assignment	"api_key": "<<alnum40>>"	
+web/src/config.json	hex_assignment	"api_key": "<<hex40>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<b64pad>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<urlsafe>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<jwtish>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<colon>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<idcolon>>"	
+web/src/config.json	high_entropy_assignment	"api_key": "<<eqmid>>"	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<alnum40>>"}	
+web/src/config.json	hex_assignment	{"apiKey":"<<hex40>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<b64pad>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<urlsafe>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<jwtish>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<colon>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<idcolon>>"}	
+web/src/config.json	high_entropy_assignment	{"apiKey":"<<eqmid>>"}	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<alnum40>>",	
+web/src/config.json	hex_assignment	  "client_secret" : "<<hex40>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<b64pad>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<urlsafe>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<jwtish>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<colon>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<idcolon>>",	
+web/src/config.json	high_entropy_assignment	  "client_secret" : "<<eqmid>>",	
+app/typed.py	high_entropy_assignment	api_key: str="<<alnum40>>"	
+web/src/typed.ts	high_entropy_assignment	const API_KEY:string="<<alnum40>>";	
+web/src/optional.ts	high_entropy_assignment	  apiKey?: string = "<<alnum40>>";	
+tools/var.go	high_entropy_assignment	var apiKey string = "<<alnum40>>"	
+tools/const.go	high_entropy_assignment	const apiKey string = "<<alnum40>>"	
+tools/block.go	high_entropy_assignment	<<tab>>apiKey string = "<<alnum40>>"	
+web/src/optional2.ts	high_entropy_assignment	  apiKey?:string="<<alnum40>>";	
+web/src/let.ts	high_entropy_assignment	let apiKey : string="<<alnum40>>";	
+app/final.py	high_entropy_assignment	API_KEY:Final[str]="<<alnum40>>"	
+app/optional.py	high_entropy_assignment	api_key: Optional[str] = "<<alnum40>>"	
+app/union.py	high_entropy_assignment	guest_token_secret: str | None = "<<alnum40>>"	
+app/review.py	high_entropy_assignment	review_token: str = "<<alnum40>>"	
+web/src/api.ts	high_entropy_assignment	const API_KEY: string = "<<alnum40>>";	
+infra/deploy.sh	high_entropy_assignment	gcloud run deploy api --set-env-vars=API_KEY="<<alnum40>>"	
+infra/run.sh	high_entropy_assignment	docker run --env=API_KEY="<<alnum40>>" image	
+scripts/setup.ps1	high_entropy_assignment	$env:API_KEY = "<<alnum40>>"	
+app/chain.py	high_entropy_assignment	default = API_KEY = "<<alnum40>>"	
+infra/supervisord.conf	high_entropy_assignment	environment=API_KEY="<<alnum40>>",OTHER="x"	
+web/src/acronym.ts	high_entropy_assignment	const APIKey = "<<alnum40>>";	
+web/src/openai.ts	high_entropy_assignment	const openAIKey = "<<alnum40>>";	
+app/jwt.py	high_entropy_assignment	JWTSecret = "<<alnum40>>"	
+app/aws.py	high_entropy_assignment	AWSSecret = "<<alnum40>>"	
+web/src/github.ts	high_entropy_assignment	const githubPAToken = "<<alnum40>>";	
+web/src/stripe.ts	high_entropy_assignment	const stripeAPIKey = "<<alnum40>>";	
+app/apikey.py	high_entropy_assignment	apikey = "<<alnum40>>"	
+app/upper.py	high_entropy_assignment	APIKEY = "<<alnum40>>"	
+app/auth.py	high_entropy_assignment	authtoken = "<<alnum40>>"	
+app/settings.py	high_entropy_assignment	guest_token_secret: str | None = "<<alnum40>>"	
+infra/app.yaml	high_entropy_assignment	client_secret: <<alnum40>>	
+infra/app.yml	high_entropy_assignment	api_key: <<alnum40>>==	
+infra/app.ini	high_entropy_assignment	password = <<alnum40>>	
+infra/app.toml	hex_assignment	deploy_token = <<hex40>>	
+infra/api.Dockerfile	high_entropy_assignment	ENV API_TOKEN <<alnum40>>	
+scripts/export.sh	hex_assignment	export DEPLOY_TOKEN=<<hex40>>	
+app/bytes.py	high_entropy_assignment	API_KEY = b"<<alnum40>>"	
+app/raw.py	high_entropy_assignment	API_KEY = r'<<alnum40>>'	
+app/fstring.py	high_entropy_assignment	API_KEY = f"<<alnum40>>"	
+app/template.py	high_entropy_assignment	API_KEY = f"{prefix}<<alnum40>>"	
+web/src/template.ts	high_entropy_assignment	const apiKey = `<<alnum40>>`;	
+app/env.py	high_entropy_assignment	os.environ["API_KEY"] = "<<alnum40>>"	
+app/config.py	high_entropy_assignment	config['db_password'] = '<<alnum40>>'	
+web/src/client.ts	high_entropy_assignment	const clientSecret = "<<alnum40>>";	
+app/bare.py	high_entropy_assignment	SECRET = "<<alnum40>>"	
+docs/headers.md	high_entropy_assignment	x-api-key: "<<alnum40>>"	
+tools/walrus.go	high_entropy_assignment	accessToken := "<<alnum40>>"	
+app/settings2.py	high_entropy_assignment	API_KEY = "<<alnum32>>"	
+app/deploy.py	hex_assignment	DEPLOY_TOKEN = "<<hex40>>"	
+web/src/config.json	hex_assignment,high_entropy_assignment	{"db_password": "<<alnum32>>", "cache_key": "<<hex64>>"}	
+app/dbkey.py	-	dbkey = "<<alnum40>>"	a run-together name with no listed prefix
+app/mytoken.py	-	mytoken = "<<alnum40>>"	a run-together name with no listed prefix
+app/myapikey.py	-	MYAPIKEY = "<<alnum40>>"	an all-capital name with no separator before its last word
+app/names.py	-	hockey: str="<<alnum40>>"	
+app/names.py	-	TURKEY = "<<alnum40>>"	
+app/names.py	-	monkeys = Client(donkey="<<alnum40>>")	
+app/names.py	-	KEYS = "<<alnum40>>"	
+tools/var.go	-	var monkey string = "<<alnum40>>"	
+tools/var.go	-	<<tab>>jockey string = "<<alnum40>>"	
+web/src/names.ts	-	const keyboard?: string = "<<alnum40>>";	
+app/compare.py	-	if api_key == other_value:	
+app/settings.py	-	api_key = settings.anthropic_api_key_value	
+app/settings.py	-	client_secret: <<alnum40>>	
+infra/app.yaml	-	password: ${{ secrets.DB_PASSWORD_FOR_THE_LONG_NAME }}	
+infra/app.yaml	-	api_key: $ANTHROPIC_API_KEY_VALUE_X	
+infra/app.yaml	-	deploy_token: $<<alnum40>>	
+app/short.py	-	review_token: str = "abc"	
+app/short.py	-	session_secret = "short"	
+app/names2.py	-	monkey = "<<alnum40>>"	
+app/names2.py	-	turkey: str = "<<alnum40>>"	
+app/names2.py	-	secrets_dir = "<<alnum40>>"	
+app/keys.py	-	cache_key = f"gateway:{self.registry}:{provider}:{region_identifier}"	
+app/keys.py	-	client_key = f"round1-{row.item_id[4:20]}-{attempt_number_value}"	
+web/src/url.ts	-	const apiKey = `${baseUrl}/${tenantIdentifier}/${resourcePath}`;	
+docs/headers.md	-	Idempotency-Key: `^[A-Za-z0-9._:-]{8,128}$`	
+app/settings.py	-	STORAGE_KEY = "qcai-learner-record-sync-v1"	
+app/filter.py	-	keep = filter(lambda key: key != "<<hex64>>", keys)	
+app/check.py	-	if api_key: assert api_key != "<<alnum40>>"	
+web/src/types.ts	-	  apiKey: string; // default="<<alnum40>>"	
+app/eq.py	-	if api_key == "<<alnum40>>":	
+app/le.py	-	assert token <= "<<alnum40>>"	
+app/ge.py	-	assert token >= "<<alnum40>>"	
+web/src/eq.ts	-	if (apiKey === "<<alnum40>>") {}	
+web/src/ne.ts	-	if (apiKey !== "<<alnum40>>") {}	
+app/lambda.py	-	check = lambda token: token == "<<alnum40>>"	
+deploy/check.sh	-	[[ $API_TOKEN==<<alnum40>> ]]	a comparison in a configuration member: == is no assignment
+deploy/check.sh	-	[[ $API_TOKEN!=<<alnum40>> ]]	a comparison in a configuration member: != is no assignment
+web/src/union.ts	-	  token: string, // fallback="<<alnum40>>"	
+app/annotated_comment.py	-	api_key: str  # default="<<alnum40>>"	
+app/rules.py	-	rules = {"token": level <= "<<alnum40>>"}	a comparison after a key
+app/rules.py	-	rules = {"token": level >= "<<alnum40>>"}	a comparison after a key
+infra/app.yaml	high_entropy_assignment	token: <<alnum40>> # len=40	
+infra/app.yaml	high_entropy_assignment	api_token: <<alnum40>>  # ttl=90d	
+infra/app.yaml	high_entropy_assignment	auth_token: <<alnum40>>, other=1	
+infra/app.properties	high_entropy_assignment	api.key: <<alnum40>> #a=b	
+infra/app.yaml	high_entropy_assignment	token: <<alnum40>> # len = 40	
+infra/app.properties	high_entropy_assignment	api.key=<<alnum40>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<b64pad>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY <<eqmid>>	
+infra/app.yaml	high_entropy_assignment	APP_KEY: <<colon>>	
+scripts/run.sh	high_entropy_assignment	export API_KEY=<<idcolon>>	
+infra/Dockerfile	high_entropy_assignment	ENV API_KEY=<<eqmid>>	
+infra/supervisord.conf	high_entropy_assignment	environment=API_KEY=<<alnum40>>,OTHER=x	
+infra/supervisord.conf	high_entropy_assignment	environment=OTHER=x,API_KEY=<<alnum40>>	
+infra/app.ini	high_entropy_assignment	client_secret = <<alnum40>>;other	
+infra/app.cfg	high_entropy_assignment	token = <<alnum40>>,backup	
+scripts/deploy.sh	high_entropy_assignment	API_TOKEN=<<alnum40>>;export API_TOKEN	
+infra/supervisord.conf	-	environment=PASSWORD=short,OTHER=<<alnum40>>	a `,` ends a value in a CONF member
+infra/app.ini	-	password = short;<<alnum40>>	a `;` ends a value in an INI member
+scripts/deploy.sh	-	API_KEY=${API_KEY:-short}	a substitution with a short default
+infra/app.yaml	-	password: ${DB_PASSWORD}	a substitution
+scripts/deploy.sh	high_entropy_assignment	API_KEY=${API_KEY:-<<alnum40>>}	a substitution's default is a literal
+infra/compose.yaml	high_entropy_assignment	password: ${DB_PASSWORD:-<<alnum40>>}	a substitution's default is a literal
+scripts/deploy.sh	high_entropy_assignment	API_KEY=${API_KEY:=<<alnum40>>}	a substitution's default is a literal
+scripts/deploy.sh	hex_assignment	TOKEN=${TOKEN-<<hex40>>}	a substitution's default is a literal
+scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=PASSWORD=short,OTHER=<<alnum40>>	outside INI, CFG and CONF members a `,` does not end a value
+infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>10.20.30.40:5432/qcai	
+infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>db:5432/qcai	
+infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>db.internal-corp.net:5432/qcai	
+infra/db.yaml	url_credentials	mysql://svc<<at>>prod-1:<<alnum40>><<at>>mysql.internal.local/app	
+infra/db.yaml	url_credentials	postgresql://admin%40srv:<<alnum40>><<at>>10.20.30.40:5432/qcai	
+app/db.py	url_credentials	DATABASE_URL = "postgresql<<plus>>psycopg://qcai:<<alnum40>><<at>>10.20.30.40:5432/qcai"	
+infra/db.yaml	url_credentials	DATABASE_URL: postgresql://qcai:<<alnum40>><<at>>cache.internal:5432/qcai	
+infra/db.yaml	url_credentials	postgresql://qcai:<<pwslash>><<at>>10.20.30.40:5432/qcai	
+infra/db.yaml	url_credentials	postgresql://qcai:<<pwat>><<at>>10.20.30.40:5432/qcai	
+infra/db.yaml	url_credentials	url: redis://:<<pwslash>><<at>>cache.internal:6379/0	
+infra/db.yaml	url_credentials	url: redis://:<<pwat>><<at>>cache.internal:6379/0	
+infra/db.yaml	url_credentials	postgresql://qcai:<<pwpct>><<at>>db/qcai	
+infra/db.yaml	url_credentials	url: postgresql://svc:<<b64pad>><<at>>db.internal.svc:5432/qcai?sslmode=require	
+infra/db.yaml	url_credentials	jdbc:postgresql://svc:<<alnum30>><<at>>10.0.0.5/db	
+app/db.py	url_credentials	DATABASE_URL = "postgresql<<plus>>psycopg://qcai://<<alnum30>><<at>>10.20.30.40:5432/qcai"	a password that starts with //
+infra/db.yaml	url_credentials	postgresql://admin<<at>>srv://<<alnum30>><<at>>db:5432/qcai	a user part holding the at sign, then a password that starts with //
+app/urls.py	url_credentials	URLS = "redis://cache-primary,redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	a failover list whose first URL has no port
+infra/db.yaml	url_credentials	mongodb<<plus>>srv://svc:<<alnum30>><<at>>cluster0.internal-corp.net/db	
+scripts/brokers.sh	url_credentials	export BROKERS=amqp://guest:guest<<at>>rabbit:5672;amqp://svc:<<alnum32>><<at>>10.0.0.7:5672	
+app/urls.py	url_credentials	URLS = "redis://:devpass<<at>>localhost:6379,redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	
+app/urls.py	url_credentials	URLS = "redis://:devpass<<at>>localhost:6379/0,redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	
+app/urls.py	url_credentials	URLS = "https://h:8443,redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	
+infra/redis.yaml	url_credentials	REDIS_URLS: redis://:devpass<<at>>localhost:6379,redis://:<<alnum32>><<at>>cache.internal:6379	
+infra/brokers.yaml	url_credentials	BROKERS=redis://cache-primary.internal:6379/0,redis://:<<alnum30>><<at>>cache-replica.internal:6379/0	
+infra/urls.yaml	url_credentials	URLS=https://cdn.internal:8443/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,postgresql://svc:<<alnum30>><<at>>10.0.0.5/db	
+scripts/brokers.sh	url_credentials	amqp://guest:guest<<at>>rabbit:5672 amqp://svc:<<alnum32>><<at>>10.0.0.7:5672	
+app/urls.py	url_credentials	URLS = "redis://:devpass<<at>>localhost:6379;redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	
+app/proxy.py	url_credentials	URL = "https://proxy.internal/?next=redis://:<<alnum32>><<at>>10.0.0.8:6379/0"	
+docs/urls.md	-	https://cdn.example.com:8443/assets/app.js	
+docs/urls.md	-	https://host.example.com/path/<<at>>handle	
+docs/urls.md	-	see ssh://git<<at>>github.com/owner/repo.git	
+docs/urls.md	-	postgresql://qcai:short<<at>>db/qcai	
+docs/urls.md	-	postgresql://qcai:replace-me<<at>>cloudsql/qcai	
+docs/urls.md	-	postgresql://qcai:${DB_PASSWORD}<<at>>db/qcai	
+docs/urls.md	-	uses: docker://alpine:v2.7.19-alpine3.21-rootless-k8z<<at>>sha256:<<hex64>>	
+docs/urls.md	-	https://user<<at>>host.internal:8443/x	
+docs/urls.md	-	smtp://alerts<<at>>mail.corp-mail.io:587	
+docs/urls.md	-	git<<plus>>ssh://git<<at>>github.com:org/repo.git<<at>>v1.2.0	
+docs/urls.md	-	git<<plus>>https://github.com/org/repo.git<<at>><<hex40>>#egg=pkg	
+docs/urls.md	-	redis://:devpass<<at>>localhost:6379,redis://:short<<at>>10.0.0.8:6379/0	
+docs/urls.md	email_address	https://host.example.com/contact/learner.one<<at>>mail-provider.net	an address in a URL's path is no userinfo
+docs/contacts.md	email_address	Write to learner.one<<at>>mail-provider.net.	
+docs/contacts.md	email_address	Or to student<<at>>university.edu.	
+docs/contacts.md	email_address	someone<<at>>example.io	
+docs/contacts.md	email_address	someone<<at>>example.edu	
+docs/contacts.md	email_address	someone<<at>>example.realcorp.com	
+docs/contacts.md	email_address	someone<<at>>domain.xn--p1ai	
+docs/contacts.md	-	someone<<at>>example.com	
+docs/contacts.md	-	someone<<at>>example.org	
+docs/contacts.md	-	someone<<at>>example.net	
+docs/contacts.md	-	someone<<at>>mail.example.org	
+docs/contacts.md	-	someone<<at>>site.example	
+docs/contacts.md	-	someone<<at>>a.test	
+docs/contacts.md	-	someone<<at>>b.invalid	
+docs/contacts.md	-	someone<<at>>c.localhost	
+docs/contacts.md	-	someone<<at>>d.local	
+docs/contacts.md	phone_number	Call <<plus>>44 20 7946 0958.	
+docs/contacts.md	phone_number	Call <<plus>>1.415.555.0100.	
+docs/contacts.md	phone_number	Call <<plus>>44.20.7946.0958.	
+docs/contacts.md	phone_number	Call <<plus>>44 (20) 7946 0958.	
+docs/contacts.md	phone_number	Call <<plus>>44-20-7946-0958.	
+docs/contacts.md	phone_number	Call <<plus>>442079460958.	
+docs/contacts.md	phone_number	Call <<plus>>33.1.23.45.67.89.	
+docs/contacts.md	phone_number	Call <<plus>>61.2.9876.5432.	
+docs/contacts.md	phone_number	Call <<plus>>49.30.1234567.	
+docs/contacts.md	phone_number	Call <<plus>>39.06.12345678.	
+docs/contacts.md	phone_number	Call <<plus>>1 (415) 555.0100.	
+docs/contacts.md	phone_number	Call <<plus>>1-415-555.0100.	
+docs/contacts.md	phone_number	Call <<plus>>44 20.7946.0958.	
+docs/contacts.md	phone_number	Call <<plus>>33 1.23.45.67.89.	
+docs/contacts.md	phone_number	Call <<plus>>7.495.123.45.67.	
+app/numbers.py	-	assert delta == <<plus>>1.2345678	
+app/numbers.py	-	location = '<<plus>>40.6894-074.0447/'	
+app/numbers.py	-	ratio = <<plus>>3.14159265358979	
+app/numbers.py	-	value = <<plus>>12345.6789	
+app/numbers.py	-	build = '<<plus>>2026.12.0512345'	
+app/numbers.py	-	VERSION = '1.2.3<<plus>>20261204'	
+app/numbers.py	-	x = y <<plus>>12	
+app/github_token.py	github_token	value = '<<ghp>>'	
+app/aws_access_key.py	aws_access_key	value = '<<akia>>'	
+app/google_api_key.py	google_api_key	value = '<<aiza>>'	
+app/anthropic_key.py	anthropic_key	value = '<<skant>>'	
+app/slack_token.py	slack_token	value = '<<xoxb>>'	
+app/slack.py	slack_token	T = '<<xoxe>>'	
+app/slack.py	slack_token	T = '<<xapp>>'	
+app/key_block.py	private_key_block	value = '<<rsablock>>'	
+app/pkcs8.pem.txt	private_key_block	<<pkcs8block>>	

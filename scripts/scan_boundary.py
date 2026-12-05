@@ -45,8 +45,9 @@ layer. A member with a secret-like name is never opened by any rule, and an inpu
 an encrypted member, or a corrupt deflate, LZMA, bzip2 or Zstandard member) is exit 2.
 
 Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
-the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark or by NUL-interleaved ASCII) and
-read line by line for:
+the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark, or with none when at least half
+of the code units in its first 4096 bytes are at most U+00FF and at most a tenth have a zero low byte) and read line by
+line for:
 - secrets: private-key blocks; token formats (GitHub, AWS, Google API, Anthropic, Slack with xoxe- and xapp-); a
   literal assigned to a secret name that is 24 or more characters at 4.0 or more bits per character or holds 32 or
   more hex characters. Every name on a line is tested (a run of letters, digits, "_" and "-"), so a name that is not
@@ -56,32 +57,43 @@ read line by line for:
   auth, access, client, session, refresh, bearer, signing, private, secret or master (`apikey`, `AUTHTOKEN`), or the
   name holds "password". The assignment is `=`, `:=` or `:` (a JSON or YAML key), typed (`name: str = ...`,
   `api_key: str="..."`, `const NAME:string = ...`, a TypeScript `name?: string = ...`, a Go `var name string = ...`
-  or a `name string = ...` line) or a subscript (`env["NAME"] = ...`), and the literal may carry a string prefix (b,
-  r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an f-string's or a template's) is an
-  expression, so only the text outside it counts. In a configuration member (CONFIG_SUFFIXES and Dockerfiles) an
-  unquoted value counts too (up to the next `=` or `:`, its base64 padding kept), unless it starts with `$` (a
-  substitution), and so does a Dockerfile `ENV NAME value`; in code an unquoted value is an expression, never a
-  literal. url_credentials: the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image
-  reference) under the same thresholds, read both as SQLAlchemy reads a database URL (from the first `:` to the first
-  `@` after it, so it may hold `/`, `?` and `#`) and as the URL standard does (to the last `@` before the first `/`,
-  `?` or `#`, so it may hold `@`). key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or whose first bytes are a DER
-  private key or PKCS#12 store (an ASN.1 sequence opening with a version integer) or a Java keystore;
+  or a `name string = ...` line) or a subscript (`env["NAME"] = ...`); `==`, `!=`, `<=` and `>=` are no assignment,
+  and a type annotation is up to 60 letters, digits, spaces and `_.[]|<>?*` before its `=` (a `#`, `,`, `;`, `!` or
+  `/` ends it, so a comment or a later clause is never read as one). A quoted literal may carry a string prefix (b, r,
+  u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an f-string's or a template's) is an expression,
+  so only the text outside it counts. In a configuration member (CONFIG_SUFFIXES and Dockerfiles) an unquoted value
+  counts too: it runs to the next whitespace or quote, so it may hold `=` and `:` (in an INI, CFG or CONF member a `,`
+  or `;` ends it too, as INI and supervisord lists separate items), and one that starts with `$` is a substitution,
+  of which only a `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}` or `${NAME=default}` default counts; a
+  name inside an unquoted value already read is read for a quoted literal only (its text is part of that value). A
+  Dockerfile `ENV NAME value` counts too (the value to its end, `=` and padding kept). In code an unquoted value is an
+  expression, never a literal. url_credentials: the password of a URL's userinfo (`scheme://user:password@host`, not a
+  `docker://` image reference) under the same thresholds. Each URL is read up to the next URL on the line, so a
+  failover list's URLs are read one by one; the user part runs to the first `:` or `/` and may hold `@`
+  (`user@server:password@host`), and the password is read both as SQLAlchemy reads a database URL (from that `:` to
+  the first `@` after it, so it may hold `/`, `?` and `#`) and as the URL standard does (to the last `@` before the
+  first `/`, `?` or `#`, so it may hold `@`). key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or
+  whose first bytes are a DER private key or PKCS#12 store (an ASN.1 sequence opening with a version integer) or a
+  Java keystore;
 - personal data: e-mail addresses outside the reserved names (example.com, example.net, example.org and their
   subdomains, and the .example, .test, .invalid, .localhost and .local top-level names: RFC 2606 and RFC 6761) and the
-  two addresses ALLOWED_ADDRESS_SHA256 pins by digest, an IDN (xn--) top-level name included, never a URL's userinfo;
-  international phone numbers (+ and 8 to 15 digits, with spaces, hyphens or brackets between them, or dots alone as
-  the separators of two or more groups of 2 to 4 digits, so a signed decimal such as +1.2345678 or an ISO 6709
-  coordinate is none); both rules also over each member's name (line null).
+  two addresses ALLOWED_ADDRESS_SHA256 pins by digest, an IDN (xn--) top-level name included, never one that starts
+  inside a URL's userinfo (as either password reading takes it); international phone numbers (+ and 8 to 15 digits,
+  with spaces, hyphens, dots or brackets between them); one with a dot is a phone number only when its first group has
+  1 to 3 digits, it has two or more separators, every later group has 1 to 8 digits and, when its first separator is a
+  dot, every separator is a dot, so a signed decimal such as +1.2345678, an ISO 6709 coordinate (+40.6894-074.0447)
+  and a dotted number with a longer first group are none; both rules also over each member's name (line null).
 Limits (stated): a value written on another line than its name (the Kubernetes `- name: X_SECRET` then `value: ...`
 form) is not seen; a literal or URL password below the thresholds passes; a run-together name other than those above
 (`dbkey`, `mytoken`) and an all-capital one with no separator before its last word (`MYAPIKEY`) are not secret names;
-an unquoted configuration value holding `=` or `:` is read up to it; a BOM-less UTF-16 member whose first 4 KB is
-mostly not ASCII is decoded as UTF-8, so its text is not read; an encrypted DER key has a certificate's shape and is
-caught by its name only; personal names are not machine-detected. FIXTURE_FINDINGS allows a known
-synthetic line by (path, rule, line sha256, reason); an entry whose file is in the bundle without that line is a
-finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a sha256 digest. Findings report
-path, line and rule (secret_findings, personal_data_findings), never the value. The content rules apply to release
-bundles only.
+in an INI, CFG or CONF member an unquoted value holding `,` or `;` is read up to it; a URL password holding `://` is
+read up to the scheme before it; a BOM-less UTF-16 member is decoded as UTF-8 when fewer than half of the code units in
+its first 4096 bytes are at most U+00FF, or more than a tenth have a zero low byte, so its text is not read; an
+encrypted DER key has a certificate's shape and is caught by its name only; personal names are not machine-detected.
+FIXTURE_FINDINGS allows a known synthetic line by (path, rule, line sha256, reason); an entry whose file is in the
+bundle without that line is a finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a
+sha256 digest. Findings report path, line and rule (secret_findings, personal_data_findings), never the value. The
+content rules apply to release bundles only.
 
 Passage scanning needs the salted
 fingerprint file from the private plane (--fingerprints); public CI has none, so the report says passage scanning
@@ -99,6 +111,8 @@ line on stderr, never a traceback), 0 otherwise.
 from __future__ import annotations
 
 import argparse
+import bisect
+from collections import Counter
 from fnmatch import fnmatch
 import hashlib
 import hmac
@@ -346,28 +360,39 @@ TOKEN_FORMATS = (
 )
 # Every name on a line is tested: a name is one run of letters, digits, "_" and "-" (the runs do not overlap, so a long
 # line is read in linear time), and a name that is not a secret's never hides a later one. After a secret name,
-# SECRET_ASSIGNMENT_TAIL reads an optional TypeScript `?`, a closing quote or subscript bracket, an optional type
-# annotation (`: <type>` up to `=`, with or without spaces), then `=`, `:=` or `:` and a literal: quoted, with an
-# optional string prefix or backticks (group 1), or unquoted (group 2, counted in configuration members only). An
-# unquoted value stops at `=` and `:` (its base64 padding kept), so each run of the line is read as the value of one
-# name only. GO_TYPED_TAIL reads a Go declaration with a type and no colon (`var NAME TYPE = ...`, or `NAME TYPE = ...`
-# at the start of a line, a `var (...)` block's form). Entropy alone misses hex keys (hex tops out at 4.0 bits per
-# character), hence the second rule.
+# SECRET_ASSIGNMENT_TAIL reads an optional TypeScript `?`, a closing quote or subscript bracket, then `=`, `:=` or `:`,
+# or a type annotation (`:`, type-shaped text of up to 60 letters, digits, spaces and `_.[]|<>?*`, then `=`), and a
+# quoted literal, with an optional string prefix or backticks (group 1). `==`, `!=`, `<=` and `>=` are no assignment,
+# and a `#`, `,`, `;`, `!` or `/` (a comment or another clause) ends a type annotation. In a configuration member,
+# where no quoted literal follows, SECRET_UNQUOTED_TAIL reads an unquoted value after `=`, `:=` or `:`: everything to
+# the next whitespace or quote, so it may hold `=` and `:` (in an INI, CFG or CONF member SECRET_UNQUOTED_LIST_TAIL,
+# where `,` and `;` end it too: INI and supervisord lists). GO_TYPED_TAIL reads a Go declaration with a type and no
+# colon (`var NAME TYPE = ...`, or `NAME TYPE = ...` at the start of a line, a `var (...)` block's form). Entropy alone
+# misses hex keys (hex tops out at 4.0 bits per character), hence the second rule.
 NAME_RUN = re.compile(r"[A-Za-z0-9_\-]+")
-_LITERAL = r"\s*(?:[bBrRuUfF]{0,2}[\"'`]([^\"'`\s]+)[\"'`]|([^\s\"'`#,;=:]+=*))"
-SECRET_ASSIGNMENT_TAIL = re.compile(r"\??(?:[\"'`]\s*\]|[\"'`]|\s*\])?\s*(?::[^=:\n\"'`]{0,60}?(?::=|=)|:=|=|:)" + _LITERAL)
-GO_TYPED_TAIL = re.compile(r"\s+[A-Za-z_*\[\]][A-Za-z0-9_.*\[\]]{0,60}\s*=(?!=)" + _LITERAL)
+_QUOTED = r"[bBrRuUfF]{0,2}[\"'`]([^\"'`\s]+)[\"'`]"
+_AFTER_NAME = r"\??(?:[\"'`]\s*\]|[\"'`]|\s*\])?\s*"
+_ASSIGN = r"(?::=|=(?!=)|:)\s*"
+_ANNOTATION = r":\s*[A-Za-z_][A-Za-z0-9_.\[\]|<>?* ]{0,60}(?<![<>])=\s*"
+SECRET_ASSIGNMENT_TAIL = re.compile(_AFTER_NAME + r"(?:" + _ANNOTATION + r"|" + _ASSIGN + r")" + _QUOTED)
+SECRET_UNQUOTED_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"([^\s\"'`]+)")
+SECRET_UNQUOTED_LIST_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"([^\s\"'`,;]+)")
+GO_TYPED_TAIL = re.compile(r"\s+[A-Za-z_*\[\]][A-Za-z0-9_.*\[\]]{0,60}\s*=(?!=)\s*" + _QUOTED)
+# A substitution is no literal, but the default it names is: `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}`
+# or `${NAME=default}` (group 1).
+SHELL_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=]([^{}]+)\}")
 GO_DECLARATION = re.compile(r"(?<![A-Za-z0-9_\-])(?:var|const)\s+$")
 SECRET_NAME = re.compile(
     r"(?:^|[_\-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
     r"(?i:(?:api|auth|access|client|session|refresh|bearer|signing|private|secret|master)?(?:key|token|secret))$"
     r"|(?i:password)")
-DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"'=]+)[\"']?\s*$")
+DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"']+)[\"']?\s*$")
 # Configuration members, where a value needs no quotes: YAML, INI, TOML, CFG and CONF files, Java properties, shell
-# scripts and Dockerfiles.
+# scripts and Dockerfiles. In LIST_SUFFIXES members `,` and `;` separate the items of a list and end an unquoted value.
 CONFIG_SUFFIXES = (".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".bash")
+LIST_SUFFIXES = (".ini", ".cfg", ".conf")
 URL_SCHEME = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://")
-URL_USER = re.compile(r"[^:/@\s\"'`]*")
+URL_USER = re.compile(r"[^:/\s\"'`]*")
 URL_TO_AT = re.compile(r"[^@\s\"'`]*")
 URL_AUTHORITY = re.compile(r"[^/?#\s\"'`]*")
 KEY_FILE_NAMES = ("*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*",
@@ -550,10 +575,10 @@ FIXTURE_FINDINGS: tuple[dict, ...] = (
 
 
 def shannon_bits(text: str) -> float:
+    """Bits per character of the text's own character counts, in time linear in its length."""
     import math
 
-    counts = {character: text.count(character) for character in set(text)}
-    return -sum(count / len(text) * math.log2(count / len(text)) for count in counts.values()) if text else 0.0
+    return -sum(count / len(text) * math.log2(count / len(text)) for count in Counter(text).values()) if text else 0.0
 
 
 def _email_allowed(address: str, domain: str) -> bool:
@@ -568,6 +593,12 @@ def is_config_member(name: str) -> bool:
     """A configuration member, where an unquoted value is a literal: CONFIG_SUFFIXES and Dockerfiles."""
     base = PurePosixPath(name.replace("\\", "/")).name.lower()
     return base.endswith(CONFIG_SUFFIXES) or base == "dockerfile" or base.startswith("dockerfile.") or base.endswith(".dockerfile")
+
+
+def is_list_member(name: str) -> bool:
+    """An INI, CFG or CONF member (LIST_SUFFIXES), where `,` and `;` end an unquoted value (INI and supervisord
+    lists)."""
+    return PurePosixPath(name.replace("\\", "/")).name.lower().endswith(LIST_SUFFIXES)
 
 
 def is_key_file_name(name: str) -> bool:
@@ -588,7 +619,9 @@ def is_key_file_content(head: bytes) -> bool:
 
 
 def decode_member(data: bytes) -> str:
-    """A member's text: UTF-16 by its byte-order mark or by NUL-interleaved ASCII, else UTF-8 (a UTF-8 mark dropped)."""
+    """A member's text: UTF-16 by its byte-order mark; else UTF-16LE when, in the first 4096 bytes, at least half of the
+    bytes at odd offsets and at most a tenth of those at even offsets are zero (at least half of the code units are at
+    most U+00FF and at most a tenth have a zero low byte), and UTF-16BE mirrored; else UTF-8 (a UTF-8 mark dropped)."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     if data.startswith(b"\xef\xbb\xbf"):
@@ -596,9 +629,9 @@ def decode_member(data: bytes) -> str:
     sample = data[:4096]
     if len(sample) >= 4:
         even, odd = sample[0::2], sample[1::2]
-        if odd.count(0) >= 0.9 * len(odd) and even.count(0) <= 0.1 * len(even):
+        if odd.count(0) >= 0.5 * len(odd) and even.count(0) <= 0.1 * len(even):
             return data.decode("utf-16-le", errors="replace")
-        if even.count(0) >= 0.9 * len(even) and odd.count(0) <= 0.1 * len(odd):
+        if even.count(0) >= 0.5 * len(even) and odd.count(0) <= 0.1 * len(odd):
             return data.decode("utf-16-be", errors="replace")
     return data.decode("utf-8", errors="replace")
 
@@ -614,10 +647,15 @@ def _secret_rule(literal: str) -> str | None:
     return None
 
 
-def _assignment_literals(line: str, config: bool) -> list[str]:
-    """The literal of each secret assignment on one line; every name is tested (SECRET_ASSIGNMENT_TAIL, GO_TYPED_TAIL)."""
+def _assignment_literals(line: str, config: bool, lists: bool = False) -> list[str]:
+    """The literal of each secret assignment on one line; every name is tested (SECRET_ASSIGNMENT_TAIL, GO_TYPED_TAIL,
+    and in a configuration member SECRET_UNQUOTED_TAIL, or SECRET_UNQUOTED_LIST_TAIL with lists). A name inside an
+    unquoted value already read is tested for a quoted literal only, so each run of the line is read a bounded number
+    of times."""
     literals = []
     indent = len(line) - len(line.lstrip())
+    unquoted = SECRET_UNQUOTED_LIST_TAIL if lists else SECRET_UNQUOTED_TAIL
+    read_to = 0
     for name in NAME_RUN.finditer(line):
         if not SECRET_NAME.search(name.group(0)):
             continue
@@ -625,71 +663,78 @@ def _assignment_literals(line: str, config: bool) -> list[str]:
         if match is None and (name.start() == indent
                               or GO_DECLARATION.search(line, max(0, name.start() - 16), name.start())):
             match = GO_TYPED_TAIL.match(line, name.end())
-        if match is None:
-            continue
-        if match.group(1) is not None:
+        if match is not None:
             literals.append(match.group(1))
-        elif config and not match.group(2).startswith("$"):
-            literals.append(match.group(2))
+        elif config and name.start() >= read_to:
+            match = unquoted.match(line, name.end())
+            if match is not None:
+                read_to = match.end()
+                value = match.group(1)
+                if not value.startswith("$"):
+                    literals.append(value)
+                elif default := SHELL_DEFAULT.match(value):  # a substitution: only its default is a literal
+                    literals.append(default.group(1))
     return literals
 
 
 def _url_userinfo(line: str) -> list[tuple[str, int, int, list[str]]]:
-    """(scheme, start, end, passwords) of each URL userinfo on one line. The user part runs to the first `:` (an `@`
-    right after it is a userinfo with no password; a `/` first means no userinfo). The password is read both as
+    """(scheme, start, end, passwords) of each URL userinfo on one line, in order. Each URL is read up to the next one
+    on the line (a failover list's next URL is read on its own), so each run of the line is read a bounded number of
+    times; a scheme whose `://` directly follows a URL's user part is part of that URL (its password starts with
+    `//`), not another URL. The user part runs to the first `:` or `/` and may hold `@`. After a `:`, the password is read both as
     SQLAlchemy reads a database URL (to the first `@` after the `:`, so `/`, `?` and `#` may be in it) and as the URL
-    standard does (to the last `@` before the first `/`, `?` or `#`, so `@` may be in it). A URL that starts inside
-    what was already read is part of it and skipped, so each run of the line is read a bounded number of times."""
+    standard does (to the last `@` before the first `/`, `?` or `#`, so `@` may be in it). The userinfo runs to the last
+    `@` either reading takes; a URL with no `@` before its first `/`, `?` or `#`, and none a password reading takes, has
+    none."""
     found = []
-    skip = 0
+    schemes: list[re.Match] = []
+    user_end = -1
     for scheme in URL_SCHEME.finditer(line):
-        if scheme.start() < skip:
-            continue
+        if scheme.end() - 3 != user_end:
+            schemes.append(scheme)
+            user_end = URL_USER.match(line, scheme.end()).end()
+    for index, scheme in enumerate(schemes):
         start = scheme.end()
-        user_end = URL_USER.match(line, start).end()
-        stop = line[user_end:user_end + 1]
-        if stop == "@":
-            found.append((scheme.group(1), start, user_end + 1, []))
-            skip = user_end + 1
-            continue
-        if stop != ":":
-            skip = user_end
-            continue
-        passwords, end = [], user_end
-        first_at = URL_TO_AT.match(line, user_end + 1).end()
-        if line[first_at:first_at + 1] == "@":
-            passwords.append(line[user_end + 1:first_at])
-            end = first_at + 1
-        authority_end = URL_AUTHORITY.match(line, start).end()
-        last_at = line.rfind("@", user_end + 1, authority_end)
-        if last_at > user_end:
-            passwords.append(line[user_end + 1:last_at])
-            end = max(end, last_at + 1)
-        if passwords:
+        limit = schemes[index + 1].start() if index + 1 < len(schemes) else len(line)
+        authority_end = URL_AUTHORITY.match(line, start, limit).end()
+        last_at = line.rfind("@", start, authority_end)
+        end = last_at + 1 if last_at >= 0 else start
+        passwords = []
+        user_end = URL_USER.match(line, start, limit).end()
+        if line[user_end:user_end + 1] == ":":
+            first_at = URL_TO_AT.match(line, user_end + 1, limit).end()
+            if line[first_at:first_at + 1] == "@":
+                passwords.append(line[user_end + 1:first_at])
+                end = max(end, first_at + 1)
+            if last_at > user_end:
+                passwords.append(line[user_end + 1:last_at])
+        if end > start:
             found.append((scheme.group(1), start, end, passwords))
-        skip = max(first_at, authority_end, end)
     return found
 
 
 def _is_phone(candidate: str) -> bool:
-    """A PHONE match is a phone number unless it holds a dot; then dots must be its only separators, two or more, with 2
-    to 4 digits in every group after the first (a signed decimal or an ISO 6709 coordinate is no phone number)."""
+    """A PHONE match is a phone number unless it holds a dot. One with a dot is a phone number only when its first group
+    (the country code) has 1 to 3 digits, it has two or more separators, every later group has 1 to 8 digits, and, when
+    its first separator is a dot, every separator is a dot: so a signed decimal (+1.2345678), an ISO 6709 coordinate
+    (+40.6894-074.0447) and a dotted number with a longer first group (+2026.12.0512345) are none."""
     if "." not in candidate:
         return True
     separators = PHONE_SEPARATORS.findall(candidate[1:])
     groups = PHONE_SEPARATORS.split(candidate[1:])
-    return (len(separators) >= 2 and all(separator == "." for separator in separators)
-            and all(2 <= len(group) <= 4 for group in groups[1:]))
+    return (1 <= len(groups[0]) <= 3 and len(separators) >= 2 and all(1 <= len(group) <= 8 for group in groups[1:])
+            and (separators[0] != "." or all(separator == "." for separator in separators)))
 
 
-def line_findings(line: str, digest_file: bool = False, config: bool = False) -> list[str]:
+def line_findings(line: str, digest_file: bool = False, config: bool = False, lists: bool = False) -> list[str]:
     """The PD-121 rules one line breaks, by rule name; the matched value is never returned. config: the line is from a
-    configuration member, where an unquoted value is a literal."""
+    configuration member, where an unquoted value is a literal; lists: from an INI, CFG or CONF member, where `,` and
+    `;` also end an unquoted value."""
     rules = []
     if PRIVATE_KEY_BLOCK.search(line):
         rules.append("private_key_block")
     rules += [rule for rule, pattern in TOKEN_FORMATS if pattern.search(line)]
-    literals = _assignment_literals(line, config)
+    literals = _assignment_literals(line, config, lists)
     docker_env = DOCKERFILE_ENV.match(line) if config else None
     if docker_env and SECRET_NAME.search(docker_env.group(1)):
         literals.append(docker_env.group(2))
@@ -699,13 +744,14 @@ def line_findings(line: str, digest_file: bool = False, config: bool = False) ->
         rule = _secret_rule(INTERPOLATION.sub("", literal))  # an f-string's or a template's {...} is an expression
         if rule:
             rules.append(rule)
-    userinfo = []
-    for scheme, start, end, passwords in _url_userinfo(line):
-        userinfo.append((start, end))
+    userinfo = _url_userinfo(line)
+    for scheme, _, _, passwords in userinfo:
         if scheme.lower() != "docker" and any(_secret_rule(password) for password in passwords):
             rules.append("url_credentials")
+    starts = [start for _, start, _, _ in userinfo]  # in order and disjoint, so one bisection finds the span
     for match in EMAIL.finditer(line):
-        if any(start <= match.start() < end for start, end in userinfo):
+        index = bisect.bisect_right(starts, match.start()) - 1
+        if index >= 0 and match.start() < userinfo[index][2]:
             continue  # a URL's userinfo, never an address
         top = match.group(1).split(".")[-1]
         if (top.isalpha() and len(top) >= 2 or top.lower().startswith("xn--")) and not _email_allowed(match.group(0), match.group(1)):
@@ -719,9 +765,9 @@ def content_findings(name: str, data: bytes) -> list[tuple[int, str, str]]:
     """(line number, rule, sha256 of the line) for each PD-121 finding in one member; values are never kept."""
     found = []
     digest_file = name in GENERATED_DIGEST_FILES
-    config = is_config_member(name)
+    config, lists = is_config_member(name), is_list_member(name)
     for number, line in enumerate(decode_member(data).splitlines(), start=1):
-        for rule in line_findings(line, digest_file, config):
+        for rule in line_findings(line, digest_file, config, lists):
             found.append((number, rule, hashlib.sha256(line.rstrip().encode("utf-8")).hexdigest()))
     return found
 
