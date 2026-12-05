@@ -4,10 +4,13 @@ The plan targets the previous release's digest, corpus_version and configuration
 a digest and a target whose manifest approves a withdrawn item, refuses a qcai-api plan when the withdrawals file is
 missing or not the PD-116 shape (slice 11-D: app.core.withdrawals), and prints its Cloud Run commands, each marked as a
 cloud write, without running any. A split (canary) record is never a release (DI-198): as the newest record it is
-refused, before it it is skipped, over the Phase 12 brief's three split sequences and the committed records.
+refused, before it it is skipped, over the Phase 12 brief's three split sequences and the committed records. Records the
+real writer makes when what serves is not known (scripts/deployment_record.py with only its gcloud and HTTP reads
+stubbed) plan as the runbook states.
 """
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -379,12 +382,108 @@ def test_after_an_unread_record_a_plan_needs_a_release_and_a_newer_one_of_anothe
     assert (code, err) == (0, "") and "target 2026-11-13T000000Z.json (the latest is 2026-11-14T000000Z.json)" in out
     code, out, err = run(tmp_path / "newest", [_record(0), _record(1), unread], _manifest(CORPUS[1]))
     assert (code, out) == (1, "") and "the current release is ambiguous: 2026-11-12T000000Z.json" in err
-    # The runbook states exactly this.
+    # The runbook states exactly this, and that a split with a digestless revision is read otherwise (the test below).
     runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split())
-    assert ("One later record, whatever it serves, does not lift the stop: a plan is possible again only once, after it, one "
+    assert ("When its traffic is unread, or its one revision serving 100% has no digest, it is no canary (DI-198), any more "
+            "than a record with nothing serving: it stays a candidate target, and the plan is refused for its missing digest. "
+            "One later record, whatever it serves, does not lift that stop: a plan is possible again only once, after it, one "
             "deployment record releases a digest and a newer one releases another (the newer is then the current release "
-            "and the older the target; P2-12-D-44 amendment (2)).") in runbook
+            "and the older the target; P2-12-D-44 amendment (2)). When it is a split (two or more revisions serve and none "
+            "serves 100%) in which a serving revision has no digest, it is a canary (DI-198): the planner skips it and names "
+            "it, as any split, so one later release lifts the stop. After releases of digests A and B, the split and then a "
+            "release of B plan to A; the split and then a release of C plan to B.") in runbook
     assert "until a later record states what serves" not in runbook
+    assert "Once later records follow it, it is no canary (DI-198)" not in runbook
+
+
+def _verified(index: int) -> dict:
+    """A verified, bound provenance result for DIGESTS[index] at COMMITS[index] (the contract deployment_record.py reads)."""
+    return {"digest": DIGESTS[index], "commit": COMMITS[index], "verification": "fields_verified", "refusal_reason": None,
+            "binding": "bound", "owner_exception": None, "signature": "not_verified_od3", "builder": None, "source": None}
+
+
+def _written_history(tmp_path: Path, monkeypatch, capsys, history: list[tuple[int, list | None, int]]) -> list[str]:
+    """Records written by scripts/deployment_record.py, the real writer, with only its gcloud and HTTP reads stubbed
+    (gcloud_json and urllib.request.urlopen). Each record is (the release index whose commit and /ready it reports, its
+    qcai-api routes as (digest index or None, percent) or None when gcloud fails, the index of its verified result or
+    None). The record names, oldest first."""
+    spec = importlib.util.spec_from_file_location("deployment_record_for_unknown_traffic", REPO_ROOT / "scripts" / "deployment_record.py")
+    writer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(writer)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    directory = tmp_path / "records"
+    for number, (index, routes, result) in enumerate(history):
+        revisions = {f"qcai-api-{number:03d}{slot}-abc": route for slot, route in enumerate(routes or [])}
+
+        def gcloud_json(arguments, routes=routes, revisions=revisions):
+            if routes is None:
+                raise subprocess.CalledProcessError(1, ["gcloud", *arguments])
+            if arguments[:3] == ["run", "services", "describe"]:
+                return {"metadata": {"name": arguments[3]}, "status": {"url": "https://qcai-api.example.test", "traffic": [
+                    {"revisionName": name, "percent": percent} for name, (_, percent) in revisions.items()]}}
+            assert arguments[:3] == ["run", "revisions", "describe"], arguments
+            digest = revisions[arguments[3]][0]
+            return {"metadata": {"name": arguments[3], "creationTimestamp": "2026-12-05T00:00:00Z"},
+                    "status": {} if digest is None else {"imageDigest": f"{IMAGE}@{DIGESTS[digest]}"}}
+
+        def urlopen(request, timeout, index=index):
+            body = {"status": "ok", "commit": COMMITS[index]} if request.full_url.endswith("/health") else {
+                "status": "ready", "commit": COMMITS[index], "corpus_version": CORPUS[index], "config_package_sha256": CONFIG[index]}
+            return io.BytesIO(json.dumps(body).encode("utf-8"))
+
+        monkeypatch.setattr(writer, "gcloud_json", gcloud_json)
+        monkeypatch.setattr(writer.urllib.request, "urlopen", urlopen)
+        arguments = ["--commit", COMMITS[index], "--service", "qcai-api=https://api.example.test", "--backup-id", "1764000000000",
+                     "--write", str(directory)]
+        if result is not None:
+            (tmp_path / "result.json").write_text(json.dumps(_verified(result)), encoding="utf-8")
+            arguments += ["--provenance-result", str(tmp_path / "result.json")]
+        writer.main(arguments)
+    capsys.readouterr()
+    names = sorted(path.name for path in directory.glob("*.json"))
+    assert len(names) == len(history)
+    return names
+
+
+def test_records_the_writer_makes_of_unknown_traffic_plan_as_the_runbook_states(tmp_path, monkeypatch, capsys):
+    # P2-12-D-44 amendment (2) and DI-198 over records the real writer makes when what qcai-api serves is not known and a
+    # verified result names the candidate (index 2; a record with nothing serving has none, since the writer refuses a
+    # verified result no known traffic serves): each is a deployment record that shows no serving digest. Unread
+    # traffic, a lone digestless revision at 100% and nothing serving stay candidate targets, so one later record, of either
+    # digest, still refuses the plan; a split in which a revision has no digest is a canary, skipped and named, so one later
+    # release plans: to the release before the incumbent when the incumbent is back, to the incumbent when the candidate is.
+    release = [(0, [(0, 100)], 0), (1, [(1, 100)], 1)]
+    unknown = {"unread": (1, None, 2), "digestless": (1, [(None, 100)], 2), "idle": (1, [(1, 0), (2, 0)], None),
+               "split": (1, [(1, 90), (None, 10)], 2)}
+    for name, middle in unknown.items():
+        for later in (1, 2):
+            directory = tmp_path / f"{name}-{later}"
+            names = _written_history(directory, monkeypatch, capsys, [*release, middle, (later, [(later, 100)], later)])
+            records = rollback.load_records(directory / "records")
+            written = records[2][1]
+            assert (written["kind"], written["record_version"], written["ok"]) == ("deployment", 3, False), name
+            assert rollback.serving_digest(written, "qcai-api") is None and written["attempts"] == [], name
+            (directory / "withdrawals.json").write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+            target = 0 if later == 1 else 1
+            (directory / "manifest.json").write_text(json.dumps(_manifest(CORPUS[target])), encoding="utf-8")
+            code = rollback.main(["--service", "qcai-api", "--records", str(directory / "records"), "--withdrawals",
+                                  str(directory / "withdrawals.json"), "--manifest", str(directory / "manifest.json")])
+            out, err = capsys.readouterr()
+            if name == "split":
+                assert (code, err) == (0, ""), (name, later)
+                assert f"target {names[target]} (the latest is {names[3]})" in out and f"{IMAGE}@{DIGESTS[target]}" in out
+                assert f"  skipped split record(s): {names[2]} (no single route serving 100% of qcai-api" in out
+            else:
+                assert (code, out) == (1, ""), (name, later)
+                assert f"Rollback refused: {names[2]} records no serving image digest for qcai-api" in err, (name, later)
+        # As the newest deployment record, each leaves the current release ambiguous.
+        directory = tmp_path / f"{name}-newest"
+        names = _written_history(directory, monkeypatch, capsys, [*release, middle])
+        (directory / "withdrawals.json").write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+        (directory / "manifest.json").write_text(json.dumps(_manifest(CORPUS[1])), encoding="utf-8")
+        code = rollback.main(["--service", "qcai-api", "--records", str(directory / "records"), "--withdrawals",
+                              str(directory / "withdrawals.json"), "--manifest", str(directory / "manifest.json")])
+        assert code == 1 and f"the current release is ambiguous: {names[2]}" in capsys.readouterr().err, name
 
 
 def test_a_split_record_after_paid_request_protection_still_refuses_an_api_plan(tmp_path, run):

@@ -6,8 +6,9 @@ deployment record (deploy/records/, by file name; refused attempts are not relea
 exactly one route serving 100% (rollback_by_digest.serving_route; DI-198: a split, canary, record is never read), and
 the commit that service reported there (rollback_by_digest.service_commit: its /health, /ready and provenance commits,
 the record's top-level commit only for a passing record whose entry names none). A release of the frontend alone names
-the frontend's commit and leaves the API at its own earlier release. With no such record for a service, or no commit
-for it, the probe stops (exit 2). The checks are per host (design E20, corrected under G6, M 5.10), because the
+the frontend's commit and leaves the API at its own earlier release. With no such record for a service, or no one full
+commit for it (commits that disagree, or a short one), the probe stops (exit 2). The checks are per host (design E20,
+corrected under G6, M 5.10), because the
 frontend's /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts):
 
   API host       /health commit equals the API's commit;

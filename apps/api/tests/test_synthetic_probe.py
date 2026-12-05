@@ -258,9 +258,12 @@ def test_each_host_is_checked_against_its_own_services_newest_full_route(tmp_pat
         "2026-12-01T000000Z.json")
     # A service with no such record, or whose record cannot show one commit: the probe stops (exit 2), never falling back
     # to the newest file.
+    short = _released(COMMIT)
+    short["services"][0]["health"] = {"status": "ok", "commit": COMMIT[:12]}  # a /health that reports a short commit
     for name, records, message in (
         ("none", (split, split), "in which qcai-api has one route serving 100%"),
         ("failed", ({**_released(COMMIT), "ok": False},), "its checks failed"),
+        ("short", (short,), "names no full commit for qcai-api"),
     ):
         directory = _history(tmp_path / name, *records)
         with pytest.raises(LookupError, match=message):
@@ -276,8 +279,12 @@ def test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_st
     runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split())
     assert ("the commit that service reported (its `/health`, `/ready` or provenance commit; the record's top-level commit "
             "only for a passing record whose entry names none)") in runbook
-    assert ("With no such record for a service, one whose commits disagree, or a failing one whose entry names no commit, "
-            "the probe stops (exit 2).") in runbook
+    assert ("With no such record for a service, one whose commits disagree, one whose commit is not a full 40-character "
+            "commit (a short `/health` commit, for one), or a failing one whose entry names no commit, the probe stops "
+            "(exit 2).") in runbook
+    doc = " ".join((probe.__doc__ or "").split())
+    assert ("With no such record for a service, or no one full commit for it (commits that disagree, or a short one), the "
+            "probe stops (exit 2).") in doc
     assert "else the record's)" not in runbook
     strategy = " ".join((REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8").split())
     assert ("slice 11-D (DI-198, SC-11D-31, P2-12-D-44 amendment (5)): per service, the record is the newest in which that "

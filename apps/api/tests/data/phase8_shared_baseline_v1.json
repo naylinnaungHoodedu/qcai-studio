@@ -4881,8 +4881,8 @@
       "_entry": "47fd97628c92f1b6df585b3589e37784fdb0f68167ecfd361ff8eab826912404",
       "_released": "f1accd23d8bd943b76d1e43f80dacf032a8a8b6be678a121a308e6df411e6f38",
       "_history": "7b28eab0799941c1e64980f28b719cfdadcd60bdd155a448f48f6501c0eb330a",
-      "test_each_host_is_checked_against_its_own_services_newest_full_route": "da8bc34f83c81cbf2205cef15a15f0f4e71296ab204e8b9e7e578f19d79b7bf3",
-      "test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_stops": "7deebac93abe2ec89d8ba10715fa582a123dbfb051ad4050bbc83f7c779c9e5a"
+      "test_each_host_is_checked_against_its_own_services_newest_full_route": "bb91840bca47428f2dfdea6251f9c7fb58022fdbe49daf99ab6a22180c8db0cc",
+      "test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_stops": "fbb7a605c3f06b172aefaedeb2d1a16b90e526b00866f2cd4be1eb4eb02485fb"
     },
     "test_rollback_by_digest.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4914,7 +4914,10 @@
       "test_a_refused_attempt_taken_mid_canary_is_explained_by_the_split": "cafcde47b2ae078cf35803dc5f549dc0b04c5984e584860ff378d8694a82b365",
       "test_a_record_whose_traffic_was_not_read_is_no_canary": "965b54b13841b3ccd2295453d692c25a22f282b5ee62af1eca88c5ad9260f24b",
       "test_a_refused_attempt_taken_mid_canary_of_the_frontend_is_explained_by_its_split": "fe5b751c7daca01ba9997b661047ed75350930bda768d71c525c40eb1877ef8c",
-      "test_after_an_unread_record_a_plan_needs_a_release_and_a_newer_one_of_another_digest": "fc1deb3bfd646b653b4b5eafb969c444b6cd3b5bc359f19a5493e9d0d7ea7325"
+      "test_after_an_unread_record_a_plan_needs_a_release_and_a_newer_one_of_another_digest": "187e871bd7f1b666bedb19d1ad6187964dd830dcceb8ffee647dbafdce1a178c",
+      "_verified": "3e6dafd70c8358189d1944c3486e279ca88de41439fcc94fc0a749bf2da631ba",
+      "_written_history": "8408c5a84aa0a959ab18371d949ada139c144ee0fd06604df705028e29e9dfe9",
+      "test_records_the_writer_makes_of_unknown_traffic_plan_as_the_runbook_states": "244539b53267ff8cfd9072558776c3bf36ea70f17c52d72cce640a8936339f5b"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
