@@ -214,6 +214,8 @@ EVENTS: dict[str, frozenset[str]] = {
     "ranking.stop_unread": frozenset(),
     "ranking.sustained_alarm": frozenset({"observations", "statistic", "stream", "sustained"}),
     "ranking.unavailable": frozenset({"reason"}),
+    # The Arena: a socket close that failed (a replaced or stale socket, closed in the background).
+    "arena.close_failed": frozenset({"close_code", "error"}),
     # The long-running workers (app/workers/common.py and the workers that use it).
     "worker.analytics_counted": frozenset({"analytics_events", "qa_interactions"}),
     "worker.heartbeat": frozenset({"worker"}),

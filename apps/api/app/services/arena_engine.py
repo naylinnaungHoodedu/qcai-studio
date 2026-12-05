@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
+from app.core.structured_logging import FIELDS
 from app.db_models import ArenaMatchRecord, ArenaProfile
 from app.schemas import ArenaLeaderboardEntry, ArenaProfileRead
 from app.services.learner_record_lock import LearnerWriter, phase8_writes_enabled
@@ -1096,8 +1097,11 @@ class ArenaService:
         try:
             await websocket.close(code=code, reason=reason)
         except Exception as exc:
-            # Usually a socket that had already closed. No identifier is logged.
-            LOGGER.warning("Closing an Arena socket with code %s failed: %s", code, type(exc).__name__)
+            # Usually a socket that had already closed. No identifier is logged, and of the exception only its class.
+            LOGGER.warning(
+                "Closing an Arena socket failed",
+                extra={FIELDS: {"event": "arena.close_failed", "close_code": code, "error": type(exc).__name__}},
+            )
 
 
 @lru_cache
