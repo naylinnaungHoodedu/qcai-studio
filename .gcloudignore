@@ -7,3 +7,6 @@
 *.mp4
 *.pdf
 update_data/
+# Phase 11 (media): the root lesson cover images (four PNGs, about 33.5 MB) stay out of every build context; no
+# Dockerfile copies them and no image serves them (slice 11-D, PD-122). Root only: app images keep theirs.
+/*.png

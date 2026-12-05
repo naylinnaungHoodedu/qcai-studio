@@ -13,7 +13,24 @@ Targets:
   still counts, because the image still ships it) or a flat `docker export` tar;
 - --release-zip PATH: a release bundle's namelist.
 Each target is scanned for private-plane paths and licensed volumes (configuration package `boundary`); image
-contexts, images and zips also fail on a secret-like name (never opened). Passage scanning needs the salted
+contexts, images and zips also fail on a secret-like name (never opened).
+
+Media category (Phase 11 slice 11-D, PD-119; AC-11-5 "Image holds no MP4 or DOCX", E15). Build contexts, images and
+release zips fail on:
+- media_paths: a member named .mp4, .docx, .pdf, .mov, .webm or .m4a (any case), counted by its own name whatever its
+  type (a regular file, a symlink or a hardlink; whiteout markers stay skipped); in a release zip also a member that is
+  itself an archive (.zip, .tar, .tgz, .gz, .7z);
+- media_content: a regular member whose first bytes are an MP4 (an ISO BMFF `ftyp` box at offset 4 whose major brand
+  is not an image brand: avif, avis, heic, heix, mif1, msf1) or a PDF (`%PDF-`), whatever its name or size, so a renamed
+  video or a staged object `media/sha256/<hex>` with no suffix still fails.
+Inside an image only, THIRD_PARTY_MEDIA allows a library's own file by its exact in-image path suffix AND its sha256
+(each with its reason); a match is reported under allowed_third_party_media and does not fail. --repo is exempt: the
+repository tracks the course media on purpose (Git LFS videos and the DOCX sources), so the category would fail every
+checkout; the report says "not applied" for it. Neither rule sees a renamed DOCX (a zip like any other) nor an archive
+inside an image file. An image tar in the OCI layout only (index.json or oci-layout and no manifest.json) is refused
+with exit 2 instead of being read as a flat filesystem.
+
+Passage scanning needs the salted
 fingerprint file from the private plane (--fingerprints); public CI has none, so the report says passage scanning
 was not run and never claims it passed. Paths only: the scanner never prints or stores file contents.
 
@@ -61,6 +78,25 @@ TEXT_EXTENSIONS = {
 MAX_SCAN_BYTES = 20 * 1024 * 1024
 WORDS = re.compile(r"[^\W_]+")
 NOT_RUN_REASON = "no licensed-passage fingerprint file was supplied; passage scanning was not run"
+
+# Phase 11 (media): slice 11-D, PD-119. Stricter than design E15, which names .mov, .webm and .m4a for images and
+# releases only; the repository target is exempt (see the module docstring).
+MEDIA_EXTENSIONS = frozenset({".mp4", ".docx", ".pdf", ".mov", ".webm", ".m4a"})
+ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tgz", ".gz", ".7z")
+IMAGE_BRANDS = frozenset({b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1"})
+SNIFF_BYTES = 12
+REPO_MEDIA_NOT_APPLIED = ("not applied: the repository tracks the course media on purpose (Git LFS videos and the DOCX "
+                          "sources); build contexts, images and release bundles are checked (PD-119)")
+# Third-party package files that are media by name, allowed in an image only at this exact path suffix with these
+# bytes (SC-11D-21, confirmed by the lead). A blanket site-packages exemption would hide a planted file, so both match.
+THIRD_PARTY_MEDIA = (
+    {
+        "path_suffix": "site-packages/docx/templates/default.docx",
+        "sha256": "2094b5bddffe9cf973d61fe03388413804f034160718494a65db7e98da40d35d",
+        "reason": "the empty document template that the locked python-docx==1.2.0 package ships "
+                  "(apps/api/requirements.lock); a library file, not course media (SC-11D-21)",
+    },
+)
 
 
 class DockerIgnoreError(ValueError):
@@ -149,6 +185,75 @@ def check_paths(paths: list[str], root: Path, boundary: BoundaryPolicy) -> dict[
         if is_secret_like_name(rel, boundary):
             secret.append(rel)
     return {"private_plane_paths": private, "licensed_volume_paths": licensed, "secret_like_paths": secret}
+
+
+# --- the media category (Phase 11 slice 11-D, PD-119) ---
+
+
+def is_media_name(rel: str, archives: bool = False) -> bool:
+    """A media file by its own name (any case); with archives, also an archive (a release zip's nested bundle)."""
+    name = PurePosixPath(rel.replace("\\", "/")).name.lower()
+    return PurePosixPath(name).suffix in MEDIA_EXTENSIONS or (archives and name.endswith(ARCHIVE_EXTENSIONS))
+
+
+def media_kind(head: bytes | None) -> str | None:
+    """'mp4' or 'pdf' when the first bytes say so, whatever the name; None otherwise (an image-brand ftyp is no video)."""
+    if not head:
+        return None
+    if head.startswith(b"%PDF-"):
+        return "pdf"
+    if len(head) >= 8 and head[4:8] == b"ftyp" and head[8:12] not in IMAGE_BRANDS:
+        return "mp4"
+    return None
+
+
+def third_party_media(rel: str, sha256: str | None) -> dict | None:
+    """The THIRD_PARTY_MEDIA entry this image member is, by exact path suffix (whole segments) and sha256; else None."""
+    for entry in THIRD_PARTY_MEDIA:
+        suffix = entry["path_suffix"]
+        if (rel == suffix or rel.endswith("/" + suffix)) and sha256 == entry["sha256"]:
+            return entry
+    return None
+
+
+class _MediaFindings:
+    """Media findings of one scan: names, content kinds and allowed third-party files, each path reported once."""
+
+    def __init__(self, archives: bool = False) -> None:
+        self.archives = archives
+        self.paths: set[str] = set()
+        self.content: dict[str, str] = {}
+        self.allowed: dict[str, int] = {}
+
+    def member(self, rel: str, head: bytes | None, allowed: bool = False) -> None:
+        if allowed:
+            self.allowed[rel] = self.allowed.get(rel, 0) + 1
+            return
+        if is_media_name(rel, self.archives):
+            self.paths.add(rel)
+        kind = media_kind(head)
+        if kind:
+            self.content[rel] = kind
+
+    def report(self, images: bool = False) -> dict:
+        block = {
+            "media_category": "applied",
+            "media_paths": sorted(self.paths),
+            "media_content": [{"path": rel, "kind": self.content[rel]} for rel in sorted(self.content)],
+        }
+        if images:
+            block["allowed_third_party_media"] = [{"path": rel, "count": self.allowed[rel]} for rel in sorted(self.allowed)]
+        return block
+
+
+def _head_of_file(path: Path) -> bytes | None:
+    if path.is_symlink():
+        return None  # a link carries no content of its own; its name is still checked
+    try:
+        with path.open("rb") as handle:
+            return handle.read(SNIFF_BYTES)
+    except OSError:
+        return None
 
 
 # --- fingerprints (salted shingles from the private plane) ---
@@ -251,6 +356,7 @@ def scan_repository(root: Path, boundary: BoundaryPolicy, working_tree: bool = F
         # Informational for the repository (templates such as .env.example are tracked on purpose) [R16].
         "secret_like_paths": found["secret_like_paths"],
         "fails_on_secret_like": False,
+        "media_category": REPO_MEDIA_NOT_APPLIED,
     }
     return scan, [(name, _file_reader(root / name)) for name in files]
 
@@ -267,6 +373,9 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
     prefix = context.relative_to(root).as_posix() if context != root else ""
     as_repo = (lambda rel: f"{prefix}/{rel}" if prefix else rel)
     sources = dockerfile_sources(dockerfile) if dockerfile.exists() else []
+    media = _MediaFindings()
+    for rel in files:
+        media.member(as_repo(rel), _head_of_file(context / rel))
     scan = {
         "target": "docker-context",
         "dockerfile": dockerfile_text,
@@ -279,13 +388,18 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
         "licensed_volume_paths": [as_repo(rel) for rel in found["licensed_volume_paths"]],
         "secret_like_paths": [as_repo(rel) for rel in found["secret_like_paths"]],
         "fails_on_secret_like": True,
+        **media.report(),
     }
     return scan, [(as_repo(rel), _file_reader(context / rel)) for rel in files]
 
 
 def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
+    media = _MediaFindings(archives=True)
     with zipfile.ZipFile(path) as bundle:
         names = [info.filename for info in bundle.infolist() if not info.is_dir()]
+        for name in names:
+            with bundle.open(name) as member:
+                media.member(name, member.read(SNIFF_BYTES))
     found = check_paths(names, Path("/zip-root"), boundary)
 
     def reader(name: str):
@@ -306,6 +420,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         "licensed_volume_paths": found["licensed_volume_paths"],
         "secret_like_paths": found["secret_like_paths"],
         "fails_on_secret_like": True,
+        **media.report(),
     }
     return scan, [(name, reader(name)) for name in names]
 
@@ -338,10 +453,17 @@ class _ImageArchive:
 
 
 def _image_layers(archive: _ImageArchive) -> list[str | None]:
-    """The layer tars of a `docker save` archive (manifest.json "Layers"), or [None] for a flat filesystem tar."""
+    """The layer tars of a `docker save` archive (manifest.json "Layers"), or [None] for a flat filesystem tar.
+
+    An archive in the OCI image layout only (index.json or oci-layout, no manifest.json) is refused: read as a flat
+    filesystem it would show blobs, not the image's files (PD-119). A dual-layout archive is read by its manifest.json."""
     try:
         member = archive.outer.getmember("manifest.json")
     except KeyError:
+        top_level = {_image_path(name) for name in archive.outer.getnames()}
+        if top_level & {"index.json", "oci-layout"}:
+            raise ValueError("an OCI-only image layout (index.json or oci-layout without manifest.json) is refused; "
+                             "scan a `docker save` archive or a `docker export` filesystem tar")
         return [None]
     stream = archive.outer.extractfile(member)
     manifest = json.loads(stream.read()) if stream is not None else None
@@ -363,11 +485,19 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
     layers = _image_layers(archive)
     files: list[str] = []
     entries: list = []
+    media = _MediaFindings()
     for layer in layers:
-        for member in archive.layer(layer).getmembers():
+        layer_tar = archive.layer(layer)
+        for member in layer_tar:
             name = _image_path(member.name)
-            if not member.isfile() or not name or PurePosixPath(name).name.startswith(".wh."):
-                continue  # directories, links and whiteout markers carry no content of their own
+            if not name or PurePosixPath(name).name.startswith(".wh."):
+                continue  # whiteout markers carry no content of their own
+            if member.issym() or member.islnk():
+                media.member(name, None)  # a link counts by its own name for the media category (PD-119)
+                continue
+            if not member.isfile():
+                continue  # directories and devices carry no content of their own
+            _image_media(media, layer_tar, member, name)
             files.append(name)
 
             def read(layer=layer, member_name=member.name, size=member.size) -> bytes | None:
@@ -389,8 +519,24 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
         "licensed_volume_paths": found["licensed_volume_paths"],
         "secret_like_paths": found["secret_like_paths"],
         "fails_on_secret_like": True,
+        **media.report(images=True),
     }
     return scan, entries
+
+
+def _image_media(media: _MediaFindings, layer_tar: tarfile.TarFile, member: tarfile.TarInfo, name: str) -> None:
+    """Sniff one regular image member (the first bytes, any size) and hash it only when its path is a pinned one."""
+    stream = layer_tar.extractfile(member)
+    if stream is None:
+        return
+    head = stream.read(SNIFF_BYTES)
+    sha256 = None
+    if any(name == entry["path_suffix"] or name.endswith("/" + entry["path_suffix"]) for entry in THIRD_PARTY_MEDIA):
+        digest = hashlib.sha256(head)
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+        sha256 = digest.hexdigest()
+    media.member(name, head, allowed=third_party_media(name, sha256) is not None)
 
 
 def ac_2_7_summary(scans: list[dict], path_result: str, passage_result: str) -> dict:
@@ -465,8 +611,18 @@ def _run(args: argparse.Namespace, opened: list) -> dict:
         "passage_scan": passage,
         "path_scan_result": path_result,
         "passage_scan_result": passage_result,
+        "media_scan_result": media_scan_result([scan for scan, _ in scans]),
         "ac_2_7": ac_2_7_summary([scan for scan, _ in scans], path_result, passage_result),
     }
+
+
+def media_scan_result(scans: list[dict]) -> str:
+    """'fail' on any media path or media content; 'pass' when at least one context, image or zip was checked and held
+    none; 'not_applied' when only the repository was scanned (the category does not apply to it, PD-119)."""
+    applied = [scan for scan in scans if scan.get("media_category") == "applied"]
+    if any(scan["media_paths"] or scan["media_content"] for scan in applied):
+        return "fail"
+    return "pass" if applied else "not_applied"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -498,12 +654,18 @@ def main(argv: list[str] | None = None) -> int:
         args.report.write_text(text + "\n", encoding="utf-8", newline="\n")
     summary = {scan["target"] + (":" + scan.get("dockerfile", scan.get("path", "")) if scan["target"] != "repository" else ""):
                {"files": scan.get("files", scan.get("entries")), "private": len(scan["private_plane_paths"]),
-                "licensed": len(scan["licensed_volume_paths"]), "secret_like": len(scan["secret_like_paths"])}
+                "licensed": len(scan["licensed_volume_paths"]), "secret_like": len(scan["secret_like_paths"]),
+                **({"media_paths": len(scan["media_paths"]), "media_content": len(scan["media_content"])}
+                   if scan.get("media_category") == "applied" else {}),
+                **({"allowed_third_party_media": len(scan["allowed_third_party_media"])}
+                   if "allowed_third_party_media" in scan else {})}
                for scan in report["scans"]}
     print(json.dumps({"path_scan_result": report["path_scan_result"], "passage_scan_result": report["passage_scan_result"],
+                      "media_scan_result": report["media_scan_result"],
                       "passage_scan": report["passage_scan"].get("reason", report["passage_scan"]["status"]),
                       "ac_2_7": report["ac_2_7"]["status"], "targets": summary}, indent=2))
-    failed = report["path_scan_result"] == "fail" or report["passage_scan_result"] == "fail"
+    failed = (report["path_scan_result"] == "fail" or report["passage_scan_result"] == "fail"
+              or report["media_scan_result"] == "fail")
     if args.require_passage_scan and report["passage_scan_result"] == "not_run":
         print("boundary scan requirement not met: the licensed-passage scan did not run (--require-passage-scan)", file=sys.stderr)
         failed = True
