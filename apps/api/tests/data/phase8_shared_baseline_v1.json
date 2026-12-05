@@ -5877,8 +5877,8 @@
       "test_untracked_ignored_unlisted_and_env_like_files_are_excluded": "9b8b25c93f5605fc96c9783a846adec4bacb103beee98d735f05852e464230c6",
       "test_a_tracked_media_or_archive_file_under_an_allowed_prefix_refuses_the_build": "f8c7a78b2f918e3625c4baff553b8ec8575f464ca9680d5ec378ed8409e88d36",
       "test_every_copy_source_of_both_dockerfiles_is_in_the_allow_list": "3f6e1b2618abba0a5ad41c13f4ba20fa55abca3728a37740d8560a3076f352f9",
-      "test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused": "fc95b34a747e0b55f90b05b334b9a9b801c3afe91a7ee18d2d1a9b6002b05d68",
-      "test_a_bundle_has_its_sbom_statement_and_checksums": "c5c9b3dd317f94e61cb9b4c4cf6273d97769a035124f6d7e1ad81cb3ea253bd7",
+      "test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused": "d4509257138732e8e9f87769969a31228444fc146921be23f45f9b042ec85835",
+      "test_a_bundle_has_its_sbom_statement_and_checksums": "41fc4f25c34e6eff383634614dce55917f9c7f305a896d0bfdcf81c58cf14b7c",
       "test_a_planted_secret_in_a_tracked_fixture_file_fails_the_build_and_removes_the_bundle": "e1b35c25a46fe6583bddf25a7560ba7d8b72d23dcaf5765151bf4cf7bbbd4868",
       "test_the_import_check_and_the_outside_path_list_fail_on_an_unbundled_package": "41af30a698a16b59ac5c1fb795b22751cb7c00f1b6c58c5f3e4eaf46a9bc275b",
       "test_the_code_only_packager_ships_no_media_and_needs_no_media_approval": "ef9c897a2a85fe22a4429e311b90e2fe20f88b0be1c4624d47228d93ad61e8c3",
@@ -5890,7 +5890,9 @@
       "_HAN_LINE": "48db5fa4a8e6f67243e26b55db5791b273ee6330832c9c1f04d0af1856105d1c",
       "test_a_utf16_or_bom_member_is_read": "38ab4d84b91d4e6430fb0e61df76bb8feaf7e5210375669b493a2a8804559c07",
       "test_reserved_addresses_are_the_rfc_names_and_more_forms_are_personal_data": "f5a26f76aafa741d2b69ef423eb62e0816d71114df4e131df72c406f2d7ee59c",
-      "test_the_cli_never_prints_a_planted_value": "aadc12bb0db04951c3d5e019297fc416a6d0e0f731000a5d7d19d5717a5aad60"
+      "test_the_cli_never_prints_a_planted_value": "aadc12bb0db04951c3d5e019297fc416a6d0e0f731000a5d7d19d5717a5aad60",
+      "test_a_bare_import_of_a_tracked_module_outside_the_bundle_is_refused": "5ed4fec18978a7abef7a8807784a53873f6b9fb6c2e43f5a114dddd7aad4a23c",
+      "test_the_zip_bytes_do_not_depend_on_the_build_platform": "2b3f68ca0ce37e76fed82f8ddf41b4475115c8e7e84468c24e2ae2a12b7b30ba"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

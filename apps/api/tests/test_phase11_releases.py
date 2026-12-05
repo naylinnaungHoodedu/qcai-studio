@@ -18,6 +18,7 @@ import json
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 from types import SimpleNamespace
 import zipfile
@@ -736,6 +737,7 @@ def test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused(tm
         with pytest.raises(packager.PackagingRefused):
             packager.release_tag(tag, environ)
     calls = []
+    monkeypatch.setattr(packager, "assert_clean_checkout", lambda root: calls.append("clean"))
     monkeypatch.setattr(packager, "_assert_public_register", lambda: calls.append("register"))
     monkeypatch.setattr(packager, "build", lambda root, out, tag, **options: calls.append((tag, options)) or [])
     out = ["--out", str(tmp_path / "out")]
@@ -743,10 +745,10 @@ def test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused(tm
     monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
     monkeypatch.setenv("GITHUB_REF_NAME", "main")
     assert packager.main(out) == 1 and calls == []
-    # --check names ci-<commit>, after the register precondition (SC-11D-13).
+    # --check names ci-<commit>, after the clean-checkout check and the register precondition (SC-11D-13).
     commit = "a" * 40
     assert packager.main(["--check", "--commit", commit, *out]) == 0
-    assert calls == ["register", (f"ci-{commit}", {"commit": commit, "check": True})]
+    assert calls == ["clean", "register", (f"ci-{commit}", {"commit": commit, "check": True})]
     assert packager.main(["--check", "--commit", "abc1234", *out]) == 1
     assert packager.main(["--check", "--tag", "v1.0.0", "--commit", commit, *out]) == 2
     assert packager.main(["--commit", commit, *out]) == 2
@@ -754,13 +756,37 @@ def test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused(tm
     calls.clear()
     monkeypatch.setenv("GITHUB_REF_TYPE", "tag")
     monkeypatch.setenv("GITHUB_REF_NAME", "v2.3.4")
-    assert packager.main(out) == 0 and calls == ["register", ("v2.3.4", {"commit": None, "check": False})]
+    assert packager.main(out) == 0 and calls == ["clean", "register", ("v2.3.4", {"commit": None, "check": False})]
+    # A dirty checkout is refused before the register precondition runs (PD-120).
+    calls.clear()
+
+    def dirty(root):
+        raise packager.PackagingRefused("the checkout has uncommitted changes to 1 tracked path(s)")
+
+    monkeypatch.setattr(packager, "assert_clean_checkout", dirty)
+    assert packager.main(out) == 1 and calls == []
 
 
 def test_a_bundle_has_its_sbom_statement_and_checksums(tmp_path):
     root = _repo(tmp_path)
     head = _git(root, "rev-parse", "HEAD").strip()
-    (root / "README.md").write_bytes(b"# edited in the working tree, not committed\n")  # never shipped: HEAD's bytes are
+    # PD-120: an unstaged edit or a staged removal of a tracked file is refused before anything is written, since the
+    # scanner, the boundary policy and the register check read the checkout while the bytes come from HEAD.
+    (root / "README.md").write_bytes(b"# edited in the working tree, not committed\n")
+    with pytest.raises(packager.PackagingRefused, match=r"uncommitted changes to 1 tracked path\(s\), for example README\.md"):
+        packager.build(root, tmp_path / "dirty", "v1.2.3")
+    _git(root, "checkout", "--", "README.md")
+    _git(root, "rm", "-q", "--cached", "docs/guide.md")
+    with pytest.raises(packager.PackagingRefused, match=r"uncommitted changes to 1 tracked path\(s\), for example docs/guide\.md"):
+        packager.build(root, tmp_path / "dirty", "v1.2.3")
+    _git(root, "add", "docs/guide.md")
+    # A staged rename is one change, named by its new path (its source path is no second entry).
+    _git(root, "mv", "docs/guide.md", "docs/moved.md")
+    with pytest.raises(packager.PackagingRefused, match=r"uncommitted changes to 1 tracked path\(s\), for example docs/moved\.md"):
+        packager.build(root, tmp_path / "dirty", "v1.2.3")
+    _git(root, "mv", "docs/moved.md", "docs/guide.md")
+    assert not (tmp_path / "dirty").exists()
+    (root / "scratch.txt").write_bytes(b"an untracked file is no change\n")
     outputs = packager.build(root, tmp_path / "out", "v1.2.3")
     assert [path.name for path in outputs] == ["qcai-studio-v1.2.3-code.zip", "qcai-studio-v1.2.3-code.cdx.json",
                                                "qcai-studio-v1.2.3-provenance.intoto.json", "RELEASE_NOTES_v1.2.3.md", "SHA256SUMS.txt"]
@@ -783,6 +809,12 @@ def test_a_bundle_has_its_sbom_statement_and_checksums(tmp_path):
     assert sums == {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in outputs[:4]}
     notes = outputs[3].read_text(encoding="utf-8")
     assert "Code only; media are not released." in notes and head in notes
+    # DI-196: the packager supplies no fingerprint file, so the notes say the licensed-passage scan was not run.
+    assert ("passed the boundary scan (private-plane and licensed-volume paths, media, secrets and personal data) before "
+            "these notes were written; licensed-passage scan: not run (needs the private fingerprint file; DI-196).") in notes
+    assert "licensed passages" not in notes and "licensed-passage scan: passed" not in notes
+    assert "licensed-passage scan: passed" in packager.scan_sentence({"passage_scan_result": "pass"})
+    assert "not run" in packager.scan_sentence({"passage_scan_result": "not_run"})
     assert "Seeded demo activity" in notes and "fictional audit personas" in notes and "hydrate-assets.sh" not in notes
     # The same commit gives the same zip bytes.
     assert packager.build(root, tmp_path / "again", "v1.2.3")[0].read_bytes() == outputs[0].read_bytes()
@@ -828,6 +860,39 @@ def test_the_import_check_and_the_outside_path_list_fail_on_an_unbundled_package
     assert "apps/api/tests/test_research.py:2: names 'research'" in message
     # Pinned paths (each with its reason) pass: CODE_TREE's tool names deploy/records.
     assert packager.OUTSIDE_PATHS["deploy"] and all(reason for reason in packager.OUTSIDE_PATHS.values())
+
+
+def test_a_bare_import_of_a_tracked_module_outside_the_bundle_is_refused(tmp_path):
+    # PD-120: a module outside the bundle reached through a sys.path insert would not ship; a standard-library name held by
+    # an outside file is not such an import.
+    root = _repo(tmp_path, tracked={
+        "lqs/ulqs_util.py": b"VALUE = 1\n",
+        "lqs/ulqs_pkg/__init__.py": b"VALUE = 3\n",
+        "lqs/json.py": b"VALUE = 2\n",
+        "scripts/uses_util.py": (b"import sys\nfrom pathlib import Path\n\n"
+                                 b"sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lqs'))\nimport ulqs_util\n"
+                                 b"from ulqs_pkg import VALUE\n"),
+        "scripts/reads_json.py": b"import json\n",
+    })
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "out", "v1.2.3")
+    # A package is named by its directory; the outside lqs/json.py shadows no standard-library import.
+    assert str(refused.value) == ("2 import or path problem(s): scripts/uses_util.py:5: import ulqs_util names "
+                                  "lqs/ulqs_util.py, a tracked module outside the bundle; scripts/uses_util.py:6: import "
+                                  "ulqs_pkg names lqs/ulqs_pkg/__init__.py, a tracked module outside the bundle")
+
+
+def test_the_zip_bytes_do_not_depend_on_the_build_platform(tmp_path, monkeypatch):
+    # PD-120: zipfile writes create_system 0 on Windows and 3 elsewhere; the packager writes 3 on both.
+    blobs = {"README.md": (0o644, b"# synthetic\n"), "scripts/run.sh": (0o755, b"#!/bin/sh\n")}
+    for platform in ("win32", "linux"):
+        with monkeypatch.context() as patch:
+            patch.setattr(sys, "platform", platform)
+            packager.write_zip(tmp_path / f"{platform}.zip", blobs)
+    assert (tmp_path / "win32.zip").read_bytes() == (tmp_path / "linux.zip").read_bytes()
+    with zipfile.ZipFile(tmp_path / "win32.zip") as archive:
+        assert [(info.filename, info.create_system, info.external_attr >> 16) for info in archive.infolist()] == [
+            ("README.md", 3, 0o100644), ("scripts/run.sh", 3, 0o100755)]
 
 
 def test_the_code_only_packager_ships_no_media_and_needs_no_media_approval(tmp_path, monkeypatch):

@@ -12,7 +12,9 @@ SC-11D-12's corpus/public/ and transcripts/ so every COPY source of both Dockerf
 seeds/ and the ignore and compose files), less the boundary policy's exclusions (_excluded: a secret-like name is never
 opened; private-plane and licensed paths) and build leftovers. Each file is packaged with its bytes at HEAD, so the
 provenance statement's commit is exactly what ships; an untracked or ignored file is never packaged, whatever the
-working tree holds. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119
+working tree holds. The register precondition, the boundary policy and the scanner are read from the checkout, so a
+checkout with any staged or unstaged change to a tracked file (git status, untracked files aside) is refused before
+anything runs: what is checked is then what ships. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119
 rules), refuses the build before anything is written. Every repository import of a bundled Python file (app., a
 top-level repository package such as evaluation. or scripts., a sibling module) must resolve inside the bundle, and
 every other top-level path a bundled module names from the repository root must be in OUTSIDE_PATHS with its reason.
@@ -23,9 +25,11 @@ with an SLSA provenance v1 predicate whose subject is the zip, unsigned: the pre
 RELEASE_NOTES_<tag>.md; SHA256SUMS.txt over the other four. The zip is scanned with scripts/scan_boundary.py
 --release-zip (boundary, media and PD-121 content scans); a finding removes it and nothing else is written.
 Precondition: scripts/validate_corpus.py --check-public-assets (SC-11D-13: the manifest and the licence register agree).
-There is no media approval gate, no Git LFS hydration and no curated asset list. Limits (stated): a repository path
-built from a variable, os.path or a string outside a `<root> / "..."` chain, a root variable bound inside a function
-of another module, and an import made with importlib, are not followed.
+There is no media approval gate, no Git LFS hydration and no curated asset list. A bare import of a name that a
+tracked module outside the bundle has (reached through a sys.path insert, which does not ship that module) is refused,
+unless the name is a standard-library module's. Limits (stated): a repository path built from a variable, os.path or a
+string outside a `<root> / "..."` chain, a root variable bound inside a function of another module, and an import made
+with importlib, are not followed.
 
 Exit: 0 built; 1 refused; 2 usage.
 """
@@ -115,6 +119,22 @@ def tracked_files(root: Path | None = None) -> list[str]:
     are not listed)."""
     root = REPO_ROOT if root is None else root
     return sorted(path for path in _git(root, "ls-files", "-z").decode("utf-8").split("\0") if path)
+
+
+def assert_clean_checkout(root: Path) -> None:
+    """Refuse a checkout with a staged or unstaged change to a tracked file: the precondition, the boundary policy and the
+    scanner come from the checkout and the bytes from HEAD, so they must be the same (untracked files never ship)."""
+    entries = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=no").decode("utf-8").split("\0")
+    changed, index = [], 0
+    while index < len(entries):
+        entry, index = entries[index], index + 1
+        if len(entry) > 3:
+            changed.append(entry[3:])
+            if entry[0] in "RC":
+                index += 1  # a rename's or copy's source path follows as its own entry
+    if changed:
+        raise PackagingRefused(f"the checkout has uncommitted changes to {len(changed)} tracked path(s), for example "
+                               f"{changed[0]}; commit or discard them before packaging")
 
 
 def is_allowed(rel: str) -> bool:
@@ -268,6 +288,13 @@ def import_problems(blobs: dict[str, tuple[int, bytes]], tracked: list[str]) -> 
     tracked_dirs = {path.rsplit("/", index)[0] for path in tracked for index in range(1, path.count("/") + 1)}
     tracked_set = set(tracked)
     top_level = {path.split("/")[0] for path in tracked if "/" in path} | {path[:-3] for path in tracked if "/" not in path and path.endswith(".py")}
+    outside_modules: dict[str, str] = {}  # a bare module name -> the tracked file outside the bundle that has it
+    for path in sorted(tracked_set - bundled):
+        if path.endswith(".py"):
+            parts = path[:-3].split("/")
+            name = parts[-2] if parts[-1] == "__init__" and len(parts) > 1 else parts[-1]
+            if name not in sys.stdlib_module_names:
+                outside_modules.setdefault(name, path)
 
     def base_of(module: str, directory: str) -> str | None:
         first = module.split(".")[0]
@@ -319,7 +346,10 @@ def import_problems(blobs: dict[str, tuple[int, bytes]], tracked: list[str]) -> 
                 continue
             for module in modules:
                 base = base_of(module, directory)
-                if base is not None and not resolves(base + module.replace(".", "/")):
+                if base is None and module.split(".")[0] in outside_modules:
+                    problems.append(f"{rel}:{node.lineno}: import {module} names {outside_modules[module.split('.')[0]]}, "
+                                    "a tracked module outside the bundle")
+                elif base is not None and not resolves(base + module.replace(".", "/")):
                     problems.append(f"{rel}:{node.lineno}: import {module} does not resolve inside the bundle")
         problems += outside_path_problems(rel, tree, known_of(rel))
     return problems
@@ -365,11 +395,14 @@ def _sha256(data: bytes) -> str:
 
 
 def write_zip(path: Path, blobs: dict[str, tuple[int, bytes]]) -> None:
-    """One zip, members sorted, with a fixed date: the same commit gives the same bytes."""
+    """One zip, members sorted, with a fixed date and Unix as every member's creating system (zipfile writes 0 on Windows
+    and 3 elsewhere), at zlib's default deflate level: the same commit gives the same bytes on any platform with the same
+    zlib."""
     with zipfile.ZipFile(path, "w", allowZip64=True) as archive:
         for rel in sorted(blobs):
             mode, data = blobs[rel]
             info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
+            info.create_system = 3
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (0o100000 | mode) << 16
             archive.writestr(info, data)
@@ -407,7 +440,16 @@ def statement(zip_name: str, zip_sha256: str, tag: str, commit: str, check: bool
     }
 
 
-def release_notes(tag: str, commit: str, names: dict[str, str], check: bool) -> str:
+def scan_sentence(report: dict) -> str:
+    """The notes' boundary-scan sentence, from the scan report: the scans that ran, and the licensed-passage scan as "not
+    run" unless the report says it passed (it needs the private fingerprint file, DI-196; the packager supplies none)."""
+    passage = ("licensed-passage scan: passed" if report.get("passage_scan_result") == "pass"
+               else "licensed-passage scan: not run (needs the private fingerprint file; DI-196)")
+    return ("The bundle passed the boundary scan (private-plane and licensed-volume paths, media, secrets and personal data) "
+            f"before these notes were written; {passage}. Private evaluation material is excluded.")
+
+
+def release_notes(tag: str, commit: str, names: dict[str, str], check: bool, scan: dict) -> str:
     kind = f"This is a CI check bundle ({tag}), never a release.\n\n" if check else ""
     return f"""# QC+AI Studio Release {tag}
 
@@ -428,7 +470,7 @@ Code only; media are not released.
 ## Trust and transparency
 
 - Seeded demo activity in project, builder, and arena surfaces is explicitly labeled and derived from fictional audit personas documented on `/audit-fixtures`.
-- The bundle passed the boundary scan (private plane, licensed passages, media, secrets and personal data) before these notes were written; private evaluation material is excluded.
+- {scan_sentence(scan)}
 - Approved videos are served from the private media store and are never part of a release.
 """
 
@@ -436,6 +478,7 @@ Code only; media are not released.
 def build(root: Path, out: Path, tag: str, *, commit: str | None = None, check: bool = False, environ=None) -> list[Path]:
     """Build the bundle of root's HEAD under out; returns the five outputs. Raises PackagingRefused or RuntimeError."""
     environ = os.environ if environ is None else environ
+    assert_clean_checkout(root)
     head = _git(root, "rev-parse", "HEAD").decode("ascii").strip()
     if commit is not None and commit != head:
         raise PackagingRefused("--commit is not the checkout's HEAD")
@@ -461,12 +504,13 @@ def build(root: Path, out: Path, tag: str, *, commit: str | None = None, check: 
     archive = out / names["zip"]
     write_zip(archive, blobs)
     _scan_bundles([archive], out / "boundary-scan.json")
+    scan = json.loads((out / "boundary-scan.json").read_text(encoding="utf-8"))
     zip_sha256 = _sha256(archive.read_bytes())
     members = {rel: _sha256(data) for rel, (_, data) in blobs.items()}
     (out / names["sbom"]).write_text(json.dumps(sbom(tag, members, zip_sha256), indent=2) + "\n", encoding="utf-8")
     (out / names["statement"]).write_text(
         json.dumps(statement(names["zip"], zip_sha256, tag, head, check, environ), indent=2) + "\n", encoding="utf-8")
-    (out / names["notes"]).write_text(release_notes(tag, head, names, check), encoding="utf-8")
+    (out / names["notes"]).write_text(release_notes(tag, head, names, check, scan), encoding="utf-8")
     covered = [out / names[key] for key in ("zip", "sbom", "statement", "notes")]
     (out / names["sums"]).write_text("".join(f"{_sha256(path.read_bytes())}  {path.name}\n" for path in covered), encoding="utf-8")
     return [*covered, out / names["sums"]]
@@ -492,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
             tag = f"ci-{args.commit}"
         else:
             tag = release_tag(args.tag, os.environ)
+        assert_clean_checkout(root)
         _assert_public_register()
         if out.resolve() == default_out.resolve():
             shutil.rmtree(default_out, ignore_errors=True)
