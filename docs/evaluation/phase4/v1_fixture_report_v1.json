@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-05T00:38:28+00:00",
- "commit": "6b228c39d20d64d748b70ba4baa5866557e103e6",
+ "created_at": "2026-12-05T01:15:07+00:00",
+ "commit": "1024c198e0c4254bd1a9e3c85053131832a3e865",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 8.802,
+    "p95_ms": 5.96,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 7.092,
+    "p95_ms": 8.531,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 6.689,
+  "p95_ms": 6.794,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2587,7 +2587,7 @@
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
-   "apps/api/app/services/retrieval_engine.py": "b9ce3ab09a16f2cf70837a6491e59e4c3007bd0861268c7dbda8000783fdbffa",
+   "apps/api/app/services/retrieval_engine.py": "411f523bafc17db9eae23035a6d7410143130f5a7640abe74afd70c175ac9e5f",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -2633,6 +2633,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "f065e11ab7871eeee3b0fbe17afca69c56cd2e74e9125a30c8df3a2b3f6a4223"
+  "sha256": "320447b9fa69841b39d72640d17151693a2d830d35558169ece6d8ae2911cf74"
  }
 }
