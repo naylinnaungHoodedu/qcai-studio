@@ -13,7 +13,11 @@ non-empty plain-text answer, and at least one cited passage id, every one of whi
 Gates, in order; the first that fails makes no call and returns None:
   1. TUTOR_CLAUDE_MODE is "grounded" (the default, off, is today's tutor exactly);
   2. now is before TUTOR_CLAUDE_EXPIRES_AT;
-  3. MODEL_GATEWAY_KILL_SWITCH is "none";
+  3. MODEL_GATEWAY_KILL_SWITCH is "none" (reason "kill_switch"), and so is RETRIEVAL_KILL_SWITCH (reason
+     "retrieval_kill_switch"; Phase 12, DI-418): its "abstain_only" makes every new answer abstain, and the
+     selection here reads no search result, so this gate is what stops the Claude tutor, the course readings included.
+     Both are read the same way: any value but "none" closes the gate, and a settings object without the setting (one
+     built before Phase 12 declares it) leaves it open;
   4. "claude-tutor" is not in MODEL_GATEWAY_DISABLED_ADAPTERS;
   5. "anthropic" is in MODEL_EGRESS_PROVIDERS (the D-23 opt-in);
   6. ANTHROPIC_API_KEY is set (read per call from the environment, never a setting, never logged);
@@ -404,6 +408,8 @@ def closed_reason(settings: Any, claude: ClaudeTutorSettings | None = None, *, n
         return "expired"
     if (getattr(settings, "model_gateway_kill_switch", None) or "none") != "none":
         return "kill_switch"
+    if (getattr(settings, "retrieval_kill_switch", None) or "none") != "none":
+        return "retrieval_kill_switch"
     if ADAPTER_ID in (getattr(settings, "model_gateway_disabled_adapters", None) or []):
         return "adapter_disabled"
     if PROVIDER not in (getattr(settings, "model_egress_providers", None) or []):
