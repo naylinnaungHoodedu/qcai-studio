@@ -5927,6 +5927,25 @@
       "test_phase12_stricter_operating_limits_apply_to_the_actual_day_charge": "a47dbff5cae9c57dc692093420ad618e1ab5a61b6ccd3856a6b58be830229fab",
       "test_phase12_grounded_policy_counts_an_outstanding_reservation_on_its_original_day": "38a49c9e7c283936ed14d86a5e16dfc14dea0ead2c6eb51d3084f74f8cec4ccb",
       "test_phase12_grounded_cli_binds_the_policy_to_the_correct_tag_and_utc_day": "40d2fe27541e262443a34a4ed4f7fd04b10e0968cfa1e4b2c766ae66ef693d84"
+    },
+    "test_phase12_schema_compatibility.py": {
+      "INCUMBENT_COLUMNS": "755b1950c4cd1efe0e93897cd6d76a3694f5849a4fdf0626d23a2131ef65ac2e",
+      "PROJECTION_SHA256": "349b22ddd08e12d8587bfcf31354054775bef8768645e3e5df1bb45134562cd6",
+      "test_phase12_incumbent_table_and_column_projection_is_frozen": "2a063bf64cb1d065b52162878f1b75731ade64fea370b64e3aa62a14dcbe9156",
+      "test_phase12_incumbent_reads_and_writes_survive_the_real_forward_migration": "27e6b6217e475370eda51f246a54fdd4e04ff3ef910ba170130e69476dad18f8",
+      "test_phase12_old_writer_omits_new_columns_after_a_checked_expansion": "cd74f0085f328cf206fde27c0e3d0672b7d66d8c455af4fd418eee3c47f918b4"
+    },
+    "test_phase12_schema_window.py": {
+      "_revision": "22a7aa03bf09522cb3038196468844787853784e6920bc7b99143ce4a92395ff",
+      "_check": "f3e5b0baea391e83075811377a63e443a42d503cd0a612f6c5968bb73591c4ac",
+      "test_phase12_schema_checks_every_upgrade_in_order_and_ignores_downgrades": "f8a9ec3c2572be961617ff49086e2e83837de92c11a48fb13cf72a89459d3b9f",
+      "test_phase12_nullable_additions_and_nonnull_with_a_literal_server_default_are_expand_only": "8e7779be796a82df83a614b8b0d63919ccb9d1a191425bb44a1943144040c065",
+      "test_phase12_a_contraction_or_unclassified_statement_anywhere_in_the_window_refuses_canary": "1f8fdaf5f337ce4dd8910fb357df4781e57275093c9076bbd2b7e0b4e7c6aef5",
+      "test_phase12_incomplete_or_ambiguous_migration_history_refuses": "baac295b0e8db981870cb27551669f7f5a63a914e44c5fde09c099f0002ab0e7",
+      "test_phase12_even_an_empty_window_requires_the_incumbent_script_bytes": "eb05cf7a1537e0266a56d0efc88db2f2e046ff3eab0430a576ba9995631ba37f",
+      "test_phase12_an_unclassified_module_body_or_rebound_import_refuses": "66225501ffa9d7e10ea3d0e95707862cdf61e80c4d47a02a15856b4c86199265",
+      "test_phase12_schema_cli_reads_the_real_graph_and_refuses_an_unpinned_incumbent": "9eeb7e4ba43bf551872baf77f7df079b98b8f07205308e33dd95b338efdb0396",
+      "test_phase12_canary_stage_checks_release_fingerprints_and_recomputes_the_interval": "1d39fb59e9163d7456432df9fa8ee194017baa1576a88e60f61c84e09109388e"
     }
   },
   "removed_on_main": [],

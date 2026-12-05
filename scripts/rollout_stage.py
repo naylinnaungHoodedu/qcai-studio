@@ -11,6 +11,7 @@ if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
 from app.services.rollout.stages import BUILD_CONDITIONS, SERVICES, candidate_build_problems
+from app.services.rollout.schema_window import WindowRefused, check_schema_window, read_migrations
 from app.services.rollout.tutor_policy import assess_tutor_policy
 
 
@@ -26,6 +27,10 @@ def main(argv=None):
     checks = parser.add_mutually_exclusive_group(required=True)
     checks.add_argument("--check-build", action="store_true", help="check CI, tagged endpoints and build provenance")
     checks.add_argument("--check-tutor-policy", action="store_true", help="also check D-29 against the tagged API and UTC-day spend")
+    checks.add_argument("--check-canary-schema", action="store_true", help="also check the migration window for the tagged API")
+    for side in ("incumbent", "candidate"):
+        parser.add_argument(f"--{side}-head", help=f"Alembic head of the trusted {side} release")
+        parser.add_argument(f"--{side}-fingerprint", help=f"migration fingerprint from the trusted {side} release")
     parser.add_argument("--utc-day", type=date.fromisoformat, help="UTC accounting day of the stage or smoke being assessed")
     parser.add_argument("--service", choices=SERVICES, required=True)
     parser.add_argument("--revision", required=True)
@@ -38,6 +43,11 @@ def main(argv=None):
     conditions = list(BUILD_CONDITIONS)
     if args.check_tutor_policy:
         conditions.append("grounded_tutor_policy")
+    if args.check_canary_schema:
+        if args.service != "qcai-api" or not all((args.incumbent_head, args.incumbent_fingerprint,
+                                                  args.candidate_head, args.candidate_fingerprint)):
+            parser.error("--check-canary-schema requires the API candidate and the heads and fingerprints of both releases")
+        conditions.append("schema_window")
     result = {"conditions": conditions, "promotion_authorized": False}
     try:
         evidence = json.load(sys.stdin, object_pairs_hook=_unique_fields)
@@ -50,6 +60,15 @@ def main(argv=None):
             assessment = assess_tutor_policy(evidence, revision=args.revision, utc_day=args.utc_day)
             result["tutor"] = {key: value for key, value in assessment.items() if key != "problems"}
             problems.extend(assessment["problems"])
+        if args.check_canary_schema and not problems:
+            try:
+                schema = check_schema_window(read_migrations(API_ROOT / "alembic" / "versions"),
+                                             incumbent=args.incumbent_head, incumbent_fingerprint=args.incumbent_fingerprint,
+                                             candidate=args.candidate_head, candidate_fingerprint=args.candidate_fingerprint)
+                result["checked_revisions"] = schema["checked_revisions"]
+                problems.extend(schema["problems"])
+            except (OSError, UnicodeError, WindowRefused):
+                problems.append("refused: migration history could not be read")
     result["problems"] = problems
     print(json.dumps(result, sort_keys=True))
     return int(bool(problems))

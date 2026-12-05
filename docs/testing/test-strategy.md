@@ -650,5 +650,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `test_phase12_stage_boundary.py` | Compares the deploy tool's cloud write verbs and call sites with the entry Git blob using syntax trees. Planted changes cover duplicating, moving and replacing a write call without running any command from the tool. |
 | `test_phase12_stage_build.py` | Evaluates main CI, the tag-to-revision-to-digest link, both endpoint responses, and bound provenance through the offline build check. A complete packet satisfies three conditions while a current frontend readiness body holds the build. |
 | `test_phase12_grounded_policy.py` | Requires the D-29 decision, a revision-bound learner and financial limit, the correct day's gateway accounting and the stated coverage exclusions. Exercises a genuine outstanding reservation and a release posted back to its original UTC day. |
+| `test_phase12_schema_window.py` | Proves the candidate retains the pinned incumbent history, checks every intervening upgrade, and refuses unsupported operations and missing release evidence through the canary CLI. |
+| `test_phase12_schema_compatibility.py` | Selects all 477 frozen incumbent columns on the migrated schema, verifies old reads and writes, and runs a checked nonempty expansion through Alembic on SQLite, psycopg and pg8000. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

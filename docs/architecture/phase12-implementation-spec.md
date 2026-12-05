@@ -162,6 +162,10 @@ At entry the isolated branch-rules commit is `83b0b20`. W12-00 added this specif
 
 No Phase 12 migration is planned. Canary admission inspects the supplied migration interval, requires a verified pre-release backup and checks compatibility with the previous release. Refuse drops, renames and narrowing or incompatible changes. A destructive contraction waits until a later release. Test the prior application's compatibility on SQLite and both supported PostgreSQL drivers.
 
+The PD-264 checker reads the revision files as syntax trees without importing them. A release fingerprint covers the ordered revision IDs and LF-normalized source bytes back to the root. The candidate must have a single linear head, retain the incumbent's exact history, and contain only statically recognized expansions after the incumbent. The recognized forms are plain table creation, nonunique indexes on named columns, and column additions that a prior writer can omit. A required column on an existing table needs a supported literal database default compatible with its type. Raw SQL, procedural upgrades, unfamiliar declarations and ambiguous histories require review and leave this condition unmet. Earlier scripts already covered by the incumbent fingerprint may contain contractions or downgrade guards. A matching head alone cannot attest to their contents.
+
+The recorded API source `77953a98` and integration base `739bf96` have the same model blob (`319bb692`) and Alembic versions tree (`41c81727`). The frozen projection has 64 tables and 477 columns. The database rehearsal follows the existing Phase 11 operations stamp through the Slice A upgrade to head, checks for metadata drift, selects every frozen column, and uses the prior rate-counter fields for reads, updates and inserts. A separate synthetic nonempty window exercises the exact expansion accepted by the checker with Alembic on each database. These tests establish repository compatibility for the observed shapes; backup verification and the production migration job remain separate stage evidence.
+
 ## 9. Routes and request-path behavior
 
 The retrieval switch acts at the start of `RetrievalEngine.search`. In `abstain_only` mode it returns no spans, keeps the current gate, thresholds and index version, and emits one retrieval decision with the existing `no_match` reason. It never runs lexical or semantic search for that request. In contained mode the GET search endpoint returns an empty result and the three answer endpoints return an abstention with no citations.
@@ -183,6 +187,8 @@ No frontend change. The operator interface consists of repository tools and rele
 `rollout_stage.py` and `rollout_guard.py` will print plans over supplied evidence. The smoke, audit, refresh, citation-resolvability, re-commissioning and drill tools read bounded public or synthetic inputs. Public fixtures are hash-pinned. Every generated artifact must be reproducible via its check command. A split needs a complete provenance result per participating digest. Stage records extend version 3 to version 4 without adding a new record kind. Real stage, audit and drill records stay with the operator.
 
 For a stage or smoke that depends on the API, `--check-tutor-policy --utc-day YYYY-MM-DD` first performs the same build checks on the named API candidate. Supply the tutor modes observed in relevant stage records as `recorded_tutor_modes` (an empty list means there were none). A grounded entry there or a grounded tagged `/health` response requires a `tutor_policy` with the recorded owner decision P2-12-D-29. Bind the effective limits to the revision and check the `claude-tutor` budget row for that UTC day. Its integer `spent` value already includes outstanding reservations in micro-US-dollars. The checker accepts limits up to USD 7 and 30 turns per learner per day and applies any lower configured ceiling. It requires an explicit scope statement for the primary tutor model and its fallbacks covering re-commissioning, CUSUM and X6, plus the AC-12-4 and AC-12-5 evidence exclusions. Grounded answers remain unverified. A completed policy check alone provides no split-release approval or mixed-version ledger evidence.
+
+`python scripts/check_schema_window.py fingerprint` prints the head and history SHA-256 from a trusted release checkout. On the candidate, `check --incumbent-head HEAD --incumbent-fingerprint SHA --candidate-head HEAD` examines every intervening upgrade. The stage CLI's `--check-canary-schema` mode first verifies the tagged API build and also requires `--candidate-fingerprint`. Supply the heads and fingerprints independently from the two named release artifacts. The command returns a refusal on mismatched input and never authorizes promotion.
 
 ## 13. Tests
 
@@ -239,6 +245,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_grounded_policy.py` exercises the offline D-29 policy check. It ties the supplied UTC-day spend to the real gateway's reservation and release accounting, including a partial release after midnight on both supported PostgreSQL drivers and SQLite.
 
+`apps/api/tests/test_phase12_schema_window.py` covers interval order, both pins, ambiguous lineage, safe defaults, unsupported and contracting DDL, zero-length windows and the normal stage CLI. `apps/api/tests/test_phase12_schema_compatibility.py` freezes the incumbent model projection independently of candidate metadata and exercises the real migration and a synthetic nonempty expansion on all three database legs.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -262,6 +270,8 @@ Allowing the provenance check to admit a result at each tested refusal point fai
 Twenty build-check cases failed their expected assertions when the corresponding CI, tag, revision, image-digest or endpoint-commit check was weakened in isolation. One mutation silently substituted the expected commit for a missing frontend readiness commit. The ordinary frontend readiness body exposed that change.
 
 Twenty D-29 cases failed under isolated changes that removed an owner-decision, limit, spend or coverage refusal, or ignored a grounded record after the current mode returned to off.
+
+Checking only the final new revision missed an earlier incompatible operation in 17 regression cases. Ignoring the incumbent fingerprint or the independent candidate fingerprint each failed a separate test. Renaming an incumbent column in a disposable SQLite database after the metadata check made the old projection fail at its SQL read. All 20 cases detected their mutations in the isolated rerun.
 
 ## 14. CI changes
 
