@@ -28,7 +28,17 @@ Inside an image only, THIRD_PARTY_MEDIA allows a library's own file by its exact
 repository tracks the course media on purpose (Git LFS videos and the DOCX sources), so the category would fail every
 checkout; the report says "not applied" for it. Neither rule sees a renamed DOCX (a zip like any other) nor an archive
 inside an image file. An image tar in the OCI layout only (index.json or oci-layout and no manifest.json) is refused
-with exit 2 instead of being read as a flat filesystem.
+with exit 2 instead of being read as a flat filesystem. A member with a secret-like name is never opened by any rule.
+
+Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
+the finding "unscanned_large_member") is read line by line for private-key blocks, token formats (GitHub, AWS, Google
+API, Anthropic, Slack), a literal assigned to a *_KEY, *_TOKEN, *_SECRET or *PASSWORD* name that is 24 or more
+characters at 4.0 or more bits per character or holds 32 or more hex characters, e-mail addresses outside the RFC 2606
+and 6761 reserved names and the two addresses ALLOWED_ADDRESS_SHA256 pins by digest, and international phone numbers.
+FIXTURE_FINDINGS allows a known synthetic line by (path, rule, line sha256, reason); an entry whose file is in the bundle
+without that line is a finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a sha256
+digest. Findings report path, line and rule (secret_findings, personal_data_findings), never the value; personal names
+are not machine-detected. The content rules apply to release bundles only.
 
 Passage scanning needs the salted
 fingerprint file from the private plane (--fingerprints); public CI has none, so the report says passage scanning
@@ -246,6 +256,250 @@ class _MediaFindings:
         return block
 
 
+# --- release content scans (Phase 11 slice 11-D, PD-121) ---
+
+PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
+TOKEN_FORMATS = (
+    ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")),
+    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}")),
+    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),
+    ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}")),
+)
+# A literal assigned to a *_KEY, *_TOKEN, *_SECRET or *PASSWORD* name (any case; `=`, `:` or `:=`; a JSON key's closing
+# quote allowed). Entropy alone misses hex keys (hex tops out at 4.0 bits per character), hence the second rule.
+SECRET_ASSIGNMENT = re.compile(
+    r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_]*(?:_key|_token|_secret)|[A-Za-z0-9_]*password[A-Za-z0-9_]*)[\"']?\s*(?::=|[:=])\s*"
+    r"[\"']([^\"'\s]+)[\"']")
+HEX_RUN = re.compile(r"[0-9a-fA-F]{32,}")
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+# P-6 tuning (recorded in the 11-D build): generated files whose every 64-character lowercase hex value is a SHA-256
+# digest by construction. In these files only, such a literal is not a hex_assignment; any other hex literal in them,
+# and every other rule, still applies.
+GENERATED_DIGEST_FILES = {
+    "apps/api/tests/data/phase8_shared_baseline_v1.json":
+        "the Phase 8 shared test baseline: declaration names mapped to the sha256 of each declaration's source "
+        "(scripts/refresh_test_baseline.py)",
+    "evaluation/fixtures/recorded_responses_synthetic_v1.jsonl":
+        "the synthetic recorded-response fixture: each request_key is the sha256 of a synthetic request",
+}
+ENTROPY_MIN_LENGTH = 24
+ENTROPY_MIN_BITS = 4.0
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+# RFC 2606 and RFC 6761 names only; never widened (P-6).
+RESERVED_FIRST_LABELS = frozenset({"example"})
+RESERVED_LAST_LABELS = frozenset({"example", "test", "invalid", "localhost", "local"})
+PHONE = re.compile(r"(?<![\w+])\+\d(?:[ -]?\d){7,14}(?![\d])")
+SECRET_RULES = frozenset({"private_key_block", *(rule for rule, _ in TOKEN_FORMATS), "high_entropy_assignment",
+                          "hex_assignment", "unscanned_large_member"})
+# Real addresses a release may hold, by the sha256 of the lowercased address only (fence 4: no address in code, and
+# nothing is read from site.ts at scan time, so editing that file widens nothing).
+ALLOWED_ADDRESS_SHA256 = {
+    "c75f384637ebb47bd159090edea6bf27c032e8d5828113de10ae018b11e6571f":
+        "the site's public contact address (apps/frontend/src/lib/site.ts CONTACT_EMAIL and README.md)",
+    "cd29c5ac348a026a3ec5286890908fffb5bf6ab77f20672171be323a70c95026":
+        "the AI vendor's no-reply commit-attribution address (the Co-Authored-By lines of the phase specs)",
+}
+# Known synthetic fixtures a release may hold: (path, rule, sha256 of the line with trailing whitespace removed,
+# reason). An entry whose path is in the bundle but whose line no longer gives that finding fails as stale.
+FIXTURE_FINDINGS: tuple[dict, ...] = (
+    {"path": "apps/api/tests/test_tutor_warmup.py", "rule": "high_entropy_assignment",
+     "line_sha256": "68d07275b0d8b22ae3dedd1574e30c63877e5e5e0901984448748400b59b1867",
+     "reason": "a synthetic fake key in a test, never a real credential"},
+    {"path": "apps/api/tests/test_gateway_adapters.py", "rule": "high_entropy_assignment",
+     "line_sha256": "999e3f55ed909ff6354c8b1946d1935c39b15287e79cc2b378b12930ae02db5d",
+     "reason": "a synthetic fake key in a test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "high_entropy_assignment",
+     "line_sha256": "68d07275b0d8b22ae3dedd1574e30c63877e5e5e0901984448748400b59b1867",
+     "reason": "a synthetic fake key in a test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "phone_number",
+     "line_sha256": "9e32d4cf76181ec34bb3e94a56c719649acc80774003b42f266056a629611582",
+     "reason": "a synthetic phone number in the tutor redaction test"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "anthropic_key",
+     "line_sha256": "86a14ac1bd9732b11091b9531a1727ba8709a09eab1f2a6500b675a3efce29e7",
+     "reason": "a synthetic token-format sample in the tutor redaction test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "github_token",
+     "line_sha256": "6242af8a84f64f16809122b69524af839ef36a2f5fa30d26014c5e3b7ba6f44b",
+     "reason": "a synthetic token-format sample in the tutor redaction test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "github_token",
+     "line_sha256": "5a5e81f5c117ba01b14f7cf608b0630bd3632a2eb38f89885e89b9bff1d4c85c",
+     "reason": "a synthetic token-format sample in the tutor redaction test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "aws_access_key",
+     "line_sha256": "d596c1d36d0109bb47775c7c59bc46bae67af58bfa4aa3e06a8147edbf9ac626",
+     "reason": "a synthetic token-format sample in the tutor redaction test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "slack_token",
+     "line_sha256": "bfe58e791eb915fcf5eb7bfb0f573050bd492f18086c2c63b9438f52d24cb601",
+     "reason": "a synthetic token-format sample in the tutor redaction test, never a real credential"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "phone_number",
+     "line_sha256": "6d5c5fbc2e077d88dd348abfd406fcfe3f159c98b2f7d56c452b17c601a052ae",
+     "reason": "a synthetic phone number in the tutor redaction test"},
+    {"path": "apps/api/tests/test_claude_tutor.py", "rule": "phone_number",
+     "line_sha256": "7ca83ac30e4ce82240363a7efb14811c430c459364cf024cff06f84df9a09ae5",
+     "reason": "a synthetic phone number in the tutor redaction test"},
+    {"path": "apps/api/tests/test_python_sources.py", "rule": "email_address",
+     "line_sha256": "228b3a56781910dffa261904b85ca52a7826b88d75d10e5dcd860e2748b4a4ba",
+     "reason": "an escaped newline before a pytest decorator inside a test string, not an address"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "6a4b2855fba40fd79d9f5433ab7a5925d616c5c824bbcd68388b06f2f74bca8b",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "2b4fa151e4fe976472c2937508041d75d22c6583ff0bc377403cdbb04fddd1bf",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "198df2fa7b9f0c3eb5cb97c7241e57c4d63d0b39d6f51e2ab720d806beb39a58",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "57fed42c2bd21b0298a63735a94e117f4ca0ba07c90dca5314a23ed741420523",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "4572f80030fdcafbbce395e91e5bf8b54dc6a5e4bc27e3f3e58faaaffa5267f7",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "02d268217a2d16088377e76ccbeb993d67bbf31d261d699c9457e2451dab0931",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "a1409e50c77eae1230e501fb6bb031a1c4387d953b9bbc8385a33eb617c5dd8e",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "e7f6a4feb89b18a65dca51e0718366b94d5f90dfad1ccf22fd5a6f06f95719bf",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "ddef479aeeebb345e30cd9969e792c86ae339bb949bc2325562a9baf5da79334",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "75e677cfd52d9153ad03b00aa62ffd8ac1422c0e52e92482552509cc1c5d0501",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "3be28d2d0ddab79d83c316a7668124369e64b7d046ab43ffa46ab2c185330c98",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "4f8836e2ff04652d428ad360d28da979a6bdc3413014ee5f8186c8e396d9ea2a",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "605dd00ff0519833067a4e37e81ff591fff8e39031b1fa0f8aafd30c80e08050",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "852bce47cfba571819d50819f107ae3bc7e122a98afde8c46b8b9816dd7bed7c",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "0637d2ce808c802c5fbc16ec5128149dc36cec3fae6108f7157610ad7ddd4655",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "apps/frontend/src/lib/audit-user-fixtures.ts", "rule": "phone_number",
+     "line_sha256": "d756fcfac1c5736458296b700d09d87af4f03830bda911ff7d245081fe808914",
+     "reason": "a fictional audit persona's phone number (the personas documented on /audit-fixtures)"},
+    {"path": "docs/architecture/phase5-implementation-spec.md", "rule": "high_entropy_assignment",
+     "line_sha256": "1da337b3f4806b866abe99f4353cd56f9b21c1436871d5c8333c4c9a710d65fb",
+     "reason": "the Phase 5 spec quoting the configuration package's refused_within_token regular expression"},
+    {"path": "apps/api/app/config_package/v4.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v5.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v6.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v7.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v8.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v9.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v10.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/app/config_package/v11.json", "rule": "high_entropy_assignment",
+     "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
+     "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+)
+
+
+def shannon_bits(text: str) -> float:
+    import math
+
+    counts = {character: text.count(character) for character in set(text)}
+    return -sum(count / len(text) * math.log2(count / len(text)) for count in counts.values()) if text else 0.0
+
+
+def _email_allowed(address: str, domain: str) -> bool:
+    labels = domain.lower().split(".")
+    if labels[0] in RESERVED_FIRST_LABELS or labels[-1] in RESERVED_LAST_LABELS:
+        return True
+    return hashlib.sha256(address.lower().encode("utf-8")).hexdigest() in ALLOWED_ADDRESS_SHA256
+
+
+def line_findings(line: str, digest_file: bool = False) -> list[str]:
+    """The PD-121 rules one line breaks, by rule name; the matched value is never returned."""
+    rules = []
+    if PRIVATE_KEY_BLOCK.search(line):
+        rules.append("private_key_block")
+    rules += [rule for rule, pattern in TOKEN_FORMATS if pattern.search(line)]
+    for match in SECRET_ASSIGNMENT.finditer(line):
+        literal = match.group(2)
+        if digest_file and SHA256_HEX.fullmatch(literal):
+            continue
+        if HEX_RUN.search(literal):
+            rules.append("hex_assignment")
+        elif len(literal) >= ENTROPY_MIN_LENGTH and shannon_bits(literal) >= ENTROPY_MIN_BITS:
+            rules.append("high_entropy_assignment")
+    for match in EMAIL.finditer(line):
+        labels = match.group(1).split(".")
+        if labels[-1].isalpha() and len(labels[-1]) >= 2 and not _email_allowed(match.group(0), match.group(1)):
+            rules.append("email_address")
+    if PHONE.search(line):
+        rules.append("phone_number")
+    return list(dict.fromkeys(rules))
+
+
+def content_findings(name: str, data: bytes) -> list[tuple[int, str, str]]:
+    """(line number, rule, sha256 of the line) for each PD-121 finding in one member; values are never kept."""
+    found = []
+    digest_file = name in GENERATED_DIGEST_FILES
+    for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1):
+        for rule in line_findings(line, digest_file):
+            found.append((number, rule, hashlib.sha256(line.rstrip().encode("utf-8")).hexdigest()))
+    return found
+
+
+class _ContentFindings:
+    """Release content findings of one bundle: secrets and personal data (path, line, rule), allowed fixtures, stale ones."""
+
+    def __init__(self, boundary: BoundaryPolicy) -> None:
+        self.boundary = boundary
+        self.secret: list[dict] = []
+        self.personal: list[dict] = []
+        self.allowed: list[dict] = []
+        self.skipped_secret_like = 0
+
+    def member(self, name: str, size: int, read) -> None:
+        if is_secret_like_name(name, self.boundary):
+            self.skipped_secret_like += 1  # never opened; its path finding stays
+            return
+        if size > MAX_SCAN_BYTES:
+            self.secret.append({"path": name, "line": None, "rule": "unscanned_large_member"})
+            return
+        fixtures = [entry for entry in FIXTURE_FINDINGS if entry["path"] == name]
+        matched: set[int] = set()
+        for number, rule, line_hash in content_findings(name, read()):
+            index = next((index for index, entry in enumerate(fixtures)
+                          if entry["rule"] == rule and entry["line_sha256"] == line_hash), None)
+            if index is not None:
+                matched.add(index)
+                self.allowed.append({"path": name, "line": number, "rule": rule})
+            else:
+                (self.secret if rule in SECRET_RULES else self.personal).append({"path": name, "line": number, "rule": rule})
+        for index, entry in enumerate(fixtures):
+            if index not in matched:
+                self.secret.append({"path": name, "line": None, "rule": "stale_fixture_finding:" + entry["rule"]})
+
+    def report(self) -> dict:
+        return {"content_scan": "applied", "secret_findings": self.secret, "personal_data_findings": self.personal,
+                "allowed_fixture_findings": self.allowed, "content_skipped_secret_like": self.skipped_secret_like}
+
+
 def _head_of_file(path: Path) -> bytes | None:
     if path.is_symlink():
         return None  # a link carries no content of its own; its name is still checked
@@ -375,7 +629,7 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
     sources = dockerfile_sources(dockerfile) if dockerfile.exists() else []
     media = _MediaFindings()
     for rel in files:
-        media.member(as_repo(rel), _head_of_file(context / rel))
+        media.member(as_repo(rel), None if is_secret_like_name(rel, boundary) else _head_of_file(context / rel))
     scan = {
         "target": "docker-context",
         "dockerfile": dockerfile_text,
@@ -395,11 +649,23 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
 
 def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
     media = _MediaFindings(archives=True)
+    content = _ContentFindings(boundary)
     with zipfile.ZipFile(path) as bundle:
-        names = [info.filename for info in bundle.infolist() if not info.is_dir()]
-        for name in names:
-            with bundle.open(name) as member:
-                media.member(name, member.read(SNIFF_BYTES))
+        infos = [info for info in bundle.infolist() if not info.is_dir()]
+        names = [info.filename for info in infos]
+        for info in infos:
+            if is_secret_like_name(info.filename, boundary):
+                media.member(info.filename, None)  # never opened: the name checks still apply
+                content.member(info.filename, info.file_size, lambda: b"")
+                continue
+            with bundle.open(info) as member:
+                head = member.read(SNIFF_BYTES)
+                media.member(info.filename, head)
+                if info.file_size <= MAX_SCAN_BYTES:
+                    data = head + member.read()
+                    content.member(info.filename, info.file_size, lambda data=data: data)
+                else:
+                    content.member(info.filename, info.file_size, lambda: b"")
     found = check_paths(names, Path("/zip-root"), boundary)
 
     def reader(name: str):
@@ -421,6 +687,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         "secret_like_paths": found["secret_like_paths"],
         "fails_on_secret_like": True,
         **media.report(),
+        **content.report(),
     }
     return scan, [(name, reader(name)) for name in names]
 
@@ -497,7 +764,10 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
                 continue
             if not member.isfile():
                 continue  # directories and devices carry no content of their own
-            _image_media(media, layer_tar, member, name)
+            if is_secret_like_name(name, boundary):
+                media.member(name, None)  # never opened: the name checks still apply
+            else:
+                _image_media(media, layer_tar, member, name)
             files.append(name)
 
             def read(layer=layer, member_name=member.name, size=member.size) -> bytes | None:
@@ -612,8 +882,18 @@ def _run(args: argparse.Namespace, opened: list) -> dict:
         "path_scan_result": path_result,
         "passage_scan_result": passage_result,
         "media_scan_result": media_scan_result([scan for scan, _ in scans]),
+        "content_scan_result": content_scan_result([scan for scan, _ in scans]),
         "ac_2_7": ac_2_7_summary([scan for scan, _ in scans], path_result, passage_result),
     }
+
+
+def content_scan_result(scans: list[dict]) -> str:
+    """'fail' on any secret or personal-data finding of a release bundle (PD-121); 'pass' when at least one bundle was
+    scanned and held none; 'not_applied' when no bundle was scanned (the content rules apply to releases only)."""
+    applied = [scan for scan in scans if scan.get("content_scan") == "applied"]
+    if any(scan["secret_findings"] or scan["personal_data_findings"] for scan in applied):
+        return "fail"
+    return "pass" if applied else "not_applied"
 
 
 def media_scan_result(scans: list[dict]) -> str:
@@ -658,14 +938,17 @@ def main(argv: list[str] | None = None) -> int:
                 **({"media_paths": len(scan["media_paths"]), "media_content": len(scan["media_content"])}
                    if scan.get("media_category") == "applied" else {}),
                 **({"allowed_third_party_media": len(scan["allowed_third_party_media"])}
-                   if "allowed_third_party_media" in scan else {})}
+                   if "allowed_third_party_media" in scan else {}),
+                **({"secret_findings": len(scan["secret_findings"]), "personal_data_findings": len(scan["personal_data_findings"]),
+                    "allowed_fixture_findings": len(scan["allowed_fixture_findings"])}
+                   if scan.get("content_scan") == "applied" else {})}
                for scan in report["scans"]}
     print(json.dumps({"path_scan_result": report["path_scan_result"], "passage_scan_result": report["passage_scan_result"],
-                      "media_scan_result": report["media_scan_result"],
+                      "media_scan_result": report["media_scan_result"], "content_scan_result": report["content_scan_result"],
                       "passage_scan": report["passage_scan"].get("reason", report["passage_scan"]["status"]),
                       "ac_2_7": report["ac_2_7"]["status"], "targets": summary}, indent=2))
     failed = (report["path_scan_result"] == "fail" or report["passage_scan_result"] == "fail"
-              or report["media_scan_result"] == "fail")
+              or report["media_scan_result"] == "fail" or report["content_scan_result"] == "fail")
     if args.require_passage_scan and report["passage_scan_result"] == "not_run":
         print("boundary scan requirement not met: the licensed-passage scan did not run (--require-passage-scan)", file=sys.stderr)
         failed = True

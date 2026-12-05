@@ -1,5 +1,5 @@
 """Phase 11 slice 11-D: the media category of the boundary scan and code-only releases (design E15, E16, E25; AC-11-5
-mechanism only, never evidence that AC-11-5 is met; PD-119, PD-122; SC-11D-21, SC-11D-27).
+mechanism only, never evidence that AC-11-5 is met; PD-119, PD-121, PD-122; SC-11D-21, SC-11D-27).
 
 Every test builds a synthetic tree, image tar or zip, or reads the repository's real ignore files; none walks or scans
 the real tree (SC-11D-27): CI scans the real build contexts (api-and-evaluation) and the built API image
@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import tarfile
@@ -292,3 +293,173 @@ def test_root_pngs_are_outside_both_build_contexts(tmp_path):
         assert scanner.walk_context(context, patterns) == ["apps/api/app/main.py", "apps/frontend/public/icon.png"], ignore_file
     assert scanner.walk_context(tmp_path / "dockerignore", scanner.dockerignore_patterns(REPO_ROOT / ".dockerignore")) == [
         "apps/api/app/main.py", "apps/frontend/public/icon.png"]
+
+
+# --- C2: release content scans (PD-121) ---
+# Every planted value is assembled at run time, so this module holds no literal the bundle check would flag.
+
+
+def _content_scan(tmp_path: Path, files: dict[str, str | bytes]) -> tuple[dict, dict]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    data = {name: value.encode("utf-8") if isinstance(value, str) else value for name, value in files.items()}
+    report = scanner.run(_args(release_zip=[str(_zip(tmp_path / "bundle.zip", data))]))
+    (scan,) = report["scans"]
+    return scan, report
+
+
+def _rules(findings: list[dict]) -> list[tuple[str, int | None, str]]:
+    return sorted((item["path"], item["line"], item["rule"]) for item in findings)
+
+
+def _high_entropy(length: int) -> str:
+    import base64
+
+    return base64.b64encode(hashlib.sha256(b"phase11-11d-synthetic").digest() * 2).decode("ascii")[:length]
+
+
+def test_a_private_key_block_and_each_token_form_fail_in_a_release(tmp_path):
+    planted = {
+        "private_key_block": "-----BEGIN " + "RSA PRIVATE KEY-----",
+        "github_token": "gh" + "p_" + "A1b2" * 9,
+        "aws_access_key": "AK" + "IA" + "QWERTYUIOPASDFGH",
+        "google_api_key": "AI" + "za" + "Sy" + "C3d4" * 8 + "e",
+        "anthropic_key": "sk-" + "ant-" + "api03-" + "F5g6" * 6,
+        "slack_token": "xo" + "xb-" + "1234567890-abcdef",
+    }
+    files = {f"app/{rule}.py": f"value = {value!r}\n" for rule, value in planted.items()}
+    files["app/pkcs8.pem.txt"] = "-----BEGIN " + "PRIVATE KEY-----\n"
+    files["app/clean.py"] = "print('nothing here')\n"
+    scan, report = _content_scan(tmp_path, files)
+    assert _rules(scan["secret_findings"]) == sorted(
+        [(f"app/{rule}.py", 1, rule) for rule in planted] + [("app/pkcs8.pem.txt", 1, "private_key_block")])
+    assert scan["personal_data_findings"] == [] and report["content_scan_result"] == "fail"
+    text = json.dumps(report)
+    assert not any(value in text for value in planted.values())
+    # The content rules are release rules: an image or a build context holding the same files is not content-scanned.
+    image = _docker_save(tmp_path / "image.tar", [[(name, value.encode()) for name, value in files.items()]])
+    assert scanner.run(_args(image_tar=[str(image)]))["content_scan_result"] == "not_applied"
+
+
+def test_a_high_entropy_or_hex_assignment_fails_and_a_low_entropy_name_passes(tmp_path):
+    secret = _high_entropy(32)
+    hex40 = hashlib.sha1(b"synthetic deploy token").hexdigest()
+    digest = hashlib.sha256(b"synthetic content").hexdigest()
+    files = {
+        "app/settings.py": f'API_KEY = "{secret}"\nDEPLOY_TOKEN = "{hex40}"\nSTORAGE_KEY = "qcai-learner-record-sync-v1"\n',
+        "app/config.json": f'{{"db_password": "{secret}", "cache_key": "{digest}"}}\n',
+        "app/short.py": 'session_secret = "short"\nreview_token: str = "abc"\n',
+    }
+    scan, report = _content_scan(tmp_path, files)
+    assert _rules(scan["secret_findings"]) == [
+        ("app/config.json", 1, "hex_assignment"), ("app/config.json", 1, "high_entropy_assignment"),
+        ("app/settings.py", 1, "high_entropy_assignment"), ("app/settings.py", 2, "hex_assignment")]
+    assert scanner.shannon_bits("qcai-learner-record-sync-v1") < scanner.ENTROPY_MIN_BITS <= scanner.shannon_bits(secret)
+    assert secret not in json.dumps(report) and hex40 not in json.dumps(report) and digest not in json.dumps(report)
+    # The P-6 tuning: in the two generated digest files only, an exact 64-character lowercase hex value is a sha256
+    # digest; another hex length there, and the same digest anywhere else, still fail.
+    assert sorted(scanner.GENERATED_DIGEST_FILES) == [
+        "apps/api/tests/data/phase8_shared_baseline_v1.json", "evaluation/fixtures/recorded_responses_synthetic_v1.jsonl"]
+    baseline = "apps/api/tests/data/phase8_shared_baseline_v1.json"
+    scan, report = _content_scan(tmp_path / "digests", {
+        baseline: f'{{"test_a_password_check": "{digest}",\n "PASSWORD": "{hex40}"}}\n',
+        "apps/api/tests/data/other_baseline.json": f'{{"test_a_password_check": "{digest}"}}\n'})
+    assert _rules(scan["secret_findings"]) == [
+        ("apps/api/tests/data/other_baseline.json", 1, "hex_assignment"), (baseline, 2, "hex_assignment")]
+
+
+def test_personal_data_rules_and_the_address_allow_list(tmp_path, monkeypatch):
+    person = "learner.one" + "@" + "mail-provider.net"
+    campus = "student" + "@" + "university.edu"
+    phone = "+" + "44 20 7946 0958"
+    reserved = ["someone" + "@" + domain for domain in
+                ("example.com", "example.org", "site.example", "a.test", "b.invalid", "c.localhost", "d.local")]
+    # One value per line: findings are counted once per line and rule, so each line proves its own case.
+    files = {"docs/contacts.md": f"Write to {person}.\nOr to {campus}.\nCall {phone}.\n" + "\n".join(reserved) + "\n",
+             "app/version.py": "VERSION = '1.2.3+20261204'\nx = y +12\n"}
+    scan, report = _content_scan(tmp_path, files)
+    assert _rules(scan["personal_data_findings"]) == [
+        ("docs/contacts.md", 1, "email_address"), ("docs/contacts.md", 2, "email_address"),
+        ("docs/contacts.md", 3, "phone_number")]
+    assert scan["secret_findings"] == [] and report["content_scan_result"] == "fail"
+    assert not any(value in json.dumps(report) for value in (person, campus, phone))
+    # An allowed address passes by its digest alone; a one-character change of it fails.
+    allowed = "contact" + "@" + "studio-site.org"
+    monkeypatch.setattr(scanner, "ALLOWED_ADDRESS_SHA256", {hashlib.sha256(allowed.encode()).hexdigest(): "synthetic"})
+    scan, report = _content_scan(tmp_path / "allowed", {"README.md": f"Mail {allowed.upper()}\n"})
+    assert scan["personal_data_findings"] == [] and report["content_scan_result"] == "pass"
+    changed = allowed.replace("contact", "contacT").replace("T@", "s@")
+    scan, report = _content_scan(tmp_path / "changed", {"README.md": f"Mail {changed}\n"})
+    assert _rules(scan["personal_data_findings"]) == [("README.md", 1, "email_address")]
+    # Editing a synthetic site.ts (in the bundle or beside the scanner) widens nothing: nothing is read from it.
+    site = f'export const CONTACT_EMAIL = "{person}";\n'
+    (tmp_path / "root" / "apps" / "frontend" / "src" / "lib").mkdir(parents=True)
+    (tmp_path / "root" / "apps" / "frontend" / "src" / "lib" / "site.ts").write_text(site, encoding="utf-8")
+    monkeypatch.setattr(scanner, "REPO_ROOT", tmp_path / "root")
+    scan, report = _content_scan(tmp_path / "site", {"apps/frontend/src/lib/site.ts": site})
+    assert _rules(scan["personal_data_findings"]) == [("apps/frontend/src/lib/site.ts", 1, "email_address")]
+
+
+def test_the_two_allowed_addresses_are_pinned_by_digest_only():
+    # PD-121: the site's contact constant and the AI vendor's attribution address, by sha256; no address in the code.
+    assert len(scanner.ALLOWED_ADDRESS_SHA256) == 2
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) and reason for digest, reason in scanner.ALLOWED_ADDRESS_SHA256.items())
+    source = (REPO_ROOT / "scripts" / "scan_boundary.py").read_text(encoding="utf-8")
+    assert [match.group(0) for match in scanner.EMAIL.finditer(source)] == []
+    # Each digest is the one of the address it names, read here from the files that hold it (never by the scanner).
+    site = (REPO_ROOT / "apps" / "frontend" / "src" / "lib" / "site.ts").read_text(encoding="utf-8")
+    contact = re.search(r'CONTACT_EMAIL\s*=\s*"([^"]+)"', site).group(1)
+    spec = (REPO_ROOT / "docs" / "architecture" / "phase2-implementation-spec.md").read_text(encoding="utf-8")
+    vendor = re.search(r"Co-Authored-By: [^<\n]*<([^>\s]+)>", spec).group(1)
+    assert {hashlib.sha256(address.lower().encode()).hexdigest() for address in (contact, vendor)} == set(scanner.ALLOWED_ADDRESS_SHA256)
+
+
+def test_a_secret_like_member_is_never_opened_and_keeps_its_path_finding(tmp_path, monkeypatch):
+    opened: list[str] = []
+    real_open = zipfile.ZipFile.open
+
+    def recording_open(self, name, *args, **kwargs):
+        opened.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+        return real_open(self, name, *args, **kwargs)
+
+    token = "gh" + "p_" + "Z9y8" * 9
+    bundle = _zip(tmp_path / "bundle.zip", {"app/.env.local": f"TOKEN={token}\n".encode(), "app/ok.py": b"x = 1\n"})
+    monkeypatch.setattr(zipfile.ZipFile, "open", recording_open)
+    report = scanner.run(_args(release_zip=[str(bundle)]))
+    (scan,) = report["scans"]
+    assert "app/.env.local" not in opened and "app/ok.py" in opened
+    assert scan["secret_like_paths"] == ["app/.env.local"] and report["path_scan_result"] == "fail"
+    assert scan["secret_findings"] == [] and scan["content_skipped_secret_like"] == 1
+    assert token not in json.dumps(report)
+
+
+def test_a_member_larger_than_the_bound_is_a_finding(tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "MAX_SCAN_BYTES", 64)
+    scan, report = _content_scan(tmp_path, {"docs/big.md": "word " * 40, "docs/small.md": "word\n"})
+    assert _rules(scan["secret_findings"]) == [("docs/big.md", None, "unscanned_large_member")]
+    assert report["content_scan_result"] == "fail"
+
+
+def test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails(tmp_path, monkeypatch):
+    line = f'FAKE_KEY = "{_high_entropy(30)}"'
+    entry = {"path": "app/tests/test_x.py", "rule": "high_entropy_assignment",
+             "line_sha256": hashlib.sha256(line.encode()).hexdigest(), "reason": "a synthetic fake key"}
+    monkeypatch.setattr(scanner, "FIXTURE_FINDINGS", (entry,))
+    scan, report = _content_scan(tmp_path, {"app/tests/test_x.py": f"import os\n{line}   \n"})
+    assert scan["allowed_fixture_findings"] == [{"path": "app/tests/test_x.py", "line": 2, "rule": "high_entropy_assignment"}]
+    assert scan["secret_findings"] == [] and report["content_scan_result"] == "pass"
+    # The same line in another file is not allowed; the entry's own file without the line makes the entry stale.
+    scan, report = _content_scan(tmp_path / "moved", {"app/tests/test_y.py": f"{line}\n", "app/tests/test_x.py": "import os\n"})
+    assert _rules(scan["secret_findings"]) == [
+        ("app/tests/test_x.py", None, "stale_fixture_finding:high_entropy_assignment"),
+        ("app/tests/test_y.py", 1, "high_entropy_assignment")]
+    assert report["content_scan_result"] == "fail"
+
+
+def test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it():
+    # The pinned entries are read against exactly the files they name (no walk of the tree, SC-11D-27).
+    assert len(scanner.FIXTURE_FINDINGS) == 37
+    for entry in scanner.FIXTURE_FINDINGS:
+        assert set(entry) == {"path", "rule", "line_sha256", "reason"} and len(entry["reason"]) > 30, entry
+        data = (REPO_ROOT / entry["path"]).read_bytes()
+        found = {(rule, line_hash) for _, rule, line_hash in scanner.content_findings(entry["path"], data)}
+        assert (entry["rule"], entry["line_sha256"]) in found, entry["path"]

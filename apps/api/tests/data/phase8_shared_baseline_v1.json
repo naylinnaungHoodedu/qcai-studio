@@ -5850,7 +5850,18 @@
       "test_a_suffixless_mp4_or_pdf_fails_and_an_avif_passes": "a52bb69db230484dad34fa589ce6039d15ec6f61603677887a608c0f82cbd963",
       "test_an_oci_only_layout_is_refused_and_a_dual_layout_reads_manifest_json": "685c10f36cae240efafa6c4cc1b28f6a75e5f084edf53964fb48fc96b97ccc1e",
       "test_third_party_media_passes_only_at_its_exact_path_with_its_hash": "9daf6eda4be5d62e9ccb03bb0f9d08430ecae7c58ba00e61337a4f28bcfc6295",
-      "test_root_pngs_are_outside_both_build_contexts": "e4bf93651339f1bf17860413638c768df67f65a83ad5bfd8566295c285b688ef"
+      "test_root_pngs_are_outside_both_build_contexts": "e4bf93651339f1bf17860413638c768df67f65a83ad5bfd8566295c285b688ef",
+      "_content_scan": "6f27a7b55a76942f1b498326605b6eefe1fa81124365e00b469bf050554b413e",
+      "_rules": "713b7dde3bb06c00baec590a5018b2233fdf3f0a9706082cf0ec0b8e38d2e748",
+      "_high_entropy": "e0c3306bb77b03e1ce2082af2c50efdc1021045980878922a0a315e13dc71a15",
+      "test_a_private_key_block_and_each_token_form_fail_in_a_release": "8e59581ff25f081fbe5b6cdda96ba29f8ce2b10a72a6364d003e1ff3fdb6fa0d",
+      "test_a_high_entropy_or_hex_assignment_fails_and_a_low_entropy_name_passes": "214242f3fc30d1672a984e164a7a1eb6b3427ad091e8a145644e645fbd5bb8fa",
+      "test_personal_data_rules_and_the_address_allow_list": "f213470987b483005f1b02129b5164d040ce8a845e99162aa03e57d46ce65d5c",
+      "test_the_two_allowed_addresses_are_pinned_by_digest_only": "33030ba473986be9159e331f804373879e52745c9ec93d3a2a84e3a5a54a74d4",
+      "test_a_secret_like_member_is_never_opened_and_keeps_its_path_finding": "9ec487b64ba8bc066d886b1bd2a07016ff59c01c8ebb94e1f953dbd04f892e5d",
+      "test_a_member_larger_than_the_bound_is_a_finding": "2da7b51d2d6f186798ef88a421d8658c39eca9a5e209d57696e7b39aed820431",
+      "test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails": "7a2858f92602bb003351b7ac7aa6a54a63e839ee95f57463066d8f6d99ad5254",
+      "test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it": "2b14855de1f3a23f26716d6779e1ba50337ebd53c1b4d74356489f1af9801f8d"
     }
   },
   "removed_on_main": [],
