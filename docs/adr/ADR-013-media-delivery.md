@@ -47,9 +47,13 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
    for pull-request CI that is never a release. The licence register check stays a precondition; the media approval
    gate, the curated asset lists and Git LFS hydration go.
 6. **No media in images or releases** (PD-119, PD-121, PD-122). The boundary scan's media category fails a build
-   context, every layer of an image and a release zip on a media name or on MP4 or PDF bytes; a release zip is also
-   scanned for secrets and personal data. The one exception is a third-party package file pinned by its exact in-image
-   path and sha256 (SC-11D-21): the locked `python-docx` package's own template, `docx/templates/default.docx`.
+   context, every layer of an image and a release zip on a media name or on media bytes (MP4, QuickTime, Matroska or
+   WebM, AVI, PDF); a release zip also fails on an archive by its name or its first bytes (a renamed DOCX among them),
+   and is scanned for secrets and personal data. Not seen (stated): a renamed DOCX inside an image or a build context,
+   an archive inside an image file, an MP4 whose major brand is rewritten to an image brand, and a PDF header after the
+   first 512 bytes. The one exception is a third-party package file pinned by its exact full in-image path and sha256
+   (SC-11D-21): the locked `python-docx` package's own template,
+   `usr/local/lib/python3.13/site-packages/docx/templates/default.docx`.
 
 ## Consequences
 

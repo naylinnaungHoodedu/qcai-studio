@@ -18,18 +18,27 @@ contexts, images and zips also fail on a secret-like name (never opened).
 
 Media category (Phase 11 slice 11-D, PD-119; AC-11-5 "Image holds no MP4 or DOCX", E15). Build contexts, images and
 release zips fail on:
-- media_paths: a member named .mp4, .docx, .pdf, .mov, .webm or .m4a (any case), counted by its own name whatever its
-  type (a regular file, a symlink or a hardlink; whiteout markers stay skipped); in a release zip also a member that is
-  itself an archive (.zip, .tar, .tgz, .gz, .7z);
-- media_content: a regular member whose first bytes are an MP4 (an ISO BMFF `ftyp` box at offset 4 whose major brand
-  is not an image brand: avif, avis, heic, heix, mif1, msf1) or a PDF (`%PDF-`), whatever its name or size, so a renamed
-  video or a staged object `media/sha256/<hex>` with no suffix still fails.
-Inside an image only, THIRD_PARTY_MEDIA allows a library's own file by its exact in-image path suffix AND its sha256
-(each with its reason); a match is reported under allowed_third_party_media and does not fail. --repo is exempt: the
+- media_paths: a member named .mp4, .docx, .pdf, .mov, .webm or .m4a (any case; a name that is only the suffix, such as
+  ".docx", too), counted by its own name whatever its type (a regular file, a symlink or a hardlink); in a release zip
+  also a member named as an archive (ARCHIVE_EXTENSIONS);
+- media_content: a regular member whose first bytes (SNIFF_BYTES) are an MP4 (an ISO BMFF `ftyp` box at offset 4 whose
+  major brand is not an image brand: avif, avis, heic, heix, mif1, msf1), a QuickTime movie (a top-level moov, mdat,
+  wide, free, skip or pnot atom after a size whose first byte is 0), a Matroska or WebM file (the EBML magic), an AVI
+  (RIFF ... AVI) or a PDF (`%PDF-`, after an optional UTF-8 byte-order mark and whitespace), whatever its name or size,
+  so a renamed video or a staged object `media/sha256/<hex>` with no suffix still fails; in a release zip also a member
+  whose first bytes are an archive's (zip, gzip, bzip2, xz, zstd, 7z, rar, lz4 or tar), so a renamed DOCX fails there.
+Inside an image only, THIRD_PARTY_MEDIA allows a library's own file by its exact full in-image path AND its sha256 (each
+with its reason); a match is reported under allowed_third_party_media and does not fail. --repo is exempt: the
 repository tracks the course media on purpose (Git LFS videos and the DOCX sources), so the category would fail every
-checkout; the report says "not applied" for it. Neither rule sees a renamed DOCX (a zip like any other) nor an archive
-inside an image file. An image tar in the OCI layout only (index.json or oci-layout and no manifest.json) is refused
-with exit 2 instead of being read as a flat filesystem. A member with a secret-like name is never opened by any rule.
+checkout; the report says "not applied" for it. Limits (stated): a renamed DOCX inside an image or a build context (a
+zip like any other there), an archive inside an image file, an MP4 whose major brand is rewritten to an image brand, a
+PDF header after the first SNIFF_BYTES, and the names .mkv, .avi and .doc (no media name; Matroska and AVI bytes are
+sniffed, a legacy .doc's are not) are not seen. A docker-save layer's whiteout marker (an empty regular file named
+.wh.<name>) is skipped; any other member named .wh.*, and every member of a flat export tar, is scanned. An image tar in
+the OCI layout only (index.json or oci-layout and no manifest.json) is refused with exit 2 instead of being read as a
+flat filesystem, and so is a manifest.json that is not a non-empty list of objects with a Layers list or that names no
+layer. A member with a secret-like name is never opened by any rule, and an input that cannot be read (a missing layer,
+an encrypted or corrupt member) is exit 2.
 
 Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
 the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark or by NUL-interleaved ASCII) and
@@ -68,7 +77,8 @@ passages") with task 2.8 ("licensed-passage scans of images and releases") is "m
 passage scans both ran and passed over at least one built image and one release bundle; otherwise it is
 "partial" (nothing found, but a half is missing) or "fail". --require-passage-scan makes a passage scan that did
 not run a failure, and --require-ac-2-7 makes anything short of "met" a failure (the Phase 2 exit-gate run).
-Exit 1 when anything is found or a requirement is not met, 2 on a usage error, 0 otherwise.
+Exit 1 when anything is found or a requirement is not met, 2 on a usage error or an input that cannot be read (one
+line on stderr, never a traceback), 0 otherwise.
 """
 
 from __future__ import annotations
@@ -87,6 +97,7 @@ import sys
 import tarfile
 import unicodedata
 import zipfile
+import zlib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_ROOT = REPO_ROOT / "apps" / "api"
@@ -112,16 +123,23 @@ NOT_RUN_REASON = "no licensed-passage fingerprint file was supplied; passage sca
 # Phase 11 (media): slice 11-D, PD-119. Stricter than design E15, which names .mov, .webm and .m4a for images and
 # releases only; the repository target is exempt (see the module docstring).
 MEDIA_EXTENSIONS = frozenset({".mp4", ".docx", ".pdf", ".mov", ".webm", ".m4a"})
-ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tgz", ".gz", ".7z")
+ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tgz", ".gz", ".7z", ".xz", ".bz2", ".zst", ".tbz2", ".tbz", ".txz", ".tzst",
+                      ".lz4", ".lzma", ".rar", ".jar", ".war", ".whl", ".egg", ".cpio")
 IMAGE_BRANDS = frozenset({b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1"})
-SNIFF_BYTES = 12
+QUICKTIME_ATOMS = frozenset({b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot"})
+# Archive magic, release zips only (an image legitimately holds compressed files): (offset, bytes).
+ARCHIVE_MAGIC = ((0, b"PK\x03\x04"), (0, b"PK\x05\x06"), (0, b"\x1f\x8b"), (0, b"\xfd7zXZ\x00"), (0, b"\x28\xb5\x2f\xfd"),
+                 (0, b"7z\xbc\xaf\x27\x1c"), (0, b"Rar!\x1a\x07"), (0, b"\x04\x22\x4d\x18"), (257, b"ustar"))
+BZIP2_MAGIC = re.compile(rb"BZh[1-9]1AY&SY")
+SNIFF_BYTES = 512
 REPO_MEDIA_NOT_APPLIED = ("not applied: the repository tracks the course media on purpose (Git LFS videos and the DOCX "
                           "sources); build contexts, images and release bundles are checked (PD-119)")
-# Third-party package files that are media by name, allowed in an image only at this exact path suffix with these
-# bytes (SC-11D-21, confirmed by the lead). A blanket site-packages exemption would hide a planted file, so both match.
+# Third-party package files that are media by name, allowed in an image only at this exact full in-image path with
+# these bytes (SC-11D-21, confirmed by the lead). A blanket site-packages exemption would hide a planted file, so both
+# match; the path is the API image's (apps/api/Dockerfile: FROM python:3.13-slim, pip into the system site-packages).
 THIRD_PARTY_MEDIA = (
     {
-        "path_suffix": "site-packages/docx/templates/default.docx",
+        "path": "usr/local/lib/python3.13/site-packages/docx/templates/default.docx",
         "sha256": "2094b5bddffe9cf973d61fe03388413804f034160718494a65db7e98da40d35d",
         "reason": "the empty document template that the locked python-docx==1.2.0 package ships "
                   "(apps/api/requirements.lock); a library file, not course media (SC-11D-21)",
@@ -223,25 +241,38 @@ def check_paths(paths: list[str], root: Path, boundary: BoundaryPolicy) -> dict[
 def is_media_name(rel: str, archives: bool = False) -> bool:
     """A media file by its own name (any case); with archives, also an archive (a release zip's nested bundle)."""
     name = PurePosixPath(rel.replace("\\", "/")).name.lower()
-    return PurePosixPath(name).suffix in MEDIA_EXTENSIONS or (archives and name.endswith(ARCHIVE_EXTENSIONS))
+    return name.endswith(tuple(MEDIA_EXTENSIONS)) or (archives and name.endswith(ARCHIVE_EXTENSIONS))
 
 
 def media_kind(head: bytes | None) -> str | None:
-    """'mp4' or 'pdf' when the first bytes say so, whatever the name; None otherwise (an image-brand ftyp is no video)."""
+    """'mp4', 'mov', 'webm', 'avi' or 'pdf' when the first bytes say so, whatever the name; None otherwise (an image-brand
+    ftyp is no video)."""
     if not head:
         return None
-    if head.startswith(b"%PDF-"):
+    text = head[3:] if head.startswith(b"\xef\xbb\xbf") else head
+    if text.lstrip(b" \t\r\n\f").startswith(b"%PDF-"):
         return "pdf"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return "webm"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] in (b"AVI ", b"AVIX"):
+        return "avi"
     if len(head) >= 8 and head[4:8] == b"ftyp" and head[8:12] not in IMAGE_BRANDS:
         return "mp4"
+    if len(head) >= 8 and head[0] == 0 and head[4:8] in QUICKTIME_ATOMS:
+        return "mov"
     return None
 
 
+def is_archive_content(head: bytes | None) -> bool:
+    """True when the first bytes are an archive's (ARCHIVE_MAGIC, bzip2): a release zip's nested bundle, renamed or not."""
+    return bool(head) and (any(head[offset:offset + len(magic)] == magic for offset, magic in ARCHIVE_MAGIC)
+                           or BZIP2_MAGIC.match(head) is not None)
+
+
 def third_party_media(rel: str, sha256: str | None) -> dict | None:
-    """The THIRD_PARTY_MEDIA entry this image member is, by exact path suffix (whole segments) and sha256; else None."""
+    """The THIRD_PARTY_MEDIA entry this image member is, by its exact full in-image path and sha256; else None."""
     for entry in THIRD_PARTY_MEDIA:
-        suffix = entry["path_suffix"]
-        if (rel == suffix or rel.endswith("/" + suffix)) and sha256 == entry["sha256"]:
+        if rel == entry["path"] and sha256 == entry["sha256"]:
             return entry
     return None
 
@@ -261,7 +292,7 @@ class _MediaFindings:
             return
         if is_media_name(rel, self.archives):
             self.paths.add(rel)
-        kind = media_kind(head)
+        kind = media_kind(head) or ("archive" if self.archives and is_archive_content(head) else None)
         if kind:
             self.content[rel] = kind
 
@@ -643,8 +674,8 @@ class _ContentFindings:
 
 
 def _head_of_file(path: Path) -> bytes | None:
-    if path.is_symlink():
-        return None  # a link carries no content of its own; its name is still checked
+    if path.is_symlink() or not path.is_file():
+        return None  # a link carries no content of its own, and a FIFO or device is never opened; the name is still checked
     try:
         with path.open("rb") as handle:
             return handle.read(SNIFF_BYTES)
@@ -719,8 +750,8 @@ def passage_hits(entries: list[tuple[str, callable]], fingerprints: dict, bounda
 def _file_reader(path: Path):
     def read() -> bytes | None:
         try:
-            if path.stat().st_size > MAX_SCAN_BYTES:
-                return None
+            if not path.is_file() or path.stat().st_size > MAX_SCAN_BYTES:
+                return None  # a FIFO or a device is never opened (opening a FIFO waits for a writer)
             return path.read_bytes()
         except OSError:
             return None
@@ -876,9 +907,13 @@ def _image_layers(archive: _ImageArchive) -> list[str | None]:
         return [None]
     stream = archive.outer.extractfile(member)
     manifest = json.loads(stream.read()) if stream is not None else None
-    if not (isinstance(manifest, list) and manifest and all(isinstance(entry, dict) and "Layers" in entry for entry in manifest)):
-        return [None]
-    return list(dict.fromkeys(layer for entry in manifest for layer in entry["Layers"]))
+    if not (isinstance(manifest, list) and manifest and all(isinstance(entry, dict) and isinstance(entry.get("Layers"), list)
+                                                            for entry in manifest)):
+        raise ValueError("manifest.json is not a `docker save` manifest (a non-empty list of objects with a Layers list)")
+    layers = list(dict.fromkeys(layer for entry in manifest for layer in entry["Layers"]))
+    if not layers or not all(isinstance(layer, str) and layer for layer in layers):
+        raise ValueError("manifest.json names no layer, or a layer that is not a path")
+    return layers
 
 
 def _image_path(name: str) -> str:
@@ -899,8 +934,10 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
         layer_tar = archive.layer(layer)
         for member in layer_tar:
             name = _image_path(member.name)
-            if not name or PurePosixPath(name).name.startswith(".wh."):
-                continue  # whiteout markers carry no content of their own
+            if not name:
+                continue
+            if layer is not None and PurePosixPath(name).name.startswith(".wh.") and member.isfile() and member.size == 0:
+                continue  # a docker-save whiteout marker: an empty file that hides a lower layer's file, no content of its own
             if member.issym() or member.islnk():
                 media.member(name, None)  # a link counts by its own name for the media category (PD-119)
                 continue
@@ -943,7 +980,7 @@ def _image_media(media: _MediaFindings, layer_tar: tarfile.TarFile, member: tarf
         return
     head = stream.read(SNIFF_BYTES)
     sha256 = None
-    if any(name == entry["path_suffix"] or name.endswith("/" + entry["path_suffix"]) for entry in THIRD_PARTY_MEDIA):
+    if any(name == entry["path"] for entry in THIRD_PARTY_MEDIA):
         digest = hashlib.sha256(head)
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
@@ -1068,8 +1105,9 @@ def main(argv: list[str] | None = None) -> int:
     except DockerIgnoreError as exc:
         print(f"boundary scan refused: {exc}", file=sys.stderr)
         return 1
-    except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile, tarfile.TarError) as exc:
-        print(f"boundary scan error: {exc}", file=sys.stderr)
+    except (OSError, ValueError, KeyError, RuntimeError, EOFError, zlib.error,  # RuntimeError: an encrypted or unsupported member
+            subprocess.CalledProcessError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        print(f"boundary scan error: an input cannot be read ({type(exc).__name__}: {exc})", file=sys.stderr)
         return 2
     text = json.dumps(report, indent=2)
     if args.report:

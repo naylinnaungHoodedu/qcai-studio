@@ -11,6 +11,7 @@ unpinned outside paths, and writes the CycloneDX SBOM, the unsigned in-toto stat
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -167,14 +168,35 @@ def test_each_media_extension_fails_in_each_non_repo_target(tmp_path, target, su
     assert clean["media_paths"] == [] and clean_report["media_scan_result"] == "pass"
 
 
+@pytest.mark.parametrize("target", ["docker-context", "image", "release-zip"])
+def test_a_name_that_is_only_a_media_suffix_fails(tmp_path, target):
+    scan, report = _scan(tmp_path, target, {"app/main.py": b"x", "app/.docx": b"x", "app/media/.MP4": b"x"})
+    assert _media_paths(scan, "ctx/") == ["app/.docx", "app/media/.MP4"] and report["media_scan_result"] == "fail"
+
+
 def test_a_release_zip_with_a_nested_archive_fails(tmp_path):
-    nested = ("dist/inner.zip", "backup/site.tar", "backup/site.tgz", "backup/site.tar.gz", "backup/site.7z", "x/y.GZ")
+    nested = ("dist/inner.zip", "backup/site.tar", "backup/site.tgz", "backup/site.tar.gz", "backup/site.7z", "x/y.GZ",
+              "backup/site.tar.xz", "backup/site.tar.bz2", "backup/site.tar.zst", "backup/site.tbz2", "backup/site.txz",
+              "backup/site.tzst", "backup/site.lz4", "backup/site.lzma", "backup/site.rar", "lib/app.jar", "lib/app.war",
+              "wheels/pkg-1.0-py3-none-any.whl", "eggs/pkg.egg", "backup/initrd.cpio")
     report = scanner.run(_args(release_zip=[str(_zip(tmp_path / "bundle.zip", {"README.md": b"x", **{n: b"x" for n in nested}}))]))
     (scan,) = report["scans"]
     assert scan["media_paths"] == sorted(nested) and report["media_scan_result"] == "fail"
     # Archives fail in a release bundle only: an image legitimately holds compressed files (PD-119).
-    image = _docker_save(tmp_path / "image.tar", [[("usr/share/doc/pkg/changelog.gz", b"x")]])
+    image = _docker_save(tmp_path / "image.tar", [[("usr/share/doc/pkg/changelog.gz", b"x"),
+                                                    ("usr/share/doc/pkg/changes", b"\x1f\x8b\x08\x00")]])
     assert scanner.run(_args(image_tar=[str(image)]))["media_scan_result"] == "pass"
+    # A renamed archive fails a release bundle by its first bytes: a zip (a renamed DOCX among them), gzip, bzip2, xz,
+    # zstd, 7z, rar, lz4 and tar.
+    renamed = {"data/one.bin": _zip(tmp_path / "inner.zip", {"word/document.xml": b"<w/>"}).read_bytes(),
+               "data/two.bin": b"\x1f\x8b\x08\x00" + b"\x00" * 16, "data/three.bin": b"BZh91AY&SY" + b"\x00" * 16,
+               "data/four.bin": b"\xfd7zXZ\x00" + b"\x00" * 16, "data/five.bin": b"\x28\xb5\x2f\xfd" + b"\x00" * 16,
+               "data/six.bin": b"7z\xbc\xaf\x27\x1c" + b"\x00" * 16, "data/seven.bin": b"Rar!\x1a\x07\x00" + b"\x00" * 16,
+               "data/eight.bin": b"\x04\x22\x4d\x18" + b"\x00" * 16, "data/nine.bin": _tar_bytes([("a.txt", b"x")]),
+               "data/empty.zip.txt": b"PK\x05\x06" + b"\x00" * 18, "README.md": b"BZh is a prefix, not a stream\n"}
+    (scan,) = scanner.run(_args(release_zip=[str(_zip(tmp_path / "renamed.zip", renamed))]))["scans"]
+    assert scan["media_paths"] == [] and scan["media_content"] == [
+        {"path": name, "kind": "archive"} for name in sorted(renamed) if name != "README.md"]
 
 
 def test_the_repo_target_reports_no_media_category(tmp_path):
@@ -224,6 +246,113 @@ def test_a_suffixless_mp4_or_pdf_fails_and_an_avif_passes(tmp_path, target):
     assert scanner.media_kind(None) is None and scanner.media_kind(b"") is None and scanner.media_kind(b"PK\x03\x04") is None
 
 
+@pytest.mark.parametrize("target", ["docker-context", "image", "release-zip"])
+def test_a_quicktime_webm_avi_or_late_pdf_header_fails_by_content(tmp_path, target):
+    files = {"app/a": b"\xef\xbb\xbf\r\n %PDF-1.4\n", "app/b": b"\n\n%PDF-1.7\n",
+             "app/c": b"\x00\x00\x00\x08wide\x00\x00\x10\x00mdat" + b"\x00" * 16,
+             "app/d": b"\x00\x00\x00\x14moov\x00\x00\x00\x0cmvhd", "app/e": b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01",
+             "app/f": b"RIFF\x00\x10\x00\x00AVI LIST", "app/g.py": b"print('%PDF-')\n",
+             "app/h": b"RIFF\x00\x10\x00\x00WEBPVP8 ", "app/i.txt": b"for free, wide and skip\n", "app/main.py": b"x = 1\n"}
+    scan, report = _scan(tmp_path, target, files)
+    assert [(item["path"].removeprefix("ctx/"), item["kind"]) for item in scan["media_content"]] == [
+        ("app/a", "pdf"), ("app/b", "pdf"), ("app/c", "mov"), ("app/d", "mov"), ("app/e", "webm"), ("app/f", "avi")]
+    assert report["media_scan_result"] == "fail"
+    # A stated limit: an MP4 whose major brand is rewritten to an image brand reads as an image (PD-119).
+    assert scanner.media_kind(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mp41isom") is None
+    assert "an MP4 whose major brand is rewritten to an image brand" in " ".join((scanner.__doc__ or "").split())
+
+
+def test_only_an_empty_whiteout_file_in_a_layer_is_skipped(tmp_path):
+    whiteout = tarfile.TarInfo("app/.wh.hidden.mp4")  # a link named as a whiteout counts by its name
+    whiteout.type, whiteout.linkname = tarfile.SYMTYPE, "app/main.py"
+    image = _docker_save(tmp_path / "image.tar", [
+        [("app/main.py", b"x"), ("app/lecture.mp4", b"x")],
+        [("app/.wh.lecture.mp4", b""), ("app/.wh.notes", MP4_HEAD), ("app/.wh.handout.pdf", b"x"), whiteout],
+    ])
+    (scan,) = scanner.run(_args(image_tar=[str(image)]))["scans"]
+    assert scan["media_paths"] == ["app/.wh.handout.pdf", "app/.wh.hidden.mp4", "app/lecture.mp4"]
+    assert scan["media_content"] == [{"path": "app/.wh.notes", "kind": "mp4"}]
+    # A flat export tar has no whiteouts: every member is scanned, an empty one named .wh.* among them.
+    flat = tmp_path / "export.tar"
+    flat.write_bytes(_tar_bytes([("app/main.py", b"x"), ("app/.wh.lecture.mp4", b"")]))
+    assert scanner.run(_args(image_tar=[str(flat)]))["scans"][0]["media_paths"] == ["app/.wh.lecture.mp4"]
+
+
+@pytest.mark.parametrize("manifest", [b"{}", b"[]", b"[1]", b'[{"Config": "config.json"}]', b'[{"Layers": []}]',
+                                      b'[{"Layers": "blobs/sha256/x"}]', b'[{"Layers": [1]}]', b'[{"Layers": [""]}]', b"not json"])
+def test_a_malformed_or_layerless_manifest_json_is_refused(tmp_path, capsys, manifest):
+    image = _outer_tar(tmp_path / "image.tar", {"manifest.json": manifest, "app/lecture.mp4": b"x"})
+    with pytest.raises(ValueError):
+        scanner.run(_args(image_tar=[str(image)]))
+    assert scanner.main(["--image-tar", str(image)]) == 2
+    assert "boundary scan error: an input cannot be read (" in capsys.readouterr().err
+
+
+def _flag_encrypted(path: Path) -> Path:
+    """Set the encryption bit of a one-member zip's local and central headers (zipfile cannot write an encrypted member)."""
+    data = bytearray(path.read_bytes())
+    central = data.index(b"PK\x01\x02")
+    data[6] |= 0x01
+    data[central + 8] |= 0x01
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_every_unreadable_input_exits_2(tmp_path, capsys):
+    # A layer manifest.json names but the archive lacks.
+    missing = _outer_tar(tmp_path / "missing.tar", {
+        "manifest.json": json.dumps([{"Layers": ["blobs/sha256/" + "0" * 64]}]).encode()})
+    # A release zip member that is encrypted, or stored with a method zipfile does not read.
+    encrypted = _flag_encrypted(_zip(tmp_path / "encrypted.zip", {"app/main.py": b"x = 1\n"}))
+    unsupported = tmp_path / "unsupported.zip"
+    data = bytearray(_zip(tmp_path / "plain.zip", {"app/main.py": b"x = 1\n"}).read_bytes())
+    central = data.index(b"PK\x01\x02")
+    data[8:10] = data[central + 10:central + 12] = (99).to_bytes(2, "little")
+    unsupported.write_bytes(bytes(data))
+    # A deflated member whose stream is corrupt.
+    corrupt = tmp_path / "corrupt.zip"
+    with zipfile.ZipFile(corrupt, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("app/main.py", b"x = 1\n" * 400)
+    data = bytearray(corrupt.read_bytes())
+    start = 30 + len("app/main.py")
+    data[start:start + 8] = b"\xff" * 8
+    corrupt.write_bytes(bytes(data))
+    # A gzip-compressed layer cut short (tarfile raises EOFError from the gzip stream).
+    layer = gzip.compress(_tar_bytes([(f"app/file{index}.bin", bytes(range(256)) * 400) for index in range(40)]))
+    truncated = _outer_tar(tmp_path / "truncated.tar", {
+        "manifest.json": json.dumps([{"Layers": ["blobs/sha256/" + "1" * 64]}]).encode(),
+        "blobs/sha256/" + "1" * 64: layer[:len(layer) // 2]})
+    for arguments in (["--image-tar", str(missing)], ["--image-tar", str(truncated)], ["--release-zip", str(encrypted)],
+                      ["--release-zip", str(unsupported)], ["--release-zip", str(corrupt)]):
+        assert scanner.main(arguments) == 2, arguments
+        err = capsys.readouterr().err
+        assert "boundary scan error: an input cannot be read (" in err and "Traceback" not in err, arguments
+
+
+def test_a_member_that_is_not_a_regular_file_is_never_opened(tmp_path, monkeypatch):
+    context = tmp_path / "ctx"
+    (context / "app").mkdir(parents=True)
+    (context / "app" / "clip").write_bytes(MP4_HEAD)
+    real_is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: False if self.name == "clip" else real_is_file(self))
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: pytest.fail(f"opened {self.name}"))
+    assert scanner._head_of_file(context / "app" / "clip") is None
+    assert scanner._file_reader(context / "app" / "clip")() is None
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="no FIFOs on this platform")
+def test_a_fifo_named_as_media_fails_by_name_without_blocking(tmp_path):
+    import os
+
+    context = tmp_path / "ctx"
+    (context / "app").mkdir(parents=True)
+    os.mkfifo(context / "app" / "lecture.mp4")
+    (context / "app" / "main.py").write_bytes(b"x = 1\n")
+    (context / "Dockerfile").write_text("FROM scratch\nCOPY . .\n", encoding="utf-8")
+    report = scanner.run(_args(root=str(tmp_path), docker_context=["ctx/Dockerfile:ctx"]))
+    assert report["scans"][0]["media_paths"] == ["ctx/app/lecture.mp4"] and report["media_scan_result"] == "fail"
+
+
 def test_an_oci_only_layout_is_refused_and_a_dual_layout_reads_manifest_json(tmp_path, capsys):
     layer = _tar_bytes([("app/app/main.py", b"x"), ("app/lecture.mp4", b"x")])
     index = json.dumps({"schemaVersion": 2, "manifests": []}).encode()
@@ -242,10 +371,12 @@ def test_an_oci_only_layout_is_refused_and_a_dual_layout_reads_manifest_json(tmp
     assert report["scans"][0]["format"] == "docker-save" and report["scans"][0]["media_paths"] == ["app/lecture.mp4"]
 
 
-def test_third_party_media_passes_only_at_its_exact_path_with_its_hash(tmp_path):
-    # SC-11D-21: exactly one pinned entry, the locked python-docx package's own template, by path suffix and sha256.
+def test_third_party_media_passes_only_at_its_exact_path_with_its_hash(tmp_path, monkeypatch):
+    # SC-11D-21: exactly one pinned entry, the locked python-docx package's own template, by its full in-image path
+    # (the API image's system site-packages: apps/api/Dockerfile starts FROM python:3.13-slim) and its sha256.
     (entry,) = scanner.THIRD_PARTY_MEDIA
-    assert entry["path_suffix"] == "site-packages/docx/templates/default.docx" and "SC-11D-21" in entry["reason"]
+    assert entry["path"] == "usr/local/lib/python3.13/site-packages/docx/templates/default.docx" and "SC-11D-21" in entry["reason"]
+    assert (REPO_ROOT / "apps" / "api" / "Dockerfile").read_text(encoding="utf-8").startswith("FROM python:3.13-slim@sha256:")
     lock = (REPO_ROOT / "apps" / "api" / "requirements.lock").read_text(encoding="utf-8")
     assert "python-docx==1.2.0 " in lock and "python-docx==1.2.0" in entry["reason"]
     template = _installed_docx_template()  # the test environment installs the same lock (CI: --require-hashes)
@@ -264,11 +395,28 @@ def test_third_party_media_passes_only_at_its_exact_path_with_its_hash(tmp_path)
         ([(in_image, b"X" + template[1:])], in_image),
         ([("app/corpus/public/default.docx", template)], "app/corpus/public/default.docx"),
         ([("usr/lib/not-site-packages/docx/templates/default.docx", template)], "usr/lib/not-site-packages/docx/templates/default.docx"),
+        # Another directory ending in the package's own path: the full path is the pin, not a suffix of it.
+        ([("app/corpus/public/site-packages/docx/templates/default.docx", template)],
+         "app/corpus/public/site-packages/docx/templates/default.docx"),
+        ([("opt/usr/local/lib/python3.13/site-packages/docx/templates/default.docx", template)],
+         "opt/usr/local/lib/python3.13/site-packages/docx/templates/default.docx"),
         ([("app/site-packages/docx/templates/default.docx.mp4", template)], "app/site-packages/docx/templates/default.docx.mp4"),
     ):
         scan, report = image_scan(files)
         assert scan["media_paths"] == [failing] and scan["allowed_third_party_media"] == []
         assert report["media_scan_result"] == "fail"
+    # Each check on its own: only the pinned full path is hashed (any other member is sniffed, never read whole), and the
+    # match is by the full path, so a path that merely ends with it is no match even with the pinned bytes.
+    hashed = []
+    real_sha256 = hashlib.sha256
+    monkeypatch.setattr(scanner, "hashlib", SimpleNamespace(sha256=lambda data=b"": hashed.append(len(data)) or real_sha256(data)))
+    image_scan([("opt/" + in_image, template)])
+    assert hashed == []
+    image_scan([(in_image, template)])
+    assert len(hashed) == 1
+    monkeypatch.undo()
+    assert scanner.third_party_media(in_image, entry["sha256"]) is entry
+    assert scanner.third_party_media("opt/" + in_image, entry["sha256"]) is None
     # A later layer that replaces the pinned bytes fails even though the first layer's copy is allowed.
     report = scanner.run(_args(image_tar=[str(_docker_save(tmp_path / "two.tar", [[(in_image, template)], [(in_image, b"other")]]))]))
     assert report["scans"][0]["media_paths"] == [in_image] and report["media_scan_result"] == "fail"
@@ -703,6 +851,7 @@ def test_untracked_ignored_unlisted_and_env_like_files_are_excluded(tmp_path):
 
 @pytest.mark.parametrize("name, data", [("docs/lecture.mp4", b"synthetic"), ("docs/notes.bin", PDF_HEAD),
                                         ("apps/assets/clip", MP4_HEAD), ("tools/bundle.zip", b"PK\x03\x04"),
+                                        ("docs/data.bin", b"\x1f\x8b\x08\x00" + b"\x00" * 16),
                                         ("seeds/Handout.DOCX", b"synthetic")])
 def test_a_tracked_media_or_archive_file_under_an_allowed_prefix_refuses_the_build(tmp_path, name, data):
     root = _repo(tmp_path, tracked={name: data})
