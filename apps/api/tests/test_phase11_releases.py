@@ -460,12 +460,181 @@ def test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails(tmp_path, m
 
 def test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it():
     # The pinned entries are read against exactly the files they name (no walk of the tree, SC-11D-27).
-    assert len(scanner.FIXTURE_FINDINGS) == 37
+    assert len(scanner.FIXTURE_FINDINGS) == 46
     for entry in scanner.FIXTURE_FINDINGS:
         assert set(entry) == {"path", "rule", "line_sha256", "reason"} and len(entry["reason"]) > 30, entry
         data = (REPO_ROOT / entry["path"]).read_bytes()
         found = {(rule, line_hash) for _, rule, line_hash in scanner.content_findings(entry["path"], data)}
         assert (entry["rule"], entry["line_sha256"]) in found, entry["path"]
+
+
+# --- PD-121 as amended: assignment forms, key files, encodings, URL credentials and member names ---
+
+
+def _planted_forms() -> list[tuple[str, str, str]]:
+    """(member, line, rule) for each assignment form PD-121 covers; every value is assembled at run time."""
+    value = _high_entropy(40)
+    hex40 = hashlib.sha1(b"synthetic deploy token").hexdigest()
+    return [
+        ("app/settings.py", f'guest_token_secret: str | None = "{value}"', "high_entropy_assignment"),   # typed (Python)
+        ("app/review.py", f'review_token: str = "{value}"', "high_entropy_assignment"),                 # typed, long
+        ("web/src/api.ts", f'const API_KEY: string = "{value}";', "high_entropy_assignment"),           # typed (TS)
+        ("infra/app.yaml", f"client_secret: {value}", "high_entropy_assignment"),                      # unquoted YAML
+        ("infra/app.yml", f"api_key: {value}==", "high_entropy_assignment"),                           # base64 padding
+        ("infra/app.ini", f"password = {value}", "high_entropy_assignment"),                           # unquoted INI
+        ("infra/app.toml", f"deploy_token = {hex40}", "hex_assignment"),                               # unquoted TOML
+        ("infra/Dockerfile", f"ENV API_TOKEN={value}", "high_entropy_assignment"),                     # Dockerfile ENV =
+        ("infra/api.Dockerfile", f"ENV API_TOKEN {value}", "high_entropy_assignment"),                 # Dockerfile ENV
+        ("scripts/deploy.sh", f"export DEPLOY_TOKEN={hex40}", "hex_assignment"),                       # shell
+        ("app/bytes.py", f'API_KEY = b"{value}"', "high_entropy_assignment"),                          # b prefix
+        ("app/raw.py", f"API_KEY = r'{value}'", "high_entropy_assignment"),                            # r prefix
+        ("app/fstring.py", f'API_KEY = f"{value}"', "high_entropy_assignment"),                        # f prefix
+        ("app/template.py", f'API_KEY = f"{{prefix}}{value}"', "high_entropy_assignment"),             # around a {...}
+        ("web/src/template.ts", f"const apiKey = `{value}`;", "high_entropy_assignment"),              # backticks
+        ("app/env.py", f'os.environ["API_KEY"] = "{value}"', "high_entropy_assignment"),               # subscript
+        ("app/config.py", f"config['db_password'] = '{value}'", "high_entropy_assignment"),            # subscript, '
+        ("web/src/client.ts", f'const clientSecret = "{value}";', "high_entropy_assignment"),          # camelCase
+        ("app/bare.py", f'SECRET = "{value}"', "high_entropy_assignment"),                             # bare name
+        ("docs/headers.md", f'x-api-key: "{value}"', "high_entropy_assignment"),                       # hyphenated
+        ("tools/main.go", f'accessToken := "{value}"', "high_entropy_assignment"),                     # Go :=
+        ("app/db.py", f'DATABASE_URL = "postgresql+psycopg://qcai:{value}@10.20.30.40:5432/qcai"', "url_credentials"),
+        ("infra/db.yaml", f"DATABASE_URL: postgresql://qcai:{value}@cache.internal:5432/qcai", "url_credentials"),
+    ]
+
+
+@pytest.mark.parametrize("index", range(len(_planted_forms())))
+def test_each_secret_assignment_form_fails_in_a_release(tmp_path, index):
+    member, line, rule = _planted_forms()[index]
+    scan, report = _content_scan(tmp_path, {member: line + "\n", "app/clean.py": "x = 1\n"})
+    assert _rules(scan["secret_findings"]) == [(member, 1, rule)], line
+    assert scan["personal_data_findings"] == [] and report["content_scan_result"] == "fail"
+    assert _high_entropy(40) not in json.dumps(report) and "qcai:" not in json.dumps(report)
+
+
+def test_an_expression_a_short_literal_or_another_name_passes(tmp_path):
+    value = _high_entropy(40)
+    files = {
+        # In code, an unquoted value is an expression, never a literal; in a configuration member a value starting with $
+        # is a substitution, however long and random the text after the $ is.
+        "app/settings.py": f"api_key = settings.anthropic_api_key_value\nclient_secret: {value}\n",
+        "infra/app.yaml": ("password: ${{ secrets.DB_PASSWORD_FOR_THE_LONG_NAME }}\napi_key: $ANTHROPIC_API_KEY_VALUE_X\n"
+                           f"deploy_token: ${value}\n"),
+        # A short literal under a typed secret name, and long literals under names whose last segment is not a secret.
+        "app/short.py": 'review_token: str = "abc"\n',
+        "app/names.py": f'monkey = "{value}"\nturkey: str = "{value}"\nsecrets_dir = "{value}"\n',
+        # An interpolation is an expression: only the text outside it counts (an f-string, a template literal, a pattern).
+        "app/keys.py": ('cache_key = f"gateway:{self.registry}:{provider}:{region_identifier}"\n'
+                        'client_key = f"round1-{row.item_id[4:20]}-{attempt_number_value}"\n'),
+        "web/src/url.ts": "const apiKey = `${baseUrl}/${tenantIdentifier}/${resourcePath}`;\n",
+        "docs/headers.md": "Idempotency-Key: `^[A-Za-z0-9._:-]{8,128}$`\n",
+        # A short password in a URL, a template one, and an image reference are no URL credential.
+        "docs/urls.md": ("postgresql://qcai:replace-me@cloudsql/qcai\npostgresql://qcai:${DB_PASSWORD}@db/qcai\n"
+                         f"uses: docker://alpine:v2.7.19-alpine3.21-rootless-k8z@sha256:{hashlib.sha256(b'x').hexdigest()}\n"),
+    }
+    scan, report = _content_scan(tmp_path, files)
+    assert scan["secret_findings"] == [] and scan["personal_data_findings"] == [], _rules(scan["secret_findings"])
+    assert report["content_scan_result"] == "pass"
+
+
+def test_the_secret_name_rule_is_linear_on_long_lines():
+    # The secret name is one run of word characters per match start, so a long underscore-heavy line is read in linear time.
+    import time
+
+    for line in ("a_" * 500_000, "_" * 1_000_000, "password_" * 120_000, "a-" * 500_000, "aB" * 500_000, "a" * 1_000_000,
+                 "x:" * 500_000, "+1" * 500_000):
+        start = time.perf_counter()
+        assert scanner.line_findings(line, config=True) in ([], ["phone_number"])
+        assert time.perf_counter() - start < 5, line[:20]
+
+
+def test_a_key_file_fails_by_its_name_unopened_or_by_its_first_bytes(tmp_path, monkeypatch):
+    opened: list[str] = []
+    real_open = zipfile.ZipFile.open
+
+    def recording_open(self, name, mode="r", *args, **kwargs):
+        if mode == "r":  # building the bundle opens each member for writing
+            opened.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+        return real_open(self, name, mode, *args, **kwargs)
+
+    names = ["infra/keys/deploy.p12", "infra/keys/service.key", "infra/certs/server.pem", "infra/keys/store.jks",
+             "infra/keys/app.keystore", "infra/keys/client.pfx", "home/.ssh/id_rsa", "home/.ssh/id_ed25519.pub",
+             "home/.ssh/id_ecdsa"]
+    files = {name: b"synthetic" for name in names}
+    files.update({
+        "data/pkcs8.bin": b"\x30\x82\x04\xbe\x02\x01\x00\x30\x0d\x06\x09" + b"\x00" * 32,   # a DER PKCS#8 key
+        "data/ec.bin": b"\x30\x77\x02\x01\x01\x04\x20" + b"\x01" * 32,                       # a DER SEC1 EC key
+        "data/store.bin": b"\x30\x82\x0a\x1c\x02\x01\x03\x30\x82" + b"\x00" * 32,           # a PKCS#12 store
+        "data/java": b"\xfe\xed\xfe\xed\x00\x00\x00\x02" + b"\x00" * 32,                     # a Java keystore
+        "data/cert.der": b"\x30\x82\x03\x0b\x30\x82\x01\xf3" + b"\x00" * 32,               # a certificate: no key
+        "app/ok.py": b"x = 1\n",
+    })
+    monkeypatch.setattr(zipfile.ZipFile, "open", recording_open)
+    scan, report = _content_scan(tmp_path, files)
+    assert _rules(scan["secret_findings"]) == sorted(
+        [(name, None, "key_file") for name in names]
+        + [(name, None, "key_file") for name in ("data/pkcs8.bin", "data/ec.bin", "data/store.bin", "data/java")])
+    assert not set(names) & set(opened) and "data/cert.der" in opened
+    assert report["content_scan_result"] == "fail"
+
+
+# Text that is not NUL-interleaved ASCII: only its byte-order mark says the member is UTF-16.
+_HAN_LINE = "\u6ce8\u610f" * 1500 + "\n"
+
+
+@pytest.mark.parametrize("encoding, member, first", [("utf-16", "x/dump.txt", _HAN_LINE), ("utf-16-le", "x/dump.txt", ""),
+                                                     ("utf-16-be", "x/dump.txt", ""), ("utf-8-sig", "infra/Dockerfile", "")])
+def test_a_utf16_or_bom_member_is_read(tmp_path, encoding, member, first):
+    token = "gh" + "p_" + "A1b2" * 9
+    person = "learner.one" + "@" + "mail-provider.net"
+    text = f"{first}ENV API_TOKEN {_high_entropy(40)}\nGITHUB_TOKEN={token}\nWrite to {person}\n"
+    scan, report = _content_scan(tmp_path, {member: text.encode(encoding)})
+    line = first.count("\n")
+    secret = [(member, line + 2, "github_token")]
+    if member.endswith("Dockerfile"):
+        # A configuration member: the anchored ENV rule needs the UTF-8 mark dropped from line 1, and an unquoted value
+        # is a literal (the token's characters are all hex).
+        secret += [(member, line + 1, "high_entropy_assignment"), (member, line + 2, "hex_assignment")]
+    assert _rules(scan["secret_findings"]) == sorted(secret)
+    assert _rules(scan["personal_data_findings"]) == [(member, line + 3, "email_address")]
+    assert token not in json.dumps(report) and person not in json.dumps(report)
+
+
+def test_reserved_addresses_are_the_rfc_names_and_more_forms_are_personal_data(tmp_path):
+    flagged = ["someone" + "@" + domain for domain in ("example.io", "example.edu", "example.realcorp.com",
+                                                        "domain.xn--p1ai")]
+    allowed = ["someone" + "@" + domain for domain in ("example.com", "mail.example.org", "example.net", "site.example")]
+    phones = ["+" + "44 (20) 7946 0958", "+" + "1.415.555.0100"]
+    lines = [*flagged, *allowed, *phones,
+             "see ssh://git" + "@" + "github.com/owner/repo.git",               # a URL's userinfo is no address
+             "postgresql://qcai:" + _high_entropy(32) + "@cache.internal:5432/qcai"]
+    tokens = ["xo" + "xe-" + "1-abcdefghij1234", "xa" + "pp-" + "1-ABCDEFGHIJ-1234"]
+    files = {"docs/contacts.md": "\n".join(lines) + "\n", "app/slack.py": "\n".join(f"T = {t!r}" for t in tokens) + "\n",
+             "docs/people/" + "learner.two" + "@" + "mail-provider.net" + ".md": "x\n", "docs/call/" + "+" + "442079460958.txt": "x\n"}
+    scan, report = _content_scan(tmp_path, files)
+    assert _rules(scan["personal_data_findings"]) == sorted(
+        [("docs/contacts.md", number, "email_address") for number in (1, 2, 3, 4)]
+        + [("docs/contacts.md", number, "phone_number") for number in (9, 10)]
+        + [("docs/people/" + "learner.two" + "@" + "mail-provider.net" + ".md", None, "email_address"),
+           ("docs/call/" + "+" + "442079460958.txt", None, "phone_number")])
+    assert _rules(scan["secret_findings"]) == [("app/slack.py", 1, "slack_token"), ("app/slack.py", 2, "slack_token"),
+                                               ("docs/contacts.md", 12, "url_credentials")]
+    text = json.dumps(report)
+    assert not any(value in text for value in [*flagged, *phones, *tokens])
+
+
+def test_the_cli_never_prints_a_planted_value(tmp_path, capfd):
+    # The CLI's stdout, its stderr and its report hold paths, lines and rules only.
+    planted = [_high_entropy(40), "gh" + "p_" + "A1b2" * 9, "learner.one" + "@" + "mail-provider.net",
+               "+" + "44 20 7946 0958", hashlib.sha1(b"synthetic deploy token").hexdigest()]
+    files = {member: line + "\n" for member, line, _ in _planted_forms()}
+    files["docs/contacts.md"] = f"Write to {planted[2]}.\nCall {planted[3]}.\nTOKEN = {planted[1]!r}\n"
+    bundle = _zip(tmp_path / "bundle.zip", {name: value.encode("utf-8") for name, value in files.items()})
+    out = tmp_path / "report.json"
+    assert scanner.main(["--release-zip", str(bundle), "--report", str(out)]) == 1
+    captured = capfd.readouterr()
+    text = captured.out + captured.err + out.read_text(encoding="utf-8")
+    assert '"content_scan_result": "fail"' in captured.out
+    assert not any(value in text for value in planted)
 
 
 # --- C8: the code-only packager (PD-120; SC-11D-12, SC-11D-13, SC-11D-22, SC-11D-26) over temporary git repositories ---

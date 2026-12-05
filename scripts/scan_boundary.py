@@ -11,7 +11,8 @@ Targets:
   It is a proxy for the image: it shows what the build can copy, not what the image holds;
 - --image-tar PATH: a built image's filesystem, from `docker save` (every layer, so a file a later layer deletes
   still counts, because the image still ships it) or a flat `docker export` tar;
-- --release-zip PATH: a release bundle's namelist.
+- --release-zip PATH: a release bundle: its namelist, and each member's bytes for the media sniff and the PD-121
+  content rules (a member with a secret-like or key-file name is never opened).
 Each target is scanned for private-plane paths and licensed volumes (configuration package `boundary`); image
 contexts, images and zips also fail on a secret-like name (never opened).
 
@@ -31,14 +32,32 @@ inside an image file. An image tar in the OCI layout only (index.json or oci-lay
 with exit 2 instead of being read as a flat filesystem. A member with a secret-like name is never opened by any rule.
 
 Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
-the finding "unscanned_large_member") is read line by line for private-key blocks, token formats (GitHub, AWS, Google
-API, Anthropic, Slack), a literal assigned to a *_KEY, *_TOKEN, *_SECRET or *PASSWORD* name that is 24 or more
-characters at 4.0 or more bits per character or holds 32 or more hex characters, e-mail addresses outside the RFC 2606
-and 6761 reserved names and the two addresses ALLOWED_ADDRESS_SHA256 pins by digest, and international phone numbers.
-FIXTURE_FINDINGS allows a known synthetic line by (path, rule, line sha256, reason); an entry whose file is in the bundle
-without that line is a finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a sha256
-digest. Findings report path, line and rule (secret_findings, personal_data_findings), never the value; personal names
-are not machine-detected. The content rules apply to release bundles only.
+the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark or by NUL-interleaved ASCII) and
+read line by line for:
+- secrets: private-key blocks; token formats (GitHub, AWS, Google API, Anthropic, Slack with xoxe- and xapp-); a
+  literal assigned to a secret name that is 24 or more characters at 4.0 or more bits per character or holds 32 or
+  more hex characters. A secret name's last segment (split at "_", "-" and a camelCase boundary; a bare name is one
+  segment) is key, token or secret in any case, or the name holds "password". The assignment is `=`, `:=` or `:` (a
+  JSON or YAML key), typed (`name: str = ...`, `const NAME: string = ...`) or a subscript (`env["NAME"] = ...`), and
+  the literal may carry a string prefix (b, r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an
+  f-string's or a template's) is an expression, so only the text outside it counts. In a configuration member
+  (CONFIG_SUFFIXES and Dockerfiles) an unquoted value counts too, unless it starts with `$` (a substitution), and so
+  does a Dockerfile `ENV NAME value`; in code an unquoted value is an expression, never a literal. url_credentials:
+  the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image reference) under the same
+  thresholds. key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or whose first bytes are a DER
+  private key or PKCS#12 store (an ASN.1 sequence opening with a version integer) or a Java keystore;
+- personal data: e-mail addresses outside the reserved names (example.com, example.net, example.org and their
+  subdomains, and the .example, .test, .invalid, .localhost and .local top-level names: RFC 2606 and RFC 6761) and the
+  two addresses ALLOWED_ADDRESS_SHA256 pins by digest, an IDN (xn--) top-level name included, never a URL's userinfo;
+  international phone numbers (+ and 8 to 15 digits, with spaces, hyphens, dots or brackets between them); both rules
+  also over each member's name (line null).
+Limits (stated): a value written on another line than its name (the Kubernetes `- name: X_SECRET` then `value: ...`
+form) is not seen; a literal or URL password below the thresholds passes; an encrypted DER key has a certificate's
+shape and is caught by its name only; personal names are not machine-detected. FIXTURE_FINDINGS allows a known
+synthetic line by (path, rule, line sha256, reason); an entry whose file is in the bundle without that line is a
+finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a sha256 digest. Findings report
+path, line and rule (secret_findings, personal_data_findings), never the value. The content rules apply to release
+bundles only.
 
 Passage scanning needs the salted
 fingerprint file from the private plane (--fingerprints); public CI has none, so the report says passage scanning
@@ -55,6 +74,7 @@ Exit 1 when anything is found or a requirement is not met, 2 on a usage error, 0
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatch
 import hashlib
 import hmac
 import io
@@ -264,13 +284,27 @@ TOKEN_FORMATS = (
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),
-    ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}")),
+    ("slack_token", re.compile(r"\bx(?:ox[abprse]|app)-[A-Za-z0-9\-]{10,}")),
 )
-# A literal assigned to a *_KEY, *_TOKEN, *_SECRET or *PASSWORD* name (any case; `=`, `:` or `:=`; a JSON key's closing
-# quote allowed). Entropy alone misses hex keys (hex tops out at 4.0 bits per character), hence the second rule.
+# An assignment: a name (one run of word characters and hyphens, so a match starts once per run and a long line is read
+# in linear time), a closing quote or subscript bracket, an optional type annotation (`: <type>` and whitespace before
+# `=`, so a YAML value's base64 padding is no annotation), then `=`, `:=` or `:` and a literal: quoted, with an optional
+# string prefix or backticks (group 2), or unquoted (group 3, counted in configuration members only). SECRET_NAME then
+# decides whether the name is a secret's. Entropy alone misses hex keys (hex tops out at 4.0 bits per character), hence
+# the second rule.
 SECRET_ASSIGNMENT = re.compile(
-    r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_]*(?:_key|_token|_secret)|[A-Za-z0-9_]*password[A-Za-z0-9_]*)[\"']?\s*(?::=|[:=])\s*"
-    r"[\"']([^\"'\s]+)[\"']")
+    r"(?<![A-Za-z0-9_\-])([A-Za-z0-9_\-]+)(?:[\"'`]\s*\]|[\"'`]|\s*\])?"
+    r"\s*(?::[^=:\n\"'`]{0,60}?\s(?::=|=)|:=|=|:)"
+    r"\s*(?:[bBrRuUfF]{0,2}[\"'`]([^\"'`\s]+)[\"'`]|([^\s\"'`#,;]+))")
+SECRET_NAME = re.compile(r"(?:^|[_\-]|(?<=[a-z0-9])(?=[A-Z]))(?i:key|token|secret)$|(?i:password)")
+DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"'=]+)[\"']?\s*$")
+# Configuration members, where a value needs no quotes: YAML, INI, TOML, CFG and CONF files, Java properties, shell
+# scripts and Dockerfiles.
+CONFIG_SUFFIXES = (".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".bash")
+URL_USERINFO = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://([^\s/?#@\"'`]*)@")
+KEY_FILE_NAMES = ("*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*",
+                  "id_ed25519*")
+JAVA_KEYSTORE_MAGIC = (b"\xfe\xed\xfe\xed", b"\xce\xce\xce\xce")
 HEX_RUN = re.compile(r"[0-9a-fA-F]{32,}")
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 # P-6 tuning (recorded in the 11-D build): generated files whose every 64-character lowercase hex value is a SHA-256
@@ -286,12 +320,14 @@ GENERATED_DIGEST_FILES = {
 ENTROPY_MIN_LENGTH = 24
 ENTROPY_MIN_BITS = 4.0
 EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
-# RFC 2606 and RFC 6761 names only; never widened (P-6).
-RESERVED_FIRST_LABELS = frozenset({"example"})
+# RFC 2606 and RFC 6761 names only, never widened (PD-121): the three second-level names and their subdomains, and the
+# reserved top-level names.
+RESERVED_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
 RESERVED_LAST_LABELS = frozenset({"example", "test", "invalid", "localhost", "local"})
-PHONE = re.compile(r"(?<![\w+])\+\d(?:[ -]?\d){7,14}(?![\d])")
+PHONE = re.compile(r"(?<![\w+])\+\d(?:[ .()\-]{0,2}\d){7,14}(?![\d])")
+PERSONAL_RULES = ("email_address", "phone_number")
 SECRET_RULES = frozenset({"private_key_block", *(rule for rule, _ in TOKEN_FORMATS), "high_entropy_assignment",
-                          "hex_assignment", "unscanned_large_member"})
+                          "hex_assignment", "url_credentials", "key_file", "unscanned_large_member"})
 # Real addresses a release may hold, by the sha256 of the lowercased address only (fence 4: no address in code, and
 # nothing is read from site.ts at scan time, so editing that file widens nothing).
 ALLOWED_ADDRESS_SHA256 = {
@@ -414,6 +450,33 @@ FIXTURE_FINDINGS: tuple[dict, ...] = (
     {"path": "apps/api/app/config_package/v11.json", "rule": "high_entropy_assignment",
      "line_sha256": "1202b90b58b722218f20e8194ff05bfc44847d64b1094227d19e6d538416fa85",
      "reason": "a configuration-package regular expression (refused_within_token), not a secret"},
+    {"path": "apps/api/tests/test_corpus_catalogue.py", "rule": "high_entropy_assignment",
+     "line_sha256": "061e8da55b2d28a3ccbd3b02f6ea5e58a0013bc1f3c4d99efc9426c28a40399b",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/api/tests/test_gateway_adapters.py", "rule": "high_entropy_assignment",
+     "line_sha256": "5cd0f661d1830f51b8d39a63b7e0d23d7f024ddc4b475024224b6c4b16941c83",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/api/tests/test_phase11_ready.py", "rule": "high_entropy_assignment",
+     "line_sha256": "9a55f7434214eb0eab2c165bd4af46d57a8928f06ba8f1b46a455e90ad314f18",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/api/tests/test_structured_logging.py", "rule": "high_entropy_assignment",
+     "line_sha256": "d084ca713dd95357d9c133d965fec30df5b6f8daad6d6a6de2d74fedd7392fb7",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/api/tests/test_video_serving.py", "rule": "high_entropy_assignment",
+     "line_sha256": "a9783f85bf478ac69d3f046d3f982fffae35573a474a65036bb59c9eab500c3f",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/frontend/tests/server-log.integration.test.ts", "rule": "high_entropy_assignment",
+     "line_sha256": "39a26da08443aaa4d110ee9cc115ffd1316e593c7e3288c64382f0e49c852556",
+     "reason": "a synthetic signing secret of a test, named SECRET or KEY (a bare secret name), never a real credential"},
+    {"path": "apps/api/tests/test_cs595_increment.py", "rule": "email_address",
+     "line_sha256": "5d0f0a16f29e25782328e7a8958f693025c7478294f7d34091427b2fd434c0a0",
+     "reason": "a synthetic learner address of a test at example.edu, which is no RFC 2606 name, never a real person's (two identical lines)"},
+    {"path": "apps/api/tests/test_gateway_policy.py", "rule": "email_address",
+     "line_sha256": "9392e2b759197442066faa8bf4a5890c51bebf9e15b1d7baf59944125d61d361",
+     "reason": "a synthetic learner address of a test at example.edu, which is no RFC 2606 name, never a real person's"},
+    {"path": "apps/api/tests/test_phase5_acceptance.py", "rule": "email_address",
+     "line_sha256": "0c29a869f2e0ae9fc1906b55353cf49257d06d109218c07ff586876417424fe0",
+     "reason": "a synthetic learner address of a test at example.edu, which is no RFC 2606 name, never a real person's"},
 )
 
 
@@ -425,29 +488,98 @@ def shannon_bits(text: str) -> float:
 
 
 def _email_allowed(address: str, domain: str) -> bool:
-    labels = domain.lower().split(".")
-    if labels[0] in RESERVED_FIRST_LABELS or labels[-1] in RESERVED_LAST_LABELS:
+    domain = domain.lower()
+    if domain.split(".")[-1] in RESERVED_LAST_LABELS or any(domain == name or domain.endswith("." + name)
+                                                             for name in RESERVED_DOMAINS):
         return True
     return hashlib.sha256(address.lower().encode("utf-8")).hexdigest() in ALLOWED_ADDRESS_SHA256
 
 
-def line_findings(line: str, digest_file: bool = False) -> list[str]:
-    """The PD-121 rules one line breaks, by rule name; the matched value is never returned."""
+def is_config_member(name: str) -> bool:
+    """A configuration member, where an unquoted value is a literal: CONFIG_SUFFIXES and Dockerfiles."""
+    base = PurePosixPath(name.replace("\\", "/")).name.lower()
+    return base.endswith(CONFIG_SUFFIXES) or base == "dockerfile" or base.startswith("dockerfile.") or base.endswith(".dockerfile")
+
+
+def is_key_file_name(name: str) -> bool:
+    """A member named as a key file (KEY_FILE_NAMES, any case): never opened, always a finding."""
+    base = PurePosixPath(name.replace("\\", "/")).name.lower()
+    return any(fnmatch(base, pattern) for pattern in KEY_FILE_NAMES)
+
+
+def is_key_file_content(head: bytes) -> bool:
+    """A Java keystore, or a DER private key or PKCS#12 store: an ASN.1 sequence whose first element is a version
+    integer (02 01). A certificate opens with a nested sequence and is not one."""
+    if head.startswith(JAVA_KEYSTORE_MAGIC):
+        return True
+    if len(head) < 4 or head[0] != 0x30:
+        return False
+    start = {0x81: 3, 0x82: 4, 0x83: 5}.get(head[1], 2 if head[1] < 0x80 else None)
+    return start is not None and head[start:start + 2] == b"\x02\x01"
+
+
+def decode_member(data: bytes) -> str:
+    """A member's text: UTF-16 by its byte-order mark or by NUL-interleaved ASCII, else UTF-8 (a UTF-8 mark dropped)."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8", errors="replace")
+    sample = data[:4096]
+    if len(sample) >= 4:
+        even, odd = sample[0::2], sample[1::2]
+        if odd.count(0) >= 0.9 * len(odd) and even.count(0) <= 0.1 * len(even):
+            return data.decode("utf-16-le", errors="replace")
+        if even.count(0) >= 0.9 * len(even) and odd.count(0) <= 0.1 * len(odd):
+            return data.decode("utf-16-be", errors="replace")
+    return data.decode("utf-8", errors="replace")
+
+
+INTERPOLATION = re.compile(r"\$?\{[^{}\n]*\}")
+
+
+def _secret_rule(literal: str) -> str | None:
+    if HEX_RUN.search(literal):
+        return "hex_assignment"
+    if len(literal) >= ENTROPY_MIN_LENGTH and shannon_bits(literal) >= ENTROPY_MIN_BITS:
+        return "high_entropy_assignment"
+    return None
+
+
+def line_findings(line: str, digest_file: bool = False, config: bool = False) -> list[str]:
+    """The PD-121 rules one line breaks, by rule name; the matched value is never returned. config: the line is from a
+    configuration member, where an unquoted value is a literal."""
     rules = []
     if PRIVATE_KEY_BLOCK.search(line):
         rules.append("private_key_block")
     rules += [rule for rule, pattern in TOKEN_FORMATS if pattern.search(line)]
+    literals = []
     for match in SECRET_ASSIGNMENT.finditer(line):
-        literal = match.group(2)
+        if not SECRET_NAME.search(match.group(1)):
+            continue
+        if match.group(2) is not None:
+            literals.append(match.group(2))
+        elif config and not match.group(3).startswith("$"):
+            literals.append(match.group(3))
+    docker_env = DOCKERFILE_ENV.match(line) if config else None
+    if docker_env and SECRET_NAME.search(docker_env.group(1)):
+        literals.append(docker_env.group(2))
+    for literal in literals:
         if digest_file and SHA256_HEX.fullmatch(literal):
             continue
-        if HEX_RUN.search(literal):
-            rules.append("hex_assignment")
-        elif len(literal) >= ENTROPY_MIN_LENGTH and shannon_bits(literal) >= ENTROPY_MIN_BITS:
-            rules.append("high_entropy_assignment")
+        rule = _secret_rule(INTERPOLATION.sub("", literal))  # an f-string's or a template's {...} is an expression
+        if rule:
+            rules.append(rule)
+    userinfo = []
+    for match in URL_USERINFO.finditer(line):
+        userinfo.append((match.start(2), match.end(2) + 1))
+        user, _, password = match.group(2).partition(":")
+        if match.group(1).lower() != "docker" and password and _secret_rule(password):
+            rules.append("url_credentials")
     for match in EMAIL.finditer(line):
-        labels = match.group(1).split(".")
-        if labels[-1].isalpha() and len(labels[-1]) >= 2 and not _email_allowed(match.group(0), match.group(1)):
+        if any(start <= match.start() < end for start, end in userinfo):
+            continue  # a URL's userinfo, never an address
+        top = match.group(1).split(".")[-1]
+        if (top.isalpha() and len(top) >= 2 or top.lower().startswith("xn--")) and not _email_allowed(match.group(0), match.group(1)):
             rules.append("email_address")
     if PHONE.search(line):
         rules.append("phone_number")
@@ -458,8 +590,9 @@ def content_findings(name: str, data: bytes) -> list[tuple[int, str, str]]:
     """(line number, rule, sha256 of the line) for each PD-121 finding in one member; values are never kept."""
     found = []
     digest_file = name in GENERATED_DIGEST_FILES
-    for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1):
-        for rule in line_findings(line, digest_file):
+    config = is_config_member(name)
+    for number, line in enumerate(decode_member(data).splitlines(), start=1):
+        for rule in line_findings(line, digest_file, config):
             found.append((number, rule, hashlib.sha256(line.rstrip().encode("utf-8")).hexdigest()))
     return found
 
@@ -475,15 +608,24 @@ class _ContentFindings:
         self.skipped_secret_like = 0
 
     def member(self, name: str, size: int, read) -> None:
+        self.personal += [{"path": name, "line": None, "rule": rule}
+                          for rule in line_findings(name) if rule in PERSONAL_RULES]  # the member's own name
         if is_secret_like_name(name, self.boundary):
             self.skipped_secret_like += 1  # never opened; its path finding stays
+            return
+        if is_key_file_name(name):
+            self.secret.append({"path": name, "line": None, "rule": "key_file"})  # never opened
             return
         if size > MAX_SCAN_BYTES:
             self.secret.append({"path": name, "line": None, "rule": "unscanned_large_member"})
             return
+        data = read()
+        if is_key_file_content(data[:16]):
+            self.secret.append({"path": name, "line": None, "rule": "key_file"})
+            return
         fixtures = [entry for entry in FIXTURE_FINDINGS if entry["path"] == name]
         matched: set[int] = set()
-        for number, rule, line_hash in content_findings(name, read()):
+        for number, rule, line_hash in content_findings(name, data):
             index = next((index for index, entry in enumerate(fixtures)
                           if entry["rule"] == rule and entry["line_sha256"] == line_hash), None)
             if index is not None:
@@ -654,7 +796,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         infos = [info for info in bundle.infolist() if not info.is_dir()]
         names = [info.filename for info in infos]
         for info in infos:
-            if is_secret_like_name(info.filename, boundary):
+            if is_secret_like_name(info.filename, boundary) or is_key_file_name(info.filename):
                 media.member(info.filename, None)  # never opened: the name checks still apply
                 content.member(info.filename, info.file_size, lambda: b"")
                 continue

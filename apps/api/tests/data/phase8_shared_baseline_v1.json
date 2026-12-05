@@ -5868,7 +5868,7 @@
       "test_a_secret_like_member_is_never_opened_and_keeps_its_path_finding": "9ec487b64ba8bc066d886b1bd2a07016ff59c01c8ebb94e1f953dbd04f892e5d",
       "test_a_member_larger_than_the_bound_is_a_finding": "2da7b51d2d6f186798ef88a421d8658c39eca9a5e209d57696e7b39aed820431",
       "test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails": "7a2858f92602bb003351b7ac7aa6a54a63e839ee95f57463066d8f6d99ad5254",
-      "test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it": "2b14855de1f3a23f26716d6779e1ba50337ebd53c1b4d74356489f1af9801f8d",
+      "test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it": "e81e3d55be7333b8e54e72383a66c74c98c5683c2fb8beac2433b5865ad21a2d",
       "_packager_spec": "ccc49d7a0167dd8902a2c9efeb34ab175ac4386f432ae109f341801f8a35dd18",
       "packager": "6ee6f9c9fc236e148447b7434eb5b85756990a84aad09a1add6671e2317c0c73",
       "CODE_TREE": "fc6b5fe82d1030c62857a7f77a4ce3f4fe398d0d38cfdef7a281f985267f8dec",
@@ -5881,7 +5881,16 @@
       "test_a_bundle_has_its_sbom_statement_and_checksums": "c5c9b3dd317f94e61cb9b4c4cf6273d97769a035124f6d7e1ad81cb3ea253bd7",
       "test_a_planted_secret_in_a_tracked_fixture_file_fails_the_build_and_removes_the_bundle": "e1b35c25a46fe6583bddf25a7560ba7d8b72d23dcaf5765151bf4cf7bbbd4868",
       "test_the_import_check_and_the_outside_path_list_fail_on_an_unbundled_package": "41af30a698a16b59ac5c1fb795b22751cb7c00f1b6c58c5f3e4eaf46a9bc275b",
-      "test_the_code_only_packager_ships_no_media_and_needs_no_media_approval": "ef9c897a2a85fe22a4429e311b90e2fe20f88b0be1c4624d47228d93ad61e8c3"
+      "test_the_code_only_packager_ships_no_media_and_needs_no_media_approval": "ef9c897a2a85fe22a4429e311b90e2fe20f88b0be1c4624d47228d93ad61e8c3",
+      "_planted_forms": "9834b584365263003f81b210c45d593ec2b52e8badb434f07786a3a90dc3a9ef",
+      "test_each_secret_assignment_form_fails_in_a_release": "88f2108fc9f5dcbe85653842ad276c3effdfe8dda1545044a44d6a25368dc310",
+      "test_an_expression_a_short_literal_or_another_name_passes": "d05dea6eaf8751e736a12fc515f10e546ad4d08c5d00f0097a1dea6470c48f37",
+      "test_the_secret_name_rule_is_linear_on_long_lines": "99472e2cfa1bd02cf0e9eb8772ce7da308575f8e13fc11c8e40bb4a692eb7691",
+      "test_a_key_file_fails_by_its_name_unopened_or_by_its_first_bytes": "bc9ca6913ba85e186c2f04582f3ec631f23dfbb4cf7b31d4abfdd10b87aba7d9",
+      "_HAN_LINE": "48db5fa4a8e6f67243e26b55db5791b273ee6330832c9c1f04d0af1856105d1c",
+      "test_a_utf16_or_bom_member_is_read": "38ab4d84b91d4e6430fb0e61df76bb8feaf7e5210375669b493a2a8804559c07",
+      "test_reserved_addresses_are_the_rfc_names_and_more_forms_are_personal_data": "f5a26f76aafa741d2b69ef423eb62e0816d71114df4e131df72c406f2d7ee59c",
+      "test_the_cli_never_prints_a_planted_value": "aadc12bb0db04951c3d5e019297fc416a6d0e0f731000a5d7d19d5717a5aad60"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
