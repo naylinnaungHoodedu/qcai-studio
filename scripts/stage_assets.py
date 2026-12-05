@@ -3,11 +3,16 @@ PD-117, PD-123; SC-11D-8). Plan only: it prints `gcloud storage` commands, each 
 and runs none.
 
 Run: python scripts/stage_assets.py --bucket NAME --staging DIR [--listing FILE] [--previous-manifest PATH]
+         [--records DIR] [--project ID] [--region REGION]
          checks DIR with stage_media.check first (every approved video of the current manifest by full sha256, and
          nothing else), then prints a `gcloud storage cp` for each approved object that is neither in the listing nor
          withdrawn. With a listing it prints a `gcloud storage rm` for each present withdrawn object, and with
-         --previous-manifest (the previous release's manifest, the rollback planner's rule) an rm for each object outside
-         PD-123's keep set: approved by the current or the previous release's manifest, less the withdrawn.
+         --previous-manifest an rm for each object outside PD-123's keep set: approved by the current or the previous
+         release's manifest, less the withdrawn. The two releases are qcai-api's in the deployment records, chosen by
+         rollback_by_digest.release_pair, the planner's one selection, in which a split (canary) record is never a
+         release (DI-198); each manifest must name the corpus_version its release's /ready recorded, the current manifest
+         the serving release's and the previous manifest the previous release's (SC-11D-29, release_manifests).
+         Retention removals therefore follow a recorded release and never reach the serving release's objects.
      python scripts/stage_assets.py --bucket NAME --withdraw ITEM_ID --basis REF [--on YYYY-MM-DD]
          prints the rm for that item's object and the PD-116 entry to append to corpus/public/withdrawals.json, built and
          checked with app.core.withdrawals; an item the manifest does not name is refused
@@ -20,7 +25,8 @@ stage_media, rollback_by_digest and the app package only, none of which imports 
 apps/api/tests/test_cloud_write_gate.py, plan-only class). scripts/check_asset_store.py checks the bucket afterwards.
 
 Exit: 0 a plan printed; 1 refused (a withdrawn item approved, a staging tree that fails its check, an unknown item, a
-withdrawals file that is missing or not the PD-116 shape); 2 usage or an unreadable export.
+withdrawals file that is missing or not the PD-116 shape, releases that cannot be read or manifests that are not
+theirs); 2 usage or an unreadable export.
 """
 
 from __future__ import annotations
@@ -53,6 +59,7 @@ from app.core.withdrawals import (  # noqa: E402  (standard library only)
 )
 
 DEFAULT_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
+RELEASE_SERVICE = "qcai-api"  # PD-123: the releases are the API's, whose image serves the media
 WRITE_MARK = rollback_by_digest.WRITE_MARK
 OBJECT_NAME = re.compile(r"media/sha256/(?P<sha256>[0-9a-f]{64})")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -143,16 +150,54 @@ def refuse_withdrawn_approvals(manifest: dict, entries: list[dict[str, str]]) ->
         raise Refused(f"the current manifest approves {len(listed)} withdrawn item(s): {', '.join(listed)}")
 
 
+def release_manifests(records_dir: Path, project: str, region: str, manifest: dict, previous: dict) -> list[str]:
+    """PD-123's two releases (DI-198, SC-11D-29): qcai-api's current and previous releases in project/region, chosen from
+    the deployment records by rollback_by_digest.release_pair, the planner's one selection (a split, canary, record is
+    never a release), and each manifest matched to its release by the corpus_version that release's /ready recorded. The
+    current manifest must be the serving release's and the previous manifest the previous release's, so the keep set holds
+    both and no removal reaches an object the serving release or its rollback target approves (after a rolled-back canary
+    the candidate's manifest is not the serving one). Returns the report lines; raises Refused, or InputError when the
+    records cannot be read."""
+    try:
+        history = rollback_by_digest.scoped_records(rollback_by_digest.load_records(records_dir), RELEASE_SERVICE, project, region)
+        (current_name, current), (previous_name, previous_release) = rollback_by_digest.release_pair(history, RELEASE_SERVICE)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InputError(f"the deployment records cannot be read ({type(error).__name__})") from error
+    except rollback_by_digest.RollbackRefused as refusal:
+        raise Refused(f"PD-123 needs qcai-api's current and previous releases: {refusal}") from refusal
+    lines = []
+    for label, name, record, given in (("current", current_name, current, manifest),
+                                       ("previous", previous_name, previous_release, previous)):
+        if rollback_by_digest.serving_route(record, RELEASE_SERVICE) is None:
+            raise Refused(f"{name}, the {label} release, has no single route serving 100% of {RELEASE_SERVICE} (DI-198)")
+        recorded = rollback_by_digest.recorded_corpus_version(record, RELEASE_SERVICE)
+        if recorded is None:
+            raise Refused(f"{name}, the {label} release, names no corpus_version for {RELEASE_SERVICE} (a record before slice "
+                          f"11-A), so the {label} manifest cannot be matched to it")
+        if given.get("corpus_version") != recorded:
+            raise Refused(f"the {label} manifest's corpus_version {given.get('corpus_version')!r} is not {recorded!r}, that "
+                          f"of {name}, the {label} release (SC-11D-29)")
+        lines.append(f"{label} release: {name} (corpus_version {recorded})")
+    return lines
+
+
 def _object_url(bucket: str, sha256: str) -> str:
     return f"gs://{bucket}/media/sha256/{sha256}"
 
 
 def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Path, listing: Path | None,
-               previous: Path | None) -> list[str]:
+               previous: Path | None, releases: tuple[Path, str, str] | None = None) -> list[str]:
+    """The plan's lines. `releases` is (records directory, project, region), read with --previous-manifest only."""
     manifest = load_manifest(manifest_path)
     entries = load_entries(withdrawals)
     refuse_withdrawn_approvals(manifest, entries)
     previous_manifest = load_manifest(previous) if previous else None
+    if previous_manifest is not None:
+        if releases is None:
+            raise InputError("--previous-manifest needs the deployment records (--records)")
+        release_lines = release_manifests(*releases, manifest, previous_manifest)
+    else:
+        release_lines = []
     present: set[str] | None = None
     if listing is not None:
         buckets, present = read_listing(listing)
@@ -164,7 +209,8 @@ def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Pat
         raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
     current = stage_media.approved_videos(manifest_path)
     withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
-    lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed."]
+    lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed.",
+             *release_lines]
     uploads = [item for item in current if not is_listed(item.item_id, item.sha256, entries)
                and (present is None or f"media/sha256/{item.sha256}" not in present)]
     for item in uploads:
@@ -217,6 +263,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--listing", type=Path, help="an owner export of the bucket's objects")
     parser.add_argument("--previous-manifest", type=Path, help="the previous release's corpus manifest")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="the current corpus manifest")
+    parser.add_argument("--records", type=Path, default=rollback_by_digest.DEFAULT_RECORDS,
+                        help="the committed deployment records (read with --previous-manifest)")
+    parser.add_argument("--project", default=rollback_by_digest.DEFAULT_PROJECT, help="the records' project (the planner's default)")
+    parser.add_argument("--region", default=rollback_by_digest.DEFAULT_REGION, help="the records' region (the planner's default)")
     parser.add_argument("--withdrawals", type=Path, default=withdrawals_path(), help="the withdrawals list")
     parser.add_argument("--withdraw", metavar="ITEM_ID", help="plan the withdrawal of one manifest item")
     parser.add_argument("--basis", help="the decision id or license-register:<item id> for --withdraw")
@@ -234,7 +284,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError("give --staging DIR (or --withdraw ITEM_ID --basis REF)")
             if args.previous_manifest is not None and args.listing is None:
                 raise InputError("--previous-manifest needs --listing (the removals are of listed objects)")
-            lines = stage_plan(args.bucket, args.staging, args.manifest, args.withdrawals, args.listing, args.previous_manifest)
+            lines = stage_plan(args.bucket, args.staging, args.manifest, args.withdrawals, args.listing, args.previous_manifest,
+                               (args.records, args.project, args.region))
     except InputError as error:
         print(f"stage_assets: {error}", file=sys.stderr)
         return 2

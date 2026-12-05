@@ -1,8 +1,9 @@
 """The external synthetic probe, offline (Phase 11 design E20; plan Phase 11 I and exit P). Real runs: the workflow.
 
 Per-host checks (M 5.10): the API host's /health and /ready (status, commit, governance_enforced, source_assets equal to
-source_assets_approved) and the frontend host's /health and /ready (status, api_status), each commit against the latest
-committed deployment record. A field a host does not report fails as "not yet reported". Read-only GETs only.
+source_assets_approved) and the frontend host's /health and /ready (status, api_status), each commit against the newest
+committed deployment record in which every service has one route serving 100% (DI-198: never a split, canary, record).
+A field a host does not report fails as "not yet reported". Read-only GETs only.
 Synthetic responses only; nothing here reaches a network.
 """
 
@@ -130,7 +131,7 @@ def _records(tmp_path: Path) -> Path:
     directory = tmp_path / "records"
     directory.mkdir(parents=True)
     for name, commit in (("2026-11-17T124046Z.json", OTHER_COMMIT), ("2026-11-18T063307Z.json", COMMIT)):
-        (directory / name).write_text(json.dumps({"commit": commit, "ok": True, "services": []}), encoding="utf-8")
+        (directory / name).write_text(json.dumps(_released(commit)), encoding="utf-8")
     return directory
 
 
@@ -179,3 +180,51 @@ def test_the_workflow_is_dispatch_only_read_only_and_tag_pinned_like_main():
     # The actions are pinned exactly as the rest of main pins them (design E17h: 11-E pins every step present at its merge).
     pinned = {step["uses"] for job in monitor["jobs"].values() for step in job["steps"] if "uses" in step}
     assert {step["uses"] for step in steps if "uses" in step} <= pinned
+
+
+def _entry(service: str, *percents: int) -> dict:
+    """A record's service entry whose routes serve the given percents (a split when there are two)."""
+    return {"service": service, "traffic": [{"revision": f"{service}-{index}", "percent": percent,
+                                             "image_digest": f"registry.example.test/p/{service}@sha256:{str(index) * 64}"}
+                                            for index, percent in enumerate(percents)]}
+
+
+def _released(commit: str, api=(100,), frontend=(100,)) -> dict:
+    return {"commit": commit, "ok": True, "services": [_entry("qcai-api", *api), _entry("qcai-frontend", *frontend)]}
+
+
+def _history(directory: Path, *records: dict) -> Path:
+    directory.mkdir(parents=True)
+    for number, record in enumerate(records, 1):
+        (directory / f"2026-12-0{number}T000000Z.json").write_text(json.dumps(record), encoding="utf-8")
+    return directory
+
+
+def test_the_record_is_the_newest_in_which_every_service_has_one_full_route(tmp_path):
+    # DI-198 (P2-12-D-44): a split (canary) record's top-level commit is the incumbent's while the candidate also serves,
+    # so it never names what every host serves. The Phase 12 brief's three split sequences (incumbent OTHER_COMMIT,
+    # candidate COMMIT): two consecutive splits, a split then the candidate at 100%, a split then the incumbent back.
+    split = _released(OTHER_COMMIT, api=(90, 10))
+    for name, records, expected in (
+        ("two-splits", (_released(OTHER_COMMIT), split, split), ("2026-12-01T000000Z.json", OTHER_COMMIT)),
+        ("promoted", (_released(OTHER_COMMIT), split, _released(COMMIT)), ("2026-12-03T000000Z.json", COMMIT)),
+        ("rolled-back", (_released(OTHER_COMMIT), split, _released(OTHER_COMMIT)), ("2026-12-03T000000Z.json", OTHER_COMMIT)),
+    ):
+        path, record = probe.latest_record(_history(tmp_path / name, *records))
+        assert (path.name, record["commit"]) == expected, name
+    # Every service the record lists: a split of the frontend alone is skipped too, and a record of one service at 100%
+    # (a release of that service alone) is read.
+    frontend_split = _released(COMMIT, frontend=(50, 50))
+    one_service = {"commit": COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}
+    assert probe.latest_record(_history(tmp_path / "frontend", _released(OTHER_COMMIT), frontend_split))[1]["commit"] == OTHER_COMMIT
+    assert probe.latest_record(_history(tmp_path / "one", _released(OTHER_COMMIT), one_service))[0].name == "2026-12-02T000000Z.json"
+    # A record that lists no service, or a service whose traffic was not read, shows nothing serving: never read.
+    empty, unread = {"commit": COMMIT, "ok": True, "services": []}, _released(COMMIT, api=())
+    assert probe.latest_record(_history(tmp_path / "unread", _released(OTHER_COMMIT), empty, unread))[1]["commit"] == OTHER_COMMIT
+    # No such record: the probe stops (exit 2), never falling back to the newest file.
+    directory = _history(tmp_path / "none", split, split)
+    with pytest.raises(LookupError, match="every service it lists has one route serving 100%"):
+        probe.latest_record(directory)
+    with pytest.raises(SystemExit) as stopped:
+        probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory)])
+    assert stopped.value.code == 2

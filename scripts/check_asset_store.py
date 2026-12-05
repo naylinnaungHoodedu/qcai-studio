@@ -3,15 +3,18 @@ slice 11-D; design E14d, E14e; PD-116, PD-123; DI-165). It reads files only: no 
 string (the cloud-write gate's fourth class, apps/api/tests/test_cloud_write_gate.py).
 
 Run: python scripts/check_asset_store.py --listing FILE --iam-policy FILE --api-member MEMBER --staging-member MEMBER
-         [--manifest PATH] [--previous-manifest PATH] [--withdrawals PATH]
+         [--manifest PATH] [--previous-manifest PATH] [--withdrawals PATH] [--records DIR] [--project ID] [--region REGION]
 
 Inputs, each an owner export or the operator's own value:
 - --listing: the JSON of `gcloud storage ls --json gs://<bucket>/**`, or one gs:// URL per line (one bucket);
 - --iam-policy: the JSON of `gcloud storage buckets get-iam-policy gs://<bucket> --format=json`;
 - --api-member and --staging-member: the API's and the staging identity's members as the policy writes them (for example
   serviceAccount:<address>), given by the operator and never defaulted;
-- the current manifest, an optional --previous-manifest (the previous release's, the rollback planner's rule) and the
-  withdrawals list, read with app.core.withdrawals.
+- the current manifest, an optional --previous-manifest and the withdrawals list, read with app.core.withdrawals. With
+  --previous-manifest, the two releases are read from the deployment records (--records) as scripts/stage_assets.py
+  reads them (release_manifests: the planner's one selection, in which a split, canary, record is never a release,
+  DI-198), and each manifest must name its release's recorded corpus_version (SC-11D-29); otherwise the check is
+  refused (exit 1).
 
 It fails (exit 1) on:
 - an object outside PD-123's keep set (approved by the current or the previous release's manifest, less the withdrawn;
@@ -104,9 +107,17 @@ def policy_findings(pairs: list[tuple[str, str]], api_member: str, staging_membe
     return findings, report
 
 
-def store_findings(names: set[str], manifest_path: Path, previous_path: Path | None, withdrawals: Path) -> tuple[list[str], list[str]]:
+def store_findings(names: set[str], manifest_path: Path, previous_path: Path | None, withdrawals: Path,
+                   releases: tuple[Path, str, str] | None = None) -> tuple[list[str], list[str]]:
+    """(findings, report lines) for the listed objects. `releases` is (records directory, project, region), read with a
+    previous manifest only (stage_assets.release_manifests)."""
     manifest = stage_assets.load_manifest(manifest_path)
     previous = stage_assets.load_manifest(previous_path) if previous_path else None
+    release_lines = []
+    if previous is not None:
+        if releases is None:
+            raise InputError("--previous-manifest needs the deployment records (--records)")
+        release_lines = stage_assets.release_manifests(*releases, manifest, previous)
     entries = stage_assets.load_entries(withdrawals)
     findings = []
     listed = stage_assets.rollback_by_digest.withdrawn_approvals(manifest, entries)
@@ -127,7 +138,7 @@ def store_findings(names: set[str], manifest_path: Path, previous_path: Path | N
     if expected - hashes:
         findings.append(f"{len(expected - hashes)} current approved object(s) missing")
     report = [f"objects: {len(names)} listed; keep set {len(keep)} (current {len(expected)}, previous release "
-              f"{'given' if previous else 'not given'}); withdrawn listed {len(entries)}"]
+              f"{'given' if previous else 'not given'}); withdrawn listed {len(entries)}", *release_lines]
     return findings, report
 
 
@@ -140,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", type=Path, default=stage_assets.DEFAULT_MANIFEST, help="the current corpus manifest")
     parser.add_argument("--previous-manifest", type=Path, help="the previous release's corpus manifest")
     parser.add_argument("--withdrawals", type=Path, default=stage_assets.withdrawals_path(), help="the withdrawals list")
+    parser.add_argument("--records", type=Path, default=stage_assets.rollback_by_digest.DEFAULT_RECORDS,
+                        help="the committed deployment records (read with --previous-manifest)")
+    parser.add_argument("--project", default=stage_assets.rollback_by_digest.DEFAULT_PROJECT, help="the records' project")
+    parser.add_argument("--region", default=stage_assets.rollback_by_digest.DEFAULT_REGION, help="the records' region")
     args = parser.parse_args(argv)
     try:
         for value in (args.api_member, args.staging_member):
@@ -151,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         if len(buckets) > 1:
             raise InputError(f"the listing spans {len(buckets)} buckets; export one")
         pairs = read_policy(args.iam_policy)
-        store, store_report = store_findings(names, args.manifest, args.previous_manifest, args.withdrawals)
+        store, store_report = store_findings(names, args.manifest, args.previous_manifest, args.withdrawals,
+                                             (args.records, args.project, args.region))
         policy, policy_report = policy_findings(pairs, args.api_member, args.staging_member)
     except InputError as error:
         print(f"check_asset_store: {error}", file=sys.stderr)

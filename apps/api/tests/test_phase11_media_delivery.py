@@ -6,6 +6,9 @@ code-relative path and refused on any shape but PD-116's.
 C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
 none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
 set and reader-only access, and prints counts and member kinds only. Synthetic bytes and placeholder members only.
+DI-198 (P2-12-D-44) and SC-11D-29: PD-123's two releases are qcai-api's, chosen by the rollback planner's one selection
+(rollback_by_digest.release_pair: a split, canary, record is never a release), and each manifest must name its
+release's recorded corpus_version; over the Phase 12 brief's three split sequences, on synthetic records.
 """
 
 from __future__ import annotations
@@ -164,6 +167,8 @@ def test_the_parser_uses_the_standard_library_only():
 BUCKET = "placeholder-media-bucket"
 API_MEMBER = "serviceAccount:placeholder-api-reader"
 STAGING_MEMBER = "serviceAccount:placeholder-media-stager"
+RECORD_PROJECT, RECORD_REGION = "placeholder-project", "placeholder-region"
+RECORD_IMAGE = "registry.example.test/placeholder-project/qcai-api"
 REPO_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
 REPO_VIDEOS = [item["asset_filenames"][0] for item in json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))["items"]
                if item["kind"] == "video" and item["public_service"] and item["asset_filenames"]][:4]
@@ -193,6 +198,25 @@ def _media_manifest(path: Path, approved: dict[str, bytes]) -> Path:
     return path
 
 
+def _api_record(corpus_version: str | None, *routes: tuple[str, int]) -> dict:
+    """A deployment record of qcai-api alone (placeholder project, region and image): each route a digest digit and its
+    percent; /ready names the corpus_version (none, as before slice 11-A, when None)."""
+    traffic = [{"revision": f"qcai-api-{digit}", "percent": percent, "image_digest": f"{RECORD_IMAGE}@sha256:{digit * 64}"}
+               for digit, percent in routes]
+    entry = {"service": "qcai-api", "traffic": traffic, "problems": []}
+    if corpus_version is not None:
+        entry["ready"] = {"status": "ready", "corpus_version": corpus_version}
+    return {"record_version": 3, "kind": "deployment", "commit": "1" * 40, "ok": True, "project": RECORD_PROJECT,
+            "region": RECORD_REGION, "services": [entry]}
+
+
+def _write_history(directory: Path, *records: dict) -> Path:
+    directory.mkdir(parents=True)
+    for number, record in enumerate(records, 1):
+        (directory / f"2026-12-0{number}T000000Z.json").write_text(json.dumps(record), encoding="utf-8")
+    return directory
+
+
 @pytest.fixture
 def media(tmp_path, capsys):
     """Videos A, B and C approved now (staged under tmp_path), A, B and D by the previous release: synthetic bytes only."""
@@ -211,9 +235,13 @@ def media(tmp_path, capsys):
     withdrawals = tmp_path / "withdrawals.json"
     withdrawals.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
     items = {item["asset_filenames"][0]: item["id"] for item in json.loads(current.read_text(encoding="utf-8"))["items"] if item["asset_filenames"]}
+    # The releases (DI-198, SC-11D-29): the previous release's record, then the current one's, each naming its manifest's
+    # corpus_version.
+    corpus = {name: json.loads(path.read_text(encoding="utf-8"))["corpus_version"] for name, path in (("current", current), ("previous", previous))}
+    records = _write_history(tmp_path / "records", _api_record(corpus["previous"], ("a", 100)), _api_record(corpus["current"], ("b", 100)))
     return SimpleNamespace(tmp=tmp_path, current=current, previous=previous, staging=staging, withdrawals=withdrawals,
                            sha={key: hashlib.sha256(value).hexdigest() for key, value in data.items()},
-                           ids={key: items[name] for key, name in names.items()})
+                           ids={key: items[name] for key, name in names.items()}, corpus=corpus, records=records)
 
 
 def _listing(path: Path, names, *, json_form: bool = False, bucket: str = BUCKET) -> Path:
@@ -239,7 +267,8 @@ def _withdraw(media, *entries: tuple[str, str]) -> None:
 
 
 def _stage(media, capsys, *extra: str):
-    code = _script("stage_assets").main(["--bucket", BUCKET, "--manifest", str(media.current), "--withdrawals", str(media.withdrawals), *extra])
+    code = _script("stage_assets").main(["--bucket", BUCKET, "--manifest", str(media.current), "--withdrawals", str(media.withdrawals),
+                                         "--records", str(media.records), "--project", RECORD_PROJECT, "--region", RECORD_REGION, *extra])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -360,7 +389,8 @@ def _check(media, capsys, *, objects: set[str], bindings=PASSING_BINDINGS, previ
         grouped.setdefault(role, []).append(member)
     policy.write_text(json.dumps({"bindings": [{"role": role, "members": members} for role, members in grouped.items()], "etag": "CAE="}), encoding="utf-8")
     arguments = ["--listing", str(listing), "--iam-policy", str(policy), "--api-member", API_MEMBER, "--staging-member", STAGING_MEMBER,
-                 "--manifest", str(media.current), "--withdrawals", str(media.withdrawals), *extra]
+                 "--manifest", str(media.current), "--withdrawals", str(media.withdrawals), "--records", str(media.records),
+                 "--project", RECORD_PROJECT, "--region", RECORD_REGION, *extra]
     if previous:
         arguments += ["--previous-manifest", str(media.previous)]
     code = _script("check_asset_store").main(arguments)
@@ -436,3 +466,59 @@ def test_check_asset_store_refuses_bad_inputs(media, capsys):
     media.withdrawals.unlink()
     code, _, err = _check(media, capsys, objects=objects)
     assert code == 1 and "withdrawals.json is missing" in err
+
+
+def _retention(media, capsys, script: str, records: Path, *, manifest: Path | None = None, previous: Path | None = None):
+    """Run stage_assets (listing A, B, D and a stray object) or check_asset_store (objects A to D) with both manifests
+    and the given records: (exit code, stdout, stderr)."""
+    common = ("--manifest", str(manifest or media.current), "--previous-manifest", str(previous or media.previous),
+              "--records", str(records))
+    if script == "check_asset_store":
+        return _check(media, capsys, objects=_objects(media, "ABCD"), previous=False, extra=common)
+    listing = _listing(media.tmp / "retention-listing.txt", _objects(media, "ABD") | {f"media/sha256/{'e' * 64}"})
+    return _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing), *common)
+
+
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_releases_are_the_planners_and_a_split_record_is_never_one(media, capsys, script):
+    # DI-198 over the Phase 12 brief's three split sequences (P previous release, I incumbent, C canary candidate): the
+    # retention reads qcai-api's releases with the planner's one selection (rollback_by_digest.release_pair).
+    previous, current = media.corpus["previous"], media.corpus["current"]
+    split = _api_record(current, ("b", 90), ("c", 10))
+    sequences = {
+        "two-splits": (_api_record(previous, ("a", 100)), _api_record(current, ("b", 100)), split, split),
+        "promoted": (_api_record(previous, ("a", 100)), _api_record(None, ("a", 90), ("b", 10)), _api_record(current, ("b", 100))),
+        "rolled-back": (_api_record(previous, ("a", 100)), _api_record(current, ("b", 100)), split, _api_record(current, ("b", 100))),
+    }
+    for name, records in sequences.items():
+        code, out, err = _retention(media, capsys, script, _write_history(media.tmp / f"{script}-{name}", *records))
+        if name == "two-splits":
+            # A canary in progress: no release is read and nothing is removed.
+            assert (code, out) == (1, "") and "the current release is ambiguous" in err, name
+            continue
+        assert code == 0, (name, err)
+        assert "previous release: 2026-12-01T000000Z.json" in out, name
+        if script == "stage_assets":
+            removals = [line for line in out.splitlines() if line.startswith("gcloud storage rm ")]
+            assert removals == [f"gcloud storage rm gs://{BUCKET}/media/sha256/{'e' * 64}  # cloud write, D-05 approval"], name
+
+
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_manifests_must_be_the_releases(media, capsys, script):
+    # SC-11D-29: the current manifest is the serving release's and the previous manifest the previous release's, each by
+    # the corpus_version its record's /ready names; otherwise nothing is removed or passed. A rolled-back canary whose
+    # candidate manifest is given as current is the case this closes: its keep set would drop the incumbent's objects.
+    previous, current = media.corpus["previous"], media.corpus["current"]
+    releases = (_api_record(previous, ("a", 100)), _api_record(current, ("b", 100)))
+    history = _write_history(media.tmp / f"{script}-releases", *releases)
+    code, out, err = _retention(media, capsys, script, history, manifest=media.previous, previous=media.current)
+    assert (code, out) == (1, "") and "the current manifest's corpus_version" in err and "2026-12-02T000000Z.json" in err
+    code, out, err = _retention(media, capsys, script, history, previous=media.current)
+    assert (code, out) == (1, "") and "the previous manifest's corpus_version" in err
+    # A release recorded before slice 11-A names no corpus_version: its manifest cannot be matched.
+    old = _write_history(media.tmp / f"{script}-old", _api_record(None, ("a", 100)), _api_record(current, ("b", 100)))
+    code, out, err = _retention(media, capsys, script, old)
+    assert (code, out) == (1, "") and "names no corpus_version" in err
+    # No history, or none in the project and region: refused, never an empty keep set.
+    code, out, err = _retention(media, capsys, script, _write_history(media.tmp / f"{script}-empty"))
+    assert (code, out) == (1, "") and "no deployment record" in err

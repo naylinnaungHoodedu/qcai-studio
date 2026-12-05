@@ -3,7 +3,8 @@
 The plan targets the previous release's digest, corpus_version and configuration package sha256, refuses a record without
 a digest and a target whose manifest approves a withdrawn item, refuses a qcai-api plan when the withdrawals file is
 missing or not the PD-116 shape (slice 11-D: app.core.withdrawals), and prints its Cloud Run commands, each marked as a
-cloud write, without running any.
+cloud write, without running any. A split (canary) record is never a release (DI-198): as the newest record it is
+refused, before it it is skipped, over the Phase 12 brief's three split sequences and the committed records.
 """
 
 import importlib.util
@@ -111,12 +112,14 @@ def test_refuses_a_record_without_a_digest(tmp_path, run):
         code, out, err = run(tmp_path / f"case{number}", [_record(0), _record(1, digest=digest), _record(2)], _manifest(CORPUS[1]))
         assert code == 1 and out == ""
         assert "Rollback refused: 2026-11-11T000000Z.json records no serving image digest for qcai-api" in err
-    # A split or partial traffic route is not a single serving digest either.
-    split = _record(1)
-    split["services"][0]["traffic"][0]["percent"] = 50
+    # A split or partial traffic route is no release at all (DI-198): skipped, never a target, so the plan targets the
+    # release before it (test_a_split_record_is_never_a_release_and_the_target_skips_it).
+    split, partial = _record(1), _record(1)
+    split["services"][0]["traffic"][0]["percent"] = partial["services"][0]["traffic"][0]["percent"] = 50
     split["services"][0]["traffic"].append({**split["services"][0]["traffic"][0], "revision": "other"})
-    code, _, err = run(tmp_path / "split", [_record(0), split, _record(2)], _manifest(CORPUS[1]))
-    assert code == 1 and "records no serving image digest" in err
+    for name, record in (("split", split), ("partial", partial)):
+        code, out, err = run(tmp_path / name, [_record(0), record, _record(2)], _manifest(CORPUS[0]))
+        assert (code, err) == (0, "") and "target 2026-11-10T000000Z.json" in out, name
     # Only one record: there is nothing to roll back to.
     code, _, err = run(tmp_path / "one", [_record(2)], _manifest(CORPUS[2]))
     assert code == 1 and "no record before" in err
@@ -241,3 +244,82 @@ def test_deployment_records_keep_asset_source_for_the_rollback_plan():
     spec.loader.exec_module(module)
     assert "asset_source" in module.READY_VERSION_KEYS
     assert module.ready_versions({"status": "ready", "asset_source": "mount"})["asset_source"] == "mount"
+
+
+def _split(incumbent: int, candidate: int, *, frontend: bool = True) -> dict:
+    """A split (canary) record: the incumbent's release serving 90% of each service and the candidate's 10% (with frontend
+    False, the API's alone). Its top-level commit is the incumbent's, as Phase 12 writes one (P2-12-D-44)."""
+    record, canary = _record(incumbent), _record(candidate)
+    for entry, other in zip(record["services"], canary["services"]):
+        if entry["service"] == "qcai-api" or frontend:
+            entry["traffic"] = [{**entry["traffic"][0], "percent": 90}, {**other["traffic"][0], "percent": 10}]
+    return record
+
+
+def test_a_split_record_is_never_a_release_and_the_target_skips_it(tmp_path, run):
+    # DI-198 (P2-12-D-44) over the Phase 12 brief's three W12-07 split sequences: a record without one route serving 100%
+    # of the service is never the current release (refused, as before) and never the target (skipped, and named).
+    # 1. Two consecutive split records: the current release is ambiguous.
+    code, out, err = run(tmp_path / "two-splits", [_record(0), _record(1), _split(1, 2), _split(1, 2)], _manifest(CORPUS[1]))
+    assert (code, out) == (1, "")
+    assert "the current release is ambiguous: 2026-11-13T000000Z.json, the newest deployment record, has no single serving digest" in err
+    # 2. A split, then the candidate at 100%: the last single-100% release with another digest (the incumbent).
+    code, out, err = run(tmp_path / "promoted", [_record(0), _record(1), _split(1, 2), _record(2)], _manifest(CORPUS[1]))
+    assert (code, err) == (0, "")
+    assert "target 2026-11-11T000000Z.json (the latest is 2026-11-13T000000Z.json)" in out and f"{IMAGE}@{DIGESTS[1]}" in out
+    assert ("  skipped split record(s): 2026-11-12T000000Z.json (no single route serving 100% of qcai-api: a canary, never "
+            "a release; DI-198)") in out.splitlines()
+    # 3. A split, then the incumbent back at 100%: the release before the incumbent; the candidate is never named.
+    code, out, err = run(tmp_path / "rolled-back", [_record(0), _record(1), _split(1, 2), _record(1)], _manifest(CORPUS[0]))
+    assert (code, err) == (0, "") and "target 2026-11-10T000000Z.json" in out and f"{IMAGE}@{DIGESTS[0]}" in out
+    assert DIGESTS[2] not in out
+    # The frontend reads the same rule, per service: a split of the API alone is still a frontend release.
+    code, out, _ = run(tmp_path / "frontend", [_record(0), _record(1), _split(1, 2), _record(2)], None, service="qcai-frontend")
+    assert code == 0 and "target 2026-11-11T000000Z.json" in out and f"{FRONTEND_IMAGE}@{DIGESTS[1]}" in out
+    code, out, _ = run(tmp_path / "api-only", [_record(0), _record(1), _split(1, 2, frontend=False), _record(2)], None,
+                       service="qcai-frontend")
+    assert code == 0 and "target 2026-11-12T000000Z.json" in out and "skipped split" not in out
+    # The selection the plan and PD-123's retention share (release_pair) skips the split too.
+    records = [(f"{number}.json", record) for number, record in enumerate([_record(0), _record(1), _split(1, 2), _record(1)])]
+    (current, _), (previous, _) = rollback.release_pair(records, "qcai-api")
+    assert (current, previous) == ("3.json", "0.json")
+
+
+def test_a_split_record_after_paid_request_protection_still_refuses_an_api_plan(tmp_path, run):
+    # DI-198 changes which record is the target, not PR #71's paid-dispatch rule: from the target on, a split record cannot
+    # show one verified mode (no single revision serves), so a qcai-api plan across a canary stays refused and the API's
+    # rollback is the revision-name one (infra/cloudrun/deployment.md); without the split the same history plans.
+    def protected(record: dict) -> dict:
+        api = record["services"][0]
+        revision = api["traffic"][0]["revision"]
+        api["health"] = {"status": "ok", "commit": api["ready"]["commit"], "tutor_submission_keys": "uuidv7"}
+        api["ready"]["revision"] = revision
+        return record
+
+    code, out, _ = run(tmp_path / "plain", [protected(_record(0)), protected(_record(1)), protected(_record(2))], _manifest(CORPUS[1]))
+    assert code == 0 and "target 2026-11-11T000000Z.json" in out
+    history = [protected(_record(0)), protected(_record(1)), protected(_split(1, 2)), protected(_record(2))]
+    code, out, err = run(tmp_path / "canary", history, _manifest(CORPUS[1]))
+    assert (code, out) == (1, "") and "Rollback refused: paid-request protection: " in err
+    assert "2026-11-12T000000Z.json: uuidv7, not verified" in err
+
+
+def test_over_the_committed_records_a_release_is_never_a_split_record():
+    # DI-198 over the real deploy/records: at every point of each service's history the planner's selection (release_pair)
+    # is two records that each have one route serving 100%, the previous with another digest, or a refusal. Every record
+    # committed when DI-198 was built is a single-100% record, so the skip changed no plan (checked then against the
+    # planner before DI-198: the same target or refusal at every point, both services).
+    records = rollback.load_records(REPO_ROOT / "deploy" / "records")
+    scopes = {(record.get("project"), record.get("region")) for _name, record in records}
+    chosen = 0
+    for (project, region), service in [(scope, service) for scope in sorted(scopes, key=str) for service in rollback.SERVICES]:
+        for end in range(1, len(records) + 1):
+            history = rollback.scoped_records(records[:end], service, project, region)
+            try:
+                (_, current), (_, previous) = rollback.release_pair(history, service)
+            except rollback.RollbackRefused:
+                continue
+            assert rollback.serving_route(current, service) and rollback.serving_route(previous, service)
+            assert rollback.serving_digest(previous, service) != rollback.serving_digest(current, service)
+            chosen += 1
+    assert chosen > 0

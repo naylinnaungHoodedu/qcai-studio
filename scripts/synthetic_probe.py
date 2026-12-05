@@ -1,8 +1,10 @@
 """External synthetic probe of the public API and frontend hosts (Phase 11 design E20; plan Phase 11 I and exit P).
 
 Read-only GETs of /health and /ready on each host, and nothing else: no answer-pipeline POST, no learner data, no
-credential, no cookie. The commit each host must report is the commit of the latest committed deployment record
-(deploy/records/, the newest file by name). The checks are per host (design E20, corrected under G6, M 5.10), because the
+credential, no cookie. The commit each host must report is the commit of the newest committed deployment record
+(deploy/records/, by file name) in which every service it lists has exactly one route serving 100%
+(rollback_by_digest.every_service_released; DI-198): a split (canary) record's top-level commit is the incumbent's while
+the candidate also serves, so it is never read, and with no such record the probe stops (exit 2). The checks are per host (design E20, corrected under G6, M 5.10), because the
 frontend's /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts):
 
   API host       /health commit equals the record's commit;
@@ -18,7 +20,8 @@ for its body, and its status fails the check.
 
 The probe prints a JSON record, adds a summary to a GitHub Actions run (GITHUB_STEP_SUMMARY), and exits 1 when any check
 fails. .github/workflows/synthetic-probe.yml runs it on workflow_dispatch only: a schedule needs the owner's go-ahead.
-Standard library only. It starts no process and writes nothing anywhere but its own record (the plan-only class of
+Standard library only, with scripts/rollback_by_digest.py (its route rule) and the app package module it imports, both
+standard library only. It starts no process and writes nothing anywhere but its own record (the plan-only class of
 apps/api/tests/test_cloud_write_gate.py, design E2).
 
 Run: python scripts/synthetic_probe.py --api https://api.qantumlearn.academy --frontend https://qantumlearn.academy \
@@ -38,6 +41,12 @@ import urllib.error
 import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_ROOT = REPO_ROOT / "scripts"
+if str(SCRIPTS_ROOT) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_ROOT))
+
+import rollback_by_digest  # noqa: E402  (plan-only and process-free: the one release-route rule, DI-198)
+
 DEFAULT_RECORDS = REPO_ROOT / "deploy" / "records"
 DEFAULT_API = "https://api.qantumlearn.academy"
 DEFAULT_FRONTEND = "https://qantumlearn.academy"
@@ -57,11 +66,18 @@ class Check:
 
 
 def latest_record(directory: Path) -> tuple[Path, dict]:
-    """The newest committed deployment record (file names are the recorded UTC time, so they sort in time order)."""
+    """The newest committed deployment record in which every service it lists has one route serving 100% (file names are
+    the recorded UTC time, so they sort in time order). A split (canary) record is skipped (DI-198). Raises
+    FileNotFoundError with no record at all and LookupError with none of that kind."""
     paths = sorted(directory.glob("*.json"))
     if not paths:
         raise FileNotFoundError(f"no deployment record in {directory}")
-    return paths[-1], json.loads(paths[-1].read_text(encoding="utf-8"))
+    for path in reversed(paths):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if rollback_by_digest.every_service_released(record):
+            return path, record
+    raise LookupError(f"no deployment record in {directory} in which every service it lists has one route serving 100% "
+                      "(a split, canary, record is never read: DI-198)")
 
 
 def fetch(base_url: str, path: str) -> dict:
@@ -179,7 +195,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="also write the record to this file")
     args = parser.parse_args(argv)
 
-    record_path, record = latest_record(args.records)
+    try:
+        record_path, record = latest_record(args.records)
+    except (FileNotFoundError, LookupError) as error:
+        parser.error(str(error))
     commit = record.get("commit")
     if not isinstance(commit, str):
         parser.error(f"{record_path.name} names no commit")

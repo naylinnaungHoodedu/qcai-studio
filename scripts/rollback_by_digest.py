@@ -9,6 +9,10 @@ release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollbac
 History is scoped to --project, --region and --service. A snapshot omitting the selected service supplies no history for
 it. The current release is the newest matching record of kind "deployment", which must have a known serving digest. The
 target is the previous release: the newest deployment record before it whose serving image digest for that service differs.
+A release shows one route serving 100% of the service (full_route), so a split (canary) record is never one (DI-198): as
+the newest deployment record it leaves the current release ambiguous (refused), and before it it is skipped and named, so
+after a completed or rolled-back canary the target is the newest single-100% release with another digest. release_pair
+is this one selection; PD-123's retention reads it too (scripts/stage_assets.py, scripts/check_asset_store.py).
 A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, written with the commit the services were
 serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
 skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
@@ -110,11 +114,25 @@ def _entry(record: dict, service: str) -> dict | None:
     return matches[0] if matches else None
 
 
-def serving_route(record: dict, service: str) -> dict | None:
-    """The one route serving 100% of the service's traffic, if the record has exactly that."""
-    entry = _entry(record, service) or {}
+def full_route(entry: dict) -> dict | None:
+    """The one route serving 100% of a service entry's traffic, or None: a split (canary) snapshot, a snapshot with no
+    route serving, or traffic that was not read. Only a record with this route for a service is a release of it (DI-198)."""
     serving = [route for route in entry.get("traffic", []) if int(route.get("percent") or 0) > 0]
     return serving[0] if len(serving) == 1 and int(serving[0].get("percent") or 0) == 100 else None
+
+
+def serving_route(record: dict, service: str) -> dict | None:
+    """The one route serving 100% of the service's traffic, if the record has exactly that (full_route)."""
+    return full_route(_entry(record, service) or {})
+
+
+def every_service_released(record: dict) -> bool:
+    """True when the record lists a service and every service it lists has one route serving 100% (full_route): the
+    records scripts/synthetic_probe.py reads (DI-198). A split (canary) record's top-level commit is the incumbent's while
+    the candidate also serves, so it never names what every host serves."""
+    entries = record.get("services")
+    return (isinstance(entries, list) and bool(entries)
+            and all(isinstance(entry, dict) and full_route(entry) is not None for entry in entries))
 
 
 def serving_digest(record: dict, service: str) -> str | None:
@@ -191,7 +209,9 @@ def current_record(records: list[tuple[str, dict]], service: str) -> tuple[int, 
 
 def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
     """The newest deployment record before the current release (current_record) whose serving digest for `service` differs
-    from it, skipping each refused_attempt record (it records a refusal, not a release)."""
+    from it, skipping each refused_attempt record (it records a refusal, not a release) and each deployment record without
+    one route serving 100% of the service (a split, canary, record is not a release: DI-198). A skipped split's candidate
+    served beside the incumbent and was never released, so it is not a digest that needs a record of its own."""
     current, current_digest = current_record(records, service)
     snapshots: dict[str, str] = {}
     for name, record in reversed(records[:current]):
@@ -199,6 +219,8 @@ def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str,
         if record_kind(name, record) == "refused_attempt":
             for seen in snapshot_digests(record, service) - {current_digest}:
                 snapshots.setdefault(seen, name)
+            continue
+        if serving_route(record, service) is None:
             continue
         digest = serving_digest(record, service)
         if digest != current_digest:
@@ -214,6 +236,35 @@ def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[
     """The refused_attempt records after the target, which previous_record skipped: the plan names them."""
     names = [name for name, _record in records]
     return [name for name, record in records[names.index(target_name) + 1:] if record_kind(name, record) == "refused_attempt"]
+
+
+def skipped_splits(records: list[tuple[str, dict]], target_name: str, service: str) -> list[str]:
+    """The deployment records after the target without one route serving 100% of `service`, which previous_record skipped
+    (DI-198): the plan names them."""
+    names = [name for name, _record in records]
+    return [name for name, record in records[names.index(target_name) + 1:]
+            if record_kind(name, record) == "deployment" and serving_route(record, service) is None]
+
+
+def scoped_records(records: list[tuple[str, dict]], service: str, project: str, region: str) -> list[tuple[str, dict]]:
+    """The history of `service` in project/region: a snapshot omitting the service supplies none."""
+    return [(name, record) for name, record in records
+            if record.get("project") == project and record.get("region") == region and _entry(record, service) is not None]
+
+
+def release_pair(records: list[tuple[str, dict]], service: str) -> tuple[tuple[str, dict], tuple[str, dict]]:
+    """((name, record) of the current release, (name, record) of the previous release) of `service` over scoped records:
+    current_record and previous_record, so a split (canary) record is never either (DI-198). The one selection that the
+    plan and PD-123's retention (scripts/stage_assets.py, scripts/check_asset_store.py) read. Raises RollbackRefused."""
+    previous = previous_record(records, service)
+    return records[current_record(records, service)[0]], previous
+
+
+def recorded_corpus_version(record: dict, service: str) -> str | None:
+    """The corpus_version the service's /ready named when the record was taken, or None (a record before slice 11-A)."""
+    ready = (_entry(record, service) or {}).get("ready")
+    version = ready.get("corpus_version") if isinstance(ready, dict) else None
+    return version if isinstance(version, str) and version else None
 
 
 def service_commit(name: str, record: dict, service: str) -> str:
@@ -344,11 +395,10 @@ def plan(
     records: list[tuple[str, dict]], service: str, manifest: dict | None, withdrawals: list[dict], project: str, region: str
 ) -> list[str]:
     """The rollback plan's lines. Raises RollbackRefused."""
-    records = [(name, record) for name, record in records
-               if record.get("project") == project and record.get("region") == region and _entry(record, service) is not None]
+    records = scoped_records(records, service, project, region)
     if not records:
         raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
-    target_name, target = previous_record(records, service)
+    (current_name, _current), (target_name, target) = release_pair(records, service)
     problems = paid_dispatch_problems(records, target_name) if service == "qcai-api" else []
     if problems:
         raise RollbackRefused(
@@ -357,7 +407,6 @@ def plan(
             "protected. Roll back by a revision name whose /health is checked live, keeping the stored cutover marker "
             f"({PAID_DISPATCH_RUNBOOK})"
         )
-    current_name = records[current_record(records, service)[0]][0]
     digest_ref = serving_digest(target, service)
     if digest_ref is None:
         raise RollbackRefused(f"{target_name} records no serving image digest for {service}; a rollback deploys a digest only")
@@ -387,6 +436,10 @@ def plan(
     skipped = skipped_attempts(records, target_name)
     if skipped:
         lines.append(f"  skipped refused_attempt record(s): {', '.join(skipped)} (each records a refusal, not a release)")
+    splits = skipped_splits(records, target_name, service)
+    if splits:
+        lines.append(f"  skipped split record(s): {', '.join(splits)} (no single route serving 100% of {service}: a canary, "
+                     "never a release; DI-198)")
     if service == "qcai-api":
         if manifest is None:
             raise RollbackRefused(f"qcai-api needs --manifest: the target commit's corpus/public/manifest.json "
