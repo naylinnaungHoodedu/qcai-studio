@@ -14,10 +14,6 @@ from app.services.tutor_pipeline.retrieve import retrieve
 from rollout_fakes import ANSWER_ROUTES, CHAT_ROUTES, QUESTION, TutorClientProbe, answer_request, install_grounded_service
 
 
-class GroundedDispatchStillActive(AssertionError):
-    """DI-418: the grounded tutor selects passages separately."""
-
-
 def test_phase12_retrieval_sweep_includes_each_answer_route():
     assert set(ANSWER_ROUTES) == {
         ("GET", "/search"), ("POST", "/qa/ask"), ("POST", "/assistant/chat"), ("POST", "/tutor/turns"),
@@ -96,7 +92,6 @@ def test_phase12_shadow_stop_precedes_lexical_reads_and_never_emits_a_delivery_d
 
 
 @pytest.mark.parametrize("path", CHAT_ROUTES)
-@pytest.mark.xfail(strict=True, raises=GroundedDispatchStillActive, reason="DI-418: the main track owns the grounded tutor gate")
 def test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor(monkeypatch, path):
     probe = TutorClientProbe()
     service = install_grounded_service(monkeypatch, probe)
@@ -109,6 +104,6 @@ def test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor(monkeypatch, path):
     monkeypatch.setattr(service.retrieval_engine.settings, "retrieval_kill_switch", "abstain_only")
     held = answer_request(client, "POST", path)
     assert held.status_code == 200
-    if probe.call_count > 1:
-        raise GroundedDispatchStillActive(f"{path} reached the fake provider with retrieval held")
+    assert probe.call_count == 1, f"{path} reached the fake provider with retrieval held"
+    assert held.json()["provider"] == "none"
     assert held.json()["decision"] == "abstain" and held.json()["citations"] == []
