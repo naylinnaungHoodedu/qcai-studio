@@ -5932,8 +5932,9 @@
       "INCUMBENT_COLUMNS": "755b1950c4cd1efe0e93897cd6d76a3694f5849a4fdf0626d23a2131ef65ac2e",
       "PROJECTION_SHA256": "349b22ddd08e12d8587bfcf31354054775bef8768645e3e5df1bb45134562cd6",
       "test_phase12_incumbent_table_and_column_projection_is_frozen": "2a063bf64cb1d065b52162878f1b75731ade64fea370b64e3aa62a14dcbe9156",
-      "test_phase12_incumbent_reads_and_writes_survive_the_real_forward_migration": "27e6b6217e475370eda51f246a54fdd4e04ff3ef910ba170130e69476dad18f8",
-      "test_phase12_old_writer_omits_new_columns_after_a_checked_expansion": "cd74f0085f328cf206fde27c0e3d0672b7d66d8c455af4fd418eee3c47f918b4"
+      "test_phase12_incumbent_reads_and_writes_survive_the_real_forward_migration": "3a60880d8529d3d91b35774614dc71621ed109520424434caa576cd293b75cf4",
+      "test_phase12_old_writer_omits_new_columns_after_a_checked_expansion": "cd74f0085f328cf206fde27c0e3d0672b7d66d8c455af4fd418eee3c47f918b4",
+      "test_phase12_loading_the_schema_rehearsal_does_not_bind_an_application_database": "4600e08dbc4e45ef353d007513c4daaf86cdae4b4227bf3bf57bf839e771a098"
     },
     "test_phase12_schema_window.py": {
       "_revision": "22a7aa03bf09522cb3038196468844787853784e6920bc7b99143ce4a92395ff",

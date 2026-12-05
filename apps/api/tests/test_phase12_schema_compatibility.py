@@ -5,10 +5,6 @@ import json
 
 from sqlalchemy import column, insert, select, table, text, update
 
-from app.core.db import Base
-from test_response_ledger_migrations import PHASE11_REVISION, SLICE_A_TABLES, _alembic, fresh_sessions
-
-
 # Extracted from 739bf96dfac62c6f53571a4f30ad48a1e6446edd:apps/api/app/db_models.py,
 # Git blob 319bb692f37fb4324d1b01c748443b33e6623752. Names only, independent of candidate metadata.
 INCUMBENT_COLUMNS = {
@@ -87,9 +83,30 @@ def test_phase12_incumbent_table_and_column_projection_is_frozen():
     assert len(projection) == 64 and sum(map(len, projection.values())) == 477
 
 
+def test_phase12_loading_the_schema_rehearsal_does_not_bind_an_application_database(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    path = Path(__file__).resolve()
+    check = (
+        "import runpy, sys\n"
+        "sys.path[:0] = sys.argv[2:]\n"
+        "runpy.run_path(sys.argv[1])\n"
+        "assert 'app.core.db' not in sys.modules, 'database bound before pytest selected its disposable database'\n"
+    )
+    environment = {**os.environ, "DATABASE_URL": "sqlite:///:memory:", "TEST_DATABASE_URL": "sqlite:///:memory:"}
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", check, str(path), str(path.parent), str(path.parents[1])],
+                            cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr[-500:]
+
+
 def test_phase12_incumbent_reads_and_writes_survive_the_real_forward_migration(fresh_database_url):
+    from app.core.db import Base
     from app.services.ledger import SCHEMA_REVISION
     from scripts.check_schema_window import history_fingerprint, migration_sources
+    from test_response_ledger_migrations import PHASE11_REVISION, SLICE_A_TABLES, _alembic, fresh_sessions
 
     _, engine = fresh_sessions(fresh_database_url)
     counters = table("rate_limit_counters", *(column(k) for k in INCUMBENT_COLUMNS["rate_limit_counters"].split()))
