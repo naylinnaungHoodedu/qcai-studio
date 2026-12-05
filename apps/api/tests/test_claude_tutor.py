@@ -2668,21 +2668,21 @@ SWITCH_QUESTIONS = [QUESTION, "Explain the two MME scores reported by the QUBISS
 def test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes(monkeypatch, caplog, route, question):
     """DI-418 (Phase 12 W12-03, AC-12-3): with the mode grounded, RETRIEVAL_KILL_SWITCH=abstain_only makes no Claude call
     on either chat route, for a lesson and a course-reading question alike: the learner gets today's contained answer
-    (the mode-off answer: a quotation, or an abstention), with nothing reserved, no learner turn counted and no
-    claude_tutor.call line. The control first delivers a Claude answer through the same route."""
+    (what the mode-off tutor answers under the same switch: a quotation or an abstention, and an abstention once the
+    switch also holds retrieval), with nothing reserved, no learner turn counted and no claude_tutor.call line. The
+    control first delivers a Claude answer through the same route."""
     api = _tutor_api(monkeypatch, _retrieval_switch(OPEN, "none"))
     control = api.http.post(route, json={"message": question})
     assert control.status_code == 200 and len(api.client.calls) == 1
     assert (control.json()["provider"], control.json()["decision"]) == ("anthropic", "answer")
     # The reading case is the course-readings path: its passage is an authored reading, sent with the reading prompt.
     assert (api.client.calls[0]["system"][0]["text"] == claude_tutor.READING_SYSTEM_PROMPT) is (question != QUESTION)
+    _set_retrieval_switch(api.settings, "abstain_only")
     grounded = api.service.claude_settings
     api.service.claude_settings = ClaudeTutorSettings(mode="off")
-    expected = api.http.post(route, json={"message": question})
+    expected = api.http.post(route, json={"message": question})  # today's contained answer under the same switch
     api.service.claude_settings = grounded
     assert expected.status_code == 200 and expected.json()["provider"] == "none"
-
-    _set_retrieval_switch(api.settings, "abstain_only")
     budget, turns, now = claude_tutor.default_budget(grounded), PrincipalTurns(grounded.principal_daily_turns), datetime.now(UTC)
     spent, counted = budget.snapshot()["spent_today"], turns.storage.get(turns.key(api.user.user_id, now))
     with caplog.at_level(logging.INFO, logger="qcai.gateway"):
@@ -2698,8 +2698,8 @@ def test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes(mo
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing(monkeypatch, route):
-    """Production runs with paid-request protection on (Slice A step 2): a keyed submission under the switch makes no call
-    and posts no accounting movement, after a keyed control that did."""
+    """Production runs with paid-request protection on (Slice A step 2): a keyed submission under the switch makes no call,
+    reserves no attempt and posts no accounting movement, after a keyed control that did all three."""
     from test_provider_attempts import _test_dispatch_policy, attempt_record, submission_key
 
     from app.core.db import SessionLocal
@@ -2722,7 +2722,8 @@ def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends
         control_key = submission_key()
         control = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": control_key})
         assert control.status_code == 200 and control.json()["provider"] == "anthropic" and len(api.client.calls) == 1
-        assert [posting[0] for posting in attempt_record(control_key)[2]] == ["reserve", "settle"]
+        _, attempt, postings = attempt_record(control_key)
+        assert attempt[:3] == ("completed", "actual", "counted") and [posting[0] for posting in postings] == ["reserve", "settle"]
 
         _set_retrieval_switch(settings, "abstain_only")
         budget = claude_tutor.default_budget(api.service.claude_settings)
@@ -2730,7 +2731,10 @@ def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends
         held = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": key})
         assert held.status_code == 200 and held.json()["provider"] == "none" and len(api.client.calls) == 1
         assert budget.snapshot()["spent_today"] == spent
-        assert attempt_record(key)[2] == []
+        # The submission is published (its replay row is read with .one()), and no attempt was ever reserved for it:
+        # attempt rows are created by the reservation, which the closed gate never reaches.
+        user_id, attempt, postings = attempt_record(key)
+        assert user_id == api.user.user_id and (attempt, postings) == (None, [])
     finally:
         if existing_cutover is None:
             with SessionLocal.begin() as db:

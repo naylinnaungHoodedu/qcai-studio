@@ -5377,8 +5377,8 @@
       "_tutor_api": "da06a093ab0ac71d7bbce1a36ab198305d2677409cabd40795e4e9c9d9bda5a3",
       "_without_ids": "91700d27080e5b12a2f5bb1c0bf2b65b204e266c36abd0c6283cf587c9bfc753",
       "SWITCH_QUESTIONS": "aa8dd72390b4bdb8f824d5bc2a08d8ed366cefc82f55cfe750e4d224c9de57ac",
-      "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "b08da1d91c4ff23a52ba47d772270ecb45e7e92f4c51872d37199a9985e19ef9",
-      "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "931ad20e9ad6687e0ecfc8dd2296656b63b412a388c22d5507474b84f23b87c3"
+      "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "af3170537d802b255ebcaf2db589fb14316ffe4f1e8a26d01269d08794f7e46a",
+      "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "0095b7fa09759b94ce69f9a55918e08befef026fd3de69902385d61d87ed8201"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
