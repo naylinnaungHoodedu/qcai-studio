@@ -51,6 +51,14 @@ def _document(*entries: dict, version: str = "1.0") -> dict:
 # --- C3: the file and its parser (PD-116) ---
 
 
+def test_the_committed_withdrawals_file_is_stored_lf():
+    # PD-116: the file is stored LF. A Windows checkout may hold CRLF on disk, so the blob git stores is read from the
+    # index, where a CRLF commit would show.
+    stored = subprocess.run(["git", "show", ":corpus/public/withdrawals.json"], cwd=REPO_ROOT, capture_output=True,
+                            check=True).stdout
+    assert b"\r" not in stored and stored == EMPTY_FILE_TEXT.encode("utf-8")
+
+
 def test_the_committed_withdrawals_file_is_valid_and_empty():
     assert COMMITTED.is_file()
     # The repository stores it LF; a Windows checkout may hold CRLF, so the text is compared with its line ends undone.
@@ -66,7 +74,8 @@ def test_a_valid_entry_parses_and_an_item_is_listed_by_its_id_or_its_sha256():
     assert is_listed("lesson-one-video", None, entries) and is_listed("renamed-item", SHA_B, entries)
     assert is_listed(None, SHA_A, entries) and not is_listed("other", "c" * 64, entries)
     assert not is_listed(None, None, entries) and not is_listed("", "", entries)
-    for basis in ("P2-12-D-14", "OD-1", "Q-20", "D-16(b)", "license-register:a-b_c.1"):
+    for basis in ("P2-12-D-14", "P1-D-18", "OD-1", "Q-20", "D-16(b)", "DI-193", "PD-116", "SC-11D-20",
+                  "license-register:a-b_c.1"):
         assert parse_withdrawals(_document(_entry(basis=basis)))[0]["basis"] == basis
     # A later 1.x schema is read; the parser hands back copies, never the caller's objects.
     document = _document(_entry(), version="1.1")
@@ -99,7 +108,16 @@ BROKEN = {
     "an upper-case sha256": _document(_entry(sha256="A" * 64)),
     "a 63-character sha256": _document(_entry(sha256="a" * 63)),
     "a prefixed sha256": _document(_entry(sha256="sha256:" + "a" * 57)),
-    "a basis that is a name": _document(_entry(basis="Jane Doe")),
+    "a basis that is a name": _document(_entry(basis="Given Surname")),
+    # Id shapes from the registers only: a surname-shaped id is no decision id.
+    "a surname-shaped basis": _document(_entry(basis="SURNAME-1")),
+    "a two-part surname-shaped basis": _document(_entry(basis="GIVEN-SURNAME-2")),
+    "a basis with a non-ASCII digit": _document(_entry(basis="D-\u0661\u0666")),
+    "a schema_version with a non-ASCII digit": _document(version="1.\u0661"),
+    "a date with non-ASCII digits": _document(_entry(withdrawn_on="\u0662\u0660\u0662\u0666-12-05")),
+    "an item_id that is a name": _document(_entry(item_id="Given Surname")),
+    "an item_id with capitals": _document(_entry(item_id="Lesson-One-Video")),
+    "an item_id with a colon": _document(_entry(item_id="lesson:one")),
     "an empty basis": _document(_entry(basis="")),
     "a date that is not a date": _document(_entry(withdrawn_on="2026-13-01")),
     "a timestamp for a date": _document(_entry(withdrawn_on="2026-12-05T00:00:00Z")),
@@ -115,6 +133,21 @@ def test_each_schema_case_is_refused_never_read_as_empty(case, tmp_path):
     path = tmp_path / "withdrawals.json"
     path.write_text(json.dumps(BROKEN[case]), encoding="utf-8")
     with pytest.raises(WithdrawalsError):
+        load_withdrawals_file(path)
+
+
+@pytest.mark.parametrize("text", [
+    # The second "withdrawals" would hide the first entry: json.loads keeps a repeated key's last value.
+    '{"schema_version": "1.0", "withdrawals": [ENTRY], "withdrawals": []}',
+    '{"schema_version": "1.0", "schema_version": "1.0", "withdrawals": []}',
+    # Inside an entry, the repeated item_id would hide the one a reviewer reads first.
+    '{"schema_version": "1.0", "withdrawals": [{"item_id": "lesson-one-video", "item_id": "other", "sha256": "SHA", '
+    '"basis": "D-16(b)", "withdrawn_on": "2026-12-05"}]}',
+])
+def test_a_repeated_key_is_refused(tmp_path, text):
+    path = tmp_path / "withdrawals.json"
+    path.write_text(text.replace("ENTRY", json.dumps(_entry())).replace("SHA", SHA_A), encoding="utf-8")
+    with pytest.raises(WithdrawalsError, match="withdrawals.json cannot be read: an object repeats the key"):
         load_withdrawals_file(path)
 
 

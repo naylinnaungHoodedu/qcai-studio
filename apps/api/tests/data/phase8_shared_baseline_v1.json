@@ -5913,9 +5913,9 @@
       "_entry": "bd1664d83fc55ea3fc8e756f02b1fa582255bd8dd14a375a9df0ec92f88b83e8",
       "_document": "b05040ad5403b555bdb254314587616f18c6cf06f108cbb73556943530ee356b",
       "test_the_committed_withdrawals_file_is_valid_and_empty": "fa46a1d1414d4848c25818aa7083643b8af8bc16faf05b7d02696038f166a4c2",
-      "test_a_valid_entry_parses_and_an_item_is_listed_by_its_id_or_its_sha256": "98cf9edfea2ca3de32dcda7153571ca10fdc90188ceb1d6f75a6da21512b74f6",
+      "test_a_valid_entry_parses_and_an_item_is_listed_by_its_id_or_its_sha256": "72cb65d9f908550d255b530d4212c886b89db1f1eb46d581ff2c56928e07ee35",
       "_without": "1a0a867b2dcefecf4c2f82a6ea35e20be7b65446ef16bc8b034be3a40212d7ea",
-      "BROKEN": "fc6922a9ad81fed9fbde432995f88fb9a68ba1ac91919ad9de38c32325ca3dfa",
+      "BROKEN": "3451caf818087c855110d96ce0dad03d16fbe2fd157f93ca47fbc719831cd951",
       "test_each_schema_case_is_refused_never_read_as_empty": "7b9a937bb7ad0e146929c16c4825f2483ae0bd49ebd3add5b53eb9a044ece6b4",
       "test_a_missing_or_unreadable_file_is_refused": "166857510b1e1e7b80db99c91a4a8dfb3993ef6b4accb0fefdf1dd81b4b90bc2",
       "test_withdrawals_path_is_code_relative_in_a_checkout_and_in_the_image_layout": "cc0fdc7997d64c3069bade0cbafa59a48783991824d4125d5cad68fd910ce89c",
@@ -5949,7 +5949,9 @@
       "_write_history": "6dfe8e02f1fae13311b6de958927cde84f4c6d385762fa9403cc98c03459fa22",
       "_retention": "6d707d6f2042e4ed3b484ddfafecbfa00866eaa49baf3e7c93de02c1f779f200",
       "test_pd123_releases_are_the_planners_and_a_split_record_is_never_one": "85030db36b9059ab04cff59b16eae56c0dfbf551b6e553a548b126b91ca46971",
-      "test_pd123_manifests_must_be_the_releases": "d2d5f1f3b401a587d18ee25a109213048cd110765b5f7db5244cfe82d7180f9a"
+      "test_pd123_manifests_must_be_the_releases": "d2d5f1f3b401a587d18ee25a109213048cd110765b5f7db5244cfe82d7180f9a",
+      "test_the_committed_withdrawals_file_is_stored_lf": "53dd18c63cc583302496c346292016ae464990f16d4dbca0bddbe0ca8d44f768",
+      "test_a_repeated_key_is_refused": "a261910537620a39a23aebcbc4fbcc0f7bb3e2fe27bb00f2de55085c64c3cb63"
     }
   },
   "removed_on_main": [],

@@ -7,13 +7,16 @@ scripts/check_asset_store.py.
 
 The file (PD-116) is `{"schema_version": "1.0", "withdrawals": [...]}`, LF, and empty at merge (EMPTY_FILE_TEXT). Each
 entry holds exactly four keys:
-- item_id: the manifest item id, non-empty;
+- item_id: the manifest item id, an id slug (lowercase letters and digits, then also ".", "_" and "-");
 - sha256: the item's content sha256, 64 lowercase hex;
-- basis: a decision id (such as D-16(b) or P2-12-D-14) or a licence-register row reference (license-register:<item id>);
+- basis: a decision id of the project's registers (D, OD, Q, DI, PD, P1-D, P2-12-D or a slice's SC rows, such as
+  D-16(b), P2-12-D-14 or SC-11D-20) or a licence-register row reference (license-register:<item id>);
 - withdrawn_on: an ISO date (YYYY-MM-DD).
-No other key, no duplicate item_id or sha256, and never a person's name. An item is listed when its id OR its sha256
-equals an entry's, so a re-ingest of the same bytes under a new id stays withdrawn. Any other shape is refused
-(WithdrawalsError), never read as an empty list: the older bare-list and one-key forms the planner once read are refused.
+No other key, no repeated key in any object, no duplicate item_id or sha256, and ASCII digits only. Every field has an
+id's shape, so free text cannot pass (no spaces or capitals, and a decision id needs one of the registers' prefixes);
+the shape alone cannot tell a slug-shaped name from an id. An item is listed when its id OR its sha256 equals an
+entry's, so a re-ingest of the same bytes under a new id stays withdrawn. Any other shape is refused (WithdrawalsError),
+never read as an empty list: the older bare-list and one-key forms the planner once read are refused.
 
 The path is code-relative (withdrawals_path): /app/corpus/public in the image, the repository's corpus/public in a
 checkout; never from a setting, the manifest's directory or the working directory, so every governance input ships in
@@ -32,11 +35,14 @@ FILE_NAME = "withdrawals.json"
 SCHEMA_VERSION = "1.0"
 EMPTY_FILE_TEXT = '{\n  "schema_version": "1.0",\n  "withdrawals": []\n}\n'
 ENTRY_KEYS = frozenset({"item_id", "sha256", "basis", "withdrawn_on"})
-SCHEMA_MAJOR = re.compile(r"1\.\d+")
+SCHEMA_MAJOR = re.compile(r"1\.[0-9]+")
 SHA256 = re.compile(r"[0-9a-f]{64}")
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# A decision id (D-16(b), P2-12-D-14, OD-1, Q-20) or a licence-register row reference; neither can hold a person's name.
-BASIS = re.compile(r"(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+(?:\([a-z0-9]+\))?|license-register:[a-z0-9][a-z0-9._-]*)")
+ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+ITEM_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
+# A decision id of the project's registers (D-16(b), P2-12-D-14, OD-1, Q-20, DI-193, PD-116, SC-11D-20) or a
+# licence-register row reference: id shapes only, so free text and a surname-shaped id (SURNAME-1) cannot pass.
+BASIS = re.compile(r"(?:(?:D|OD|Q|DI|PD|P1-D|P2-12-D|SC-[0-9]{1,2}[A-Z])-[0-9]+(?:\([a-z0-9]+\))?"
+                   r"|license-register:[a-z0-9][a-z0-9._-]*)")
 
 
 class WithdrawalsError(ValueError):
@@ -54,6 +60,15 @@ def withdrawals_path() -> Path:
     return candidates[-1] / "corpus" / "public" / FILE_NAME
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    """json.loads keeps a repeated key's last value: refuse the object instead, so no entry can hide behind another."""
+    keys = [key for key, _value in pairs]
+    repeated = sorted({key for key in keys if keys.count(key) > 1})
+    if repeated:
+        raise WithdrawalsError(f"an object repeats the key(s) {', '.join(repeated)}")
+    return dict(pairs)
+
+
 def _entry_problem(index: int, entry: object) -> str | None:
     if not isinstance(entry, dict):
         return f"entry {index} is not an object"
@@ -61,8 +76,8 @@ def _entry_problem(index: int, entry: object) -> str | None:
         missing, extra = sorted(ENTRY_KEYS - set(entry)), sorted(set(entry) - ENTRY_KEYS)
         return f"entry {index} must hold exactly item_id, sha256, basis and withdrawn_on (missing {missing}, extra {extra})"
     item_id, sha256, basis, withdrawn_on = (entry[key] for key in ("item_id", "sha256", "basis", "withdrawn_on"))
-    if not isinstance(item_id, str) or not item_id or item_id != item_id.strip():
-        return f"entry {index}: item_id must be a non-empty string without surrounding spaces"
+    if not isinstance(item_id, str) or not ITEM_ID.fullmatch(item_id):
+        return f"entry {index}: item_id must be a manifest id slug (lowercase letters, digits, '.', '_' and '-')"
     if not isinstance(sha256, str) or not SHA256.fullmatch(sha256):
         return f"entry {index}: sha256 must be 64 lowercase hex characters"
     if not isinstance(basis, str) or not BASIS.fullmatch(basis):
@@ -104,9 +119,11 @@ def load_withdrawals_file(path: Path) -> list[dict[str, str]]:
     if not path.is_file():
         raise WithdrawalsError(f"{path.name} is missing; the withdrawals list is a required governance input")
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise WithdrawalsError(f"{path.name} cannot be read ({type(error).__name__})") from error
+    except WithdrawalsError as error:
+        raise WithdrawalsError(f"{path.name} cannot be read: {error}") from error
     try:
         return parse_withdrawals(payload)
     except WithdrawalsError as error:
