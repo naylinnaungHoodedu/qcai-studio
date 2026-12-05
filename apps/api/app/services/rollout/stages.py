@@ -10,6 +10,13 @@ SERVICES = ("qcai-api", "qcai-frontend")
 IMAGE_REGISTRY = "us-central1-docker.pkg.dev/naylinnaung/qcai-repo"
 
 
+def valid_release_identity(service, revision, commit, digest):
+    return (service in SERVICES and isinstance(revision, str) and len(revision) <= 63
+            and re.fullmatch(rf"{service}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", revision) is not None
+            and isinstance(commit, str) and COMMIT_PATTERN.fullmatch(commit) is not None
+            and isinstance(digest, str) and RESULT_DIGEST_PATTERN.fullmatch(digest) is not None)
+
+
 def _main_ci_matches(run, commit, repository):
     if not isinstance(run, dict) or not isinstance(run.get("repository"), dict):
         return False
@@ -75,10 +82,7 @@ def _revision_matches(export, service, revision, digest):
 def candidate_build_problems(evidence: object, *, service: str, revision: str, commit: str,
                              digest: str, repository: str) -> list[str]:
     """Check three PD-252 prerequisites. Candidate identity comes from the caller, independently of the evidence."""
-    if (service not in SERVICES or not isinstance(revision, str) or len(revision) > 63
-            or not re.fullmatch(rf"{service}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", revision)
-            or not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit)
-            or not isinstance(digest, str) or not RESULT_DIGEST_PATTERN.fullmatch(digest)
+    if (not valid_release_identity(service, revision, commit, digest)
             or not isinstance(repository, str) or not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)):
         return ["refused: invalid candidate identity"]
     if not isinstance(evidence, dict):

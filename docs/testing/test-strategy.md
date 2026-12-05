@@ -652,5 +652,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `test_phase12_grounded_policy.py` | Requires the D-29 decision, a revision-bound learner and financial limit, the correct day's gateway accounting and the stated coverage exclusions. Exercises a genuine outstanding reservation and a release posted back to its original UTC day. |
 | `test_phase12_schema_window.py` | Proves the candidate retains the pinned incumbent history, checks every intervening upgrade, and refuses unsupported operations and missing release evidence through the canary CLI. |
 | `test_phase12_schema_compatibility.py` | Selects all 477 frozen incumbent columns on the migrated schema, verifies old reads and writes, and runs a checked nonempty expansion through Alembic on SQLite, psycopg and pg8000. |
+| `test_phase12_stage_order.py` | Replays the candidate's ordered stages from its own records and routing evidence. Checks skipped stages, conflicting identities, duplicate exports, interruptions, the held cohort and an attempt ending in rollback. |
+| `test_phase12_cohort.py` | Requires an explicit product opt-in for an enabled synthetic development cohort. Exercises nondevelopment holds, record field restrictions and database isolation in the normal test process and on a fresh import. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.
