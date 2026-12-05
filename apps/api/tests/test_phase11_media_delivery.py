@@ -5,7 +5,8 @@ C3: the committed withdrawals list and its one parser, app.core.withdrawals (sta
 code-relative path and refused on any shape but PD-116's.
 C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
 none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
-set and reader-only access, and prints counts and member kinds only. Synthetic bytes and placeholder members only.
+set and reader-only access, and prints counts, member kinds and predefined role names only (a custom role is
+counted, never named). Synthetic bytes and placeholder members only.
 DI-198 (P2-12-D-44) and SC-11D-29: PD-123's two releases are qcai-api's, chosen by the rollback planner's one selection
 (rollback_by_digest.release_pair: a split, canary, record is never a release), and each manifest must name its
 release's recorded corpus_version; over the Phase 12 brief's three split sequences, on synthetic records.
@@ -505,10 +506,22 @@ def test_check_asset_store_fails_each_case_and_names_no_member(media, capsys, ca
         _withdraw(media, ("A", "id"))
     code, out, err = _check(media, capsys, objects=objects, bindings=PASSING_BINDINGS + bindings)
     assert code == 1 and finding in err, err
-    # Counts and member kinds only: no member identifier and no bucket name is printed.
+    # Counts, member kinds and predefined role names only: no member identifier, no custom role's name and no bucket
+    # name is printed.
     for secret in ("placeholder-api-reader", "placeholder-media-stager", "placeholder-other", "placeholder-readers",
                    "placeholder-project", "placeholder-organisation", BUCKET):
         assert secret not in out + err, (case, secret)
+
+
+def test_the_test_strategy_and_this_module_state_what_check_asset_store_prints():
+    # check_asset_store prints predefined role names (roles/...) besides counts and member kinds; a custom role, whose name
+    # holds a project or an organisation id, is counted only.
+    strategy = " ".join((REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8").split())
+    assert ("`scripts/check_asset_store.py` fails each case of PD-123's keep set and of reader-only access over owner "
+            "exports, printing counts, member kinds and predefined role names only (a custom role is counted, never "
+            "named)") in strategy
+    assert "printing counts and member kinds only" not in strategy
+    assert "prints counts, member kinds and predefined role names only" in " ".join(__doc__.split())
 
 
 def test_check_asset_store_refuses_bad_inputs(media, capsys):

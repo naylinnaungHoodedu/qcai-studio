@@ -268,3 +268,20 @@ def test_each_host_is_checked_against_its_own_services_newest_full_route(tmp_pat
         with pytest.raises(SystemExit) as stopped:
             probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory)])
         assert stopped.value.code == 2, name
+
+
+def test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_stops():
+    # SC-11D-31 per service (P2-12-D-44 amendment (5)): the record's top-level commit stands in only for a passing record
+    # whose entry names none, and a failing one stops the probe, as release_commits does above.
+    runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split())
+    assert ("the commit that service reported (its `/health`, `/ready` or provenance commit; the record's top-level commit "
+            "only for a passing record whose entry names none)") in runbook
+    assert ("With no such record for a service, one whose commits disagree, or a failing one whose entry names no commit, "
+            "the probe stops (exit 2).") in runbook
+    assert "else the record's)" not in runbook
+    strategy = " ".join((REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8").split())
+    assert ("slice 11-D (DI-198, SC-11D-31, P2-12-D-44 amendment (5)): per service, the record is the newest in which that "
+            "host's own service has one route serving 100%, never a split (canary) record of that service, and the commit "
+            "is the one that service reported there (the record's top-level commit only for a passing record whose entry "
+            "names none), and with no such record, or no commit, for a service the probe stops)") in strategy
+    assert "the record is the newest in which every service it lists has one route serving 100%" not in strategy

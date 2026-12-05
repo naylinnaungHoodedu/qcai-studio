@@ -363,6 +363,30 @@ def test_a_record_whose_traffic_was_not_read_is_no_canary(tmp_path, run):
     assert (pair[0][0], pair[1][0]) == ("2.json", "1.json")
 
 
+def test_after_an_unread_record_a_plan_needs_a_release_and_a_newer_one_of_another_digest(tmp_path, run):
+    # P2-12-D-44 amendment (2): a record whose traffic was not read is no canary (DI-198), so it stays a candidate target
+    # and is refused for its missing digest. One later record, whatever it serves, does not lift the stop; a release after
+    # it and a newer release of another digest do (the newer is the current release and the older the target).
+    unread = _record(1)
+    unread["services"][0]["traffic"] = []
+    for name, history in (("same", [_record(0), _record(1), unread, _record(1)]),
+                          ("other", [_record(0), _record(1), unread, _record(2)]),
+                          ("re-recorded", [_record(0), _record(1), unread, _record(1), _record(1)])):
+        code, out, err = run(tmp_path / name, history, _manifest(CORPUS[1]))
+        assert (code, out) == (1, ""), name
+        assert "Rollback refused: 2026-11-12T000000Z.json records no serving image digest for qcai-api" in err, name
+    code, out, err = run(tmp_path / "two", [_record(0), _record(1), unread, _record(1), _record(2)], _manifest(CORPUS[1]))
+    assert (code, err) == (0, "") and "target 2026-11-13T000000Z.json (the latest is 2026-11-14T000000Z.json)" in out
+    code, out, err = run(tmp_path / "newest", [_record(0), _record(1), unread], _manifest(CORPUS[1]))
+    assert (code, out) == (1, "") and "the current release is ambiguous: 2026-11-12T000000Z.json" in err
+    # The runbook states exactly this.
+    runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split())
+    assert ("One later record, whatever it serves, does not lift the stop: a plan is possible again only once, after it, one "
+            "deployment record releases a digest and a newer one releases another (the newer is then the current release "
+            "and the older the target; P2-12-D-44 amendment (2)).") in runbook
+    assert "until a later record states what serves" not in runbook
+
+
 def test_a_split_record_after_paid_request_protection_still_refuses_an_api_plan(tmp_path, run):
     # DI-198 changes which record is the target, not PR #71's paid-dispatch rule: from the target on, a split record cannot
     # show one verified mode (no single revision serves), so a qcai-api plan across a canary stays refused and the API's
