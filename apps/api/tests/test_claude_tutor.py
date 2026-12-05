@@ -57,6 +57,19 @@ GROUNDED = ClaudeTutorSettings(mode="grounded")
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
 
+def _set_retrieval_switch(settings: Settings, value: str) -> Settings:
+    """settings with RETRIEVAL_KILL_SWITCH at value, in place. The setting is Phase 12's (W12-03; the tutor's gate is the
+    DI-418 hand-over): its branch declares it in config.py, and a tree without that declaration ignores the variable, so
+    the value is set as an attribute, which is all the gate reads (getattr, as for MODEL_GATEWAY_KILL_SWITCH)."""
+    settings.__dict__["retrieval_kill_switch"] = value
+    return settings
+
+
+def _retrieval_switch(settings: Settings, value: str) -> Settings:
+    """A copy of settings with RETRIEVAL_KILL_SWITCH at value (see _set_retrieval_switch)."""
+    return _set_retrieval_switch(settings.model_copy(), value)
+
+
 class Secrets:
     def __init__(self, values: dict[str, str] | None = None) -> None:
         self.values = values if values is not None else {claude_tutor.SECRET_REF: FAKE_KEY}
@@ -220,6 +233,7 @@ def test_default_off_makes_no_call_and_changes_nothing():
     [
         (Settings(model_egress_providers=["anthropic"], model_gateway_kill_switch="abstain_only"), GROUNDED, None, NOW, "kill_switch"),
         (Settings(model_egress_providers=["anthropic"], model_gateway_kill_switch="pre_verified_only"), GROUNDED, None, NOW, "kill_switch"),
+        (_retrieval_switch(OPEN, "abstain_only"), GROUNDED, None, NOW, "retrieval_kill_switch"),
         (Settings(model_egress_providers=["anthropic"], model_gateway_disabled_adapters=["claude-tutor"]), GROUNDED, None, NOW, "adapter_disabled"),
         (Settings(), GROUNDED, None, NOW, "egress_not_opted_in"),
         (Settings(model_egress_providers=["openai-embeddings"]), GROUNDED, None, NOW, "egress_not_opted_in"),
@@ -2553,3 +2567,173 @@ def test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanu
     assert outcome.decision == "answer" and elapsed < 0.3
     assert 0 < budget.spent < budget.reserved[0]  # settled at the message's usage, not the worst case
     assert exited.wait(5.0)
+
+
+# --- the retrieval kill switch (Phase 12 W12-03, AC-12-3; the DI-418 hand-over) -----------------------------------------
+
+
+def test_the_retrieval_kill_switch_closes_gate_3_at_every_value_but_none():
+    """DI-418: RETRIEVAL_KILL_SWITCH at any value but none closes gate 3 beside MODEL_GATEWAY_KILL_SWITCH and is read the
+    same way, so none, or no such setting (a tree without Phase 12's), leaves it open. Gates 1 and 2 still come first,
+    and the gateway's own switch is named first when both are set."""
+    held = _retrieval_switch(OPEN, "abstain_only")
+    assert claude_tutor.closed_reason(OPEN, GROUNDED, now=NOW, secrets=Secrets()) is None
+    assert claude_tutor.closed_reason(_retrieval_switch(OPEN, "none"), GROUNDED, now=NOW, secrets=Secrets()) is None
+    assert claude_tutor.closed_reason(held, GROUNDED, now=NOW, secrets=Secrets()) == "retrieval_kill_switch"
+    assert claude_tutor.is_enabled(held, GROUNDED, now=NOW, secrets=Secrets()) is False
+    # The conservative direction: a protective value the gate does not know closes it too.
+    assert claude_tutor.closed_reason(_retrieval_switch(OPEN, "pre_verified_only"), GROUNDED, now=NOW,
+                                      secrets=Secrets()) == "retrieval_kill_switch"
+    assert claude_tutor.closed_reason(held, ClaudeTutorSettings(), now=NOW, secrets=Secrets()) == "mode_off"
+    assert claude_tutor.closed_reason(held, GROUNDED, now=GROUNDED.expires_at, secrets=Secrets()) == "expired"
+    both = _retrieval_switch(Settings(model_egress_providers=["anthropic"], model_gateway_kill_switch="abstain_only"), "abstain_only")
+    assert claude_tutor.closed_reason(both, GROUNDED, now=NOW, secrets=Secrets()) == "kill_switch"
+    # /health reads the mode and the expiry only, as for every other kill switch: it still reports the grounded mode.
+    assert claude_tutor.health_report(GROUNDED, now=NOW) == {"claude_tutor": "grounded"}
+
+
+def _call_lines(caplog) -> list[dict]:
+    lines = [getattr(record, FIELDS, None) or {} for record in caplog.records]
+    return [line for line in lines if line.get("event") == "claude_tutor.call"]
+
+
+def test_a_retrieval_switch_set_while_the_turn_reserves_sends_nothing_and_gives_everything_back(caplog):
+    """Gate 9 reads the switch again just before dispatch: set while the turn reserved its cost and took the learner's
+    turn, nothing is sent, both go back, and the one call line names the switch."""
+    settings = _retrieval_switch(OPEN, "none")
+
+    class Switching(MemoryBudget):
+        def reserve(self, cost, provider=None):
+            _set_retrieval_switch(settings, "abstain_only")
+            return super().reserve(cost, provider)
+
+    client, budget, turns = FakeAnthropicClient(final_message(answer_payload("S1"))), Switching(), MemoryTurns()
+    with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+        assert call(client, settings=settings, budget=budget, turns=turns) is None
+    assert client.calls == [] and client.keys == [] and budget.reserved and budget.spent == 0
+    assert turns.given_back == ["principal-1"] and turns.counts == {"principal-1": 0}
+    assert _call_lines(caplog) == [{"event": "claude_tutor.call", "mode": "grounded", "decision": "none",
+                                    "reason": "retrieval_kill_switch"}]
+
+
+def test_a_retrieval_switch_set_while_the_client_is_built_never_opens_the_stream():
+    """The worker reads the gates again after it builds the SDK client: a switch set meanwhile opens no stream, and the
+    reservation and the learner's turn go back (nothing was sent)."""
+    settings = _retrieval_switch(OPEN, "none")
+
+    class Switching(FakeAnthropicClient):
+        def factory(self, key: str):
+            _set_retrieval_switch(settings, "abstain_only")
+            return super().factory(key)
+
+    client, budget, turns = Switching(final_message(answer_payload("S1"))), MemoryBudget(), MemoryTurns()
+    assert call(client, settings=settings, budget=budget, turns=turns) is None
+    assert client.keys == [FAKE_KEY] and client.calls == []
+    assert budget.reserved and budget.spent == 0 and turns.given_back == ["principal-1"]
+
+
+def _tutor_api(monkeypatch, settings: Settings) -> SimpleNamespace:
+    """Both chat routes over one grounded service built on settings, which the course store, retrieval, the service and
+    the orchestrator share, as in a served process; a learner, the fake client and a fresh expiry (no wall-clock
+    dependency)."""
+    from fastapi.testclient import TestClient
+
+    from app.api.routes import assistant as assistant_route
+    from app.main import app
+
+    client = FakeAnthropicClient(*(final_message(answer_payload("S1")) for _ in range(2)))
+    store = CourseStore(settings)
+    service = TeachingAssistantService(RetrievalEngine(store, settings), settings)
+    service.claude_settings = GROUNDED.model_copy(update={"expires_at": datetime.now(UTC) + timedelta(minutes=10)})
+    service.claude_secrets = Secrets()
+    service.claude_client_factory = client.factory
+    user = _user()
+    monkeypatch.setattr(assistant_route.limiter, "enabled", False)
+    monkeypatch.setattr(assistant_route, "get_tutor_orchestrator", lambda: TutorOrchestrator(service, settings))
+    monkeypatch.setattr(assistant_route, "get_course_store", lambda: store)
+    monkeypatch.setitem(app.dependency_overrides, assistant_route.get_current_user, lambda: user)
+    return SimpleNamespace(http=TestClient(app), settings=settings, service=service, client=client, user=user)
+
+
+def _without_ids(body: dict) -> dict:
+    return {name: value for name, value in body.items() if name not in ("thread_id", "turn_id")}
+
+
+# A lesson question, and a course-reading question (its passage is an authored reading, sent with the reading prompt).
+SWITCH_QUESTIONS = [QUESTION, "Explain the two MME scores reported by the QUBISS study."]
+
+
+@pytest.mark.parametrize("question", SWITCH_QUESTIONS, ids=["lesson", "reading"])
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes(monkeypatch, caplog, route, question):
+    """DI-418 (Phase 12 W12-03, AC-12-3): with the mode grounded, RETRIEVAL_KILL_SWITCH=abstain_only makes no Claude call
+    on either chat route, for a lesson and a course-reading question alike: the learner gets today's contained answer
+    (the mode-off answer: a quotation, or an abstention), with nothing reserved, no learner turn counted and no
+    claude_tutor.call line. The control first delivers a Claude answer through the same route."""
+    api = _tutor_api(monkeypatch, _retrieval_switch(OPEN, "none"))
+    control = api.http.post(route, json={"message": question})
+    assert control.status_code == 200 and len(api.client.calls) == 1
+    assert (control.json()["provider"], control.json()["decision"]) == ("anthropic", "answer")
+    # The reading case is the course-readings path: its passage is an authored reading, sent with the reading prompt.
+    assert (api.client.calls[0]["system"][0]["text"] == claude_tutor.READING_SYSTEM_PROMPT) is (question != QUESTION)
+    grounded = api.service.claude_settings
+    api.service.claude_settings = ClaudeTutorSettings(mode="off")
+    expected = api.http.post(route, json={"message": question})
+    api.service.claude_settings = grounded
+    assert expected.status_code == 200 and expected.json()["provider"] == "none"
+
+    _set_retrieval_switch(api.settings, "abstain_only")
+    budget, turns, now = claude_tutor.default_budget(grounded), PrincipalTurns(grounded.principal_daily_turns), datetime.now(UTC)
+    spent, counted = budget.snapshot()["spent_today"], turns.storage.get(turns.key(api.user.user_id, now))
+    with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+        caplog.clear()  # the control's own call line
+        held = api.http.post(route, json={"message": question})
+    assert held.status_code == 200 and len(api.client.calls) == 1
+    assert held.headers["x-assistant-provider"] == "none"
+    assert _without_ids(held.json()) == _without_ids(expected.json())
+    assert budget.snapshot()["spent_today"] == spent
+    assert turns.storage.get(turns.key(api.user.user_id, now)) == counted
+    assert _call_lines(caplog) == []
+
+
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing(monkeypatch, route):
+    """Production runs with paid-request protection on (Slice A step 2): a keyed submission under the switch makes no call
+    and posts no accounting movement, after a keyed control that did."""
+    from test_provider_attempts import _test_dispatch_policy, attempt_record, submission_key
+
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderDispatchPolicy, UserAccount
+    from app.services import provider_attempts
+
+    _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(days=3))
+    monkeypatch.setattr(provider_attempts, "_cutover_observed", False)
+    # Built after the policy's environment, as the served process reads it.
+    settings = _retrieval_switch(Settings(model_egress_providers=OPEN.model_egress_providers, enforce_corpus_governance=True,
+                                          retrieval_gate=OPEN.retrieval_gate, corpus_manifest_path=OPEN.corpus_manifest_path),
+                                 "none")
+    assert settings.tutor_provider_attempts_enabled is True
+    api = _tutor_api(monkeypatch, settings)
+    with SessionLocal.begin() as db:
+        existing_cutover = provider_attempts.stored_cutover(db)
+        db.add(UserAccount(user_id=api.user.user_id, email=api.user.user_id + "@example.invalid", password_hash="unused",
+                           role="learner"))
+    try:
+        control_key = submission_key()
+        control = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": control_key})
+        assert control.status_code == 200 and control.json()["provider"] == "anthropic" and len(api.client.calls) == 1
+        assert [posting[0] for posting in attempt_record(control_key)[2]] == ["reserve", "settle"]
+
+        _set_retrieval_switch(settings, "abstain_only")
+        budget = claude_tutor.default_budget(api.service.claude_settings)
+        spent, key = budget.snapshot()["spent_today"], submission_key()
+        held = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": key})
+        assert held.status_code == 200 and held.json()["provider"] == "none" and len(api.client.calls) == 1
+        assert budget.snapshot()["spent_today"] == spent
+        assert attempt_record(key)[2] == []
+    finally:
+        if existing_cutover is None:
+            with SessionLocal.begin() as db:
+                marker = db.get(TutorProviderDispatchPolicy, 1)
+                if marker is not None:
+                    db.delete(marker)
