@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-05T00:00:50+00:00",
- "commit": "e5166b006b8cf58e606780d4a166b1926f2941d9",
+ "created_at": "2026-12-05T00:38:45+00:00",
+ "commit": "6b228c39d20d64d748b70ba4baa5866557e103e6",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -620,9 +620,11 @@
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/rollout/__init__.py": "10b52644c49a120fb3cd61d10d41a0f66b43e4d530ceaae8fb81f3f7ae97fdaa",
+   "apps/api/app/services/rollout/cohort.py": "fc075f224819d64b8425ae656a1dd50576a0bcf8e2fe64933a0e0d3cd0733c8b",
    "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
    "apps/api/app/services/rollout/schema_window.py": "972cb8d14383d76fd8cd6e67dffcd6545ac8c39df6ac00d59651f86cfc8f6647",
-   "apps/api/app/services/rollout/stages.py": "9c8993a5db3c00ac7ec2543413f68416c37b4991beb913bfac73e98136766db3",
+   "apps/api/app/services/rollout/stage_order.py": "3b5f2df16107af24cb4765a1d0cbd068324be212fa10c2c35b36bd147ce38d90",
+   "apps/api/app/services/rollout/stages.py": "2d5c375d3a55f7b6176541b8d0f31bb36666bea8f669a49eafe5cc2129d31cc9",
    "apps/api/app/services/rollout/tutor_policy.py": "ec6b059d9b1ef5e7e38aef87fd1230aace7f871b4752422627eac9eb7161acbd",
    "apps/api/app/services/security_log.py": "2cc14d3f25f27009654e190f102509ba66f0faa83cb1b7503a0c812191e9778a",
    "apps/api/app/services/sign_in_lockout.py": "9584e4ba046cb1d067c616567ffe113e7c04041db2c6f8e6138cbab3fca7ce40",
@@ -715,6 +717,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "3d086e90b5c3b3e7b9ff9c9ee59d1747a3b404ca89dcf5ee8fd6ee7873194626"
+  "sha256": "dce011ff051fb834d389ebd944d0e54aaa9eb9069b92148ce9b0f2a8b3bf4717"
  }
 }
