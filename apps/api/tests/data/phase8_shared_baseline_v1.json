@@ -5779,7 +5779,7 @@
       "test_final_worker_guard_reads_cutover_set_by_another_revision": "5d69e401feea44f4d73e6735c8f5e4916f5f7e579604727dbadf192456159a8d",
       "test_paid_reading_keeps_its_evidence_checks_and_replays_once": "ec3c68911b690d1c523f7053f9f732158667b072ff82f117f6316c52907c4b40",
       "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d",
-      "test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed": "ab803170a6bccc211b921f411191a5e53c4c69a10cf9a4dd38e3bee2193c5fb5"
+      "test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed": "74e89fc9bc978f182c64052925959fc60dc886cd59f8ab0f6c4a9806f028cf38"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",

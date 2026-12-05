@@ -214,9 +214,11 @@ def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch, r
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed(grounded_api, route):
     """A stored answer replays only while its key is unexpired. Once the replay link's expiry has passed, a retry with
-    the same key and request gets 410, without the stored body or the replay header, and runs nothing. The link
-    expires when the key's own window closes, which issued_at() refuses first, so the link's expiry is moved into the
-    past directly: that reaches claim()'s own check."""
+    the same key and request gets 410, without the stored body or the replay header, and runs nothing. The link expires
+    one window after the key's stamp or the first claim, whichever is earlier. issued_at() refuses a key whose own window
+    has closed before claim() runs, so claim()'s check is the one that refuses a retry in the gap a key stamped ahead of
+    the server clock (up to FUTURE_SKEW) leaves between the two. The link's expiry is moved into the past directly to
+    reach that check."""
     from sqlalchemy import select
 
     from app.core.db import SessionLocal
