@@ -19,6 +19,7 @@ if str(API_ROOT) not in sys.path:
 from app.core.config_package import ConfigPackageError, DEFAULT_PACKAGE_PATH, load_config_package
 from app.services.rollout.stages import SERVICES
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
+from app.services.rollout.stop_events import assess_stop_events
 from app.services.rollout.triggers import assess_soak, compare_slos, instant
 
 if __package__:
@@ -118,18 +119,21 @@ def _check_window(packet, package, scope, *, chart_only=False):
     apply_exported_alarms(chart, normalised, package, **chart_scope)
     if chart_only:
         return chart
+    stops = assess_stop_events(normalised, package, **chart_scope)
+    stopped = chart["stop_the_line"] or stops["stop_the_line"]
+    decisions = {chart["decision"], stops["decision"]}
     try:
         report = slo_report.report(lines, package, since=since, until=until, canary=scope["candidate"][0],
                                    incumbent=scope["incumbent"][0])
     except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
-        return {**refused, "cusum": chart, "stop_the_line": chart["stop_the_line"],
-                "decision": "rollback" if chart["decision"] == "rollback" else "hold"}
+        return {**refused, "cusum": chart, "stop_events": stops, "stop_the_line": stopped,
+                "decision": "rollback" if "rollback" in decisions else "hold"}
     metrics = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
     soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, **scope)
-    decisions = {metrics["decision"], soak["decision"], chart["decision"]}
+    decisions.update((metrics["decision"], soak["decision"]))
     decision = "rollback" if "rollback" in decisions else "hold" if "hold" in decisions else "pass"
-    return {"decision": decision, "promotion_authorized": False, "stop_the_line": chart["stop_the_line"],
-            "metrics": metrics, "soak": soak, "cusum": chart}
+    return {"decision": decision, "promotion_authorized": False, "stop_the_line": stopped,
+            "metrics": metrics, "soak": soak, "cusum": chart, "stop_events": stops}
 
 
 def main(argv=None):

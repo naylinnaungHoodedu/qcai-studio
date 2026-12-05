@@ -6089,6 +6089,16 @@
       "test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary": "d4e34458f983f1a99a611999e71f799b376bfc07bc3d3b1041c63ad5fc07fdc0",
       "test_a_refused_attempt_cannot_change_or_poison_later_deployment_history": "ab2ce164d7758a55cb197f6c3bff2369161dc9fd810ba81de2bd3403817d71d6",
       "test_an_unattributable_stage_cannot_be_counted_as_no_rollback": "d1301241182b9c91a5d4a31a59356ea5ad9c1ae6b422f4bfc480472277b8d8ac"
+    },
+    "test_phase12_canary_stops.py": {
+      "_line": "96cd7912b7894bcd086b6ee43393b7f299a2d2a6beb00ca2e624b17f64a6a48c",
+      "_packet": "b0f4f3fa9b5170bbcb062cfe2a9fe39199803e0c7283209d2aa4a0d9fc35b49d",
+      "_assess": "8d680517029c50795899bfc4935df4461698f85240aec134a57db244c790a330",
+      "test_a_registered_candidate_event_stops_the_line_even_with_unreported_metrics": "b2f10934d4e3c411c7172b82f204318243f294c0681d1c189289c26e3b92fd97",
+      "test_an_unrelated_event_does_not_stop_the_candidate": "4e9a4e5fa6147f58cd23e5f2f1a8f2d7533fc094055a144e1438f1be6b76f620",
+      "test_unattributed_events_hold_the_stop_check_without_confirming_a_stop": "202ff8e529888094fa4160e98fb1834921764d6c07f0f6bf7a5f38c798a014e0",
+      "test_a_confirmed_stop_survives_report_failure_and_malformed_second_event": "d2c653a562611a53c50bc2f5b60f08ccbf2363d214d77350e0b8ac1c89e9a3c9",
+      "test_repeated_cloud_log_delivery_counts_one_stop_event": "bb2d58bc99dd88e941ba3953e8983dccf19582100703a238b00cf8e34e96bc6e"
     }
   },
   "removed_on_main": [],
