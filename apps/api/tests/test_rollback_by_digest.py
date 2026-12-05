@@ -1,8 +1,9 @@
 """Rollback by digest, plan only (plan G L1772, 13.6; Phase 11 design E2, E14e, E20). Offline, on synthetic records.
 
 The plan targets the previous release's digest, corpus_version and configuration package sha256, refuses a record without
-a digest and a target whose manifest approves a withdrawn item, reads a missing withdrawals file as an empty list until
-slice 11-D, and prints its Cloud Run commands, each marked as a cloud write, without running any.
+a digest and a target whose manifest approves a withdrawn item, refuses a qcai-api plan when the withdrawals file is
+missing or not the PD-116 shape (slice 11-D: app.core.withdrawals), and prints its Cloud Run commands, each marked as a
+cloud write, without running any.
 """
 
 import importlib.util
@@ -13,6 +14,8 @@ import subprocess
 import sys
 
 import pytest
+
+from app.core.withdrawals import EMPTY_FILE_TEXT
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("rollback_by_digest", REPO_ROOT / "scripts" / "rollback_by_digest.py")
@@ -55,16 +58,23 @@ def _manifest(corpus_version: str, items: list[dict] | None = None) -> dict:
     ]}
 
 
+def _withdrawals(*entries: dict) -> dict:
+    """A PD-116 withdrawals document; each entry completed with a basis and a date (and a sha256 when absent)."""
+    return {"schema_version": "1.0", "withdrawals": [
+        {"sha256": f"{index + 7:x}" * 64, "basis": "D-16(b)", "withdrawn_on": "2026-12-05", **entry}
+        for index, entry in enumerate(entries)]}
+
+
 @pytest.fixture
 def run(capsys):
-    """Run the script on synthetic records (and a manifest and withdrawals file when given): (exit code, stdout, stderr)."""
+    """Run the script on synthetic records and a manifest when given: (exit code, stdout, stderr). The withdrawals file is
+    the given text or document, else the empty list (EMPTY_FILE_TEXT: the planner refuses a qcai-api plan without it)."""
 
     def run_script(tmp_path: Path, records: list[dict], manifest: dict | None, withdrawals=None, service: str = "qcai-api"):
         directory = _write_records(tmp_path / "records", records)
         arguments = ["--service", service, "--records", str(directory), "--withdrawals", str(tmp_path / "withdrawals.json")]
-        if withdrawals is not None:
-            text = withdrawals if isinstance(withdrawals, str) else json.dumps(withdrawals)
-            (tmp_path / "withdrawals.json").write_text(text, encoding="utf-8")
+        text = EMPTY_FILE_TEXT if withdrawals is None else withdrawals if isinstance(withdrawals, str) else json.dumps(withdrawals)
+        (tmp_path / "withdrawals.json").write_text(text, encoding="utf-8")
         if manifest is not None:
             (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             arguments += ["--manifest", str(tmp_path / "manifest.json")]
@@ -114,30 +124,53 @@ def test_refuses_a_record_without_a_digest(tmp_path, run):
 
 def test_refuses_a_target_approving_a_withdrawn_item(tmp_path, run):
     records = [_record(0), _record(1), _record(2)]
-    for withdrawals in ([{"item_id": "lesson-one-document"}], {"withdrawals": [{"sha256": "4" * 64, "reason": "D-16(b)"}]}):
-        code, out, err = run(tmp_path / str(len(str(withdrawals))), records, _manifest(CORPUS[1]), withdrawals)
+    # PD-116 entries: one matched by its item id (another sha256), one by its sha256 (a re-ingest under another id).
+    by_id = _withdrawals({"item_id": "lesson-one-document", "sha256": "6" * 64})
+    by_sha256 = _withdrawals({"item_id": "re-ingested-document", "sha256": "4" * 64})
+    for name, withdrawals in (("by-id", by_id), ("by-sha256", by_sha256)):
+        code, out, err = run(tmp_path / name, records, _manifest(CORPUS[1]), withdrawals)
         assert (code, out) == (1, "")
         assert "Rollback refused: the target's manifest approves withdrawn item(s): lesson-one-document" in err
     # A withdrawn item the target does not approve does not block it.
-    code, out, _ = run(tmp_path / "unapproved", records, _manifest(CORPUS[1]), [{"item_id": "lesson-two-video"}])
+    code, out, _ = run(tmp_path / "unapproved", records, _manifest(CORPUS[1]), _withdrawals({"item_id": "lesson-two-video"}))
     assert code == 0 and "none of the 1 listed is approved by the target manifest" in out
     # The manifest must be the target's: another corpus_version is refused, and qcai-api needs one at all.
-    code, _, err = run(tmp_path / "other", records, _manifest(CORPUS[2]), [])
+    code, _, err = run(tmp_path / "other", records, _manifest(CORPUS[2]))
     assert code == 1 and f"is not the target's '{CORPUS[1]}'" in err
-    code, _, err = run(tmp_path / "none", records, None, [])
+    code, _, err = run(tmp_path / "none", records, None)
     assert code == 1 and "qcai-api needs --manifest" in err
-    # A withdrawals file that cannot be read as withdrawals is refused, never read as empty.
-    for broken in ("{not json", json.dumps({"withdrawals": "lesson-one-document"}), json.dumps([{"reason": "no id"}]), json.dumps(["lesson-one-document"])):
-        code, _, err = run(tmp_path / f"broken{len(broken)}", records, _manifest(CORPUS[1]), broken)
-        assert code == 1 and "withdrawals" in err, broken
+    # A withdrawals file that is not the PD-116 shape is refused, never read as empty: the older bare-list and one-key
+    # forms included (one parser, app.core.withdrawals).
+    entry = _withdrawals({"item_id": "lesson-two-video"})["withdrawals"][0]
+    for broken in ("{not json", json.dumps({"withdrawals": "lesson-one-document"}), json.dumps([{"reason": "no id"}]),
+                   json.dumps(["lesson-one-document"]), json.dumps([entry]), json.dumps({"withdrawals": [entry]}),
+                   json.dumps({"schema_version": "1.0", "withdrawals": [{"item_id": "lesson-one-document"}]}),
+                   json.dumps({"schema_version": "1.0", "withdrawals": [{"sha256": "4" * 64, "reason": "D-16(b)"}]})):
+        code, out, err = run(tmp_path / f"broken{len(broken)}", records, _manifest(CORPUS[1]), broken)
+        assert (code, out) == (1, "") and "a qcai-api rollback needs the withdrawals list" in err, broken
 
 
-def test_missing_withdrawals_file_is_an_empty_list(tmp_path, run):
-    assert not (REPO_ROOT / "corpus" / "public" / "withdrawals.json").exists(), "slice 11-D adds the file; update this test then"
-    assert rollback.load_withdrawals(tmp_path / "absent.json") == []
+def test_a_missing_withdrawals_file_refuses_an_api_plan(tmp_path, run, capsys):
+    # Slice 11-D adds the committed file (SC-11D-6): it exists, parses empty and is the planner's default.
     assert rollback.DEFAULT_WITHDRAWALS == REPO_ROOT / "corpus" / "public" / "withdrawals.json"
+    assert rollback.load_withdrawals(rollback.DEFAULT_WITHDRAWALS) == []
     code, out, _ = run(tmp_path, [_record(0), _record(1), _record(2)], _manifest(CORPUS[1]))
     assert code == 0 and "none of the 0 listed is approved by the target manifest" in out
+    # A missing file is no longer an empty list: a qcai-api plan is refused with no plan printed.
+    with pytest.raises(rollback.RollbackRefused, match="a qcai-api rollback needs the withdrawals list"):
+        rollback.load_withdrawals(tmp_path / "absent.json")
+    directory = _write_records(tmp_path / "missing" / "records", [_record(0), _record(1), _record(2)])
+    (tmp_path / "missing" / "manifest.json").write_text(json.dumps(_manifest(CORPUS[1])), encoding="utf-8")
+    common = ["--records", str(directory), "--withdrawals", str(tmp_path / "missing" / "absent.json")]
+    code = rollback.main(["--service", "qcai-api", "--manifest", str(tmp_path / "missing" / "manifest.json"), *common])
+    captured = capsys.readouterr()
+    assert (code, captured.out) == (1, "") and "a qcai-api rollback needs the withdrawals list" in captured.err
+    # A qcai-frontend plan never reads the list: it runs with no file (and with a broken one).
+    code = rollback.main(["--service", "qcai-frontend", *common])
+    captured = capsys.readouterr()
+    assert (code, captured.err) == (0, "") and captured.out.startswith("Rollback plan for qcai-frontend")
+    (tmp_path / "missing" / "absent.json").write_text("{not json", encoding="utf-8")
+    assert rollback.main(["--service", "qcai-frontend", *common]) == 0
 
 
 def test_plan_prints_but_never_runs_a_write_verb(tmp_path, monkeypatch, run):

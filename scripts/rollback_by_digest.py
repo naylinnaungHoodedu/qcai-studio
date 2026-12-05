@@ -39,9 +39,10 @@ It refuses (exit 1, nothing printed as a plan) when:
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
     `git show <commit>:corpus/public/manifest.json`) has a corpus_version other than the one the target record names;
   - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
-    corpus/public/withdrawals.json (design E14e: a withdrawn item is never served again, whatever a manifest names). The
-    list arrives with slice 11-D; until then a missing file is an empty list. A file that cannot be read as a list of
-    withdrawals is refused, never treated as empty.
+    corpus/public/withdrawals.json by its id or its sha256 (design E14e: a withdrawn item is never served again,
+    whatever a manifest names). The list is read with app.core.withdrawals, the one parser every reader uses (slice
+    11-D, PD-116): a missing, unreadable or malformed file refuses a qcai-api plan, never reads as empty, and the older
+    bare-list and one-key forms are refused. A qcai-frontend plan never reads the list (its plan needs no manifest).
 Rollback order: the API first, then the frontend (deployment.md, Phase 4).
 For qcai-api, a target whose record names no asset_source (every record before V-1, and a V-1 image always reports it)
 is a pre-V-1 image, which refuses ASSET_SOURCE=mount at start-up in every environment. Step 1 (`gcloud run deploy --image`)
@@ -61,6 +62,12 @@ import re
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+API_ROOT = REPO_ROOT / "apps" / "api"
+if str(API_ROOT) not in sys.path:
+    sys.path.insert(0, str(API_ROOT))
+
+from app.core.withdrawals import WithdrawalsError, load_withdrawals_file  # noqa: E402  (standard library only)
+
 DEFAULT_RECORDS = REPO_ROOT / "deploy" / "records"
 DEFAULT_WITHDRAWALS = REPO_ROOT / "corpus" / "public" / "withdrawals.json"
 DEFAULT_PROJECT = "naylinnaung"
@@ -308,20 +315,13 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
 
 
 def load_withdrawals(path: Path) -> list[dict]:
-    """corpus/public/withdrawals.json: a list of {"item_id": ..., "sha256": ...} entries (at least one of the two), or an
-    object holding that list under "withdrawals". Missing: an empty list until slice 11-D adds the file."""
-    if not path.exists():
-        return []
+    """The entries of corpus/public/withdrawals.json, read with app.core.withdrawals (PD-116: {"schema_version": "1.x",
+    "withdrawals": [...]}, each entry exactly item_id, sha256, basis and withdrawn_on). A missing, unreadable or
+    malformed file is refused: a qcai-api rollback needs the withdrawals list (slice 11-D; never an empty list)."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise RollbackRefused(f"{path.name} cannot be read ({type(error).__name__}); a rollback needs the withdrawals list") from error
-    entries = payload.get("withdrawals") if isinstance(payload, dict) else payload
-    if not isinstance(entries, list) or not all(
-        isinstance(entry, dict) and any(isinstance(entry.get(key), str) and entry[key] for key in ("item_id", "sha256")) for entry in entries
-    ):
-        raise RollbackRefused(f"{path.name} is not a list of withdrawals (each with an item_id or a sha256)")
-    return entries
+        return load_withdrawals_file(path)
+    except WithdrawalsError as error:
+        raise RollbackRefused(f"{path.name}: {error}; a qcai-api rollback needs the withdrawals list") from error
 
 
 def approved_items(manifest: dict) -> list[dict]:
@@ -460,7 +460,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest else None
-        lines = plan(load_records(args.records), args.service, manifest, load_withdrawals(args.withdrawals), args.project, args.region)
+        # Only a qcai-api plan reads the list (its manifest check); a qcai-frontend plan never does.
+        withdrawals = load_withdrawals(args.withdrawals) if args.service == "qcai-api" else []
+        lines = plan(load_records(args.records), args.service, manifest, withdrawals, args.project, args.region)
     except RollbackRefused as refusal:
         print(f"Rollback refused: {refusal}", file=sys.stderr)
         return 1

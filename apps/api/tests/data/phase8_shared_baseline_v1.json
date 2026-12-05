@@ -4819,7 +4819,7 @@
       "SLICE_A_RECORDS": "230a5a25530df4a60aa5675dda083411a0440a06e601470ec200a4f232b847bd",
       "SLICE_A_STEPS": "a8617cb23aa78aebd18ab3af6e6bb7dbf5f11295e5c6b433b0cb06e464509beb",
       "API_REVISION": "b34017a6915fc4a9dc8e25e4f77863567f00860fad5059d9bf3ea4498b9b99fd",
-      "test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover": "0d78df3499715de87e9b78c866583cf3d53463623e6c60183be3947ac563ec6d",
+      "test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover": "c7636ce967526e8f694039e07bd6e2105069300ea61ec2e394b90ffacfe07c61",
       "_api_release": "8b4cabba52bf463ab7d713f7fcdcbd97046c050b3e2db6422bf0b8ed6afd9af4",
       "PAID_DISPATCH_HISTORIES": "4912f1b12c65512e775dea3c13392398122987db91a6f50baf0d9d9457931c18",
       "test_api_rollback_needs_one_verified_submission_mode_and_no_settings_only_revision": "bb736c5e68374faff997ad84466ca7d5461d38d54caec6d85214a10ab360aefc",
@@ -4892,14 +4892,15 @@
       "_record": "2565bded487e4440573c21292409edce3115c8e506f8b40fa36ed423a96fe3f0",
       "_write_records": "ce063eb04b2e7a9d6a5154c95871619a901979119243175f957f5fc041e2d1f2",
       "_manifest": "ae227af7b4f290316a652b18d7807e678e9a970d69a33a37e484609bcb8f3769",
-      "run": "b14e38257031c6b71f0031818051d7a22b0f4e132ef1fbf41f3f3a17b7cbc773",
+      "run": "2b29e32365e745a1ccb6c0428be0df9171a142b79e5990bb7328d7f0464a0fab",
       "test_targets_the_previous_record": "5fc93c773eb7652ae96e4eba5d3a8450e280e91af93f0e1fe10fae9a4ed07858",
       "test_refuses_a_record_without_a_digest": "884b60454c8ce624db54bc8e09ed60d2b341056ce6457ed495bef4dcc15beee1",
-      "test_refuses_a_target_approving_a_withdrawn_item": "471ec60065d86b69723374aa266664a533372efed9f29cf1ad7af81e198fdba2",
-      "test_missing_withdrawals_file_is_an_empty_list": "6419ec7150673d77248d3f034f0dbc2a57695d2df487e35ba58b4b4f8754f7bd",
+      "test_refuses_a_target_approving_a_withdrawn_item": "37c3402b10660bc68f3f5bc54f6f7e12515da2bbe621419cbad7395dc1d32548",
       "test_plan_prints_but_never_runs_a_write_verb": "2e3444a4bda2f64e434670c41531992f15927a72159230e7d2ad1e755b7f3a02",
       "test_a_pre_v1_api_target_resets_asset_source_before_the_digest_deploy": "ed0ce3321106b990db785baa2fae31802c954879ea6ff8757c34668acfcfc5f3",
-      "test_deployment_records_keep_asset_source_for_the_rollback_plan": "d0f357df92eb4a73c6511a4d9925285926b900145a0eb244df0b8d1b09b6c96c"
+      "test_deployment_records_keep_asset_source_for_the_rollback_plan": "d0f357df92eb4a73c6511a4d9925285926b900145a0eb244df0b8d1b09b6c96c",
+      "_withdrawals": "b949a2cce9beacb9f5e209e640240bf36fb297bde114a48eacc7b0aebc0cd7c5",
+      "test_a_missing_withdrawals_file_refuses_an_api_plan": "7dbdd432e0811dadb81a2e61c248aeac14d12ccf6c223d9345cb5dc531675efb"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5862,6 +5863,22 @@
       "test_a_member_larger_than_the_bound_is_a_finding": "2da7b51d2d6f186798ef88a421d8658c39eca9a5e209d57696e7b39aed820431",
       "test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails": "7a2858f92602bb003351b7ac7aa6a54a63e839ee95f57463066d8f6d99ad5254",
       "test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it": "2b14855de1f3a23f26716d6779e1ba50337ebd53c1b4d74356489f1af9801f8d"
+    },
+    "test_phase11_media_delivery.py": {
+      "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
+      "COMMITTED": "aa6110e229b4c5f218ddd2d9060c3f3b989bdb0ce2dcf3e5b614e0e3a4341599",
+      "SHA_A": "ce176f627c9af712a1b710aefc161ac0e69a4d38fc8629ebad264f0aa4524f1f",
+      "SHA_B": "8fea7a0695d9d885bcc8c7fc1d702372e55de12e6f0fca537af6f0281a38c878",
+      "_entry": "bd1664d83fc55ea3fc8e756f02b1fa582255bd8dd14a375a9df0ec92f88b83e8",
+      "_document": "b05040ad5403b555bdb254314587616f18c6cf06f108cbb73556943530ee356b",
+      "test_the_committed_withdrawals_file_is_valid_and_empty": "fa46a1d1414d4848c25818aa7083643b8af8bc16faf05b7d02696038f166a4c2",
+      "test_a_valid_entry_parses_and_an_item_is_listed_by_its_id_or_its_sha256": "98cf9edfea2ca3de32dcda7153571ca10fdc90188ceb1d6f75a6da21512b74f6",
+      "_without": "1a0a867b2dcefecf4c2f82a6ea35e20be7b65446ef16bc8b034be3a40212d7ea",
+      "BROKEN": "fc6922a9ad81fed9fbde432995f88fb9a68ba1ac91919ad9de38c32325ca3dfa",
+      "test_each_schema_case_is_refused_never_read_as_empty": "7b9a937bb7ad0e146929c16c4825f2483ae0bd49ebd3add5b53eb9a044ece6b4",
+      "test_a_missing_or_unreadable_file_is_refused": "166857510b1e1e7b80db99c91a4a8dfb3993ef6b4accb0fefdf1dd81b4b90bc2",
+      "test_withdrawals_path_is_code_relative_in_a_checkout_and_in_the_image_layout": "cc0fdc7997d64c3069bade0cbafa59a48783991824d4125d5cad68fd910ce89c",
+      "test_the_parser_uses_the_standard_library_only": "e1ae0d5cba0125772de1adbf8814c1603177dec9e408f7a6e573ddc3011f999a"
     }
   },
   "removed_on_main": [],
