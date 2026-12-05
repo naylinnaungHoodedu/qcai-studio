@@ -1779,8 +1779,9 @@ def test_no_served_media_text_names_the_2026_video(monkeypatch):
 def _strategy_problems_11b(strategy: str, declared: dict[str, set[str]]) -> list[str]:
     """The 11-B new-test table against the three modules' declarations: each module's row names its tests once, with
     their count, and each is declared; a declared test the row does not name is a later slice's, named in that slice's
-    own subsection of the strategy (D6-04)."""
-    table = _strategy_11b(strategy).split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
+    own subsection of the strategy (D6-04). The sentence after the table gives their total, which is the rows' sum."""
+    section = _strategy_11b(strategy)
+    table = section.split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
     later = "\n".join(part for part in re.split(r"(?m)^### ", strategy) if part.startswith("Slice 11-") and not part.startswith("Slice 11-B:"))
     rows = {}
     for line in table.splitlines():
@@ -1794,6 +1795,10 @@ def _strategy_problems_11b(strategy: str, declared: dict[str, set[str]]) -> list
         unnamed = sorted(name for name in declared[module] - set(named) if f"`{name}`" not in later)
         if missing or unnamed or count != len(named) or len(named) != len(set(named)):
             problems.append(f"{module}: count {count} for {len(named)} names; not declared {missing}; named by no slice {unnamed}")
+    total = re.findall(r"(\d+) new test functions of slice 11-B in three new API modules", section)
+    counted = sum(count for count, _ in rows.values())
+    if total != [str(counted)]:
+        problems.append(f"the total says {total} for {counted} in the rows")
     return problems
 
 
@@ -1815,7 +1820,11 @@ def test_the_strategy_names_every_11b_test_and_mutation_check():
                                                "| 1 | `x` | `test_added_by_a_later_slice` |\n\n**Exit gate.**", 1)
     assert later != strategy and _strategy_problems_11b(later, planted) == []
     assert _strategy_problems_11b(strategy, {**declared, first: set(sorted(declared[first])[1:])})
-    mutations = _strategy_11b(strategy).split("**Mutation checks of slice 11-B**", 1)[1]
+    # Control: a total that is not the rows' sum is found (D6 added three tests and the total stayed at 125).
+    total = re.search(r"\d+(?= new test functions of slice 11-B in three new API modules)", strategy)
+    stale = strategy[:total.start()] + str(int(total.group()) - 3) + strategy[total.end():]
+    assert _strategy_problems_11b(stale, declared)
+    mutations =_strategy_11b(strategy).split("**Mutation checks of slice 11-B**", 1)[1]
     commits = re.findall(r"^\| (C\d+|R75-\d\d|D\d-\d\d) \|", mutations, flags=re.MULTILINE)
     assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02", "D2-01",
                        "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08", "D6-01", "D6-02", "D6-03", "D6-04"], commits

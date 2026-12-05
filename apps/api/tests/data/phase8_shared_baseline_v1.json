@@ -5974,7 +5974,7 @@
       "test_every_11b_changed_file_is_in_the_design_list_or_has_an_sc_row": "d4c48a0e4f908bd3d9da56e168c71411f5037acd10446b2b2826d3c06846afa6",
       "test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones": "1f42e7d60623552002bc75ce98d239b88bec57cf91d4314ddace09f59f8138a2",
       "test_no_served_media_text_names_the_2026_video": "0d6d1a8decbf2f274a6c0c5724b9bf3fd3ec47a7578b5f7995b3161be5c1406c",
-      "test_the_strategy_names_every_11b_test_and_mutation_check": "8e359ed34f264541ffdcfda728f5b375e73451148b752480fd26393c5fdfec2d",
+      "test_the_strategy_names_every_11b_test_and_mutation_check": "3a7eeafb9aa841a6cc4bc21d116a48fa6ed256405a09b05c3b4a6994f65e3267",
       "_claims_11b": "9c2dea98dc3d28c2e832a6eebba1562b271727305a996106a452ed40cb3a22d8",
       "UNNUMBERED_11B": "cd09bac095022db71058180d2e9bd1615d90e902691825e83efb67beef2509f9",
       "WRITTEN_FORMS": "c7ea50c7afdfb4f6d89bb6f97848136fc1d2aa775e1b58f145ebfe56f6a8c6fc",
@@ -6028,7 +6028,7 @@
       "test_every_11b_record_leaves_ac_11_3_and_ac_11_4_pending": "dda2a6f10678db20636a1aefc684c847c05e1e267ac035d9ae1bd32f29f44e61",
       "test_a_later_slice_s_text_in_a_shared_file_is_not_read_as_11b_s": "87bb299ab911ec450c4724427e743039c30ed50d931c908db1bfbca4ef1a957b",
       "_served_bodies_11b": "29e86bdd486136264d82c37505e4859d3dbcfd5ba6755d07ad7d6bc739a77b2e",
-      "_strategy_problems_11b": "e18aa90ff55183fc886fce9f1b14f75be5eca12e08ba16c6132daeea0d799903"
+      "_strategy_problems_11b": "77aea968ccf5b899695c630bb52f660bdd059da5a3d9de1adb37f4e41d498222"
     },
     "test_phase11_transcripts.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
