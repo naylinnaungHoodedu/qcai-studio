@@ -88,16 +88,20 @@ def test_phase12_loading_the_schema_rehearsal_does_not_bind_an_application_datab
     from pathlib import Path
     import subprocess
     import sys
+    from scripts.phase12_harness_db import in_memory_child_environment
 
     path = Path(__file__).resolve()
     check = (
         "import runpy, sys\n"
         "sys.path[:0] = sys.argv[2:]\n"
+        "from phase12_harness_db import prepare_or_exit\n"
+        "prepare_or_exit()\n"
         "runpy.run_path(sys.argv[1])\n"
         "assert 'app.core.db' not in sys.modules, 'database bound before pytest selected its disposable database'\n"
     )
-    environment = {**os.environ, "DATABASE_URL": "sqlite:///:memory:", "TEST_DATABASE_URL": "sqlite:///:memory:"}
-    result = subprocess.run([sys.executable, "-I", "-B", "-c", check, str(path), str(path.parent), str(path.parents[1])],
+    environment = in_memory_child_environment(os.environ)
+    scripts = path.parents[3] / "scripts"
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", check, str(path), str(path.parent), str(path.parents[1]), str(scripts)],
                             cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr[-500:]
 

@@ -95,11 +95,14 @@ def test_phase12_rollout_modules_register_no_new_tables_in_a_fresh_interpreter(t
     import os
     import subprocess
     from textwrap import dedent
+    from scripts.phase12_harness_db import in_memory_child_environment
 
     api = Path(__file__).resolve().parents[1]
     check = dedent("""
         import importlib, pkgutil, sys
-        sys.path.insert(0, sys.argv[1])
+        sys.path[:0] = sys.argv[1:]
+        from phase12_harness_db import prepare_or_exit
+        prepare_or_exit()
         from sqlalchemy import Table, event
         from sqlalchemy.engine import Engine
         from app import db_models
@@ -117,7 +120,7 @@ def test_phase12_rollout_modules_register_no_new_tables_in_a_fresh_interpreter(t
         assert cohort_observation("development", "on", "opted-in")["product_opt_in"]
         assert set(Base.metadata.tables) == known
     """)
-    environment = {**os.environ, "DATABASE_URL": "sqlite:///:memory:", "TEST_DATABASE_URL": "sqlite:///:memory:"}
-    proc = subprocess.run([sys.executable, "-I", "-B", "-c", check, str(api)], cwd=tmp_path,
+    environment = in_memory_child_environment(os.environ)
+    proc = subprocess.run([sys.executable, "-I", "-B", "-c", check, str(api), str(api.parents[1] / "scripts")], cwd=tmp_path,
                           env=environment, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr[-500:]

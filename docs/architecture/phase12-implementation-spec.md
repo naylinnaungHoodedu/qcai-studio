@@ -255,6 +255,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_stage_order.py` replays both service histories, validates release identity and traffic, and checks holds, retries and rollback through the offline CLI. `apps/api/tests/test_phase12_cohort.py` tests all development fixture combinations and nondevelopment holds, refuses extra fields and verifies that cohort evaluation and rollout module imports neither register tables nor issue SQL.
 
+`apps/api/tests/test_phase12_harness_database.py` runs the standalone entry points in fresh interpreters. It inspects both database variables at the first application import, requires an earlier refusal for repository targets, and covers linked worktrees, path aliases and isolated children on PostgreSQL test legs. Standalone fixture and mutation programs must call `scripts/phase12_harness_db.py`'s preparation function before importing the app. Use memory or a validated file in the designated scratch directory. Validate both incoming URLs before selecting a default.
+
 ### 13.3 Changes to existing tests
 
 `test_configuration_overrides.py` extends the existing `REFUSED_RELAXATIONS` cases for the five new active rollout values. The original Phase 8 pin for this traced declaration remains intact. The test set for the security-event registry checks each emitted key. The cloud-write classifier has one permitted tuple addition for planner script names; its exact delta must be shown before committing it.
@@ -348,6 +350,10 @@ These are design requirements. Evidence of their implementation and of operator 
 ## 17. Verification, work order and exit
 
 ### 17.1 Current evidence
+
+**Local database incident, 2026-12-04 23:57:52 UTC.** The first schema-window mutation runner imported an application helper before pytest selected the disposable database. The application engine consequently opened the existing, git-ignored `apps/api/qcai_dev.db` in the Phase 12 checkout. The shared gateway fixture issued deletes against the budget-day, budget-window and stop tables. The number of pre-existing rows affected is unknown. The deliberately renamed test column was in the disposable database. The lead accepted the incident as local only on 2026-12-05. Production and Cloud SQL were uninvolved; the local environment held no provider key. The developer database was left in place as untrusted state and supplies no budget or stop evidence.
+
+The corrected runner binds its database before the first application import. Repository-backed SQLite URLs now stop standalone Phase 12 harnesses before application code loads, including when the unsafe path is supplied only through `TEST_DATABASE_URL`. Both checkout CLIs, the test child processes, and the five local mutation harnesses use the shared bootstrap. The Phase 12 launcher also preflights inherited validators before starting them. Removing the `DATABASE_URL` assignment failed two first-import regressions. Disabling repository detection failed four refusal cases inside permitted scratch storage. The existing file's write timestamp was checked during subsequent runs.
 
 On 4 December 2026 at integration merge `b57099ad`, the 11-A dry-run bump controls and the Phase 8 declaration guard passed eight cases. The offline supply-chain pin check reported zero problems and Alembic reported one head. These are inherited checks. The full Phase 12 checklist at this branch head is pending the required local environment rebuild. No production acceptance criterion is evidenced by these results.
 

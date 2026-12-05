@@ -5934,7 +5934,7 @@
       "test_phase12_incumbent_table_and_column_projection_is_frozen": "2a063bf64cb1d065b52162878f1b75731ade64fea370b64e3aa62a14dcbe9156",
       "test_phase12_incumbent_reads_and_writes_survive_the_real_forward_migration": "3a60880d8529d3d91b35774614dc71621ed109520424434caa576cd293b75cf4",
       "test_phase12_old_writer_omits_new_columns_after_a_checked_expansion": "cd74f0085f328cf206fde27c0e3d0672b7d66d8c455af4fd418eee3c47f918b4",
-      "test_phase12_loading_the_schema_rehearsal_does_not_bind_an_application_database": "4600e08dbc4e45ef353d007513c4daaf86cdae4b4227bf3bf57bf839e771a098"
+      "test_phase12_loading_the_schema_rehearsal_does_not_bind_an_application_database": "e5c80e1b2b23642df924c52a90dcd65b286be945f87f6315d3449b1876bf32be"
     },
     "test_phase12_schema_window.py": {
       "_revision": "22a7aa03bf09522cb3038196468844787853784e6920bc7b99143ce4a92395ff",
@@ -5981,7 +5981,23 @@
       "test_phase12_cohort_history_refuses_extraneous_fields_in_every_outcome": "cb7ed91ce6a74d03b367368469681d3dac1dcae839bd37387d438728c6d86e18",
       "test_phase12_stage_cli_offers_only_a_synthetic_cohort_and_keeps_it_separate_from_history": "8d3a2fd4077de6b6ab14abf12188cb91b9f26c76068dd497070604385a3cff55",
       "test_phase12_cohort_component_cannot_import_consent_or_write_any_table": "996b792d549efe01671139c988a40b518d6f03b9ea3902b85ac44eb46af35674",
-      "test_phase12_rollout_modules_register_no_new_tables_in_a_fresh_interpreter": "afbf3bfc202d178cb7b2d1f422863231ed575d4574ed7b2f3e3ffd21f517c939"
+      "test_phase12_rollout_modules_register_no_new_tables_in_a_fresh_interpreter": "9008666db381967da15b0fddb0995d3f56bbf9b819a6b3a9d47d322e17be41f4"
+    },
+    "test_phase12_harness_database.py": {
+      "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
+      "SCRIPTS": "1e0f5a295e4241d9330fe57c14b29bbbf2bcd3de2b0818634e0e10a63d5eb5e6",
+      "ENTRY_POINTS": "91aee470d00a6dd5dd1294c10300f9f0b561d4059bd79a3987a2607d228e0c00",
+      "MEMORY": "7cdc45a6449f6899551c459fb09886d9567be4c3975a6fec42743695dacef518",
+      "_url": "ef5ab4e9053f48f106e634d4e0ed9adbe4aa6c036fb8f9e1598eecf1871c8b47",
+      "_probe_cli": "756561d9c3df1a35bf4adc0a75e8b940c8b11439a574074fb933a93a0f6260ed",
+      "test_phase12_standalone_entry_selects_scratch_and_refuses_checkout_before_any_app_import": "199e045db3d185e9f31dca5bda9c0c94413813513d55321a1766b4481e08b6fe",
+      "test_phase12_harness_rejects_unsafe_paths_without_opening_them": "10a88a45dc0cb4e2832ae919b7dae8b486daa45b951817aa2072e1baebc11f25",
+      "test_phase12_harness_accepts_memory_and_canonical_disposable_files": "c62f68b8d24f21ce7ba8f10588990e8dffb99a8623467163c25f311b02ba9dbe",
+      "test_phase12_guard_refuses_to_run_after_application_import": "e9f2fb48ade1ca960cb3fa75cf2417054dcaa10c077bc5ef79c2935dcd926120",
+      "test_phase12_harness_resolves_a_scratch_alias_before_selecting_the_database": "295d7119b8b73f9857f869f650cdeb0c840c0980f4fce1dceae1168815ef4483",
+      "test_phase12_harness_refuses_a_scratch_wal_linked_to_another_file": "557f9fa10f57b8a6fbc23f17e984b1b92bd2c4617b4c5d419fe72fe7b29c940c",
+      "test_phase12_child_uses_memory_on_postgres_legs_and_never_masks_a_repository_target": "9655fefd014e67385c732a8de271dd224b690647d123dbc764a822b2b05085b1",
+      "test_phase12_each_standalone_rollout_entry_has_a_fresh_process_database_probe": "bfb05d7db15ba0904dd3eda72268637d1d61968562fe557b68b5cab3ba9b41c6"
     }
   },
   "removed_on_main": [],
