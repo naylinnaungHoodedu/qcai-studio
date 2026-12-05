@@ -22,3 +22,19 @@ test("the arena panel deletes the old browser-chosen player id and reads its own
   assert.match(ARENA_PANEL_SOURCE, /queryFn: fetchOwnArenaProfile/);
   assert.doesNotMatch(ARENA_PANEL_SOURCE, /player_id/);
 });
+
+// PR #76: the server voids a ranked match that ended before it reached both players and queues the learner again,
+// so a queue status can follow a challenge. The panel then drops the abandoned match.
+test("a queue status clears the abandoned match's challenge and clock", () => {
+  const handler = ARENA_PANEL_SOURCE.match(/if \(message\.type === "queue_status"\) \{([\s\S]*?)\r?\n {6}\}/)?.[1] ?? "";
+  for (const reset of [
+    "setChallenge(null);",
+    "setRoundResult(null);",
+    "setPlayers([]);",
+    "setRoundStartedAt(null);",
+    "setRoundDurationSeconds(0);",
+    'setPendingAnswer("");',
+  ]) {
+    assert.ok(handler.includes(reset), reset);
+  }
+});
