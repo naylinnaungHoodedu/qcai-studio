@@ -299,11 +299,15 @@ def _token(inventory: dict, value: str, index: int = SYNTHESIS) -> dict:
 def test_the_committed_inventory_is_current_and_lists_582_tokens(fidelity, committed_inventory, capsys):
     fresh = fidelity.compute_inventory()
     assert {key: value for key, value in committed_inventory.items() if key != "changes"} == fresh
-    assert committed_inventory["changes"] == [{"authority": "PD-100", "created": 582}]
+    # Created by PD-100 at 582; the R75-01 correction (a figure without a leading zero, scientific notation) recorded by
+    # PD-100 too: one misread "1.1" became the scientific "1e-1" and its paragraph's other token moved identity.
+    assert committed_inventory["changes"] == [{"authority": "PD-100", "created": 582}, {"authority": "PD-100", "identities": [
+        "1:31e02ee04dce5b0b", "1:bd7159b3ed1ca8e6", "1:0fc2fb783eb60007", "1:b301834c5e9b0186", "field:counts",
+        "field:definitions", "field:not_drift"]}]
     counts = fresh["counts"]
     # Measured by the checker's own reader (P-3), never typed from the plan: 582 tokens, 12 dotted, 4 signed, 2 worded
-    # percents, 23 thousands; 10 registered (5 number cells and 5 statement slots), the 2 External Dice cells.
-    assert counts["tokens"] == 582 and counts["by_form"] == {"decimal": 402, "percent": 145, "thousands": 23, "dotted": 12}
+    # percents, 23 thousands, 1 scientific; 10 registered (5 number cells and 5 statement slots), the 2 External Dice cells.
+    assert counts["tokens"] == 582 and counts["by_form"] == {"decimal": 401, "percent": 145, "thousands": 23, "dotted": 12, "scientific": 1}
     assert counts["signed"] == 4 and counts["worded_percent"] == 2 and counts["images"] == 277 and counts["documents"] == 12
     assert counts["by_status"] == {"registered_match": 10, "known_mismatch_candidate": 2, "unverified": 570}
     assert counts["numeric_candidate_cells"] == 2 and counts["text_candidates"] == 1
@@ -638,8 +642,8 @@ def test_write_inventory_appends_the_authority_and_the_changed_identities(fideli
         fidelity.write_inventory(edited, path, "the owner")
     assert fidelity.write_inventory(edited, path, "P2-12-D-16")[0] == fidelity.EXIT_OK
     written = fidelity.load_inventory(path.read_text(encoding="utf-8"), "written")
-    assert written["changes"][0] == committed_inventory["changes"][0]
-    assert written["changes"][1] == {"authority": "P2-12-D-16", "identities": fidelity.inventory_differences(committed_inventory, edited)}
+    assert written["changes"][:-1] == committed_inventory["changes"]
+    assert written["changes"][-1] == {"authority": "P2-12-D-16", "identities": fidelity.inventory_differences(committed_inventory, edited)}
     assert _gate(fidelity, edited, path)[0] == fidelity.EXIT_OK
     assert fidelity.write_inventory(edited, path, "P2-12-D-16") == (fidelity.EXIT_OK, "numeric inventory unchanged: nothing appended")
 
@@ -777,6 +781,84 @@ def test_a_change_since_the_base_needs_a_changes_entry_naming_it(fidelity, commi
 ])
 def test_the_pd_100_token(fidelity, text, listed):
     assert [(value, form) for _, _, value, form in fidelity.listed_tokens(text)] == listed
+
+
+# R75-01 (Codex review of b4ed56e): a figure without a leading zero was read as a bare integer, so ".828" changed to
+# ".831" passed the gate and ".5%" was listed as "5%". Every form an author can write is either read exactly here or a
+# stated blind spot: the inventory's not_drift names it (and DI-179 lists it), so nothing is left silently unread.
+WRITTEN_FORMS = {
+    # form: (text, listed (value, form) pairs, the not_drift words that state what is not read, or None)
+    "no leading zero": ("The score was .828.", [(".828", "decimal")], None),
+    "signed, with or without percent": ("-.5, +.25, .5% and -.5% and −.5 percent",
+                                        [("-.5", "decimal"), ("+.25", "decimal"), (".5%", "percent"), ("-.5%", "percent"),
+                                         ("−.5 percent", "percent")], None),
+    "U+2212 minus": ("−0.5 and (−3.25%)", [("−0.5", "decimal"), ("−3.25%", "percent")], None),
+    "plus sign": ("(+1) and +0.25", [("+0.25", "decimal")], None),
+    "thousands separators": ("1,121 and 1,121.5 of 2,520", [("1,121", "thousands"), ("1,121.5", "thousands"), ("2,520", "thousands")], None),
+    "scientific notation": ("1e-3, 1.2E+5, -2.5e−4 and .5e3", [("1e-3", "scientific"), ("1.2E+5", "scientific"),
+                                                                   ("-2.5e−4", "scientific"), (".5e3", "scientific")], None),
+    "a hash or an id is not scientific": ("commit 0ed7947a8b89e46156cd01, id ad77e09d3060 and key ab12e3 here", [], None),
+    "trailing full stop": ("It was 0.5. Then .5.", [("0.5", "decimal"), (".5", "decimal")], None),
+    "a quote or $ that opens a figure": ('costs $.50 and ".5" and \'.25\'', [(".50", "decimal"), (".5", "decimal"), (".25", "decimal")], None),
+    "glued footnote": ("0.828.1 and .828.1", [("0.828.1", "dotted"), (".828.1", "dotted")], None),
+    "approximation outside the token": ("~0.5 and ±0.5 and <0.05", [("0.5", "decimal"), ("0.5", "decimal"), ("0.05", "decimal")], "+/-, ~"),
+    "en-dash range of decimals": ("0.3–0.5", [("0.3", "decimal"), ("0.5", "decimal")], None),
+    "en-dash range of integers": ("3–5 and 3-5", [], "a range's integer ends"),
+    "en dash as a minus": ("fell –0.5", [("0.5", "decimal")], "an en or em dash used as a minus"),
+    "units and letters": ("0.5nm, 1.5x, 5nm, 10x and Q1", [("0.5", "decimal"), ("1.5", "decimal")], "(5nm, 10x, Q1)"),
+    "superscript exponent": ("10⁻³ and 10^-3", [], "a caret or superscript exponent"),
+    "fractions": ("½ and 3/4", [], "fractions"),
+    "decimal comma": ("0,5", [], "a decimal comma (0,5)"),
+    "thousands separated by spaces": ("1 121", [], "thousands separated by spaces"),
+    "digits after a full stop": ('(DLA).5, "head".22, $x$.13, 50%.3, [12].4, Fig.3 and ….5', [("50%", "percent")],
+                                 "the digits after a full stop"),
+}
+
+
+@pytest.mark.parametrize("form", sorted(WRITTEN_FORMS))
+def test_every_written_form_is_read_exactly_or_a_stated_blind_spot(fidelity, form):
+    text, listed, stated = WRITTEN_FORMS[form]
+    assert [(value, kind) for _, _, value, kind in fidelity.listed_tokens(text)] == listed, form
+    # Masking and counting use the same matcher: each listed token is "#" in the context and no listed digit is counted.
+    assert fidelity.masked(text).count("#") == len(listed)
+    if stated is not None:
+        assert any(stated in item for item in fidelity.NOT_DRIFT), form
+
+
+@pytest.mark.parametrize("where", ["body", "cell"])
+def test_a_figure_without_a_leading_zero_is_listed_and_its_change_is_exit_8(fidelity, tmp_path, where):
+    def inventory(figure: str) -> dict:
+        document = _document()
+        if where == "body":
+            document.paragraphs[3]._p.addnext(_paragraph(f"The score was {figure}."))
+        else:
+            document.tables[1].rows[1].cells[1].text = figure
+        return _inventory(fidelity, tmp_path, document)
+
+    before, after = inventory(".828"), inventory(".831")
+    assert (_token(before, ".828")["form"], _token(before, ".828")["kind"]) == ("decimal", where)
+    committed = tmp_path / "numeric_inventory_v1.json"
+    fidelity.write_inventory(before, committed, "PD-100")
+    code, message = _gate(fidelity, after, committed)
+    assert code == fidelity.EXIT_INVENTORY and _token(after, ".831")["id"] in message
+
+
+def test_a_dot_after_an_inline_drawing_is_a_full_stop_but_one_in_a_hidden_run_is_not(fidelity, tmp_path):
+    # The 28 citation numbers glued after an equation image's full stop stay bare integers; a hidden run's " .828" (whose
+    # spaces visible_text also marks) and the same text without the drawing are listed.
+    document = _document()
+    anchor = document.paragraphs[3]._p
+    drawn = _xml('<w:p><w:r><w:t xml:space="preserve">Its rate is </w:t></w:r>'
+                 + _drawing_with(fidelity.PICTURE_URI) + '<w:r><w:t xml:space="preserve">.6 Further.</w:t></w:r></w:p>')
+    anchor.addnext(drawn)
+    anchor.addnext(_paragraph("Its rate is .7 Further."))
+    anchor.addnext(_xml('<w:p><w:r><w:t xml:space="preserve">The score was</w:t></w:r>'
+                        '<w:r><w:rPr><w:vanish/></w:rPr><w:t xml:space="preserve"> .828 hidden</w:t></w:r></w:p>'))
+    inventory = _inventory(fidelity, tmp_path, document)
+    values = _values(inventory)
+    assert ".6" not in values and _token(inventory, ".7")["kind"] == "body" and _token(inventory, ".828")["kind"] == "body"
+    # The drawn paragraph's context keeps its full stop: the same masked text as before the fix read it.
+    assert fidelity.masked(fidelity.inventory_text(drawn, {})) == "Its rate is .6 Further."
 
 
 # ============================================================================================ C8: the content gates in CI
@@ -1048,7 +1130,8 @@ def test_no_served_media_text_names_the_2026_video():
 
 def test_the_strategy_names_every_11b_test_and_mutation_check():
     # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
-    # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks.
+    # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks, then one for each
+    # review finding of PR #75 that has them (R75-01).
     section = _strategy_11b(_text(TEST_STRATEGY))
     table = section.split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
     rows = {}
@@ -1062,5 +1145,5 @@ def test_the_strategy_names_every_11b_test_and_mutation_check():
         count, named = rows[module]
         assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
     mutations = section.split("**Mutation checks of slice 11-B**", 1)[1]
-    commits = re.findall(r"^\| (C\d+) \|", mutations, flags=re.MULTILINE)
-    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11"], commits
+    commits = re.findall(r"^\| (C\d+|R75-\d\d) \|", mutations, flags=re.MULTILINE)
+    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01"], commits

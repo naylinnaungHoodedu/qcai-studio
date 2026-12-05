@@ -13,15 +13,19 @@ D-31), and no file here holds DOCX text.
 
 ## The numeric inventory
 
-The token (PD-100) is an optional sign (`-` or U+2212, not after a word character or `)`), a number with optional
-thousands separators and dotted parts, then optionally `%`, ` percent`, ` per cent` or ` percentage point(s)`. A token is
-listed when it has a dot, a thousands separator or a percent expression, as its exact string, with form `decimal`,
-`percent`, `thousands` or `dotted` (two or more dots: a version-like `5.0.1` and a footnote-glued `0.828.1` look alike and
-are both listed whole). Bare integers, number words, fractions, superscript digits, automatic list numbers and the
-content of images are out; the report counts them.
+The token (PD-100) is an optional sign (`-`, `+` or U+2212, not after a word character or `)`), a number with or
+without a leading zero (`.828`), with optional thousands separators and dotted parts or a decimal exponent (`1e-3`,
+`1.2E+5`), then optionally `%`, ` percent`, ` per cent` or ` percentage point(s)`. A token is listed when it has a dot, a
+thousands separator, an exponent or a percent expression, as its exact string, with form `decimal`, `percent`,
+`thousands`, `dotted` (two or more dots: a version-like `5.0.1` and a footnote-glued `0.828.1` look alike and are both
+listed whole) or `scientific`. A dot directly after a word character, a dot, an ellipsis, a closing bracket, `%`, a
+closing quote, a closing `$` or an inline drawing is a full stop, and the digits after it are a bare integer: the 12 DOCX
+hold 110 citation numbers glued after a sentence that way, and none of their leading-dot forms is a figure. Bare
+integers, number words, fractions, superscript digits, automatic list numbers and the content of images are out; the
+report counts them.
 
-Measured by the checker's own reader at 11-B (P-3): 582 tokens over the 12 DOCX (402 decimal, 145 percent, 23 thousands,
-12 dotted; 4 signed, 2 worded percents; 388 in body paragraphs, 194 in table cells), 277 PNG parts. The plan's
+Measured by the checker's own reader at 11-B (P-3): 582 tokens over the 12 DOCX (401 decimal, 145 percent, 23 thousands,
+12 dotted, 1 scientific; 4 signed, 2 worded percents; 388 in body paragraphs, 194 in table cells), 277 PNG parts. The plan's
 independent `w:t` reader counted 582 under the same token, so the two readers agree; its 454 decimals and 143 percent
 tokens were counted under the narrower patterns, which is why they differ from the form counts here.
 
@@ -38,7 +42,11 @@ caption or neighbour of a table holding tokens (the nearest non-empty paragraph 
 removed image. What it cannot see (stated in the file's `not_drift`, in PD-100 and in DI-179): an inserted paragraph
 without a listed token (directly beside a table it is drift); a move past token-free paragraphs only, under the same
 heading; a moved or swapped heading that is not in a Heading 1-4 style; a swap of captions that are neither the nearest
-paragraph before nor after their tables; any change outside the token, and the figures inside images.
+paragraph before nor after their tables; any change outside the token, and the figures inside images; the written
+forms read as bare integers (a figure without its leading zero in a full-stop position, a number attached to letters
+or a unit such as `5nm`, `10x` or `Q1`, a range's integer ends, a decimal comma, thousands separated by spaces, a caret
+or superscript exponent) and a sign or approximation outside the token (an en or em dash as a minus, `+/-`, `~`, `<`,
+`>`), which only the masked context carries (R75-01).
 
 What the gate refuses (exit 2): a part whose content type is not main document, styles, settings, webSettings,
 numbering, fontTable, fonts, theme, core or extended properties or PNG (so a header, footer, footnotes, endnotes,

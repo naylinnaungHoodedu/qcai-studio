@@ -190,10 +190,11 @@
    "unverified": 570
   },
   "by_form": {
-   "decimal": 402,
+   "decimal": 401,
    "percent": 145,
    "thousands": 23,
-   "dotted": 12
+   "dotted": 12,
+   "scientific": 1
   },
   "by_kind": {
    "body": 388,

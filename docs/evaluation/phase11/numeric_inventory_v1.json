@@ -7,14 +7,16 @@
   "known_mismatch_candidate": "a token in a cell of a DI-105 numeric candidate (located and counted, never valued)",
   "unverified": "every other token, a registered one whose entry does not match included",
   "identity": "kind (body or cell), heading-trail hash (Heading 1-4 text above, masked), context hash (the paragraph; for a cell also its table's header row, the row's key cell, the column label, the cell's text, the paragraph's place in the cell and the nearest non-empty paragraphs before and after the table; masked: listed tokens as #) and occurrence in the paragraph; id is the first 16 hex of the sha256 of the four",
-  "token": "PD-100: an optional sign, a number with optional thousands separators and dotted parts, an optional percent expression; listed with a dot, a thousands separator or a percent expression. Out (counted in the report's inventory block): bare integers, number words, fractions, superscript digits, list numbers, images"
+  "token": "PD-100: an optional sign (-, + or U+2212), a number with or without a leading zero, with optional thousands separators and dotted parts or a decimal exponent, an optional percent expression; listed with a dot, a thousands separator, an exponent or a percent expression. A dot directly after a word character, a dot, a closing bracket, %, a closing quote, a closing $ or an inline drawing is a full stop: the digits after it are a bare integer. Out (counted in the report's inventory block): bare integers, number words, fractions, superscript digits, list numbers, images"
  },
  "not_drift": [
   "an inserted paragraph without a listed token (a trade-off; directly beside a table it changes the table's context and is drift)",
   "a move past paragraphs without a listed token only, under the same heading",
   "a moved or swapped heading that is not in a Heading 1-4 style",
   "a swap of table captions that are neither the nearest non-empty paragraph before nor after the table",
-  "a change to anything outside the token: bare integers, number words, fractions, superscript digits, list numbers (counted in the report, not listed) and the content of images (each PNG part is hashed, so a changed, added or removed image is drift, but its figures are unread)"
+  "a change to anything outside the token: bare integers, number words, fractions, superscript digits, list numbers (counted in the report, not listed) and the content of images (each PNG part is hashed, so a changed, added or removed image is drift, but its figures are unread)",
+  "a figure written as a bare integer: a number attached to letters or a unit (5nm, 10x, Q1), a range's integer ends (3-5, either dash), a decimal comma (0,5), thousands separated by spaces, a caret or superscript exponent (10^-3, 10 with a superscript -3) and the digits after a full stop (a dot directly after a word character, a dot, a closing bracket, %, a closing quote, a closing $ or an inline drawing: a citation number glued after a sentence, also where an author wrote a figure without its leading zero there)",
+  "a sign or approximation written outside the token (an en or em dash used as a minus, +/-, ~, <, >): it is in the masked context, so changing it is drift, but the token's value does not carry it"
  ],
  "counts": {
   "documents": 12,
@@ -25,10 +27,11 @@
    "unverified": 570
   },
   "by_form": {
-   "decimal": 402,
+   "decimal": 401,
    "percent": 145,
    "thousands": 23,
-   "dotted": 12
+   "dotted": 12,
+   "scientific": 1
   },
   "by_kind": {
    "body": 388,
@@ -241,8 +244,8 @@
     {"id": "5aaa53a1e8fca0ec", "kind": "cell", "trail": "6ac8709bdbe5de3033a245c6ce297b0f", "context": "523422dd6d075d36cb804ed358b6d043", "occurrence": 0, "form": "decimal", "value": "0.653", "status": "unverified"},
     {"id": "bec258253f8c9b25", "kind": "cell", "trail": "6ac8709bdbe5de3033a245c6ce297b0f", "context": "523422dd6d075d36cb804ed358b6d043", "occurrence": 1, "form": "decimal", "value": "0.032", "status": "unverified"},
     {"id": "12096263fe070aa7", "kind": "body", "trail": "cae77d72e0a76ac382110b48299e654a", "context": "de8a76c542d09b85e19dcd524047526e", "occurrence": 0, "form": "dotted", "value": "30.0.1", "status": "unverified"},
-    {"id": "31e02ee04dce5b0b", "kind": "body", "trail": "46e18e309d5054d2d30140382db49d54", "context": "4797f89c3f631331c97bc58a51ef12d1", "occurrence": 0, "form": "decimal", "value": "02.1", "status": "unverified"},
-    {"id": "bd7159b3ed1ca8e6", "kind": "body", "trail": "46e18e309d5054d2d30140382db49d54", "context": "4797f89c3f631331c97bc58a51ef12d1", "occurrence": 1, "form": "decimal", "value": "1.1", "status": "unverified"},
+    {"id": "0fc2fb783eb60007", "kind": "body", "trail": "46e18e309d5054d2d30140382db49d54", "context": "a4acadb1fc43d2b3f0add4017c0d3f7f", "occurrence": 0, "form": "decimal", "value": "02.1", "status": "unverified"},
+    {"id": "b301834c5e9b0186", "kind": "body", "trail": "46e18e309d5054d2d30140382db49d54", "context": "a4acadb1fc43d2b3f0add4017c0d3f7f", "occurrence": 1, "form": "scientific", "value": "1e-1", "status": "unverified"},
     {"id": "80e9b4c30ba19606", "kind": "body", "trail": "46e18e309d5054d2d30140382db49d54", "context": "cf2056d0e5556ed409b8c59024f4c1f0", "occurrence": 0, "form": "decimal", "value": "1.2", "status": "unverified"},
     {"id": "94ab3e90995afc06", "kind": "body", "trail": "d1e86f6c4223587b62d713d89d962e2f", "context": "efa12ee678e627e46b8ada06bc771855", "occurrence": 0, "form": "percent", "value": "13%", "status": "unverified"},
     {"id": "01fbd8d2fcee6b49", "kind": "body", "trail": "23d36774f6c844f1497fce1a62482174", "context": "d300b9b83090ecebd60cca3b1da4acf6", "occurrence": 0, "form": "percent", "value": "48.75%", "status": "unverified"},
@@ -959,6 +962,7 @@
    ]}
  ],
  "changes": [
-  {"authority": "PD-100", "created": 582}
+  {"authority": "PD-100", "created": 582},
+  {"authority": "PD-100", "identities": ["1:31e02ee04dce5b0b", "1:bd7159b3ed1ca8e6", "1:0fc2fb783eb60007", "1:b301834c5e9b0186", "field:counts", "field:definitions", "field:not_drift"]}
  ]
 }

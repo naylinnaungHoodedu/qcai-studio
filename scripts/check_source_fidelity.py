@@ -55,11 +55,14 @@ The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phas
 - reading: every w:p of the main document once, with visible_text's reading (hidden runs in, tracked deletions out,
   insertions in) and OPAQUE removed, so hidden and struck runs count; a paragraph or content control in a table cell (at
   any depth) is a "cell" token's, every other one a "body" token's;
-- the token (PD-100): an optional sign ("-" or U+2212, not after a word character or ")"), a number with optional thousands
-  separators and dotted parts, then optionally "%", " percent", " per cent" or " percentage point(s)"; listed when it has a
-  dot, a thousands separator or a percent expression, as its exact string, with form decimal, percent, thousands or dotted
-  (two or more dots: "5.0.1" and a footnote-glued "0.828.1" alike). Bare integers, number words, fractions, superscript
-  digits, automatic list numbers and images are out (counted in the report);
+- the token (PD-100): an optional sign ("-", "+" or U+2212, not after a word character or ")"), a number with or without a
+  leading zero (".828"), with optional thousands separators and dotted parts, or with a decimal exponent ("1e-3",
+  "1.2E+5"), then optionally "%", " percent", " per cent" or " percentage point(s)"; listed when it has a dot, a thousands
+  separator, an exponent or a percent expression, as its exact string, with form decimal, percent, thousands, dotted (two
+  or more dots: "5.0.1" and a footnote-glued "0.828.1" alike) or scientific. A dot directly after a word character, a dot
+  or ellipsis, a closing bracket, "%", a closing quote, a closing "$" or an inline drawing is a full stop, so the digits
+  after it are a bare integer (a citation number glued after a sentence). Bare integers, number words, fractions,
+  superscript digits, automatic list numbers and images are out (counted in the report);
 - the allow-list: a part whose content type is not main document, styles, settings, webSettings, numbering, fontTable,
   fonts, theme, core or extended properties or PNG is exit 2 whether or not it holds a digit (header, footer, notes,
   comments, glossary, chart, SmartArt, embedded workbook or object, altChunk, another image type), and so is a body element
@@ -522,12 +525,13 @@ def _opaque(text: str) -> str:
     return OPAQUE + re.sub(r"\s", lambda match: match.group() + OPAQUE, text)
 
 
-def visible_text(element, *, hidden: bool = True, styles: dict | None = None) -> str:
+def visible_text(element, *, hidden: bool = True, styles: dict | None = None, drawn: str = OPAQUE) -> str:
     """The text of a paragraph or table cell with tracked changes accepted: every descendant run's,
     in tracked insertions, content controls, smart tags, hyperlinks and fields too, without tracked deletions. Where the
     content is not plain text (a symbol, drawing, equation, note reference, struck or hidden run, also by its character or
     paragraph style (styles, from style_marks), or an element not named here) it holds OPAQUE, which no binding accepts, and
-    the text inside. With hidden=False the hidden runs are left out (what a reader sees; a struck run is seen)."""
+    the text inside. With hidden=False the hidden runs are left out (what a reader sees; a struck run is seen). A drawing
+    or VML picture opens with drawn instead of OPAQUE (the numeric inventory's DRAWN; every other reader keeps OPAQUE)."""
     styles = styles or {}
     marks = styles.get(_style(element, "pPr", "pStyle"), frozenset()) if _name(element) == "p" else frozenset()
     if marks & HIDDEN_RUN and not hidden:
@@ -543,15 +547,16 @@ def visible_text(element, *, hidden: bool = True, styles: dict | None = None) ->
             run_style = _style(child, "rPr", "rStyle")
             run_marks = styles.get(run_style, frozenset()) if run_style else frozenset()
             if hidden or not (_marked(child, HIDDEN_RUN) or run_marks & HIDDEN_RUN):
-                inner = visible_text(child, hidden=hidden, styles=styles)
+                inner = visible_text(child, hidden=hidden, styles=styles, drawn=drawn)
                 parts.append(_opaque(inner) if _marked(child, UNSEEN_RUN) or run_marks & UNSEEN_RUN else inner)
         elif name == "p":
-            parts.append(visible_text(child, hidden=hidden, styles=styles) + "\n")
+            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn) + "\n")
         elif name in TRANSPARENT:
-            parts.append(visible_text(child, hidden=hidden, styles=styles))
+            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn))
         elif name not in SILENT and not name.endswith(("RangeStart", "RangeEnd")):
             own = child.text if isinstance(child.tag, str) and child.tag == _MATH_TEXT else None
-            parts.append(_opaque((own or "") + visible_text(child, hidden=hidden, styles=styles)))
+            inner = _opaque((own or "") + visible_text(child, hidden=hidden, styles=styles, drawn=drawn))
+            parts.append(drawn + inner[1:] if name in ("drawing", "pict") else inner)
     text = "".join(parts)
     return _opaque(text) if marks & UNSEEN_RUN else text
 
@@ -657,13 +662,23 @@ def resolve_candidates(register: dict, sources: dict) -> list[dict]:
 
 # ===================================================================== the numeric inventory (11-B C7; E11, PD-100, PD-101)
 
-# PD-100, the in-scope numeric token: an optional sign ("-" or U+2212, not after a word character or ")"), a number with
-# optional thousands separators and dotted parts, then optionally "%", " percent", " per cent" or " percentage point(s)".
-# It is listed when it has a dot, a thousands separator or a percent expression, as its exact string, sign included.
-TOKEN = re.compile(r"(?P<sign>(?<![\w)])[-\u2212])?(?<![0-9])"
-                   r"(?P<number>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+)*)(?![0-9])"
+# PD-100, the in-scope numeric token: an optional sign ("-", "+" or U+2212, not after a word character or ")"), a number
+# with or without a leading zero (".828"), with optional thousands separators and dotted parts, or a decimal exponent
+# ("1e-3", "1.2E+5": form scientific, never after a word character, so a hash or an id is not one), then optionally "%",
+# " percent", " per cent" or " percentage point(s)". It is listed when it has a dot, a thousands separator, an exponent or
+# a percent expression, as its exact string, sign included (R75-01). A dot is a full stop, never the start of a number
+# without a leading zero, directly after a word character, a dot or ellipsis, a closing bracket, "%", a typographic
+# closing quote, an ASCII quote or "$" that follows a non-space (a closing quote, a closing LaTeX "$") or an inline drawing
+# (FULL_STOP): the digits after it are a bare integer, a citation number glued after a sentence (110 in the 12 DOCX).
+FULL_STOP_BEFORE = r"(?<![\w.\u2026)\]}%\u201d\u2019\u00bb])(?<!\S[\"'$])"
+TOKEN = re.compile(r"(?P<sign>(?<![\w)])[-+\u2212])?(?<![0-9])"
+                   r"(?P<number>(?:(?<![\w.])[0-9]+(?:\.[0-9]+)?|" + FULL_STOP_BEFORE + r"\.[0-9]+)[eE][-+\u2212]?[0-9]+(?!\w)"
+                   r"|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+)*|" + FULL_STOP_BEFORE + r"\.[0-9]+(?:\.[0-9]+)*)(?![0-9])"
                    r"(?P<percent>[ \u00a0]?%|\s+(?i:percentage\s+points?|percent|per\s+cent)(?!\w))?")
-TOKEN_FORMS = ("decimal", "percent", "thousands", "dotted")
+# The inventory's reading of a drawing before it is removed, and of the full stop directly after one: Unicode
+# noncharacters, never in interchange text, one character each.
+DRAWN, FULL_STOP = "\ufdd1", "\ufdd0"
+TOKEN_FORMS = ("decimal", "percent", "thousands", "dotted", "scientific")
 TOKEN_KINDS = ("body", "cell")
 TOKEN_STATUSES = ("registered_match", "known_mismatch_candidate", "unverified")
 TOKEN_KEYS = frozenset({"id", "kind", "trail", "context", "occurrence", "form", "value", "status"})
@@ -707,6 +722,13 @@ NOT_DRIFT = (
     "a change to anything outside the token: bare integers, number words, fractions, superscript digits, list numbers "
     "(counted in the report, not listed) and the content of images (each PNG part is hashed, so a changed, added or removed "
     "image is drift, but its figures are unread)",
+    "a figure written as a bare integer: a number attached to letters or a unit (5nm, 10x, Q1), a range's integer ends "
+    "(3-5, either dash), a decimal comma (0,5), thousands separated by spaces, a caret or superscript exponent (10^-3, "
+    "10 with a superscript -3) and the digits after a full stop (a dot directly after a word character, a dot, a closing "
+    "bracket, %, a closing quote, a closing $ or an inline drawing: a citation number glued after a sentence, also where "
+    "an author wrote a figure without its leading zero there)",
+    "a sign or approximation written outside the token (an en or em dash used as a minus, +/-, ~, <, >): it is in the "
+    "masked context, so changing it is drift, but the token's value does not carry it",
 )
 
 
@@ -715,6 +737,8 @@ def token_form(match: re.Match) -> str | None:
     number = match.group("number")
     if match.group("percent"):
         return "percent"
+    if "e" in number.lower():
+        return "scientific"
     if number.count(".") >= 2:
         return "dotted"  # a version-like "5.0.1" and a footnote-glued "0.828.1" look alike: both listed whole
     if "," in number:
@@ -729,7 +753,7 @@ def listed_tokens(text: str) -> list[tuple[int, int, str, str]]:
 
 def masked(text: str) -> str:
     """A context without its figures: every listed token as "#", NFC, whitespace as single spaces."""
-    replaced = TOKEN.sub(lambda match: "#" if token_form(match) else match.group(), text)
+    replaced = TOKEN.sub(lambda match: "#" if token_form(match) else match.group(), text).replace(FULL_STOP, ".")
     return " ".join(unicodedata.normalize("NFC", replaced).split())
 
 
@@ -743,8 +767,14 @@ def token_id(kind: str, trail: str, context: str, occurrence: int) -> str:
 
 def inventory_text(element, styles: dict) -> str:
     """A paragraph's or cell's text as the inventory reads it: visible_text with hidden runs and tracked changes accepted
-    (insertions in, deletions out), OPAQUE removed, so hidden and struck runs count."""
-    return visible_text(element, hidden=True, styles=styles).replace(OPAQUE, "")
+    (insertions in, deletions out), OPAQUE removed, so hidden and struck runs count. A dot directly after an inline drawing
+    with no digit before the drawing is a full stop (the 12 DOCX hold 28, each a citation number after an equation image's
+    sentence): it reads as FULL_STOP, so no number without a leading zero starts there, and masked() writes it back as "."
+    (one character for one, so every position is the reading's)."""
+    text = visible_text(element, hidden=True, styles=styles, drawn=DRAWN)
+    marks = f"{OPAQUE}{DRAWN}"
+    text = re.sub(f"(?<![0-9{marks}])([{marks}]*{DRAWN}[{marks}]*)\\.(?=[0-9])", lambda match: match.group(1) + FULL_STOP, text)
+    return text.replace(OPAQUE, "").replace(DRAWN, "")
 
 
 def _label(element) -> str:
@@ -967,7 +997,7 @@ def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
         "by_status": {status: sum(token["status"] == status for token in tokens) for status in TOKEN_STATUSES},
         "by_form": {form: sum(token["form"] == form for token in tokens) for form in TOKEN_FORMS},
         "by_kind": {kind: sum(token["kind"] == kind for token in tokens) for kind in TOKEN_KINDS},
-        "signed": sum(token["value"][0] in "-\u2212" for token in tokens),
+        "signed": sum(token["value"][0] in "-+\u2212" for token in tokens),
         "worded_percent": sum(token["form"] == "percent" and bool(re.search(r"[A-Za-z]", token["value"])) for token in tokens),
         "images": sum(len(document["media"]) for document in documents),
         # DI-105's candidates, counted apart: numeric cells (their tokens are known_mismatch_candidate) and text items
@@ -991,9 +1021,12 @@ INVENTORY_DEFINITIONS = {
                 "a cell also its table's header row, the row's key cell, the column label, the cell's text, the paragraph's "
                 "place in the cell and the nearest non-empty paragraphs before and after the table; masked: listed tokens "
                 "as #) and occurrence in the paragraph; id is the first 16 hex of the sha256 of the four",
-    "token": "PD-100: an optional sign, a number with optional thousands separators and dotted parts, an optional percent "
-             "expression; listed with a dot, a thousands separator or a percent expression. Out (counted in the report's "
-             "inventory block): bare integers, number words, fractions, superscript digits, list numbers, images",
+    "token": "PD-100: an optional sign (-, + or U+2212), a number with or without a leading zero, with optional thousands "
+             "separators and dotted parts or a decimal exponent, an optional percent expression; listed with a dot, a "
+             "thousands separator, an exponent or a percent expression. A dot directly after a word character, a dot, a "
+             "closing bracket, %, a closing quote, a closing $ or an inline drawing is a full stop: the digits after it are a "
+             "bare integer. Out (counted in the report's inventory block): bare integers, number words, fractions, superscript "
+             "digits, list numbers, images",
 }
 
 

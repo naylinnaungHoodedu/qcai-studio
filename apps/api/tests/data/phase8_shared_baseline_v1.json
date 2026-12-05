@@ -5904,7 +5904,7 @@
       "_paragraph": "4c843c0dfe87ff41c45d7e608136ece279b8a302e2e881dfd6c3eda926be9758",
       "_values": "473c45d6e4bee0e85b1269b4cf34081e42c223d31b0213fb7a46793c2a8d1a09",
       "_token": "b8ec9f2ab6823a9326dd1a16fe94719c563ac4ac2f3cdd79e2a72b055217a841",
-      "test_the_committed_inventory_is_current_and_lists_582_tokens": "59ec2524407f79456d2f8b0b0df232afca7cc22501260a8a028884eb8d45a5a4",
+      "test_the_committed_inventory_is_current_and_lists_582_tokens": "491b9079c7968037866a1a96a4b84a3b0c1eabf1ad1053df0b298b43a3b3ebed",
       "test_the_report_prints_every_count_with_the_text_candidates_apart": "0f0709d14a3b08d13a0292e50b528de06674b723c902184de6397b68c03bf580",
       "test_the_statuses_are_derived_from_the_register_and_its_matches": "22fb11d28dcf73ca61ea228ed1cfca528c06c1812568bf9e66d64893251d97fd",
       "test_a_bound_cell_that_mismatches_is_not_registered": "68436b2a9c34208c73fcde25c2e49cda3384de8f823b8d68013aebcb5d62db41",
@@ -5933,7 +5933,7 @@
       "test_the_inventory_stores_no_docx_text": "2c84dc995ad7c488b919703423b029f04fb88674d939da723569534362b8dfdc",
       "test_a_hand_raised_status_is_refused": "75fb791bcac83fadc1998923a9adc855b0af0d40a9c2f0e54eb9c31eaaa14d68",
       "test_a_malformed_inventory_is_exit_2": "831ca0154802400dda8483d62f749fc741dfc36ff274bb10ffad4e78e5e73dc4",
-      "test_write_inventory_appends_the_authority_and_the_changed_identities": "2384bacb81365f5597397ecafe42bfbf12cf5a14fe34a47bd40c9f518ba5cc5e",
+      "test_write_inventory_appends_the_authority_and_the_changed_identities": "7d32db8bacd1a8fac19a3b1b6fdf999ba6d1ec254dda6d6635f2da69b48f1c79",
       "test_the_cli_takes_one_mode_and_its_own_options": "689e8d3ded5ba26d275aae9fe56b9bdc32eadca7ad266550ea28f6893f5ff5b5",
       "test_a_docx_count_other_than_12_is_exit_2": "fe6a1daf0fa86da30ca4a7c52b069a2efb7462ae271a299b04e466971b1ec257",
       "RELATIVE": "958d650dc19f49d53e6efb6c42e873d1d91dfc3bd12318bdaad5d455281d57e4",
@@ -5974,9 +5974,13 @@
       "test_no_11b_record_says_ac_11_3_or_ac_11_4_is_done": "26cc6f05933e3796de9ed6a083571736d2b6f75544b938ffcce89127dbe94e98",
       "test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones": "c722cc37c0f83eb1aa61ae99fee3cfaa9a34be5ecadf50d34075a24e1d7188fe",
       "test_no_served_media_text_names_the_2026_video": "4513e9e024e393501b73db628e85172ebe3be7f0fd121f296735e07d3bb4d731",
-      "test_the_strategy_names_every_11b_test_and_mutation_check": "d288196b6abc531bb0a9de44a948c43e71375a4fc016d9a9935c5b53d5b89716",
+      "test_the_strategy_names_every_11b_test_and_mutation_check": "357a1f5055af244765d6546c5bbefff43e910514b89f32f36174ac8266ac7d8b",
       "_claims_11b": "9c2dea98dc3d28c2e832a6eebba1562b271727305a996106a452ed40cb3a22d8",
-      "UNNUMBERED_11B": "cd09bac095022db71058180d2e9bd1615d90e902691825e83efb67beef2509f9"
+      "UNNUMBERED_11B": "cd09bac095022db71058180d2e9bd1615d90e902691825e83efb67beef2509f9",
+      "WRITTEN_FORMS": "c7ea50c7afdfb4f6d89bb6f97848136fc1d2aa775e1b58f145ebfe56f6a8c6fc",
+      "test_every_written_form_is_read_exactly_or_a_stated_blind_spot": "dfc8a5e65f721deea9c1a07fdca55fd53cf74c881897f7114cc26466f71daf2b",
+      "test_a_figure_without_a_leading_zero_is_listed_and_its_change_is_exit_8": "03acaeb4400a4a98a0abb3bfa418750b068a9c5663330004c143fa767adb218c",
+      "test_a_dot_after_an_inline_drawing_is_a_full_stop_but_one_in_a_hidden_run_is_not": "20bbdf14d65f73880f9dbc83bfe9a853c160bfde7d95b6e4ed9c2f6fa73d1fcb"
     },
     "test_phase11_transcripts.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
