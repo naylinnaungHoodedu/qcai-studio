@@ -1201,6 +1201,54 @@ def test_a_bare_import_of_a_tracked_module_outside_the_bundle_is_refused(tmp_pat
                                   "ulqs_pkg names lqs/ulqs_pkg/__init__.py, a tracked module outside the bundle")
 
 
+def test_a_worktree_rename_an_r_named_source_and_a_hidden_edit_are_refused(tmp_path):
+    root = _repo(tmp_path)
+    # An intent-to-add rename is reported in the worktree column (" R", the new path, then its source): one change, by its
+    # new path.
+    (root / "docs" / "guide.md").rename(root / "docs" / "g2.md")
+    _git(root, "add", "-N", "docs/g2.md")
+    assert packager.uncommitted_changes(root) == ["docs/g2.md"]
+    with pytest.raises(packager.PackagingRefused, match=r"uncommitted changes to 1 tracked path\(s\), for example docs/g2\.md"):
+        packager.build(root, tmp_path / "dirty", "v1.2.3")
+    _git(root, "rm", "-q", "--cached", "docs/g2.md")
+    (root / "docs" / "g2.md").rename(root / "docs" / "guide.md")
+    # A source path that starts with R or C (README.md) is the rename's, never an entry of its own, so the entry after it
+    # is still read.
+    (root / "README.md").rename(root / "README2.md")
+    _git(root, "add", "-N", "README2.md")
+    (root / "docs" / "guide.md").write_bytes(b"edited\n")
+    assert packager.uncommitted_changes(root) == ["README2.md", "docs/guide.md"]
+    _git(root, "rm", "-q", "--cached", "README2.md")
+    (root / "README2.md").rename(root / "README.md")
+    _git(root, "checkout", "--", "docs/guide.md")
+    assert packager.uncommitted_changes(root) == [] and packager.hidden_paths(root) == []
+    # A tracked file marked assume-unchanged or skip-worktree hides its edits from git status: refused all the same.
+    for mark in ("--assume-unchanged", "--skip-worktree"):
+        _git(root, "update-index", mark, "docs/guide.md")
+        (root / "docs" / "guide.md").write_bytes(b"edited behind the mark\n")
+        assert packager.uncommitted_changes(root) == []
+        with pytest.raises(packager.PackagingRefused, match=r"marks 1 tracked path\(s\) assume-unchanged or skip-worktree, "
+                                                             r"for example docs/guide\.md"):
+            packager.build(root, tmp_path / "dirty", "v1.2.3")
+        _git(root, "update-index", mark.replace("--", "--no-", 1), "docs/guide.md")
+        _git(root, "checkout", "--", "docs/guide.md")
+    assert packager.hidden_paths(root) == [] and not (tmp_path / "dirty").exists()
+
+
+def test_a_bare_import_of_a_namespace_package_outside_the_bundle_is_refused(tmp_path):
+    # PEP 420: a directory with no __init__.py outside the bundle is importable by its name through a sys.path insert.
+    root = _repo(tmp_path, tracked={
+        "lqs/nspkg/mod.py": b"VALUE = 1\n",
+        "scripts/uses_ns.py": (b"import sys\nfrom pathlib import Path\n\n"
+                               b"sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lqs'))\nimport nspkg.mod\n"),
+    })
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "out", "v1.2.3")
+    assert str(refused.value) == ("1 import or path problem(s): scripts/uses_ns.py:5: import nspkg.mod names "
+                                  "lqs/nspkg/mod.py, a tracked module outside the bundle")
+    assert "or of a directory that holds one (a PEP 420 namespace package)" in " ".join(packager.__doc__.split())
+
+
 def test_the_zip_bytes_do_not_depend_on_the_build_platform(tmp_path, monkeypatch):
     # PD-120: zipfile writes create_system 0 on Windows and 3 elsewhere; the packager writes 3 on both.
     blobs = {"README.md": (0o644, b"# synthetic\n"), "scripts/run.sh": (0o755, b"#!/bin/sh\n")}

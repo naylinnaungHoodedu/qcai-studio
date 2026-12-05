@@ -5914,7 +5914,9 @@
       "test_a_corrupt_lzma_bzip2_or_zstandard_member_exits_2": "7689823b674bc887ddd3c6966290f2ffe8ad61b63c33d12a347080b80a2bc674",
       "test_a_pdf_header_on_a_later_line_or_a_legacy_office_file_fails_by_content": "fac7e6e165644d4cb0306414081fa06eca1685dbacdc71e4035118e94aa92d97",
       "test_a_docker_save_archive_with_dot_slash_names_is_read_by_its_manifest": "09ff7364141e98fbfcbe9d2d34e82279c3e28e7e219bfd41dff794d0e0b98f6f",
-      "test_more_archive_formats_fail_a_release_by_name_or_first_bytes": "0dfacc1c22edcfffb1a514b9a80d11d358a492c06b8525ec70e5c1fae967a0ab"
+      "test_more_archive_formats_fail_a_release_by_name_or_first_bytes": "0dfacc1c22edcfffb1a514b9a80d11d358a492c06b8525ec70e5c1fae967a0ab",
+      "test_a_worktree_rename_an_r_named_source_and_a_hidden_edit_are_refused": "147401e45963e34e240a49fb725b01820f30d9ca7870a2a4f3d49c6120cd3fd3",
+      "test_a_bare_import_of_a_namespace_package_outside_the_bundle_is_refused": "498612773a36ddbac4815231861b7019d236926d7583b602804271a24f522482"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

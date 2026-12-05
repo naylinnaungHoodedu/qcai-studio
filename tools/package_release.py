@@ -13,8 +13,9 @@ seeds/ and the ignore and compose files), less the boundary policy's exclusions 
 opened; private-plane and licensed paths) and build leftovers. Each file is packaged with its bytes at HEAD, so the
 provenance statement's commit is exactly what ships; an untracked or ignored file is never packaged, whatever the
 working tree holds. The register precondition, the boundary policy and the scanner are read from the checkout, so a
-checkout with any staged or unstaged change to a tracked file (git status, untracked files aside) is refused before
-anything runs: what is checked is then what ships. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119
+checkout with any staged or unstaged change to a tracked file (git status, untracked files aside; a rename once, by its
+new path, whichever column reports it), or with a tracked file marked assume-unchanged or skip-worktree (git ls-files
+-v; git status cannot show its edits), is refused before anything runs: what is checked is then what ships. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119
 rules), refuses the build before anything is written. Every repository import of a bundled Python file (app., a
 top-level repository package such as evaluation. or scripts., a sibling module) must resolve inside the bundle, and
 every other top-level path a bundled module names from the repository root must be in OUTSIDE_PATHS with its reason.
@@ -26,8 +27,8 @@ RELEASE_NOTES_<tag>.md; SHA256SUMS.txt over the other four. The zip is scanned w
 --release-zip (boundary, media and PD-121 content scans); a finding removes it and nothing else is written.
 Precondition: scripts/validate_corpus.py --check-public-assets (SC-11D-13: the manifest and the licence register agree).
 There is no media approval gate, no Git LFS hydration and no curated asset list. A bare import of a name that a
-tracked module outside the bundle has (reached through a sys.path insert, which does not ship that module) is refused,
-unless the name is a standard-library module's. Limits (stated): a repository path built from a variable, os.path or a
+tracked module outside the bundle has, or of a directory that holds one (a PEP 420 namespace package), reached through
+a sys.path insert, which does not ship that module, is refused, unless the name is a standard-library module's. Limits (stated): a repository path built from a variable, os.path or a
 string outside a `<root> / "..."` chain, a root variable bound inside a function of another module, and an import made
 with importlib, are not followed.
 
@@ -121,20 +122,40 @@ def tracked_files(root: Path | None = None) -> list[str]:
     return sorted(path for path in _git(root, "ls-files", "-z").decode("utf-8").split("\0") if path)
 
 
-def assert_clean_checkout(root: Path) -> None:
-    """Refuse a checkout with a staged or unstaged change to a tracked file: the precondition, the boundary policy and the
-    scanner come from the checkout and the bytes from HEAD, so they must be the same (untracked files never ship)."""
+def uncommitted_changes(root: Path) -> list[str]:
+    """Each tracked path with a staged or unstaged change (git status, untracked files aside): a rename or a copy once, by
+    its new path, whichever column reports it (an intent-to-add rename is reported in the worktree column)."""
     entries = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=no").decode("utf-8").split("\0")
     changed, index = [], 0
     while index < len(entries):
         entry, index = entries[index], index + 1
         if len(entry) > 3:
             changed.append(entry[3:])
-            if entry[0] in "RC":
+            if "R" in entry[:2] or "C" in entry[:2]:
                 index += 1  # a rename's or copy's source path follows as its own entry
+    return changed
+
+
+def hidden_paths(root: Path) -> list[str]:
+    """Each tracked path marked assume-unchanged or skip-worktree (git ls-files -v: a lowercase tag, or S): git status never
+    lists its edits, so the checks could read a file that is not HEAD's."""
+    records = _git(root, "ls-files", "-v", "-z").decode("utf-8").split("\0")
+    return [record[2:] for record in records if len(record) > 2 and (record[0].islower() or record[0] == "S")]
+
+
+def assert_clean_checkout(root: Path) -> None:
+    """Refuse a checkout with a staged or unstaged change to a tracked file, or a tracked file whose edits git status cannot
+    show: the precondition, the boundary policy and the scanner come from the checkout and the bytes from HEAD, so they
+    must be the same (untracked files never ship)."""
+    changed = uncommitted_changes(root)
     if changed:
         raise PackagingRefused(f"the checkout has uncommitted changes to {len(changed)} tracked path(s), for example "
                                f"{changed[0]}; commit or discard them before packaging")
+    hidden = hidden_paths(root)
+    if hidden:
+        raise PackagingRefused(f"the checkout marks {len(hidden)} tracked path(s) assume-unchanged or skip-worktree, for "
+                               f"example {hidden[0]}: git status cannot show their edits; clear the marks (git update-index "
+                               "--no-assume-unchanged or --no-skip-worktree) before packaging")
 
 
 def is_allowed(rel: str) -> bool:
@@ -295,8 +316,10 @@ def import_problems(blobs: dict[str, tuple[int, bytes]], tracked: list[str]) -> 
         if path.endswith(".py"):
             parts = path[:-3].split("/")
             name = parts[-2] if parts[-1] == "__init__" and len(parts) > 1 else parts[-1]
-            if name not in sys.stdlib_module_names:
-                outside_modules.setdefault(name, path)
+            # Each directory that holds it is a name too: a bare import reaches a PEP 420 namespace package by it.
+            for candidate in (name, *parts[:-1]):
+                if candidate not in sys.stdlib_module_names:
+                    outside_modules.setdefault(candidate, path)
 
     def base_of(module: str, directory: str) -> str | None:
         first = module.split(".")[0]
