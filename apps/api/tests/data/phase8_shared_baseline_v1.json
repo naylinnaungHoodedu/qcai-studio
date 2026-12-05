@@ -6057,14 +6057,16 @@
       "test_phase12_a_global_x5_closure_can_fall_between_two_canary_appends": "bfb56865029588ed0c8a3a45e4762a72f1502b6b068bdee53506071d732e68dd",
       "test_phase12_every_x5_window_under_the_hold_must_be_closed": "e26cad2e70973b6991712f38f38caebb3ac47f5e656f6cdfcefe3fd15f1e7a2c",
       "test_phase12_cusum_exactly_at_threshold_is_not_an_alarm": "f2ab13d9db383405ae17f3a6d9e9c3e93ba87f0fd34dea7303caa5e45387f7b5",
-      "test_phase12_projects_an_actual_phase9_verdict_but_never_counts_a_shadow_delivery": "7e7e12e730ae2e391b255bce91e8e2e894c0e24330dbf221a3befa8b11b4d406",
-      "test_phase12_missing_originals_are_not_a_measured_zero_and_skips_do_not_clear_the_chart": "41dbc1eff61f59e3090d5b89211a40dedec01964e7f2fe98c31f23f06b2ccdb8",
+      "test_phase12_projects_an_actual_phase9_verdict_but_never_counts_a_shadow_delivery": "5825e1085a2aeddc27aa102cee28b3b2b549be1d3e99ee25af15b1e86b666cfc",
+      "test_phase12_missing_originals_are_not_a_measured_zero_and_skips_do_not_clear_the_chart": "a3788c4011dc7db949a4b25d75444b7863b3c9f71623a5763929190da6c84a62",
       "test_phase12_canary_alarm_fits_the_real_development_x5_interface": "33a21fbfd532d3573f7aa2bb7cc3e7a49546ad0475686c470e6f47a7500fb26b",
       "_cli": "a4ed6ed6f8928821b0fccfc35293b18e538db5329b4fcfc5d9c62d38c9aab56b",
       "test_phase12_window_cli_independent_alarm_overrides_missing_soak_and_metrics": "b83ad3f2b71f00137d568162627ee3009ea39f578ef0d680ce5e580e916808e6",
       "test_phase12_confirmed_exported_canary_alarms_survive_missing_replay": "aed54f42ba5f9a1e03f4a2cea2d881ac291da427e244003a7ba7350f5c7d1350",
       "test_phase12_an_unconfirmed_alarm_cannot_turn_a_hold_into_a_rollback": "672e9c09731ac7b0ad70fcb50bd20dd612a8b54b8b2797c0370f1db994397b1c",
-      "test_phase12_d29_primary_and_fallback_claims_do_not_supply_verified_outcomes": "21f54c15872ccc4dbbf96a5faa7b821d8292c776ceeeaf9f034a2ad1077ca1f4"
+      "test_phase12_d29_primary_and_fallback_claims_do_not_supply_verified_outcomes": "21f54c15872ccc4dbbf96a5faa7b821d8292c776ceeeaf9f034a2ad1077ca1f4",
+      "test_phase12_unresolved_phase9_skips_hold_the_delivered_chart": "70b93aaf70a8f49fbeb3c0670cb9df5848ed7634cf81c8e220a64010bc3e3eda",
+      "test_phase12_combined_result_exposes_the_confirmed_stop_even_if_sli_measurement_fails": "9f4c25aab83ba108544c81472bb2fa278de47159a03f5b17c4492c86bc8ab32e"
     }
   },
   "removed_on_main": [],

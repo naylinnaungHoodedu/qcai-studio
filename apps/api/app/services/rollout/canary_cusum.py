@@ -11,12 +11,21 @@ from app.services.ranking.models import candidates
 from app.services.ranking.numeric import D, ZERO, to_str
 from app.services.ranking.recommission import hold_id
 from app.services.ranking.types import Outcome, Skip
+from app.services.ranking.vocabulary import SKIP_REASONS
 from app.services.rollout.stages import tagged_ready_body, valid_release_identity
 from app.services.rollout.triggers import instant
 
 
 class ChartEvidenceError(ValueError):
     """Only fixed diagnostic text is emitted."""
+
+
+# These Phase 9 classifications establish why a delivered record has no numeric verdict.
+# An unreadable record, unknown generator or stale version leaves a gap in the sequence.
+NON_VERDICTS = frozenset({
+    "no_verification", "not_generated", "budget_exceeded", "detector_down", "kill_switch",
+    "v2_withheld", "no_v2_verdict", "panel_not_reached", "corpus_conflict",
+})
 
 
 def ranking_projection(result, record_hash):
@@ -27,6 +36,10 @@ def ranking_projection(result, record_hash):
     row = {"ledger_seq": result.ledger_seq, "record_hash": record_hash, "kind": "skipped"}
     if isinstance(result, Outcome):
         row.update(kind="outcome", model=result.model, y=result.y)
+    elif result.reason in SKIP_REASONS:
+        row["reason"] = result.reason
+    else:
+        raise ValueError("unknown Phase 9 skip classification")
     return row
 
 
@@ -99,7 +112,9 @@ def _projection_index(rows, originals, errors):
             if not isinstance(row.get("model"), str) or type(row.get("y")) is not int or row["y"] not in (0, 1):
                 errors[seq] = "invalid projected verdict"
                 continue
-        elif row.get("kind") != "skipped":
+        elif row.get("kind") == "skipped" and row.get("reason") in SKIP_REASONS:
+            required.add("reason")
+        else:
             errors[seq] = "unrecognised ranking result"
             continue
         if set(row) != required or (seq in index and row != index[seq]):
@@ -174,7 +189,7 @@ def assess_cusum(evidence, lines, package, *, service, candidate, since, until):
     """Replay from revision creation. Only crossings inside the requested half-open soak trigger its rollback."""
     result = {"decision": "hold", "state": "unreported", "promotion_authorized": False, "stop_the_line": False,
               "excludes_grounded_tutor_and_fallbacks": True,
-              "verified_outcomes": 0, "alarms": [], "problems": []}
+              "verified_outcomes": 0, "ranking_skips": {}, "alarms": [], "problems": []}
     since, until = instant(since), instant(until)
     if (not isinstance(candidate, (list, tuple)) or len(candidate) != 3 or not valid_release_identity(service, *candidate)
             or since is None or until is None or since >= until or not isinstance(lines, list)):
@@ -240,7 +255,15 @@ def assess_cusum(evidence, lines, package, *, service, candidate, since, until):
             if row is None or (row["kind"] == "outcome" and row["model"] not in allowed):
                 result["problems"].append("delivered append lacks an eligible ranking result")
                 break
-            if row["kind"] == "outcome":
+            if row["kind"] == "skipped":
+                reason = row["reason"]
+                if seq in current:
+                    skips = result["ranking_skips"]
+                    skips[reason] = skips.get(reason, 0) + 1
+                if reason not in NON_VERDICTS:
+                    result["problems"].append("ranking could not classify a delivered append")
+                    break
+            else:
                 statistic = cusum.update(statistic, 1-row["y"], a, b)
                 n += 1
                 if seq in current:

@@ -292,7 +292,7 @@ def test_phase12_projects_an_actual_phase9_verdict_but_never_counts_a_shadow_del
         original = ranking_projection(row, append.record_hash)
         assert original == {"kind":"outcome", "ledger_seq":append.seq, "record_hash":append.record_hash, "model":row.model, "y":row.y}
         assert ranking_projection(Skip(append.seq, "no_verification", None), append.record_hash) == {
-            "kind":"skipped", "ledger_seq":append.seq, "record_hash":append.record_hash,
+            "kind":"skipped", "ledger_seq":append.seq, "record_hash":append.record_hash, "reason":"no_verification",
         }
         evidence, lines = _evidence(package, [0])
         evidence["ranking_rows"] = [original]
@@ -309,7 +309,7 @@ def test_phase12_missing_originals_are_not_a_measured_zero_and_skips_do_not_clea
     row = evidence["ranking_rows"][2]
     row.pop("model")
     row.pop("y")
-    row["kind"] = "skipped"
+    row.update(kind="skipped", reason="not_generated")
     result = _assess(evidence, lines, package)
     assert result["verified_outcomes"] == 4 and result["alarms"][0]["ledger_seq"] == 5
 
@@ -416,3 +416,26 @@ def test_phase12_d29_primary_and_fallback_claims_do_not_supply_verified_outcomes
         actual = _assess(evidence, lines, package)
         assert actual["state"] == "no_verified_outcomes" and not actual["alarms"]
         assert actual["excludes_grounded_tutor_and_fallbacks"] is True
+
+
+@pytest.mark.parametrize("reason", ["unparsed", "stale_version", "generator_unknown"])
+def test_phase12_unresolved_phase9_skips_hold_the_delivered_chart(package, reason):
+    from app.services.ranking.types import Skip
+    from app.services.rollout.canary_cusum import ranking_projection
+    evidence, lines = _evidence(package, [0]*5)
+    index = 2
+    evidence["ranking_rows"][index] = ranking_projection(Skip(index+1, reason, None), lines[index]["record_hash"])
+    result = _assess(evidence, lines, package)
+    assert result["decision"] == "hold" and result["problems"]
+    assert result["verified_outcomes"] == 2 and not result["alarms"]
+    assert result["ranking_skips"] == {reason:1}
+
+
+@pytest.mark.parametrize("bad_sli", [False, True])
+def test_phase12_combined_result_exposes_the_confirmed_stop_even_if_sli_measurement_fails(package, bad_sli, monkeypatch, capsys):
+    evidence, lines = _evidence(package, [0]*8)
+    if bad_sli:
+        lines.append(_line(CANDIDATE[0], CANDIDATE[1], 9, event="v3.scan", drawn_x6="unavailable"))
+    result = _cli({"log_window":{"since":START.isoformat(),"until":END.isoformat()},
+                   "canary_chart":evidence, "lines":lines}, monkeypatch, capsys, "--check-canary-window")
+    assert result["decision"] == "rollback" and result.get("stop_the_line") is True
