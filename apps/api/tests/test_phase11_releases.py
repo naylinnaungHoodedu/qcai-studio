@@ -1434,6 +1434,41 @@ def test_a_worktree_rename_an_r_named_source_and_a_hidden_edit_are_refused(tmp_p
     assert packager.hidden_paths(root) == [] and not (tmp_path / "dirty").exists()
 
 
+def test_a_sparse_checkout_is_refused_and_the_refusal_names_how_to_end_it(tmp_path):
+    # A sparse checkout marks every path it leaves out skip-worktree; clearing one mark (--no-skip-worktree) leaves that
+    # file missing, an uncommitted change. `git sparse-checkout disable` restores the files and clears every mark, so
+    # the refusal names it, and following it lets the build run. An assume-unchanged mark alone names its own command.
+    root = _repo(tmp_path)
+    _git(root, "sparse-checkout", "set", "--no-cone", "/apps/")
+    assert not (root / "docs" / "guide.md").exists()
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "sparse", "v1.2.3")
+    message = str(refused.value)
+    assert "tracked path(s) assume-unchanged or skip-worktree, for example" in message
+    assert "run git sparse-checkout disable" in message
+    assert "--no-skip-worktree" not in message and "--no-assume-unchanged" not in message
+    _git(root, "sparse-checkout", "disable")
+    assert packager.hidden_paths(root) == [] and packager.uncommitted_changes(root) == []
+    _git(root, "update-index", "--assume-unchanged", "docs/guide.md")
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "assumed", "v1.2.3")
+    message = str(refused.value)
+    assert "git update-index --no-assume-unchanged" in message and "sparse-checkout" not in message
+    # Both marks on one path: both commands, since disabling the sparse checkout leaves the assume-unchanged mark.
+    _git(root, "update-index", "--skip-worktree", "docs/guide.md")
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "both", "v1.2.3")
+    assert "run git sparse-checkout disable" in str(refused.value) and "--no-assume-unchanged" in str(refused.value)
+    _git(root, "sparse-checkout", "disable")
+    _git(root, "update-index", "--no-assume-unchanged", "docs/guide.md")
+    assert packager.hidden_paths(root) == []
+    doc = " ".join((packager.__doc__ or "").split())
+    assert ("A sparse checkout marks every path it leaves out skip-worktree, so it is refused (`git sparse-checkout "
+            "disable` ends it); the refusal names that command for a skip-worktree mark and `git update-index "
+            "--no-assume-unchanged` for an assume-unchanged one.") in doc
+    assert [path.name for path in packager.build(root, tmp_path / "out", "v1.2.3")][0] == "qcai-studio-v1.2.3-code.zip"
+
+
 def test_a_bare_import_of_a_namespace_package_outside_the_bundle_is_refused(tmp_path):
     # PEP 420: a directory with no __init__.py outside the bundle is importable by its name through a sys.path insert.
     root = _repo(tmp_path, tracked={

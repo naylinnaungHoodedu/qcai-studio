@@ -15,10 +15,13 @@ provenance statement's commit is exactly what ships; an untracked or ignored fil
 working tree holds. The register precondition, the boundary policy and the scanner are read from the checkout, so a
 checkout with any staged or unstaged change to a tracked file (git status, untracked files aside; a rename once, by its
 new path, whichever column reports it), or with a tracked file marked assume-unchanged or skip-worktree (git ls-files
--v; git status cannot show its edits), is refused before anything runs: what is checked is then what ships. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119
-rules), refuses the build before anything is written. Every repository import of a bundled Python file (app., a
-top-level repository package such as evaluation. or scripts., a sibling module) must resolve inside the bundle, and
-every other top-level path a bundled module names from the repository root must be in OUTSIDE_PATHS with its reason.
+-v; git status cannot show its edits), is refused before anything runs: what is checked is then what ships. A sparse
+checkout marks every path it leaves out skip-worktree, so it is refused (`git sparse-checkout disable` ends it); the
+refusal names that command for a skip-worktree mark and `git update-index --no-assume-unchanged` for an assume-unchanged
+one. A media or archive file under the allow-list, by name or by its first bytes (scan_boundary's PD-119 rules), refuses
+the build before anything is written. Every repository import of a bundled Python file (app., a top-level repository
+package such as evaluation. or scripts., a sibling module) must resolve inside the bundle, and every other top-level
+path a bundled module names from the repository root must be in OUTSIDE_PATHS with its reason.
 
 Outputs, under --out (default dist/release/): qcai-studio-<tag>-code.zip; qcai-studio-<tag>-code.cdx.json (CycloneDX
 1.5, one file component per member with its SHA-256); qcai-studio-<tag>-provenance.intoto.json (an in-toto Statement v1
@@ -136,11 +139,18 @@ def uncommitted_changes(root: Path) -> list[str]:
     return changed
 
 
-def hidden_paths(root: Path) -> list[str]:
-    """Each tracked path marked assume-unchanged or skip-worktree (git ls-files -v: a lowercase tag, or S): git status never
-    lists its edits, so the checks could read a file that is not HEAD's."""
+def hidden_marks(root: Path) -> list[tuple[str, str]]:
+    """(tag, path) of each tracked path marked assume-unchanged or skip-worktree (git ls-files -v: a lowercase tag is
+    assume-unchanged, S or s skip-worktree, s both): git status never lists its edits, so the checks could read a file
+    that is not HEAD's."""
     records = _git(root, "ls-files", "-v", "-z").decode("utf-8").split("\0")
-    return [record[2:] for record in records if len(record) > 2 and (record[0].islower() or record[0] == "S")]
+    return [(record[0], record[2:]) for record in records
+            if len(record) > 2 and (record[0].islower() or record[0] == "S")]
+
+
+def hidden_paths(root: Path) -> list[str]:
+    """Each tracked path marked assume-unchanged or skip-worktree (hidden_marks)."""
+    return [path for _tag, path in hidden_marks(root)]
 
 
 def assert_clean_checkout(root: Path) -> None:
@@ -151,11 +161,18 @@ def assert_clean_checkout(root: Path) -> None:
     if changed:
         raise PackagingRefused(f"the checkout has uncommitted changes to {len(changed)} tracked path(s), for example "
                                f"{changed[0]}; commit or discard them before packaging")
-    hidden = hidden_paths(root)
+    hidden = hidden_marks(root)
     if hidden:
+        # A sparse checkout marks every path it leaves out skip-worktree, and clearing one mark leaves that file missing
+        # (an uncommitted change); `git sparse-checkout disable` restores the files and clears every skip-worktree mark.
+        steps = []
+        if any(tag in "Ss" for tag, _path in hidden):
+            steps.append("run git sparse-checkout disable (a sparse checkout, or any skip-worktree mark, is refused)")
+        if any(tag.islower() for tag, _path in hidden):
+            steps.append("clear the assume-unchanged marks (git update-index --no-assume-unchanged)")
         raise PackagingRefused(f"the checkout marks {len(hidden)} tracked path(s) assume-unchanged or skip-worktree, for "
-                               f"example {hidden[0]}: git status cannot show their edits; clear the marks (git update-index "
-                               "--no-assume-unchanged or --no-skip-worktree) before packaging")
+                               f"example {hidden[0][1]}: git status cannot show their edits; {' and '.join(steps)} "
+                               "before packaging")
 
 
 def is_allowed(rel: str) -> bool:

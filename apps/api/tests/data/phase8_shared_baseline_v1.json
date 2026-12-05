@@ -5933,7 +5933,8 @@
       "test_image_member_names_are_normalised_and_an_escape_or_a_collision_exits_2": "1a6c5e10680753e372f8ae860616bde923290389ba2b68b367edad134e8a6dd4",
       "_corrupt_second_header": "9e92d7a00925c810647f63203f1c47d4f2926b7872536c2d1e24579c3bf2ad6b",
       "test_an_image_tar_or_layer_whose_headers_stop_before_its_end_exits_2": "d76c3813e149c0a5c6be774a5b40d9f3c287dc89817e2a7dbaea55ce6256c1ba",
-      "test_the_packager_refuses_a_legacy_office_file_and_a_binary_cpio_by_their_bytes": "84020883eff071bcb1f7fa7a4fd829781b5c1d8ac06f63d174efa4c109d0641e"
+      "test_the_packager_refuses_a_legacy_office_file_and_a_binary_cpio_by_their_bytes": "84020883eff071bcb1f7fa7a4fd829781b5c1d8ac06f63d174efa4c109d0641e",
+      "test_a_sparse_checkout_is_refused_and_the_refusal_names_how_to_end_it": "5aeadfbce7ce1f60bac6e8a6cc8b221550b91b834a8e6a3e720e5557476d237a"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
