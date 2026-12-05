@@ -1,7 +1,7 @@
 """Phase 11 slice 11-B, C2: an unbound item is unservable in every mode, and no catalogue holds two near-duplicate videos
 or an unbound one (design E13; AC-11-4 "no duplicate lecture asset", first half; PD-105, PD-106).
 
-What this proves: the 2026 video (Q-10, unbound) is the same 404 by name and by both of its ids under ASSET_SOURCE checkout
+What this proves: the 2026 video (Q-10, unbound) is the same 404 by name and by its one id (canonical and legacy coincide) under ASSET_SOURCE checkout
 with enforcement on and off and under mount; governance is decided before any file is looked at; no development, governed
 checkout or governed mount build lists, serves or binds two videos the shipped near-duplicate rule flags, or an unbound
 one. What it cannot prove: that two videos are not the same lecture re-exported with another duration (the rule sees hash,
@@ -34,7 +34,7 @@ from app.core.near_duplicates import (
     check_catalogue,
     unbound_item_ids,
 )
-from app.core.source_assets import legacy_source_asset_id, source_asset_id
+from app.core.source_assets import legacy_source_asset_id, source_asset_id, source_asset_lookup_ids
 from app.services.content_assembler import CourseStore
 
 API_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +49,9 @@ ORIGINS = ["https://qantumlearn.academy"]
 # The eight legacy ids an approved video shares with its same-stem (never approved) document.
 SHARED = [name for name in SOURCE_VIDEO_NAMES
           if any(legacy_source_asset_id(name) == legacy_source_asset_id(document) for document in SOURCE_DOCUMENT_NAMES)]
+# D1-01: the 2026 video has one id, its canonical id equal to its legacy id; each by-id case below loops over the lookup ids,
+# pinned here, so a second id the resolver would accept is tested the day it appears.
+V06_IDS = source_asset_lookup_ids(V06)
 
 
 def _governed(**extra) -> Settings:
@@ -84,6 +87,8 @@ def _use(monkeypatch, settings: Settings) -> None:
 
 
 def test_the_unbound_video_is_404_by_name_and_by_both_ids_with_enforcement_on_and_off(tmp_path, monkeypatch):
+    """The 2026 video is the same 404 by name and by its one id (canonical and legacy coincide; the name keeps its
+    earlier wording), with enforcement on and off, and with its item approved in a fixture manifest."""
     assert len(SHARED) == 8
     approved_2026 = _manifest(tmp_path, _approve_v06)
     for settings in (Settings(_env_file=None), Settings(_env_file=None, enforce_corpus_governance=False),
@@ -92,7 +97,8 @@ def test_the_unbound_video_is_404_by_name_and_by_both_ids_with_enforcement_on_an
         registry = CorpusRegistry(settings)
         assert registry.is_servable_asset(V06) is False and registry.is_bound(V06) is False
         assert _refusal(assets._resolve_asset_path, V06) == NOT_APPROVED
-        for asset_id in (legacy_source_asset_id(V06), source_asset_id(V06, "video")):
+        assert V06_IDS == [legacy_source_asset_id(V06)] == [source_asset_id(V06, "video")]
+        for asset_id in V06_IDS:
             assert _refusal(assets._resolve_asset_path_by_id, asset_id) == NOT_APPROVED
         # The approved 2025 video next to it is still served where it is on disk (the repository's LFS copy).
         path, logical, size = assets._resolve_asset_path(V05)
@@ -119,7 +125,8 @@ def test_the_unbound_video_is_404_under_mount_even_when_approved(tmp_path, monke
     settings = _governed(corpus_manifest_path=str(_manifest(tmp_path, approve_all)), asset_source="mount", source_media_root=str(root))
     _use(monkeypatch, settings)
     assert _refusal(assets._resolve_asset_path, V06) == NOT_APPROVED
-    for asset_id in (legacy_source_asset_id(V06), source_asset_id(V06, "video")):
+    assert V06_IDS == [legacy_source_asset_id(V06)] == [source_asset_id(V06, "video")]
+    for asset_id in V06_IDS:
         assert _refusal(assets._resolve_asset_path_by_id, asset_id) == NOT_APPROVED
     assert assets._resolve_asset_path(V14)[1:] == (V14, len(objects[V14]))
 
@@ -133,11 +140,11 @@ def test_by_id_reads_no_file_before_governance(tmp_path, monkeypatch):
         return real_exists(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "exists", recording_exists)
-    # Development: the unbound video's file is never looked at, by name or by either id. (Settings may look at its own
+    # Development: the unbound video's file is never looked at, by name or by its one id. (Settings may look at its own
     # marker files to find the project root; the requested asset is what must not be looked at.)
     _use(monkeypatch, Settings(_env_file=None))
-    for call, value in ((assets._resolve_asset_path, V06), (assets._resolve_asset_path_by_id, legacy_source_asset_id(V06)),
-                        (assets._resolve_asset_path_by_id, source_asset_id(V06, "video"))):
+    assert V06_IDS == [legacy_source_asset_id(V06)] == [source_asset_id(V06, "video")]
+    for call, value in ((assets._resolve_asset_path, V06), *((assets._resolve_asset_path_by_id, asset_id) for asset_id in V06_IDS)):
         checked.clear()
         _refusal(call, value)
         assert V06 not in checked, checked

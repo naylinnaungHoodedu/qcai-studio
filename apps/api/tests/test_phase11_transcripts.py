@@ -204,7 +204,11 @@ def _note() -> dict:
 
 
 def _bytes(document) -> bytes:
-    return json.dumps(document, ensure_ascii=False).encode("utf-8")
+    text = json.dumps(document, ensure_ascii=False)
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError:  # D2-01: a lone surrogate is written as the JSON escape a file can carry ("\ud83d")
+        return json.dumps(document).encode("ascii")
 
 
 def _set(path: str, value):
@@ -301,6 +305,14 @@ REFUSED = {
     "unknown format": (_aligned, _set("format", "qcai-transcript-v1"), "file.format"),
     "non-NFC text": (_aligned, _set("chapters.0.title", "Cafe\u0301"), "text.not_nfc"),
     "a control character": (_aligned, _set("chapters.0.title", "Title\u0007"), "text.control_character"),
+    # D2-01: an escaped lone surrogate (each _bytes writes as "\ud83d") and a bidirectional control, in each served string.
+    "a lone surrogate in a title": (_aligned, _set("chapters.0.title", "Title \ud83d"), "text.surrogate"),
+    "a lone surrogate in an excerpt": (_aligned, _set("chapters.0.excerpt", f"{SENTINEL} beta.\udfff"), "text.surrogate"),
+    "a lone surrogate in a cue's text": (_aligned, _set("cues.1.text", "gamma \ud800 delta."), "text.surrogate"),
+    "a lone surrogate in a key": (_aligned, _set("source.tool\udc00", "x"), "key.surrogate"),
+    "a bidi override in a title": (_aligned, _set("chapters.0.title", "Title \u202e"), "text.bidi_control"),
+    "a bidi isolate in an excerpt": (_aligned, _set("chapters.0.excerpt", f"\u2066{SENTINEL}\u2069 beta. gamma"), "text.bidi_control"),
+    "a bidi embedding in a cue's text": (_aligned, _set("cues.1.text", "gamma \u202a delta."), "text.bidi_control"),
 }
 
 
@@ -322,6 +334,17 @@ RAW_REFUSED = {
     "invalid UTF-8": (b'{"format": "\xff"}', "file.not_utf8"),
     "oversize": (_bytes(_aligned())[:-1] + b',"pad":"' + b"x" * (2 * 1024 * 1024) + b'"}', "file.too_large"),
     "not an object": (b"[]", "file.not_object"),
+    # D2-01: the escape written in the file's bytes, in a title, an excerpt and a cue's text; a bidi control as an escape and
+    # as UTF-8; a surrogate encoded as UTF-8 bytes is invalid UTF-8.
+    "an escaped lone surrogate in a title": (_bytes(_aligned()).replace(f"Title {SENTINEL}".encode(), b"Title \\ud83d"), "text.surrogate"),
+    "an escaped lone surrogate in an excerpt": (_bytes(_aligned()).replace(f'"{SENTINEL} beta. gamma"'.encode(), b'"\\udc00 beta. gamma"'),
+                                                "text.surrogate"),
+    "an escaped lone surrogate in a cue's text": (_bytes(_aligned()).replace(f"alpha {SENTINEL} beta.".encode(), b"alpha \\udbff beta."),
+                                                  "text.surrogate"),
+    "an escaped bidi override in a title": (_bytes(_aligned()).replace(f"Title {SENTINEL}".encode(), b"Title \\u202e"), "text.bidi_control"),
+    "a bidi isolate in a cue's text as UTF-8": (_bytes(_aligned()).replace(f"alpha {SENTINEL} beta.".encode(), "alpha \u2067 beta.".encode()),
+                                                "text.bidi_control"),
+    "a surrogate encoded as UTF-8 bytes": (_bytes(_aligned()).replace(f"Title {SENTINEL}".encode(), b"Title \xed\xa0\xbd"), "file.not_utf8"),
 }
 
 
@@ -802,6 +825,9 @@ WRONG_VALUES = {
     "empty string": '""',
     "1 MB string": '"' + "a" * (1 << 20) + '"',
     "nesting 1,000 deep": "[" * DEEP + "]" * DEEP,
+    # D2-01: an escaped lone surrogate and an escaped bidirectional override (NaN is above).
+    "lone surrogate": '"\\ud83d"',
+    "bidi control": '"\\u202e"',
 }
 # The synthetic fixture whose every field the matrix replaces (_transcript_bytes for V02 and V15 of a _mount_settings
 # build): its bytes are pinned, so a changed fixture changes this test knowingly.
@@ -1129,3 +1155,120 @@ def test_every_string_of_the_state_file_is_checked_as_a_transcript_s_are(key, va
     with pytest.raises(TranscriptRejected) as refused:
         parse_state(_bytes(state), pinned=None)
     assert refused.value.rule == rule
+
+
+# ------------------------------------------------------------------------------------------------ D2-01, D2-03 (lead's review of b4ed56e)
+
+LONE_SURROGATES = ("\ud800", "\udbff", "\udc00", "\udfff", "\ud83d")
+SERVED_STRINGS = ("chapters.0.title", "chapters.0.summary", "chapters.0.excerpt", "cues.0.text")
+
+
+def test_the_bidi_controls_are_exactly_the_embeddings_overrides_and_isolates():
+    assert contract.BIDI_CONTROLS == frozenset(map(chr, [*range(0x202A, 0x202F), *range(0x2066, 0x206A)]))
+    assert len(contract.BIDI_CONTROLS) == 9
+    # The source spells them as escapes: no raw control in the contract, its loader or this module (a reviewer reads
+    # what the code holds).
+    for path in (Path(contract.__file__), Path(contract.__file__).with_name("transcripts.py"), Path(__file__)):
+        text = path.read_text(encoding="utf-8")
+        assert contract.BIDI_CONTROLS.isdisjoint(text), path.name
+
+
+@pytest.mark.parametrize("char", [*LONE_SURROGATES, *sorted(contract.BIDI_CONTROLS)], ids=lambda char: f"U+{ord(char):04X}")
+def test_every_string_leaf_with_a_lone_surrogate_or_bidi_control_is_refused_by_its_rule(char):
+    # D2-01: json.loads accepts an escaped lone surrogate ("\ud83d"), which b4ed56e served; the lesson's JSON response
+    # could then not be encoded as UTF-8 (a 500). Every string of the file, at every position, is refused by its rule.
+    rule = "text.surrogate" if 0xD800 <= ord(char) <= 0xDFFF else "text.bidi_control"
+    document = _aligned()
+    leaves = [path for path in _paths(document) if isinstance(functools.reduce(lambda value, part: value[part], path, document), str)]
+    assert len(leaves) == 26 and set(leaves) >= {tuple(int(part) if part.isdigit() else part for part in served.split("."))
+                                                 for served in SERVED_STRINGS}
+    for path in leaves:
+        # format and kind are compared with their one accepted string first, so they keep their own precise rule.
+        expected = {("format",): "file.format", ("kind",): "file.kind"}.get(path, rule)
+        for written in (char, f"x{char}", f"{char}x"):
+            changed = copy.deepcopy(document)
+            target = functools.reduce(lambda value, part: value[part], path[:-1], changed)
+            target[path[-1]] = target[path[-1]] + written
+            with pytest.raises(TranscriptRejected) as refused:
+                validate_transcript(_bytes(changed), ITEM)
+            assert refused.value.rule == expected, (path, written)
+    # A key: checked as every key is, after the file's own keys.
+    changed = copy.deepcopy(document)
+    changed["source"][f"tool{char}"] = "x"
+    with pytest.raises(TranscriptRejected) as refused:
+        validate_transcript(_bytes(changed), ITEM)
+    assert refused.value.rule == ("key.surrogate" if rule == "text.surrogate" else "key.bidi_control")
+
+
+def test_an_escaped_surrogate_pair_is_one_character_and_is_served():
+    data = _bytes(_aligned()).replace(f"Title {SENTINEL}".encode(), b"Title \\ud83d\\ude00")
+    assert validate_transcript(data, ITEM).chapters[0].title == "Title \U0001F600"
+
+
+def test_the_utf8_backstop_refuses_any_string_the_surrogate_check_misses(monkeypatch):
+    # The backstop: a string that cannot be encoded as UTF-8 is refused whatever the character check before it says.
+    monkeypatch.setattr(contract, "_has_surrogate", lambda value: False)
+    for path in SERVED_STRINGS:
+        with pytest.raises(TranscriptRejected) as refused:
+            validate_transcript(_bytes(_set(path, "\ud83d")(_aligned())), ITEM)
+        assert refused.value.rule == "text.not_utf8", path
+
+
+def test_a_lone_surrogate_or_bidi_control_never_reaches_a_served_response(matrix_build, tmp_path, monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+    from starlette.responses import JSONResponse
+
+    from app.api.routes import content
+    from app.main import app
+
+    # The failure b4ed56e had: a served string holding a lone surrogate cannot be rendered (the 500).
+    with pytest.raises(UnicodeEncodeError):
+        JSONResponse(content={"title": "Part \ud83d"})
+    settings, item, companion = matrix_build
+    client = TestClient(app, raise_server_exceptions=False)
+    for raw, rule in ((b"\\ud83d", "text.surrogate"), (b"\\udfff", "text.surrogate"), (b"\\u202e", "text.bidi_control"),
+                      ("\u2067".encode(), "text.bidi_control")):
+        # In the title, the excerpt and the first cue's text at once (the excerpt still a substring of its cues).
+        data = _transcript_bytes(item).replace(CUE_WORD.encode(), raw)
+        assert data.count(raw) == 3
+        _install(tmp_path, monkeypatch, settings, {V02: ("aligned_transcript", data),
+                                                   V15: ("author_note", _transcript_bytes(companion, "author_note"))})
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+            store = CourseStore(settings)
+        monkeypatch.setattr(content, "get_course_store", lambda store=store: store)
+        # The response first: with the surrogate served, this is the 500 b4ed56e gave.
+        response = client.get("/content/lessons/industry-use-cases")
+        assert response.status_code == 200, (raw, response.status_code)
+        assert client.get("/content/course").status_code == 200
+        body = response.json()
+        assert body["chapters"] == [] and body["video_asset"]["transcript_state"] == "none"
+        assert [chapter["id"] for chapters in body["companion_chapters"].values() for chapter in chapters] == ["part-one", "part-two"]
+        assert _rejections(caplog) == [{"event": "transcripts.rejected", "item_id": item.item_id, "rule": rule}], raw
+
+
+def test_the_state_path_never_follows_the_working_directory(tmp_path, monkeypatch, caplog):
+    # D2-03: a state file and its matching transcript planted under the working directory are never read, also when the
+    # code pin in force is the planted file's own.
+    settings = _mount_settings(tmp_path, [V02, V15])
+    item = CorpusRegistry(settings).item_for_filename(V02)
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    planted = _bytes({"format": contract.STATE_FORMAT, "note": "planted", "videos": {
+        item.sha256: {"item_id": item.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}}})
+    (tmp_path / "corpus" / "public").mkdir(parents=True)
+    (tmp_path / "corpus" / "public" / "media_text_state.json").write_bytes(planted)
+    before = contract.state_file_path()
+    monkeypatch.chdir(tmp_path)
+    assert contract.state_file_path() == before and before.is_absolute() and tmp_path not in before.parents
+    for pin, events in ((contract.MEDIA_TEXT_STATE_SHA256, []),
+                        (sha256_hex(planted), [{"event": "transcripts.state_rejected", "rule": "state.off_pin"}])):
+        monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", pin)
+        monkeypatch.setattr(transcripts_module, "_STATE_REJECTION_LOGGED", False)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+            store = CourseStore(settings)
+        assert _timestamped(store) == [] and store.lessons["industry-use-cases"].video_asset.transcript_state == "none"
+        # The committed state file was read: with its own pin it names no synthetic video; with the planted file's pin it
+        # is refused off the pin, and the planted file is still not read.
+        assert _rejections(caplog) == events

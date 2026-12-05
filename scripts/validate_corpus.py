@@ -8,8 +8,10 @@ Run: python scripts/validate_corpus.py --check-public-assets   (AC-1-5; task 1.8
                                                                  transcripts/v2 file; prints "0 transcript files; alignment
                                                                  is not evidenced" when there is none)
      python scripts/validate_corpus.py --check-near-duplicates (AC-2-8; task 2.9: no two bound items are near-duplicates;
-                                                                 Phase 11 E13: no catalogue holds two near-duplicate or an
-                                                                 unbound video, governed or development)
+                                                                 Phase 11 E13: neither catalogue the servability predicate
+                                                                 admits, governed or development, holds two near-duplicate
+                                                                 or an unbound video; it builds no store, so what a built
+                                                                 store lists is the store tests' to prove)
 
 --check-hashes accepts a Git LFS pointer's oid as the content hash (CI checks out without LFS) and recomputes
 each item's span count and span-set digest and the corpus_version. --video-hash size checks a pointer by oid and

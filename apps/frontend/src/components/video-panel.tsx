@@ -36,11 +36,12 @@ export function VideoPanel({
   const showStreamRecoveryControls = streamState !== "ready";
   // Phase 11 slice 11-B (design E12, SC-11B-18): times, excerpts and seek only for validated chapters (lib/media-text.ts).
   const view = mediaTextView(videoAsset?.transcript_state, chapters);
-  const showTimes = view.showTimes;
+  const seek = view.seek;
 
   useEffect(() => {
-    // The active-chapter highlight follows the playhead only when the chapters' times are shown.
-    if (!videoRef.current || chapters.length === 0 || !showTimes) {
+    // The active-chapter highlight exists only on the seek buttons, so it follows the playhead only where the chapters
+    // seek (validated aligned chapters); an author note's times are shown without a highlight (D3-03).
+    if (!videoRef.current || chapters.length === 0 || !seek) {
       return;
     }
     const video = videoRef.current;
@@ -55,7 +56,7 @@ export function VideoPanel({
     };
     video.addEventListener("timeupdate", updateActiveChapter);
     return () => video.removeEventListener("timeupdate", updateActiveChapter);
-  }, [chapters, showTimes]);
+  }, [chapters, seek]);
 
   useEffect(() => {
     // Without a video URL the panel renders its document-only notice and reads none of the stream state;

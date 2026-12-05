@@ -53,10 +53,39 @@ test("times, excerpts and seek buttons render only where the media-text view all
   assert.ok(button > 0 && VIDEO_PANEL_SOURCE.lastIndexOf("{view.seek ? (", button) > VIDEO_PANEL_SOURCE.lastIndexOf("chapters.map", button));
   assert.equal(VIDEO_PANEL_SOURCE.split("seekToChapter(chapter)").length - 1, 1, "one seek control, under view.seek");
   assert.match(VIDEO_PANEL_SOURCE, /<p className="eyebrow">\{view\.heading\}<\/p>/);
-  // The highlight follows the playhead only when times are shown.
-  assert.match(VIDEO_PANEL_SOURCE, /if \(!videoRef\.current \|\| chapters\.length === 0 \|\| !showTimes\) \{/);
+  // The highlight exists only on the seek buttons, so it follows the playhead only where the chapters seek (D3-03).
+  assert.match(VIDEO_PANEL_SOURCE, /if \(!videoRef\.current \|\| chapters\.length === 0 \|\| !seek\) \{/);
+  assert.match(VIDEO_PANEL_SOURCE, /const seek = view\.seek;/);
   // Each companion gets its own validated chapters, never the primary's.
   assert.match(LESSON_PAGE_SOURCE, /chapters=\{lesson\.companion_chapters\?\.\[companion\.id\] \?\? \[\]\}/);
+});
+
+test("an outline entry that does not seek shows its time only where times are shown and never an excerpt (11-B, D3-01)", () => {
+  // The aside's non-seek branch: from the seek button's end to the end of the list item.
+  const button = VIDEO_PANEL_SOURCE.indexOf("onClick={() => seekToChapter(chapter)}");
+  const start = VIDEO_PANEL_SOURCE.indexOf(") : (", button);
+  const end = VIDEO_PANEL_SOURCE.indexOf("</li>", start);
+  assert.ok(button > 0 && start > button && end > start, "the aside's non-seek branch is found");
+  const branch = VIDEO_PANEL_SOURCE.slice(start, end);
+  assert.match(branch, /<div className="transcript-segment">/);
+  // The time only under view.showTimes (an author note's attested bounds), never unconditionally.
+  assert.ok(branch.includes('{index + 1}.{view.showTimes ? ` ${formatTimestamp(chapter.timestamp_start)}` : ""}'));
+  assert.equal(branch.split("formatTimestamp(").length - 1, 1, "one time, under view.showTimes");
+  // The summary only: no excerpt, whatever the view (a legacy body still carries excerpts).
+  assert.ok(branch.includes("<p>{chapter.summary}</p>"));
+  assert.doesNotMatch(branch, /transcript_excerpt|showExcerpts/);
+});
+
+test("only the seek buttons take the pointer cursor (11-B, D3-02)", () => {
+  const css = readFileSync(resolve(TEST_DIR, "../src/app/globals.css"), "utf8");
+  // Every rule whose selector list names the plain class (the aside's non-seek entry matches it too) sets no cursor.
+  const rules = [...css.matchAll(/(^|\n)([^{}\n]*\.transcript-segment[^{}]*)\{([^}]*)\}/g)];
+  const plain = rules.filter((rule) => !rule[2].trim().startsWith("button.transcript-segment"));
+  assert.ok(plain.length >= 2, "the .transcript-segment rules are found");
+  for (const rule of plain) {
+    assert.doesNotMatch(rule[3], /cursor/, rule[2].trim());
+  }
+  assert.match(css, /\nbutton\.transcript-segment \{\s*cursor: pointer;\s*\}/);
 });
 
 test("the AI-generated label comes before the video element, as visible text described by the player", () => {

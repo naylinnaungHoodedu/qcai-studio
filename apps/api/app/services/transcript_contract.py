@@ -22,6 +22,9 @@ floor(end), refused when equal, so a served time is early by less than 1 s on to
 numbers only (no NaN or Infinity, no boolean as a number, no negative zero, no integer too large for a float); a duplicate
 key, a byte-order mark, invalid UTF-8, nesting deeper than MAX_DEPTH, text that is not NFC or holds a control character,
 and a file over 2 MiB are refused. Every enum field is type-checked as a string before its membership test (R75-02).
+No string (a key included) holds a lone surrogate, which JSON reads from an escape and UTF-8 cannot encode, or a
+bidirectional embedding, override or isolate control (BIDI_CONTROLS); a backstop refuses any string that cannot be
+encoded as UTF-8 for any other reason (D2-01).
 The readers in services/transcripts.py are total over this module: any other exception while one
 file is parsed or validated refuses that one item as UNEXPECTED_INPUT, never the course load (R75-02). The rule ids are
 the numbered table of the Phase 11 spec's section 4 ("Transcript contract rules").
@@ -75,6 +78,9 @@ DECISION_ID = re.compile(r"(?:P2-12-D|P1-D)-[0-9]{2,3}|D-[0-9]{2}|Q-[0-9]{2}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 CHAPTER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 MAX_TEXT = {"title": 200, "summary": 1000, "excerpt": 1000, "text": 1000, "tool": 100, "version": 100}
+# D2-01: the bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069). They reorder the text
+# a learner reads around them, so no string of a file may hold one.
+BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 # The unbound 2026 video (Q-10): never transcript-bearing, by any identifier, whatever a manifest approves.
 EXCLUDED_ITEM_ID = "quantum-computing-and-artificial-intelligence-2026"
 EXCLUDED_FILENAME = "Quantum Computing and Artificial Intelligence 2026.mp4"
@@ -197,15 +203,30 @@ def _depth(value: Any) -> int:
     return deepest
 
 
+def _has_surrogate(value: str) -> bool:
+    """A lone surrogate (category Cs): json.loads reads an escaped U+D800-U+DFFF without its pair as one character."""
+    return any(unicodedata.category(char) == "Cs" for char in value)
+
+
 def _text(value: Any, field: str, where: str | int, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TranscriptRejected(f"{field}.not_text", where)
+    # D2-01: a lone surrogate passed every check below in b4ed56e, and the served lesson's JSON response then could not be
+    # encoded as UTF-8 (a 500).
+    if _has_surrogate(value):
+        raise TranscriptRejected(f"{field}.surrogate", where)
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # the backstop: whatever the check above says, a string UTF-8 cannot carry is never served
+        raise TranscriptRejected(f"{field}.not_utf8", where) from None
     if not allow_empty and not value.strip():
         raise TranscriptRejected(f"{field}.empty", where)
     if unicodedata.normalize("NFC", value) != value:
         raise TranscriptRejected(f"{field}.not_nfc", where)
     if any(unicodedata.category(char) == "Cc" for char in value):
         raise TranscriptRejected(f"{field}.control_character", where)
+    if not BIDI_CONTROLS.isdisjoint(value):
+        raise TranscriptRejected(f"{field}.bidi_control", where)
     if field in MAX_TEXT and len(value) > MAX_TEXT[field]:
         raise TranscriptRejected(f"{field}.too_long", where)
     return value
@@ -238,7 +259,8 @@ def _keys(value: Any, required: set[str], optional: set[str], rule: str, where: 
 
 
 def _strings_nfc(value: Any, where: str) -> None:
-    """Every string anywhere in the file is NFC and free of control characters (keys included)."""
+    """Every string anywhere in the file (keys included) passes _text: encodable as UTF-8 with no lone surrogate, NFC, and
+    free of control characters and bidirectional controls."""
     if isinstance(value, str):
         _text(value, "text", where, allow_empty=True)
     elif isinstance(value, dict):

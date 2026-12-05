@@ -2202,6 +2202,10 @@ select option:focus {
   border-radius: 16px;
   border: 1px solid rgba(88, 137, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);
+}
+
+/* Only the seek buttons are pointers: an outline entry that does not seek is a plain block (11-B, D3-02). */
+button.transcript-segment {
   cursor: pointer;
 }
 
