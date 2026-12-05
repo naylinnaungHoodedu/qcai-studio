@@ -151,3 +151,33 @@ def test_phase12_duplicate_cloud_entry_does_not_supply_the_two_hundredth_answer(
     assert _check_window(packet, package, scope)["problems"]
     packet["lines"] = [_request(0), _request(0)]
     assert _check_window(packet, package, scope)["problems"]
+
+
+@pytest.mark.parametrize("change", ["mixed-replay", "equivalent-utc", "distinct-ids", "outside-window"])
+def test_phase12_log_envelopes_preserve_the_identity_and_window_of_a_receipt(change):
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+    from scripts.rollout_guard import _check_window
+
+    end = START + timedelta(days=1)
+    scope = dict(service="qcai-api", candidate=CANDIDATE, incumbent=PREVIOUS, since=START, until=end)
+    raw = _request(198)
+    cloud = {"logName": "synthetic", "insertId": "record", "timestamp": raw["time"], "jsonPayload": raw}
+    lines = [_request(i) for i in range(198)] + [cloud, _request(0, side=PREVIOUS)]
+    if change == "mixed-replay":
+        lines.append(raw)
+    elif change == "equivalent-utc":
+        lines.append({**cloud, "timestamp": cloud["timestamp"].replace("+00:00", "Z")})
+    elif change == "distinct-ids":
+        lines.append({**cloud, "insertId": "separate-record"})
+    else:
+        outside = _request(99, at=end)
+        del outside["status"]
+        lines.extend([outside, outside])
+    packet = {"log_window": {"since": START.isoformat(), "until": end.isoformat()},
+              "lines": lines, "traffic_intervals": [_interval(START, end)]}
+    result = _check_window(packet, load_config_package(DEFAULT_PACKAGE_PATH, governed=True), scope)
+    if change == "mixed-replay":
+        assert result["decision"] == "hold" and result["problems"]
+    else:
+        assert "soak" in result, result
+        assert result["soak"]["timely_answer_requests"] == (200 if change == "distinct-ids" else 199)

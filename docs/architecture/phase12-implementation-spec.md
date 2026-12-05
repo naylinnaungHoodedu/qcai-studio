@@ -143,6 +143,8 @@ The PD-255 soak condition requires contiguous observations of the pinned 10/90 s
 
 For each native row, the expected counter names come from the Phase 11 reporter's counting function on the active catalogue entry. A citation miss count cannot establish the denominator for ledger coverage. A supplemental row outside the reporter's log coverage requires a positive observation count and the catalogue's matching source declaration. Synthetic tests supply such rows to exercise a fully measured condition. The log-only command leaves those rows unreported. The reporter binds commits and revisions; the two digest values in the result come from the independently supplied release identities.
 
+Events outside the half-open observation window cannot affect either measurement. Replay detection uses the normalized observation and UTC instant. Distinct Cloud Logging insert IDs can establish two simultaneous responses; an indistinguishable raw copy of an identified response leaves the window ambiguous.
+
 ## 5. Configuration package
 
 The entry package remains v11. At integration select the highest committed major on main plus one, minimum 12, after agreement with the main track. Preserve the operations and v7 boundary blocks, existing owner decision states and prior package bytes. Set `supersedes` to the previous version and canonical digest. Extend the loader's upper bound while retaining all earlier schema checks. Commit the package first, then regenerate the affected records from the clean commit, including the append-only golden history and generated monitoring configuration. Verify the default and all readable predecessors.
@@ -295,7 +297,7 @@ Checking only the final new revision missed an earlier incompatible operation in
 
 Dropping or weakening stage-order and cohort checks made 21 selected regression cases fail. They covered stage requests above shadow, recorded permutations, credit for a held cohort, stale traffic, rollback, replay, canary and production percentages, extra cohort fields, and the environment, setting and product opt-in requirements. The complete permutation test used increasing timestamps for every permutation so time order could not conceal an incorrect stage order.
 
-Nineteen canary regression cases failed under isolated changes to revision presence, window or package binding, the measured flag, expected counter fields, observation source, shared-breach exception, rollback selection, or the time, sample and traffic-coverage gates. Both checkout and mutation programs used the disposable database preflight.
+Twenty-three canary regression cases failed under isolated changes to revision presence, window or package binding, the measured flag, expected counter fields, observation source, shared-breach exception, rollback selection, soak boundaries, traffic coverage or log-entry identity. Four of those cases distinguish mixed representations, equivalent UTC instants, distinct insert IDs and observations outside the window. Both checkout and mutation programs used the disposable database preflight.
 
 ## 14. CI changes
 

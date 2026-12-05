@@ -45,31 +45,42 @@ def native_count_fields(package):
     return fields
 
 
-def _export_lines(raw_lines):
+def _export_lines(raw_lines, since, until):
     """Deduplicate identified deliveries and refuse ambiguous repeats before either measurement uses them."""
-    cloud, bare = {}, set()
+    cloud, identified, bare = {}, set(), set()
     unique, normalised = [], []
     for line in raw_lines:
         if not isinstance(line, dict):
             raise ValueError("invalid export entry")
         entry = slo_report.normalise(line)
+        when = instant(entry["time"])
+        if when is not None and not since <= when < until:
+            continue
         payload = entry["payload"]
         if payload.get("event") == "http.request":
             status = payload.get("status")
             if type(status) is not int or not 100 <= status <= 599:
                 raise ValueError("invalid HTTP observation")
-        fingerprint = sha256(json.dumps(line, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
+        # A raw event and its Cloud Logging wrapper may describe the same response.
+        # Do not count both merely because the outer JSON or UTC spelling differs.
+        observation = {**entry, "time": when.isoformat() if when else None,
+                       "payload": {key: val for key, val in payload.items() if key != "time"}}
+        fingerprint = sha256(json.dumps(observation, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
         if "insertId" in line:
             log, identifier = line.get("logName"), line["insertId"]
-            if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier:
+            stamped = instant(line.get("timestamp", payload.get("time")))
+            if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier or stamped is None:
                 raise ValueError("invalid export identity")
-            key = (log, identifier, entry["revision"], line.get("timestamp", payload.get("time")))
+            if fingerprint in bare:
+                raise ValueError("ambiguous mixed log representations")
+            key = (log, identifier, entry["revision"], stamped)
             if key in cloud:
                 if cloud[key] != fingerprint:
                     raise ValueError("conflicting export entries")
                 continue
             cloud[key] = fingerprint
-        elif fingerprint in bare:
+            identified.add(fingerprint)
+        elif fingerprint in bare or fingerprint in identified:
             raise ValueError("ambiguous repeated entry without an export identity")
         else:
             bare.add(fingerprint)
@@ -88,7 +99,7 @@ def _check_window(packet, package, scope):
             or instant(window.get("since")) != since or instant(window.get("until")) != until):
         return refused
     try:
-        lines, normalised = _export_lines(packet["lines"])
+        lines, normalised = _export_lines(packet["lines"], since, until)
         report = slo_report.report(lines, package, since=since, until=until, canary=scope["candidate"][0],
                                    incumbent=scope["incumbent"][0])
     except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):

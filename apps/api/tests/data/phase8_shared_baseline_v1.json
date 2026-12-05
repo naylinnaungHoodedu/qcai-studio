@@ -6033,7 +6033,8 @@
       "test_phase12_unknown_canary_volume_is_not_treated_as_a_measured_zero": "91487401e0fcc82c4f0dc2bb992e279a06d5b93caca642d67bd83ad65d84aad3",
       "test_phase12_normal_guard_cli_generates_the_report_and_counts_the_same_export": "20d1f1e840eb47ecd5799e8f9f30db17778fac5bcc8cb6d96b9c5a5c9b122c0e",
       "test_phase12_duplicate_cloud_entry_does_not_supply_the_two_hundredth_answer": "7134d135bd364daae62e906697c0b988b31d43bbc0c269b045a2df0020fa45cc",
-      "test_phase12_observed_http_with_no_answer_requests_is_a_measured_zero_at_the_deadline": "ef40f95bce2cb6509690c804cbf1e1229eba009d7c7b626d8aa11f0ace9f850e"
+      "test_phase12_observed_http_with_no_answer_requests_is_a_measured_zero_at_the_deadline": "ef40f95bce2cb6509690c804cbf1e1229eba009d7c7b626d8aa11f0ace9f850e",
+      "test_phase12_log_envelopes_preserve_the_identity_and_window_of_a_receipt": "058cb2390e0c8cd2357be4562ac673d6d677869119e3cc1b60c3087ddf664dc0"
     }
   },
   "removed_on_main": [],
