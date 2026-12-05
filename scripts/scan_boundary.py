@@ -28,21 +28,25 @@ release zips fail on:
   allowed) or a legacy Office file (an OLE2 compound document, as a .doc, .xls or .ppt is), whatever its name or size, so
   a renamed video or a staged object `media/sha256/<hex>` with no suffix still fails; in a release zip also a member
   whose first bytes are an archive's (zip, gzip, bzip2, xz, zstd, 7z, rar, lz4, tar, ar as in a .deb, compress (.Z),
-  lzip, cab, rpm or an ASCII cpio), so a renamed DOCX fails there.
+  lzip, cab, rpm or a cpio: an ASCII one, or a binary one whose first name ends in a NUL where its header says), so a
+  renamed DOCX fails there.
 Inside an image only, THIRD_PARTY_MEDIA allows a library's own file by its exact full in-image path AND its sha256 (each
 with its reason); a match is reported under allowed_third_party_media and does not fail. --repo is exempt: the
 repository tracks the course media on purpose (Git LFS videos and the DOCX sources), so the category would fail every
 checkout; the report says "not applied" for it. Limits (stated): a renamed DOCX inside an image or a build context (a
 zip like any other there), an archive inside an image file, an MP4 whose major brand is rewritten to an image brand, a
-`%PDF-` that does not start a line of the first SNIFF_BYTES, a binary (old) cpio archive in a release zip, and a file
-named .mkv, .avi or .doc whose bytes are not media (they are no media names; Matroska, AVI and OLE2 bytes are sniffed)
+`%PDF-` that does not start a line of the first SNIFF_BYTES, and a file named .mkv, .avi or .doc whose bytes are not
+media (they are no media names; Matroska, AVI and OLE2 bytes are sniffed)
 are not seen. A docker-save layer's whiteout marker (an empty regular file named .wh.<name>) is skipped; any other
-member named .wh.*, and every member of a flat export tar, is scanned. Member names are read with a leading ./ removed,
-so a re-tarred docker-save archive (`tar -C dir -cf x.tar .`) is read by its manifest.json. An image tar in
+member named .wh.*, and every member of a flat export tar, is scanned. Member names are read with their leading ./ and /
+removed and then normalised (`blobs/../manifest.json` is `manifest.json`), so a re-tarred docker-save archive (`tar -C
+dir -cf x.tar .`) is read by its manifest.json; a name that normalises outside the archive root, and two outer members
+with one normalised name, are exit 2. An image tar in
 the OCI layout only (index.json or oci-layout and no manifest.json) is refused with exit 2 instead of being read as a
 flat filesystem, and so is a manifest.json that is not a non-empty list of objects with a Layers list or that names no
 layer. A member with a secret-like name is never opened by any rule, and an input that cannot be read (a missing layer,
-an encrypted member, or a corrupt deflate, LZMA, bzip2 or Zstandard member) is exit 2.
+an encrypted member, a corrupt deflate, LZMA, bzip2 or Zstandard member, or an image tar or layer whose reading stops
+at a member header it cannot parse before its end-of-archive blocks or the end of its data) is exit 2.
 
 Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
 the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark, or with none when at least half
@@ -121,6 +125,7 @@ import json
 import lzma
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import subprocess
 import sys
@@ -168,6 +173,7 @@ ARCHIVE_MAGIC = ((0, b"PK\x03\x04"), (0, b"PK\x05\x06"), (0, b"\x1f\x8b"), (0, b
                  (0, b"!<arch>\n"), (0, b"\x1f\x9d"), (0, b"LZIP"), (0, b"MSCF"), (0, b"\xed\xab\xee\xdb"))
 BZIP2_MAGIC = re.compile(rb"BZh[1-9]1AY&SY")
 CPIO_ASCII_MAGIC = re.compile(rb"07070[127][0-9A-Fa-f]{6}")  # newc, crc and odc cpio headers
+CPIO_BINARY_MAGIC = (b"\xc7\x71", b"\x71\xc7")  # an old binary cpio header: octal 070707 in either byte order
 PDF_HEADER = re.compile(rb"(?:^|[\r\n])[ \t\f]*%PDF-")  # at the start of a line of the first bytes
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # a compound document: a legacy .doc, .xls or .ppt
 SNIFF_BYTES = 512
@@ -305,9 +311,21 @@ def media_kind(head: bytes | None) -> str | None:
 
 
 def is_archive_content(head: bytes | None) -> bool:
-    """True when the first bytes are an archive's (ARCHIVE_MAGIC, bzip2): a release zip's nested bundle, renamed or not."""
+    """True when the first bytes are an archive's (ARCHIVE_MAGIC, bzip2, an ASCII or a binary cpio): a release zip's
+    nested bundle, renamed or not."""
     return bool(head) and (any(head[offset:offset + len(magic)] == magic for offset, magic in ARCHIVE_MAGIC)
-                           or BZIP2_MAGIC.match(head) is not None or CPIO_ASCII_MAGIC.match(head) is not None)
+                           or BZIP2_MAGIC.match(head) is not None or CPIO_ASCII_MAGIC.match(head) is not None
+                           or _is_binary_cpio(head))
+
+
+def _is_binary_cpio(head: bytes) -> bool:
+    """An old binary cpio header: CPIO_BINARY_MAGIC, then a first name whose size (bytes 20-21, in the magic's byte
+    order) ends it with a NUL inside the first bytes, right after the 26-byte header; text that starts with the same two
+    bytes is none."""
+    if len(head) < 28 or head[:2] not in CPIO_BINARY_MAGIC:
+        return False
+    namesize = int.from_bytes(head[20:22], "little" if head[:2] == CPIO_BINARY_MAGIC[0] else "big")
+    return 1 <= namesize <= len(head) - 26 and head[26 + namesize - 1] == 0
 
 
 def third_party_media(rel: str, sha256: str | None) -> dict | None:
@@ -1016,12 +1034,19 @@ class _ImageArchive:
         self.outer = tarfile.open(path, "r:*")
         self._layer_name: str | None = None
         self._layer: tarfile.TarFile | None = None
-        # Member names with a leading ./ (or /) removed, so a re-tarred archive is read by its manifest; the last of a
-        # repeated name wins, as tarfile's getmember.
-        self.members = {_image_path(member.name): member for member in self.outer.getmembers()}
+        # Member names normalised (_image_path), so a re-tarred archive is read by its manifest; a name that leaves the
+        # archive root, or two members with one normalised name, are refused (exit 2). The archive must be read to its
+        # end (_check_read_to_end).
+        self.members: dict[str, tarfile.TarInfo] = {}
+        for member in self.outer.getmembers():
+            name = _image_path(member.name)
+            if name and name in self.members:
+                raise ValueError(f"two image members have one normalised name: {name}")
+            self.members[name] = member
+        _check_read_to_end(self.outer, path.name)
 
     def member(self, name: str) -> tarfile.TarInfo:
-        """The outer member of this name, with a leading ./ ignored on both sides; KeyError when there is none."""
+        """The outer member of this name, both names normalised (_image_path); KeyError when there is none."""
         return self.members[_image_path(name)]
 
     def layer(self, name: str | None) -> tarfile.TarFile:
@@ -1067,10 +1092,25 @@ def _image_layers(archive: _ImageArchive) -> list[str | None]:
 
 
 def _image_path(name: str) -> str:
-    cleaned = PurePosixPath(name.replace("\\", "/")).as_posix()
+    """A member name with its leading ./ and / removed, then normalised (posixpath.normpath: `a/../b` is `b`); "" for
+    the archive root. A name that normalises outside the archive root is refused (ValueError, exit 2)."""
+    cleaned = name.replace("\\", "/")
     while cleaned.startswith(("./", "/")):
         cleaned = cleaned[2:] if cleaned.startswith("./") else cleaned[1:]
-    return cleaned
+    cleaned = posixpath.normpath(cleaned) if cleaned else "."
+    if cleaned == ".." or cleaned.startswith("../"):
+        raise ValueError(f"an image member name leaves the archive root: {name}")
+    return "" if cleaned == "." else cleaned
+
+
+def _check_read_to_end(archive: tarfile.TarFile, label: str) -> None:
+    """tarfile ends a read silently at a member header it cannot parse after the first one, so a tar is refused
+    (tarfile.ReadError, exit 2) unless the block where its read stopped is an end-of-archive (zero) block or the end of
+    the data."""
+    archive.fileobj.seek(archive.offset)
+    if archive.fileobj.read(tarfile.BLOCKSIZE).strip(b"\0"):
+        raise tarfile.ReadError(f"{label}: a member header at offset {archive.offset} cannot be read, so the tar was "
+                                "not read to its end")
 
 
 def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[dict, list]:
@@ -1106,6 +1146,8 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
                 return stream.read() if stream is not None else None
 
             entries.append((f"{path.name}:{name}", read))
+        if layer is not None:
+            _check_read_to_end(layer_tar, f"image layer {layer}")
     unique = sorted(set(files))
     found = check_paths(unique, Path("/image-root"), boundary)
     scan = {

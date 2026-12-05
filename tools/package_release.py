@@ -214,7 +214,8 @@ def _scanner():
 
 def media_refusals(blobs: dict[str, tuple[int, bytes]]) -> list[str]:
     """PD-119: a member named as media or an archive, or whose first bytes are media's (MP4, QuickTime, Matroska or WebM,
-    AVI, PDF) or an archive's (a renamed DOCX among them), as the scanner reads a release zip."""
+    AVI, PDF or a legacy Office file's OLE2 bytes) or an archive's (a renamed DOCX, and a binary or ASCII cpio, among
+    them), as the scanner reads a release zip."""
     scanner = _scanner()
     return sorted(rel for rel, (_, data) in blobs.items()
                   if scanner.is_media_name(rel, archives=True) or scanner.media_kind(data[:scanner.SNIFF_BYTES])

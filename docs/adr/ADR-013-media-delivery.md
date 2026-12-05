@@ -49,7 +49,8 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
 6. **No media in images or releases** (PD-119, PD-121, PD-122). The boundary scan's media category fails a build
    context, every layer of an image and a release zip on a media name or on media bytes (MP4, QuickTime, Matroska or
    WebM, AVI, PDF, and a legacy Office file's OLE2 bytes); a release zip also fails on an archive by its name or its
-   first bytes (a renamed DOCX among them), and is scanned for secrets and personal data. Not seen (stated): a renamed
+   first bytes (a renamed DOCX, and a binary or ASCII cpio, among them), and is scanned for secrets and personal data.
+   Not seen (stated): a renamed
    DOCX inside an image or a build context, an archive inside an image file, an MP4 whose major brand is rewritten to an
    image brand, a `%PDF-` that does not start a line of the first 512 bytes, and the names `.mkv`, `.avi` and `.doc` on
    a file whose bytes are not media (they are no media names; their media bytes are sniffed). The one exception is a

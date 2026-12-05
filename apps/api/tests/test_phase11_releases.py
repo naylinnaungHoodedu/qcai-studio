@@ -434,6 +434,89 @@ def test_an_oci_only_layout_is_refused_and_a_dual_layout_reads_manifest_json(tmp
     assert report["scans"][0]["format"] == "docker-save" and report["scans"][0]["media_paths"] == ["app/lecture.mp4"]
 
 
+def _binary_cpio(order: str) -> bytes:
+    """An old binary cpio header (magic 070707 octal, every field a 16-bit word in the given byte order) and its first
+    name, NUL-terminated as the header's name size says."""
+    name = b"data.txt\x00"
+    # magic, dev, ino, mode, uid, gid, nlink, rdev, mtime (two words), namesize, filesize (two words)
+    fields = (0o070707, 0, 1, 0o100644, 0, 0, 1, 0, 0, 0, len(name), 0, 0)
+    return b"".join(field.to_bytes(2, order) for field in fields) + name + b"\x00" * 16
+
+
+def test_a_binary_cpio_fails_a_release_by_its_first_bytes(tmp_path):
+    files = {"data/cpio_le.bin": _binary_cpio("little"), "data/cpio_be.bin": _binary_cpio("big"),
+             # Text that starts with the same two bytes ("q" and a Latin letter whose UTF-8 lead byte is C7) is no cpio.
+             "docs/q.md": "q\u01c7 is text whose first name would never end in a NUL\n".encode("utf-8")}
+    report = scanner.run(_args(release_zip=[str(_zip(tmp_path / "bundle.zip", files))]))
+    (scan,) = report["scans"]
+    assert scan["media_content"] == [{"path": "data/cpio_be.bin", "kind": "archive"},
+                                     {"path": "data/cpio_le.bin", "kind": "archive"}]
+    doc = " ".join((scanner.__doc__ or "").split())
+    assert "a binary one whose first name ends in a NUL where its header says" in doc
+    assert "a binary (old) cpio" not in doc
+    adr = " ".join((REPO_ROOT / "docs" / "adr" / "ADR-013-media-delivery.md").read_text(encoding="utf-8").split())
+    assert "(a renamed DOCX, and a binary or ASCII cpio, among them)" in adr
+
+
+def test_image_member_names_are_normalised_and_an_escape_or_a_collision_exits_2(tmp_path, capsys):
+    layer = _tar_bytes([("app/main.py", b"x"), ("app/lecture.mp4", b"x")])
+    blob = "blobs/sha256/" + "3" * 64
+    manifest = json.dumps([{"Config": "config.json", "RepoTags": ["qcai-api:test"], "Layers": [blob]}]).encode()
+    # A manifest named through a parent step is the manifest: the image is read by it, not as a flat tar.
+    dotted = _outer_tar(tmp_path / "dotted.tar", {"blobs/../manifest.json": manifest, "config.json": b"{}",
+                                                  blob: layer})
+    report = scanner.run(_args(image_tar=[str(dotted)]))
+    (scan,) = report["scans"]
+    assert (scan["format"], scan["layers"], scan["media_paths"]) == ("docker-save", 1, ["app/lecture.mp4"])
+    # Two members with one normalised name, a member that leaves the archive root, and a layer member that does.
+    collision = _outer_tar(tmp_path / "collision.tar", {"manifest.json": manifest, "blobs/../manifest.json": b"[]",
+                                                        "config.json": b"{}", blob: layer})
+    escape = _outer_tar(tmp_path / "escape.tar", {"manifest.json": manifest, "../config.json": b"{}", blob: layer})
+    inner = _outer_tar(tmp_path / "inner.tar", {"manifest.json": manifest, "config.json": b"{}",
+                                                blob: _tar_bytes([("app/../../outside.py", b"x")])})
+    for image, message in ((collision, "two image members have one normalised name"),
+                           (escape, "an image member name leaves the archive root"),
+                           (inner, "an image member name leaves the archive root")):
+        assert scanner.main(["--image-tar", str(image)]) == 2, image.name
+        err = capsys.readouterr().err
+        assert "boundary scan error: an input cannot be read (ValueError" in err and message in err, image.name
+        assert "Traceback" not in err
+
+
+def _corrupt_second_header(data: bytes) -> bytes:
+    """The tar with its second member's header checksum broken: tarfile stops reading there without an error."""
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        second = archive.getmembers()[1].offset
+    corrupt = bytearray(data)
+    corrupt[second + 148:second + 156] = b"0000000\x00"
+    return bytes(corrupt)
+
+
+def test_an_image_tar_or_layer_whose_headers_stop_before_its_end_exits_2(tmp_path, capsys):
+    layer = _tar_bytes([("app/main.py", b"x = 1\n"), ("app/lecture.mp4", MP4_HEAD), ("app/other.py", b"y = 2\n")])
+    broken = _corrupt_second_header(layer)
+    with tarfile.open(fileobj=io.BytesIO(broken)) as archive:
+        assert [member.name for member in archive.getmembers()] == ["app/main.py"]  # tarfile's silent stop
+    blob = "blobs/sha256/" + "4" * 64
+    manifest = json.dumps([{"Config": "config.json", "Layers": [blob]}]).encode()
+    saved = _outer_tar(tmp_path / "saved.tar", {"manifest.json": manifest, "config.json": b"{}", blob: broken})
+    flat = tmp_path / "flat.tar"
+    flat.write_bytes(broken)
+    for image in (saved, flat):
+        assert scanner.main(["--image-tar", str(image)]) == 2, image.name
+        err = capsys.readouterr().err
+        assert "boundary scan error: an input cannot be read (ReadError" in err and "not read to its end" in err
+        assert "Traceback" not in err
+    # Control: a layer with no end-of-archive blocks, cut right after its last member's data, is read in full.
+    with tarfile.open(fileobj=io.BytesIO(layer)) as archive:
+        last = archive.getmembers()[-1]
+    cut = layer[:last.offset_data + -(-last.size // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE]
+    unterminated = _outer_tar(tmp_path / "unterminated.tar", {"manifest.json": manifest, "config.json": b"{}",
+                                                              blob: cut})
+    report = scanner.run(_args(image_tar=[str(unterminated)]))
+    assert report["scans"][0]["media_paths"] == ["app/lecture.mp4"] and report["scans"][0]["files"] == 3
+
+
 def test_third_party_media_passes_only_at_its_exact_path_with_its_hash(tmp_path, monkeypatch):
     # SC-11D-21: exactly one pinned entry, the locked python-docx package's own template, by its full in-image path
     # (the API image's system site-packages: apps/api/Dockerfile starts FROM python:3.13-slim) and its sha256.
@@ -1132,6 +1215,19 @@ def test_a_tracked_media_or_archive_file_under_an_allowed_prefix_refuses_the_bui
     with pytest.raises(packager.PackagingRefused, match=r"1 tracked media or archive file\(s\) under the allow-list"):
         packager.build(root, out, "v1.2.3")
     assert not out.exists()  # refused before anything is written
+
+
+def test_the_packager_refuses_a_legacy_office_file_and_a_binary_cpio_by_their_bytes(tmp_path):
+    ole2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 24
+    for case, (name, data) in enumerate((("docs/legacy.bin", ole2), ("docs/bundle.bin", _binary_cpio("big")))):
+        root = _repo(tmp_path / str(case), tracked={name: data})
+        refusal = r"1 tracked media or archive file\(s\) under the allow-list"
+        with pytest.raises(packager.PackagingRefused, match=refusal):
+            packager.build(root, tmp_path / str(case) / "out", "v1.2.3")
+        assert packager.media_refusals({name: (len(data), data)}) == [name]
+    doc = " ".join((packager.media_refusals.__doc__ or "").split())
+    assert ("first bytes are media's (MP4, QuickTime, Matroska or WebM, AVI, PDF or a legacy Office file's OLE2 "
+            "bytes) or an archive's (a renamed DOCX, and a binary or ASCII cpio, among them)") in doc
 
 
 def test_every_copy_source_of_both_dockerfiles_is_in_the_allow_list():
