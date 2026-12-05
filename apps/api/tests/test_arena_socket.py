@@ -31,6 +31,7 @@ from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET, Settings, get_settin
 from app.core.db import SessionLocal
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE, guest_csrf_for, issue_guest_token
 from app.core.rate_limit import SlidingWindowLimiter
+from app.core.structured_logging import FIELDS
 from app.db_models import ArenaMatchRecord, ArenaProfile
 from app.main import app
 from app.services import arena_engine
@@ -787,9 +788,12 @@ def test_a_close_that_fails_is_logged_with_its_code_and_no_identifier(caplog):
     caplog.set_level(logging.WARNING, logger=arena_engine.__name__)
     asyncio.run(replace())
 
-    messages = [record.getMessage() for record in caplog.records if record.name == arena_engine.__name__]
-    assert len(messages) == 1 and "4409" in messages[0], messages
-    assert player_id not in messages[0]
+    records = [record for record in caplog.records if record.name == arena_engine.__name__]
+    assert len(records) == 1, [record.getMessage() for record in records]
+    # A registered event with a constant message: the close code and the exception's class, never its text.
+    fields = getattr(records[0], FIELDS, None)
+    assert fields == {"event": "arena.close_failed", "close_code": 4409, "error": "RuntimeError"}, fields
+    assert player_id not in records[0].getMessage() + json.dumps(fields)
 
 
 def test_connected_is_a_new_socket_s_first_frame_while_the_socket_it_replaced_closes():
