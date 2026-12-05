@@ -384,6 +384,11 @@ def test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_
         assert _stage(media, capsys, "--withdraw", media.ids["C"], *extra)[0] == 2
 
 
+# A manifest whose item has no id (CorpusGovernanceError) and one of another schema (stage_media's SystemExit).
+_UNGOVERNED_MANIFESTS = {"no-id.json": {"schema_version": "2.0", "items": [{"id": 1}]},
+                         "old-schema.json": {"schema_version": "1.0", "items": []}}
+
+
 def test_stage_assets_refuses_bad_inputs(media, capsys):
     with pytest.raises(SystemExit) as raised:  # --bucket is required: no default bucket
         _script("stage_assets").main(["--staging", str(media.staging)])
@@ -400,6 +405,11 @@ def test_stage_assets_refuses_bad_inputs(media, capsys):
     assert code == 2 and "another bucket" in err
     (media.tmp / "bad.txt").write_text("not a url\n", encoding="utf-8")
     assert _stage(media, capsys, "--staging", str(media.staging), "--listing", str(media.tmp / "bad.txt"))[0] == 2
+    # A manifest that fails corpus governance is an unreadable input (exit 2), not a refusal of the plan.
+    for name, payload in _UNGOVERNED_MANIFESTS.items():
+        (media.tmp / name).write_text(json.dumps(payload), encoding="utf-8")
+        code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--manifest", str(media.tmp / name))
+        assert (code, out) == (2, "") and f"stage_assets: {name} fails corpus governance: " in err, err
     # The staging tree is checked first (stage_media.check): a damaged object refuses the plan.
     object_file = media.staging / "media" / "sha256" / media.sha["B"]
     object_file.write_bytes(bytes(object_file.stat().st_size))
@@ -456,6 +466,13 @@ CHECK_CASES = {
         set(), (("roles/storage.objectCreator", "serviceAccount:placeholder-other"),), None, "write-capable role (by kind: serviceAccount 1)"),
     "a custom role (fail closed)": (
         set(), (("projects/placeholder-project/roles/mediaReader", "group:placeholder-readers"),), None, "write-capable role (by kind: group 1)"),
+    # A custom role's name holds a project or an organisation id: the API member's custom roles are counted, not named.
+    "the API member with a custom role": (
+        set(), (("projects/placeholder-project/roles/mediaReader", API_MEMBER),), None,
+        "API member holds 1 role(s) other than an object reader role: custom role(s): 1"),
+    "the API member with objectAdmin and an organisation's custom role": (
+        set(), (("roles/storage.objectAdmin", API_MEMBER), ("organizations/placeholder-organisation/roles/x", API_MEMBER)), None,
+        "API member holds 2 role(s) other than an object reader role: roles/storage.objectAdmin, custom role(s): 1"),
 }
 
 
@@ -473,7 +490,7 @@ def test_check_asset_store_fails_each_case_and_names_no_member(media, capsys, ca
     assert code == 1 and finding in err, err
     # Counts and member kinds only: no member identifier and no bucket name is printed.
     for secret in ("placeholder-api-reader", "placeholder-media-stager", "placeholder-other", "placeholder-readers",
-                   "placeholder-project", BUCKET):
+                   "placeholder-project", "placeholder-organisation", BUCKET):
         assert secret not in out + err, (case, secret)
 
 
@@ -495,6 +512,12 @@ def test_check_asset_store_refuses_bad_inputs(media, capsys):
     assert "spans 2 buckets" in capsys.readouterr().err
     policy.write_text(json.dumps({"etag": "CAE="}), encoding="utf-8")
     assert _script("check_asset_store").main(["--listing", str(_listing(media.tmp / "l.txt", objects)), *common]) == 2
+    # A manifest that fails corpus governance is an unreadable input (exit 2), not a finding.
+    for name, payload in _UNGOVERNED_MANIFESTS.items():
+        bad = media.tmp / name
+        bad.write_text(json.dumps(payload), encoding="utf-8")
+        code, out, err = _check(media, capsys, objects=objects, previous=False, extra=("--manifest", str(bad)))
+        assert (code, out) == (2, "") and f"check_asset_store: {name} fails corpus governance: " in err, err
     # A missing withdrawals list is refused, never read as empty.
     media.withdrawals.unlink()
     code, _, err = _check(media, capsys, objects=objects)

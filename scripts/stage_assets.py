@@ -49,6 +49,7 @@ for path in (SCRIPTS_ROOT, API_ROOT):
 
 import rollback_by_digest  # noqa: E402  (process-free: the rollback planner)
 import stage_media  # noqa: E402  (process-free: the local stager)
+from app.core.corpus_governance import CorpusGovernanceError  # noqa: E402
 from app.core.withdrawals import (  # noqa: E402  (standard library only)
     SCHEMA_VERSION,
     WithdrawalsError,
@@ -116,6 +117,16 @@ def load_manifest(path: Path) -> dict:
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
         raise InputError(f"{path.name} is not a corpus manifest")
     return payload
+
+
+@contextlib.contextmanager
+def governed(manifest_path: Path):
+    """stage_media reads the manifest through corpus governance (CorpusRegistry): a manifest that fails it is an
+    unreadable input (exit 2), never a finding or a refusal of the plan."""
+    try:
+        yield
+    except (CorpusGovernanceError, SystemExit) as error:
+        raise InputError(f"{manifest_path.name} fails corpus governance: {error}") from error
 
 
 def load_entries(path: Path) -> list[dict[str, str]]:
@@ -203,11 +214,11 @@ def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Pat
         buckets, present = read_listing(listing)
         if buckets - {bucket}:
             raise InputError("the listing names another bucket than --bucket")
-    with contextlib.redirect_stdout(sys.stderr):  # stage_media.check prints one line per object: keep stdout the plan
+    with contextlib.redirect_stdout(sys.stderr), governed(manifest_path):  # check prints a line per object: stdout is the plan
         problems = stage_media.check(staging, manifest_path)
     if problems:
         raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
-    current = stage_media.approved_videos(manifest_path)
+    current = stage_media.approved_videos(manifest_path)  # check() read it through governance already
     withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
     lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed.",
              *release_lines]

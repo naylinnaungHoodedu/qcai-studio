@@ -5935,13 +5935,13 @@
       "test_stage_assets_prints_every_write_with_the_mark_and_runs_none": "00980847e5a0fb49c1fddb4b0ae88d85c5233006068c9076831fc6cba0cac3c6",
       "test_a_withdrawn_object_is_removed_never_uploaded_and_an_approved_withdrawn_item_refuses": "2a1794b0ab01f7436c742a9ae389c8c2a48cd0876bd0fe4906c38d7b91d416ca",
       "test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_item": "654409796a53ac485fb6ab4584102a00e9960b4d01b31c483a69af70f7350bbc",
-      "test_stage_assets_refuses_bad_inputs": "209834d83cf89c2e3c44511755ce2ae22cd3303be910272ce99ffc4faa1de094",
+      "test_stage_assets_refuses_bad_inputs": "b3fe956ed7bf436e95dfb98c232a98472f77ec4f60c3e63d01b98448ea3bb6b6",
       "PASSING_BINDINGS": "cecbd9b9e34c2c38cad3bb7921fb53e8f1b29044f3b148039dee818b713da5b1",
       "_check": "cd5ae91ca4efb4ce91981075b32b2c42d340b2e7f0c1615a9f6cbd682d49b266",
       "test_check_asset_store_passes_a_bucket_at_pd123_with_reader_only_access": "a60a3e990a97e5b93222ab5936fbf11dd28f415bfc8de701b0f46b9e271f662f",
-      "CHECK_CASES": "053eabdffada8b82802b2709d0ace4a4018e59aaf4cd6cc765d5160916726fb2",
-      "test_check_asset_store_fails_each_case_and_names_no_member": "aaae8978433eac3be9c0819eb4c2d29e38b65adc476d23dcac695043c02e437a",
-      "test_check_asset_store_refuses_bad_inputs": "6e1d21e25eb4600a3df2ac383e933420f295082a52542847e5dcc092377de05e",
+      "CHECK_CASES": "baf3ec635bd194b29fa0b4bb0c53289a54602844dbf68b6ce2dcf214e63bfb41",
+      "test_check_asset_store_fails_each_case_and_names_no_member": "44ec4c4f30a428ab0d31aaceba45bc258b47284aa68ccd418383dfab69e99087",
+      "test_check_asset_store_refuses_bad_inputs": "f7a47b7182f2b770864ab7c09e5cffd27746309593eec176f3ceb1c0967c0725",
       "RECORD_PROJECT": "043a93ab3f5801f1b08bfc070c0227df6b42ed075d50f99dbddf2cbb58e2ed21",
       "RECORD_REGION": "043a93ab3f5801f1b08bfc070c0227df6b42ed075d50f99dbddf2cbb58e2ed21",
       "RECORD_IMAGE": "e3b6e2cca330c49e4104a23f6e9bb14ef5afed8a391978135e57b6523796704d",
@@ -5951,7 +5951,8 @@
       "test_pd123_releases_are_the_planners_and_a_split_record_is_never_one": "85030db36b9059ab04cff59b16eae56c0dfbf551b6e553a548b126b91ca46971",
       "test_pd123_manifests_must_be_the_releases": "d2d5f1f3b401a587d18ee25a109213048cd110765b5f7db5244cfe82d7180f9a",
       "test_the_committed_withdrawals_file_is_stored_lf": "53dd18c63cc583302496c346292016ae464990f16d4dbca0bddbe0ca8d44f768",
-      "test_a_repeated_key_is_refused": "a261910537620a39a23aebcbc4fbcc0f7bb3e2fe27bb00f2de55085c64c3cb63"
+      "test_a_repeated_key_is_refused": "a261910537620a39a23aebcbc4fbcc0f7bb3e2fe27bb00f2de55085c64c3cb63",
+      "_UNGOVERNED_MANIFESTS": "5290c8c028fb212e6802dc322e91fd7fdd826a69eeada3120427a0a480170a5a"
     }
   },
   "removed_on_main": [],

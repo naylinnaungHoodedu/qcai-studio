@@ -29,11 +29,12 @@ It fails (exit 1) on:
   custom role, and any role it does not know: fail closed). A bucket's default convenience bindings (legacyBucketOwner
   for projectEditor and projectOwner) therefore fail: write access is the staging identity's alone (E14d).
 
-It prints counts and member kinds only, never a member address or the bucket's name (fence 4). A missing, unreadable or
-malformed withdrawals file is refused as everywhere (PD-117). scripts/stage_assets.py prints the commands that bring the
-bucket to this state.
+It prints counts, member kinds and predefined role names (roles/...) only, never a member address, a custom role's name
+(which holds a project or an organisation id; such roles are counted) or the bucket's name (fence 4). A missing,
+unreadable or malformed withdrawals file is refused as everywhere (PD-117). scripts/stage_assets.py prints the commands
+that bring the bucket to this state.
 
-Exit: 0 pass; 1 a finding; 2 usage or an unreadable input.
+Exit: 0 pass; 1 a finding; 2 usage or an unreadable input (a manifest that fails corpus governance among them).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from stage_assets import InputError, Refused  # noqa: E402
 READER_ROLES = frozenset({"roles/storage.objectViewer", "roles/storage.legacyObjectReader", "roles/storage.legacyBucketReader"})
 PUBLIC_MEMBERS = frozenset({"allUsers", "allAuthenticatedUsers"})
 MEMBER = re.compile(r"(?:serviceAccount|user|group|domain|principal|principalSet):\S+")
+PREDEFINED_ROLE = re.compile(r"roles/[A-Za-z0-9_.]+")  # printed by name; any other role (projects/<id>/roles/...) is counted
 
 
 def read_policy(path: Path) -> list[tuple[str, str]]:
@@ -95,7 +97,10 @@ def policy_findings(pairs: list[tuple[str, str]], api_member: str, staging_membe
         findings.append(f"the policy grants {len(public)} binding(s) to allUsers or allAuthenticatedUsers")
     api_roles = sorted({role for role, member in pairs if member == api_member and role not in READER_ROLES})
     if api_roles:
-        findings.append(f"the API member holds {len(api_roles)} role(s) other than an object reader role: {', '.join(api_roles)}")
+        named = [role for role in api_roles if PREDEFINED_ROLE.fullmatch(role)]
+        custom = [f"custom role(s): {len(api_roles) - len(named)}"] if len(named) < len(api_roles) else []
+        findings.append(f"the API member holds {len(api_roles)} role(s) other than an object reader role: "
+                        f"{', '.join([*named, *custom])}")
     writers = sorted({member for role, member in pairs
                       if role not in READER_ROLES and member not in (api_member, staging_member) and member not in PUBLIC_MEMBERS})
     if writers:
@@ -123,7 +128,8 @@ def store_findings(names: set[str], manifest_path: Path, previous_path: Path | N
     listed = stage_assets.rollback_by_digest.withdrawn_approvals(manifest, entries)
     if listed:
         findings.append(f"the current manifest approves {len(listed)} withdrawn item(s)")
-    current = stage_assets.stage_media.approved_videos(manifest_path)
+    with stage_assets.governed(manifest_path):
+        current = stage_assets.stage_media.approved_videos(manifest_path)
     withdrawn = stage_assets.withdrawn_hashes(entries, manifest, *([previous] if previous else []))
     keep = stage_assets.keep_set(current, previous, entries, withdrawn)
     misnamed = [name for name in names if not stage_assets.OBJECT_NAME.fullmatch(name)]
