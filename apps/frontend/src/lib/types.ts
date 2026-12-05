@@ -328,7 +328,8 @@ export type PublicWebVitalSummaryItem = {
 export type PublicWebVitalSummary = {
   status: string;
   total_samples: number;
-  monitored_paths: string[];
+  // Route templates (Phase 11, design E6d). The API also sends the older field name with the same values; it is not read.
+  monitored_routes: string[];
   last_sample_at?: string | null;
   metrics: PublicWebVitalSummaryItem[];
 };
