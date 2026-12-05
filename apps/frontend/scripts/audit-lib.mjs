@@ -21,7 +21,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const LOCAL_HOSTS = Object.freeze(["localhost", "127.0.0.1"]);
@@ -326,4 +326,318 @@ export function sourceDigestOfCheckout(repoRoot) {
     .split("\0")
     .filter((path) => path && inDigestScope(path));
   return sourceDigest(listed.map((path) => ({ path, bytes: readFileSync(join(repoRoot, path)) })));
+}
+
+// --- Runner support (plan C2) ------------------------------------------------------------------------------------------
+
+// The WCAG tags of the axe audit (PD-108).
+export const AXE_TAGS = Object.freeze(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
+
+// Design E9: Chrome never resolves the production hosts, so the hard-coded preconnect (app/layout.tsx) and any missed
+// API fallback cannot reach production from an audit.
+export const RESOLVER_RULE = "MAP qantumlearn.academy ~NOTFOUND, MAP *.qantumlearn.academy ~NOTFOUND";
+export const CHROME_FLAGS = Object.freeze(["--headless=new", "--disable-gpu", "--no-sandbox", `--host-resolver-rules=${RESOLVER_RULE}`]);
+
+export const COMMIT_ID = /^(?:ci-)?[0-9a-f]{40}$/;
+
+const AUDIT_FLAGS = Object.freeze(["base-url", "api-url", "out", "commit", "env"]);
+
+// --base-url (required, local), --api-url (required, local), --out (required: the only directory a runner writes),
+// --commit (the audited commit: 40-hex or ci-<40-hex>), --env (ci or local), --report-only. A runner may name extra
+// valued flags of its own (options.extra); any other flag is refused, so a misspelt flag never passes unnoticed.
+/**
+ * @param {string[]} argv
+ * @param {{ extra?: string[] }} [options]
+ */
+export function parseAuditArgs(argv, { extra = [] } = {}) {
+  const known = new Set([...AUDIT_FLAGS, ...extra]);
+  const values = {};
+  const flags = new Set();
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (!argument.startsWith("--")) {
+      throw new Error(`Unexpected argument ${argument}.`);
+    }
+    const [name, inline] = argument.slice(2).split(/=(.*)/s, 2);
+    if (name === "report-only") {
+      if (inline !== undefined) {
+        throw new Error("--report-only takes no value.");
+      }
+      flags.add(name);
+    } else if (!known.has(name)) {
+      throw new Error(`Unknown flag --${name}.`);
+    } else if (name in values) {
+      throw new Error(`--${name} is given twice.`);
+    } else if (inline !== undefined) {
+      values[name] = inline;
+    } else if (index + 1 < argv.length && !argv[index + 1].startsWith("--")) {
+      values[name] = argv[index + 1];
+      index += 1;
+    } else {
+      throw new Error(`--${name} needs a value.`);
+    }
+  }
+  for (const required of ["base-url", "api-url", "out", "commit"]) {
+    if (!values[required]) {
+      throw new Error(`--${required} is required.`);
+    }
+  }
+  if (!COMMIT_ID.test(values.commit)) {
+    throw new Error("--commit must be a 40-hex commit or ci-<40 hex>.");
+  }
+  const env = values.env ?? "local";
+  if (env !== "ci" && env !== "local") {
+    throw new Error("--env must be ci or local.");
+  }
+  return {
+    base: requireLocalBase(values["base-url"]),
+    api: requireLocalBase(values["api-url"]),
+    out: values.out,
+    commit: values.commit,
+    env,
+    extra: Object.fromEntries(extra.filter((name) => name in values).map((name) => [name, values[name]])),
+    reportOnly: flags.has("report-only"),
+  };
+}
+
+// Takes one valued flag (--name value or --name=value) out of argv. Returns { value, rest }; value is null when absent.
+export function takeFlag(argv, name) {
+  const rest = [];
+  let value = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === `--${name}`) {
+      if (index + 1 >= argv.length || argv[index + 1].startsWith("--")) {
+        throw new Error(`--${name} needs a value.`);
+      }
+      value = argv[index + 1];
+      index += 1;
+    } else if (argument.startsWith(`--${name}=`)) {
+      value = argument.slice(name.length + 3);
+    } else {
+      rest.push(argument);
+    }
+  }
+  return { value, rest };
+}
+
+const REPORT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/;
+
+// The one way a runner writes: a plain file name inside --out. Returns the written path.
+export function writeReport(outDir, name, data) {
+  if (!REPORT_NAME.test(name)) {
+    throw new Error(`Refusing report name ${name}: a plain file name ending in .json, inside --out.`);
+  }
+  mkdirSync(outDir, { recursive: true });
+  const target = join(outDir, name);
+  writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  return target;
+}
+
+// Before any audit, each seeded slug the route list uses must exist on the API; a missing one stops the run.
+export async function checkApiSlugs(apiOrigin, slugs, fetchImpl = fetch) {
+  const missing = [];
+  for (const slug of slugs) {
+    const response = await fetchImpl(new URL(slug.apiPath, apiOrigin).toString(), { cache: "no-store" });
+    if (response.status !== 200) {
+      missing.push(`${slug.kind} ${slug.slug}: ${response.status}`);
+    }
+  }
+  if (missing.length) {
+    throw new Error(`The API does not serve every audited slug, so no page is audited: ${missing.join("; ")}`);
+  }
+}
+
+// The header every record carries (PD-111, PD-112): what was audited, when, with which tools, and what was not.
+export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, notAudited, date = new Date() }) {
+  return {
+    tool,
+    date: date.toISOString(),
+    commit,
+    env,
+    chrome,
+    toolVersion,
+    sourceDigest: digest ?? null,
+    sourceDigestNote: "informational only; it never decides a page state",
+    notAudited: [...(notAudited ?? [])],
+  };
+}
+
+// The Lighthouse lab summary: every lab page on both presets with exactly three runs; per page and preset, the median
+// metrics (PD-107) and the median category scores against THRESHOLDS. A page or preset that is missing fails.
+export const PRESETS = Object.freeze(["mobile", "desktop"]);
+
+/**
+ * @param {any[]} results
+ * @param {{ pages: string[], thresholds: Record<string, Record<string, number | null>>, metrics?: boolean }} options
+ */
+export function summarizeLighthouse(results, { pages, thresholds, metrics: judgeLab = true }) {
+  const failures = [];
+  const summaries = [];
+  for (const page of pages) {
+    for (const preset of PRESETS) {
+      const result = results.find((item) => item.page === page && item.preset === preset);
+      if (!result) {
+        failures.push(`${page} (${preset}): no result`);
+        continue;
+      }
+      const problems = [...(result.problems ?? [])];
+      if (!Array.isArray(result.runs) || result.runs.length !== RUNS) {
+        problems.push(`${RUNS} runs are needed; got ${Array.isArray(result.runs) ? result.runs.length : 0}`);
+      }
+      const runs = Array.isArray(result.runs) ? result.runs : [];
+      const lab = judgeLab ? judgeMetrics(runs) : null;
+      if (lab) {
+        problems.push(...lab.failures);
+      }
+      /** @type {Record<string, { median: number | null, threshold: number | null, within: boolean }>} */
+      const categories = {};
+      for (const [category, threshold] of Object.entries(thresholds[page] ?? {})) {
+        const scores = runs.map((run) => run?.scores?.[category]);
+        if (!scores.every((score) => typeof score === "number" && Number.isFinite(score)) || scores.length !== RUNS) {
+          categories[category] = { median: null, threshold, within: false };
+          if (typeof threshold === "number") {
+            problems.push(`${category}: ${RUNS} scores are needed`);
+          }
+          continue;
+        }
+        const value = median(scores);
+        const within = typeof threshold !== "number" || value >= threshold;
+        categories[category] = { median: value, threshold, within };
+        if (!within) {
+          problems.push(`${category} ${Math.round(value * 100)} fell below ${Math.round(threshold * 100)}`);
+        }
+      }
+      summaries.push({ page, preset, metrics: lab?.metrics ?? null, categories, problems });
+      failures.push(...problems.map((problem) => `${page} (${preset}): ${problem}`));
+    }
+  }
+  return { ok: failures.length === 0, failures, pages: summaries };
+}
+
+// The user flow (plan C2): a fixed list of steps on the lesson page, each a Lighthouse timespan around one click, run
+// three times per preset and judged on the median INP < 200 ms (PD-107, provisional: D-06). A run without an INP value
+// fails the step instead of passing. A step runs on the presets where its control is shown (the nav toggle exists only
+// at phone widths). The only allowed skip is chapter seek, with the printed reason, and only while the page has no
+// chapter control; if chapters appear, the skip itself fails and the step must run.
+export const FLOW_INP_BELOW = 200;
+export const FLOW_STEPS = Object.freeze([
+  Object.freeze({ name: "theme toggle", selector: ".theme-toggle", presets: Object.freeze(["mobile", "desktop"]) }),
+  Object.freeze({ name: "chapter seek", selector: ".transcript-list .transcript-segment", presets: Object.freeze(["mobile", "desktop"]) }),
+  Object.freeze({ name: "nav toggle", selector: ".site-nav-toggle", presets: Object.freeze(["mobile"]) }),
+  Object.freeze({ name: "tutor launcher", selector: ".assistant-launcher", presets: Object.freeze(["mobile", "desktop"]) }),
+]);
+export const ALLOWED_FLOW_SKIPS = Object.freeze({ "chapter seek": "strict serves no chapters (F23)" });
+
+export function expectedFlowSteps() {
+  return FLOW_STEPS.flatMap((step) => step.presets.map((preset) => ({ name: step.name, preset })));
+}
+
+// steps: [{ name, preset, present, inp: [one value per run], skipped }]; skipped is the printed reason or null.
+/** @param {{ name: string, preset: string, present: boolean, skipped: string | null, inp: (number | null)[] }[]} steps */
+export function judgeFlow(steps) {
+  const failures = [];
+  const judged = [];
+  for (const expected of expectedFlowSteps()) {
+    const label = `${expected.name} (${expected.preset})`;
+    const found = steps.filter((step) => step.name === expected.name && step.preset === expected.preset);
+    if (found.length !== 1) {
+      failures.push(`${label}: ${found.length} results, expected 1`);
+      continue;
+    }
+    const [step] = found;
+    if (step.skipped) {
+      if (ALLOWED_FLOW_SKIPS[step.name] !== step.skipped) {
+        failures.push(`${label}: skipped without an allowed reason`);
+      } else if (step.present !== false) {
+        failures.push(`${label}: skipped although its control is present; the step must run`);
+      } else {
+        judged.push({ ...expected, skipped: step.skipped, median: null, within: null });
+      }
+      continue;
+    }
+    const values = Array.isArray(step.inp) ? step.inp : [];
+    if (!step.present) {
+      failures.push(`${label}: its control is missing`);
+    } else if (values.length !== RUNS) {
+      failures.push(`${label}: ${RUNS} runs are needed; got ${values.length}`);
+    } else if (values.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+      failures.push(`${label}: a run has no INP value`);
+    } else {
+      const value = median(values);
+      const within = value < FLOW_INP_BELOW;
+      judged.push({ ...expected, skipped: null, median: value, within });
+      if (!within) {
+        failures.push(`${label}: median INP ${value} ms is not below ${FLOW_INP_BELOW} ms`);
+      }
+    }
+  }
+  for (const step of steps) {
+    if (!expectedFlowSteps().some((expected) => expected.name === step.name && expected.preset === step.preset)) {
+      failures.push(`${step.name} (${step.preset}): not a listed step`);
+    }
+  }
+  return { ok: failures.length === 0, failures, steps: judged };
+}
+
+// The scripted keyboard walk (plan C2, C12): per route, state and viewport, the Tab order with each stop's role, name,
+// focus-indicator geometry and whether something covers it; whether the walk ended (focus left the page or wrapped to
+// its first stop) or was trapped; and, for the chat states, whether focus returns to the launcher after Escape and after
+// the close button. A scripted walk is never a person's keyboard record (fence 3).
+export const FOCUS_RETURN_CLOSES = Object.freeze(["Escape", "close button"]);
+
+/**
+ * @param {any[]} walks
+ * @param {{ route: string, viewport: string, state: string }[]} expected
+ * @param {{ focusReturnStates?: string[] }} [options]
+ */
+export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [] } = {}) {
+  const failures = [];
+  const walkKey = (item) => `${item.route} | ${item.state} | ${item.viewport}`;
+  const keys = new Set(walks.map(walkKey));
+  for (const cell of expected) {
+    if (!keys.has(walkKey(cell))) {
+      failures.push(`${walkKey(cell)}: no walk`);
+    }
+  }
+  for (const walk of walks) {
+    const key = walkKey(walk);
+    if (!expected.some((cell) => walkKey(cell) === key)) {
+      failures.push(`${key}: not an expected walk`);
+    }
+    if (!walk.rendered?.ok) {
+      failures.push(`${key}: the page did not render as expected (${(walk.rendered?.problems ?? ["no render check"]).join("; ")})`);
+      continue;
+    }
+    if (!walk.stops?.length) {
+      failures.push(`${key}: no focusable stop`);
+    }
+    for (const [index, stop] of (walk.stops ?? []).entries()) {
+      if (!stop.indicatorVisible) {
+        failures.push(`${key}: stop ${index + 1} (${stop.role} "${stop.name}") shows no focus indicator`);
+      }
+      if (stop.obscured) {
+        const where = stop.obscuredBecause === "outside the viewport" ? "is outside the viewport"
+          : stop.obscuredBecause === "no size" ? "has no size" : `is covered${stop.coveredBy ? ` by ${stop.coveredBy}` : ""}`;
+        failures.push(`${key}: stop ${index + 1} (${stop.role} "${stop.name}") ${where}`);
+      }
+    }
+    if (walk.trap) {
+      failures.push(`${key}: focus is trapped`);
+    } else if (!walk.ended) {
+      failures.push(`${key}: the walk did not end within its stop limit`);
+    }
+    if (focusReturnStates.includes(walk.state)) {
+      const checks = Array.isArray(walk.focusReturn) ? walk.focusReturn : [];
+      for (const closedBy of FOCUS_RETURN_CLOSES) {
+        const check = checks.find((item) => item.closedBy === closedBy);
+        if (!check) {
+          failures.push(`${key}: no focus-return check after ${closedBy}`);
+        } else if (check.returned !== true) {
+          failures.push(`${key}: focus did not return to the launcher after ${closedBy}`);
+        }
+      }
+    }
+  }
+  return { ok: failures.length === 0, failures };
 }

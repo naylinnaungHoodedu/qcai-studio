@@ -1,22 +1,37 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  ALLOWED_FLOW_SKIPS,
+  CHROME_FLAGS,
   checkRendered,
+  expectedFlowSteps,
+  FLOW_STEPS,
   inDigestScope,
+  judgeFlow,
+  judgeKeyboardWalk,
   judgeMetrics,
   median,
+  parseAuditArgs,
+  PRESETS,
   recordEntry,
+  recordHeader,
   requireLocalBase,
   routeListProblems,
   sourceDigest,
   summarizeAxe,
+  summarizeLighthouse,
+  takeFlag,
+  writeReport,
 } from "../scripts/audit-lib.mjs";
 import {
   expectedAxeCells,
+  expectedWalkCells,
+  FOCUS_RETURN_STATES,
   LAB_PAGES,
   ROUTE_TEMPLATES,
   ROUTES,
@@ -24,9 +39,11 @@ import {
   STATES,
   THEMES,
   unservedRoutes,
+  VIEWPORTS,
 } from "../scripts/a11y-routes.mjs";
 
-// Phase 11 slice 11-C (plan C1): the declared audit packages, the one route list and the pure audit library.
+// Phase 11 slice 11-C (plan C1, C2): the declared audit packages, the one route list, the pure audit library and the
+// source contracts of the browser runners.
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(TEST_DIR, "..");
@@ -332,4 +349,305 @@ test("declared versions equal the lock and are exact", () => {
   assert.equal(manifest.scripts["test:axe"], "node ./scripts/run-axe-audit.mjs");
   assert.equal(manifest.scripts["test:flow"], "node ./scripts/run-lighthouse-flow.mjs");
   assert.equal(manifest.scripts["test:keyboard"], "node ./scripts/run-keyboard-walk.mjs");
+});
+
+// --- Plan C2: the runners ----------------------------------------------------------------------------------------------
+
+const SCRIPTS = resolve(FRONTEND, "scripts");
+const RUNNERS = ["run-axe-audit.mjs", "run-lighthouse-audit.mjs", "run-lighthouse-flow.mjs", "run-keyboard-walk.mjs"];
+const BROWSER_FILES = ["audit-browser.mjs", ...RUNNERS];
+
+// Read with LF line ends, as the runner checks them on any checkout (a Windows checkout may hold CRLF).
+function scriptSource(name: string) {
+  return readFileSync(resolve(SCRIPTS, name), "utf8").replace(/\r\n/g, "\n");
+}
+
+const COMMIT = "ci-" + "a".repeat(40);
+
+test("no runner relaxes the site's CSP, and every browser is launched in one place with the resolver rule", () => {
+  for (const name of BROWSER_FILES) {
+    const source = scriptSource(name);
+    for (const forbidden of ["setBypassCSP", "bypassCSP", "--disable-web-security", "Page.setBypassCSP"]) {
+      assert.ok(!source.includes(forbidden), `${name}: ${forbidden}`);
+    }
+    if (name !== "audit-browser.mjs") {
+      assert.ok(!/chromeLauncher|puppeteer\.(?:launch|connect)|from "puppeteer-core"/.test(source), `${name} launches its own browser`);
+      assert.match(source, /launchAuditChrome\(\)/, name);
+    }
+  }
+  const browser = scriptSource("audit-browser.mjs");
+  assert.match(browser, /chromeLauncher\.launch\(\{ chromeFlags: \[\.\.\.CHROME_FLAGS\] \}\)/);
+  // axe is injected by a DevTools evaluation of axe.source, so the page's CSP stays as served.
+  assert.match(browser, /require\("axe-core"\)\.source/);
+  assert.match(browser, /await page\.evaluate\(AXE_SOURCE\)/);
+  assert.match(browser, /runOnly: \{ type: "tag", values: tags \}, resultTypes: \["violations", "incomplete"\]/);
+  // The theme is written before any document loads (plan F20).
+  assert.match(browser, /evaluateOnNewDocument\(/);
+  const rule = CHROME_FLAGS.find((flag: string) => flag.startsWith("--host-resolver-rules="));
+  assert.equal(rule, "--host-resolver-rules=MAP qantumlearn.academy ~NOTFOUND, MAP *.qantumlearn.academy ~NOTFOUND");
+  assert.ok(CHROME_FLAGS.includes("--headless=new"));
+  // Desktop and the 390 x 844 phone are both audited.
+  assert.deepEqual(Object.keys(VIEWPORTS), ["desktop", "phone"]);
+  assert.equal(`${VIEWPORTS.phone.width}x${VIEWPORTS.phone.height}`, "390x844");
+});
+
+test("no runner writes outside --out", () => {
+  for (const name of [...BROWSER_FILES, "a11y-routes.mjs"]) {
+    const source = scriptSource(name);
+    for (const forbidden of ["writeFileSync", "writeFile(", "appendFile", "createWriteStream", "mkdirSync", "rmSync", "unlink", "renameSync", "copyFile"]) {
+      assert.ok(!source.includes(forbidden), `${name}: ${forbidden}`);
+    }
+  }
+  for (const name of RUNNERS) {
+    const writes = [...scriptSource(name).matchAll(/writeReport\(([^,]+),/g)].map((match) => match[1]);
+    assert.deepEqual(writes, ["options.out"], name);
+  }
+  const out = mkdtempSync(join(tmpdir(), "qcai-audit-"));
+  try {
+    for (const refused of ["../escape.json", "nested/axe.json", "C:\\\\axe.json", "/tmp/axe.json", "axe.txt", ".hidden.json", ""]) {
+      assert.throws(() => writeReport(out, refused, {}), /plain file name/, refused);
+    }
+    const written = writeReport(join(out, "reports"), "axe.json", { ok: true });
+    assert.equal(written, join(out, "reports", "axe.json"));
+    assert.deepEqual(readdirSync(out), ["reports"]);
+    assert.deepEqual(JSON.parse(readFileSync(written, "utf8")), { ok: true });
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags", () => {
+  const argv = ["--base-url", "http://localhost:3000", "--api-url=http://127.0.0.1:8000", "--out", "reports", "--commit", COMMIT];
+  assert.deepEqual(parseAuditArgs(argv), {
+    base: "http://localhost:3000", api: "http://127.0.0.1:8000", out: "reports", commit: COMMIT, env: "local", extra: {}, reportOnly: false,
+  });
+  assert.equal(parseAuditArgs([...argv, "--env", "ci", "--report-only"]).reportOnly, true);
+  assert.equal(parseAuditArgs([...argv, "--commit2", "x"].slice(0, -2)).commit, COMMIT);
+  const refusals: [string[], RegExp][] = [
+    [argv.filter((_, index) => index > 1), /--base-url is required/],
+    [argv.slice(0, 5), /--commit is required/],
+    [argv.slice(0, 6), /--commit needs a value/],
+    [["--base-url", "https://qantumlearn.academy", ...argv.slice(2)], /Refusing qantumlearn\.academy/],
+    [[...argv.slice(0, 2), "--api-url", "https://api.qantumlearn.academy", ...argv.slice(3)], /Refusing/],
+    [[...argv.slice(0, 5), "--commit", "a".repeat(40).slice(1)], /40-hex/],
+    [[...argv, "--env", "production"], /--env must be ci or local/],
+    [[...argv, "--bse-url", "http://localhost:3000"], /Unknown flag --bse-url/],
+    [[...argv, "--out", "elsewhere"], /given twice/],
+    [[...argv, "stray"], /Unexpected argument stray/],
+    [[...argv, "--report-only=no"], /takes no value/],
+  ];
+  for (const [refused, message] of refusals) {
+    assert.throws(() => parseAuditArgs(refused), message, refused.join(" "));
+  }
+  assert.deepEqual(parseAuditArgs([...argv, "--mode", "a11y"], { extra: ["mode"] }).extra, { mode: "a11y" });
+  assert.deepEqual(takeFlag(["--mode=a11y", "--out", "x"], "mode"), { value: "a11y", rest: ["--out", "x"] });
+  assert.deepEqual(takeFlag(["--out", "x", "--mode", "metrics"], "mode"), { value: "metrics", rest: ["--out", "x"] });
+  assert.deepEqual(takeFlag(["--out", "x"], "mode"), { value: null, rest: ["--out", "x"] });
+});
+
+function labRun(overrides: Record<string, unknown> = {}) {
+  return { cls: 0.01, lcp: 1800, tbt: 40, scores: { performance: 0.9, accessibility: 0.97 }, ...overrides };
+}
+
+function labResults(pages: string[]) {
+  return pages.flatMap((page) => PRESETS.map((preset: string) => ({ page, preset, runs: [labRun(), labRun(), labRun()], problems: [] })));
+}
+
+test("the Lighthouse summary needs every lab page on mobile and desktop with three runs each", () => {
+  const pages = [...LAB_PAGES];
+  const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
+  assert.deepEqual([...PRESETS], ["mobile", "desktop"]);
+  const fine = summarizeLighthouse(labResults(pages), { pages, thresholds, metrics: true });
+  assert.equal(fine.ok, true, fine.failures.join("\n"));
+  // The JSON shape a record keeps: one entry per page and preset with the median metrics and the judged categories.
+  assert.equal(fine.pages.length, pages.length * 2);
+  assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "metrics", "page", "preset", "problems"]);
+  assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true });
+  assert.deepEqual(fine.pages[0].categories.accessibility, { median: 0.97, threshold: 0.95, within: true });
+  assert.deepEqual(fine.pages[0].categories.performance, { median: 0.9, threshold: null, within: true });
+  // A missing preset fails, whichever it is.
+  for (const preset of PRESETS) {
+    const without = labResults(pages).filter((result) => !(result.page === "/status" && result.preset === preset));
+    assert.deepEqual(summarizeLighthouse(without, { pages, thresholds, metrics: true }).failures, [`/status (${preset}): no result`]);
+  }
+  // One run, or two, is refused; it is never judged as if it were the median.
+  const single = labResults(pages).map((result) => (result.page === "/" && result.preset === "desktop" ? { ...result, runs: [labRun()] } : result));
+  const verdict = summarizeLighthouse(single, { pages, thresholds, metrics: true });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.failures.includes("/ (desktop): 3 runs are needed; got 1"), verdict.failures.join("\n"));
+  // Category scores only (full and a11y modes): the lab metrics are not judged.
+  const highCls = labResults(pages).map((result) => ({ ...result, runs: result.runs.map(() => labRun({ cls: 0.3 })) }));
+  assert.equal(summarizeLighthouse(highCls, { pages, thresholds, metrics: false }).ok, true);
+  assert.equal(summarizeLighthouse(highCls, { pages, thresholds, metrics: true }).ok, false);
+  // A score below its threshold fails on the median.
+  const low = labResults(pages).map((result) => ({ ...result, runs: [labRun(), labRun({ scores: { accessibility: 0.9 } }), labRun({ scores: { accessibility: 0.9 } })] }));
+  assert.ok(summarizeLighthouse(low, { pages, thresholds, metrics: false }).failures.includes("/ (mobile): accessibility 90 fell below 95"));
+});
+
+test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode", () => {
+  const source = scriptSource("run-lighthouse-audit.mjs");
+  for (const line of [
+    '"/": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: 0.9 },',
+    '"/modules": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: 0.9 },',
+    '"/lessons/nisq-reality-overview": { performance: 0.75, accessibility: 0.95, "best-practices": 0.9, seo: null },',
+    '"/builder": { performance: 0.7, accessibility: 0.95, "best-practices": 0.9, seo: null },',
+    '"/account": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: null },',
+    '"/support": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: 0.9 },',
+    '"/status": { performance: null, accessibility: 0.95, "best-practices": null, seo: null },',
+  ]) {
+    assert.ok(source.includes(line), line);
+  }
+  assert.match(source, /const DEFAULT_PAGES = \[\.\.\.LAB_PAGES\];/);
+  assert.match(source, /function resolveMode\(\)/);
+  assert.match(source, /\["full", "a11y", "metrics"\]/);
+  assert.match(source, /if \(mode === "a11y"\) \{\n\s+return \["accessibility"\];/);
+  assert.match(source, /for \(let run = 0; run < RUNS; run \+= 1\)/);
+  assert.match(source, /for \(const preset of PRESETS\)/);
+  assert.match(source, /metrics: mode === "metrics"/);
+  // Lighthouse's final URL and document status are compared after each run.
+  assert.match(source, /lhr\.finalDisplayedUrl !== targetUrl/);
+  assert.match(source, /if \(status !== 200\)/);
+});
+
+type FlowStep = { name: string; preset: string; present: boolean; skipped: string | null; inp: (number | null)[] };
+
+function flowStep(name: string, preset: string, overrides: Partial<FlowStep> = {}): FlowStep {
+  return { name, preset, present: true, skipped: null, inp: [40, 60, 50], ...overrides };
+}
+
+function flowSteps(change: (step: FlowStep) => FlowStep = (step) => step) {
+  return expectedFlowSteps().map((expected: { name: string; preset: string }) => change(
+    expected.name === "chapter seek"
+      ? flowStep(expected.name, expected.preset, { present: false, skipped: ALLOWED_FLOW_SKIPS["chapter seek"], inp: [] })
+      : flowStep(expected.name, expected.preset),
+  ));
+}
+
+test("a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters", () => {
+  assert.deepEqual(FLOW_STEPS.map((step: { name: string }) => step.name), ["theme toggle", "chapter seek", "nav toggle", "tutor launcher"]);
+  assert.deepEqual(expectedFlowSteps().filter((step: { name: string }) => step.name === "nav toggle"), [{ name: "nav toggle", preset: "mobile" }]);
+  const fine = judgeFlow(flowSteps());
+  assert.equal(fine.ok, true, fine.failures.join("\n"));
+  assert.deepEqual(fine.steps.find((step: { name: string; preset: string }) => step.name === "theme toggle" && step.preset === "desktop"),
+    { name: "theme toggle", preset: "desktop", skipped: null, median: 50, within: true });
+  const cases: [string, (step: FlowStep) => FlowStep, string][] = [
+    ["a null INP", (step) => (step.name === "tutor launcher" && step.preset === "mobile" ? { ...step, inp: [40, null, 50] } : step),
+      "tutor launcher (mobile): a run has no INP value"],
+    ["no INP at all", (step) => (step.name === "theme toggle" && step.preset === "desktop" ? { ...step, inp: [] } : step),
+      "theme toggle (desktop): 3 runs are needed; got 0"],
+    ["one run", (step) => (step.name === "theme toggle" && step.preset === "desktop" ? { ...step, inp: [40] } : step),
+      "theme toggle (desktop): 3 runs are needed; got 1"],
+    ["a slow median", (step) => (step.name === "nav toggle" ? { ...step, inp: [150, 250, 200] } : step),
+      "nav toggle (mobile): median INP 200 ms is not below 200 ms"],
+    ["a silent chapter skip", (step) => (step.name === "chapter seek" && step.preset === "mobile" ? { ...step, skipped: "skipped" } : step),
+      "chapter seek (mobile): skipped without an allowed reason"],
+    ["a skip while chapters are shown", (step) => (step.name === "chapter seek" && step.preset === "desktop" ? { ...step, present: true } : step),
+      "chapter seek (desktop): skipped although its control is present; the step must run"],
+    ["an unlisted skip", (step) => (step.name === "tutor launcher" && step.preset === "desktop"
+      ? { ...step, present: false, skipped: ALLOWED_FLOW_SKIPS["chapter seek"], inp: [] } : step),
+      "tutor launcher (desktop): skipped without an allowed reason"],
+    ["a missing control", (step) => (step.name === "theme toggle" && step.preset === "mobile" ? { ...step, present: false } : step),
+      "theme toggle (mobile): its control is missing"],
+  ];
+  for (const [label, change, failure] of cases) {
+    const verdict = judgeFlow(flowSteps(change));
+    assert.equal(verdict.ok, false, label);
+    assert.deepEqual(verdict.failures, [failure], label);
+  }
+  assert.deepEqual(judgeFlow(flowSteps().filter((step) => step.name !== "nav toggle")).failures, ["nav toggle (mobile): 0 results, expected 1"]);
+  assert.deepEqual(judgeFlow([...flowSteps(), flowStep("nav toggle", "desktop")]).failures, ["nav toggle (desktop): not a listed step"]);
+  // Chapters that appear must be timed: the step then runs and is judged like any other.
+  const withChapters = judgeFlow(flowSteps((step) => (step.name === "chapter seek" ? flowStep(step.name, step.preset) : step)));
+  assert.equal(withChapters.ok, true, withChapters.failures.join("\n"));
+  assert.equal(withChapters.steps.filter((step: { skipped: unknown }) => step.skipped).length, 0);
+});
+
+type Walk = {
+  route: string; viewport: string; state: string; rendered: { ok: boolean; problems: string[] }; ended: boolean; trap: boolean;
+  stops: {
+    role: string; name: string; indicatorVisible: boolean; obscured: boolean; partlyObscured?: boolean; coveredBy?: string | null;
+    obscuredBecause?: string | null;
+  }[];
+  focusReturn?: { closedBy: string; returned: boolean }[];
+};
+
+function walk(route: string, viewport: string, state: string, overrides: Partial<Walk> = {}): Walk {
+  return {
+    route, viewport, state, rendered: { ok: true, problems: [] }, ended: true, trap: false,
+    stops: [{ role: "link", name: "Skip to content", indicatorVisible: true, obscured: false }],
+    ...(FOCUS_RETURN_STATES.includes(state) ? { focusReturn: [{ closedBy: "Escape", returned: true }, { closedBy: "close button", returned: true }] } : {}),
+    ...overrides,
+  };
+}
+
+function walks(change: (item: Walk) => Walk = (item) => item) {
+  return expectedWalkCells().map((cell: { route: string; viewport: string; state: string }) => change(walk(cell.route, cell.viewport, cell.state)));
+}
+
+test("the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return", () => {
+  assert.equal(expectedWalkCells().length, servedRoutes().length * 2 + STATES.length);
+  assert.deepEqual([...FOCUS_RETURN_STATES], ["chat open, empty"]);
+  const options = { focusReturnStates: [...FOCUS_RETURN_STATES] };
+  assert.equal(judgeKeyboardWalk(walks(), expectedWalkCells(), options).ok, true);
+  const chat = (item: Walk) => item.state === "chat open, empty";
+  const cases: [string, (item: Walk) => Walk, string][] = [
+    ["no indicator", (item) => (item.route === "/support" && item.viewport === "phone"
+      ? { ...item, stops: [{ role: "button", name: "Send", indicatorVisible: false, obscured: false }] } : item),
+      '/support | page | phone: stop 1 (button "Send") shows no focus indicator'],
+    ["covered", (item) => (item.route === "/" && item.viewport === "desktop" && item.state === "page"
+      ? { ...item, stops: [{ role: "link", name: "Home", indicatorVisible: true, obscured: true }] } : item),
+      '/ | page | desktop: stop 1 (link "Home") is covered'],
+    ["covered, and what covers it", (item) => (item.route === "/" && item.viewport === "phone" && item.state === "page"
+      ? { ...item, stops: [{ role: "link", name: "Skip to content", indicatorVisible: true, obscured: true, coveredBy: "a.brand-mark" }] } : item),
+      '/ | page | phone: stop 1 (link "Skip to content") is covered by a.brand-mark'],
+    ["outside the viewport", (item) => (item.route === "/simulations" && item.viewport === "desktop" && item.state === "page"
+      ? { ...item, stops: [{ role: "link", name: "Module 6", indicatorVisible: true, obscured: true, obscuredBecause: "outside the viewport" }] } : item),
+      '/simulations | page | desktop: stop 1 (link "Module 6") is outside the viewport'],
+    ["no size", (item) => (item.route === "/simulations" && item.viewport === "phone" && item.state === "page"
+      ? { ...item, stops: [{ role: "link", name: "Module 6", indicatorVisible: true, obscured: true, obscuredBecause: "no size" }] } : item),
+      '/simulations | page | phone: stop 1 (link "Module 6") has no size'],
+    ["a trap", (item) => (chat(item) ? { ...item, trap: true, ended: false } : item), "/lessons/[slug] | chat open, empty | desktop: focus is trapped"],
+    ["no end", (item) => (item.route === "/terms" && item.viewport === "phone" ? { ...item, ended: false } : item),
+      "/terms | page | phone: the walk did not end within its stop limit"],
+    ["no stop", (item) => (item.route === "/terms" && item.viewport === "desktop" ? { ...item, stops: [] } : item), "/terms | page | desktop: no focusable stop"],
+    ["Escape loses focus", (item) => (chat(item) ? { ...item, focusReturn: [{ closedBy: "Escape", returned: false }, { closedBy: "close button", returned: true }] } : item),
+      "/lessons/[slug] | chat open, empty | desktop: focus did not return to the launcher after Escape"],
+    ["no focus-return check", (item) => (chat(item) ? { ...item, focusReturn: [{ closedBy: "Escape", returned: true }] } : item),
+      "/lessons/[slug] | chat open, empty | desktop: no focus-return check after close button"],
+    ["not rendered", (item) => (item.route === "/privacy" && item.viewport === "desktop" ? { ...item, rendered: { ok: false, problems: ["status 500, expected 200"] } } : item),
+      "/privacy | page | desktop: the page did not render as expected (status 500, expected 200)"],
+  ];
+  for (const [label, change, failure] of cases) {
+    assert.deepEqual(judgeKeyboardWalk(walks(change), expectedWalkCells(), options).failures, [failure], label);
+  }
+  assert.deepEqual(judgeKeyboardWalk(walks().slice(1), expectedWalkCells(), options).failures, ["/ | page | desktop: no walk"]);
+  // WCAG 2.4.11 (AA) fails a stop that is entirely hidden; a partly covered stop is recorded and passes.
+  const partly = walks((item) => (item.route === "/" && item.state === "page"
+    ? { ...item, stops: [{ role: "link", name: "Home", indicatorVisible: true, obscured: false, partlyObscured: true, coveredBy: "header.site-header" }] } : item));
+  assert.equal(judgeKeyboardWalk(partly, expectedWalkCells(), options).ok, true);
+});
+
+test("the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop", () => {
+  const source = scriptSource("audit-browser.mjs");
+  assert.match(source, /const covered = !points\.some\(onElement\);/);
+  assert.match(source, /partlyObscured: sized && inView && partlyCovered,/);
+  assert.match(source, /obscured: !sized \|\| !inView \|\| covered,/);
+  assert.equal((source.match(/\[rect\.(?:left|right) [+-] (?:1|rect\.width \/ 2), rect\.(?:top|bottom) [+-] (?:1|rect\.height \/ 2)\]/g) ?? []).length, 5);
+});
+
+test("every record names its tool, commit, date, browser, environment, digest note and what it does not cover", () => {
+  const header = recordHeader({ tool: "axe-core", commit: COMMIT, env: "ci", chrome: "Chrome/1.0", toolVersion: "4.14.0", digest: "d".repeat(64),
+    notAudited: ["x"], date: new Date("2026-12-04T00:00:00Z") });
+  assert.deepEqual(header, {
+    tool: "axe-core", date: "2026-12-04T00:00:00.000Z", commit: COMMIT, env: "ci", chrome: "Chrome/1.0", toolVersion: "4.14.0",
+    sourceDigest: "d".repeat(64), sourceDigestNote: "informational only; it never decides a page state", notAudited: ["x"],
+  });
+  for (const name of RUNNERS) {
+    const source = scriptSource(name);
+    assert.match(source, /\.\.\.recordHeader\(\{/, name);
+    assert.match(source, /commit: options\.commit,\n\s+env: options\.env,\n\s+chrome: launched\.version,/, name);
+    assert.match(source, /notAudited: (?:NOT_AUDITED|\[\n\s+\.\.\.NOT_AUDITED)/, name);
+    assert.match(source, /process\.exit\((?:summary\.ok|ok) \|\| options\.reportOnly \? 0 : 1\)/, name);
+    assert.match(source, /await checkApiSlugs\(options\.api, API_SLUGS\)/, name);
+  }
 });

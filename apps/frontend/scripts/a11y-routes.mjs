@@ -180,3 +180,25 @@ export function expectedAxeCells() {
   }
   return cells;
 }
+
+// The scripted keyboard walk (plan C2, C3): every served route on both viewports and each state on its own viewport, in
+// one theme. The chat states also check that focus returns to the launcher after Escape and after the close button.
+export const WALK_THEME = "dark";
+export const FOCUS_RETURN_STATES = Object.freeze(["chat open, empty"]);
+
+export function expectedWalkCells() {
+  const cells = [];
+  for (const entry of servedRoutes()) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      cells.push({ route: entry.template, viewport, state: "page" });
+    }
+  }
+  for (const state of STATES) {
+    cells.push({ route: state.route, viewport: state.viewport, state: state.name });
+  }
+  return cells;
+}
+
+// The user flow runs on the lesson page: the tutor launcher, the theme and nav toggles and (when served) the chapter
+// outline are all on it.
+export const FLOW_ROUTE = "/lessons/[slug]";
