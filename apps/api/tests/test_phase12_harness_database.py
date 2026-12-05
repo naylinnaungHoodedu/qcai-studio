@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts"
-ENTRY_POINTS = ("check_schema_window.py", "rollout_stage.py")
+ENTRY_POINTS = ("check_schema_window.py", "rollout_guard.py", "rollout_stage.py")
 MEMORY = "sqlite:///:memory:"
 
 
@@ -74,10 +74,12 @@ def _probe_cli(tmp_path, entry, database, test_database, expected):
     if test_database is not None:
         env["TEST_DATABASE_URL"] = test_database
     env.update(TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path))
-    args = ["fingerprint"] if entry == "check_schema_window.py" else [
-        "--check-stage-order", "--service", "qcai-api", "--revision", "qcai-api-00001-new",
-        "--commit", "a"*40, "--digest", "sha256:" + "b"*64, "--environment", "development",
-    ]
+    args = {
+        "check_schema_window.py": ["fingerprint"],
+        "rollout_guard.py": ["--help"],
+        "rollout_stage.py": ["--check-stage-order", "--service", "qcai-api", "--revision", "qcai-api-00001-new",
+                             "--commit", "a"*40, "--digest", "sha256:" + "b"*64, "--environment", "development"],
+    }[entry]
     result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SCRIPTS / entry), expected, *args],
                             cwd=tmp_path, env=env, text=True, capture_output=True, timeout=45)
     assert result.returncode == 0, result.stderr[-900:]

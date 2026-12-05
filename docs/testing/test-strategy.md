@@ -655,5 +655,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `test_phase12_stage_order.py` | Replays the candidate's ordered stages from its own records and routing evidence. Checks skipped stages, conflicting identities, duplicate exports, interruptions, the held cohort and an attempt ending in rollback. |
 | `test_phase12_cohort.py` | Requires an explicit product opt-in for an enabled synthetic development cohort. Exercises nondevelopment holds, record field restrictions and database isolation in the normal test process and on a fresh import. |
 | `test_phase12_harness_database.py` | Starts each standalone Phase 12 CLI in a fresh interpreter and checks both database variables before its first app import. Exercises refusal for repository paths, linked worktrees and SQLite file aliases, plus safe child environments on both database legs. |
+| `test_phase12_canary_metrics.py` | Uses Phase 11 per-revision reports to check current package objectives, distinguish missing measurements from passes, and compare shared OT misses with candidate-only and evidence-gate breaches. |
+| `test_phase12_canary_soak.py` | Replays the observed split and complete HTTP export, verifies the 24-hour and 200-request minima and seven-day deadline, and refuses crossed routing, ambiguous repeats and unknown traffic volumes. |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

@@ -1,0 +1,133 @@
+"""Check canary service levels using a supplied Phase 11 JSON report. No traffic commands are emitted."""
+
+import argparse
+from fractions import Fraction
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from phase12_harness_db import prepare_or_exit
+    prepare_or_exit()
+
+API_ROOT = Path(__file__).resolve().parents[1] / "apps" / "api"
+if str(API_ROOT) not in sys.path:
+    sys.path.insert(0, str(API_ROOT))
+
+from app.core.config_package import ConfigPackageError, DEFAULT_PACKAGE_PATH, load_config_package
+from app.services.rollout.stages import SERVICES
+from app.services.rollout.triggers import assess_soak, compare_slos, instant
+
+if __package__:
+    from . import slo_report
+else:
+    import slo_report
+
+
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate field")
+    return obj
+
+
+def native_count_fields(package):
+    """Take the expected counter names from the installed reporter; the input report cannot choose its own denominator."""
+    if package.operations is None:
+        return {}
+    page_burn = Fraction(str(package.operations.burn_policies["page"]["burn_rate"]))
+    fields = {}
+    for entry in package.operations.slo:
+        empty = slo_report.compute_sli(entry, [], page_burn)
+        fields[entry.id] = set(empty["counts"]) if empty["computed"] else None
+    return fields
+
+
+def _export_lines(raw_lines):
+    """Deduplicate identified deliveries and refuse ambiguous repeats before either measurement uses them."""
+    cloud, bare = {}, set()
+    unique, normalised = [], []
+    for line in raw_lines:
+        if not isinstance(line, dict):
+            raise ValueError("invalid export entry")
+        entry = slo_report.normalise(line)
+        payload = entry["payload"]
+        if payload.get("event") == "http.request":
+            status = payload.get("status")
+            if type(status) is not int or not 100 <= status <= 599:
+                raise ValueError("invalid HTTP observation")
+        fingerprint = sha256(json.dumps(line, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
+        if "insertId" in line:
+            log, identifier = line.get("logName"), line["insertId"]
+            if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier:
+                raise ValueError("invalid export identity")
+            key = (log, identifier, entry["revision"], line.get("timestamp", payload.get("time")))
+            if key in cloud:
+                if cloud[key] != fingerprint:
+                    raise ValueError("conflicting export entries")
+                continue
+            cloud[key] = fingerprint
+        elif fingerprint in bare:
+            raise ValueError("ambiguous repeated entry without an export identity")
+        else:
+            bare.add(fingerprint)
+        unique.append(line)
+        normalised.append(entry)
+    return unique, normalised
+
+
+def _check_window(packet, package, scope):
+    refused = {"decision": "hold", "promotion_authorized": False, "problems": ["incomplete or malformed observation window"]}
+    if not isinstance(packet, dict) or not isinstance(packet.get("lines"), list):
+        return refused
+    window = packet.get("log_window")
+    since, until = instant(scope["since"]), instant(scope["until"])
+    if (not isinstance(window, dict) or since is None or until is None or since >= until
+            or instant(window.get("since")) != since or instant(window.get("until")) != until):
+        return refused
+    try:
+        lines, normalised = _export_lines(packet["lines"])
+        report = slo_report.report(lines, package, since=since, until=until, canary=scope["candidate"][0],
+                                   incumbent=scope["incumbent"][0])
+    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+        return refused
+    metrics = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
+    soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, **scope)
+    decisions = {metrics["decision"], soak["decision"]}
+    decision = "rollback" if "rollback" in decisions else "hold" if "hold" in decisions else "pass"
+    return {"decision": decision, "promotion_authorized": False, "metrics": metrics, "soak": soak}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    checks = parser.add_mutually_exclusive_group(required=True)
+    checks.add_argument("--check-metrics", action="store_true", help="compare the supplied Phase 11 SLO report")
+    checks.add_argument("--check-canary-window", action="store_true", help="measure the supplied export and check the canary soak")
+    parser.add_argument("--service", choices=SERVICES, required=True)
+    for side in ("canary", "incumbent"):
+        for field in ("revision", "commit", "digest"):
+            parser.add_argument(f"--{side}-{field}", required=True)
+    parser.add_argument("--since", required=True)
+    parser.add_argument("--until", required=True)
+    args = parser.parse_args(argv)
+    try:
+        report = json.load(sys.stdin, object_pairs_hook=_unique_fields)
+        package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+    except (ConfigPackageError, OSError, ValueError, RecursionError):
+        print(json.dumps({"decision": "hold", "promotion_authorized": False, "problems": ["invalid report or package"]}))
+        return 1
+    scope = {"service": args.service, "candidate": (args.canary_revision, args.canary_commit, args.canary_digest),
+             "incumbent": (args.incumbent_revision, args.incumbent_commit, args.incumbent_digest),
+             "since": args.since, "until": args.until}
+    if args.check_canary_window:
+        result = _check_window(report, package, scope)
+    else:
+        result = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
+    print(json.dumps(result, sort_keys=True))
+    return int(result["decision"] != "pass")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

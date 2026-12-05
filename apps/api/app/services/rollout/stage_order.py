@@ -96,6 +96,21 @@ def _traffic(traffic, service, required=()):
     return shares
 
 
+def observed_canary_split(interval, service, candidate, incumbent):
+    """Match both release identities and all observed traffic to the same canary stage."""
+    if not isinstance(interval, dict) or interval.get("service") != service:
+        return False
+    try:
+        if (_identity(interval.get("candidate"), service) != tuple(candidate)
+                or _identity(interval.get("incumbent"), service) != tuple(incumbent)):
+            return False
+        shares = _traffic(interval.get("traffic"), service, required=(candidate[0], incumbent[0]))
+    except OrderRefused:
+        return False
+    percent = STAGE_PERCENT["canary"]
+    return shares == {(candidate[0], candidate[2]): percent, (incumbent[0], incumbent[2]): 100 - percent}
+
+
 def _cohort(stage, environment):
     cohort = stage.get("cohort")
     if not isinstance(cohort, dict) or type(cohort.get("product_opt_in")) is not bool:
