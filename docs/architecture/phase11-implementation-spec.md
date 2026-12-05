@@ -235,8 +235,8 @@ The exit will not pass at merge: every AC below needs production, owner or calen
 
 - **Frozen legacy chapters (E12; C1; SC-11B-4, SC-11B-5).** The 65 curated chapter outlines over 12 filenames (the 2026 video's included, as frozen AC-2-5 data) moved unchanged to `services/transcripts_legacy_curated.py`, whose `load_legacy_chapters` returns deep copies with the curated status and reads no file. The legacy `TRANSCRIPT_POLICY` branch, `near_duplicates.chapter_text` and the frozen AC-2-5 search (`retrieval_legacy_p1.py`: one import, one call and one header sentence) read it; no reader consults `transcripts/<stem>.json` any more.
 - **Servability and the catalogue invariant (E13; C2; PD-105, PD-106).** `CorpusRegistry.is_servable_asset` (bound and public) is the predicate of both asset routes, the mount and the checkout catalogue; `is_public_asset` and `served()`, the AC-2-5 and calibration inputs, are unchanged. Under `ASSET_SOURCE=checkout` both resolvers decide governance before any file is looked at, so a legacy id shared by an approved video and an unapproved same-stem document reaches the video under enforcement (PD-105's four cases). `near_duplicates.catalogue_duplicates` checks that no build lists, serves or binds two near-duplicate videos or an unbound one; `validate_corpus.py --check-near-duplicates` runs it.
-- **Transcript contract v2 (E12; C3; PD-102, PD-103, SC-11B-21).** `services/transcript_contract.py` checks `transcripts/v2/<video sha256>.json` over its bytes: an `aligned_transcript` (cues and chapters; source `asr` with an attestation, or author cues only with a decision listed in `ATTESTATION_DECISIONS`, empty in this slice) or an `author_note` (attested chapter bounds, no cue, no excerpt). A narration script is never a basis. Messages hold a rule id and an index, never text. The state file `corpus/public/media_text_state.json` (one row per approved video, pinned in code by `MEDIA_TEXT_STATE_SHA256`, outside `manifest_sha256`) names each video's accepted file; all 14 rows are `none`.
-- **Strict reader and API (E12; C4; PD-104, SC-11B-3, SC-11B-7).** Under `TRANSCRIPT_POLICY=strict` (the default) a video's chapters come only from a file the pinned state names, with the row's `transcript_sha256`, passing the contract as the row's kind; anything else serves `[]` and logs `transcripts.rejected` (item and rule id). A missing, malformed or off-pin state file serves no chapter, sets every video's `transcript_state` to `none` and logs `transcripts.state_rejected` once per process; start-up continues. Strict never reads the curated outlines. `legacy` is byte-identical to before 11-B, so R-17 returns under it (risk K16; DI-180).
+- **Transcript contract v2 (E12; C3; PD-102, PD-103, SC-11B-21).** `services/transcript_contract.py` checks `transcripts/v2/<video sha256>.json` over its bytes: an `aligned_transcript` (cues and chapters; source `asr` with an attestation, or author cues only with a decision listed in `ATTESTATION_DECISIONS`, empty in this slice) or an `author_note` (attested chapter bounds, no cue, no excerpt). A narration script is never a basis. Messages hold a rule id and an index, never text. Every enum field is checked as a string before its membership test; a number is refused when it is not finite, too large for a float, negative zero or a boolean, and nesting deeper than `MAX_DEPTH` (8) is refused before any recursive check (R75-02); the rule ids are the numbered table "Transcript contract rules" in section 4. The state file `corpus/public/media_text_state.json` (one row per approved video, pinned in code by `MEDIA_TEXT_STATE_SHA256`, outside `manifest_sha256`) names each video's accepted file; all 14 rows are `none`.
+- **Strict reader and API (E12; C4; PD-104, SC-11B-3, SC-11B-7).** Under `TRANSCRIPT_POLICY=strict` (the default) a video's chapters come only from a file the pinned state names, with the row's `transcript_sha256`, passing the contract as the row's kind; anything else serves `[]` and logs `transcripts.rejected` (item and rule id). A missing, malformed or off-pin state file serves no chapter, sets every video's `transcript_state` to `none` and logs `transcripts.state_rejected` once per process; start-up continues. Both readers are total (R75-02): any other exception while one transcript file is parsed or validated refuses that item as `file.unexpected_input` (the state file as `state.unexpected_input`, and `validate_corpus.py --check-transcripts` reports the same rules), the course still loads, and the log carries the item id and the rule only, never the exception's text. Strict never reads the curated outlines. `legacy` is byte-identical to before 11-B, so R-17 returns under it (risk K16; DI-180).
 - **Page text (E12; C5; SC-11B-10, SC-11B-18).** `lib/media-text.ts` decides what the video panel shows: "Transcript excerpts" with times, excerpts and seek only when the video's state and every chapter are `aligned_transcript`; attested author-note bounds show times only; legacy, mixed or unknown chapters keep their title and summary with no time, excerpt or seek (presentation only: the legacy API body still carries them). The note renders once, directly after the video, for every state. No caption track is rendered and the AI-generated label is unchanged.
 - **Register v2 (E11; C6; PD-99, SC-11B-1, SC-11B-20, SC-11B-23).** `docs/evaluation/phase11/source_fidelity_register_v2.json` is the merged R-18 register (8 entries, 2 tables) re-keyed: a table is the one top-level table of its DOCX whose header and key cells equal the registered ones; a number entry's row is its key cells', its column its label's; a paragraph is the one body paragraph holding its anchor. Former indices are kept as `seen_at` and never read; block pins are keyed by register id and role. DI-105's two candidates are located and counted, never valued. Register v1 and report v1 stay byte-unchanged as hash-pinned records of `1ca74df4`, and a `format_version` 1 register is exit 2.
 - **Numeric inventory (E11; C7; PD-100, PD-101, SC-11B-8, SC-11B-22).** `check_source_fidelity.py` lists every in-scope numeric token of the 12 tracked DOCX in document order with its identity (kind, heading-trail hash, masked context hash, occurrence), form, value and derived status, and each PNG part's sha256; no DOCX text is stored. A part or body element outside the allow-list is exit 2.
@@ -266,13 +266,129 @@ The exit will not pass at merge: every AC below needs production, owner or calen
 
 **Slice 11-B.**
 
-- **Transcript file v2** (`transcripts/v2/<video sha256>.json`; LF, at most 2 MiB, NFC, strict JSON): exact key sets; `item_id`, `sha256` and the filename equal the manifest item, which is an approved, bound, public video and never the 2026 video; `kind` `aligned_transcript` (cues sorted and non-overlapping with `0 <= start < end <= duration_s + 0.5` and non-empty text; chapters ordered with unique ids, bounds within 1.0 s of cue bounds, each `excerpt` a contiguous substring of its own window's cues) or `author_note` (chapter bounds with a decision id; no cue, no excerpt); `attestation` {class, role, decision reference, date, `covers`}, never a person's name. Served times are `floor(start)` and `floor(end)`, refused when equal (PD-102). The example `transcripts/_example.chapter-transcript.json` is this shape for a synthetic item and is never read.
+- **Transcript file v2** (`transcripts/v2/<video sha256>.json`; LF, at most 2 MiB, NFC, strict JSON, at most 8 levels deep; finite numbers, never a boolean, negative zero or an integer too large for a float): exact key sets; `item_id`, `sha256` and the filename equal the manifest item, which is an approved, bound, public video and never the 2026 video; `kind` `aligned_transcript` (cues sorted and non-overlapping with `0 <= start < end <= duration_s + 0.5` and non-empty text; chapters ordered with unique ids, bounds within 1.0 s of cue bounds, each `excerpt` a contiguous substring of its own window's cues) or `author_note` (chapter bounds with a decision id; no cue, no excerpt); `attestation` {class, role, decision reference, date, `covers`}, never a person's name. Served times are `floor(start)` and `floor(end)`, refused when equal (PD-102). The example `transcripts/_example.chapter-transcript.json` is this shape for a synthetic item and is never read.
 - **State file** (`corpus/public/media_text_state.json`, LF): format `qcai-media-text-state-v1`, keyed by video sha256, exactly one row per approved video with only `item_id`, `transcript` (`none`, `author_note` or `aligned_transcript`) and `transcript_sha256` (exactly when not `none`); pinned in code (PD-103).
 - **API fields** (`schemas.py`): `SourceAsset.transcript_state` (under strict, on each listed video), `LessonDetail.companion_chapters` (asset id to validated chapters, omitted when empty) and `VideoChapter.transcript_status`, a closed set that includes the legacy values.
 - **Register v2** (`format_version` 2): `tables[]` with an `id`, header and key cells; number entries locate by {`table`, `key`} and `column_label`, paragraph entries by `anchor`; `seen_at` kept, never read; `candidates[]` {id, DOCX, DI reference, locator}, with no value. **Report v2** (`docs/evaluation/phase11/source_fidelity_report_v2.json`, report format 3): the register results, an inventory block with every count (text candidates apart, the out-of-scope counts), `"ac_11_3": "pending"` and `ac_11_3_open`.
 - **Numeric inventory** (`docs/evaluation/phase11/numeric_inventory_v1.json`): per DOCX an ordered token list (kind, heading-trail hash, context hash, occurrence, form, value, status) and the PNG parts' sha256, the counts, and an append-only `changes` list of {authority, identities}; hashes, values and ordinals only, no DOCX text.
 - **Facts record** (`docs/evaluation/phase11/media_text_facts_v1.json`, not shipped): per approved video the reported subtitle-stream and sidecar values read from the verifier's `media_inventory.json` (its sha256 recorded) and `burned_in` `not_verified`; its first field says "reported, not checked by CI".
 - **`docs/architecture/phase11b_changed_files.json`**: `slice`, `base` (the branch point), `merge_comparison_base` (the `main` commit last merged) and `files`, each a path and either `design list` or its SC-11B id (section 7).
+
+**Transcript contract rules** (R75-02). Every refusal of a transcript file or the state file is one of these numbered rule ids, with an index where one applies, never file text; `transcripts.rejected` logs the item id and the rule, `transcripts.state_rejected` the rule only. The precise checks come first; `file.unexpected_input` and `state.unexpected_input` are the readers' fail-closed rules for any other exception. `test_the_spec_numbers_every_contract_rule_once_and_the_code_raises_no_other` keeps this table equal to the code's set.
+
+| # | Rule id | Refused when |
+|---|---|---|
+| 1 | `file.not_bytes` | The input is not bytes |
+| 2 | `file.too_large` | The file is over 2 MiB (`MAX_BYTES`) |
+| 3 | `file.bom` | The file starts with a UTF-8 byte-order mark |
+| 4 | `file.not_utf8` | The file is not valid UTF-8 |
+| 5 | `json.malformed` | The file is not JSON (an integer over Python's 4,300-digit limit, and nesting deep enough to overflow the parser, included) |
+| 6 | `json.duplicate_key` | An object repeats a key |
+| 7 | `json.too_deep` | The nesting is deeper than `MAX_DEPTH` (8; a valid file is 3 deep), refused before any recursive check (R75-02) |
+| 8 | `number.not_finite` | A number is NaN, Infinity or -Infinity, written so or reached by overflow (`1e400`) |
+| 9 | `number.too_large` | An integer is too large for a float (R75-02: a 400-digit cue start raised OverflowError) |
+| 10 | `number.negative_zero` | A time is -0.0 (R75-02) |
+| 11 | `file.not_object` | The file is not a JSON object |
+| 12 | `file.format` | `format` is not the string `qcai-transcript-v2` |
+| 13 | `file.kind` | `kind` is not the string `author_note` or `aligned_transcript` |
+| 14 | `file.keys` | The file's keys are not exactly its kind's |
+| 15 | `key.not_text` | An object key is not a string |
+| 16 | `key.not_nfc` | An object key is not NFC |
+| 17 | `key.control_character` | An object key holds a control character |
+| 18 | `text.not_text` | A string anywhere in the file, a cue's text or the state file's note is not a string |
+| 19 | `text.empty` | A string anywhere in the file, a cue's text or the state file's note is empty or blank |
+| 20 | `text.not_nfc` | A string anywhere in the file, a cue's text or the state file's note is not NFC |
+| 21 | `text.control_character` | A string anywhere in the file, a cue's text or the state file's note holds a control character |
+| 22 | `text.too_long` | A string anywhere in the file, a cue's text or the state file's note is longer than its limit (1000 characters) |
+| 23 | `item.excluded` | The file or its manifest item is the 2026 video, by item id, filename or sha256 |
+| 24 | `item.unknown` | The manifest names no item for the file |
+| 25 | `item.not_video` | The item is not a video |
+| 26 | `item.identity` | `item_id`, `sha256` and `filename` are not the manifest item's |
+| 27 | `item.unbound` | The item is not bound |
+| 28 | `item.unapproved` | The item is not approved and public |
+| 29 | `item.no_duration` | The item has no finite, positive duration |
+| 30 | `source.keys` | The source is not an object with a `basis`, or its keys are not exactly its basis's |
+| 31 | `source.not_object` | The source is not an object (reached only after `source.keys`, so not seen in practice) |
+| 32 | `source.basis_not_accepted` | The basis is not the string `asr` or `author` (a narration script is never a basis) |
+| 33 | `tool.not_text` | The ASR tool is not a string |
+| 34 | `tool.empty` | The ASR tool is empty or blank |
+| 35 | `tool.not_nfc` | The ASR tool is not NFC |
+| 36 | `tool.control_character` | The ASR tool holds a control character |
+| 37 | `tool.too_long` | The ASR tool is longer than its limit (100 characters) |
+| 38 | `version.not_text` | The ASR tool's version is not a string |
+| 39 | `version.empty` | The ASR tool's version is empty or blank |
+| 40 | `version.not_nfc` | The ASR tool's version is not NFC |
+| 41 | `version.control_character` | The ASR tool's version holds a control character |
+| 42 | `version.too_long` | The ASR tool's version is longer than its limit (100 characters) |
+| 43 | `cues.missing` | An aligned transcript has no cue list, or an empty one |
+| 44 | `cue.not_object` | A cue is not an object |
+| 45 | `cue.keys` | A cue's keys are not exactly `start`, `end`, `text` |
+| 46 | `cue.start.not_number` | A cue's start is not a number (a boolean included) |
+| 47 | `cue.end.not_number` | A cue's end is not a number (a boolean included) |
+| 48 | `cue.bounds` | A cue does not satisfy 0 <= start < end |
+| 49 | `cue.after_end` | A cue ends more than 0.5 s after the item's duration |
+| 50 | `cue.unsorted` | A cue starts before the one before it |
+| 51 | `cue.overlap` | A cue starts before the one before it ends |
+| 52 | `chapters.missing` | The file has no chapter list, or an empty one |
+| 53 | `chapter.not_object` | A chapter is not an object |
+| 54 | `chapter.keys` | A chapter's keys are not exactly its kind's (an author note's chapter has no excerpt) |
+| 55 | `chapter.id` | A chapter id is not a string of the form `[a-z0-9][a-z0-9-]{0,63}` |
+| 56 | `chapter.duplicate_id` | A chapter id repeats |
+| 57 | `title.not_text` | A chapter title is not a string |
+| 58 | `title.empty` | A chapter title is empty or blank |
+| 59 | `title.not_nfc` | A chapter title is not NFC |
+| 60 | `title.control_character` | A chapter title holds a control character |
+| 61 | `title.too_long` | A chapter title is longer than its limit (200 characters) |
+| 62 | `summary.not_text` | A chapter summary, when present is not a string |
+| 63 | `summary.empty` | A chapter summary, when present is empty or blank |
+| 64 | `summary.not_nfc` | A chapter summary, when present is not NFC |
+| 65 | `summary.control_character` | A chapter summary, when present holds a control character |
+| 66 | `summary.too_long` | A chapter summary, when present is longer than its limit (1000 characters) |
+| 67 | `chapter.start.not_number` | A chapter's start is not a number (a boolean included) |
+| 68 | `chapter.end.not_number` | A chapter's end is not a number (a boolean included) |
+| 69 | `chapter.bounds` | A chapter does not satisfy 0 <= start < end <= duration + 0.5 s |
+| 70 | `chapter.order` | A chapter starts before the one before it ends |
+| 71 | `chapter.start_off_cue` | An aligned chapter's start is more than 1.0 s from every cue start |
+| 72 | `chapter.end_off_cue` | An aligned chapter's end is more than 1.0 s from every cue end |
+| 73 | `excerpt.not_text` | An aligned chapter's excerpt is not a string |
+| 74 | `excerpt.empty` | An aligned chapter's excerpt is empty or blank |
+| 75 | `excerpt.not_nfc` | An aligned chapter's excerpt is not NFC |
+| 76 | `excerpt.control_character` | An aligned chapter's excerpt holds a control character |
+| 77 | `excerpt.too_long` | An aligned chapter's excerpt is longer than its limit (1000 characters) |
+| 78 | `chapter.excerpt_not_in_window` | The excerpt is not a contiguous substring of its window's cues |
+| 79 | `chapter.floor_equal` | A chapter's served integer times, floor(start) and floor(end), are equal |
+| 80 | `attestation.not_object` | The attestation is not an object |
+| 81 | `attestation.keys` | The attestation's keys are not exactly `class`, `role`, `decision`, `date`, `covers` |
+| 82 | `attestation.class` | The class is not one of the strings `asr_review`, `audio_comparison`, `chapter_bounds` (R75-02: a list or an object raised TypeError) |
+| 83 | `attestation.role` | The role is not the string `content_owner` (R75-02: a list or an object raised TypeError) |
+| 84 | `attestation.decision` | The decision is not a decision id |
+| 85 | `attestation.date` | The date is not a real `YYYY-MM-DD` date |
+| 86 | `attestation.covers` | `covers` is not a list of distinct strings |
+| 87 | `attestation.covers_unknown` | `covers` names something other than `cues`, `bounds`, `titles`, `summaries` |
+| 88 | `attestation.covers_missing` | `covers` leaves out what the file holds (bounds and titles; summaries; cues) |
+| 89 | `attestation.class_for_source` | The class does not fit the kind and basis |
+| 90 | `attestation.decision_not_listed` | Author cues name a decision not in `ATTESTATION_DECISIONS` (empty in 11-B) |
+| 91 | `file.missing` | The state names a file that cannot be read |
+| 92 | `file.state_mismatch` | The file's sha256 is not its state row's `transcript_sha256` |
+| 93 | `file.state_item_mismatch` | The state row's `item_id` is not the manifest item's for that video; the event names the manifest item (R75-02, found by the state matrix) |
+| 94 | `file.kind_mismatch` | The file's kind is not its state row's |
+| 95 | `file.unexpected_input` | Any other exception while the file is parsed or validated: the one item is refused, the course loads (R75-02) |
+| 96 | `state.off_pin` | The state file's sha256 is not `MEDIA_TEXT_STATE_SHA256` |
+| 97 | `state.not_object` | The state file is not a JSON object |
+| 98 | `state.keys` | The state file's keys are not exactly `format`, `note`, `videos` |
+| 99 | `state.format` | `format` is not the string `qcai-media-text-state-v1` |
+| 100 | `state.videos` | `videos` is not a non-empty object |
+| 101 | `state.sha256` | A key of `videos` is not a sha256 |
+| 102 | `state.row_keys` | A row is not an object with a `transcript` |
+| 103 | `state.transcript` | A row's `transcript` is not the string `none`, `author_note` or `aligned_transcript` |
+| 104 | `state.row.not_object` | A row is not an object (reached only after `state.row_keys`, so not seen in practice) |
+| 105 | `state.row.keys` | A row's keys are not exactly its state's |
+| 106 | `state.item_id` | A row's `item_id` is not a non-empty string |
+| 107 | `state.excluded` | A row is the 2026 video, by sha256 or item id |
+| 108 | `state.duplicate_item` | Two rows name one item id |
+| 109 | `state.transcript_sha256` | A row that is not none has no sha256 for its file |
+| 110 | `state.unreadable` | The state file cannot be read |
+| 111 | `state.unexpected_input` | Any other exception while the state file is read or parsed: no chapter is served, start-up continues (R75-02) |
 
 ## 5. Scripts
 
@@ -576,7 +692,7 @@ The BEP package `BEP-2-12/phase11/` (the phase record), `00_meta/DECISIONS.md` (
 | PD-99 | Register v2 locations (engineering; the Content Owner for the registered values) | Task 3 (L1759): "3) RECOMMENDATION: numeric fidelity gate over 12 DOCX; transcript-or-nothing video spans [Decision D-16]." | A table is the one top-level table of its entry's DOCX whose header row, key columns and full key-cell list equal the registered ones (none or several: exit 2; an equal table in another DOCX is not counted); a number entry's row is the one whose key cells equal the registered key and its column the one whose header equals `column_label` (a duplicate label: exit 2); a paragraph entry's paragraph is the one body paragraph holding its `anchor` (several: exit 2; none: a moved-location mismatch); former indices are kept as `seen_at` and never read; block pins are keyed by register id and role, so an inserted paragraph or table away from a registered block changes nothing, while a relabelled, added, removed, hidden or deleted row or column is still a moved location | `docs/evaluation/phase11/source_fidelity_register_v2.json`; `scripts/check_source_fidelity.py` |
 | PD-100 | The inventory token, its identity and exit 8 (engineering; the Content Owner and the Research Lead) | AC-11-3 (L1783): "AC-11-3 Zero DOCX mismatches; QUEN row reads Sensitivity 0.828, FP 1.143." | Token: an optional sign (`-`, `+` or U+2212, not after a word character or ")"), a number with or without a leading zero (`.828`), with optional thousands separators and dotted parts or a decimal exponent (`1e-3`, `1.2E+5`), then optionally `%`, " percent", " per cent" or " percentage point(s)"; listed when it has a dot, a thousands separator, an exponent or a percent expression, as the exact string, with form `decimal`, `percent`, `thousands`, `dotted` or `scientific`. A dot directly after a word character, a dot, an ellipsis, a closing bracket, `%`, a closing quote, a closing `$` or an inline drawing is a full stop, and the digits after it are a bare integer (the 110 citation numbers glued after a sentence in the 12 DOCX: 79 after ")", 28 after an equation image, 2 after a quote, 1 after `$`); bare integers, number words, fractions, caret or superscript exponents and list numbers are out and counted (R75-01: a figure without a leading zero was read as a bare integer). Identity: per DOCX an ordered list of kind, heading-trail hash, masked context hash (a cell's with its table's header row, key cells, column label and nearest non-empty body paragraphs), occurrence, form and value, compared in order (exit 8). Not drift, stated: a token-free paragraph inserted away from a table, a move past token-free paragraphs under the same heading, a moved heading not in a Heading style, a swap of captions that are neither the nearest paragraph before nor after their table. A part or body element outside the allow-list is exit 2; each PNG part's sha256 is listed | `docs/evaluation/phase11/numeric_inventory_v1.json`; `scripts/check_source_fidelity.py` |
 | PD-101 | Token status and the authority id (engineering; the Content Owner and the Research Lead) | Task 3 (L1759): "3) RECOMMENDATION: numeric fidelity gate over 12 DOCX; transcript-or-nothing video spans [Decision D-16]." | Derived, never hand-set: `registered_match` when the token is exactly a `number` entry's cell or a `bound_statement`'s figure slot and that entry matches (a glued footnote after the slot's figure ignored), defined as "equals the registered value; no primary page was checked by this tool"; `known_mismatch_candidate` in a numeric candidate's cell (DI-105); else `unverified`. A hand-raised status is refused. `--write-inventory --authority <id>` appends {authority, identities} to `changes`; the id is checked for form only, and review of the diff is the control | `scripts/check_source_fidelity.py`; `docs/evaluation/phase11/README.md` |
-| PD-102 | Transcript tolerances, rounding and size (engineering; the Principal Investigator and the Product Owner ratify) | AC-11-4 (L1784): "AC-11-4 No duplicate lecture asset or unaligned timestamp." | A cue ends at most 0.5 s after `duration_s`; chapter bounds lie within 1.0 s of cue bounds, checked unrounded; served times are `floor(start)` and `floor(end)`, refused when equal, so a served time is early by less than 1 s on top of the 1.0 s tolerance; a file is at most 2 MiB, with finite numbers, no duplicate key, no BOM and NFC text | `apps/api/app/services/transcript_contract.py` |
+| PD-102 | Transcript tolerances, rounding and size (engineering; the Principal Investigator and the Product Owner ratify) | AC-11-4 (L1784): "AC-11-4 No duplicate lecture asset or unaligned timestamp." | A cue ends at most 0.5 s after `duration_s`; chapter bounds lie within 1.0 s of cue bounds, checked unrounded; served times are `floor(start)` and `floor(end)`, refused when equal, so a served time is early by less than 1 s on top of the 1.0 s tolerance; a file is at most 2 MiB and 8 levels deep, with finite numbers (no boolean, negative zero or integer too large for a float), no duplicate key, no BOM and NFC text (R75-02) | `apps/api/app/services/transcript_contract.py` |
 | PD-103 | The state file outside the manifest, pinned in code (engineering; the Platform Owner) | AC-11-4 (L1784): "AC-11-4 No duplicate lecture asset or unaligned timestamp." | `corpus/public/media_text_state.json` stays outside `manifest_sha256`, which every ledger record carries; `MEDIA_TEXT_STATE_SHA256` in `transcript_contract.py` pins it, so every state change is a reviewed code change with new records; its path is computed from the module's own location, never from `SOURCE_ASSETS_ROOT`, `CORPUS_MANIFEST_PATH` or the working directory | `apps/api/app/services/transcript_contract.py`; `corpus/public/media_text_state.json` |
 | PD-104 | Strict serves no outline (engineering; the Product Owner) | R-17 (L2481): "Fabricated video evidence" ... "transcript-or-nothing" | Under `TRANSCRIPT_POLICY=strict` a video without a validated transcript or author note serves `chapters == []`, the released V-1 behaviour (SC-11B-3); E12's `outline_unaligned` status and optional timestamps are not built | `apps/api/app/services/content_assembler.py`; `apps/api/app/services/transcripts.py` |
 | PD-105 | The servability predicate and the four-case lookup (engineering; the Content Owner) | AC-11-4 (L1784): "AC-11-4 No duplicate lecture asset or unaligned timestamp." | `CorpusRegistry.is_servable_asset(filename)` is bound and public in every mode, beside an unchanged `is_public_asset`; checkout by id takes the matching names in today's order (documents first), drops the unservable ones before any `exists()` call and serves the first remaining one on disk, else 404; for the eight legacy ids shared by an approved video and a same-stem document, enforcement on with the document on disk now serves the video (before: 404) | `apps/api/app/core/corpus_governance.py`; `apps/api/app/api/routes/assets.py`; `apps/api/app/services/content_assembler.py` |

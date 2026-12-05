@@ -147,8 +147,11 @@ def check_transcripts(registry: CorpusRegistry, transcripts_dir: Path) -> tuple[
     """Phase 11 design E12 (AC-11-4): the state file matches its code pin and holds exactly one row per approved video;
     every transcripts/v2/<video sha256>.json is named by a row that is not none, has that row's sha256 and passes the
     contract as that row's kind; no other JSON is in transcripts/ (a stem file of the old shape is refused), the example
-    excepted. Messages name a rule and an item id, never file text."""
+    excepted. Messages name a rule and an item id, never file text; any other exception while a file is parsed or
+    validated is the rule file.unexpected_input (state.unexpected_input for the state file), never a traceback (R75-02)."""
     from app.services.transcript_contract import (
+        STATE_UNEXPECTED_INPUT,
+        UNEXPECTED_INPUT,
         TranscriptRejected,
         parse_state,
         sha256_hex,
@@ -166,6 +169,8 @@ def check_transcripts(registry: CorpusRegistry, transcripts_dir: Path) -> tuple[
         return ["state file: unreadable"], lines
     except TranscriptRejected as exc:
         return [f"state file: {exc}"], lines
+    except Exception:
+        return [f"state file: {STATE_UNEXPECTED_INPUT}"], lines
     approved = approved_videos(registry)
     problems.extend(state_problems(rows, approved))
     v2 = transcripts_dir / "v2"
@@ -193,6 +198,9 @@ def check_transcripts(registry: CorpusRegistry, transcripts_dir: Path) -> tuple[
             transcript = validate_transcript(data, approved.get(sha))
         except TranscriptRejected as exc:
             problems.append(f"{row.item_id}: {exc}")
+            continue
+        except Exception:
+            problems.append(f"{row.item_id}: {UNEXPECTED_INPUT}")
             continue
         if transcript.kind != row.transcript:
             problems.append(f"{row.item_id}: the file is a {transcript.kind}, the state row says {row.transcript}")

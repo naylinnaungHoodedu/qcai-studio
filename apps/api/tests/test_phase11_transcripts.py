@@ -772,3 +772,360 @@ def test_a_row_that_is_none_reads_no_file(tmp_path, monkeypatch, caplog):
         store = CourseStore(settings)
     assert store.lessons["industry-use-cases"].chapters == [] and store.lessons["industry-use-cases"].video_asset.transcript_state == "none"
     assert planted.name not in read and _rejections(caplog) == []
+
+
+# ======================================================= R75-02: a malformed pinned file refuses its one item, never the load
+# Codex review of b4ed56e: a list or an object in attestation.class or role raised TypeError, and a 400-digit cue start
+# OverflowError, past the TranscriptRejected handling, so one pinned file could abort the course load. Each is now refused by
+# its own rule; any other exception while one file is parsed or validated refuses that item as file.unexpected_input (the
+# state file as state.unexpected_input); the log carries the item id and the rule id only. The rule ids are the numbered
+# table "Transcript contract rules" of the Phase 11 spec's section 4.
+
+import ast  # noqa: E402
+import functools  # noqa: E402
+import re  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+SPEC = REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md"
+DEEP = 1000
+# Each wrong value as the raw JSON text written in place of a field (NaN, Infinity and -0.0 as Python's json writes and reads
+# them; the nesting is written directly, not through a recursive encoder).
+WRONG_VALUES = {
+    "list": '["x"]',
+    "dict": '{"x": 1}',
+    "null": "null",
+    "bool": "true",
+    "400-digit int": "9" * 400,
+    "NaN": "NaN",
+    "Infinity": "Infinity",
+    "-0.0": "-0.0",
+    "empty string": '""',
+    "1 MB string": '"' + "a" * (1 << 20) + '"',
+    "nesting 1,000 deep": "[" * DEEP + "]" * DEEP,
+}
+# The synthetic fixture whose every field the matrix replaces (_transcript_bytes for V02 and V15 of a _mount_settings
+# build): its bytes are pinned, so a changed fixture changes this test knowingly.
+FIXTURE_SHA256 = {"aligned_transcript": "edc345496f3c222c98d7df5cea112806823a14789da97637a94bfcaca3839522", "author_note": "feebb5d115b04ba3fb8a678c4cc4a7f23ce7df0bb882db58e728b7c25063e978"}
+
+
+def _paths(value, prefix: tuple = ()) -> list[tuple]:
+    """Every field of a parsed document as a path of keys and indices, the document itself first."""
+    found = [prefix]
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found.extend(_paths(item, prefix + (key,)))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found.extend(_paths(item, prefix + (index,)))
+    return found
+
+
+_SHAPE = SimpleNamespace(media_duration_s=60.0, item_id="shape", sha256="0" * 64, asset_filenames=["shape.mp4"])
+FIELDS_BY_KIND = {kind: _paths(json.loads(_transcript_bytes(_SHAPE, kind))) for kind in ("aligned_transcript", "author_note")}
+MATRIX = [(kind, path, value) for kind, paths in FIELDS_BY_KIND.items() for path in paths for value in WRONG_VALUES]
+PLACEHOLDER = "wrong value"
+
+
+def _with_raw(data: bytes, path: tuple, raw: str) -> bytes:
+    """The file with the field at path written as the raw JSON text raw (the whole file when path is empty)."""
+    if not path:
+        return raw.encode("utf-8")
+    document = json.loads(data)
+    target = document
+    for part in path[:-1]:
+        target = target[part]
+    target[path[-1]] = PLACEHOLDER
+    text = json.dumps(document, ensure_ascii=False)
+    assert text.count(json.dumps(PLACEHOLDER, ensure_ascii=False)) == 1
+    return text.replace(json.dumps(PLACEHOLDER, ensure_ascii=False), raw).encode("utf-8")
+
+
+@functools.lru_cache(maxsize=1)
+def _spec_rules() -> dict[int, str]:
+    """The numbered rule ids of the spec's "Transcript contract rules" table."""
+    section = _lf(SPEC).split("**Transcript contract rules", 1)[1].split("\n\n", 2)[1]
+    rules = {}
+    for line in section.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+        if len(cells) == 3 and cells[0].isdigit():
+            assert re.fullmatch(r"`[a-z0-9_.]+`", cells[1]), cells
+            rules[int(cells[0])] = cells[1].strip("`")
+    return rules
+
+
+def _code_rules() -> set[str]:
+    """Every rule id the contract and its readers can raise or log, read from the code: each literal rule, and each
+    f-string template of _text, _number and _keys filled with the fields their callers pass (too_long for MAX_TEXT fields
+    only, empty for calls that do not allow it)."""
+    literal: set[str] = set()
+    templates: dict[str, set[str]] = {}
+    fields: dict[str, set[str]] = {"_text": set(), "_number": set(), "_keys": set()}
+    may_be_empty: set[str] = set()
+    position = {"_text": 1, "_number": 1, "_keys": 3}
+    for module in (SERVICES / "transcript_contract.py", SERVICES / "transcripts.py"):
+        tree = ast.parse(_lf(module))
+        for function in [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]:
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) in ("TranscriptRejected", "refused"):
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant):
+                        literal.add(first.value)
+                    elif isinstance(first, ast.JoinedStr):
+                        suffix = "".join(part.value for part in first.values if isinstance(part, ast.Constant))
+                        templates.setdefault(function.name, set()).add(suffix)
+                    elif isinstance(first, ast.Attribute) and first.attr.isupper():
+                        literal.add(getattr(contract, first.attr))
+                    elif not (isinstance(first, ast.Attribute) and first.attr == "rule") and not (isinstance(first, ast.Name) and first.id == "rule"):
+                        raise AssertionError(ast.unparse(first))
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) in position:
+                    argument = node.args[position[node.func.id]] if len(node.args) > position[node.func.id] else None
+                    if isinstance(argument, ast.Constant):
+                        fields[node.func.id].add(argument.value)
+                        if node.func.id == "_text" and not any(keyword.arg == "allow_empty" for keyword in node.keywords):
+                            may_be_empty.add(argument.value)
+                if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "rule" for target in node.targets):
+                    if isinstance(node.value, ast.Constant):
+                        literal.add(node.value.value)
+    literal |= {contract.UNEXPECTED_INPUT, contract.STATE_UNEXPECTED_INPUT}
+    assert set(templates) == {"_text", "_number", "_keys"}, templates
+    for function, suffixes in templates.items():
+        for suffix in suffixes:
+            for field in fields[function]:
+                if (suffix != ".too_long" or field in contract.MAX_TEXT) and (suffix != ".empty" or field in may_be_empty):
+                    literal.add(field + suffix)
+    return literal
+
+
+def test_the_spec_numbers_every_contract_rule_once_and_the_code_raises_no_other():
+    rules = _spec_rules()
+    assert sorted(rules) == list(range(1, len(rules) + 1)), "numbered 1..n in order"
+    assert len(set(rules.values())) == len(rules), "each rule once"
+    assert set(rules.values()) == _code_rules(), sorted(set(rules.values()) ^ _code_rules())
+    # The two fail-closed rules are numbered rules of the contract, named once in the code.
+    assert {contract.UNEXPECTED_INPUT, contract.STATE_UNEXPECTED_INPUT} <= set(rules.values())
+
+
+@pytest.fixture(scope="module")
+def matrix_build(tmp_path_factory):
+    """One governed mount build approving V02 and V15 for the whole matrix: V02 carries the file under test, V15 a valid
+    author note (the control in the same load)."""
+    settings = _mount_settings(tmp_path_factory.mktemp("matrix"), [V02, V15])
+    registry = CorpusRegistry(settings)
+    return settings, registry.item_for_filename(V02), registry.item_for_filename(V15)
+
+
+def _load(tmp_path, monkeypatch, caplog, settings, primary_kind: str, primary: bytes, companion):
+    _install(tmp_path, monkeypatch, settings, {V02: (primary_kind, primary), V15: ("author_note", _transcript_bytes(companion, "author_note"))})
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        store = CourseStore(settings)
+    lesson = store.lessons["industry-use-cases"]
+    documentary = lesson.companion_videos[0]
+    # The control in the same load: V15's valid author note is still served.
+    assert documentary.filename == V15 and documentary.transcript_state == "author_note"
+    assert [chapter.id for chapter in lesson.companion_chapters[documentary.id]] == ["part-one", "part-two"]
+    return lesson
+
+
+def test_the_matrix_fixture_is_the_pinned_one_and_serves_its_chapters(matrix_build, tmp_path, monkeypatch, caplog):
+    settings, item, companion = matrix_build
+    for kind, pinned in FIXTURE_SHA256.items():
+        data = _transcript_bytes(item, kind)
+        assert sha256_hex(data) == pinned, kind
+        assert _paths(json.loads(data)) == FIELDS_BY_KIND[kind], kind
+        caplog.clear()
+        lesson = _load(tmp_path, monkeypatch, caplog, settings, kind, data, companion)
+        assert lesson.video_asset.transcript_state == kind and [chapter.id for chapter in lesson.chapters] == ["part-one", "part-two"]
+        assert _rejections(caplog) == []
+    assert len(MATRIX) == sum(len(paths) for paths in FIELDS_BY_KIND.values()) * len(WRONG_VALUES)
+
+
+@pytest.mark.parametrize(("kind", "path", "value"), MATRIX, ids=[f"{kind}:{'.'.join(map(str, path)) or 'file'}:{value}" for kind, path, value in MATRIX])
+def test_every_field_with_every_wrong_value_refuses_that_one_item_by_a_contract_rule(matrix_build, tmp_path, monkeypatch, caplog, kind, path, value):
+    settings, item, companion = matrix_build
+    data = _with_raw(_transcript_bytes(item, kind), path, WRONG_VALUES[value])
+    lesson = _load(tmp_path, monkeypatch, caplog, settings, kind, data, companion)
+    assert lesson.chapters == [] and lesson.video_asset.transcript_state == "none"
+    events = _rejections(caplog)
+    assert len(events) == 1 and set(events[0]) == {"event", "item_id", "rule"}, events
+    assert events[0]["event"] == "transcripts.rejected" and events[0]["item_id"] == item.item_id
+    # A precise rule of the contract, never the fail-closed one: every wrong type is a refusal the contract names.
+    assert events[0]["rule"] in set(_spec_rules().values()) and events[0]["rule"] != contract.UNEXPECTED_INPUT, events
+    assert CUE_WORD not in caplog.text
+
+
+@pytest.mark.parametrize(("field", "value", "rule"), [
+    ("class", ["asr_review"], "attestation.class"),
+    ("class", {"asr_review": 1}, "attestation.class"),
+    ("role", ["content_owner"], "attestation.role"),
+    ("role", {"content_owner": 1}, "attestation.role"),
+])
+def test_an_unhashable_attestation_class_or_role_is_refused_by_its_rule(matrix_build, tmp_path, monkeypatch, caplog, field, value, rule):
+    with pytest.raises(TranscriptRejected) as refused:
+        validate_transcript(_bytes(_set(f"attestation.{field}", value)(_aligned())), ITEM)
+    assert refused.value.rule == rule
+    settings, item, companion = matrix_build
+    document = json.loads(_transcript_bytes(item))
+    document["attestation"][field] = value
+    lesson = _load(tmp_path, monkeypatch, caplog, settings, "aligned_transcript", _bytes(document), companion)
+    assert lesson.chapters == [] and _rejections(caplog) == [{"event": "transcripts.rejected", "item_id": item.item_id, "rule": rule}]
+
+
+@pytest.mark.parametrize(("raw", "rule"), [
+    ("9" * 400, "number.too_large"),
+    ("-" + "9" * 400, "number.too_large"),
+    ("NaN", "number.not_finite"),
+    ("Infinity", "number.not_finite"),
+    ("-Infinity", "number.not_finite"),
+    ("1e400", "number.not_finite"),
+    ("-0.0", "number.negative_zero"),
+    ("true", "cue.start.not_number"),
+    ("false", "cue.start.not_number"),
+])
+def test_a_number_out_of_float_range_non_finite_negative_zero_or_boolean_is_refused_by_its_rule(raw, rule):
+    data = _with_raw(_bytes(_aligned()), ("cues", 0, "start"), raw)
+    with pytest.raises(TranscriptRejected) as refused:
+        validate_transcript(data, ITEM)
+    assert refused.value.rule == rule and SENTINEL not in str(refused.value)
+
+
+@pytest.mark.parametrize(("depth", "rule"), [(contract.MAX_DEPTH, "text.not_text"), (contract.MAX_DEPTH + 1, "json.too_deep"),
+                                             (DEEP, "json.too_deep"), (100_000, "json.malformed")])
+def test_nesting_past_the_bound_is_refused_before_any_recursive_check(depth, rule):
+    # 1,000 levels parse and then overflowed the recursive NFC walk (RecursionError); 100,000 overflow the parser itself,
+    # which is json.malformed (D2-02).
+    # A cue's text sits at depth 3 (file, cues, cue), so a list nested n deep there makes the file depth 3 + n.
+    data = _with_raw(_bytes(_aligned()), ("cues", 0, "text"), "[" * (depth - 3) + "]" * (depth - 3))
+    with pytest.raises(TranscriptRejected) as refused:
+        validate_transcript(data, ITEM)
+    assert refused.value.rule == rule
+
+
+def _attestation_as_at_b4ed56e(document, kind, has_summary):
+    # b4ed56e's membership test, without the str check: a list or an object raises TypeError.
+    if document["attestation"]["class"] not in contract.ATTESTATION_CLASSES:
+        raise TranscriptRejected("attestation.class", "attestation")
+    return document["attestation"]
+
+
+@pytest.mark.parametrize("fault", ["a TypeError of b4ed56e's attestation check", "TypeError", "OverflowError", "RecursionError",
+                                   "KeyError", "AttributeError", "MemoryError"])
+def test_any_other_exception_refuses_that_one_item_and_logs_only_its_rule(matrix_build, tmp_path, monkeypatch, caplog, fault):
+    settings, item, companion = matrix_build
+    document = json.loads(_transcript_bytes(item))
+    if fault.startswith("a TypeError"):
+        # An unexpected-type case: b4ed56e's check put back, and a list in attestation.class. V15's valid note is the control.
+        document["attestation"]["class"] = ["asr_review", CUE_WORD]
+        monkeypatch.setattr(contract, "_attestation", _attestation_as_at_b4ed56e)
+        lesson = _load(tmp_path, monkeypatch, caplog, settings, "aligned_transcript", _bytes(document), companion)
+    else:
+        def raising(*args, **kwargs):
+            raise {"TypeError": TypeError, "OverflowError": OverflowError, "RecursionError": RecursionError, "KeyError": KeyError,
+                   "AttributeError": AttributeError, "MemoryError": MemoryError}[fault](f"{CUE_WORD} quoted from the file")
+
+        # Any fault inside the contract; it would refuse the control too, so only V02 is named here.
+        monkeypatch.setattr(contract, "_chapters", raising)
+        _install(tmp_path, monkeypatch, settings, {V02: ("aligned_transcript", _bytes(document))})
+        with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+            store = CourseStore(settings)
+        lesson = store.lessons["industry-use-cases"]
+    assert lesson.chapters == [] and lesson.video_asset.transcript_state == "none"
+    assert _rejections(caplog) == [{"event": "transcripts.rejected", "item_id": item.item_id, "rule": contract.UNEXPECTED_INPUT}]
+    assert CUE_WORD not in caplog.text and "quoted" not in caplog.text and "Traceback" not in caplog.text
+
+
+STATE_FIELDS = ["file", "format", "note", "videos", "videos.<sha>", "videos.<sha>.item_id", "videos.<sha>.transcript",
+                "videos.<sha>.transcript_sha256"]
+
+
+def _state_with_raw(item, data: bytes, field: str, raw: str) -> bytes:
+    state = {"format": contract.STATE_FORMAT, "note": "fixture",
+             "videos": {item.sha256: {"item_id": item.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}}}
+    path = tuple() if field == "file" else tuple(item.sha256 if part == "<sha>" else part for part in field.split("."))
+    return _with_raw(_bytes(state), path, raw)
+
+
+@pytest.mark.parametrize(("field", "value"), [(field, value) for field in STATE_FIELDS for value in WRONG_VALUES],
+                         ids=[f"{field}:{value}" for field in STATE_FIELDS for value in WRONG_VALUES])
+def test_every_state_field_with_every_wrong_value_serves_none_and_logs_its_rule_once(matrix_build, tmp_path, monkeypatch, caplog, field, value):
+    settings, item, _ = matrix_build
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    state = _state_with_raw(item, data, field, WRONG_VALUES[value])
+    path = tmp_path / "state.json"
+    path.write_bytes(state)
+    monkeypatch.setattr(contract, "state_file_path", lambda: path)
+    monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", sha256_hex(state))  # the matching pin: the contract decides
+    monkeypatch.setattr(transcripts_module, "_STATE_REJECTION_LOGGED", False)
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        stores = [CourseStore(settings), CourseStore(settings)]
+    for store in stores:
+        assert _timestamped(store) == []
+        assert {asset.transcript_state for asset in store.overview.source_assets if asset.kind == "video"} == {"none"}
+    events = _rejections(caplog)
+    assert len(events) == 1 and set(events[0]) == {"event", "rule"} and events[0]["event"] == "transcripts.state_rejected", events
+    assert events[0]["rule"] in set(_spec_rules().values()) and events[0]["rule"] != contract.STATE_UNEXPECTED_INPUT, events
+
+
+@pytest.mark.parametrize("fault", [TypeError, OverflowError, RecursionError, KeyError, MemoryError])
+def test_any_other_exception_in_the_state_reader_serves_none_and_logs_only_its_rule(tmp_path, monkeypatch, caplog, fault):
+    settings = _mount_settings(tmp_path, [V02, V15])
+
+    def raising(*args, **kwargs):
+        raise fault(f"{CUE_WORD} quoted from the state file")
+
+    monkeypatch.setattr(contract, "parse_state", raising)
+    monkeypatch.setattr(transcripts_module, "_STATE_REJECTION_LOGGED", False)
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        stores = [CourseStore(settings), CourseStore(settings)]
+    for store in stores:
+        assert {asset.transcript_state for asset in store.overview.source_assets if asset.kind == "video"} == {"none"}
+    assert _rejections(caplog) == [{"event": "transcripts.state_rejected", "rule": contract.STATE_UNEXPECTED_INPUT}]
+    assert CUE_WORD not in caplog.text and "quoted" not in caplog.text
+
+
+def test_check_transcripts_reports_any_other_exception_by_rule_never_its_text(tmp_path, monkeypatch, matrix_build):
+    module = _validate_corpus()
+    settings, item, _ = matrix_build
+    registry = CorpusRegistry(settings)
+    data = _transcript_bytes(item)
+    _install(tmp_path, monkeypatch, settings, {V02: ("aligned_transcript", data)})
+
+    def raising(*args, **kwargs):
+        raise TypeError(f"{CUE_WORD} quoted from the file")
+
+    monkeypatch.setattr(contract, "validate_transcript", raising)
+    problems, _ = module.check_transcripts(registry, settings.transcripts_dir)
+    assert f"{item.item_id}: {contract.UNEXPECTED_INPUT}" in problems and not any(CUE_WORD in problem for problem in problems)
+    monkeypatch.setattr(contract, "parse_state", raising)
+    assert module.check_transcripts(registry, settings.transcripts_dir)[0] == [f"state file: {contract.STATE_UNEXPECTED_INPUT}"]
+
+
+def test_a_state_row_naming_another_item_serves_nothing_for_that_video(matrix_build, tmp_path, monkeypatch, caplog):
+    # Found by the state matrix: a row keyed by V02's sha256 but naming V15's item id served V02's chapters. The strict reader
+    # now refuses it, and the event names the manifest item, never the row's text.
+    settings, item, companion = matrix_build
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    state = _bytes({"format": contract.STATE_FORMAT, "note": "fixture", "videos": {
+        item.sha256: {"item_id": companion.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}}})
+    path = tmp_path / "state.json"
+    path.write_bytes(state)
+    monkeypatch.setattr(contract, "state_file_path", lambda: path)
+    monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", sha256_hex(state))
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        store = CourseStore(settings)
+    lesson = store.lessons["industry-use-cases"]
+    assert lesson.chapters == [] and lesson.video_asset.transcript_state == "none"
+    assert _rejections(caplog) == [{"event": "transcripts.rejected", "item_id": item.item_id, "rule": "file.state_item_mismatch"}]
+
+
+@pytest.mark.parametrize("key", ["note", "item_id"])
+@pytest.mark.parametrize(("value", "rule"), [("fixture\u0007", "text.control_character"), ("Cafe\u0301", "text.not_nfc"),
+                                             ("x" * 1001, "text.too_long")])
+def test_every_string_of_the_state_file_is_checked_as_a_transcript_s_are(key, value, rule):
+    # Found by the state matrix: a row's item id was checked only as a non-empty string, so a megabyte passed.
+    state = json.loads(state_file_path().read_text(encoding="utf-8"))
+    (state if key == "note" else next(iter(state["videos"].values())))[key] = value
+    with pytest.raises(TranscriptRejected) as refused:
+        parse_state(_bytes(state), pinned=None)
+    assert refused.value.rule == rule

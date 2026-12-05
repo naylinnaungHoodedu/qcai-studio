@@ -1131,7 +1131,7 @@ def test_no_served_media_text_names_the_2026_video():
 def test_the_strategy_names_every_11b_test_and_mutation_check():
     # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
     # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks, then one for each
-    # review finding of PR #75 that has them (R75-01).
+    # review finding of PR #75 that has them (R75-01, R75-02).
     section = _strategy_11b(_text(TEST_STRATEGY))
     table = section.split("**New tests of slice 11-B** (", 1)[1].split("\n\n", 2)[1]
     rows = {}
@@ -1146,4 +1146,4 @@ def test_the_strategy_names_every_11b_test_and_mutation_check():
         assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
     mutations = section.split("**Mutation checks of slice 11-B**", 1)[1]
     commits = re.findall(r"^\| (C\d+|R75-\d\d) \|", mutations, flags=re.MULTILINE)
-    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01"], commits
+    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02"], commits

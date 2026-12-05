@@ -19,8 +19,12 @@ mvhd duration), with non-empty text; chapters ordered, non-overlapping, unique i
 bound (aligned), and an excerpt that is a contiguous substring of its own window's cues (the cues inside its bounds
 widened by 1.0 s, joined by single spaces). Bounds are checked unrounded; the served integers are floor(start) and
 floor(end), refused when equal, so a served time is early by less than 1 s on top of the 1.0 s tolerance (PD-102). Finite
-numbers only (no NaN or Infinity, no boolean as a number); a duplicate key, a byte-order mark, invalid UTF-8, text that is
-not NFC or holds a control character, and a file over 2 MiB are refused.
+numbers only (no NaN or Infinity, no boolean as a number, no negative zero, no integer too large for a float); a duplicate
+key, a byte-order mark, invalid UTF-8, nesting deeper than MAX_DEPTH, text that is not NFC or holds a control character,
+and a file over 2 MiB are refused. Every enum field is type-checked as a string before its membership test (R75-02).
+The readers in services/transcripts.py are total over this module: any other exception while one
+file is parsed or validated refuses that one item as UNEXPECTED_INPUT, never the course load (R75-02). The rule ids are
+the numbered table of the Phase 11 spec's section 4 ("Transcript contract rules").
 What this cannot prove: that the cues or the chapter bounds match the recording. The attestation is a Content Owner act
 the code records and cannot verify (Q-10; DI-174).
 
@@ -51,13 +55,21 @@ STATE_FORMAT = "qcai-media-text-state-v1"
 KINDS = ("author_note", "aligned_transcript")
 STATE_VALUES = ("none", *KINDS)
 MAX_BYTES = 2 * 1024 * 1024
+# The deepest nesting a valid file has is 3 (file, cues, cue); anything past MAX_DEPTH is refused before any recursive
+# check reads it (R75-02: 1,000 levels parse in Python 3.14 and then overflowed a recursive walk). Nesting deep enough to
+# overflow the parser itself (100,000 levels fit in 2 MiB) is json.malformed.
+MAX_DEPTH = 8
+# The fail-closed rules of the readers (R75-02): any exception other than TranscriptRejected while one transcript file, or
+# the state file, is parsed or validated. The log carries the rule id only, never the exception's text.
+UNEXPECTED_INPUT = "file.unexpected_input"
+STATE_UNEXPECTED_INPUT = "state.unexpected_input"
 CUE_END_TOLERANCE_S = 0.5
 CHAPTER_BOUND_TOLERANCE_S = 1.0
 # Decisions that authorise author cues compared with the audio (class audio_comparison; SC-11B-21). Empty in 11-B: a
 # decision id is added here only by a reviewed code change naming the recorded decision.
 ATTESTATION_DECISIONS: frozenset[str] = frozenset()
 ATTESTATION_ROLES = frozenset({"content_owner"})
-ATTESTATION_CLASSES = {"asr_review", "audio_comparison", "chapter_bounds"}
+ATTESTATION_CLASSES = frozenset({"asr_review", "audio_comparison", "chapter_bounds"})
 COVERS = frozenset({"cues", "bounds", "titles", "summaries"})
 DECISION_ID = re.compile(r"(?:P2-12-D|P1-D)-[0-9]{2,3}|D-[0-9]{2}|Q-[0-9]{2}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -160,11 +172,29 @@ def parse_strict_json(data: bytes) -> Any:
     except UnicodeDecodeError:
         raise TranscriptRejected("file.not_utf8") from None
     try:
-        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+        document = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
     except TranscriptRejected:
         raise
+    except RecursionError:  # nested deep enough to overflow the parser itself
+        raise TranscriptRejected("json.malformed") from None
     except ValueError:
         raise TranscriptRejected("json.malformed") from None
+    if _depth(document) > MAX_DEPTH:
+        raise TranscriptRejected("json.too_deep")
+    return document
+
+
+def _depth(value: Any) -> int:
+    """The nesting depth of a parsed value (a scalar is 0), walked without recursion and stopped past MAX_DEPTH."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, (dict, list)):
+            deepest = max(deepest, depth)
+            if deepest > MAX_DEPTH:
+                return deepest
+            stack.extend((child, depth + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return deepest
 
 
 def _text(value: Any, field: str, where: str | int, *, allow_empty: bool = False) -> str:
@@ -182,11 +212,20 @@ def _text(value: Any, field: str, where: str | int, *, allow_empty: bool = False
 
 
 def _number(value: Any, field: str, where: str | int) -> float:
+    # A bool is an int subclass, so it is refused first; the float conversion is checked before any bound (R75-02: a
+    # 400-digit integer raised OverflowError past the refusal handling); a NaN would pass every bound check (each
+    # comparison with it is False), so non-finite values are refused here, and so is negative zero.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TranscriptRejected(f"{field}.not_number", where)
-    if not math.isfinite(value):
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        raise TranscriptRejected("number.too_large", where) from None
+    if not math.isfinite(number):
         raise TranscriptRejected("number.not_finite", where)
-    return float(value)
+    if number == 0 and math.copysign(1.0, number) < 0:
+        raise TranscriptRejected("number.negative_zero", where)
+    return number
 
 
 def _keys(value: Any, required: set[str], optional: set[str], rule: str, where: str | int) -> dict:
@@ -241,9 +280,10 @@ def check_item(document: dict, item: VideoItem | None) -> None:
 
 def _attestation(document: dict, kind: str, has_summary: bool) -> dict:
     attestation = _keys(document.get("attestation"), ATTESTATION_KEYS, set(), "attestation", "attestation")
-    if attestation["class"] not in ATTESTATION_CLASSES:
+    # R75-02: a list or an object is unhashable, so a set membership test raised TypeError; each enum is a str first.
+    if not isinstance(attestation["class"], str) or attestation["class"] not in ATTESTATION_CLASSES:
         raise TranscriptRejected("attestation.class", "attestation")
-    if attestation["role"] not in ATTESTATION_ROLES:
+    if not isinstance(attestation["role"], str) or attestation["role"] not in ATTESTATION_ROLES:
         raise TranscriptRejected("attestation.role", "attestation")
     if not isinstance(attestation["decision"], str) or not DECISION_ID.fullmatch(attestation["decision"]):
         raise TranscriptRejected("attestation.decision", "attestation")
@@ -278,6 +318,8 @@ def _source(document: dict) -> dict:
     if not isinstance(source, dict) or "basis" not in source:
         raise TranscriptRejected("source.keys", "source")
     basis = source["basis"]
+    if not isinstance(basis, str):
+        raise TranscriptRejected("source.basis_not_accepted", "source")
     if basis == "asr":
         _keys(source, {"basis", "tool", "version"}, set(), "source", "source")
         _text(source["tool"], "tool", "source")
@@ -359,10 +401,10 @@ def validate_transcript(data: bytes, item: VideoItem | None) -> Transcript:
     document = parse_strict_json(data)
     if not isinstance(document, dict):
         raise TranscriptRejected("file.not_object")
-    if document.get("format") != FORMAT:
+    if not isinstance(document.get("format"), str) or document["format"] != FORMAT:
         raise TranscriptRejected("file.format")
     kind = document.get("kind")
-    if kind not in KINDS:
+    if not isinstance(kind, str) or kind not in KINDS:
         raise TranscriptRejected("file.kind")
     _keys(document, TOP_KEYS[kind], set(), "file", "file")
     _strings_nfc(document, "file")
@@ -392,7 +434,10 @@ def parse_state(data: bytes, *, pinned: str | None | object = _CODE_PIN) -> dict
         raise TranscriptRejected("state.off_pin")
     document = parse_strict_json(data)
     _keys(document, {"format", "note", "videos"}, set(), "state", "state")
-    if document["format"] != STATE_FORMAT:
+    # R75-02 (found by the state matrix): every string of the state file is checked as a transcript's are (NFC, no
+    # control character, at most 1,000 characters), so a row's item id cannot carry a megabyte into the log.
+    _strings_nfc(document, "state")
+    if not isinstance(document["format"], str) or document["format"] != STATE_FORMAT:
         raise TranscriptRejected("state.format")
     _text(document["note"], "text", "state")
     videos = document["videos"]
@@ -406,7 +451,7 @@ def parse_state(data: bytes, *, pinned: str | None | object = _CODE_PIN) -> dict
         if not isinstance(row, dict) or "transcript" not in row:
             raise TranscriptRejected("state.row_keys", sha)
         transcript = row["transcript"]
-        if transcript not in STATE_VALUES:
+        if not isinstance(transcript, str) or transcript not in STATE_VALUES:
             raise TranscriptRejected("state.transcript", sha)
         _keys(row, {"item_id", "transcript"} | ({"transcript_sha256"} if transcript != "none" else set()), set(), "state.row", sha)
         item_id = row["item_id"]

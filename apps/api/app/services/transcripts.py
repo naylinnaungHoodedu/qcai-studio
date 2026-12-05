@@ -54,17 +54,22 @@ _STATE_REJECTION_LOGGED = False
 
 def load_media_text_state() -> dict[str, StateRow] | None:
     """The committed state rows, or None (logged once per process) when the file is missing, malformed or off its code pin.
-    The path is the code's own (transcript_contract.state_file_path), never a setting."""
+    The path is the code's own (transcript_contract.state_file_path), never a setting. Total (R75-02): any other
+    exception while the file is read or parsed is the refusal STATE_UNEXPECTED_INPUT, logged by rule id only."""
     global _STATE_REJECTION_LOGGED
     try:
         return transcript_contract.parse_state(transcript_contract.state_file_path().read_bytes())
-    except (OSError, TranscriptRejected) as exc:
-        if not _STATE_REJECTION_LOGGED:
-            _STATE_REJECTION_LOGGED = True
-            rule = exc.rule if isinstance(exc, TranscriptRejected) else "state.unreadable"
-            LOGGER.warning("Media-text state file refused; no chapter is served",
-                           extra={FIELDS: {"event": "transcripts.state_rejected", "rule": rule}})
-        return None
+    except TranscriptRejected as exc:
+        rule = exc.rule
+    except OSError:
+        rule = "state.unreadable"
+    except Exception:  # fail closed: never the exception's text, which may quote the file
+        rule = transcript_contract.STATE_UNEXPECTED_INPUT
+    if not _STATE_REJECTION_LOGGED:
+        _STATE_REJECTION_LOGGED = True
+        LOGGER.warning("Media-text state file refused; no chapter is served",
+                       extra={FIELDS: {"event": "transcripts.state_rejected", "rule": rule}})
+    return None
 
 
 def strict_chapters(transcripts_dir: Path, registry, state: dict[str, StateRow] | None, filename: str,
@@ -73,16 +78,17 @@ def strict_chapters(transcripts_dir: Path, registry, state: dict[str, StateRow] 
     transcripts/v2/<sha256>.json when its state row is not none, its bytes have the row's transcript_sha256 and it passes
     the contract as the row's kind; anything else serves [] and state "none", with one transcripts.rejected event (the
     item and a rule id) when a named file is refused. No file is read for a row that is none; the curated chapters are
-    never read."""
+    never read. Total (R75-02): any exception other than TranscriptRejected while the file is parsed or validated refuses
+    this one item as UNEXPECTED_INPUT; the course still loads and the log never carries the exception's text."""
     if state is None or not video_sha256:
         return [], "none"
     row = state.get(video_sha256)
     if row is None or row.transcript == "none":
         return [], "none"
 
-    def refused(rule: str) -> tuple[list[VideoChapter], str]:
+    def refused(rule: str, item_id: str | None = None) -> tuple[list[VideoChapter], str]:
         LOGGER.warning("Transcript refused; no chapter is served for this video",
-                       extra={FIELDS: {"event": "transcripts.rejected", "item_id": row.item_id, "rule": rule}})
+                       extra={FIELDS: {"event": "transcripts.rejected", "item_id": item_id or row.item_id, "rule": rule}})
         return [], "none"
 
     try:
@@ -92,9 +98,16 @@ def strict_chapters(transcripts_dir: Path, registry, state: dict[str, StateRow] 
     if transcript_contract.sha256_hex(data) != row.transcript_sha256:
         return refused("file.state_mismatch")
     try:
-        transcript = transcript_contract.validate_transcript(data, video_item(registry, filename))
+        item = video_item(registry, filename)
+        # R75-02 (found by the state matrix): the row must name the manifest item it is keyed by, or nothing is served
+        # (validate_corpus.py --check-transcripts reports the same as state.item_id).
+        if item is not None and item.item_id != row.item_id:
+            return refused("file.state_item_mismatch", item.item_id)
+        transcript = transcript_contract.validate_transcript(data, item)
     except TranscriptRejected as exc:
         return refused(exc.rule)
+    except Exception:  # fail closed: one item refused, never the course load, never the exception's text
+        return refused(transcript_contract.UNEXPECTED_INPUT)
     if transcript.kind != row.transcript:
         return refused("file.kind_mismatch")
     return [chapter.model_copy(deep=True) for chapter in transcript.chapters], row.transcript
