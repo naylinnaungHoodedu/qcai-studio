@@ -4418,7 +4418,7 @@
       "test_seed_demo_worker_exits_cleanly": "9c9684259278db1008b2d59ed47ba8ab7c150f79fd7322751c922649b9209ecc",
       "test_release_support_scripts_are_present": "ccb778f52c033a62f906bc9225b2f8f87162aeb2e7f20a99036ef5d63e4d8dd8",
       "test_release_artifacts_exist_and_describe_seeded_demo_transparency": "e4031abd8ba54cc117fed5822ae3340256c3b5316f0812a54d53915d0a1c2ac1",
-      "test_readme_documents_demo_seed_files_ethics_and_release_paths": "eea98abaf213085215634f5eaf54053d30687f340ff02d6f17fbd956c5f619fb",
+      "test_readme_documents_demo_seed_files_ethics_and_release_paths": "b9e89cbd91290f40345dbecdb96034d7a88755d6d32e0897b4caab465dc872d0",
       "test_k8s_manifests_use_artifact_registry_images": "e36d6880a168dc4e06d6f82439d79a13e1cacf4f902fd0a769d1e7789e730533",
       "test_k8s_database_url_moves_to_secret_example": "e8cfab7006fc1e4f398d781dbbfac2f2e6bf2dccc484a989def334bdb2bb49f2",
       "test_api_cloud_run_example_disables_demo_auth_and_documents_secret_injection": "baa0b2a95bc682851f616aafe2c3bcc8d45230c4a00bee6b89c722097229de1d",

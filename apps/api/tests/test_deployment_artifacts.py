@@ -116,6 +116,9 @@ def test_readme_documents_demo_seed_files_ethics_and_release_paths():
     assert "dist/release/RELEASE_NOTES_<tag>.md" in readme
     assert "dist/release/SHA256SUMS.txt" in readme
     assert "part1-app-docs-media" not in readme and "media are not released" in readme
+    # The packager has no media approval gate (PD-120): the register check is its precondition.
+    assert "refuses to package while any curated asset is unapproved" not in readme
+    assert "a code-only release ships no media, so it needs no media approval" in readme
 
 
 def test_k8s_manifests_use_artifact_registry_images():
