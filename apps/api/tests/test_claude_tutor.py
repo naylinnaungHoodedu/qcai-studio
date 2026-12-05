@@ -2588,8 +2588,30 @@ def test_the_retrieval_kill_switch_closes_gate_3_at_every_value_but_none():
     assert claude_tutor.closed_reason(held, GROUNDED, now=GROUNDED.expires_at, secrets=Secrets()) == "expired"
     both = _retrieval_switch(Settings(model_egress_providers=["anthropic"], model_gateway_kill_switch="abstain_only"), "abstain_only")
     assert claude_tutor.closed_reason(both, GROUNDED, now=NOW, secrets=Secrets()) == "kill_switch"
-    # /health reads the mode and the expiry only, as for every other kill switch: it still reports the grounded mode.
-    assert claude_tutor.health_report(GROUNDED, now=NOW) == {"claude_tutor": "grounded"}
+
+
+def test_with_the_retrieval_switch_set_health_still_reports_the_grounded_mode(monkeypatch):
+    """/health reads the tutor's mode and expiry only, as for every other kill switch: with the mode grounded and the
+    switch set on the settings the served process reads, the tutor's gate 3 is closed and GET /health still reports the
+    grounded mode, so the web proxy keeps its 45 s wait for a turn that returns at once."""
+    from fastapi.testclient import TestClient
+
+    from app.core.claude_tutor_settings import get_claude_tutor_settings
+    from app.core.config import get_settings
+    from app.main import app
+
+    now = datetime.now(UTC)
+    monkeypatch.setenv("TUTOR_CLAUDE_MODE", "grounded")
+    monkeypatch.setenv("TUTOR_CLAUDE_EXPIRES_AT", (now + timedelta(minutes=10)).isoformat())
+    monkeypatch.setitem(get_settings().__dict__, "retrieval_kill_switch", "abstain_only")
+    get_claude_tutor_settings.cache_clear()
+    try:
+        served = get_claude_tutor_settings()
+        assert served.mode == "grounded"
+        assert claude_tutor.closed_reason(get_settings(), served, now=now, secrets=Secrets()) == "retrieval_kill_switch"
+        assert TestClient(app).get("/health").json()["claude_tutor"] == "grounded"
+    finally:
+        get_claude_tutor_settings.cache_clear()
 
 
 def _call_lines(caplog) -> list[dict]:
@@ -2696,10 +2718,14 @@ def test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes(mo
     assert _call_lines(caplog) == []
 
 
+@pytest.mark.parametrize("question", SWITCH_QUESTIONS, ids=["lesson", "reading"])
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
-def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing(monkeypatch, route):
-    """Production runs with paid-request protection on (Slice A step 2): a keyed submission under the switch makes no call,
-    reserves no attempt and posts no accounting movement, after a keyed control that did all three."""
+def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing(monkeypatch, caplog, route, question):
+    """Production runs with paid-request protection on (Slice A step 2): for a lesson and a course-reading question alike, a
+    keyed submission under the switch gets the answer a keyed mode-off submission gets under the same switch, makes no
+    call, writes no claude_tutor.call line, reserves no attempt (so no learner turn is counted: with protection on, the
+    attempt counts it) and posts no accounting movement, after a keyed control on the same route that called Claude,
+    counted its turn and posted its reservation and settlement."""
     from test_provider_attempts import _test_dispatch_policy, attempt_record, submission_key
 
     from app.core.db import SessionLocal
@@ -2720,17 +2746,27 @@ def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends
                            role="learner"))
     try:
         control_key = submission_key()
-        control = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": control_key})
+        control = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": control_key})
         assert control.status_code == 200 and control.json()["provider"] == "anthropic" and len(api.client.calls) == 1
+        assert (api.client.calls[0]["system"][0]["text"] == claude_tutor.READING_SYSTEM_PROMPT) is (question != QUESTION)
         _, attempt, postings = attempt_record(control_key)
         assert attempt[:3] == ("completed", "actual", "counted") and [posting[0] for posting in postings] == ["reserve", "settle"]
 
         _set_retrieval_switch(settings, "abstain_only")
-        budget = claude_tutor.default_budget(api.service.claude_settings)
+        grounded = api.service.claude_settings
+        api.service.claude_settings = ClaudeTutorSettings(mode="off")
+        expected = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": submission_key()})
+        api.service.claude_settings = grounded
+        assert expected.status_code == 200 and expected.json()["provider"] == "none"
+        budget = claude_tutor.default_budget(grounded)
         spent, key = budget.snapshot()["spent_today"], submission_key()
-        held = api.http.post(route, json={"message": QUESTION}, headers={"Idempotency-Key": key})
-        assert held.status_code == 200 and held.json()["provider"] == "none" and len(api.client.calls) == 1
+        with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+            caplog.clear()  # the control's own call line
+            held = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": key})
+        assert held.status_code == 200 and held.headers["x-assistant-provider"] == "none" and len(api.client.calls) == 1
+        assert _without_ids(held.json()) == _without_ids(expected.json())
         assert budget.snapshot()["spent_today"] == spent
+        assert _call_lines(caplog) == []
         # The submission is published (its replay row is read with .one()), and no attempt was ever reserved for it:
         # attempt rows are created by the reservation, which the closed gate never reaches.
         user_id, attempt, postings = attempt_record(key)
