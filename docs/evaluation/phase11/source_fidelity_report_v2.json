@@ -183,21 +183,21 @@
  ],
  "inventory": {
   "documents": 12,
-  "tokens": 582,
+  "tokens": 577,
   "by_status": {
    "registered_match": 10,
    "known_mismatch_candidate": 2,
-   "unverified": 570
+   "unverified": 565
   },
   "by_form": {
-   "decimal": 401,
+   "decimal": 404,
    "percent": 145,
    "thousands": 23,
-   "dotted": 12,
+   "dotted": 4,
    "scientific": 1
   },
   "by_kind": {
-   "body": 388,
+   "body": 383,
    "cell": 194
   },
   "signed": 4,
@@ -206,7 +206,7 @@
   "numeric_candidate_cells": 2,
   "text_candidates": 1,
   "out_of_scope": {
-   "bare_integers": 3285,
+   "bare_integers": 3303,
    "number_words": 180,
    "fractions": 65,
    "superscript_digit_runs": 1339,

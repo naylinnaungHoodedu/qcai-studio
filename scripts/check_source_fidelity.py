@@ -12,7 +12,8 @@ established source facts: the plan's measured facts (F-7, E-30: the QUEN row's E
 "perfectly aligned" wording where GEA = 0.40) and the source values of the Content Owner's correction at source of
 2026-12-01 (P2-12-D-16). Q-11 (other DOCX-source discrepancies) is unresolved, so nothing else is in it; its two "candidates"
 (DI-105's External Dice column and "vastly outperforming" wording) are located, never valued. The checker lists the DOCX
-with `git ls-files '*.docx'` (exactly 12, else exit 2) and reads each read-only with python-docx. Locations are by label and
+with `git ls-files -z '*.docx'` (once per run; exactly 12, else exit 2, as is a git failure or a 120 s timeout) and reads
+each read-only with python-docx. Locations are by label and
 anchor, never by index (former indices are kept as "seen_at" and never read):
 - a table is the one top-level table of its entry's DOCX whose whole header row, key columns and full list of key cells (per
   data row, the cells of the key columns) equal the registered ones; none or several, or a removed (tracked-deleted or
@@ -52,9 +53,11 @@ kinds, DI-105's numeric cells and text items apart, images, and the out-of-scope
 The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phase11/numeric_inventory_v1.json):
      python scripts/check_source_fidelity.py --require-inventory-current [--base-ref FETCH_HEAD]   (a CI step since 11-B)
      python scripts/check_source_fidelity.py --write-inventory --authority <decision id>          (after review only)
-- reading: every w:p of the main document once, with visible_text's reading (hidden runs in, tracked deletions out,
-  insertions in) and OPAQUE removed, so hidden and struck runs count; a paragraph or content control in a table cell (at
-  any depth) is a "cell" token's, every other one a "body" token's;
+- reading: every w:p of the main document once, with visible_text's marked reading (hidden runs in, tracked deletions
+  out, insertions in) and OPAQUE removed, so hidden and struck runs count and are flagged: a struck or hidden stretch is
+  marked in the context, so striking or hiding a figure is drift (D4-02); a run set raised or lowered (w:vertAlign
+  superscript or subscript, by its properties or style) is a token boundary whose digits are out (D4-04); a paragraph or
+  content control in a table cell (at any depth) is a "cell" token's, every other one a "body" token's;
 - the token (PD-100): an optional sign ("-", "+" or U+2212, not after a word character or ")"), a number with or without a
   leading zero (".828"), with optional thousands separators and dotted parts, or with a decimal exponent ("1e-3",
   "1.2E+5"), then optionally "%", " percent", " per cent" or " percentage point(s)"; listed when it has a dot, a thousands
@@ -62,31 +65,39 @@ The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phas
   or more dots: "5.0.1" and a footnote-glued "0.828.1" alike) or scientific. A dot directly after a word character, a dot
   or ellipsis, a closing bracket, "%", a closing quote, a closing "$" or an inline drawing is a full stop, so the digits
   after it are a bare integer (a citation number glued after a sentence). Bare integers, number words, fractions,
-  superscript digits, automatic list numbers and images are out (counted in the report);
+  superscript digits, the digits of a raised or lowered run, automatic list numbers and images are out (counted in the
+  report);
 - the allow-list: a part whose content type is not main document, styles, settings, webSettings, numbering, fontTable,
   fonts, theme, core or extended properties or PNG is exit 2 whether or not it holds a digit (header, footer, notes,
   comments, glossary, chart, SmartArt, embedded workbook or object, altChunk, another image type), and so is a body element
   outside visible_text's vocabulary (an equation, text box, AlternateContent, object, altChunk, symbol, note reference), a
-  drawing that is not a picture or whose alt text holds a digit, and a VML pict other than the bare horizontal-rule rect.
+  drawing that is not a picture or whose alt text holds a digit, a table whose alt text (caption or description) holds a
+  digit (D4-03), text holding a noncharacter (the reading's marks) and a VML pict other than the bare horizontal-rule rect.
   R-18 reads headers and notes for terms and phrases, which needs no location; the inventory has no identity rule there;
 - identity: per DOCX an ordered list of tokens, each with kind, heading-trail hash (the Heading 1-4 text above, masked),
   context hash (the paragraph; for a cell also its table's header row, the row's key cell, the column label, the cell's
-  text and the nearest non-empty paragraphs before and after the table; masked: listed tokens as "#"), occurrence, form,
-  value and status; each PNG part's sha256. Only hashes, values and ordinals are stored, never DOCX text. A changed value,
-  sign, unit, neighbour word, order, heading or caption is drift; NOT_DRIFT names what the identity cannot see;
+  text and the nearest non-empty paragraphs before and after the table; masked: listed tokens as "#", a struck or hidden
+  stretch marked), occurrence, form, value and status; each body picture's PNG part and sha256 in document order, then
+  each PNG part no picture shows. Only hashes, values and ordinals are stored, never DOCX text. A changed value, sign,
+  unit, neighbour word, order, heading, caption, strike or hidden mark, or a changed, added, removed or reordered image is
+  drift; NOT_DRIFT names what the identity cannot see. Documents are paired by path: a renamed or moved DOCX is named as
+  "document:<path>" on each side, and every DOCX both sides hold is still compared token by token (D4-07);
 - status (PD-101), derived, never hand-set: "registered_match" when the token is exactly the cell of a number entry or
   exactly a figure slot of a bound statement (a footnote glued after the slot's figure ignored) and that entry matches;
   "known_mismatch_candidate" in a DI-105 numeric candidate's cell; else "unverified";
 - the gate: exit 8 when the committed inventory differs from a fresh run (identities only are named), when an earlier
   "changes" entry was edited or removed, when an identity changed since --base-ref without a later "changes" entry naming
   it, or when the base holds an inventory and head does not. A base without one passes with "no base inventory at <ref>:
-  append-only not checked" (the 11-B pull request itself); on a push to main the base is main itself (vacuous). Exit 2 for
+  append-only not checked" (the 11-B pull request itself). CI passes the pull request's base commit, on a push to main the
+  commit before the push, and on any other push main's tip, so a branch behind main can see main's own changes (the exit 8
+  message says so; D4-01). Exit 2 for
   an unknown ref, an unreadable git object, a missing inventory with no base copy, a malformed inventory, register or base,
   and a refused part or element. --write-inventory appends {authority, identities} to "changes"; the authority id is
   checked for form only, so review of the diff is the control (the author of a bad change could rewrite the inventory).
 Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, a
-register location that is not found or not unique, or a refused part or element; 7 mismatches under --require-zero; 8 the
-numeric inventory is not current or not append-only.
+register location that is not found or not unique, a refused part or element, or any fault reading the register, an
+inventory, a report, a DOCX or git (OSError, ValueError, KeyError, TypeError, AttributeError, a subprocess error, a bad
+zip or package, XML that does not parse; D4-05); 7 mismatches under --require-zero; 8 the numeric inventory is not current or not append-only.
 """
 
 from __future__ import annotations
@@ -94,13 +105,16 @@ from __future__ import annotations
 import argparse
 import copy
 from decimal import Decimal
+import functools
 import hashlib
 import json
+import operator
 from pathlib import Path
 import re
 import subprocess
 import sys
 import unicodedata
+import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTER = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_register_v2.json"
@@ -142,7 +156,8 @@ SECOND_PARTS = ("/header", "/footer", "/footnotes", "/endnotes")
 REMOVED_ROW = frozenset({"del", "hidden"})
 REMOVED_CELL = frozenset({"cellDel", "cellMerge"})
 HIDDEN_RUN = frozenset({"vanish", "specVanish", "webHidden"})
-UNSEEN_RUN = HIDDEN_RUN | {"strike", "dstrike"}
+STRUCK_RUN = frozenset({"strike", "dstrike"})
+UNSEEN_RUN = HIDDEN_RUN | STRUCK_RUN
 # What AC-11-3 still needs once every registered check matches (Phase 11 spec, AC-11-3 row; DI-105, DI-179). Register v2,
 # the inventory gate and the --require-zero CI step are built (11-B C6-C8); what is left is the Content Owner's.
 AC_11_3_OPEN = (
@@ -168,11 +183,28 @@ def canonical_sha256(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+_TRACKED: dict[str, list[str]] = {}
+
+
 def tracked_docx(root: Path) -> list[str]:
-    listed = subprocess.run(["git", "ls-files", "*.docx"], cwd=root, capture_output=True, text=True, timeout=30)
-    if listed.returncode != 0:
-        raise FidelityError("git ls-files failed")
-    return sorted(line.strip() for line in listed.stdout.splitlines() if line.strip())
+    """The tracked DOCX under root, sorted: listed once per root for the process, NUL-separated and read as UTF-8 (D4-08).
+    A failed, timed-out (120 s) or missing git, or a path that is not UTF-8, is exit 2."""
+    key = str(Path(root).resolve())
+    if key not in _TRACKED:
+        try:
+            listed = subprocess.run(["git", "ls-files", "-z", "--", "*.docx"], cwd=root, capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            raise FidelityError("git ls-files timed out after 120 s") from None
+        except OSError as exc:
+            raise FidelityError(f"git ls-files could not run ({type(exc).__name__})") from None
+        if listed.returncode != 0:
+            raise FidelityError("git ls-files failed")
+        try:
+            names = listed.stdout.decode("utf-8").split("\0")
+        except UnicodeDecodeError:
+            raise FidelityError("git ls-files listed a path that is not UTF-8") from None
+        _TRACKED[key] = sorted(name for name in names if name)
+    return list(_TRACKED[key])
 
 
 class Source:
@@ -347,7 +379,9 @@ def _second_parts(document) -> list:
 
 
 def style_marks(document) -> dict[str, frozenset]:
-    """Per style id the run marks (UNSEEN_RUN) that it or a style it is based on sets; "" is the default paragraph style."""
+    """Per style id the run marks (UNSEEN_RUN) that it or a style it is based on sets, and RAISED_MARK when its runs are
+    raised or lowered (its own w:vertAlign, else the one it is based on; only the numeric inventory reads it, D4-04); "" is
+    the default paragraph style."""
     styles = {style.get(_W + "styleId"): style for style in document.styles.element.iterchildren(_W + "style")}
 
     def marks(style_id, seen=()) -> frozenset:
@@ -356,7 +390,11 @@ def style_marks(document) -> dict[str, frozenset]:
             return frozenset()
         based = style.find(_W + "basedOn")
         own = frozenset(name for name in UNSEEN_RUN if _marked(style, frozenset({name})))
-        return own if based is None else own | marks(based.get(_W + "val"), (*seen, style_id))
+        inherited = frozenset() if based is None else marks(based.get(_W + "val"), (*seen, style_id))
+        align = style.find(f"{_W}rPr/{_W}vertAlign")
+        if align is not None:
+            inherited = (inherited - {RAISED_MARK}) | ({RAISED_MARK} if align.get(_W + "val") in RAISED_ALIGNMENTS else frozenset())
+        return own | inherited
 
     found = {style_id: marks(style_id) for style_id in styles}
     found[""] = frozenset().union(*(found[style_id] for style_id, style in styles.items()
@@ -525,13 +563,15 @@ def _opaque(text: str) -> str:
     return OPAQUE + re.sub(r"\s", lambda match: match.group() + OPAQUE, text)
 
 
-def visible_text(element, *, hidden: bool = True, styles: dict | None = None, drawn: str = OPAQUE) -> str:
+def visible_text(element, *, hidden: bool = True, styles: dict | None = None, drawn: str = OPAQUE, marked: bool = False) -> str:
     """The text of a paragraph or table cell with tracked changes accepted: every descendant run's,
     in tracked insertions, content controls, smart tags, hyperlinks and fields too, without tracked deletions. Where the
     content is not plain text (a symbol, drawing, equation, note reference, struck or hidden run, also by its character or
     paragraph style (styles, from style_marks), or an element not named here) it holds OPAQUE, which no binding accepts, and
     the text inside. With hidden=False the hidden runs are left out (what a reader sees; a struck run is seen). A drawing
-    or VML picture opens with drawn instead of OPAQUE (the numeric inventory's DRAWN; every other reader keeps OPAQUE)."""
+    or VML picture opens with drawn instead of OPAQUE (the numeric inventory's DRAWN; every other reader keeps OPAQUE).
+    marked=True is the numeric inventory's reading (D4-02, D4-04): a run or paragraph read as raised or lowered, struck or
+    hidden opens with its RUN_OPEN marks and closes with as many RUN_CLOSE, instead of OPAQUE."""
     styles = styles or {}
     marks = styles.get(_style(element, "pPr", "pStyle"), frozenset()) if _name(element) == "p" else frozenset()
     if marks & HIDDEN_RUN and not hidden:
@@ -547,18 +587,38 @@ def visible_text(element, *, hidden: bool = True, styles: dict | None = None, dr
             run_style = _style(child, "rPr", "rStyle")
             run_marks = styles.get(run_style, frozenset()) if run_style else frozenset()
             if hidden or not (_marked(child, HIDDEN_RUN) or run_marks & HIDDEN_RUN):
-                inner = visible_text(child, hidden=hidden, styles=styles, drawn=drawn)
-                parts.append(_opaque(inner) if _marked(child, UNSEEN_RUN) or run_marks & UNSEEN_RUN else inner)
+                inner = visible_text(child, hidden=hidden, styles=styles, drawn=drawn, marked=marked)
+                if marked:
+                    opened = _run_marks(child, run_marks)
+                    parts.append(opened + inner + RUN_CLOSE * len(opened))
+                else:
+                    parts.append(_opaque(inner) if _marked(child, UNSEEN_RUN) or run_marks & UNSEEN_RUN else inner)
         elif name == "p":
-            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn) + "\n")
+            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn, marked=marked) + "\n")
         elif name in TRANSPARENT:
-            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn))
+            parts.append(visible_text(child, hidden=hidden, styles=styles, drawn=drawn, marked=marked))
         elif name not in SILENT and not name.endswith(("RangeStart", "RangeEnd")):
             own = child.text if isinstance(child.tag, str) and child.tag == _MATH_TEXT else None
-            inner = _opaque((own or "") + visible_text(child, hidden=hidden, styles=styles, drawn=drawn))
+            inner = _opaque((own or "") + visible_text(child, hidden=hidden, styles=styles, drawn=drawn, marked=marked))
             parts.append(drawn + inner[1:] if name in ("drawing", "pict") else inner)
     text = "".join(parts)
+    if marked:
+        opened = (RAISED_OPEN if RAISED_MARK in marks else "") + _unseen_marks(marks)
+        return opened + text + RUN_CLOSE * len(opened)
     return _opaque(text) if marks & UNSEEN_RUN else text
+
+
+def _run_marks(run, from_style: frozenset) -> str:
+    """The marked reading's opening marks of a run: raised or lowered (its own w:vertAlign, else its character style's),
+    struck and hidden (its own properties or its character style)."""
+    align = run.find(f"{_W}rPr/{_W}vertAlign")
+    raised = align.get(_W + "val") in RAISED_ALIGNMENTS if align is not None else RAISED_MARK in from_style
+    own = frozenset(name for name in UNSEEN_RUN if _marked(run, frozenset({name})))
+    return (RAISED_OPEN if raised else "") + _unseen_marks(own | from_style)
+
+
+def _unseen_marks(marks: frozenset) -> str:
+    return (STRUCK_OPEN if marks & STRUCK_RUN else "") + (HIDDEN_OPEN if marks & HIDDEN_RUN else "")
 
 
 def _style(element, properties: str, name: str) -> str:
@@ -670,21 +730,39 @@ def resolve_candidates(register: dict, sources: dict) -> list[dict]:
 # without a leading zero, directly after a word character, a dot or ellipsis, a closing bracket, "%", a typographic
 # closing quote, an ASCII quote or "$" that follows a non-space (a closing quote, a closing LaTeX "$") or an inline drawing
 # (FULL_STOP): the digits after it are a bare integer, a citation number glued after a sentence (110 in the 12 DOCX).
-FULL_STOP_BEFORE = r"(?<![\w.\u2026)\]}%\u201d\u2019\u00bb])(?<!\S[\"'$])"
-TOKEN = re.compile(r"(?P<sign>(?<![\w)])[-+\u2212])?(?<![0-9])"
+# A run set raised or lowered (w:vertAlign superscript or subscript: a note mark, an exponent) is a token boundary (D4-04):
+# the matcher reads each of its characters as RAISED, which no number holds, a dot after which is a full stop and a sign
+# after which is an operator, as after a word character; its digits are out of every token.
+RAISED = "\ufdd2"
+FULL_STOP_BEFORE = r"(?<![\w.\u2026)\]}%\u201d\u2019\u00bb\ufdd2])(?<!\S[\"'$])"
+TOKEN = re.compile(r"(?P<sign>(?<![\w)\ufdd2])[-+\u2212])?(?<![0-9])"
                    r"(?P<number>(?:(?<![\w.])[0-9]+(?:\.[0-9]+)?|" + FULL_STOP_BEFORE + r"\.[0-9]+)[eE][-+\u2212]?[0-9]+(?!\w)"
                    r"|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+)*|" + FULL_STOP_BEFORE + r"\.[0-9]+(?:\.[0-9]+)*)(?![0-9])"
                    r"(?P<percent>[ \u00a0]?%|\s+(?i:percentage\s+points?|percent|per\s+cent)(?!\w))?")
 # The inventory's reading of a drawing before it is removed, and of the full stop directly after one: Unicode
 # noncharacters, never in interchange text, one character each.
 DRAWN, FULL_STOP = "\ufdd1", "\ufdd0"
+# The inventory's run marks (D4-02, D4-04): visible_text(marked=True) opens a run read as raised or lowered, struck or
+# hidden (by its own properties, its character style or its paragraph's style) with one of these and closes it with
+# RUN_CLOSE; inventory_reading turns them into per-character flags. Noncharacters too; a DOCX whose text holds one
+# (U+FDD0-U+FDEF) is refused. In a context a struck or hidden stretch is marked (CONTEXT_MARKS), so hiding or striking a
+# figure, or its neighbour words, is drift; raising one takes it out of the token.
+RAISED_FLAG, STRUCK_FLAG, HIDDEN_FLAG = 1, 2, 4
+RUN_OPEN = {"\ufdd3": RAISED_FLAG, "\ufdd4": STRUCK_FLAG, "\ufdd5": HIDDEN_FLAG}
+RAISED_OPEN, STRUCK_OPEN, HIDDEN_OPEN = RUN_OPEN
+RUN_CLOSE = "\ufdd6"
+CONTEXT_MARKS = {state: chr(0xFDE0 + state) for state in (0, STRUCK_FLAG, HIDDEN_FLAG, STRUCK_FLAG | HIDDEN_FLAG)}
+NONCHARACTER = re.compile("[\ufdd0-\ufdef]")
+RAISED_ALIGNMENTS = frozenset({"superscript", "subscript"})
+RAISED_MARK = "raised"  # style_marks' name for a style that raises or lowers its runs (w:vertAlign)
 TOKEN_FORMS = ("decimal", "percent", "thousands", "dotted", "scientific")
 TOKEN_KINDS = ("body", "cell")
 TOKEN_STATUSES = ("registered_match", "known_mismatch_candidate", "unverified")
 TOKEN_KEYS = frozenset({"id", "kind", "trail", "context", "occurrence", "form", "value", "status"})
 # Out of the token, counted in the report's inventory block (never listed): digit runs outside a listed token (bare
-# integers, also inside words), cardinal number words, fractions, superscript digits (exponents and note marks alike),
-# automatic list numbers (paragraphs with a numbering property) and images (PNG parts, hashed in the inventory, not read).
+# integers, also inside words, and the digits of a raised or lowered run), cardinal number words, fractions, superscript
+# digits (exponents and note marks alike: superscript characters, and superscript runs holding a digit), automatic list
+# numbers (paragraphs with a numbering property) and images (PNG parts, hashed in the inventory, not read).
 NUMBER_WORDS = re.compile(r"(?<!\w)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
                           r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
                           r"|hundred|thousand|million|billion|trillion)(?!\w)", re.IGNORECASE)
@@ -710,6 +788,7 @@ PICTURE_URI = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _PIC = "{http://schemas.openxmlformats.org/drawingml/2006/picture}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _V = "{urn:schemas-microsoft-com:vml}"
 # The body elements the inventory reads (visible_text's vocabulary); "drawing" and "pict" are checked on their own.
 READ = frozenset({"p", "r", "t", *RUN_CHARACTERS, *TRANSPARENT})
@@ -719,9 +798,10 @@ NOT_DRIFT = (
     "a move past paragraphs without a listed token only, under the same heading",
     "a moved or swapped heading that is not in a Heading 1-4 style",
     "a swap of table captions that are neither the nearest non-empty paragraph before nor after the table",
-    "a change to anything outside the token: bare integers, number words, fractions, superscript digits, list numbers "
-    "(counted in the report, not listed) and the content of images (each PNG part is hashed, so a changed, added or removed "
-    "image is drift, but its figures are unread)",
+    "a change to anything outside the token: bare integers, number words, fractions, the digits of a raised or lowered run "
+    "(superscript or subscript, a token boundary), list numbers (counted in the report, not listed) and the content of images "
+    "(each picture's PNG part is hashed in document order, so a changed, added, removed or reordered image is drift, but its "
+    "figures are unread)",
     "a figure written as a bare integer: a number attached to letters or a unit (5nm, 10x, Q1), a range's integer ends "
     "(3-5, either dash), a decimal comma (0,5), thousands separated by spaces, a caret or superscript exponent (10^-3, "
     "10 with a superscript -3) and the digits after a full stop (a dot directly after a word character, a dot, a closing "
@@ -746,15 +826,42 @@ def token_form(match: re.Match) -> str | None:
     return "decimal" if "." in number else None
 
 
-def listed_tokens(text: str) -> list[tuple[int, int, str, str]]:
-    """(start, end, exact string, form) of every listed token of the text, in order."""
-    return [(match.start(), match.end(), match.group(), form) for match in TOKEN.finditer(text) if (form := token_form(match))]
+def listed_tokens(text: str, flags: list[int] | None = None) -> list[tuple[int, int, str, str]]:
+    """(start, end, exact string, form) of every listed token of the text, in order. With inventory_reading's flags, each
+    raised or lowered character reads as RAISED, so no token holds or crosses one (D4-04)."""
+    view = text if flags is None else "".join(RAISED if flag & RAISED_FLAG else character for character, flag in zip(text, flags, strict=True))
+    return [(match.start(), match.end(), match.group(), form) for match in TOKEN.finditer(view) if (form := token_form(match))]
 
 
-def masked(text: str) -> str:
-    """A context without its figures: every listed token as "#", NFC, whitespace as single spaces."""
-    replaced = TOKEN.sub(lambda match: "#" if token_form(match) else match.group(), text).replace(FULL_STOP, ".")
+def masked(text: str, flags: list[int] | None = None) -> str:
+    """A context without its figures: every listed token as "#", each struck or hidden stretch between CONTEXT_MARKS (a
+    token takes the marks of any of its characters; D4-02), NFC, whitespace as single spaces."""
+    flags = [0] * len(text) if flags is None else flags
+    pieces, state, at = [], 0, 0
+
+    def emit(piece: str, flag: int) -> None:
+        nonlocal state
+        if flag & (STRUCK_FLAG | HIDDEN_FLAG) != state:
+            state = flag & (STRUCK_FLAG | HIDDEN_FLAG)
+            pieces.append(CONTEXT_MARKS[state])
+        pieces.append(piece)
+
+    for start, end, _, _ in listed_tokens(text, flags):
+        for index in range(at, start):
+            emit(text[index], flags[index])
+        emit("#", functools.reduce(operator.or_, flags[start:end], 0))
+        at = end
+    for index in range(at, len(text)):
+        emit(text[index], flags[index])
+    if state:
+        pieces.append(CONTEXT_MARKS[0])
+    replaced = "".join(pieces).replace(FULL_STOP, ".")
     return " ".join(unicodedata.normalize("NFC", replaced).split())
+
+
+def masked_reading(element, styles: dict) -> str:
+    """masked() of an element's inventory_reading."""
+    return masked(*inventory_reading(element, styles))
 
 
 def _digest(value) -> str:
@@ -765,16 +872,31 @@ def token_id(kind: str, trail: str, context: str, occurrence: int) -> str:
     return canonical_sha256([kind, trail, context, occurrence])[:16]
 
 
-def inventory_text(element, styles: dict) -> str:
-    """A paragraph's or cell's text as the inventory reads it: visible_text with hidden runs and tracked changes accepted
-    (insertions in, deletions out), OPAQUE removed, so hidden and struck runs count. A dot directly after an inline drawing
-    with no digit before the drawing is a full stop (the 12 DOCX hold 28, each a citation number after an equation image's
-    sentence): it reads as FULL_STOP, so no number without a leading zero starts there, and masked() writes it back as "."
-    (one character for one, so every position is the reading's)."""
-    text = visible_text(element, hidden=True, styles=styles, drawn=DRAWN)
-    marks = f"{OPAQUE}{DRAWN}"
+def inventory_reading(element, styles: dict) -> tuple[str, list[int]]:
+    """A paragraph's or cell's text as the inventory reads it, with a flag per character (RAISED_FLAG, STRUCK_FLAG,
+    HIDDEN_FLAG; D4-02, D4-04): visible_text's marked reading with hidden runs and tracked changes accepted (insertions in,
+    deletions out), its marks and OPAQUE removed, so hidden and struck runs count and are flagged. A dot directly after an
+    inline drawing with no digit before the drawing is a full stop (the 12 DOCX hold 28, each a citation number after an
+    equation image's sentence): it reads as FULL_STOP, so no number without a leading zero starts there, and masked() writes
+    it back as "." (one character for one, so every position is the reading's)."""
+    text = visible_text(element, hidden=True, styles=styles, drawn=DRAWN, marked=True)
+    marks = f"{OPAQUE}{DRAWN}{''.join(RUN_OPEN)}{RUN_CLOSE}"
     text = re.sub(f"(?<![0-9{marks}])([{marks}]*{DRAWN}[{marks}]*)\\.(?=[0-9])", lambda match: match.group(1) + FULL_STOP, text)
-    return text.replace(OPAQUE, "").replace(DRAWN, "")
+    characters, flags, opened = [], [], []
+    for character in text:
+        if character in RUN_OPEN:
+            opened.append(RUN_OPEN[character])
+        elif character == RUN_CLOSE:
+            opened.pop()
+        elif character not in (OPAQUE, DRAWN):
+            characters.append(character)
+            flags.append(sum(set(opened)))
+    return "".join(characters), flags
+
+
+def inventory_text(element, styles: dict) -> str:
+    """inventory_reading's text alone."""
+    return inventory_reading(element, styles)[0]
 
 
 def _label(element) -> str:
@@ -793,11 +915,17 @@ def refused_part(document) -> str | None:
 def refused_element(element) -> str | None:
     """The first body element the inventory cannot read: an equation, text box, AlternateContent, object, altChunk, symbol,
     note reference or any element not named in READ; a drawing that is not a picture or whose alt text holds a digit; a
-    VML pict that is not the bare horizontal-rule rect. Properties and tracked deletions are not content."""
+    table whose alt text (w:tblCaption, w:tblDescription) holds a digit (D4-03); text holding a noncharacter; a VML pict
+    that is not the bare horizontal-rule rect. Other properties and tracked deletions are not content."""
     for child in element.iterchildren():
         if not isinstance(child.tag, str):
             continue
         name = _name(child)
+        if name == "tblPr" and any(re.search(r"\d", item.get(_W + "val") or "")
+                                   for item in child.iterchildren(_W + "tblCaption", _W + "tblDescription")):
+            return "refused element: table alt text holds a digit"  # D4-03, as a picture's alt text
+        if name == "t" and NONCHARACTER.search(child.text or ""):
+            return "refused element: w:t holds a noncharacter (U+FDD0-U+FDEF), which the inventory reserves for its marks"
         if name in SILENT or name == "sectPr" or name.endswith(("RangeStart", "RangeEnd")):
             continue
         if name == "drawing":
@@ -932,13 +1060,13 @@ def read_inventory_document(document, styles: dict, marks: dict | None) -> tuple
     for paragraph in document.element.body.iter(_W + "p"):
         if _inside(paragraph, "p"):
             continue
-        text = inventory_text(paragraph, styles)
+        text, flags = inventory_reading(paragraph, styles)
         cell = _nearest(paragraph, "tc")
         level = levels.get(_style(paragraph, "pPr", "pStyle"))
         if cell is None and level is not None:
             trail = {key: value for key, value in trail.items() if key < level}
-            trail[level] = masked(text)
-        found = listed_tokens(text)
+            trail[level] = masked(text, flags)
+        found = listed_tokens(text, flags)
         spans = [(start, end) for start, end, _, _ in found]
         counts["bare_integers"] += sum(1 for run in re.finditer(r"[0-9]+", text)
                                        if not any(start <= run.start() and run.end() <= end for start, end in spans))
@@ -953,7 +1081,8 @@ def read_inventory_document(document, styles: dict, marks: dict | None) -> tuple
         if not found:
             continue
         kind = "body" if cell is None else "cell"
-        context = _digest(["body", masked(text)]) if cell is None else _digest(["cell", *_cell_context(cell, paragraph, styles, tables), masked(text)])
+        context = (_digest(["body", masked(text, flags)]) if cell is None
+                   else _digest(["cell", *_cell_context(cell, paragraph, styles, tables), masked(text, flags)]))
         trail_hash = _digest(sorted(trail.items()))
         for occurrence, (start, end, value, form) in enumerate(found):
             tokens.append({"id": token_id(kind, trail_hash, context, occurrence), "kind": kind, "trail": trail_hash,
@@ -968,26 +1097,35 @@ def _cell_context(cell, paragraph, styles: dict, tables: dict) -> list:
     table = _nearest(cell, "tbl")
     if id(table) not in tables:
         rows = list(_visible_children(table, {"tr"}))
-        header = [masked(inventory_text(tc, styles)) for tc in _visible_children(rows[0], {"tc"})] if rows else []
+        header = [masked_reading(tc, styles) for tc in _visible_children(rows[0], {"tc"})] if rows else []
         container = next(above for above in table.iterancestors() if _name(above) in ("body", "tc"))
         blocks = list(_visible_children(container, {"p", "tbl"}))
         index = _same(table, blocks)
         neighbours = []
         for side in (reversed(blocks[:index]), blocks[index + 1:]):
-            neighbours.append(next((text for block in side if _name(block) == "p" and (text := masked(inventory_text(block, styles)))), ""))
+            neighbours.append(next((text for block in side if _name(block) == "p" and (text := masked_reading(block, styles))), ""))
         tables[id(table)] = (table, header, *neighbours)
     _, header, before, after = tables[id(table)]
     cells = list(_visible_children(_nearest(cell, "tr"), {"tc"}))
     column = _same(cell, cells)
     in_cell = [item for item in cell.iter(_W + "p") if _nearest(item, "tc") is cell]
-    return [header, masked(inventory_text(cells[0], styles)), header[column] if column < len(header) else None,
-            masked(inventory_text(cell, styles)), _same(paragraph, in_cell), before, after]
+    return [header, masked_reading(cells[0], styles), header[column] if column < len(header) else None,
+            masked_reading(cell, styles), _same(paragraph, in_cell), before, after]
 
 
 def media_parts(document) -> list[dict]:
-    """Each PNG part's name and sha256: a changed, added or removed image is drift although its figures are unread."""
-    return sorted(({"part": str(part.partname), "sha256": hashlib.sha256(part.blob).hexdigest()}
-                   for part in document.part.package.iter_parts() if part.content_type == "image/png"), key=lambda item: item["part"])
+    """The PNG part and sha256 of each picture of the body in document order (one item per picture, tracked deletions out),
+    then each PNG part no body picture shows, by name: a changed, added, removed or reordered image is drift although its
+    figures are unread (D4-02)."""
+    parts = {str(part.partname): part for part in document.part.package.iter_parts() if part.content_type == "image/png"}
+    shown = []
+    for blip in document.element.body.iter(_A + "blip"):
+        if _inside(blip, "del") or _inside(blip, "moveFrom"):
+            continue
+        target = document.part.related_parts.get(blip.get(_R + "embed") or "")
+        if target is not None and str(target.partname) in parts:
+            shown.append(str(target.partname))
+    return [{"part": name, "sha256": hashlib.sha256(parts[name].blob).hexdigest()} for name in [*shown, *sorted(parts.keys() - set(shown))]]
 
 
 def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
@@ -999,7 +1137,7 @@ def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
         "by_kind": {kind: sum(token["kind"] == kind for token in tokens) for kind in TOKEN_KINDS},
         "signed": sum(token["value"][0] in "-+\u2212" for token in tokens),
         "worded_percent": sum(token["form"] == "percent" and bool(re.search(r"[A-Za-z]", token["value"])) for token in tokens),
-        "images": sum(len(document["media"]) for document in documents),
+        "images": sum(len({item["part"] for item in document["media"]}) for document in documents),  # PNG parts, not pictures
         # DI-105's candidates, counted apart: numeric cells (their tokens are known_mismatch_candidate) and text items
         # (outside every token count).
         "numeric_candidate_cells": sum(item["cells"] for item in candidates if item["kind"] == "number"),
@@ -1009,9 +1147,10 @@ def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
 
 INVENTORY_NOTE = (
     "Engineering record (Phase 11 slice 11-B, design E11, PD-100, PD-101): every in-scope numeric token of the 12 tracked "
-    "DOCX in document order, by identity, form, value and derived status, and each PNG part's sha256. It holds hashes, "
-    "values and ordinals only, never DOCX text. registered_match means equal to the registered source value; no primary "
-    "page was checked by this tool. Nearly every token is unverified: Q-11 is open (DI-105, DI-179), so AC-11-3 stays pending.")
+    "DOCX in document order, by identity, form, value and derived status, and each picture's PNG sha256 in document "
+    "order. It holds hashes, values and ordinals only, never DOCX text. registered_match means equal to the registered "
+    "source value; no primary page was checked by this tool. Nearly every token is unverified: Q-11 is open (DI-105, "
+    "DI-179), so AC-11-3 stays pending.")
 INVENTORY_DEFINITIONS = {
     "registered_match": "the token is exactly the cell of a register number entry, or exactly a figure slot of a bound "
                         "statement, and that entry matches; equals the registered value; no primary page was checked by this tool",
@@ -1020,13 +1159,15 @@ INVENTORY_DEFINITIONS = {
     "identity": "kind (body or cell), heading-trail hash (Heading 1-4 text above, masked), context hash (the paragraph; for "
                 "a cell also its table's header row, the row's key cell, the column label, the cell's text, the paragraph's "
                 "place in the cell and the nearest non-empty paragraphs before and after the table; masked: listed tokens "
-                "as #) and occurrence in the paragraph; id is the first 16 hex of the sha256 of the four",
+                "as #, each struck or hidden stretch marked) and occurrence in the paragraph; id is the first 16 hex of the "
+                "sha256 of the four",
     "token": "PD-100: an optional sign (-, + or U+2212), a number with or without a leading zero, with optional thousands "
              "separators and dotted parts or a decimal exponent, an optional percent expression; listed with a dot, a "
              "thousands separator, an exponent or a percent expression. A dot directly after a word character, a dot, a "
              "closing bracket, %, a closing quote, a closing $ or an inline drawing is a full stop: the digits after it are a "
-             "bare integer. Out (counted in the report's inventory block): bare integers, number words, fractions, superscript "
-             "digits, list numbers, images",
+             "bare integer. A raised or lowered run (superscript or subscript) is a token boundary. Out (counted in the "
+             "report's inventory block): bare integers, number words, fractions, superscript digits and the digits of a raised "
+             "or lowered run, list numbers, images",
 }
 
 
@@ -1149,25 +1290,31 @@ def _token_key(token: dict) -> tuple:
 
 
 def inventory_differences(old: dict, new: dict) -> list[str]:
-    """What differs between two inventories, as identities only: "<document index>:<token id>" for each token the ordered
-    comparison does not pair equal (so a swap, move, addition, deletion or changed value, form or status), "<document
-    index>:media:<part>" for a changed, added or removed image, "documents" for another DOCX list, then "field:<name>" for
-    another definition or count. Never a value or DOCX text."""
-    fields = [f"field:{key}" for key in sorted((old.keys() | new.keys()) - {"changes", "documents"}) if old.get(key) != new.get(key)]
-    if [document["path"] for document in old["documents"]] != [document["path"] for document in new["documents"]]:
-        return ["documents", *fields]
+    """What differs between two inventories, as identities only, with the documents paired by path (D4-07): "document:<path>"
+    for a DOCX on one side only (a rename or move names both paths), then per DOCX both sides hold, in the new order,
+    "<path>:<token id>" for each token the ordered comparison does not pair equal (so a swap, move, addition, deletion or
+    changed value, form or status) and "<path>:media:<part>" for each picture or part the ordered comparison does not pair
+    equal (changed, added, removed or reordered), then "field:<name>" for another definition or count. Never a value or DOCX
+    text."""
     import difflib
 
-    names = []
+    fields = [f"field:{key}" for key in sorted((old.keys() | new.keys()) - {"changes", "documents"}) if old.get(key) != new.get(key)]
+    before_paths = {document["path"]: document for document in old["documents"]}
+    after_paths = {document["path"]: document for document in new["documents"]}
+    names = [f"document:{path}" for path in sorted(before_paths.keys() ^ after_paths.keys())]
 
-    for index, (before, after) in enumerate(zip(old["documents"], new["documents"], strict=True)):
-        pairs = difflib.SequenceMatcher(None, [_token_key(t) for t in before["tokens"]], [_token_key(t) for t in after["tokens"]],
-                                        autojunk=False).get_opcodes()
-        for tag, i1, i2, j1, j2 in pairs:
+    def unpaired(before: list, after: list, key) -> list:
+        found = []
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [key(item) for item in before], [key(item) for item in after],
+                                                           autojunk=False).get_opcodes():
             if tag != "equal":
-                names += [f"{index}:{token['id']}" for token in (*before["tokens"][i1:i2], *after["tokens"][j1:j2])]
-        media = {(item["part"], item["sha256"]) for item in before["media"]} ^ {(item["part"], item["sha256"]) for item in after["media"]}
-        names += [f"{index}:media:{part}" for part in sorted({part for part, _ in media})]
+                found += [*before[i1:i2], *after[j1:j2]]
+        return found
+
+    for path in (document["path"] for document in new["documents"] if document["path"] in before_paths):
+        before, after = before_paths[path], after_paths[path]
+        names += [f"{path}:{token['id']}" for token in unpaired(before["tokens"], after["tokens"], _token_key)]
+        names += [f"{path}:media:{item['part']}" for item in unpaired(before["media"], after["media"], lambda item: (item["part"], item["sha256"]))]
     return list(dict.fromkeys([*names, *fields]))
 
 
@@ -1202,6 +1349,11 @@ def _named(names: list[str], limit: int = 12) -> str:
     return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
 
 
+# The append-only findings' hint (D4-01): CI compares a pull request with its base commit and a push to main with the commit
+# before it, but any other push with main's tip, which may hold inventory changes the branch has not merged yet.
+BEHIND = " (on a branch push the base is main's tip: if the branch is behind main, merge main first)"
+
+
 def inventory_gate(fresh: dict, path: Path, base_ref: str | None, git_root: Path = REPO_ROOT) -> tuple[int, str]:
     """--require-inventory-current. Exit 8 when the committed inventory differs from a fresh run (identities named), when
     an earlier changes entry was edited or removed, when an identity changed since the base without a later changes
@@ -1224,12 +1376,12 @@ def inventory_gate(fresh: dict, path: Path, base_ref: str | None, git_root: Path
     else:
         earlier = base["changes"]
         if committed["changes"][:len(earlier)] != earlier:
-            return EXIT_INVENTORY, f"numeric inventory: an earlier changes entry was edited or removed since {base_ref}"
+            return EXIT_INVENTORY, f"numeric inventory: an earlier changes entry was edited or removed since {base_ref}{BEHIND}"
         recorded = {name for change in committed["changes"][len(earlier):] for name in change.get("identities", [])}
         unrecorded = [name for name in inventory_differences(base, committed) if name not in recorded]
         if unrecorded:
             return EXIT_INVENTORY, (f"numeric inventory: {len(unrecorded)} identities changed since {base_ref} without a changes "
-                                    f"entry naming them: {_named(unrecorded)}")
+                                    f"entry naming them: {_named(unrecorded)}{BEHIND}")
         appended = f"append-only against {base_ref}: {len(committed['changes']) - len(earlier)} new changes entries"
     counts = fresh["counts"]
     return EXIT_OK, (f"numeric inventory is current: {counts['tokens']} tokens over {counts['documents']} DOCX ("
@@ -1364,19 +1516,34 @@ def main(argv: list[str] | None = None) -> int:
     if (args.authority is not None) != args.write_inventory:
         print("source fidelity: --authority is required with --write-inventory and accepted only there", file=sys.stderr)
         return EXIT_USAGE
+    from docx.opc.exceptions import PackageNotFoundError
+    from lxml.etree import LxmlError
+
     try:
-        if args.require_inventory_current or args.write_inventory:
-            fresh = compute_inventory(register_path=args.register)
-            if args.write_inventory:
-                code, line = write_inventory(fresh, args.inventory, args.authority)
-            else:
-                code, line = inventory_gate(fresh, args.inventory, args.base_ref)
-            print(line, file=sys.stdout if code == EXIT_OK else sys.stderr)
-            return code
-        fresh = compute(register_path=args.register)
+        return _run(args)
     except FidelityError as exc:
         print(f"source fidelity: {exc}", file=sys.stderr)
         return EXIT_USAGE
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, zipfile.BadZipFile,
+            PackageNotFoundError, LxmlError) as exc:
+        # D4-05: any other fault reading the register, the inventory, a report, a DOCX (a bad zip or package, XML that does
+        # not parse) or git is exit 2 too, never the "differs" exit 1 of --check; one line, the exception's class and the
+        # first line of its message. AttributeError is a register item that is not an object.
+        detail = (str(exc).strip().splitlines() or [""])[0][:200]
+        print(f"source fidelity: {type(exc).__name__}" + (f": {detail}" if detail else ""), file=sys.stderr)
+        return EXIT_USAGE
+
+
+def _run(args) -> int:
+    if args.require_inventory_current or args.write_inventory:
+        fresh = compute_inventory(register_path=args.register)
+        if args.write_inventory:
+            code, line = write_inventory(fresh, args.inventory, args.authority)
+        else:
+            code, line = inventory_gate(fresh, args.inventory, args.base_ref)
+        print(line, file=sys.stdout if code == EXIT_OK else sys.stderr)
+        return code
+    fresh = compute(register_path=args.register)
     if args.write:
         args.write.parent.mkdir(parents=True, exist_ok=True)
         args.write.write_text(json.dumps(fresh, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")

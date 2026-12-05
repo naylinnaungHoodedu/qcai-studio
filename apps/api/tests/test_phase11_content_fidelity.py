@@ -296,24 +296,34 @@ def _token(inventory: dict, value: str, index: int = SYNTHESIS) -> dict:
     return found[0]
 
 
-def test_the_committed_inventory_is_current_and_lists_582_tokens(fidelity, committed_inventory, capsys):
+def test_the_committed_inventory_is_current_and_lists_577_tokens(fidelity, committed_inventory, capsys):
     fresh = fidelity.compute_inventory()
     assert {key: value for key, value in committed_inventory.items() if key != "changes"} == fresh
-    # Created by PD-100 at 582; the R75-01 correction (a figure without a leading zero, scientific notation) recorded by
-    # PD-100 too: one misread "1.1" became the scientific "1e-1" and its paragraph's other token moved identity.
-    assert committed_inventory["changes"] == [{"authority": "PD-100", "created": 582}, {"authority": "PD-100", "identities": [
-        "1:31e02ee04dce5b0b", "1:bd7159b3ed1ca8e6", "1:0fc2fb783eb60007", "1:b301834c5e9b0186", "field:counts",
-        "field:definitions", "field:not_drift"]}]
+    # Created by PD-100 at 582. One regeneration, by PD-100 too, records the review fixes of b4ed56e's inventory together
+    # (R75-01: a figure without a leading zero, scientific notation; D4-02: pictures in document order, a struck or hidden
+    # stretch marked; D4-04: a raised or lowered run a token boundary; D4-07: documents paired by path): its identities are
+    # every difference from b4ed56e's inventory, named by path (the recheck request lists them).
+    changes = committed_inventory["changes"]
+    assert changes[0] == {"authority": "PD-100", "created": 582} and len(changes) == 2 and set(changes[1]) == {"authority", "identities"}
+    identities = changes[1]["identities"]
+    assert changes[1]["authority"] == "PD-100" and len(identities) == 226 and len(set(identities)) == len(identities)
+    assert hashlib.sha256(chr(10).join(identities).encode("utf-8")).hexdigest() == "265e106700dd5ad15f77977d30f12857b60867616bb9b20aaac4542ebdb4d801"
+    assert identities[-4:] == ["field:counts", "field:definitions", "field:not_drift", "field:note"]
+    paths = {document["path"] for document in fresh["documents"]}
+    assert all(name.startswith("field:") or name.split(":", 1)[0] in paths for name in identities)
     counts = fresh["counts"]
-    # Measured by the checker's own reader (P-3), never typed from the plan: 582 tokens, 12 dotted, 4 signed, 2 worded
+    # Measured by the checker's own reader (P-3), never typed from the plan: 577 tokens, 4 dotted, 4 signed, 2 worded
     # percents, 23 thousands, 1 scientific; 10 registered (5 number cells and 5 statement slots), the 2 External Dice cells.
-    assert counts["tokens"] == 582 and counts["by_form"] == {"decimal": 401, "percent": 145, "thousands": 23, "dotted": 12, "scientific": 1}
+    # b4ed56e read 582: five integers with a full stop and a superscript note mark as decimals and eight figures with a
+    # glued superscript note mark as dotted tokens (D4-04).
+    assert counts["tokens"] == 577 and counts["by_form"] == {"decimal": 404, "percent": 145, "thousands": 23, "dotted": 4, "scientific": 1}
     assert counts["signed"] == 4 and counts["worded_percent"] == 2 and counts["images"] == 277 and counts["documents"] == 12
-    assert counts["by_status"] == {"registered_match": 10, "known_mismatch_candidate": 2, "unverified": 570}
+    assert sum(len(document["media"]) for document in fresh["documents"]) == 357  # pictures in document order, over 277 parts
+    assert counts["by_status"] == {"registered_match": 10, "known_mismatch_candidate": 2, "unverified": 565}
     assert counts["numeric_candidate_cells"] == 2 and counts["text_candidates"] == 1
     assert fidelity.main(["--require-inventory-current"]) == fidelity.EXIT_OK
     out = capsys.readouterr().out
-    assert "numeric inventory is current: 582 tokens over 12 DOCX" in out and "append-only not checked" in out
+    assert "numeric inventory is current: 577 tokens over 12 DOCX" in out and "append-only not checked" in out
     for status in ("registered_match", "known_mismatch_candidate", "unverified"):
         assert status in committed_inventory["definitions"]
     assert "no primary page was checked by this tool" in committed_inventory["definitions"]["registered_match"]
@@ -334,15 +344,15 @@ def test_the_report_prints_every_count_with_the_text_candidates_apart(fidelity, 
 def test_the_statuses_are_derived_from_the_register_and_its_matches(fidelity, fresh):
     tokens = fresh["documents"][SYNTHESIS]["tokens"]
     registered = [token["value"] for token in tokens if token["status"] == "registered_match"]
-    # The table cells (0.828, 1.143, 1.583 and the two GEA 0.40) and the statement slots (1.143, 1.583, 0.828 with its
-    # glued footnote, 0.40, 1.00).
-    assert sorted(registered) == sorted(["1.583", "0.828", "1.143", "1.143", "1.583", "0.828.1", "0.40", "0.40", "0.40", "1.00"])
+    # The table cells (0.828, 1.143, 1.583 and the two GEA 0.40) and the statement slots (1.143, 1.583, 0.828, whose
+    # superscript note mark is no longer glued to it (D4-04), 0.40, 1.00).
+    assert sorted(registered) == sorted(["1.583", "0.828", "1.143", "1.143", "1.583", "0.828", "0.40", "0.40", "0.40", "1.00"])
     assert sorted(token["value"] for token in tokens if token["status"] == "known_mismatch_candidate") == ["0.340", "0.349"]
     # A second figure in a bound paragraph stays unverified: the internal-dataset figures of the QUEN paragraph.
-    quen = next(token for token in tokens if token["value"] == "0.828.1")
+    quen = next(token for token in tokens if token["value"] == "0.828" and token["kind"] == "body")
     in_paragraph = {token["value"]: token["status"] for token in tokens if token["context"] == quen["context"]}
     assert in_paragraph == {"2.361": "unverified", "1.472": "unverified", "1.143": "registered_match",
-                            "1.583": "registered_match", "0.828.1": "registered_match"}
+                            "1.583": "registered_match", "0.828": "registered_match"}
     assert all(token["status"] == "unverified" for index, document in enumerate(fresh["documents"])
                if index != SYNTHESIS for token in document["tokens"])
 
@@ -380,7 +390,7 @@ def test_a_change_to_a_listed_token_or_its_identity_is_exit_8(fidelity, tmp_path
     code, message = _gate(fidelity, inventory, fresh_file)
     assert code == fidelity.EXIT_INVENTORY, name
     names = fidelity.inventory_differences(fresh, inventory)
-    assert names[0] in message and set(names) - {"field:counts"} and all(name.startswith(f"{SYNTHESIS}:") for name in names if name != "field:counts")
+    assert names[0] in message and set(names) - {"field:counts"} and all(name.startswith(f"{DOCX}:") for name in names if name != "field:counts")
 
 
 def test_the_heading_swap_changes_only_heading_trails(fidelity, tmp_path, fresh):
@@ -432,7 +442,7 @@ def test_a_verbatim_move_under_another_heading_is_drift(fidelity, tmp_path):
 
     before, after = _baseline_and_edit(fidelity, tmp_path, build, move)
     assert _values(before) == _values(after)
-    assert fidelity.inventory_differences(before, after) == [f"{SYNTHESIS}:{_token(before, '6.5')['id']}", f"{SYNTHESIS}:{_token(after, '6.5')['id']}"]
+    assert fidelity.inventory_differences(before, after) == [f"{DOCX}:{_token(before, '6.5')['id']}", f"{DOCX}:{_token(after, '6.5')['id']}"]
     assert _token(before, "6.5")["context"] == _token(after, "6.5")["context"] and _token(before, "6.5")["trail"] != _token(after, "6.5")["trail"]
 
 
@@ -451,7 +461,7 @@ def test_a_changed_word_beside_a_table_changes_its_cells_context(fidelity, tmp_p
     text.text = "Changed " + text.text
     inventory = _inventory(fidelity, tmp_path, document)
     names = set(fidelity.inventory_differences(fresh, inventory)) - {"field:counts"}
-    cells = {f"{SYNTHESIS}:{t['id']}" for side in (inventory, fresh) for t in side["documents"][SYNTHESIS]["tokens"] if t["kind"] == "cell"}
+    cells = {f"{DOCX}:{t['id']}" for side in (inventory, fresh) for t in side["documents"][SYNTHESIS]["tokens"] if t["kind"] == "cell"}
     assert names and names <= cells
 
 
@@ -467,8 +477,12 @@ def test_a_caption_swap_between_two_tables_is_drift(fidelity, tmp_path, fresh, f
     inventory = _inventory(fidelity, tmp_path, document)
     assert _gate(fidelity, inventory, fresh_file)[0] == fidelity.EXIT_INVENTORY
     names = set(fidelity.inventory_differences(fresh, inventory)) - {"field:counts"}
-    cells = {f"{SYNTHESIS}:{t['id']}" for side in (inventory, fresh) for t in side["documents"][SYNTHESIS]["tokens"] if t["kind"] == "cell"}
-    assert names and names <= cells
+    cells = {f"{DOCX}:{t['id']}" for side in (inventory, fresh) for t in side["documents"][SYNTHESIS]["tokens"] if t["kind"] == "cell"}
+    # The second caption holds a picture (image25): moving it moves that picture in document order, which is drift too (D4-02).
+    moved = {f"{DOCX}:media:{document.part.rels[blip.get(R_EMBED)].target_part.partname}"
+             for blip in second.iter(f"{{{A_NS}}}blip")}
+    assert moved == {f"{DOCX}:media:/word/media/image25.png"}
+    assert names & cells and moved <= names and names <= cells | moved
 
 
 def test_a_version_like_value_change_is_drift(fidelity, tmp_path):
@@ -476,7 +490,7 @@ def test_a_version_like_value_change_is_drift(fidelity, tmp_path):
         fidelity, tmp_path, lambda d: d.paragraphs[3]._p.addnext(_paragraph("Release 2.1.0 notes.")),
         lambda d: _replace(next(p for p in d.paragraphs if p.text.startswith("Release")), "2.1.0", "2.1.1"))
     assert _token(before, "2.1.0")["form"] == "dotted" and _token(after, "2.1.1")["form"] == "dotted"
-    assert fidelity.inventory_differences(before, after) == [f"{SYNTHESIS}:{_token(before, '2.1.0')['id']}"]
+    assert fidelity.inventory_differences(before, after) == [f"{DOCX}:{_token(before, '2.1.0')['id']}"]
 
 
 def test_a_changed_image_is_drift(fidelity, tmp_path, fresh, fresh_file):
@@ -484,7 +498,7 @@ def test_a_changed_image_is_drift(fidelity, tmp_path, fresh, fresh_file):
     images = sorted((part for part in document.part.package.iter_parts() if part.content_type == "image/png"), key=lambda p: str(p.partname))
     images[0]._blob = images[1].blob
     inventory = _inventory(fidelity, tmp_path, document)
-    assert fidelity.inventory_differences(fresh, inventory) == [f"{SYNTHESIS}:media:{images[0].partname}"]
+    assert fidelity.inventory_differences(fresh, inventory) == [f"{DOCX}:media:{images[0].partname}"]
     assert _gate(fidelity, inventory, fresh_file)[0] == fidelity.EXIT_INVENTORY
 
 
@@ -533,6 +547,12 @@ def _set_alt_text(document) -> None:
     next(document.element.body.iter(qn("wp:docPr"))).set("descr", "Figure 3 of the results")
 
 
+def _set_table_alt_text(attribute: str, text: str):
+    def edit(document) -> None:
+        document.tables[0]._tbl.tblPr.append(_xml(f'<w:{attribute} w:val="{text}"></w:{attribute}>'))
+    return edit
+
+
 _RT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 _OFFICE = "application/vnd.openxmlformats-officedocument."
 
@@ -567,12 +587,23 @@ _OFFICE = "application/vnd.openxmlformats-officedocument."
     ("chart drawing", lambda d: _in_paragraph(d, _drawing_with("http://schemas.openxmlformats.org/drawingml/2006/chart")), "not a picture"),
     ("SmartArt drawing", lambda d: _in_paragraph(d, _drawing_with("http://schemas.openxmlformats.org/drawingml/2006/diagram")), "not a picture"),
     ("digit in alt text", _set_alt_text, "alt text holds a digit"),
-], ids=["header", "footer", "footnote", "endnote", "comment", "glossary", "chart part", "SmartArt part", "embedded workbook", "embedded object", "altChunk part", "another image type", "altChunk element", "VML text box", "DrawingML text box", "equation", "object element", "symbol", "note reference", "chart drawing", "SmartArt drawing", "digit in alt text"])
+    ("digit in table caption", _set_table_alt_text("tblCaption", "Table 2: results"), "table alt text holds a digit"),
+    ("digit in table description", _set_table_alt_text("tblDescription", "Scores for 3 datasets"), "table alt text holds a digit"),
+    ("noncharacter in text", lambda d: _in_paragraph(d, "<w:r><w:t>a\ufdd3b</w:t></w:r>"), "holds a noncharacter"),
+], ids=["header", "footer", "footnote", "endnote", "comment", "glossary", "chart part", "SmartArt part", "embedded workbook", "embedded object", "altChunk part", "another image type", "altChunk element", "VML text box", "DrawingML text box", "equation", "object element", "symbol", "note reference", "chart drawing", "SmartArt drawing", "digit in alt text", "digit in table caption", "digit in table description", "noncharacter in text"])
 def test_a_carrier_the_inventory_cannot_read_is_exit_2(fidelity, tmp_path, carrier, edit, refusal):
     document = _document()
     edit(document)
     with pytest.raises(fidelity.FidelityError, match=refusal):
         _inventory(fidelity, tmp_path, document)
+
+
+def test_table_alt_text_without_a_digit_is_not_refused(fidelity, tmp_path):
+    document = _document()
+    _set_table_alt_text("tblCaption", "Results by dataset")(document)
+    _set_table_alt_text("tblDescription", "Scores, higher is better")(document)
+    assert fidelity.refused_element(document.element.body) is None
+    assert _inventory(fidelity, tmp_path, document)["counts"]["tokens"] == 577
 
 
 def test_a_refused_carrier_is_exit_2_from_the_cli_and_in_an_unregistered_docx(fidelity, tmp_path, monkeypatch):
@@ -608,7 +639,7 @@ def test_a_hand_raised_status_is_refused(fidelity, tmp_path, committed_inventory
     path = tmp_path / "inventory.json"
     path.write_text(fidelity.inventory_json(edited), encoding="utf-8")
     code, message = _gate(fidelity, fidelity.compute_inventory(), path)
-    assert code == fidelity.EXIT_INVENTORY and f"{SYNTHESIS}:{token['id']}" in message
+    assert code == fidelity.EXIT_INVENTORY and f"{DOCX}:{token['id']}" in message
 
 
 @pytest.mark.parametrize(("name", "change"), [
@@ -749,6 +780,7 @@ def test_an_earlier_changes_entry_edited_or_removed_is_exit_8(fidelity, committe
         path.write_text(fidelity.inventory_json({**committed_inventory, "changes": changes}), encoding="utf-8")
         code, message = _gate(fidelity, fresh, path, base, root)
         assert code == fidelity.EXIT_INVENTORY and "an earlier changes entry was edited or removed" in message
+        assert message.endswith(fidelity.BEHIND) and "merge main first" in fidelity.BEHIND  # D4-01
     path.write_text(INVENTORY.read_text(encoding="utf-8"), encoding="utf-8")
     code, message = _gate(fidelity, fresh, path, base, root)
     assert code == fidelity.EXIT_OK and "append-only against" in message
@@ -763,7 +795,7 @@ def test_a_change_since_the_base_needs_a_changes_entry_naming_it(fidelity, commi
     # Head regenerated without recording the change: current against the DOCX, but not append-only against the base.
     path.write_text(fidelity.inventory_json({**edited, "changes": committed_inventory["changes"]}), encoding="utf-8")
     code, message = _gate(fidelity, edited, path, base, root)
-    assert code == fidelity.EXIT_INVENTORY and "without a changes entry naming them" in message
+    assert code == fidelity.EXIT_INVENTORY and "without a changes entry naming them" in message and message.endswith(fidelity.BEHIND)
     # Recorded by --write-inventory: passes.
     path.write_text(INVENTORY.read_text(encoding="utf-8"), encoding="utf-8")
     fidelity.write_inventory(edited, path, "P2-12-D-16")
@@ -861,23 +893,314 @@ def test_a_dot_after_an_inline_drawing_is_a_full_stop_but_one_in_a_hidden_run_is
     assert fidelity.masked(fidelity.inventory_text(drawn, {})) == "Its rate is .6 Further."
 
 
+# ====================================================================== the lead's review of b4ed56e: D4-02 to D4-08
+# What these prove: a raised or lowered run is a token boundary (D4-04); striking or hiding a figure or a word beside it,
+# and reordering pictures, is drift (D4-02); documents pair by path (D4-07); any other fault of the CLI is exit 2 (D4-05);
+# git lists the DOCX once per root, NUL-separated, with a 120 s timeout (D4-08). Table alt text is a carrier above (D4-03).
+# What they cannot prove: that any listed figure is right (Q-11).
+
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+R_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
+
+
+def _run(text: str, properties: str = "") -> str:
+    return f'<w:r>{f"<w:rPr>{properties}</w:rPr>" if properties else ""}<w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def _raised(text: str, align: str = "superscript") -> str:
+    return _run(text, f'<w:vertAlign w:val="{align}"/>')
+
+
+def _listed(fidelity, runs: str, styles: dict | None = None) -> list[str]:
+    paragraph = _xml(f"<w:p>{runs}</w:p>")
+    return [value for _, _, value, _ in fidelity.listed_tokens(*fidelity.inventory_reading(paragraph, styles or {}))]
+
+
+RAISED_CASES = {
+    "an integer, a full stop and a note mark": (_run("Rose to 8.") + _raised("1") + _run(" Then"), [], ["8.1"]),
+    "a note mark glued after a figure's full stop": (_run("Scored 0.828.") + _raised("1") + _run(" Then"), ["0.828"], ["0.828.1"]),
+    "a note mark straight after a figure": (_run("Scored 0.92") + _raised("3") + _run(" here."), ["0.92"], ["0.923"]),
+    "a raised exponent holding a dot": (_run("Scaled by 10") + _raised("-3.5") + _run(" here."), [], ["3.5"]),
+    "a lowered run": (_run("Water H") + _raised("2.5", "subscript") + _run("O."), [], ["2.5"]),
+    "a sign after a raised run": (_run("Then x") + _raised("2") + _run("\u22120.3 more."), ["0.3"], ["0.3"]),
+    "a dot after a raised run": (_run("See ref") + _raised("12") + _run(".5 more."), [], ["12.5"]),
+    "a run set back to baseline": (_run("Scored 0.828.") + _raised("1", "baseline") + _run(" Then"), ["0.828.1"], ["0.828.1"]),
+}
+
+
+@pytest.mark.parametrize("name", list(RAISED_CASES))
+def test_a_raised_or_lowered_run_is_a_token_boundary(fidelity, name):
+    runs, listed, unflagged = RAISED_CASES[name]
+    assert _listed(fidelity, runs) == listed
+    # b4ed56e's reading: the same text with the run read as plain text.
+    paragraph = _xml(f"<w:p>{runs}</w:p>")
+    assert [value for _, _, value, _ in fidelity.listed_tokens(fidelity.inventory_text(paragraph, {}))] == unflagged
+
+
+def test_a_raised_character_style_is_a_boundary_unless_its_own_alignment_is_baseline(fidelity):
+    document = _document()
+    for style in ('<w:style w:type="character" w:styleId="NoteMark"><w:name w:val="Note Mark"/>'
+                  '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>',
+                  '<w:style w:type="character" w:styleId="NoteMarkLevel"><w:name w:val="Note Mark Level"/>'
+                  '<w:basedOn w:val="NoteMark"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style>',
+                  '<w:style w:type="character" w:styleId="NoteMarkChild"><w:name w:val="Note Mark Child"/>'
+                  '<w:basedOn w:val="NoteMark"/></w:style>'):
+        document.styles.element.append(_xml(style))
+    styles = fidelity.style_marks(document)
+    for style, listed in (("NoteMark", ["0.828"]), ("NoteMarkChild", ["0.828"]), ("NoteMarkLevel", ["0.828.1"])):
+        runs = _run("Scored 0.828.") + _run("1", f'<w:rStyle w:val="{style}"/>') + _run(" Then")
+        assert _listed(fidelity, runs, styles) == listed, style
+    # The run's own alignment wins over its style's.
+    assert _listed(fidelity, _run("Scored 0.828.") + _run("1", '<w:rStyle w:val="NoteMark"/><w:vertAlign w:val="baseline"/>'), styles) == ["0.828.1"]
+
+
+def test_a_paragraph_style_set_raised_takes_its_runs_out_of_every_token(fidelity):
+    document = _document()
+    document.styles.element.append(_xml('<w:style w:type="paragraph" w:styleId="NoteLine"><w:name w:val="Note Line"/>'
+                                        '<w:rPr><w:vertAlign w:val="subscript"/></w:rPr></w:style>'))
+    styles = fidelity.style_marks(document)
+    for style, listed in (("NoteLine", []), ("Normal", ["0.828"])):
+        paragraph = _xml(f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>' + _run("Scored 0.828 here.") + "</w:p>")
+        assert [value for _, _, value, _ in fidelity.listed_tokens(*fidelity.inventory_reading(paragraph, styles))] == listed, style
+
+
+def test_a_raised_note_mark_in_a_docx_is_out_of_the_inventory_and_counted(fidelity, tmp_path):
+    document = _document()
+    document.paragraphs[3]._p.addnext(_xml("<w:p>" + _run("Rose to 8.") + _raised("1") + _run(" Scored 0.7531.") + _raised("2") + "</w:p>"))
+    inventory = _inventory(fidelity, tmp_path, document)
+    assert "8.1" not in _values(inventory) and "0.7531.2" not in _values(inventory) and _token(inventory, "0.7531")["form"] == "decimal"
+
+
+@pytest.mark.parametrize("mark", ["strike", "dstrike", "vanish", "specVanish", "webHidden"])
+def test_striking_or_hiding_a_figure_or_a_word_beside_it_is_drift(fidelity, mark):
+    def context(figure: str = "", word: str = "") -> tuple[list[str], str]:
+        paragraph = _xml("<w:p>" + _run("A gain of ") + _run("6.75", figure) + _run(" here", word) + _run(" today.") + "</w:p>")
+        text, flags = fidelity.inventory_reading(paragraph, {})
+        return [value for _, _, value, _ in fidelity.listed_tokens(text, flags)], fidelity.masked(text, flags)
+
+    plain, figure, word = context(), context(figure=f"<w:{mark}/>"), context(word=f"<w:{mark}/>")
+    # The figure is listed in all three (hidden and struck runs are read), and each mark gives another context.
+    assert plain[0] == figure[0] == word[0] == ["6.75"]
+    assert len({plain[1], figure[1], word[1]}) == 3 and plain[1] == "A gain of # here today."
+    # A mark switched off is no mark.
+    assert context(figure=f'<w:{mark} w:val="0"/>') == plain
+    # A figure marked in part takes the mark: only its last digit struck or hidden is drift too.
+    paragraph = _xml("<w:p>" + _run("A gain of ") + _run("6.7") + _run("5", f"<w:{mark}/>") + _run(" here") + _run(" today.") + "</w:p>")
+    text, flags = fidelity.inventory_reading(paragraph, {})
+    assert [value for _, _, value, _ in fidelity.listed_tokens(text, flags)] == ["6.75"]
+    assert fidelity.masked(text, flags) not in (plain[1], word[1])
+
+
+def test_a_struck_figure_and_a_struck_then_hidden_one_are_drift_in_the_inventory(fidelity, tmp_path):
+    def build(document):
+        document.paragraphs[3]._p.addnext(_xml("<w:p>" + _run("A gain of ") + _run("6.75") + _run(" here.") + "</w:p>"))
+
+    def mark(name: str):
+        def edit(document):
+            paragraph = next(p for p in document.paragraphs if p.text.startswith("A gain of"))
+            paragraph.runs[1]._r.get_or_add_rPr().append(_xml(f"<w:{name}></w:{name}>"))
+        return edit
+
+    before, struck = _baseline_and_edit(fidelity, tmp_path, build, mark("strike"))
+    assert _values(before) == _values(struck)
+    assert fidelity.inventory_differences(before, struck) == [f"{DOCX}:{_token(before, '6.75')['id']}", f"{DOCX}:{_token(struck, '6.75')['id']}"]
+    _, hidden = _baseline_and_edit(fidelity, tmp_path, build, mark("vanish"))
+    assert fidelity.inventory_differences(struck, hidden) == [f"{DOCX}:{_token(struck, '6.75')['id']}", f"{DOCX}:{_token(hidden, '6.75')['id']}"]
+
+
+def _shown_once(document) -> list:
+    """The body's blips whose picture part no other blip shows, in document order."""
+    blips = list(document.element.body.iter(f"{{{A_NS}}}blip"))
+    embeds = [blip.get(R_EMBED) for blip in blips]
+    parts = [str(document.part.related_parts[embed].partname) for embed in embeds]
+    return [blip for blip, part in zip(blips, parts, strict=True) if parts.count(part) == 1]
+
+
+def test_a_reordered_picture_is_drift(fidelity, tmp_path, fresh, fresh_file):
+    document = _document()
+    first, second = _shown_once(document)[:2]
+    parts = sorted(str(document.part.related_parts[blip.get(R_EMBED)].partname) for blip in (first, second))
+    embeds = first.get(R_EMBED), second.get(R_EMBED)
+    first.set(R_EMBED, embeds[1])
+    second.set(R_EMBED, embeds[0])
+    inventory = _inventory(fidelity, tmp_path, document)
+    # The same parts and hashes, as b4ed56e's unordered set saw them; only their order differs.
+    assert sorted(map(str, fresh["documents"][SYNTHESIS]["media"])) == sorted(map(str, inventory["documents"][SYNTHESIS]["media"]))
+    names = fidelity.inventory_differences(fresh, inventory)
+    # The ordered comparison names one or both (two adjacent pictures swapped pair one of them equal), and nothing else.
+    assert names and set(names) <= {f"{DOCX}:media:{part}" for part in parts}
+    assert _gate(fidelity, inventory, fresh_file)[0] == fidelity.EXIT_INVENTORY
+
+
+def test_a_picture_in_a_tracked_deletion_is_not_shown(fidelity):
+    document = _document()
+    blip = _shown_once(document)[0]
+    part = str(document.part.related_parts[blip.get(R_EMBED)].partname)
+    before = [item["part"] for item in fidelity.media_parts(document)]
+    run = next(above for above in blip.iterancestors() if above.tag == f"{{{W_NS}}}r")
+    deletion = _xml('<w:del w:id="92" w:author="fixture"></w:del>')
+    run.addprevious(deletion)
+    deletion.append(run)
+    after = [item["part"] for item in fidelity.media_parts(document)]
+    # Still hashed once, now among the parts no body picture shows (after every shown one); nothing else moves.
+    assert before.count(part) == after.count(part) == 1 and after.index(part) > before.index(part)
+    assert [name for name in before if name != part] == [name for name in after if name != part]
+
+
+def test_documents_pair_by_path_so_a_rename_with_a_value_change_names_both_paths_and_the_token(fidelity, tmp_path, fresh):
+    document = _document()
+    _replace(document.paragraphs[33], "4.74%", "4.75%")
+    edited = copy.deepcopy(_inventory(fidelity, tmp_path, document))
+    moved = next(item for item in edited["documents"] if item["path"] == OTHER_DOCX)
+    moved["path"] = f"renamed/{OTHER_DOCX}"
+    changed = list(dict.fromkeys([f"{DOCX}:{_token(fresh, '4.74%')['id']}", f"{DOCX}:{_token(edited, '4.75%')['id']}"]))
+    # b4ed56e returned ["documents"] alone here, naming no changed figure.
+    assert fidelity.inventory_differences(fresh, edited) == sorted([f"document:{OTHER_DOCX}", f"document:renamed/{OTHER_DOCX}"]) + changed
+
+
+def _register_copy(tmp_path: Path, change) -> Path:
+    register = json.loads(fidelity_register().read_text(encoding="utf-8"))
+    change(register)
+    path = tmp_path / "register.json"
+    path.write_text(json.dumps(register), encoding="utf-8")
+    return path
+
+
+def fidelity_register() -> Path:
+    return REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_register_v2.json"
+
+
+def _corrupt_zip(tmp_path: Path) -> Path:
+    data = (REPO_ROOT / DOCX).read_bytes()
+    assert data[:4] == b"PK\x03\x04"
+    path = tmp_path / "corrupt.docx"
+    path.write_bytes(b"PK\x03\x05" + data[4:])  # the central directory is intact, the first local header is not
+    return path
+
+
+def _cli_fault(name: str, fidelity, tmp_path: Path, monkeypatch, fresh) -> list[str]:
+    """The argv whose run meets the named fault, with what the fault needs set up."""
+    import subprocess
+
+    if name == "OSError":  # a missing register
+        return ["--require-zero", "--register", str(tmp_path / "missing.json")]
+    if name == "ValueError":  # a register that is not UTF-8
+        (tmp_path / "register.json").write_bytes(b"\xff\xfe{}")
+        return ["--require-zero", "--register", str(tmp_path / "register.json")]
+    if name == "KeyError":  # an entry without its location
+        return ["--require-zero", "--register", str(_register_copy(tmp_path, lambda r: r["entries"][0].pop("location")))]
+    if name == "TypeError":  # an entry whose location is not an object
+        return ["--require-zero", "--register", str(_register_copy(tmp_path, lambda r: r["entries"][0].update(location=5)))]
+    if name == "AttributeError":  # an entry that is not an object
+        return ["--require-zero", "--register", str(_register_copy(tmp_path, lambda r: r["entries"].append(5)))]
+    if name == "SubprocessError":  # git timing out while the gate reads its base
+        real = subprocess.run
+
+        def run(args, **kwargs):
+            if list(args[:2]) == ["git", "rev-parse"]:
+                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+            return real(args, **kwargs)
+
+        monkeypatch.setattr(fidelity, "compute_inventory", lambda **kwargs: fresh)
+        monkeypatch.setattr(subprocess, "run", run)
+        return ["--require-inventory-current", "--base-ref", "HEAD"]
+    real_compute = fidelity.compute
+    if name == "BadZipFile":
+        path = _corrupt_zip(tmp_path)
+    elif name == "PackageNotFoundError":
+        path = tmp_path / "not-a-docx.docx"
+        path.write_text("plain text", encoding="utf-8")
+    else:  # XMLSyntaxError: a DOCX whose main part is not XML
+        import zipfile
+
+        path = tmp_path / "broken.docx"
+        with zipfile.ZipFile(REPO_ROOT / DOCX) as source, zipfile.ZipFile(path, "w") as target:
+            for item in source.infolist():
+                target.writestr(item, b"<w:document" if item.filename == "word/document.xml" else source.read(item))
+    monkeypatch.setattr(fidelity, "compute", lambda **kwargs: real_compute(docx_paths={DOCX: path}, **kwargs))
+    return ["--require-zero"]
+
+
+# Each class main maps to exit 2 (D4-05), and the class of the fault its case raises.
+CLI_FAULTS = {"OSError": "FileNotFoundError", "ValueError": "UnicodeDecodeError", "KeyError": "KeyError", "TypeError": "TypeError",
+              "AttributeError": "AttributeError", "SubprocessError": "TimeoutExpired", "BadZipFile": "BadZipFile",
+              "PackageNotFoundError": "PackageNotFoundError", "XMLSyntaxError": "XMLSyntaxError"}
+
+
+@pytest.mark.parametrize("name", list(CLI_FAULTS))
+def test_any_other_fault_of_the_cli_is_exit_2_with_one_line(fidelity, tmp_path, monkeypatch, capsys, fresh, name):
+    argv = _cli_fault(name, fidelity, tmp_path, monkeypatch, fresh)
+    capsys.readouterr()
+    assert fidelity.main(argv) == fidelity.EXIT_USAGE, name
+    captured = capsys.readouterr()
+    lines = captured.err.strip().splitlines()
+    # b4ed56e let each escape: a traceback and exit 1, which is also --check's "differs" code.
+    assert len(lines) == 1 and lines[0].startswith(f"source fidelity: {CLI_FAULTS[name]}") and "Traceback" not in captured.err, captured.err
+
+
+def test_git_lists_the_docx_once_per_root_nul_separated_with_a_timeout(fidelity, tmp_path, monkeypatch, capsys):
+    import os
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    (tmp_path / "gitconfig").write_text("", encoding="utf-8")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update({"GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"})
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)
+    name = "caf\u00e9 notes, v2.docx"  # a space, a comma and a non-ASCII letter: git quotes it without -z
+    (repo / name).write_bytes(b"x")
+    (repo / "sub" / "b.docx").write_bytes(b"y")
+    (repo / "c.txt").write_bytes(b"z")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
+    real, calls = subprocess.run, []
+
+    def counting(args, **kwargs):
+        calls.append((list(args), kwargs.get("timeout")))
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", counting)
+    assert fidelity.tracked_docx(repo) == sorted([name, "sub/b.docx"]) == fidelity.tracked_docx(repo)
+    assert calls == [(["git", "ls-files", "-z", "--", "*.docx"], 120)]  # once per root
+
+    def raising(error):
+        def run(args, **kwargs):
+            raise error(args, kwargs["timeout"]) if error is subprocess.TimeoutExpired else error(2, "not found")
+        return run
+
+    for error, message in ((subprocess.TimeoutExpired, "timed out after 120 s"), (FileNotFoundError, "could not run")):
+        monkeypatch.setattr(subprocess, "run", raising(error))
+        with pytest.raises(fidelity.FidelityError, match=message):
+            fidelity.tracked_docx(tmp_path / message.replace(" ", "-"))
+    # From the CLI, with the repository's own listing not yet cached: exit 2, never a traceback.
+    monkeypatch.setattr(fidelity, "_TRACKED", {})
+    monkeypatch.setattr(subprocess, "run", raising(subprocess.TimeoutExpired))
+    capsys.readouterr()
+    assert fidelity.main(["--require-inventory-current"]) == fidelity.EXIT_USAGE
+    assert capsys.readouterr().err.strip() == "source fidelity: git ls-files timed out after 120 s"
+
+
 # ============================================================================================ C8: the content gates in CI
 # E25 and plan L (L1790): the three content gates are required steps of the api-and-evaluation job, in order, each naming
-# its v2 paths. What this proves: the mechanism runs on every pull request. What it cannot prove: AC-11-3 (Q-11 is open);
-# on a push to main the append-only comparison is main with itself (vacuous), so the pull-request run is the evidence.
+# its v2 paths. What this proves: the mechanism runs on every pull request, against the base its event names (D4-01). What
+# it cannot prove: AC-11-3 (Q-11 is open), or that GitHub fills the event fields (the CI run is the evidence).
 
 CHECK_STEP = ("python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json "
               "--register docs/evaluation/phase11/source_fidelity_register_v2.json")
 INVENTORY_STEP = ("python scripts/check_source_fidelity.py --require-inventory-current "
-                  "--inventory docs/evaluation/phase11/numeric_inventory_v1.json --base-ref FETCH_HEAD")
+                  '--inventory docs/evaluation/phase11/numeric_inventory_v1.json "${BASE_ARGS[@]}"')
 ZERO_STEP = "python scripts/check_source_fidelity.py --require-zero --register docs/evaluation/phase11/source_fidelity_register_v2.json"
 CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 
-def _ci_steps() -> list[dict]:
+def _yaml(path: Path) -> dict:
     import yaml
 
-    return yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["api-and-evaluation"]["steps"]
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _ci_steps() -> list[dict]:
+    return _yaml(CI)["jobs"]["api-and-evaluation"]["steps"]
 
 
 def _step_index(steps: list[dict], command: str) -> int:
@@ -906,7 +1229,7 @@ def test_ci_runs_the_three_fidelity_gates_in_order_with_v2_paths():
     assert text.count("check_source_fidelity.py") == 3 and "phase7/source_fidelity_report_v1.json" not in text
     # Each new step's comment block begins "# Phase 11 (content):" (fence 7).
     lines = text.splitlines()
-    env = [i for i, line in enumerate(lines) if line == "      - env:" and INVENTORY_STEP in "\n".join(lines[i:i + 5])]
+    env = [i for i, line in enumerate(lines) if line == "      - env:" and INVENTORY_STEP in "\n".join(lines[i:i + 10])]
     zero_line = [i for i, line in enumerate(lines) if line == "      - run: " + ZERO_STEP]
     assert len(env) == 1 and len(zero_line) == 1
     for index in (env[0], zero_line[0]):
@@ -914,11 +1237,58 @@ def test_ci_runs_the_three_fidelity_gates_in_order_with_v2_paths():
         assert comment and comment[0].startswith("# Phase 11 (content):"), comment
 
 
-def test_the_inventory_step_fetches_its_own_base_first():
+def test_the_inventory_step_compares_with_the_base_its_event_names():
+    # D4-01: a pull request's base commit, the commit before a push to main (none or all zeros: no comparison), main's tip
+    # on any other push; fetched by commit before the gate. No new permission, action or secret; the event values reach the
+    # script through the environment only.
     steps = _ci_steps()
     step = steps[_step_index(steps, INVENTORY_STEP)]
-    assert step["env"] == {"BASE_REF": "${{ github.base_ref || 'main' }}"}
-    assert step["run"].splitlines() == ['git fetch --no-tags --depth=1 origin "$BASE_REF"', INVENTORY_STEP]
+    assert step["env"] == {"EVENT": "${{ github.event_name }}", "GIT_REF": "${{ github.ref }}",
+                           "PR_BASE_SHA": "${{ github.event.pull_request.base.sha }}", "PUSH_BEFORE_SHA": "${{ github.event.before }}"}
+    assert set(step) == {"env", "run"} and "${{" not in step["run"]
+    assert step["run"].splitlines() == [
+        'case "$EVENT:$GIT_REF" in pull_request:*) BASE="$PR_BASE_SHA" ;; push:refs/heads/main) BASE="$PUSH_BEFORE_SHA" ;; *) BASE=main ;; esac',
+        "BASE_ARGS=()",
+        'case "$BASE" in ""|0000000000000000000000000000000000000000) ;; *) git fetch --no-tags --depth=1 origin "$BASE"; '
+        "BASE_ARGS=(--base-ref FETCH_HEAD) ;; esac",
+        INVENTORY_STEP]
+    workflow = _yaml(CI)
+    assert workflow["permissions"] == {"contents": "read"} and "permissions" not in workflow["jobs"]["api-and-evaluation"]
+
+
+# (event, ref, pull request base sha, push "before" sha, the base fetched or None). D4-01.
+BASE_CASES = {
+    "a pull request: its base commit": ("pull_request", "refs/pull/75/merge", "1" * 40, "", "1" * 40),
+    "a push to main: the commit before it": ("push", "refs/heads/main", "", "2" * 40, "2" * 40),
+    "the first push to main: no comparison": ("push", "refs/heads/main", "", "0" * 40, None),
+    "a push to main without a before: no comparison": ("push", "refs/heads/main", "", "", None),
+    "a push to another branch: main's tip": ("push", "refs/heads/phase11/x", "", "2" * 40, "main"),
+    "another event: main's tip": ("workflow_dispatch", "refs/heads/main", "", "", "main"),
+}
+
+
+@pytest.mark.parametrize("name", list(BASE_CASES))
+def test_the_inventory_step_fetches_the_base_its_event_names_under_bash(name):
+    # The step's own run, under the bash options GitHub uses, with git and python as functions that print their call.
+    import os
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("no bash on this host; CI runs the step under bash")
+    event, ref, pr_base, before, base = BASE_CASES[name]
+    steps = _ci_steps()
+    run = steps[_step_index(steps, INVENTORY_STEP)]["run"]
+    stubs = 'git() { echo "git $*"; }\npython() { echo "python $*"; }\n'
+    env = {**os.environ, "EVENT": event, "GIT_REF": ref, "PR_BASE_SHA": pr_base, "PUSH_BEFORE_SHA": before}
+    done = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", stubs + run], env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    gate = ("python scripts/check_source_fidelity.py --require-inventory-current "
+            "--inventory docs/evaluation/phase11/numeric_inventory_v1.json")
+    expected = [gate] if base is None else [f"git fetch --no-tags --depth=1 origin {base}", gate + " --base-ref FETCH_HEAD"]
+    assert done.stdout.splitlines() == expected
 
 
 def test_the_report_keeps_ac_11_3_pending_with_q11_open(fidelity):
@@ -930,7 +1300,8 @@ def test_the_report_keeps_ac_11_3_pending_with_q11_open(fidelity):
     text = " ".join(" ".join(line.strip().removeprefix("#") for line in CI.read_text(encoding="utf-8").splitlines()).split())
     assert "--require-zero (exit 7 on a mismatch) proves the registered entries only" in text
     assert "so AC-11-3 stays pending (DI-105, DI-179)" in text
-    assert "On a push to main the base is main itself, so the append-only comparison is vacuous there" in text
+    assert "a push to main, the commit before the push (github.event.before;" in text  # D4-01
+    assert "any other push, main's tip, so a branch behind main can fail, and the message says so" in text
     for path in (REPO_ROOT / "docs" / "evaluation" / "phase11").glob("*"):
         flat = " ".join(path.read_text(encoding="utf-8").split())
         assert '"ac_11_3": "met"' not in flat and "AC-11-3 is met" not in flat and "AC-11-3 passed" not in flat, path.name
@@ -1146,4 +1517,5 @@ def test_the_strategy_names_every_11b_test_and_mutation_check():
         assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
     mutations = section.split("**Mutation checks of slice 11-B**", 1)[1]
     commits = re.findall(r"^\| (C\d+|R75-\d\d|D\d-\d\d) \|", mutations, flags=re.MULTILINE)
-    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02", "D2-01"], commits
+    assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02", "D2-01",
+                       "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08"], commits

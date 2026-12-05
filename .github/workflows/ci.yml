@@ -108,13 +108,21 @@ jobs:
       - run: python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json --register docs/evaluation/phase11/source_fidelity_register_v2.json
       # Phase 11 (content): the numeric inventory gate (design E11, PD-100, PD-101). Exit 8 when a listed DOCX figure, its
       # context, its order or an image differs from the committed inventory, or when the inventory is not append-only against
-      # the base branch, fetched here by name and read with git show; exit 2 for a part or element it cannot read. On a push
-      # to main the base is main itself, so the append-only comparison is vacuous there: the pull-request run is the evidence.
+      # its base, fetched here by commit and read with git show; exit 2 for a part or element it cannot read. The base
+      # (D4-01): a pull request's base commit (github.event.pull_request.base.sha), so a re-run compares what its merge ref
+      # compares; a push to main, the commit before the push (github.event.before; a new branch's all-zero one, or none,
+      # skips the append-only comparison); any other push, main's tip, so a branch behind main can fail, and the message
+      # says so. The event values reach the script as environment variables only.
       - env:
-          BASE_REF: ${{ github.base_ref || 'main' }}
+          EVENT: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
-          python scripts/check_source_fidelity.py --require-inventory-current --inventory docs/evaluation/phase11/numeric_inventory_v1.json --base-ref FETCH_HEAD
+          case "$EVENT:$GIT_REF" in pull_request:*) BASE="$PR_BASE_SHA" ;; push:refs/heads/main) BASE="$PUSH_BEFORE_SHA" ;; *) BASE=main ;; esac
+          BASE_ARGS=()
+          case "$BASE" in ""|0000000000000000000000000000000000000000) ;; *) git fetch --no-tags --depth=1 origin "$BASE"; BASE_ARGS=(--base-ref FETCH_HEAD) ;; esac
+          python scripts/check_source_fidelity.py --require-inventory-current --inventory docs/evaluation/phase11/numeric_inventory_v1.json "${BASE_ARGS[@]}"
       # Phase 11 (content): --require-zero (exit 7 on a mismatch) proves the registered entries only. Q-11 (other DOCX-source
       # discrepancies) is open and nearly every inventoried figure is unverified, so AC-11-3 stays pending (DI-105, DI-179).
       - run: python scripts/check_source_fidelity.py --require-zero --register docs/evaluation/phase11/source_fidelity_register_v2.json
