@@ -2783,23 +2783,25 @@ def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays(
         monkeypatch, caplog, route, question):
-    """The switch contains new submissions only (R74-01). With paid-request protection on, a retry of a submission
-    completed before the switch, with the same key, is answered from its stored record before the tutor runs: the
-    original body byte for byte (a Claude answer stays labelled as one) and marked replayed, with no new call, no
-    claude_tutor.call line, no spend, no new attempt (so no new counted turn) and no new accounting movement. A new
-    submission under the switch still gets the contained answer."""
+    """The switch does not reach a stored answer (R74-01). With paid-request protection on, a retry of a submission
+    completed before the switch, with the same key, is answered from its stored record and never reaches the tutor
+    (no learner record or thread turn is written): the original body byte for byte (a Claude answer stays labelled as
+    one) and marked replayed, with no new call, no claude_tutor.call line, no spend, no new attempt (so no new counted
+    turn) and no new accounting movement. A new submission under the switch still gets the contained answer."""
     from sqlalchemy import func, select
     from test_provider_attempts import _test_dispatch_policy, attempt_record, submission_key
 
     from app.core.db import SessionLocal
-    from app.db_models import TutorProviderAccountingMovement, TutorProviderAttempt, TutorProviderDispatchPolicy, UserAccount
+    from app.db_models import (QAInteraction, TutorProviderAccountingMovement, TutorProviderAttempt,
+                               TutorProviderDispatchPolicy, UserAccount)
     from app.services import provider_attempts
     from app.services.turn_idempotency import REPLAYED_HEADER
 
     def rows():
+        """Attempts and accounting movements, and what a delivered turn writes: the learner record and the thread turn."""
         with SessionLocal() as db:
-            return (db.scalar(select(func.count()).select_from(TutorProviderAttempt)),
-                    db.scalar(select(func.count()).select_from(TutorProviderAccountingMovement)))
+            return tuple(db.scalar(select(func.count()).select_from(table))
+                         for table in (TutorProviderAttempt, TutorProviderAccountingMovement, QAInteraction, TutorTurn))
 
     _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(days=3))
     monkeypatch.setattr(provider_attempts, "_cutover_observed", False)
@@ -2827,11 +2829,12 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
         with caplog.at_level(logging.INFO, logger="qcai.gateway"):
             caplog.clear()  # the original's own call line
             replay = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": key})
-        assert len(api.client.calls) == 1 and _call_lines(caplog) == []  # nothing reached the tutor or the provider
+        assert len(api.client.calls) == 1 and _call_lines(caplog) == []  # nothing reached the provider
         assert replay.status_code == 200 and replay.content == original.content
         assert replay.headers["x-assistant-provider"] == "anthropic" and replay.headers[REPLAYED_HEADER] == "true"
         assert budget.snapshot()["spent_today"] == spent
-        assert attempt_record(key) == completed and rows() == counts
+        assert attempt_record(key) == completed
+        assert rows() == counts  # no attempt, accounting movement, learner record or thread turn was written
 
         fresh = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": submission_key()})
         assert fresh.status_code == 200 and fresh.headers["x-assistant-provider"] == "none" and len(api.client.calls) == 1

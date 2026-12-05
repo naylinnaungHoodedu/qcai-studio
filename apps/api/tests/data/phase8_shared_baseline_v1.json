@@ -5380,7 +5380,7 @@
       "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "f2040381a578716475917e7bcd87ae8825d53fc0da51cb87045663d50e52cfab",
       "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "32b504a3212088ca18af9d3e56c0a4d8933a3d9d2645b1bbe3e497285cd3a8ad",
       "test_with_the_retrieval_switch_set_health_still_reports_the_grounded_mode": "0dabb3a7ec52722633b4d040edb2c70aadf282daa7c07fcfcadb0be9aac2f21e",
-      "test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays": "497e8918407e2667cd09d551a963e28d5c4aae1a07656f181242a46ced24ee8f"
+      "test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays": "17957fa06f4ce7307968d07c04457260ea63d2a1ef0b18921152e96814d69fc2"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
