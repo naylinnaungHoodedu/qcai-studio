@@ -641,3 +641,90 @@ export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [] } = 
   }
   return { ok: failures.length === 0, failures };
 }
+
+// --- The vitals check (plan C4; design E6a; PD-109, PD-113) -----------------------------------------------------------
+
+// The strict sample's fields, as lib/web-vitals.ts builds them; the navigation types the client never sends.
+export const STRICT_VITAL_FIELDS = Object.freeze([
+  "build_sha", "connection_type", "delta", "form_factor", "metric_id", "metric_name", "navigation_type", "path", "rating", "route", "value",
+]);
+export const DROPPED_NAVIGATION_TYPES = Object.freeze(["soft-navigation", "back-forward-cache"]);
+export const VITALS_DOCUMENTS = Object.freeze(["A", "B"]);
+
+/**
+ * The browser check of the reporter: document A (hard load, two in-app navigations, hide, show, interaction, hide) and
+ * document B (hard load, hide, show, layout shift, resize across 768 px, hide). Every sample has exactly the strict
+ * fields, the audited build, the document's route template as route and path, the form factor of the load, a navigation
+ * type that is a document load, and an API answer of 2xx; each metric has one id per document; in A both navigations
+ * stayed in the document; in B CLS is sent again with a larger value after the resize.
+ * @param {any[]} documents
+ * @param {{ commit: string, route: string, formFactor: string }} expected
+ */
+export function judgeVitalsCheck(documents, { commit, route, formFactor }) {
+  const failures = [];
+  for (const name of VITALS_DOCUMENTS) {
+    const document = documents.find((item) => item.name === name);
+    if (!document) {
+      failures.push(`document ${name}: missing`);
+      continue;
+    }
+    if (!document.rendered?.ok) {
+      failures.push(`document ${name}: the page did not render as expected (${(document.rendered?.problems ?? []).join("; ")})`);
+      continue;
+    }
+    const samples = Array.isArray(document.samples) ? document.samples : [];
+    if (samples.length === 0) {
+      failures.push(`document ${name}: no sample was sent`);
+      continue;
+    }
+    const ids = new Map();
+    samples.forEach((sample, index) => {
+      const body = sample.body && typeof sample.body === "object" ? sample.body : {};
+      const label = `document ${name}: sample ${index + 1} (${body.metric_name ?? "?"})`;
+      if (JSON.stringify(Object.keys(body).sort()) !== JSON.stringify(STRICT_VITAL_FIELDS)) {
+        failures.push(`${label}: its fields are not the strict set`);
+      }
+      if (body.build_sha !== commit) {
+        failures.push(`${label}: build ${body.build_sha} is not the audited ${commit}`);
+      }
+      if (body.route !== route || body.path !== route) {
+        failures.push(`${label}: route ${body.route} and path ${body.path}, expected ${route} for both`);
+      }
+      if (body.form_factor !== formFactor) {
+        failures.push(`${label}: form factor ${body.form_factor}, expected the load's ${formFactor}`);
+      }
+      if (DROPPED_NAVIGATION_TYPES.includes(body.navigation_type)) {
+        failures.push(`${label}: navigation type ${body.navigation_type} is not a document load`);
+      }
+      if (!(typeof sample.status === "number" && sample.status >= 200 && sample.status < 300)) {
+        failures.push(`${label}: the API answered ${sample.status}`);
+      }
+      const seen = ids.get(body.metric_name) ?? new Set();
+      seen.add(body.metric_id);
+      ids.set(body.metric_name, seen);
+    });
+    for (const [metricName, seen] of ids) {
+      if (seen.size !== 1) {
+        failures.push(`document ${name}: ${metricName} was sent under ${seen.size} ids`);
+      }
+    }
+    const steps = Array.isArray(document.steps) ? document.steps : [];
+    if (name === "A") {
+      const soft = steps.filter((step) => step.step === "soft navigation");
+      if (soft.length !== 2 || !soft.every((step) => step.soft === true)) {
+        failures.push("document A: the two in-app navigations did not both stay in the document");
+      }
+    } else {
+      const cls = samples.filter((sample) => sample.body?.metric_name === "CLS");
+      if (cls.length < 2) {
+        failures.push(`document B: CLS was sent ${cls.length} time(s); the shift before the last hide must be sent again`);
+      } else if (!(cls[cls.length - 1].body.value > cls[0].body.value)) {
+        failures.push("document B: the CLS sent last is not larger than the first");
+      }
+      if (!steps.some((step) => step.step === "resize" && step.width >= 768 && step.sameDocument === true)) {
+        failures.push("document B: no resize across 768 px within the document");
+      }
+    }
+  }
+  return { ok: failures.length === 0, failures };
+}

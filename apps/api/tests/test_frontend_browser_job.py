@@ -1,8 +1,8 @@
 """Phase 11 slice 11-C (design E8-E10, plan C3): the frontend-browser CI job, read from ci.yml.
 
-The job builds the frontend as the image ships it, starts it and a local API, and runs the four browser runners of
-apps/frontend/scripts (Lighthouse metrics, the user flow, axe, the scripted keyboard walk) in two matrix parts. It is
-not a required check. These tests read the workflow and the runner sources only: no workflow runs, no browser starts and
+The job builds the frontend as the image ships it, starts it and a local API, and runs the five browser runners of
+apps/frontend/scripts (Lighthouse metrics, the user flow and the web-vitals check (plan C4); axe and the scripted
+keyboard walk) in two matrix parts. It is not a required check. These tests read the workflow and the runner sources only: no workflow runs, no browser starts and
 no network is used.
 """
 
@@ -27,12 +27,13 @@ API_BASE = "http://127.0.0.1:8000"
 SITE = "http://localhost:3000"
 OUT = '"$RUNNER_TEMP/browser-audit"'
 REQUIRED = ("api-and-evaluation", "api-postgres", "frontend")
-# The four runners, by the npm script each audit step calls, and the part that runs it.
+# The five runners, by the npm script each audit step calls, and the part that runs it.
 RUNNER_SCRIPTS = {
     "test:lighthouse": ("lab", "run-lighthouse-audit.mjs"),
     "test:flow": ("lab", "run-lighthouse-flow.mjs"),
     "test:axe": ("a11y", "run-axe-audit.mjs"),
     "test:keyboard": ("a11y", "run-keyboard-walk.mjs"),
+    "test:vitals": ("lab", "run-vitals-check.mjs"),
 }
 # The audit-only limits (plan C3): the per-address limits of the API settings a CI client would meet (F25).
 AUDIT_LIMITS = {
@@ -59,8 +60,8 @@ def _runs(job: dict | None = None) -> list[str]:
 
 
 def _audit_steps(job: dict | None = None) -> list[dict]:
-    """The steps that call one of the four runner scripts (each through npm run)."""
-    return [step for step in _steps(job) if re.match(r"npm run test:(?:lighthouse|flow|axe|keyboard)\b", str(step.get("run", "")))]
+    """The steps that call one of the five runner scripts (each through npm run)."""
+    return [step for step in _steps(job) if re.match(r"npm run test:(?:lighthouse|flow|axe|keyboard|vitals)\b", str(step.get("run", "")))]
 
 
 def _build_step(job: dict | None = None) -> dict:
@@ -118,7 +119,7 @@ def test_the_build_id_is_ci_and_the_head_commit():
 
 
 def test_every_browser_command_carries_the_resolver_rule():
-    # No step starts a browser itself; each audit step is one of the four runner scripts, and every runner launches
+    # No step starts a browser itself; each audit step is one of the five runner scripts, and every runner launches
     # Chrome through audit-browser.mjs, whose one launch passes CHROME_FLAGS, which carry the resolver rule (E9).
     for run in _runs():
         assert not re.search(r"\b(?:google-chrome|chromium|chrome-launcher|npx)\b|node_modules/\.bin", run), run
@@ -244,6 +245,6 @@ def test_every_audit_is_report_only_until_the_gate_commit():
     # Report-only (plan C3): a finding is recorded and the step passes; only a usage or start-up error (exit 2) fails it.
     # The gate commit (plan C10) removes the flag and this test with it.
     audits = _audit_steps()
-    assert len(audits) == 4
+    assert len(audits) == 5
     for step in audits:
         assert shlex.split(str(step["run"]).replace('"$RUNNER_TEMP/browser-audit"', "OUT").replace('"ci-$HEAD_SHA"', "ci-HEAD"))[-1] == "--report-only"

@@ -9,12 +9,14 @@ import {
   ALLOWED_FLOW_SKIPS,
   CHROME_FLAGS,
   checkRendered,
+  DROPPED_NAVIGATION_TYPES,
   expectedFlowSteps,
   FLOW_STEPS,
   inDigestScope,
   judgeFlow,
   judgeKeyboardWalk,
   judgeMetrics,
+  judgeVitalsCheck,
   median,
   parseAuditArgs,
   PRESETS,
@@ -23,9 +25,11 @@ import {
   requireLocalBase,
   routeListProblems,
   sourceDigest,
+  STRICT_VITAL_FIELDS,
   summarizeAxe,
   summarizeLighthouse,
   takeFlag,
+  VITALS_DOCUMENTS,
   writeReport,
 } from "../scripts/audit-lib.mjs";
 import {
@@ -41,8 +45,9 @@ import {
   unservedRoutes,
   VIEWPORTS,
 } from "../scripts/a11y-routes.mjs";
+import { buildVitalPayload, DROPPED_NAVIGATION_TYPES as CLIENT_DROPPED_NAVIGATION_TYPES } from "../src/lib/web-vitals";
 
-// Phase 11 slice 11-C (plan C1, C2): the declared audit packages, the one route list, the pure audit library and the
+// Phase 11 slice 11-C (plan C1, C2, C4): the declared audit packages, the one route list, the pure audit library and the
 // source contracts of the browser runners.
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -354,7 +359,7 @@ test("declared versions equal the lock and are exact", () => {
 // --- Plan C2: the runners ----------------------------------------------------------------------------------------------
 
 const SCRIPTS = resolve(FRONTEND, "scripts");
-const RUNNERS = ["run-axe-audit.mjs", "run-lighthouse-audit.mjs", "run-lighthouse-flow.mjs", "run-keyboard-walk.mjs"];
+const RUNNERS = ["run-axe-audit.mjs", "run-lighthouse-audit.mjs", "run-lighthouse-flow.mjs", "run-keyboard-walk.mjs", "run-vitals-check.mjs"];
 const BROWSER_FILES = ["audit-browser.mjs", ...RUNNERS];
 
 // Read with LF line ends, as the runner checks them on any checkout (a Windows checkout may hold CRLF).
@@ -650,4 +655,109 @@ test("every record names its tool, commit, date, browser, environment, digest no
     assert.match(source, /process\.exit\((?:summary\.ok|ok) \|\| options\.reportOnly \? 0 : 1\)/, name);
     assert.match(source, /await checkApiSlugs\(options\.api, API_SLUGS\)/, name);
   }
+});
+
+// --- Plan C4: the browser check of the strict web-vitals reporter -----------------------------------------------------
+
+const VITALS_ROUTE = "/lessons/[slug]";
+
+type VitalsDocument = {
+  name: string; rendered: { ok: boolean; problems: string[] }; steps: { step: string; soft?: boolean; width?: number; sameDocument?: boolean }[];
+  samples: { body: Record<string, unknown>; status: number | null }[];
+};
+
+function vitalSample(name: string, id: string, value: number, overrides: Record<string, unknown> = {}, status: number | null = 200) {
+  return {
+    body: {
+      metric_id: id, metric_name: name, path: VITALS_ROUTE, route: VITALS_ROUTE, build_sha: COMMIT, form_factor: "mobile", value, delta: value,
+      rating: "good", navigation_type: "navigate", connection_type: "4g", ...overrides,
+    },
+    status,
+  };
+}
+
+function vitalsDocuments(change: (document: VitalsDocument) => VitalsDocument = (document) => document): VitalsDocument[] {
+  const rendered = { ok: true, problems: [] };
+  const a: VitalsDocument = {
+    name: "A", rendered,
+    steps: [{ step: "soft navigation", soft: true }, { step: "soft navigation", soft: true }, { step: "hide" }, { step: "show" }, { step: "interaction" }, { step: "hide" }],
+    samples: [vitalSample("TTFB", "a-ttfb", 120.4), vitalSample("FCP", "a-fcp", 812), vitalSample("LCP", "a-lcp", 1250), vitalSample("CLS", "a-cls", 0.01)],
+  };
+  const b: VitalsDocument = {
+    name: "B", rendered,
+    steps: [{ step: "hide" }, { step: "show" }, { step: "layout shift" }, { step: "resize", width: 1366, sameDocument: true }, { step: "hide" }],
+    samples: [vitalSample("TTFB", "b-ttfb", 110), vitalSample("CLS", "b-cls", 0), vitalSample("CLS", "b-cls", 0.18, { delta: 0.18 })],
+  };
+  return [a, b].map(change);
+}
+
+function judgeVitals(change?: (document: VitalsDocument) => VitalsDocument) {
+  return judgeVitalsCheck(vitalsDocuments(change), { commit: COMMIT, route: VITALS_ROUTE, formFactor: "mobile" });
+}
+
+test("the vitals check judges the strict fields, one id per metric, document loads only, and CLS re-sent in the load's cell", () => {
+  assert.equal(JSON.parse(readFileSync(resolve(FRONTEND, "package.json"), "utf8")).scripts["test:vitals"], "node ./scripts/run-vitals-check.mjs");
+  assert.deepEqual([...VITALS_DOCUMENTS], ["A", "B"]);
+  // The check's field set and dropped navigation types are the client's (lib/web-vitals.ts).
+  const built = buildVitalPayload({ id: "v5-1", name: "CLS", value: 0.01, delta: 0.01, rating: "good", navigationType: "navigate" },
+    { build: COMMIT, route: "/lessons/[slug]", formFactor: "mobile" }, "4g");
+  assert.deepEqual(Object.keys(built ?? {}).sort(), [...STRICT_VITAL_FIELDS]);
+  assert.deepEqual([...DROPPED_NAVIGATION_TYPES], [...CLIENT_DROPPED_NAVIGATION_TYPES]);
+  const fine = judgeVitals();
+  assert.equal(fine.ok, true, fine.failures.join("; "));
+  const onlyA = (change: (document: VitalsDocument) => VitalsDocument) => (document: VitalsDocument) => (document.name === "A" ? change(document) : document);
+  const onlyB = (change: (document: VitalsDocument) => VitalsDocument) => (document: VitalsDocument) => (document.name === "B" ? change(document) : document);
+  const withSample = (sample: ReturnType<typeof vitalSample>) => (document: VitalsDocument) => ({ ...document, samples: [...document.samples, sample] });
+  const cases: [string, (document: VitalsDocument) => VitalsDocument, string[]][] = [
+    ["a soft-navigation sample", onlyA(withSample(vitalSample("LCP", "a-lcp", 300, { navigation_type: "soft-navigation" }))),
+      ["document A: sample 5 (LCP): navigation type soft-navigation is not a document load"]],
+    ["a back-forward-cache sample", onlyB(withSample(vitalSample("TTFB", "b-ttfb", 5, { navigation_type: "back-forward-cache" }))),
+      ["document B: sample 4 (TTFB): navigation type back-forward-cache is not a document load"]],
+    ["a second id for one metric", onlyA(withSample(vitalSample("CLS", "a-cls-2", 0.02))), ["document A: CLS was sent under 2 ids"]],
+    ["the form factor recomputed after the resize", onlyB((document) => ({ ...document,
+      samples: [...document.samples.slice(0, 2), vitalSample("CLS", "b-cls", 0.18, { form_factor: "desktop" })] })),
+      ["document B: sample 3 (CLS): form factor desktop, expected the load's mobile"]],
+    ["the raw path", onlyA(withSample(vitalSample("INP", "a-inp", 48, { path: "/lessons/nisq-reality-overview" }))),
+      ["document A: sample 5 (INP): route /lessons/[slug] and path /lessons/nisq-reality-overview, expected /lessons/[slug] for both"]],
+    ["an unknown build", onlyA(withSample(vitalSample("INP", "a-inp", 48, { build_sha: "unknown" }))),
+      [`document A: sample 5 (INP): build unknown is not the audited ${COMMIT}`]],
+    ["a refused sample", onlyA(withSample(vitalSample("INP", "a-inp", 48, {}, 422))), ["document A: sample 5 (INP): the API answered 422"]],
+    ["an unanswered sample", onlyA(withSample(vitalSample("INP", "a-inp", 48, {}, null))), ["document A: sample 5 (INP): the API answered null"]],
+    ["a user-agent field", onlyA(withSample(vitalSample("INP", "a-inp", 48, { user_agent: "x" }))),
+      ["document A: sample 5 (INP): its fields are not the strict set"]],
+    ["CLS not re-sent", onlyB((document) => ({ ...document, samples: document.samples.slice(0, 2) })),
+      ["document B: CLS was sent 1 time(s); the shift before the last hide must be sent again"]],
+    ["CLS not larger", onlyB((document) => ({ ...document, samples: [...document.samples.slice(0, 2), vitalSample("CLS", "b-cls", 0)] })),
+      ["document B: the CLS sent last is not larger than the first"]],
+    ["no resize across 768 px", onlyB((document) => ({ ...document, steps: document.steps.filter((step) => step.step !== "resize") })),
+      ["document B: no resize across 768 px within the document"]],
+    ["a resize that reloaded the page", onlyB((document) => ({ ...document,
+      steps: document.steps.map((step) => (step.step === "resize" ? { ...step, sameDocument: false } : step)) })),
+      ["document B: no resize across 768 px within the document"]],
+    ["a hard navigation", onlyA((document) => ({ ...document, steps: [{ step: "soft navigation", soft: false }, ...document.steps.slice(1)] })),
+      ["document A: the two in-app navigations did not both stay in the document"]],
+    ["no sample", onlyA((document) => ({ ...document, samples: [] })), ["document A: no sample was sent"]],
+    ["not rendered", onlyB((document) => ({ ...document, rendered: { ok: false, problems: ["status 500, expected 200"] } })),
+      ["document B: the page did not render as expected (status 500, expected 200)"]],
+  ];
+  for (const [label, change, failures] of cases) {
+    assert.deepEqual(judgeVitals(change).failures, failures, label);
+  }
+  assert.deepEqual(judgeVitalsCheck(vitalsDocuments().slice(0, 1), { commit: COMMIT, route: VITALS_ROUTE, formFactor: "mobile" }).failures,
+    ["document B: missing"]);
+});
+
+test("the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover", () => {
+  const source = scriptSource("run-vitals-check.mjs");
+  assert.match(source, /^const VITALS_ROUTE = "\/lessons\/\[slug\]";$/m);
+  assert.match(source, /await page\.setViewport\(\{ \.\.\.VIEWPORTS\.phone \}\);/);
+  // The resize changes the size only (a changed isMobile or hasTouch would reload the page and end the document).
+  assert.match(source, /await opened\.page\.setViewport\(\{ \.\.\.VIEWPORTS\.phone, width: VIEWPORTS\.desktop\.width, height: VIEWPORTS\.desktop\.height \}\);/);
+  assert.ok(VIEWPORTS.phone.width < 768 && VIEWPORTS.desktop.width >= 768);
+  assert.match(source, /judgeVitalsCheck\(documents, \{ commit: options\.commit, route: VITALS_ROUTE, formFactor: "mobile" \}\)/);
+  assert.match(source, /writeReport\(options\.out, "vitals-check\.json", record\)/);
+  assert.match(source, /hide and show are a simulated visibilitychange/);
+  assert.match(source, /a scripted check is never AC-11-1 evidence/);
+  // Samples reach the CI API; the check intercepts nothing.
+  assert.doesNotMatch(source, /setRequestInterception|request\.respond|request\.abort/);
 });

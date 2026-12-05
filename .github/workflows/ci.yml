@@ -327,7 +327,8 @@ jobs:
   # part builds the frontend as the image ships it (the standalone server, with the public and static files copied as
   # the Dockerfile copies them) against a local API on a temporary SQLite file with development settings, and audits it
   # at http://localhost:3000 with the runner image's Chrome, whose version every report records (PD-112). Part lab runs
-  # the Lighthouse metrics mode (7 pages, 3 runs, 2 presets) and the user flow; part a11y runs axe (26 routes, 2 themes,
+  # the Lighthouse metrics mode (7 pages, 3 runs, 2 presets), the user flow and the web-vitals check (each sample reaches
+  # the API with the build id, the route template and the load's form factor); part a11y runs axe (26 routes, 2 themes,
   # 2 viewports, and the states) and the scripted keyboard walk. Every browser starts with the resolver rule that sends
   # the production hosts nowhere (E9). The build id is ci- and the head commit: the pull request head, or the pushed
   # commit, never a merge ref. One guest-token secret is made at run time, masked, and given to the API and the server
@@ -424,6 +425,9 @@ jobs:
         working-directory: apps/frontend
       - if: matrix.part == 'lab'
         run: npm run test:flow -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+        working-directory: apps/frontend
+      - if: matrix.part == 'lab'
+        run: npm run test:vitals -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
         working-directory: apps/frontend
       - if: matrix.part == 'a11y'
         run: npm run test:axe -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only

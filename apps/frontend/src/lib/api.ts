@@ -404,6 +404,10 @@ export async function postPublicWebVital(payload: {
   rating: string;
   navigation_type?: string | null;
   connection_type?: string | null;
+  // A strict sample (Phase 11 design E6b) carries all three; the reporter always sends them (lib/web-vitals.ts).
+  route?: string;
+  build_sha?: string;
+  form_factor?: "desktop" | "mobile";
 }): Promise<void> {
   const isRetryableTelemetryError = (error: unknown): boolean => {
     if (!(error instanceof Error)) {

@@ -5824,7 +5824,7 @@
       "only the Claude tutor label and its description use grounded on answer surfaces": "a408090cde1ec330061001fafa94b4dfff24cb8dc0211ddd921d0f13ee4e8582"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "0748162eed93429d64fd007de3d4eb5105967e900aeff6875f8121c7b61f6ba9",
+      "module setup": "8d7c0702e825e7fce24b6109a3b3040208592b35387fb922e96032f16f8a6fd8",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -5837,7 +5837,7 @@
       "summarizeAxe passes serious-only fixtures and reports them": "c1d1500f26581fc22f423d9450be343bfe4ef4765071b47f07812a011cfb6857",
       "records hold rule, impact, tags, node count and selector and no page text or html": "69727d7923114dd062c6e2fd5d1385d95d3c920b2c7fc4147ffeb1af6a85916d",
       "median of three, and two runs is refused": "92326e3f533541651ff90825219262f56ab61e3d1c270ab6cb9c12faa4e75035",
-      "declared versions equal the lock and are exact": "f2eb289d5b848be08072e040855eee4b5fd9bb12485c47e727c23b2c4d2b65ef",
+      "declared versions equal the lock and are exact": "703aa8a8812f7f706621d9385f8158392e66c58d53f99c7efb32ffad80895f3f",
       "no runner relaxes the site's CSP, and every browser is launched in one place with the resolver rule": "c9fcb173a005a8815b573cc723114244e79d6d78b65ccceb81c326652a28778e",
       "no runner writes outside --out": "d4d7455493f82ee268c74be67c25d1d2387c9360b3a0c5944682484c4b05a8b8",
       "the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags": "92aa657eb7dab70c76d23a550e9afdb5d1b3c137c9b0b89f4ce9bba997bdd2b4",
@@ -5845,8 +5845,10 @@
       "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "1519451804a7f05160f0dda82a81143d2c5486c03b84160897b32a11c220b998",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "f527e20a8fcc018a2d609f0fdce0801575d865b96b14f987cb2d46edb0d73be9",
       "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "67b31b297c9088bff96ae33e60f792297bad467cff387626e6e4df002ee814c8",
-      "every record names its tool, commit, date, browser, environment, digest note and what it does not cover": "86659b4e22484cf04e56f911683bd530539ce059f0407a97349966d8bf9c6293",
-      "the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop": "dbd7004880ddde6dd393f02b26de6a7792bd6f99492093b6e7576ccc73a69f2d"
+      "every record names its tool, commit, date, browser, environment, digest note and what it does not cover": "acaf6a71065803dbe3b4fc2d9b7da8961906efaeec1da0b59a28abccc1fa5c1a",
+      "the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop": "dbd7004880ddde6dd393f02b26de6a7792bd6f99492093b6e7576ccc73a69f2d",
+      "the vitals check judges the strict fields, one id per metric, document loads only, and CLS re-sent in the load's cell": "bdf322197dc13cbb647d51af5d9fd8bd7483cc2f9ea182e436e330f52bcd4616",
+      "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "425dc6c7e7e9912934fc7657c3b831c3721f938db027939fffaead66987b1d26"
     },
     "test_frontend_browser_job.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5860,13 +5862,13 @@
       "SITE": "3a0793a2980fdadaff979218b61e5558fe66d0301e68f579e3fc82316b64e4ec",
       "OUT": "2c5089b940400ffe89e1b9875140cd9cea8ce5fa28ee89d10163fe6c87c30aa3",
       "REQUIRED": "6acbe791c9377176e1940e170a2c47f597fad075a4e51ba5ddd2c0ec8aa1621e",
-      "RUNNER_SCRIPTS": "8c08555745e7814fcc7a8041de851fff4393332eed67eb7f04c07736f5ff8a86",
+      "RUNNER_SCRIPTS": "33dc6c45495d547d20ff78164c84468fd070267930729cf88c7e50d499fa7f34",
       "AUDIT_LIMITS": "863fff4918d9fde29b8d9ff7b13816e5a65bc4fd6a82da49d05588cb0425d626",
       "RESOLVER_RULE": "dc7cb7d56a72810316a7a6d4880931b50beb8ed6f667f339a29d3606fe75fd0a",
       "_jobs": "1c1a3fd0c1ae6b23c61cb7ef65a347fc9b5849b566311f0f623254ecf9f168c9",
       "_steps": "498986c41343b4404682ddba66288c2b1c450996bf73481b451b473fa23257c8",
       "_runs": "e890ffa47acaf01dfb58e4a8a75222d992487c3bdde430b101ce97e8ad9ace58",
-      "_audit_steps": "290c76bc1f68ec73b3c991d7dba3c330690bf952b8e352e29255b9d04ec0e400",
+      "_audit_steps": "8a1edbf2ac233a1ae0e5ef3fe889352325dad91776f2bb18c4fd9a914863567d",
       "_build_step": "ad2441a7c0d7d451eff1f5d1782efb2ba0a8bcaea24b22c75799df735dde4774",
       "_server_step": "a21a45497d83eab588dd98f03c72d685a362c5cad663b7b90cd38916eea916f9",
       "_api_step": "87d2b590fab075243c0c42f3c900b538445a18d5500e308e1cc25cc3b4986443",
@@ -5879,7 +5881,24 @@
       "test_audit_limits_are_set_only_on_the_audit_api_step": "92eceb498030f6aa0f4fa5b98f943918326255a02d4c460e229d6ae5cb7a82dd",
       "test_the_guest_secret_is_generated_at_run_time": "f0df92e13f56cafbe861d77d6fd7d70652b4290559f656a7da21d408c490b05f",
       "test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock": "22c7342649b03fe075502b6188361dd13b8bffe78b887bab7884e0741ba6b793",
-      "test_every_audit_is_report_only_until_the_gate_commit": "fedfba6ab8c461651b9aee9b696c9e406bb2a3acafa787bc92b85f8bae525d28"
+      "test_every_audit_is_report_only_until_the_gate_commit": "394196791b2a74830231560ef46030aa7e6bedafd25859b984f5982d3fc39dac"
+    },
+    "apps/frontend/tests/web-vitals.integration.test.ts": {
+      "module setup": "03dc9be09569393394d11f8753a5bfae7658fc7103e681e7fb6bca951fb28e75",
+      "the route templates equal the server's list both ways, and the matching rule is the server's": "028d572d0ef9ae083f10e3fb913347e77569dcb7eedfa6b00589ba73c2648d2c",
+      "the bounds, names and build pattern equal the API schema's": "b0cb82b5fa621768529576157223740d34c4eeaa49a866b5a2f964ad03a9b43c",
+      "the payload carries exactly the strict fields, with the template as both route and path and no raw slug": "1e2d8346017cf93c26f84bbe57c1b4549a80b3eefbecdb220389adefa0555485",
+      "an unknown build, metric, route, form factor or rating sends nothing": "6561ad1d4f28121e20e81910ace14601d5851f440e8c2a44712627c17950b918",
+      "values and deltas are sent unrounded; NaN, Infinity, a negative or out-of-bound value send nothing": "982e8f3dd478cfef0e380e36f1471e2216ad62bebb06a8a06170c74a421b8782",
+      "a soft-navigation or back-forward-cache metric sends nothing (no browser support needed)": "515cdc1e38d1fec092649110492ca8a416651b744b066193e3c19a7dea665157",
+      "the form factor is mobile below 768 px, and the route and form factor are the document's, captured once": "ad50082328ca1cde5d23dc8391994a7742884a5f2efb815fb0dc5a8c79b08e28",
+      "the reporter registers one module-level callback, reads no pathname hook, rounds nothing and reads no User-Agent": "4de5aeac74074331e27c8730e50dd6bf9518ec081ddedbc3a87d540940c3cdbf",
+      "the privacy entry names each stored web-vitals field and neither a page path nor a user-agent": "6628c442f750b4fad42d1eeff1e700504995007e6dadee8cf8f461655e6d648f"
+    },
+    "apps/frontend/tests/build-commit.integration.test.ts": {
+      "module setup": "648f8ee8febbc7deb70c5d7caedb2a7e6cc287c29601f3ff11fc4659b333af5a",
+      "the frontend health route reports the image's build commit": "716e70f425a7ae552835cfd913bb012007215261d7d9f671beaf905eb7925f7b",
+      "the builder stage declares the web-vitals build id after the sources and before npm run build": "88aa185e5755e61ba16b1085c3ef241964dd621019e40aeb5c45efe07e9830ed"
     }
   },
   "removed_on_main": [],
