@@ -10,7 +10,9 @@ right (Q-11), nor that "zero DOCX mismatches" holds over the 12 DOCX. No test sa
 
 from __future__ import annotations
 
+import collections
 import copy
+from datetime import UTC, datetime
 import hashlib
 import importlib.util
 import json
@@ -304,13 +306,22 @@ def test_the_committed_inventory_is_current_and_lists_577_tokens(fidelity, commi
     # stretch marked; D4-04: a raised or lowered run a token boundary; D4-07: documents paired by path): its identities are
     # every difference from b4ed56e's inventory, named by path (the recheck request lists them).
     changes = committed_inventory["changes"]
-    assert changes[0] == {"authority": "PD-100", "created": 582} and len(changes) == 2 and set(changes[1]) == {"authority", "identities"}
+    assert changes[0] == {"authority": "PD-100", "created": 582} and len(changes) == 3 and set(changes[1]) == {"authority", "identities"}
     identities = changes[1]["identities"]
     assert changes[1]["authority"] == "PD-100" and len(identities) == 226 and len(set(identities)) == len(identities)
     assert hashlib.sha256(chr(10).join(identities).encode("utf-8")).hexdigest() == "265e106700dd5ad15f77977d30f12857b60867616bb9b20aaac4542ebdb4d801"
     assert identities[-4:] == ["field:counts", "field:definitions", "field:not_drift", "field:note"]
     paths = {document["path"] for document in fresh["documents"]}
     assert all(name.startswith("field:") or name.split(":", 1)[0] in paths for name in identities)
+    # Then one regeneration by PD-101, dated, for format v2 (R75-03: the displayed pictures and the PNG parts no picture
+    # displays kept apart): every v1 row named once as "media", every part once as a displayed "picture" (none is unshown
+    # today), and the four fields the format changed; the counts do not change.
+    v2 = changes[2]
+    assert set(v2) == {"authority", "identities", "recorded"} and v2["authority"] == "PD-101" and v2["recorded"] == "2026-12-05"
+    kinds = collections.Counter(name.split(":")[1] if not name.startswith("field:") else name for name in v2["identities"])
+    assert kinds == {"media": 277, "picture": 277, "field:definitions": 1, "field:format_version": 1, "field:not_drift": 1, "field:note": 1}
+    assert len(set(v2["identities"])) == len(v2["identities"]) == 558
+    assert all(name.startswith("field:") or name.split(":", 1)[0] in paths for name in v2["identities"])
     counts = fresh["counts"]
     # Measured by the checker's own reader (P-3), never typed from the plan: 577 tokens, 4 dotted, 4 signed, 2 worded
     # percents, 23 thousands, 1 scientific; 10 registered (5 number cells and 5 statement slots), the 2 External Dice cells.
@@ -318,7 +329,9 @@ def test_the_committed_inventory_is_current_and_lists_577_tokens(fidelity, commi
     # glued superscript note mark as dotted tokens (D4-04).
     assert counts["tokens"] == 577 and counts["by_form"] == {"decimal": 404, "percent": 145, "thousands": 23, "dotted": 4, "scientific": 1}
     assert counts["signed"] == 4 and counts["worded_percent"] == 2 and counts["images"] == 277 and counts["documents"] == 12
-    assert sum(len(document["media"]) for document in fresh["documents"]) == 357  # pictures in document order, over 277 parts
+    # 357 displayed pictures in document order, over 277 parts; no PNG part is left that no picture displays.
+    assert sum(len(document["pictures"]) for document in fresh["documents"]) == 357
+    assert sum(len(document["unshown"]) for document in fresh["documents"]) == 0 and fresh["format_version"] == 2
     assert counts["by_status"] == {"registered_match": 10, "known_mismatch_candidate": 2, "unverified": 565}
     assert counts["numeric_candidate_cells"] == 2 and counts["text_candidates"] == 1
     assert fidelity.main(["--require-inventory-current"]) == fidelity.EXIT_OK
@@ -479,9 +492,9 @@ def test_a_caption_swap_between_two_tables_is_drift(fidelity, tmp_path, fresh, f
     names = set(fidelity.inventory_differences(fresh, inventory)) - {"field:counts"}
     cells = {f"{DOCX}:{t['id']}" for side in (inventory, fresh) for t in side["documents"][SYNTHESIS]["tokens"] if t["kind"] == "cell"}
     # The second caption holds a picture (image25): moving it moves that picture in document order, which is drift too (D4-02).
-    moved = {f"{DOCX}:media:{document.part.rels[blip.get(R_EMBED)].target_part.partname}"
+    moved = {f"{DOCX}:picture:{document.part.rels[blip.get(R_EMBED)].target_part.partname}"
              for blip in second.iter(f"{{{A_NS}}}blip")}
-    assert moved == {f"{DOCX}:media:/word/media/image25.png"}
+    assert moved == {f"{DOCX}:picture:/word/media/image25.png"}
     assert names & cells and moved <= names and names <= cells | moved
 
 
@@ -498,8 +511,21 @@ def test_a_changed_image_is_drift(fidelity, tmp_path, fresh, fresh_file):
     images = sorted((part for part in document.part.package.iter_parts() if part.content_type == "image/png"), key=lambda p: str(p.partname))
     images[0]._blob = images[1].blob
     inventory = _inventory(fidelity, tmp_path, document)
-    assert fidelity.inventory_differences(fresh, inventory) == [f"{DOCX}:media:{images[0].partname}"]
+    assert fidelity.inventory_differences(fresh, inventory) == [f"{DOCX}:picture:{images[0].partname}"]
     assert _gate(fidelity, inventory, fresh_file)[0] == fidelity.EXIT_INVENTORY
+
+
+def test_a_changed_part_that_no_picture_displays_is_drift(fidelity, tmp_path):
+    # R75-03: the parts no picture displays are compared too, by name and hash, apart from the pictures.
+    document = _document()
+    _one_picture(document)
+    before = _inventory(fidelity, tmp_path, document)
+    unshown = before["documents"][SYNTHESIS]["unshown"]
+    assert len(unshown) == 48
+    part = next(part for part in document.part.package.iter_parts() if str(part.partname) == unshown[-1]["part"])
+    part._blob = part.blob + b"\0"
+    after = _inventory(fidelity, tmp_path, document)
+    assert fidelity.inventory_differences(before, after) == [f"{DOCX}:unshown:{part.partname}"]
 
 
 def test_an_unrelated_paragraph_without_a_token_is_not_drift(fidelity, tmp_path, fresh_file):
@@ -649,6 +675,19 @@ def test_a_hand_raised_status_is_refused(fidelity, tmp_path, committed_inventory
     ("a change without an authority", lambda v: v["changes"].append({"identities": ["0:x"]})),
     ("a second created entry", lambda v: v["changes"].append({"authority": "PD-100", "created": 1})),
     ("a duplicate key", None),
+    # R75-03: format v2's two image lists, and the dated entry.
+    ("a format version the checker does not write", lambda v: v.update(format_version=3)),
+    ("a v1 media list in a v2 document", lambda v: v["documents"][0].update(media=[])),
+    ("no unshown list", lambda v: v["documents"][0].pop("unshown")),
+    ("a displayed picture's part also unshown", lambda v: v["documents"][0]["unshown"].append(dict(v["documents"][0]["pictures"][0]))),
+    ("unshown parts out of name order", lambda v: v["documents"][0]["unshown"].extend(
+        [{"part": "/word/media/z.png", "sha256": "1" * 64}, {"part": "/word/media/a.png", "sha256": "2" * 64}])),
+    ("one part with two hashes", lambda v: v["documents"][0]["pictures"].append(
+        {"part": v["documents"][0]["pictures"][0]["part"], "sha256": "0" * 64})),
+    ("an image row with DOCX text", lambda v: v["documents"][0]["pictures"][0].update(alt="words")),
+    ("a change dated in words", lambda v: v["changes"].append({"authority": "PD-101", "identities": ["x"], "recorded": "5 December"})),
+    # Addendum E2: the document blocks are counted.
+    ("counts.documents not the number of blocks", lambda v: v["counts"].update(documents=11)),
 ])
 def test_a_malformed_inventory_is_exit_2(fidelity, tmp_path, committed_inventory, name, change):
     path = tmp_path / "inventory.json"
@@ -671,9 +710,14 @@ def test_write_inventory_appends_the_authority_and_the_changed_identities(fideli
     assert _gate(fidelity, edited, path)[0] == fidelity.EXIT_INVENTORY
     with pytest.raises(fidelity.FidelityError, match="--authority"):
         fidelity.write_inventory(edited, path, "the owner")
+    days = {datetime.now(UTC).date().isoformat()}
     assert fidelity.write_inventory(edited, path, "P2-12-D-16")[0] == fidelity.EXIT_OK
+    days.add(datetime.now(UTC).date().isoformat())
     written = fidelity.load_inventory(path.read_text(encoding="utf-8"), "written")
     assert written["changes"][:-1] == committed_inventory["changes"]
+    # Dated since R75-03: the UTC date it was recorded.
+    recorded = written["changes"][-1].pop("recorded")
+    assert recorded in days
     assert written["changes"][-1] == {"authority": "P2-12-D-16", "identities": fidelity.inventory_differences(committed_inventory, edited)}
     assert _gate(fidelity, edited, path)[0] == fidelity.EXIT_OK
     assert fidelity.write_inventory(edited, path, "P2-12-D-16") == (fidelity.EXIT_OK, "numeric inventory unchanged: nothing appended")
@@ -800,6 +844,42 @@ def test_a_change_since_the_base_needs_a_changes_entry_naming_it(fidelity, commi
     path.write_text(INVENTORY.read_text(encoding="utf-8"), encoding="utf-8")
     fidelity.write_inventory(edited, path, "P2-12-D-16")
     assert _gate(fidelity, edited, path, base, root)[0] == fidelity.EXIT_OK
+
+
+def _as_v1(inventory: dict) -> dict:
+    """The inventory in format v1 (before R75-03): one "media" list per DOCX, the pictures then the unshown parts, and the
+    changes v1 had (created, then the PD-100 regeneration)."""
+    v1 = copy.deepcopy(inventory)
+    v1["format_version"] = 1
+    for document in v1["documents"]:
+        document["media"] = [*document.pop("pictures"), *document.pop("unshown")]
+    v1["changes"] = v1["changes"][:2]
+    return v1
+
+
+def test_a_v1_base_is_read_and_the_v2_regeneration_must_name_every_image_row(fidelity, committed_inventory, base_repo):
+    # R75-03: a base in format v1 (main's or an earlier head's) is still read and compared. Its rows are named
+    # "<path>:media:<part>", head's "<path>:picture:<part>", so the regeneration's changes entry names both; without it
+    # the gate is exit 8.
+    root, path, _, commit = base_repo
+    fresh = fidelity.compute_inventory()
+    v1 = _as_v1(committed_inventory)
+    assert fidelity.load_inventory(json.dumps(v1), "v1")["format_version"] == 1
+    base = commit(json.dumps(v1))
+    path.write_text(INVENTORY.read_text(encoding="utf-8"), encoding="utf-8")
+    code, message = _gate(fidelity, fresh, path, base, root)
+    assert code == fidelity.EXIT_OK and f"append-only against {base}: 1 new changes entries" in message
+    names = fidelity.inventory_differences(v1, committed_inventory)
+    assert {name.split(":")[1] for name in names if not name.startswith("field:")} == {"media", "picture"}
+    assert set(names) <= set(committed_inventory["changes"][2]["identities"])
+    # Head regenerated without the entry: current against the DOCX, but not append-only against the v1 base.
+    path.write_text(fidelity.inventory_json({**committed_inventory, "changes": v1["changes"]}), encoding="utf-8")
+    code, message = _gate(fidelity, fresh, path, base, root)
+    assert code == fidelity.EXIT_INVENTORY and "without a changes entry naming them" in message
+    # A v1 copy at head is never current: it differs from a fresh run.
+    path.write_text(fidelity.inventory_json(v1), encoding="utf-8")
+    code, message = _gate(fidelity, fresh, path, None, root)
+    assert code == fidelity.EXIT_INVENTORY and "field:format_version" in fidelity.inventory_differences(v1, fresh)
 
 
 @pytest.mark.parametrize(("text", "listed"), [
@@ -1025,10 +1105,10 @@ def test_a_reordered_picture_is_drift(fidelity, tmp_path, fresh, fresh_file):
     second.set(R_EMBED, embeds[0])
     inventory = _inventory(fidelity, tmp_path, document)
     # The same parts and hashes, as b4ed56e's unordered set saw them; only their order differs.
-    assert sorted(map(str, fresh["documents"][SYNTHESIS]["media"])) == sorted(map(str, inventory["documents"][SYNTHESIS]["media"]))
+    assert sorted(map(str, fresh["documents"][SYNTHESIS]["pictures"])) == sorted(map(str, inventory["documents"][SYNTHESIS]["pictures"]))
     names = fidelity.inventory_differences(fresh, inventory)
     # The ordered comparison names one or both (two adjacent pictures swapped pair one of them equal), and nothing else.
-    assert names and set(names) <= {f"{DOCX}:media:{part}" for part in parts}
+    assert names and set(names) <= {f"{DOCX}:picture:{part}" for part in parts}
     assert _gate(fidelity, inventory, fresh_file)[0] == fidelity.EXIT_INVENTORY
 
 
@@ -1036,15 +1116,75 @@ def test_a_picture_in_a_tracked_deletion_is_not_shown(fidelity):
     document = _document()
     blip = _shown_once(document)[0]
     part = str(document.part.related_parts[blip.get(R_EMBED)].partname)
-    before = [item["part"] for item in fidelity.media_parts(document)]
+    before = {key: [item["part"] for item in rows] for key, rows in fidelity.media_parts(document).items()}
     run = next(above for above in blip.iterancestors() if above.tag == f"{{{W_NS}}}r")
     deletion = _xml('<w:del w:id="92" w:author="fixture"></w:del>')
     run.addprevious(deletion)
     deletion.append(run)
-    after = [item["part"] for item in fidelity.media_parts(document)]
-    # Still hashed once, now among the parts no body picture shows (after every shown one); nothing else moves.
-    assert before.count(part) == after.count(part) == 1 and after.index(part) > before.index(part)
-    assert [name for name in before if name != part] == [name for name in after if name != part]
+    after = {key: [item["part"] for item in rows] for key, rows in fidelity.media_parts(document).items()}
+    # Still hashed once, now among the parts no displayed picture shows (R75-03: in their own list); nothing else moves.
+    assert before["pictures"].count(part) == 1 and before["unshown"] == [] and after["unshown"] == [part]
+    assert after["pictures"] == [name for name in before["pictures"] if name != part]
+
+
+def _one_picture(document) -> str:
+    """The 2026 synthesis DOCX left with one displayed picture: every other drawing's run removed (their relationships and
+    PNG parts stay), the remaining one pointed at the first PNG part by name. In v1's single list (the pictures, then the
+    parts no picture displays, by name) that picture kept its row and its place when its drawing went: Codex's one-picture
+    case (R75-03). Returns the part's name."""
+    blips = list(document.element.body.iter(f"{{{A_NS}}}blip"))
+    first = min(str(part.partname) for part in document.part.package.iter_parts() if part.content_type == "image/png")
+    rel_id = next(rel_id for rel_id, rel in document.part.rels.items()
+                  if not rel.is_external and str(rel.target_part.partname) == first)
+    blips[0].set(R_EMBED, rel_id)
+    kept = next(above for above in blips[0].iterancestors() if above.tag == f"{{{W_NS}}}r")
+    for blip in blips[1:]:
+        run = next(above for above in blip.iterancestors() if above.tag == f"{{{W_NS}}}r")
+        if run is not kept and run.getparent() is not None:
+            run.getparent().remove(run)
+    return first
+
+
+@pytest.mark.parametrize("how", ["removed", "deleted"])
+def test_the_only_displayed_picture_removed_or_deleted_while_its_part_stays_is_drift(fidelity, tmp_path, how):
+    # R75-03: the drawing of the only displayed picture removed (or marked as a tracked deletion) while its relationship
+    # and PNG part stay. v1 listed the part in the same place with the same hash, so the gate passed; v2 keeps the
+    # displayed pictures and the parts no picture displays apart, so it is exit 8. Restoring the reference is current again.
+    document = _document()
+    first = _one_picture(document)
+    before = _inventory(fidelity, tmp_path, document)
+    committed = tmp_path / "committed.json"
+    fidelity.write_inventory(before, committed, "PD-101")
+    assert _gate(fidelity, before, committed)[0] == fidelity.EXIT_OK
+    shown = before["documents"][SYNTHESIS]
+    assert [item["part"] for item in shown["pictures"]] == [first] and first not in {item["part"] for item in shown["unshown"]}
+    blip = next(document.element.body.iter(f"{{{A_NS}}}blip"))
+    run = next(above for above in blip.iterancestors() if above.tag == f"{{{W_NS}}}r")
+    parent, index = run.getparent(), run.getparent().index(run)
+    if how == "removed":
+        parent.remove(run)
+    else:
+        deletion = _xml('<w:del w:id="93" w:author="fixture"></w:del>')
+        run.addprevious(deletion)
+        deletion.append(run)
+    assert first in {str(part.partname) for part in document.part.package.iter_parts()}
+    assert any(not rel.is_external and str(rel.target_part.partname) == first for rel in document.part.rels.values())
+    after = _inventory(fidelity, tmp_path, document)
+    gone = after["documents"][SYNTHESIS]
+    assert gone["pictures"] == [] and first in {item["part"] for item in gone["unshown"]}
+    # The hazard: the one v1 list is unchanged, the same rows in the same order.
+    assert [*shown["pictures"], *shown["unshown"]] == [*gone["pictures"], *gone["unshown"]]
+    names = fidelity.inventory_differences(before, after)
+    assert {name for name in names if ":picture:" in name or ":unshown:" in name} == {f"{DOCX}:picture:{first}", f"{DOCX}:unshown:{first}"}
+    assert _gate(fidelity, after, committed)[0] == fidelity.EXIT_INVENTORY
+    # Control: the reference restored, the inventory is the committed one again and the gate passes.
+    if how == "removed":
+        parent.insert(index, run)
+    else:
+        deletion.addprevious(run)
+        deletion.getparent().remove(deletion)
+    restored = _inventory(fidelity, tmp_path, document)
+    assert restored == before and _gate(fidelity, restored, committed)[0] == fidelity.EXIT_OK
 
 
 def test_documents_pair_by_path_so_a_rename_with_a_value_change_names_both_paths_and_the_token(fidelity, tmp_path, fresh):
@@ -1056,6 +1196,52 @@ def test_documents_pair_by_path_so_a_rename_with_a_value_change_names_both_paths
     changed = list(dict.fromkeys([f"{DOCX}:{_token(fresh, '4.74%')['id']}", f"{DOCX}:{_token(edited, '4.75%')['id']}"]))
     # b4ed56e returned ["documents"] alone here, naming no changed figure.
     assert fidelity.inventory_differences(fresh, edited) == sorted([f"document:{OTHER_DOCX}", f"document:renamed/{OTHER_DOCX}"]) + changed
+
+
+def _stale_copy(inventory: dict, before: bool) -> dict:
+    """The inventory with a stale copy of the 2026 synthesis DOCX's block planted before or after the real one: one value
+    changed to 9.99 and one token fewer (addendum E2, the lead's probe)."""
+    edited = copy.deepcopy(inventory)
+    stale = copy.deepcopy(edited["documents"][SYNTHESIS])
+    stale["tokens"] = stale["tokens"][:-1]
+    stale["tokens"][0]["value"] = "9.99"
+    edited["documents"].insert(SYNTHESIS if before else SYNTHESIS + 1, stale)
+    return edited
+
+
+@pytest.mark.parametrize("before", [True, False], ids=["stale_copy_before", "stale_copy_after"])
+def test_a_document_listed_twice_is_a_malformed_inventory_and_is_never_rewritten(fidelity, tmp_path, committed_inventory, fresh, before):
+    # Addendum E2: with the documents paired by path (D4-07) the last copy stood in for the first, so a stale block planted before
+    # the real one passed the gate, the append-only check and --write-inventory ("nothing appended"). A path listed twice is
+    # now a malformed inventory, exit 2 with one line, and --write-inventory leaves the file as it was.
+    path = tmp_path / "inventory.json"
+    text = fidelity.inventory_json(_stale_copy(committed_inventory, before))
+    path.write_text(text, encoding="utf-8", newline="\n")
+    with pytest.raises(fidelity.FidelityError, match="a document path appears more than once"):
+        _gate(fidelity, fresh, path)
+    with pytest.raises(fidelity.FidelityError, match="a document path appears more than once"):
+        fidelity.write_inventory(fresh, path, "PD-101")
+    assert fidelity.main(["--write-inventory", "--authority", "PD-101", "--inventory", str(path)]) == fidelity.EXIT_USAGE
+    assert path.read_text(encoding="utf-8") == text
+    # Control: the same inventory without the stale copy is current.
+    path.write_text(fidelity.inventory_json(committed_inventory), encoding="utf-8", newline="\n")
+    assert _gate(fidelity, fresh, path)[0] == fidelity.EXIT_OK
+
+
+def test_a_changed_order_of_the_docx_is_drift(fidelity, tmp_path, committed_inventory, fresh):
+    # Addendum E2: pairing by path (D4-07) no longer saw a reordered document list; b4ed56e named it "documents". Now the order of
+    # the DOCX both sides hold is compared too.
+    edited = copy.deepcopy(committed_inventory)
+    edited["documents"].reverse()
+    assert fidelity.inventory_differences(edited, fresh) == ["documents"]
+    path = tmp_path / "inventory.json"
+    path.write_text(fidelity.inventory_json(edited), encoding="utf-8")
+    code, message = _gate(fidelity, fresh, path)
+    assert code == fidelity.EXIT_INVENTORY and "differ from a fresh run: documents " in message
+    # Control: a rename keeps the others' order, so it names its two paths and not "documents" (D4-07).
+    renamed = copy.deepcopy(committed_inventory)
+    renamed["documents"][0]["path"] = "renamed/" + renamed["documents"][0]["path"]
+    assert "documents" not in fidelity.inventory_differences(renamed, fresh)
 
 
 def _register_copy(tmp_path: Path, change) -> Path:
@@ -1805,7 +1991,8 @@ def _strategy_problems_11b(strategy: str, declared: dict[str, set[str]]) -> list
 def test_the_strategy_names_every_11b_test_and_mutation_check():
     # Build plan C11: the test strategy's slice 11-B subsection names every top-level test of the three new modules with
     # its count (SC-11B-16), and its mutation table has a row for each commit that has mutation checks, then one for each
-    # review finding of PR #75 that has them (R75-01, R75-02, then the lead's D-ids). A test a later slice adds to one of
+    # review finding of PR #75 that has them (R75-01, R75-02, then the lead's D-ids, then R75-03 from the recheck of
+    # 4631b39 and the E-ids of the lead's addendum to it). A test a later slice adds to one of
     # these modules is named in that slice's own subsection (D6-04).
     strategy = _text(TEST_STRATEGY)
     declared = {module: set(re.findall(r"^def (test_\w+)\(", _text(REPO_ROOT / module), flags=re.MULTILINE))
@@ -1825,6 +2012,7 @@ def test_the_strategy_names_every_11b_test_and_mutation_check():
     stale = strategy[:total.start()] + str(int(total.group()) - 3) + strategy[total.end():]
     assert _strategy_problems_11b(stale, declared)
     mutations =_strategy_11b(strategy).split("**Mutation checks of slice 11-B**", 1)[1]
-    commits = re.findall(r"^\| (C\d+|R75-\d\d|D\d-\d\d) \|", mutations, flags=re.MULTILINE)
+    commits = re.findall(r"^\| (C\d+|R75-\d\d|D\d-\d\d|E\d) \|", mutations, flags=re.MULTILINE)
     assert commits == ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C10", "C11", "R75-01", "R75-02", "D2-01",
-                       "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08", "D6-01", "D6-02", "D6-03", "D6-04"], commits
+                       "D4-01", "D4-02", "D4-03", "D4-04", "D4-05", "D4-07", "D4-08", "D6-01", "D6-02", "D6-03", "D6-04",
+                       "R75-03", "E2"], commits

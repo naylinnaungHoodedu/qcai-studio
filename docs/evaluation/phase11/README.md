@@ -10,7 +10,7 @@ anchors and short contexts it locates by, carried over from register v1 (on main
 |---|---|---|
 | `source_fidelity_register_v2.json` | register v2 (format 2, PD-99): the R-18 register's 8 entries and 2 tables, located by label and anchor, never by index (former indices kept as `seen_at`); block pins keyed by register id and role; DI-105's two candidates, located and counted, never valued. It supersedes register v1 (`docs/evaluation/phase7/source_fidelity_register.json`), which stays byte-unchanged as a dated, hash-pinned record of main `1ca74df4` (SC-11B-20) | edited only when a source fact is established (Q-11 is open) |
 | `source_fidelity_report_v2.json` | the source-fidelity check over the 12 tracked DOCX with register v2: every entry and pin, the candidates, and the `inventory` block (every count of the numeric inventory: statuses, forms, kinds, DI-105's numeric cells and text items apart, images, and the out-of-scope counts of bare integers, number words, fractions, superscript digits and list numbers). `"ac_11_3"` stays `"pending"`; `"ac_11_3_open"` lists what AC-11-3 still needs | `python scripts/check_source_fidelity.py --write docs/evaluation/phase11/source_fidelity_report_v2.json`; CI runs `--check` |
-| `numeric_inventory_v1.json` | the numeric inventory (PD-100, PD-101): every in-scope numeric token of the 12 DOCX in document order, with its identity (kind, heading-trail hash, context hash, occurrence), form, value and derived status, each body picture's PNG part and sha256 in document order, and the append-only `changes` list | `python scripts/check_source_fidelity.py --write-inventory --authority <decision id>` after review only; CI runs `--require-inventory-current --base-ref FETCH_HEAD`, FETCH_HEAD being the pull request's base commit, the commit before a push to main, or main's tip on any other push (D4-01) |
+| `numeric_inventory_v1.json` | the numeric inventory (PD-100, PD-101): every in-scope numeric token of the 12 DOCX in document order, with its identity (kind, heading-trail hash, context hash, occurrence), form, value and derived status; in format 2 each displayed picture's PNG part and sha256 in document order (`pictures`) and, kept apart, each PNG part no picture displays (`unshown`; R75-03); and the append-only `changes` list | `python scripts/check_source_fidelity.py --write-inventory --authority <decision id>` after review only; CI runs `--require-inventory-current --base-ref FETCH_HEAD`, FETCH_HEAD being the pull request's base commit, the commit before a push to main, or main's tip on any other push (D4-01) |
 | `media_text_facts_v1.json` | the reported caption facts of the 14 approved videos (subtitle stream, sidecar, `burned_in: not_verified`), read from the verifier inventory; reported, not checked by CI | written once at 11-B C3 |
 
 ## The numeric inventory
@@ -30,7 +30,7 @@ context, so striking or hiding a figure or a word beside it is drift (D4-02).
 
 Measured by the checker's own reader at 11-B (P-3), after the lead's review of `b4ed56e`: 577 tokens over the 12 DOCX
 (404 decimal, 145 percent, 23 thousands, 4 dotted, 1 scientific; 4 signed, 2 worded percents; 383 in body paragraphs,
-194 in table cells), 277 PNG parts shown by 357 pictures. Before D4-04 the reader counted 582, as the plan's independent
+194 in table cells), 277 PNG parts shown by 357 pictures; no PNG part is left that no picture displays. Before D4-04 the reader counted 582, as the plan's independent
 `w:t` reader did under the same token: both read a superscript note mark as a plain digit, so five integers with a full
 stop and a note mark were read as decimals and eight figures with a glued note mark as dotted tokens (now their
 decimals). The plan reader's 454 decimals and 143 percent tokens were counted under the narrower patterns, which is why
@@ -46,9 +46,12 @@ cell of DI-105's numeric candidate (the External Dice column); `unverified` othe
 What the gate catches (exit 8): a changed value, sign, unit or form of a listed token; a changed word in its paragraph or
 cell; a swap, addition, deletion or verbatim move past another token; a move under another Heading 1-4; a changed
 caption or neighbour of a table holding tokens (the nearest non-empty paragraph before and after it); a figure or word
-struck or hidden; a changed, added, removed or reordered image (each body picture's PNG part and sha256 in document
-order). Documents are paired by path: a renamed or moved DOCX is named on both sides as `document:<path>`, and every DOCX
-both sides hold is still compared token by token (D4-07). What it cannot see (stated in the file's `not_drift`, in PD-100 and in DI-179): an inserted paragraph
+struck or hidden; a changed, added, removed, reordered or no longer displayed image (each displayed picture's PNG part and sha256 in
+document order, and apart from them each PNG part no picture displays, so a drawing removed or marked deleted while
+its relationship and PNG part stay is drift: R75-03). Documents are paired by path: a renamed or moved DOCX is named on both sides as `document:<path>`, and every DOCX
+both sides hold is still compared token by token (D4-07). A changed order of the DOCX is named `documents`. Each path has one
+block and `counts.documents` is their number: a path listed twice (a stale copy before or after the real block) or another
+count is a malformed inventory, exit 2, and `--write-inventory` leaves the file untouched (the lead's addendum E2). What it cannot see (stated in the file's `not_drift`, in PD-100 and in DI-179): an inserted paragraph
 without a listed token (directly beside a table it is drift); a move past token-free paragraphs only, under the same
 heading; a moved or swapped heading that is not in a Heading 1-4 style; a swap of captions that are neither the nearest
 paragraph before nor after their tables; any change outside the token (the digits of a raised or lowered run included),
@@ -73,10 +76,23 @@ there, so it stops instead of passing it.
 A Content Owner correction at source changes the DOCX, so the inventory gate fails (exit 8) and names the identities that
 changed, never their values or text. After review, the change is recorded with
 `python scripts/check_source_fidelity.py --write-inventory --authority <decision id>` (for example `P2-12-D-16`): the
-file is regenerated and one entry `{authority, identities}` is appended to `changes`. CI compares the inventory with its
+file is regenerated and one entry `{authority, identities, recorded}` is appended to `changes`, `recorded` being
+the UTC date (the entries before R75-03 have none). CI compares the inventory with its
 base's (D4-01): a pull request's base commit, on a push to `main` the commit before the push (none or all zeros: no
 comparison, and the gate says so), on any other push `main`'s tip, so a branch behind `main` can fail, and the exit 8
 message says to merge `main` first. An earlier `changes` entry edited or removed, an identity changed without a later entry
 naming it, or an inventory present at the base and absent at head is exit 8. A base without an inventory passes with
 "no base inventory at <ref>: append-only not checked" (the 11-B pull request itself). The authority id is checked for form
 only: the author of a bad change could rewrite the inventory with any id, so review of the diff is the control.
+
+**Format 2 (R75-03).** Format 1 held one image list per DOCX: the displayed pictures in document order, then the PNG
+parts no picture displays, by name, with nothing between them. A drawing removed while its relationship and PNG part
+stayed could leave that list unchanged: in a one-picture DOCX the part kept its row and its place, and the gate passed.
+Format 2 keeps the two lists apart and compares each on its own (`<path>:picture:<part>`, `<path>:unshown:<part>`).
+The inventory moved to format 2 in one regeneration under PD-101, dated 2026-12-05. That entry names:
+- each format 1 row, as `<path>:media:<part>`;
+- each displayed picture, as `<path>:picture:<part>` (no part is unshown today);
+- the format version, note, definitions and `not_drift` it changed.
+
+The counts do not change. A format 1 inventory is still read as a base (a pull request's base or an earlier head)
+and compared. At head it is never current.

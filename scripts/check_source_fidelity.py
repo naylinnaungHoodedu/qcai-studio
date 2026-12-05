@@ -77,11 +77,15 @@ The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phas
 - identity: per DOCX an ordered list of tokens, each with kind, heading-trail hash (the Heading 1-4 text above, masked),
   context hash (the paragraph; for a cell also its table's header row, the row's key cell, the column label, the cell's
   text and the nearest non-empty paragraphs before and after the table; masked: listed tokens as "#", a struck or hidden
-  stretch marked), occurrence, form, value and status; each body picture's PNG part and sha256 in document order, then
-  each PNG part no picture shows. Only hashes, values and ordinals are stored, never DOCX text. A changed value, sign,
-  unit, neighbour word, order, heading, caption, strike or hidden mark, or a changed, added, removed or reordered image is
-  drift; NOT_DRIFT names what the identity cannot see. Documents are paired by path: a renamed or moved DOCX is named as
-  "document:<path>" on each side, and every DOCX both sides hold is still compared token by token (D4-07);
+  stretch marked), occurrence, form, value and status; "pictures", each displayed body picture's PNG part and sha256 in
+  document order, and apart from them "unshown", each PNG part no displayed picture shows, by name (format v2, R75-03: in
+  v1 one list held both, so a picture whose drawing was removed while its part stayed could keep its row). Only hashes,
+  values and ordinals are stored, never DOCX text. A changed value, sign, unit, neighbour word, order, heading, caption,
+  strike or hidden mark, or a changed, added, removed, reordered or no longer displayed image is drift; NOT_DRIFT names
+  what the identity cannot see. Documents are paired by path: a renamed or moved DOCX is named as
+  "document:<path>" on each side, and every DOCX both sides hold is still compared token by token (D4-07); a changed
+  order of the DOCX is "documents", and a path listed twice, or counts.documents other than the number of blocks, is a
+  malformed inventory (exit 2), so --write-inventory leaves the file untouched (addendum E2);
 - status (PD-101), derived, never hand-set: "registered_match" when the token is exactly the cell of a number entry or
   exactly a figure slot of a bound statement (a footnote glued after the slot's figure ignored) and that entry matches;
   "known_mismatch_candidate" in a DI-105 numeric candidate's cell; else "unverified";
@@ -92,8 +96,10 @@ The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phas
   commit before the push, and on any other push main's tip, so a branch behind main can see main's own changes (the exit 8
   message says so; D4-01). Exit 2 for
   an unknown ref, an unreadable git object, a missing inventory with no base copy, a malformed inventory, register or base,
-  and a refused part or element. --write-inventory appends {authority, identities} to "changes"; the authority id is
-  checked for form only, so review of the diff is the control (the author of a bad change could rewrite the inventory).
+  and a refused part or element. --write-inventory appends {authority, identities, recorded} to "changes" (recorded: the
+  UTC date; entries before R75-03 have none); the authority id is checked for form only, so review of the diff is the
+  control (the author of a bad change could rewrite the inventory). A v1 inventory is read as a base or a committed copy
+  and compared, its rows named "<path>:media:<part>"; a v1 copy at head is never current.
 Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, a
 register location that is not found or not unique, a refused part or element, or any fault reading the register, an
 inventory, a report, a DOCX or git (OSError, ValueError, KeyError, TypeError, AttributeError, a subprocess error, a bad
@@ -104,6 +110,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from datetime import UTC, datetime
 from decimal import Decimal
 import functools
 import hashlib
@@ -771,7 +778,14 @@ SUPERSCRIPT_DIGITS = re.compile(r"[\u00b2\u00b3\u00b9\u2070\u2074-\u2079]")
 EXIT_INVENTORY = 8
 DEFAULT_INVENTORY = REPO_ROOT / "docs" / "evaluation" / "phase11" / "numeric_inventory_v1.json"
 INVENTORY_RECORD = "qcai-numeric-inventory"
-INVENTORY_FORMAT_VERSION = 1
+INVENTORY_FORMAT_VERSION = 2
+# The image lists of a DOCX per format version. v1 (until R75-03) held one "media" list: the displayed pictures in document
+# order, then the PNG parts no picture displays, by name, with nothing between them, so a picture whose drawing was removed
+# while its relationship and part stayed could keep its row and its place. v2 keeps the two apart. A v1 inventory is read
+# only to be compared (a base, or a committed copy to regenerate); its "media" rows are named "<path>:media:<part>".
+MEDIA_LISTS = {1: ("media",), 2: ("pictures", "unshown")}
+MEDIA_NAMES = {"media": "media", "pictures": "picture", "unshown": "unshown"}
+RECORDED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # --authority: a recorded decision id (checked for form only; review of the diff is the control, PD-101).
 AUTHORITY = re.compile(r"(?:P[0-9]+(?:-[0-9]+)?-D|PD|DI|D)-[0-9]+")
 # The parts a tracked DOCX may hold, by content type; any other part is refused whether or not it holds a digit (a header,
@@ -800,8 +814,8 @@ NOT_DRIFT = (
     "a swap of table captions that are neither the nearest non-empty paragraph before nor after the table",
     "a change to anything outside the token: bare integers, number words, fractions, the digits of a raised or lowered run "
     "(superscript or subscript, a token boundary), list numbers (counted in the report, not listed) and the content of images "
-    "(each picture's PNG part is hashed in document order, so a changed, added, removed or reordered image is drift, but its "
-    "figures are unread)",
+    "(each displayed picture's PNG part is hashed in document order and each part no picture displays apart, so a changed, "
+    "added, removed, reordered or no longer displayed image is drift, but its figures are unread)",
     "a figure written as a bare integer: a number attached to letters or a unit (5nm, 10x, Q1), a range's integer ends "
     "(3-5, either dash), a decimal comma (0,5), thousands separated by spaces, a caret or superscript exponent (10^-3, "
     "10 with a superscript -3) and the digits after a full stop (a dot directly after a word character, a dot, a closing "
@@ -1113,10 +1127,11 @@ def _cell_context(cell, paragraph, styles: dict, tables: dict) -> list:
             masked_reading(cell, styles), _same(paragraph, in_cell), before, after]
 
 
-def media_parts(document) -> list[dict]:
-    """The PNG part and sha256 of each picture of the body in document order (one item per picture, tracked deletions out),
-    then each PNG part no body picture shows, by name: a changed, added, removed or reordered image is drift although its
-    figures are unread (D4-02)."""
+def media_parts(document) -> dict[str, list[dict]]:
+    """"pictures": the PNG part and sha256 of each picture the body displays, in document order (one row per picture, so a
+    part shown twice has two rows; tracked deletions out); "unshown": each PNG part no displayed picture shows, by name, with
+    its sha256. The two lists are kept apart, so a changed, added, removed or reordered image is drift although its figures
+    are unread (D4-02), and so is a picture whose drawing is removed or deleted while its part stays (R75-03)."""
     parts = {str(part.partname): part for part in document.part.package.iter_parts() if part.content_type == "image/png"}
     shown = []
     for blip in document.element.body.iter(_A + "blip"):
@@ -1125,7 +1140,16 @@ def media_parts(document) -> list[dict]:
         target = document.part.related_parts.get(blip.get(_R + "embed") or "")
         if target is not None and str(target.partname) in parts:
             shown.append(str(target.partname))
-    return [{"part": name, "sha256": hashlib.sha256(parts[name].blob).hexdigest()} for name in [*shown, *sorted(parts.keys() - set(shown))]]
+
+    def rows(names) -> list[dict]:
+        return [{"part": name, "sha256": hashlib.sha256(parts[name].blob).hexdigest()} for name in names]
+
+    return {"pictures": rows(shown), "unshown": rows(sorted(parts.keys() - set(shown)))}
+
+
+def _media_rows(document: dict) -> list[dict]:
+    """Every image row of an inventory document, whatever its format version."""
+    return [item for key in MEDIA_NAMES for item in document.get(key, [])]
 
 
 def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
@@ -1137,7 +1161,7 @@ def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
         "by_kind": {kind: sum(token["kind"] == kind for token in tokens) for kind in TOKEN_KINDS},
         "signed": sum(token["value"][0] in "-+\u2212" for token in tokens),
         "worded_percent": sum(token["form"] == "percent" and bool(re.search(r"[A-Za-z]", token["value"])) for token in tokens),
-        "images": sum(len({item["part"] for item in document["media"]}) for document in documents),  # PNG parts, not pictures
+        "images": sum(len({item["part"] for item in _media_rows(document)}) for document in documents),  # PNG parts, not pictures
         # DI-105's candidates, counted apart: numeric cells (their tokens are known_mismatch_candidate) and text items
         # (outside every token count).
         "numeric_candidate_cells": sum(item["cells"] for item in candidates if item["kind"] == "number"),
@@ -1147,8 +1171,9 @@ def token_counts(documents: list[dict], candidates: list[dict]) -> dict:
 
 INVENTORY_NOTE = (
     "Engineering record (Phase 11 slice 11-B, design E11, PD-100, PD-101): every in-scope numeric token of the 12 tracked "
-    "DOCX in document order, by identity, form, value and derived status, and each picture's PNG sha256 in document "
-    "order. It holds hashes, values and ordinals only, never DOCX text. registered_match means equal to the registered "
+    "DOCX in document order, by identity, form, value and derived status; each displayed picture's PNG part and sha256 in "
+    "document order, and apart from them each PNG part no picture displays. It holds hashes, values and ordinals only, "
+    "never DOCX text. registered_match means equal to the registered "
     "source value; no primary page was checked by this tool. Nearly every token is unverified: Q-11 is open (DI-105, "
     "DI-179), so AC-11-3 stays pending.")
 INVENTORY_DEFINITIONS = {
@@ -1168,6 +1193,10 @@ INVENTORY_DEFINITIONS = {
              "bare integer. A raised or lowered run (superscript or subscript) is a token boundary. Out (counted in the "
              "report's inventory block): bare integers, number words, fractions, superscript digits and the digits of a raised "
              "or lowered run, list numbers, images",
+    "pictures": "each picture the body displays (tracked deletions out), in document order: its PNG part and that part's "
+                "sha256, one row per picture, so a part displayed twice has two rows",
+    "unshown": "each PNG part of the DOCX that no displayed picture shows, by part name, with its sha256; kept apart from "
+               "the pictures, so removing or deleting a picture's drawing while its part stays is drift (R75-03)",
 }
 
 
@@ -1198,7 +1227,7 @@ def compute_inventory(*, root: Path = REPO_ROOT, register_path: Path = DEFAULT_R
             media = media_parts(opened[relative])
         else:
             _, tokens, _, media = unregistered_reading(paths[relative])
-        documents.append({"path": relative, "tokens": copy.deepcopy(tokens), "media": copy.deepcopy(media)})
+        documents.append({"path": relative, "tokens": copy.deepcopy(tokens), **copy.deepcopy(media)})
     return {"record": INVENTORY_RECORD, "format_version": INVENTORY_FORMAT_VERSION, "note": INVENTORY_NOTE,
             "definitions": INVENTORY_DEFINITIONS, "not_drift": list(NOT_DRIFT),
             "counts": token_counts(documents, resolve_candidates(register, sources)), "documents": documents}
@@ -1252,15 +1281,17 @@ def load_inventory(text: str, where: str) -> dict:
 
 
 def _inventory_problem(value) -> str | None:
-    if not isinstance(value, dict) or value.get("record") != INVENTORY_RECORD or value.get("format_version") != INVENTORY_FORMAT_VERSION:
-        return "not a numeric inventory v1"
+    version = value.get("format_version") if isinstance(value, dict) else None
+    if not isinstance(value, dict) or value.get("record") != INVENTORY_RECORD or type(version) is not int or version not in MEDIA_LISTS:
+        return "not a numeric inventory v1 or v2"
     if not isinstance(value.get("documents"), list) or not isinstance(value.get("changes"), list) or not value["changes"]:
         return "documents and a non-empty changes list are required"
+    lists = MEDIA_LISTS[version]
     for document in value["documents"]:
-        if not isinstance(document, dict) or set(document) != {"path", "tokens", "media"} or not isinstance(document["path"], str):
-            return "a document needs exactly path, tokens and media"
-        if not isinstance(document["tokens"], list) or not isinstance(document["media"], list):
-            return "tokens and media are lists"
+        if not isinstance(document, dict) or set(document) != {"path", "tokens", *lists} or not isinstance(document["path"], str):
+            return f"a document needs exactly path, tokens and {' and '.join(lists)}"
+        if not all(isinstance(document[key], list) for key in ("tokens", *lists)):
+            return f"tokens and {' and '.join(lists)} are lists"
         for token in document["tokens"]:
             if not isinstance(token, dict) or set(token) != TOKEN_KEYS:
                 return "a token has exactly id, kind, trail, context, occurrence, form, value and status"
@@ -1269,17 +1300,32 @@ def _inventory_problem(value) -> str | None:
                     or not all(isinstance(token[key], str) and re.fullmatch(r"[0-9a-f]{32}", token[key]) for key in ("trail", "context"))
                     or token["id"] != token_id(token["kind"], token["trail"], token["context"], token["occurrence"])):
                 return "a token's kind, form, status, hashes or id is not one the checker writes"
-        for item in document["media"]:
-            if not isinstance(item, dict) or set(item) != {"part", "sha256"} or not re.fullmatch(r"[0-9a-f]{64}", str(item["sha256"])):
-                return "a media item has exactly part and sha256"
+        rows = _media_rows(document)
+        for item in rows:
+            if not isinstance(item, dict) or set(item) != {"part", "sha256"} or not isinstance(item["part"], str) \
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(item["sha256"])):
+                return "an image row has exactly part and sha256"
+        if len({(item["part"], item["sha256"]) for item in rows}) != len({item["part"] for item in rows}):
+            return "a PNG part has one sha256"
+        if version >= 2:
+            unshown = [item["part"] for item in document["unshown"]]
+            if unshown != sorted(set(unshown)) or set(unshown) & {item["part"] for item in document["pictures"]}:
+                return "the unshown parts are unique, in name order, and none is a displayed picture's part"
+    # Addendum E2: documents are paired by path (D4-07), so a path listed twice would let one copy stand in for the other.
+    paths = [document["path"] for document in value["documents"]]
+    if len(paths) != len(set(paths)):
+        return "a document path appears more than once"
+    if not isinstance(value.get("counts"), dict) or value["counts"].get("documents") != len(paths):
+        return "counts.documents is not the number of document blocks"
     for change in value["changes"]:
         if not isinstance(change, dict) or not AUTHORITY.fullmatch(str(change.get("authority", ""))):
             return "every change names an authority id"
         if set(change) == {"authority", "created"} and type(change["created"]) is int:
             continue
-        if set(change) != {"authority", "identities"} or not isinstance(change["identities"], list) or not change["identities"] \
-                or not all(isinstance(name, str) for name in change["identities"]):
-            return "a change holds an authority and the identities it changed, or the created count"
+        if set(change) - {"recorded"} != {"authority", "identities"} or not isinstance(change["identities"], list) \
+                or not change["identities"] or not all(isinstance(name, str) for name in change["identities"]) \
+                or ("recorded" in change and not RECORDED.fullmatch(str(change["recorded"]))):
+            return "a change holds an authority, the identities it changed and optionally the date it was recorded, or the created count"
     if any("created" in change for change in value["changes"][1:]):
         return "only the first change creates the inventory"
     return None
@@ -1291,17 +1337,23 @@ def _token_key(token: dict) -> tuple:
 
 def inventory_differences(old: dict, new: dict) -> list[str]:
     """What differs between two inventories, as identities only, with the documents paired by path (D4-07): "document:<path>"
-    for a DOCX on one side only (a rename or move names both paths), then per DOCX both sides hold, in the new order,
+    for a DOCX on one side only (a rename or move names both paths), "documents" when the DOCX both sides hold are in
+    another order (addendum E2; a path listed twice is a malformed inventory, refused before this), then per DOCX both sides hold, in
+    the new order,
     "<path>:<token id>" for each token the ordered comparison does not pair equal (so a swap, move, addition, deletion or
-    changed value, form or status) and "<path>:media:<part>" for each picture or part the ordered comparison does not pair
-    equal (changed, added, removed or reordered), then "field:<name>" for another definition or count. Never a value or DOCX
-    text."""
+    changed value, form or status), then "<path>:picture:<part>" for each displayed picture and "<path>:unshown:<part>" for
+    each PNG part no picture displays that its own list's ordered comparison does not pair equal (changed, added, removed,
+    reordered, or moved between the two lists: a drawing removed or deleted while its part stays names both; R75-03), and
+    "<path>:media:<part>" for a row of a v1 inventory's single list, then "field:<name>" for another definition or count.
+    Never a value or DOCX text."""
     import difflib
 
     fields = [f"field:{key}" for key in sorted((old.keys() | new.keys()) - {"changes", "documents"}) if old.get(key) != new.get(key)]
     before_paths = {document["path"]: document for document in old["documents"]}
     after_paths = {document["path"]: document for document in new["documents"]}
     names = [f"document:{path}" for path in sorted(before_paths.keys() ^ after_paths.keys())]
+    if [path for path in before_paths if path in after_paths] != [path for path in after_paths if path in before_paths]:
+        names.append("documents")
 
     def unpaired(before: list, after: list, key) -> list:
         found = []
@@ -1314,7 +1366,9 @@ def inventory_differences(old: dict, new: dict) -> list[str]:
     for path in (document["path"] for document in new["documents"] if document["path"] in before_paths):
         before, after = before_paths[path], after_paths[path]
         names += [f"{path}:{token['id']}" for token in unpaired(before["tokens"], after["tokens"], _token_key)]
-        names += [f"{path}:media:{item['part']}" for item in unpaired(before["media"], after["media"], lambda item: (item["part"], item["sha256"]))]
+        for key, label in MEDIA_NAMES.items():
+            names += [f"{path}:{label}:{item['part']}"
+                      for item in unpaired(before.get(key, []), after.get(key, []), lambda item: (item["part"], item["sha256"]))]
     return list(dict.fromkeys([*names, *fields]))
 
 
@@ -1384,15 +1438,19 @@ def inventory_gate(fresh: dict, path: Path, base_ref: str | None, git_root: Path
                                     f"entry naming them: {_named(unrecorded)}{BEHIND}")
         appended = f"append-only against {base_ref}: {len(committed['changes']) - len(earlier)} new changes entries"
     counts = fresh["counts"]
+    pictures = sum(len(document["pictures"]) for document in fresh["documents"])
+    unshown = sum(len(document["unshown"]) for document in fresh["documents"])
     return EXIT_OK, (f"numeric inventory is current: {counts['tokens']} tokens over {counts['documents']} DOCX ("
                      + ", ".join(f"{status} {count}" for status, count in counts["by_status"].items())
-                     + f"); text candidates {counts['text_candidates']} (not counted as tokens); {counts['images']} images hashed; "
+                     + f"); text candidates {counts['text_candidates']} (not counted as tokens); {counts['images']} images hashed "
+                     + f"({pictures} displayed pictures in document order, {unshown} PNG parts no picture displays); "
                      + appended)
 
 
 def write_inventory(fresh: dict, path: Path, authority: str | None) -> tuple[int, str]:
-    """--write-inventory: the fresh inventory with the committed changes and one appended entry naming the authority and the
-    identities that differ (the first write records "created"). Nothing is written when nothing differs."""
+    """--write-inventory: the fresh inventory with the committed changes and one appended entry naming the authority, the
+    identities that differ and the UTC date it was recorded (the first write records "created"). Nothing is written when
+    nothing differs."""
     if not AUTHORITY.fullmatch(authority or ""):
         raise FidelityError("--write-inventory needs --authority <decision id> (for example P2-12-D-16 or PD-100)")
     path = Path(path)
@@ -1401,7 +1459,8 @@ def write_inventory(fresh: dict, path: Path, authority: str | None) -> tuple[int
         names = inventory_differences(existing, fresh)
         if not names:
             return EXIT_OK, "numeric inventory unchanged: nothing appended"
-        changes = [*existing["changes"], {"authority": authority, "identities": names}]
+        changes = [*existing["changes"], {"authority": authority, "identities": names,
+                                          "recorded": datetime.now(UTC).date().isoformat()}]
     else:
         changes = [{"authority": authority, "created": fresh["counts"]["tokens"]}]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1420,8 +1479,9 @@ def inventory_json(value: dict) -> str:
     fields = []
     for key, item in value.items():
         if key == "documents":
-            documents = [f'  {{"path": {one(document["path"])},\n   "tokens": {rows(document["tokens"], "   ")},\n'
-                         f'   "media": {rows(document["media"], "   ")}}}' for document in item]
+            documents = [f'  {{"path": {one(document["path"])},\n   "tokens": {rows(document["tokens"], "   ")}'
+                         + "".join(f',\n   {one(name)}: {rows(document[name], "   ")}' for name in MEDIA_NAMES if name in document)
+                         + "}" for document in item]
             fields.append(' "documents": [\n' + ",\n".join(documents) + "\n ]")
         elif key == "changes":
             fields.append(f' "changes": {rows(item, " ")}')
@@ -1443,7 +1503,7 @@ def inventory_summary(register: dict, sources: dict, listed: list[str], paths: d
             media = media_parts(document)
         else:
             _, tokens, counts, media = unregistered_reading(paths[relative])
-        documents.append({"path": relative, "tokens": tokens, "media": media})
+        documents.append({"path": relative, "tokens": tokens, **media})
         for key, count in counts.items():
             outside[key] = outside.get(key, 0) + count
     summary = token_counts(documents, resolve_candidates(register, sources))
