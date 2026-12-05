@@ -288,6 +288,69 @@ def test_a_malformed_or_layerless_manifest_json_is_refused(tmp_path, capsys, man
     assert "boundary scan error: an input cannot be read (" in capsys.readouterr().err
 
 
+# --- PD-119 as amended after the verification of c65ffb1: codecs, PDF and OLE2 sniffs, ./ members, more archives ---
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2, getattr(zipfile, "ZIP_ZSTANDARD", None)])
+def test_a_corrupt_lzma_bzip2_or_zstandard_member_exits_2(tmp_path, capsys, method):
+    if method is None:
+        pytest.skip("this Python's zipfile has no Zstandard method")
+    path = tmp_path / "corrupt.zip"
+    with zipfile.ZipFile(path, "w", compression=method) as archive:
+        archive.writestr("app/main.py", bytes(range(256)) * 64)
+    data = bytearray(path.read_bytes())
+    start = 30 + len("app/main.py")
+    data[start + 8:start + 40] = b"\xa5" * 32  # inside the compressed stream (after LZMA's properties header)
+    path.write_bytes(bytes(data))
+    assert scanner.main(["--release-zip", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert "boundary scan error: an input cannot be read (" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("target", ["docker-context", "image", "release-zip"])
+def test_a_pdf_header_on_a_later_line_or_a_legacy_office_file_fails_by_content(tmp_path, target):
+    files = {"app/a": b"%!PS-Adobe-3.0\n%PDF-1.4\n", "app/b": b"\x00\x01garbage\n%PDF-1.4\n",
+             "app/c": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 24, "app/notes.md": b"The header is `%PDF-1.4`.\n",
+             "app/main.py": b"x = 1\n"}
+    scan, report = _scan(tmp_path, target, files)
+    assert [(item["path"].removeprefix("ctx/"), item["kind"]) for item in scan["media_content"]] == [
+        ("app/a", "pdf"), ("app/b", "pdf"), ("app/c", "ole2")]
+    assert report["media_scan_result"] == "fail"
+    doc = " ".join((scanner.__doc__ or "").split())
+    assert "a `%PDF-` that does not start a line of the first SNIFF_BYTES" in doc
+    adr = " ".join((REPO_ROOT / "docs" / "adr" / "ADR-013-media-delivery.md").read_text(encoding="utf-8").split())
+    for limit in ("a `%PDF-` that does not start a line of the first 512 bytes", "the names `.mkv`, `.avi` and `.doc`"):
+        assert limit in adr, limit
+
+
+def test_a_docker_save_archive_with_dot_slash_names_is_read_by_its_manifest(tmp_path):
+    # Re-tarred with `tar -C dir -cf x.tar .`, every member name starts with ./ (and a manifest may name ./ layers).
+    layer = _tar_bytes([("app/main.py", b"x"), ("app/lecture.mp4", b"x"), ("app/.wh.notes.pdf", b"")])
+    blob = "blobs/sha256/" + "2" * 64
+    for name, layer_name, outer_prefix in (("dot-members", blob, "./"), ("dot-layers", "./" + blob, "")):
+        manifest = json.dumps([{"Config": "config.json", "RepoTags": ["qcai-api:test"], "Layers": [layer_name]}]).encode()
+        image = _outer_tar(tmp_path / f"{name}.tar", {f"{outer_prefix}manifest.json": manifest,
+                                                     f"{outer_prefix}config.json": b"{}", outer_prefix + blob: layer})
+        report = scanner.run(_args(image_tar=[str(image)]))
+        (scan,) = report["scans"]
+        assert (scan["format"], scan["layers"]) == ("docker-save", 1), name
+        assert scan["media_paths"] == ["app/lecture.mp4"] and report["media_scan_result"] == "fail", name
+
+
+def test_more_archive_formats_fail_a_release_by_name_or_first_bytes(tmp_path):
+    names = ("pkg/tool.deb", "old/data.Z", "old/data.lz", "win/setup.cab", "rpm/pkg.rpm")
+    renamed = {"data/deb.bin": b"!<arch>\ndebian-binary   " + b"\x00" * 16, "data/compress.bin": b"\x1f\x9d\x90" + b"\x00" * 16,
+               "data/lzip.bin": b"LZIP\x01" + b"\x00" * 16, "data/cab.bin": b"MSCF\x00\x00\x00\x00" + b"\x00" * 16,
+               "data/rpm.bin": b"\xed\xab\xee\xdb\x03\x00" + b"\x00" * 16, "data/newc.bin": b"070701" + b"0" * 104,
+               "data/crc.bin": b"070702" + b"0" * 104, "data/odc.bin": b"070707" + b"0" * 70,
+               "README.md": b"070701 is a cpio magic; LZIP and MSCF are words here\n"}
+    report = scanner.run(_args(release_zip=[str(_zip(tmp_path / "bundle.zip", {**{n: b"x" for n in names}, **renamed}))]))
+    (scan,) = report["scans"]
+    assert scan["media_paths"] == sorted(names)
+    assert scan["media_content"] == [{"path": name, "kind": "archive"} for name in sorted(renamed) if name != "README.md"]
+    assert report["media_scan_result"] == "fail"
+
+
 def _flag_encrypted(path: Path) -> Path:
     """Set the encryption bit of a one-member zip's local and central headers (zipfile cannot write an encrypted member)."""
     data = bytearray(path.read_bytes())
