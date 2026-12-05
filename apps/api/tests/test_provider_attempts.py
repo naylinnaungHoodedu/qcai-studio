@@ -190,23 +190,53 @@ def test_completed_send_replays_exact_bytes_and_charges_once(grounded_api, route
     assert len(provider.calls) == 1
 
 
-def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch):
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_replay_is_still_fenced_after_flag_rollback(grounded_api, monkeypatch, route):
     client, provider = grounded_api
     _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(minutes=1))
     assert client.get("/health").json()["tutor_submission_keys"] == "uuidv7"
     headers = {"Idempotency-Key": submission_key()}
     payload = {"message": QUESTION}
-    original = client.post("/assistant/chat", json=payload, headers=headers)
+    original = client.post(route, json=payload, headers=headers)
     assert original.status_code == 200 and original.json()["provider"] == "anthropic"
     _test_dispatch_policy(monkeypatch, enabled=False, cutover=get_settings().tutor_provider_attempts_cutover)
     assert client.get("/health").json()["tutor_submission_keys"] == "replay-only"
-    replay = client.post("/assistant/chat", json=payload, headers=headers)
+    replay = client.post(route, json=payload, headers=headers)
     assert replay.status_code == 200 and replay.content == original.content and len(provider.calls) == 1
-    for route in ("/assistant/chat", "/tutor/turns"):
+    assert replay.headers["Idempotent-Replayed"] == "true"
+    for path in ("/assistant/chat", "/tutor/turns"):
         for fresh_headers in ({}, {"Idempotency-Key": submission_key()}):
-            contained = client.post(route, json=payload, headers=fresh_headers)
+            contained = client.post(path, json=payload, headers=fresh_headers)
             assert contained.status_code == 200 and contained.json()["provider"] == "none"
     assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed(grounded_api, route):
+    """A stored answer replays only while its key is unexpired. Once the replay link's expiry has passed, a retry with
+    the same key and request gets 410, without the stored body or the replay header, and runs nothing. The link
+    expires when the key's own window closes, which issued_at() refuses first, so the link's expiry is moved into the
+    past directly: that reaches claim()'s own check."""
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderReplayLink as Link, TutorTurnIdempotency as Replay
+    from app.services.turn_idempotency import REPLAYED_HEADER, key_sha256
+
+    client, provider = grounded_api
+    key = submission_key()
+    headers, payload = {"Idempotency-Key": key}, {"message": QUESTION}
+    original = client.post(route, json=payload, headers=headers)
+    assert original.status_code == 200 and original.json()["provider"] == "anthropic" and len(provider.calls) == 1
+    completed = attempt_record(key)
+    assert completed[1][:3] == ("completed", "actual", "counted")
+    with SessionLocal.begin() as db:
+        replay_id = db.scalars(select(Replay.id).where(Replay.key_sha256 == key_sha256(key))).one()
+        db.get(Link, replay_id).expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    retry = client.post(route, json=payload, headers=headers)
+    assert retry.status_code == 410 and retry.json() == {"detail": "This submission key has expired."}
+    assert REPLAYED_HEADER not in retry.headers and "x-assistant-provider" not in retry.headers
+    assert len(provider.calls) == 1 and attempt_record(key) == completed
 
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])

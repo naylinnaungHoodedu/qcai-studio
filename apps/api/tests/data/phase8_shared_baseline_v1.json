@@ -5380,7 +5380,7 @@
       "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "f2040381a578716475917e7bcd87ae8825d53fc0da51cb87045663d50e52cfab",
       "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "32b504a3212088ca18af9d3e56c0a4d8933a3d9d2645b1bbe3e497285cd3a8ad",
       "test_with_the_retrieval_switch_set_health_still_reports_the_grounded_mode": "0dabb3a7ec52722633b4d040edb2c70aadf282daa7c07fcfcadb0be9aac2f21e",
-      "test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays": "27a52f4db5c8b1175a386ba2036941b1f8e04de08936f98414b0a783cb5e9be1"
+      "test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays": "e7b25544ca64f3d5c7a9c8db0a298bd7abc3d1615e8367e05582084cc49ea97c"
     },
     "apps/frontend/tests/claude-tutor.integration.test.ts": {
       "module setup": "1106a1e34dc6e41930f510e135e63797bcbc45ee4466bed4649feef9985a7d59",
@@ -5760,7 +5760,7 @@
       "test_an_old_tab_without_a_submission_key_receives_containment": "85b5ae6c02fa6e95ff86e443cadbf2a17e89d6f3cff55ee672bf8f9edc9e83d2",
       "attempt_record": "c6eae6a06b17684afa7f5e957a4ca90ca46ab867c8594d0d0845364ddc89b1c2",
       "test_completed_send_replays_exact_bytes_and_charges_once": "4dd010fa2fed7a397b7fa5599ee4dd7354cb68f94d7bade8575eeb7801dc6b3c",
-      "test_replay_is_still_fenced_after_flag_rollback": "49358ee43d187951af3ca461136c5e96895f7b9721cf9732f71173026f95e5c1",
+      "test_replay_is_still_fenced_after_flag_rollback": "c172b5e84cf204155fa5ac15dbf1e0deeec54d6554b2f616da2c6946fe1a7be4",
       "test_unknown_stream_keeps_one_hold_and_no_generated_answer": "7e80de5f5f12836cd347840f3a9502c080fce49d88400b103b0c7127d31fc387",
       "test_quota_fault_rolls_back_money_slot_and_journal_together": "9d7a626f817e3a0454a88ff8ca65a1242189a3255db7c46a844838dcc9eff8fd",
       "test_another_authenticated_subject_cannot_replay": "1af30a912e3c7c340102264d5cbee24c9aff1bd509a66a9cf60ceab404dfa6c3",
@@ -5778,7 +5778,8 @@
       "test_dark_revision_with_missing_environment_remembers_an_enabled_peer": "1f37e8eeb923c35b3f3680ffdc09f81020d0dea38711ac4b9f7c8e2b483200a3",
       "test_final_worker_guard_reads_cutover_set_by_another_revision": "5d69e401feea44f4d73e6735c8f5e4916f5f7e579604727dbadf192456159a8d",
       "test_paid_reading_keeps_its_evidence_checks_and_replays_once": "ec3c68911b690d1c523f7053f9f732158667b072ff82f117f6316c52907c4b40",
-      "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d"
+      "_test_dispatch_policy": "bac8bbcae4034acb42999ddf7ef86f8295898fa46f5c62a63aae5450a528fa8d",
+      "test_a_completed_submission_whose_key_has_expired_is_refused_and_not_replayed": "ab803170a6bccc211b921f411191a5e53c4c69a10cf9a4dd38e3bee2193c5fb5"
     },
     "test_provider_attempt_migration.py": {
       "REVISION": "ecb61d2032f889f9d5435384f7932691064c2a9d1ef5f1c4ac1d762a13df0c90",
