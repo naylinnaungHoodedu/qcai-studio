@@ -5903,7 +5903,14 @@
       "_flag_encrypted": "c91105d834f2287fb7c760b01a3be58a10f393ba7fe6a4c4a4b051d6752db6ef",
       "test_every_unreadable_input_exits_2": "88dded1a4bc8c66d9a2dc1fd522caef650ffee706a3d17880cee5830658c9b3a",
       "test_a_member_that_is_not_a_regular_file_is_never_opened": "b9cf3ea7711df0591e52d6af4e113330e03cbb9ae9a60e62b0e093c1ac19866f",
-      "test_a_fifo_named_as_media_fails_by_name_without_blocking": "606abded08f2a055005444ca5ad77fde0f5c4a4ff41a4905387b21b78ad7a2e2"
+      "test_a_fifo_named_as_media_fails_by_name_without_blocking": "606abded08f2a055005444ca5ad77fde0f5c4a4ff41a4905387b21b78ad7a2e2",
+      "_hidden_and_typed_forms": "ef1149dfffdd2c7257398d77ab95423f04ea1373f1aab7e1c6090e008dddec86",
+      "test_each_hidden_typed_or_acronym_secret_form_fails_in_a_release": "13931c823f4c49f43e8f7504e0523d0a8c87133b8b819de9e2ce8dd658091554",
+      "test_a_name_that_is_not_a_secret_still_passes_in_the_new_forms": "2020334b8ac7206a4d67e7c39ca94a2a69a5cfca811a9d001b20434d629f9c1e",
+      "test_a_url_password_holding_a_slash_query_fragment_or_at_sign_fails": "354a29ea2f9c268b678cec8dc504dcfed4a06210f2638cfdb18ee6e7eacd7fb8",
+      "test_a_signed_decimal_or_a_coordinate_is_no_phone_number": "28b45e2d3b2e57afbf665f27417922273d9fd7d4b2d39d631931546cf7fa919f",
+      "test_the_amended_rules_stay_linear_on_long_lines": "cd353cdb5a9a4009703c1d085cb04aed176845548e574b1b0b0a105a3e530fc6",
+      "test_the_scanner_states_its_remaining_content_limits": "f029e23bcd8d8269c89f516ebe4fc3fc9c2b2de620a427ca7a0daed9d216e7a5"
     },
     "test_phase11_media_delivery.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

@@ -45,24 +45,35 @@ the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-orde
 read line by line for:
 - secrets: private-key blocks; token formats (GitHub, AWS, Google API, Anthropic, Slack with xoxe- and xapp-); a
   literal assigned to a secret name that is 24 or more characters at 4.0 or more bits per character or holds 32 or
-  more hex characters. A secret name's last segment (split at "_", "-" and a camelCase boundary; a bare name is one
-  segment) is key, token or secret in any case, or the name holds "password". The assignment is `=`, `:=` or `:` (a
-  JSON or YAML key), typed (`name: str = ...`, `const NAME: string = ...`) or a subscript (`env["NAME"] = ...`), and
-  the literal may carry a string prefix (b, r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an
-  f-string's or a template's) is an expression, so only the text outside it counts. In a configuration member
-  (CONFIG_SUFFIXES and Dockerfiles) an unquoted value counts too, unless it starts with `$` (a substitution), and so
-  does a Dockerfile `ENV NAME value`; in code an unquoted value is an expression, never a literal. url_credentials:
-  the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image reference) under the same
-  thresholds. key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or whose first bytes are a DER
+  more hex characters. Every name on a line is tested (a run of letters, digits, "_" and "-"), so a name that is not
+  a secret's never hides a later one (`--set-env-vars=API_KEY="..."`, `$env:API_KEY = "..."`, `a = API_KEY = "..."`).
+  A secret name's last segment (split at "_", "-", a lower-to-upper camelCase boundary and the end of a capital run,
+  as in API|Key; a bare name is one segment) is key, token or secret in any case, alone or run together after api,
+  auth, access, client, session, refresh, bearer, signing, private, secret or master (`apikey`, `AUTHTOKEN`), or the
+  name holds "password". The assignment is `=`, `:=` or `:` (a JSON or YAML key), typed (`name: str = ...`,
+  `api_key: str="..."`, `const NAME:string = ...`, a TypeScript `name?: string = ...`, a Go `var name string = ...`
+  or a `name string = ...` line) or a subscript (`env["NAME"] = ...`), and the literal may carry a string prefix (b,
+  r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an f-string's or a template's) is an
+  expression, so only the text outside it counts. In a configuration member (CONFIG_SUFFIXES and Dockerfiles) an
+  unquoted value counts too (up to the next `=` or `:`, its base64 padding kept), unless it starts with `$` (a
+  substitution), and so does a Dockerfile `ENV NAME value`; in code an unquoted value is an expression, never a
+  literal. url_credentials: the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image
+  reference) under the same thresholds, read both as SQLAlchemy reads a database URL (from the first `:` to the first
+  `@` after it, so it may hold `/`, `?` and `#`) and as the URL standard does (to the last `@` before the first `/`,
+  `?` or `#`, so it may hold `@`). key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or whose first bytes are a DER
   private key or PKCS#12 store (an ASN.1 sequence opening with a version integer) or a Java keystore;
 - personal data: e-mail addresses outside the reserved names (example.com, example.net, example.org and their
   subdomains, and the .example, .test, .invalid, .localhost and .local top-level names: RFC 2606 and RFC 6761) and the
   two addresses ALLOWED_ADDRESS_SHA256 pins by digest, an IDN (xn--) top-level name included, never a URL's userinfo;
-  international phone numbers (+ and 8 to 15 digits, with spaces, hyphens, dots or brackets between them); both rules
-  also over each member's name (line null).
+  international phone numbers (+ and 8 to 15 digits, with spaces, hyphens or brackets between them, or dots alone as
+  the separators of two or more groups of 2 to 4 digits, so a signed decimal such as +1.2345678 or an ISO 6709
+  coordinate is none); both rules also over each member's name (line null).
 Limits (stated): a value written on another line than its name (the Kubernetes `- name: X_SECRET` then `value: ...`
-form) is not seen; a literal or URL password below the thresholds passes; an encrypted DER key has a certificate's
-shape and is caught by its name only; personal names are not machine-detected. FIXTURE_FINDINGS allows a known
+form) is not seen; a literal or URL password below the thresholds passes; a run-together name other than those above
+(`dbkey`, `mytoken`) and an all-capital one with no separator before its last word (`MYAPIKEY`) are not secret names;
+an unquoted configuration value holding `=` or `:` is read up to it; a BOM-less UTF-16 member whose first 4 KB is
+mostly not ASCII is decoded as UTF-8, so its text is not read; an encrypted DER key has a certificate's shape and is
+caught by its name only; personal names are not machine-detected. FIXTURE_FINDINGS allows a known
 synthetic line by (path, rule, line sha256, reason); an entry whose file is in the bundle without that line is a
 finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a sha256 digest. Findings report
 path, line and rule (secret_findings, personal_data_findings), never the value. The content rules apply to release
@@ -317,22 +328,32 @@ TOKEN_FORMATS = (
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),
     ("slack_token", re.compile(r"\bx(?:ox[abprse]|app)-[A-Za-z0-9\-]{10,}")),
 )
-# An assignment: a name (one run of word characters and hyphens, so a match starts once per run and a long line is read
-# in linear time), a closing quote or subscript bracket, an optional type annotation (`: <type>` and whitespace before
-# `=`, so a YAML value's base64 padding is no annotation), then `=`, `:=` or `:` and a literal: quoted, with an optional
-# string prefix or backticks (group 2), or unquoted (group 3, counted in configuration members only). SECRET_NAME then
-# decides whether the name is a secret's. Entropy alone misses hex keys (hex tops out at 4.0 bits per character), hence
-# the second rule.
-SECRET_ASSIGNMENT = re.compile(
-    r"(?<![A-Za-z0-9_\-])([A-Za-z0-9_\-]+)(?:[\"'`]\s*\]|[\"'`]|\s*\])?"
-    r"\s*(?::[^=:\n\"'`]{0,60}?\s(?::=|=)|:=|=|:)"
-    r"\s*(?:[bBrRuUfF]{0,2}[\"'`]([^\"'`\s]+)[\"'`]|([^\s\"'`#,;]+))")
-SECRET_NAME = re.compile(r"(?:^|[_\-]|(?<=[a-z0-9])(?=[A-Z]))(?i:key|token|secret)$|(?i:password)")
+# Every name on a line is tested: a name is one run of letters, digits, "_" and "-" (the runs do not overlap, so a long
+# line is read in linear time), and a name that is not a secret's never hides a later one. After a secret name,
+# SECRET_ASSIGNMENT_TAIL reads an optional TypeScript `?`, a closing quote or subscript bracket, an optional type
+# annotation (`: <type>` up to `=`, with or without spaces), then `=`, `:=` or `:` and a literal: quoted, with an
+# optional string prefix or backticks (group 1), or unquoted (group 2, counted in configuration members only). An
+# unquoted value stops at `=` and `:` (its base64 padding kept), so each run of the line is read as the value of one
+# name only. GO_TYPED_TAIL reads a Go declaration with a type and no colon (`var NAME TYPE = ...`, or `NAME TYPE = ...`
+# at the start of a line, a `var (...)` block's form). Entropy alone misses hex keys (hex tops out at 4.0 bits per
+# character), hence the second rule.
+NAME_RUN = re.compile(r"[A-Za-z0-9_\-]+")
+_LITERAL = r"\s*(?:[bBrRuUfF]{0,2}[\"'`]([^\"'`\s]+)[\"'`]|([^\s\"'`#,;=:]+=*))"
+SECRET_ASSIGNMENT_TAIL = re.compile(r"\??(?:[\"'`]\s*\]|[\"'`]|\s*\])?\s*(?::[^=:\n\"'`]{0,60}?(?::=|=)|:=|=|:)" + _LITERAL)
+GO_TYPED_TAIL = re.compile(r"\s+[A-Za-z_*\[\]][A-Za-z0-9_.*\[\]]{0,60}\s*=(?!=)" + _LITERAL)
+GO_DECLARATION = re.compile(r"(?<![A-Za-z0-9_\-])(?:var|const)\s+$")
+SECRET_NAME = re.compile(
+    r"(?:^|[_\-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
+    r"(?i:(?:api|auth|access|client|session|refresh|bearer|signing|private|secret|master)?(?:key|token|secret))$"
+    r"|(?i:password)")
 DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"'=]+)[\"']?\s*$")
 # Configuration members, where a value needs no quotes: YAML, INI, TOML, CFG and CONF files, Java properties, shell
 # scripts and Dockerfiles.
 CONFIG_SUFFIXES = (".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".bash")
-URL_USERINFO = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://([^\s/?#@\"'`]*)@")
+URL_SCHEME = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://")
+URL_USER = re.compile(r"[^:/@\s\"'`]*")
+URL_TO_AT = re.compile(r"[^@\s\"'`]*")
+URL_AUTHORITY = re.compile(r"[^/?#\s\"'`]*")
 KEY_FILE_NAMES = ("*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*",
                   "id_ed25519*")
 JAVA_KEYSTORE_MAGIC = (b"\xfe\xed\xfe\xed", b"\xce\xce\xce\xce")
@@ -356,6 +377,7 @@ EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[
 RESERVED_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
 RESERVED_LAST_LABELS = frozenset({"example", "test", "invalid", "localhost", "local"})
 PHONE = re.compile(r"(?<![\w+])\+\d(?:[ .()\-]{0,2}\d){7,14}(?![\d])")
+PHONE_SEPARATORS = re.compile(r"[ .()\-]+")
 PERSONAL_RULES = ("email_address", "phone_number")
 SECRET_RULES = frozenset({"private_key_block", *(rule for rule, _ in TOKEN_FORMATS), "high_entropy_assignment",
                           "hex_assignment", "url_credentials", "key_file", "unscanned_large_member"})
@@ -576,6 +598,74 @@ def _secret_rule(literal: str) -> str | None:
     return None
 
 
+def _assignment_literals(line: str, config: bool) -> list[str]:
+    """The literal of each secret assignment on one line; every name is tested (SECRET_ASSIGNMENT_TAIL, GO_TYPED_TAIL)."""
+    literals = []
+    indent = len(line) - len(line.lstrip())
+    for name in NAME_RUN.finditer(line):
+        if not SECRET_NAME.search(name.group(0)):
+            continue
+        match = SECRET_ASSIGNMENT_TAIL.match(line, name.end())
+        if match is None and (name.start() == indent
+                              or GO_DECLARATION.search(line, max(0, name.start() - 16), name.start())):
+            match = GO_TYPED_TAIL.match(line, name.end())
+        if match is None:
+            continue
+        if match.group(1) is not None:
+            literals.append(match.group(1))
+        elif config and not match.group(2).startswith("$"):
+            literals.append(match.group(2))
+    return literals
+
+
+def _url_userinfo(line: str) -> list[tuple[str, int, int, list[str]]]:
+    """(scheme, start, end, passwords) of each URL userinfo on one line. The user part runs to the first `:` (an `@`
+    right after it is a userinfo with no password; a `/` first means no userinfo). The password is read both as
+    SQLAlchemy reads a database URL (to the first `@` after the `:`, so `/`, `?` and `#` may be in it) and as the URL
+    standard does (to the last `@` before the first `/`, `?` or `#`, so `@` may be in it). A URL that starts inside
+    what was already read is part of it and skipped, so each run of the line is read a bounded number of times."""
+    found = []
+    skip = 0
+    for scheme in URL_SCHEME.finditer(line):
+        if scheme.start() < skip:
+            continue
+        start = scheme.end()
+        user_end = URL_USER.match(line, start).end()
+        stop = line[user_end:user_end + 1]
+        if stop == "@":
+            found.append((scheme.group(1), start, user_end + 1, []))
+            skip = user_end + 1
+            continue
+        if stop != ":":
+            skip = user_end
+            continue
+        passwords, end = [], user_end
+        first_at = URL_TO_AT.match(line, user_end + 1).end()
+        if line[first_at:first_at + 1] == "@":
+            passwords.append(line[user_end + 1:first_at])
+            end = first_at + 1
+        authority_end = URL_AUTHORITY.match(line, start).end()
+        last_at = line.rfind("@", user_end + 1, authority_end)
+        if last_at > user_end:
+            passwords.append(line[user_end + 1:last_at])
+            end = max(end, last_at + 1)
+        if passwords:
+            found.append((scheme.group(1), start, end, passwords))
+        skip = max(first_at, authority_end, end)
+    return found
+
+
+def _is_phone(candidate: str) -> bool:
+    """A PHONE match is a phone number unless it holds a dot; then dots must be its only separators, two or more, with 2
+    to 4 digits in every group after the first (a signed decimal or an ISO 6709 coordinate is no phone number)."""
+    if "." not in candidate:
+        return True
+    separators = PHONE_SEPARATORS.findall(candidate[1:])
+    groups = PHONE_SEPARATORS.split(candidate[1:])
+    return (len(separators) >= 2 and all(separator == "." for separator in separators)
+            and all(2 <= len(group) <= 4 for group in groups[1:]))
+
+
 def line_findings(line: str, digest_file: bool = False, config: bool = False) -> list[str]:
     """The PD-121 rules one line breaks, by rule name; the matched value is never returned. config: the line is from a
     configuration member, where an unquoted value is a literal."""
@@ -583,14 +673,7 @@ def line_findings(line: str, digest_file: bool = False, config: bool = False) ->
     if PRIVATE_KEY_BLOCK.search(line):
         rules.append("private_key_block")
     rules += [rule for rule, pattern in TOKEN_FORMATS if pattern.search(line)]
-    literals = []
-    for match in SECRET_ASSIGNMENT.finditer(line):
-        if not SECRET_NAME.search(match.group(1)):
-            continue
-        if match.group(2) is not None:
-            literals.append(match.group(2))
-        elif config and not match.group(3).startswith("$"):
-            literals.append(match.group(3))
+    literals = _assignment_literals(line, config)
     docker_env = DOCKERFILE_ENV.match(line) if config else None
     if docker_env and SECRET_NAME.search(docker_env.group(1)):
         literals.append(docker_env.group(2))
@@ -601,10 +684,9 @@ def line_findings(line: str, digest_file: bool = False, config: bool = False) ->
         if rule:
             rules.append(rule)
     userinfo = []
-    for match in URL_USERINFO.finditer(line):
-        userinfo.append((match.start(2), match.end(2) + 1))
-        user, _, password = match.group(2).partition(":")
-        if match.group(1).lower() != "docker" and password and _secret_rule(password):
+    for scheme, start, end, passwords in _url_userinfo(line):
+        userinfo.append((start, end))
+        if scheme.lower() != "docker" and any(_secret_rule(password) for password in passwords):
             rules.append("url_credentials")
     for match in EMAIL.finditer(line):
         if any(start <= match.start() < end for start, end in userinfo):
@@ -612,7 +694,7 @@ def line_findings(line: str, digest_file: bool = False, config: bool = False) ->
         top = match.group(1).split(".")[-1]
         if (top.isalpha() and len(top) >= 2 or top.lower().startswith("xn--")) and not _email_allowed(match.group(0), match.group(1)):
             rules.append("email_address")
-    if PHONE.search(line):
+    if any(_is_phone(match.group(0)) for match in PHONE.finditer(line)):
         rules.append("phone_number")
     return list(dict.fromkeys(rules))
 

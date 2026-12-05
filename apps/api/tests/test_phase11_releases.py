@@ -786,6 +786,113 @@ def test_the_cli_never_prints_a_planted_value(tmp_path, capfd):
     assert not any(value in text for value in planted)
 
 
+# --- PD-121 as amended after the verification of c65ffb1: every name, typed and acronym forms, URL passwords, phones ---
+
+
+def _hidden_and_typed_forms() -> list[tuple[str, str]]:
+    """(member, line) for each form the verification of c65ffb1 found unseen: a secret assignment after a name that is
+    not a secret's (each caught at 187af46), typed forms with no space before `=`, a TypeScript optional field, Go
+    declarations, acronym-final camelCase names and run-together names. Every value is assembled at run time."""
+    value = _high_entropy(40)
+    return [
+        ("infra/deploy.sh", f'gcloud run deploy api --set-env-vars=API_KEY="{value}"'),
+        ("infra/run.sh", f'docker run --env=API_KEY="{value}" image'),
+        ("scripts/setup.ps1", f'$env:API_KEY = "{value}"'),
+        ("app/chain.py", f'default = API_KEY = "{value}"'),
+        ("infra/supervisord.conf", f'environment=API_KEY="{value}",OTHER="x"'),
+        ("app/client.py", f'client = Client(api_key="{value}")'),
+        ("app/typed.py", f'api_key: str="{value}"'),
+        ("web/src/typed.ts", f'const API_KEY:string="{value}";'),
+        ("web/src/optional.ts", f'  apiKey?: string = "{value}";'),
+        ("tools/var.go", f'var apiKey string = "{value}"'),
+        ("tools/block.go", f'\tapiKey string = "{value}"'),
+        ("web/src/acronym.ts", f'const APIKey = "{value}";'),
+        ("web/src/openai.ts", f'const openAIKey = "{value}";'),
+        ("app/jwt.py", f'JWTSecret = "{value}"'),
+        ("app/aws.py", f'AWSSecret = "{value}"'),
+        ("web/src/github.ts", f'const githubPAToken = "{value}";'),
+        ("web/src/stripe.ts", f'const stripeAPIKey = "{value}";'),
+        ("app/apikey.py", f'apikey = "{value}"'),
+        ("app/upper.py", f'APIKEY = "{value}"'),
+        ("app/auth.py", f'authtoken = "{value}"'),
+    ]
+
+
+@pytest.mark.parametrize("index", range(len(_hidden_and_typed_forms())))
+def test_each_hidden_typed_or_acronym_secret_form_fails_in_a_release(tmp_path, index):
+    member, line = _hidden_and_typed_forms()[index]
+    scan, report = _content_scan(tmp_path, {member: line + "\n", "app/clean.py": "x = 1\n"})
+    assert _rules(scan["secret_findings"]) == [(member, 1, "high_entropy_assignment")], line
+    assert report["content_scan_result"] == "fail" and _high_entropy(40) not in json.dumps(report)
+
+
+def test_a_name_that_is_not_a_secret_still_passes_in_the_new_forms(tmp_path):
+    value = _high_entropy(40)
+    files = {
+        "app/names.py": f'hockey: str="{value}"\nTURKEY = "{value}"\nmonkeys = Client(donkey="{value}")\nKEYS = "{value}"\n',
+        "tools/var.go": f'var monkey string = "{value}"\n\tjockey string = "{value}"\n',
+        "web/src/names.ts": f'const keyboard?: string = "{value}";\nconst MYAPIKEY = "{value}";\n',
+        "app/compare.py": "if api_key == other_value:\n    pass\n",
+    }
+    scan, report = _content_scan(tmp_path, files)
+    assert scan["secret_findings"] == [] and report["content_scan_result"] == "pass", _rules(scan["secret_findings"])
+
+
+def test_a_url_password_holding_a_slash_query_fragment_or_at_sign_fails():
+    import base64
+    import random
+
+    rng = random.Random(20261205)
+    missed = 0
+    for _ in range(2000):
+        password = base64.b64encode(rng.randbytes(30)).decode("ascii")
+        line = f'DATABASE_URL = "postgresql+psycopg://qcai:{password}@10.20.30.40:5432/qcai"'
+        missed += "url_credentials" not in scanner.line_findings(line)
+    assert missed == 0
+    value = _high_entropy(40)
+    for password in (value[:20] + "/?#" + value[20:], value[:20] + "@" + value[20:], value[:20] + "%2F" + value[20:]):
+        for line in (f"postgresql://qcai:{password}@10.20.30.40:5432/qcai", f"url: redis://:{password}@cache.internal:6379/0"):
+            assert "url_credentials" in scanner.line_findings(line, config=True), line
+    # A port, a path's @, a userinfo with no password and a short password are no URL credential, and no address.
+    for line in ("https://cdn.example.com:8443/assets/app.js", "https://host.example.com/path/@handle",
+                 "see ssh://git" + "@" + "github.com/owner/repo.git", "postgresql://qcai:short@db/qcai"):
+        assert scanner.line_findings(line) == [], line
+    # An address in a URL's path is no userinfo: it still counts as personal data.
+    path_address = "https://host.example.com/contact/" + "learner.one" + "@" + "mail-provider.net"
+    assert scanner.line_findings(path_address) == ["email_address"]
+
+
+def test_a_signed_decimal_or_a_coordinate_is_no_phone_number():
+    for line in ("assert delta == +1.2345678", "location = '+40.6894-074.0447/'", "ratio = +3.14159265358979",
+                 "value = +12345.6789", "build = '+2026.12.0512345'"):
+        assert scanner.line_findings(line) == [], line
+    for phone in ("+" + "1.415.555.0100", "+" + "44.20.7946.0958", "+" + "44 (20) 7946 0958", "+" + "44-20-7946-0958",
+                  "+" + "442079460958"):
+        assert scanner.line_findings(f"Call {phone}.") == ["phone_number"], phone
+
+
+def test_the_amended_rules_stay_linear_on_long_lines():
+    # Every name is tested, so each run of a line must still be read a bounded number of times.
+    import time
+
+    for line in ("password=" * 120_000, "key:" * 250_000, "apiKey = " * 110_000, 'key="' * 200_000, "key='a " * 140_000,
+                 "var key T = " * 80_000, "key?: T = " * 100_000, "a://b:" * 160_000 + "@", "a://" * 250_000,
+                 "x://u:" + "p" * 1_000_000, "x://u:p@" * 120_000, "+1." * 330_000):
+        start = time.perf_counter()
+        scanner.line_findings(line, config=True)
+        assert time.perf_counter() - start < 5, line[:20]
+
+
+def test_the_scanner_states_its_remaining_content_limits():
+    doc = " ".join((scanner.__doc__ or "").split())
+    for limit in ("a run-together name other than those above (`dbkey`, `mytoken`) and an all-capital one with no "
+                  "separator before its last word (`MYAPIKEY`) are not secret names",
+                  "an unquoted configuration value holding `=` or `:` is read up to it",
+                  "a BOM-less UTF-16 member whose first 4 KB is mostly not ASCII is decoded as UTF-8, so its text is not "
+                  "read"):
+        assert limit in doc, limit
+
+
 # --- C8: the code-only packager (PD-120; SC-11D-12, SC-11D-13, SC-11D-22, SC-11D-26) over temporary git repositories ---
 
 _packager_spec = importlib.util.spec_from_file_location("phase11_package_release", REPO_ROOT / "tools" / "package_release.py")
