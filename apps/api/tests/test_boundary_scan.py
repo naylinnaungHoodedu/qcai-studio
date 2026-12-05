@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 import zipfile
 
@@ -205,13 +206,21 @@ def test_the_release_packager_never_packages_secret_like_private_or_licensed_pat
     for rel in ("apps/api/app/main.py", "infra/cloudrun/api-production.env.example.yaml", "corpus/private/README.md", "docs/README.md"):
         assert not packager._excluded(Path(rel), boundary), rel
 
+    # Slice 11-D (PD-120): the packager lists tracked files only (git ls-files), then applies the same exclusions: a
+    # tracked secret-like file is not packaged, and an untracked .env.local is never even listed.
     tree = tmp_path / "repo"
+    tree.mkdir()
+    git = ["git", "-c", "user.name=qcai-test", "-c", "user.email=qcai-test", "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={tree / '.no-hooks'}"]
+    subprocess.run([*git, "init", "-q"], cwd=tree, check=True)
     for rel in ("apps/api/app/main.py", "apps/frontend/.env.local", "infra/cloudrun/web.env.yaml", "infra/cloudrun/deployment.md"):
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text("x", encoding="utf-8")
+    subprocess.run([*git, "add", "--", "apps/api/app/main.py", "infra/cloudrun/web.env.yaml", "infra/cloudrun/deployment.md"], cwd=tree, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "synthetic"], cwd=tree, check=True)
     monkeypatch.setattr(packager, "REPO_ROOT", tree)
-    packaged = sorted(path.relative_to(tree).as_posix() for root in ("apps", "infra") for path in packager._iter_files(tree / root))
-    assert packaged == ["apps/api/app/main.py", "infra/cloudrun/deployment.md"]
+    tracked = packager.tracked_files()
+    assert "apps/frontend/.env.local" not in tracked and "infra/cloudrun/web.env.yaml" in tracked
+    assert packager.bundle_paths(tracked, boundary) == ["apps/api/app/main.py", "infra/cloudrun/deployment.md"]
 
 
 def test_the_release_packager_removes_bundles_that_fail_the_boundary_scan(tmp_path):

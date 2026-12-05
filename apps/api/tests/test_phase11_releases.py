@@ -1,9 +1,12 @@
 """Phase 11 slice 11-D: the media category of the boundary scan and code-only releases (design E15, E16, E25; AC-11-5
-mechanism only, never evidence that AC-11-5 is met; PD-119, PD-121, PD-122; SC-11D-21, SC-11D-27).
+mechanism only, never evidence that AC-11-5 is met; PD-119, PD-120, PD-121, PD-122; SC-11D-12, SC-11D-13, SC-11D-21,
+SC-11D-22, SC-11D-26, SC-11D-27).
 
-Every test builds a synthetic tree, image tar or zip, or reads the repository's real ignore files; none walks or scans
-the real tree (SC-11D-27): CI scans the real build contexts (api-and-evaluation) and the built API image
-(api-image-boundary-scan) as steps.
+Every test builds a synthetic tree, image tar, zip or temporary git repository, or reads the repository's real ignore
+files and Dockerfiles; none walks or scans the real tree (SC-11D-27): CI scans the real build contexts
+(api-and-evaluation) and the built API image (api-image-boundary-scan) as steps. C8: tools/package_release.py builds the
+code-only bundle of a repository's HEAD (git ls-files under the PD-120 allow-list), refuses media, unresolved imports and
+unpinned outside paths, and writes the CycloneDX SBOM, the unsigned in-toto statement, the notes and SHA256SUMS.txt.
 """
 
 from __future__ import annotations
@@ -463,3 +466,219 @@ def test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it():
         data = (REPO_ROOT / entry["path"]).read_bytes()
         found = {(rule, line_hash) for _, rule, line_hash in scanner.content_findings(entry["path"], data)}
         assert (entry["rule"], entry["line_sha256"]) in found, entry["path"]
+
+
+# --- C8: the code-only packager (PD-120; SC-11D-12, SC-11D-13, SC-11D-22, SC-11D-26) over temporary git repositories ---
+
+_packager_spec = importlib.util.spec_from_file_location("phase11_package_release", REPO_ROOT / "tools" / "package_release.py")
+packager = importlib.util.module_from_spec(_packager_spec)
+_packager_spec.loader.exec_module(packager)
+
+# A synthetic repository: every file is under the PD-120 allow-list, and its imports and named paths resolve.
+CODE_TREE = {
+    "README.md": b"# A synthetic release\n",
+    "LICENSE": b"Synthetic licence text.\n",
+    "apps/api/app/__init__.py": b"",
+    "apps/api/app/main.py": b"from app.core import settings\n",
+    "apps/api/app/core/__init__.py": b"",
+    "apps/api/app/core/settings.py": b"NAME = 'synthetic'\n",
+    "scripts/helper.py": b"VALUE = 1\n",
+    "scripts/tool.py": (b"from pathlib import Path\n\nimport helper\nfrom app.core.settings import NAME\n\n"
+                        b"REPO_ROOT = Path(__file__).resolve().parents[1]\nGUIDE = REPO_ROOT / \"docs\" / \"guide.md\"\n"
+                        b"RECORDS = REPO_ROOT / \"deploy\" / \"records\"\n"),
+    "docs/guide.md": b"A guide.\n",
+    "corpus/public/manifest.json": b"{}\n",
+    "corpus/license-register.csv": b"id\n",
+    "evaluation/qcai_eval/__init__.py": b"",
+}
+
+
+def _git(root: Path, *arguments: str) -> str:
+    """git in a temporary repository: a local identity that is no address, no signing and no hooks."""
+    return subprocess.run(["git", "-c", "user.name=qcai-test", "-c", "user.email=qcai-test", "-c", "commit.gpgsign=false",
+                           "-c", "tag.gpgsign=false", "-c", f"core.hooksPath={root / '.no-hooks'}", *arguments],
+                          cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def _repo(tmp_path: Path, tracked: dict[str, bytes] | None = None, untracked: dict[str, bytes] | None = None,
+          ignore: str = "*.log\n") -> Path:
+    root = tmp_path / "repo"
+    root.mkdir(parents=True)
+    _git(root, "init", "-q")
+    files = {**CODE_TREE, **(tracked or {}), ".gitignore": ignore.encode("utf-8")}
+    for rel, data in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+    _git(root, "add", "--", *files)
+    _git(root, "commit", "-q", "-m", "synthetic")
+    for rel, data in (untracked or {}).items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+    return root
+
+
+def test_untracked_ignored_unlisted_and_env_like_files_are_excluded(tmp_path):
+    root = _repo(tmp_path, tracked={
+        "lqs/notes.md": b"research\n",                              # a prefix outside the allow-list
+        "PROJECT_SUMMARY.md": b"summary\n",                         # a root file outside the allow-list
+        "corpus/private/volume.txt": b"private\n",                  # corpus/ outside corpus/public/
+        "deploy/records/2026-12-05T000000Z.json": b"{}\n",
+        "apps/frontend/.env.example": b"NAME=value\n",              # tracked, env-like: never opened, never packaged
+        "apps/api/app/__pycache__/main.cpython-314.pyc": b"\x00",   # a tracked build leftover
+    }, untracked={"apps/new.py": b"x = 1\n", "apps/debug.log": b"log\n", "apps/frontend/.env.local": b"NAME=value\n"})
+    tracked = packager.tracked_files(root)
+    assert "apps/new.py" not in tracked and "apps/debug.log" not in tracked and "apps/frontend/.env.local" not in tracked
+    assert packager.bundle_paths(tracked, packager._boundary(), root) == sorted(CODE_TREE)
+
+
+@pytest.mark.parametrize("name, data", [("docs/lecture.mp4", b"synthetic"), ("docs/notes.bin", PDF_HEAD),
+                                        ("apps/assets/clip", MP4_HEAD), ("tools/bundle.zip", b"PK\x03\x04"),
+                                        ("seeds/Handout.DOCX", b"synthetic")])
+def test_a_tracked_media_or_archive_file_under_an_allowed_prefix_refuses_the_build(tmp_path, name, data):
+    root = _repo(tmp_path, tracked={name: data})
+    out = tmp_path / "out"
+    with pytest.raises(packager.PackagingRefused, match=r"1 tracked media or archive file\(s\) under the allow-list"):
+        packager.build(root, out, "v1.2.3")
+    assert not out.exists()  # refused before anything is written
+
+
+def test_every_copy_source_of_both_dockerfiles_is_in_the_allow_list():
+    # Build contexts: the repository root for the API image, apps/frontend for the frontend image (ci.yml).
+    contexts = {"apps/api/Dockerfile": "", "apps/frontend/Dockerfile": "apps/frontend"}
+    sources = []
+    for dockerfile, context in contexts.items():
+        for line in (REPO_ROOT / dockerfile).read_text(encoding="utf-8").splitlines():
+            words = line.split()
+            if not words or words[0] not in ("COPY", "ADD") or any(word.startswith("--from=") for word in words):
+                continue
+            sources += ["/".join(part for part in (context, source.rstrip("/")) if part and part != ".")
+                        for source in words[1:-1] if not source.startswith("--")]
+    assert len(sources) >= 9 and "transcripts" in sources and "corpus/public" in sources
+    assert [source for source in sources if not (packager.is_allowed(source) or packager.is_allowed(source + "/"))] == []
+
+
+def test_the_tag_comes_from_the_ref_and_a_branch_or_non_semver_tag_is_refused(tmp_path, monkeypatch):
+    assert packager.release_tag(None, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2.3.4"}) == "v2.3.4"
+    assert packager.release_tag("v2.3.4", {}) == "v2.3.4"
+    refused = [(None, {}), (None, {"GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "v2.3.4"}), ("2.3.4", {}), ("v2.3", {}),
+               ("v2.3.4-rc1", {}), (None, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "release-1"}),
+               ("v2.3.5", {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2.3.4"})]
+    for tag, environ in refused:
+        with pytest.raises(packager.PackagingRefused):
+            packager.release_tag(tag, environ)
+    calls = []
+    monkeypatch.setattr(packager, "_assert_public_register", lambda: calls.append("register"))
+    monkeypatch.setattr(packager, "build", lambda root, out, tag, **options: calls.append((tag, options)) or [])
+    out = ["--out", str(tmp_path / "out")]
+    # A branch build is refused before anything runs.
+    monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    assert packager.main(out) == 1 and calls == []
+    # --check names ci-<commit>, after the register precondition (SC-11D-13).
+    commit = "a" * 40
+    assert packager.main(["--check", "--commit", commit, *out]) == 0
+    assert calls == ["register", (f"ci-{commit}", {"commit": commit, "check": True})]
+    assert packager.main(["--check", "--commit", "abc1234", *out]) == 1
+    assert packager.main(["--check", "--tag", "v1.0.0", "--commit", commit, *out]) == 2
+    assert packager.main(["--commit", commit, *out]) == 2
+    # A tag ref names the release.
+    calls.clear()
+    monkeypatch.setenv("GITHUB_REF_TYPE", "tag")
+    monkeypatch.setenv("GITHUB_REF_NAME", "v2.3.4")
+    assert packager.main(out) == 0 and calls == ["register", ("v2.3.4", {"commit": None, "check": False})]
+
+
+def test_a_bundle_has_its_sbom_statement_and_checksums(tmp_path):
+    root = _repo(tmp_path)
+    head = _git(root, "rev-parse", "HEAD").strip()
+    (root / "README.md").write_bytes(b"# edited in the working tree, not committed\n")  # never shipped: HEAD's bytes are
+    outputs = packager.build(root, tmp_path / "out", "v1.2.3")
+    assert [path.name for path in outputs] == ["qcai-studio-v1.2.3-code.zip", "qcai-studio-v1.2.3-code.cdx.json",
+                                               "qcai-studio-v1.2.3-provenance.intoto.json", "RELEASE_NOTES_v1.2.3.md", "SHA256SUMS.txt"]
+    with zipfile.ZipFile(outputs[0]) as archive:
+        members = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()}
+        assert archive.read("README.md") == CODE_TREE["README.md"]
+    assert sorted(members) == sorted(CODE_TREE)
+    bom = json.loads(outputs[1].read_text(encoding="utf-8"))
+    assert (bom["bomFormat"], bom["specVersion"], bom["metadata"]["component"]["version"]) == ("CycloneDX", "1.5", "v1.2.3")
+    assert all(component["type"] == "file" and [hash_["alg"] for hash_ in component["hashes"]] == ["SHA-256"] for component in bom["components"])
+    assert {component["name"]: component["hashes"][0]["content"] for component in bom["components"]} == members
+    assert len(bom["components"]) == len(members)
+    zip_sha256 = hashlib.sha256(outputs[0].read_bytes()).hexdigest()
+    statement = json.loads(outputs[2].read_text(encoding="utf-8"))
+    assert (statement["_type"], statement["predicateType"]) == ("https://in-toto.io/Statement/v1", "https://slsa.dev/provenance/v1")
+    assert statement["subject"] == [{"name": outputs[0].name, "digest": {"sha256": zip_sha256}}]
+    assert statement["predicate"]["buildDefinition"]["resolvedDependencies"] == [{"name": "source", "digest": {"gitCommit": head}}]
+    assert statement["predicate"]["extension"]["unsigned"] is True
+    sums = {name: digest for digest, name in (line.split("  ", 1) for line in outputs[4].read_text(encoding="utf-8").splitlines())}
+    assert sums == {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in outputs[:4]}
+    notes = outputs[3].read_text(encoding="utf-8")
+    assert "Code only; media are not released." in notes and head in notes
+    assert "Seeded demo activity" in notes and "fictional audit personas" in notes and "hydrate-assets.sh" not in notes
+    # The same commit gives the same zip bytes.
+    assert packager.build(root, tmp_path / "again", "v1.2.3")[0].read_bytes() == outputs[0].read_bytes()
+    # --commit must be HEAD, and an existing tag must name HEAD.
+    with pytest.raises(packager.PackagingRefused, match="not the checkout's HEAD"):
+        packager.build(root, tmp_path / "check", "ci-" + "0" * 40, commit="0" * 40, check=True)
+    _git(root, "tag", "v1.2.4")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "later")
+    with pytest.raises(packager.PackagingRefused, match="names another commit than HEAD"):
+        packager.build(root, tmp_path / "tagged", "v1.2.4")
+
+
+def test_a_planted_secret_in_a_tracked_fixture_file_fails_the_build_and_removes_the_bundle(tmp_path):
+    token = "gh" + "p_" + "A1b2" * 9
+    root = _repo(tmp_path, tracked={"apps/api/tests/fixtures/sample.py": f"VALUE = {token!r}\n".encode("utf-8")})
+    out = tmp_path / "out"
+    with pytest.raises(RuntimeError, match="failed the boundary scan"):
+        packager.build(root, out, "v1.2.3")
+    assert sorted(path.name for path in out.iterdir()) == ["boundary-scan.json"]  # no bundle, SBOM, statement or notes
+    report = (out / "boundary-scan.json").read_text(encoding="utf-8")
+    (scan,) = json.loads(report)["scans"]
+    assert _rules(scan["secret_findings"]) == [("apps/api/tests/fixtures/sample.py", 1, "github_token")]
+    assert token not in report
+
+
+def test_the_import_check_and_the_outside_path_list_fail_on_an_unbundled_package(tmp_path):
+    root = _repo(tmp_path, tracked={
+        "lqs/__init__.py": b"", "lqs/core.py": b"X = 1\n",
+        "scripts/uses_lqs.py": b"from lqs.core import X\n",
+        "research/data.json": b"{}\n",
+        "scripts/names_research.py": (b"from pathlib import Path\nREPO_ROOT = Path(__file__).resolve().parents[1]\n"
+                                      b"DATA = REPO_ROOT / \"research\" / \"data.json\"\n"),
+        # A root variable imported from a sibling module is followed.
+        "apps/api/tests/roots.py": b"from pathlib import Path\nREPO_ROOT = Path(__file__).resolve().parents[3]\n",
+        "apps/api/tests/test_research.py": b"from roots import REPO_ROOT\nOUT = REPO_ROOT / \"research\"\n",
+    })
+    with pytest.raises(packager.PackagingRefused) as refused:
+        packager.build(root, tmp_path / "out", "v1.2.3")
+    message = str(refused.value)
+    assert message.startswith("3 import or path problem(s)")
+    assert "scripts/uses_lqs.py:1: import lqs.core does not resolve inside the bundle" in message
+    assert "scripts/names_research.py:3: names 'research/data.json', outside the bundle and not in OUTSIDE_PATHS" in message
+    assert "apps/api/tests/test_research.py:2: names 'research'" in message
+    # Pinned paths (each with its reason) pass: CODE_TREE's tool names deploy/records.
+    assert packager.OUTSIDE_PATHS["deploy"] and all(reason for reason in packager.OUTSIDE_PATHS.values())
+
+
+def test_the_code_only_packager_ships_no_media_and_needs_no_media_approval(tmp_path, monkeypatch):
+    # SC-11D-26 (replaces test_corpus_catalogue.py's curated-asset refusal): media outside the allow-list are never shipped,
+    # and no approval of any media item is needed to build.
+    root = _repo(tmp_path, tracked={"Lecture One.mp4": b"synthetic video bytes", "Handout.docx": b"synthetic",
+                                    "update_data/Module2.mp4": b"synthetic", "Cover.png": b"\x89PNG\r\n\x1a\n"})
+    outputs = packager.build(root, tmp_path / "out", "v1.2.3")
+    with zipfile.ZipFile(outputs[0]) as archive:
+        names = archive.namelist()
+    assert names == sorted(CODE_TREE) and not any(scanner.is_media_name(name, archives=True) for name in names)
+    for gone in ("CURATED_VIDEOS", "CURATED_DOCX", "_unapproved_curated_assets", "_assert_public_release_assets_are_approved",
+                 "_assert_videos_are_hydrated"):
+        assert not hasattr(packager, gone), gone
+    source = (REPO_ROOT / "tools" / "package_release.py").read_text(encoding="utf-8")
+    assert '"lfs"' not in source and "is_public_asset" not in source
+    # The register precondition stays (SC-11D-13): validate_corpus.py --check-public-assets, refused when it fails.
+    seen = []
+    with monkeypatch.context() as patch:
+        patch.setattr(packager.subprocess, "run", lambda argv, **options: seen.append(argv) or SimpleNamespace(returncode=1))
+        with pytest.raises(packager.PackagingRefused, match="check-public-assets"):
+            packager._assert_public_register()
+    assert seen and seen[0][1:] == ["scripts/validate_corpus.py", "--check-public-assets"]

@@ -129,16 +129,15 @@ Important LFS note:
 - ZIP downloads from GitHub do not hydrate LFS-managed MP4 payloads.
 - If a clone was created before Git LFS was installed, run `git lfs install` and then `git lfs pull` from the repository root.
 - Use `git lfs ls-files` to confirm the curated MP4 assets were actually hydrated.
-- Run `python tools/package_release.py` to regenerate the hydrated split release bundle and checksums from a fully hydrated clone.
-- Local hydrated release artifacts are expected under `dist/release/`:
-  - `dist/release/qcai-studio-v1.0.0-part1-app-docs-media.zip`
-  - `dist/release/qcai-studio-v1.0.0-part2-hydrated-media.zip`
-  - `dist/release/RELEASE_NOTES_v1.0.0.md`
+- Releases are code only: media are not released. Approved videos are served from the private media store, and a clone hydrates its own MP4 payloads with Git LFS as above.
+- Run `python tools/package_release.py --tag vX.Y.Z` (or build from a tag ref in CI) to package the committed tree: the tracked files under the release allow-list (`apps/`, `scripts/`, `tools/`, `docs/`, `infra/`, `evaluation/`, `seeds/`, `corpus/public/`, `transcripts/`, `corpus/license-register.csv`, `README.md`, `LICENSE`, `.dockerignore`, `.gcloudignore`, `docker-compose.yml`). `--check --commit <sha>` builds the same bundle as `ci-<sha>` for pull-request CI, never a release.
+- Release outputs under `dist/release/` (`<tag>` is the release tag):
+  - `dist/release/qcai-studio-<tag>-code.zip`
+  - `dist/release/qcai-studio-<tag>-code.cdx.json` (CycloneDX 1.5 SBOM, one file component per member with its SHA-256)
+  - `dist/release/qcai-studio-<tag>-provenance.intoto.json` (in-toto statement with SLSA provenance; unsigned)
+  - `dist/release/RELEASE_NOTES_<tag>.md`
   - `dist/release/SHA256SUMS.txt`
-- Release `v1.0.0` publishes split hydrated bundles because the curated source set is about `3.10 GB`: `qcai-studio-v1.0.0-part1-app-docs-media.zip` and `qcai-studio-v1.0.0-part2-hydrated-media.zip`.
-- Extract part 1 first, then extract part 2 into the same folder so the six remaining MP4 payloads merge into the runnable tree.
 - Verify the release assets with `SHA256SUMS.txt` before distributing or mirroring them.
-- Release notes and split-bundle assets are intended to live at `https://github.com/naylinnaungHoodedu/qcai-studio/releases/tag/v1.0.0`.
 
 ### Docker Compose
 
@@ -177,7 +176,7 @@ docker build -t qcai-frontend apps/frontend
 - Learner progress is now aggregated through `/content/progress` and surfaced on the homepage and dashboard.
 - Auth defaults to demo learner headers for local development, while the API surface is prepared for Auth0-backed JWT validation in deployed environments.
 - The current production-oriented container and infrastructure scaffolding now includes non-root runtime containers, SHA-tagged Cloud Build outputs, Kubernetes startup/readiness/liveness probes, resource requests and limits, and PodDisruptionBudgets for the API and frontend.
-- `python tools/package_release.py` validates hydrated media, creates the split `v1.0.0` ZIP bundles under `dist/release/`, emits `SHA256SUMS.txt`, and writes release notes that describe extraction order and seeded-demo labeling.
+- `python tools/package_release.py` checks the corpus register, builds the code-only bundle (no media) of the committed tree under `dist/release/` with its CycloneDX SBOM and unsigned in-toto provenance statement, refuses any media file, unresolved import or boundary-scan finding, emits `SHA256SUMS.txt`, and writes release notes that describe the assets and the seeded-demo labeling.
 
 ## Public operations still owned outside the repo
 
