@@ -133,13 +133,15 @@ async def arena_socket(websocket: WebSocket):
 
     service = get_arena_service()
     released = False
+    # The socket's close code, when the client or the server's shutdown ended it (1012: see ArenaService.disconnect).
+    close_code: int | None = None
 
     async def release() -> None:
         # Out of the queue and any match, once.
         nonlocal released
         if not released:
             released = True
-            await service.disconnect(principal.user_id, websocket)
+            await service.disconnect(principal.user_id, websocket, close_code=close_code)
 
     async def leave_then_close(code: int, reason: str, *, security_event: bool = False) -> None:
         # The closing handshake takes a round trip, and a player already being closed must not be matched with a newcomer
@@ -160,6 +162,7 @@ async def arena_socket(websocket: WebSocket):
         while True:
             message = await websocket.receive()
             if message["type"] == "websocket.disconnect":
+                close_code = message.get("code")
                 break
             text = message.get("text")
             if text is None:

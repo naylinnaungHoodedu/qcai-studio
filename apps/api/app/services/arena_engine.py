@@ -1,5 +1,6 @@
 import asyncio
 from collections import deque
+import logging
 import random
 import time
 from dataclasses import dataclass, field
@@ -27,6 +28,12 @@ DEFAULT_DISPLAY_NAME = "Challenger"
 BOT_PUBLIC_HANDLE = "arena-bot"
 # Sent to a socket that a newer connection of the same principal replaced: one live socket per principal.
 REPLACED_CLOSE_CODE = 4409
+# What uvicorn reports to every socket when the server shuts down (Service Restart). A client can send it too.
+SERVICE_RESTART_CLOSE_CODE = 1012
+# How long a lone 1012 leave is held before it counts as a forfeit (see ArenaService.disconnect).
+RESTART_HOLD_SECONDS = 15
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -267,6 +274,12 @@ class ArenaMatch:
     current_answer_times: dict[str, float] = field(default_factory=dict)
     round_started_at: float = 0.0
     round_task: asyncio.Task | None = None
+    # The match's challenge frames, and the players a send of one has reached. A match that ends by a leave before a
+    # challenge has reached every human in it is void (see ArenaService._finish_match).
+    challenge_frames: list[dict[str, Any]] = field(default_factory=list)
+    challenged: set[str] = field(default_factory=set)
+    # Players whose 1012 leave is held (see ArenaService.disconnect), each with the task that ends the hold.
+    held_leavers: dict[str, asyncio.Task] = field(default_factory=dict)
 
 
 def _normalize_answer(value: str) -> str:
@@ -331,6 +344,8 @@ class ArenaService:
         self._waiting_player_ids: deque[str] = deque()
         # By id() of a socket with frames still to send; the entry holds the socket, so the id cannot be reused meanwhile.
         self._outboxes: dict[int, _Outbox] = {}
+        # The service's own tasks (socket closes, held leaves), referenced until they end.
+        self._background: set[asyncio.Task] = set()
 
     def leaderboard(self, limit: int = 12) -> list[ArenaLeaderboardEntry]:
         with SessionLocal() as session:
@@ -413,18 +428,23 @@ class ArenaService:
         match_start_id: str | None = None
         payload: dict[str, Any] | None = None
         queue_updates: list[tuple[str, dict[str, Any]]] = []
-        stale_sockets: list[WebSocket] = []
         posted: list[WebSocket | None] = [websocket]
         async with self._lock:
             replaced = self._connections.get(player_id)
             self._connections[player_id] = websocket
             # The socket's first frame, posted as it is registered: every frame any task posts for it later follows.
             self._post(player_id, {"type": "connected", "public_handle": handle, "display_name": display_name})
+            if replaced is not None and replaced is not websocket:
+                # Closed whether or not this connect succeeds: one live socket per principal.
+                self._close_in_background(replaced, REPLACED_CLOSE_CODE, "Replaced by a newer Arena connection.")
             try:
                 self._remove_from_wait_queue(player_id)
                 if player_id in self._player_match:
                     match = self._matches.get(self._player_match[player_id])
                     payload = self._match_found_payload(match, player_id) if match else None
+                    if match is not None:
+                        # Back within a held 1012 leave: the match goes on.
+                        self._end_hold(match, player_id)
                 elif mode == "bot":
                     match = self._build_bot_match(player_id, handle, display_name, websocket)
                     self._matches[match.match_id] = match
@@ -434,19 +454,9 @@ class ArenaService:
                 else:
                     self._waiting_player_ids.append(player_id)
                     self._prune_wait_queue()
-                    while len(self._waiting_player_ids) >= 2:
-                        opponent_id, current_id = self._waiting_player_ids[0], self._waiting_player_ids[1]
-                        try:
-                            match = self._build_ranked_match(opponent_id, current_id)
-                        except _UnavailableArenaPlayer as stale:
-                            self._remove_from_wait_queue(stale.player_id)
-                            stale_sockets.append(self._connections.pop(stale.player_id))
-                            continue
-                        self._waiting_player_ids.popleft()
-                        self._waiting_player_ids.popleft()
-                        self._matches[match.match_id] = match
-                        self._player_match[opponent_id] = match.match_id
-                        self._player_match[current_id] = match.match_id
+                    match = self._match_waiting_players()
+                    if match is not None:
+                        opponent_id, current_id = list(match.players)
                         posted.append(self._post(opponent_id, self._match_found_payload(match, opponent_id)))
                         if current_id == player_id:
                             payload = self._match_found_payload(match, current_id)
@@ -454,7 +464,6 @@ class ArenaService:
                             posted.append(self._post(current_id, self._match_found_payload(match, current_id)))
                             payload = self._queue_status_payload(player_id)
                         match_start_id = match.match_id
-                        break
                     else:
                         payload = self._queue_status_payload(player_id)
                     queue_updates = self._waiting_queue_updates()
@@ -462,19 +471,34 @@ class ArenaService:
                     self._post(player_id, payload)
                 posted.extend(self._post(target, update) for target, update in queue_updates)
             except BaseException:
-                # A connect that fails sends nothing, not even `connected`; the route then closes the socket.
+                # A connect that fails sends nothing, not even `connected`, and leaves its socket unregistered; the route
+                # then closes it. A socket it replaced is closed as well.
                 self._outboxes.pop(id(websocket), None)
+                if self._connections.get(player_id) is websocket:
+                    del self._connections[player_id]
                 raise
-        if replaced is not None and replaced is not websocket:
-            await self._close_quietly(replaced, REPLACED_CLOSE_CODE, "Replaced by a newer Arena connection.")
-        for stale_socket in stale_sockets:
-            await self._close_quietly(stale_socket, 4403, "Arena principal is unavailable.")
-        await self._flush(posted)
+        # The match starts even if a send below stalls on a slow socket; its first frame queues behind these.
         if match_start_id:
             await self._schedule_next_round(match_start_id, immediate=True)
+        await self._flush(posted)
 
-    async def disconnect(self, player_id: str, websocket: WebSocket) -> None:
+    async def disconnect(
+        self, player_id: str, websocket: WebSocket, close_code: int | None = None, *, send_failed: bool = False
+    ) -> None:
+        """Take the player out of the queue and any match. `close_code` is the socket's own close code, when the client
+        or the server ended it: 1012 (Service Restart) is what uvicorn reports to every socket as the server shuts down.
+
+        A match the server interrupts is not rated, so a leave with 1012 from a rated ranked match is held for
+        RESTART_HOLD_SECONDS: if every other human in the match also leaves with 1012 meanwhile, the server is shutting
+        down and the match is dropped. A client can send 1012 itself, so a hold that sees no such second leave ends as a
+        forfeit: when it expires, or when another player leaves otherwise. A reconnect within the hold ends it.
+
+        `send_failed` is a leave that _flush saw: the socket took no frame. It ends a match not yet rated (void), but a
+        rated match waits for the route's own report of the socket's end, which carries the close code.
+        """
         should_finish = False
+        interrupted = False
+        forfeit_player_id = player_id
         match_id: str | None = None
         async with self._lock:
             # A socket that leaves, or was replaced, gets no further frame: what is queued for it goes now, and a send
@@ -500,11 +524,44 @@ class ArenaService:
                     self._player_match.pop(player_id, None)
                     match_id = None
                 else:
-                    remaining_humans = [candidate for candidate, player in match.players.items() if candidate != player_id and not player.is_bot]
-                    should_finish = bool(remaining_humans)
+                    humans = [candidate for candidate, player in match.players.items() if not player.is_bot]
+                    remaining_humans = [candidate for candidate in humans if candidate != player_id]
+                    if not remaining_humans or (send_failed and self._is_rated(match)):
+                        pass
+                    elif close_code == SERVICE_RESTART_CLOSE_CODE and self._is_rated(match):
+                        if all(candidate in match.held_leavers for candidate in remaining_humans):
+                            should_finish = interrupted = True
+                        elif player_id not in match.held_leavers:
+                            match.held_leavers[player_id] = self._spawn(self._forfeit_after_hold(match_id, player_id))
+                    else:
+                        should_finish = True
+                        # A held player left before this one: theirs is the forfeit.
+                        held = [candidate for candidate in remaining_humans if candidate in match.held_leavers]
+                        if held:
+                            forfeit_player_id = held[0]
         await self._flush(posted)
         if should_finish and match_id:
-            await self._finish_match(match_id, forfeit_player_id=player_id)
+            await self._finish_match(match_id, forfeit_player_id=forfeit_player_id, interrupted=interrupted)
+
+    async def _forfeit_after_hold(self, match_id: str, player_id: str) -> None:
+        await asyncio.sleep(RESTART_HOLD_SECONDS)
+        async with self._lock:
+            match = self._matches.get(match_id)
+            if match is None or match.held_leavers.get(player_id) is not asyncio.current_task():
+                return
+            del match.held_leavers[player_id]
+        await self._finish_match(match_id, forfeit_player_id=player_id)
+
+    @staticmethod
+    def _end_hold(match: ArenaMatch, player_id: str) -> None:
+        hold = match.held_leavers.pop(player_id, None)
+        if hold is not None and hold is not asyncio.current_task():
+            hold.cancel()
+
+    @staticmethod
+    def _is_rated(match: ArenaMatch) -> bool:
+        # A challenge of the match has reached every human in it (normally round 1's).
+        return all(player_id in match.challenged for player_id, player in match.players.items() if not player.is_bot)
 
     async def handle_message(self, player_id: str, payload: dict[str, Any]) -> None:
         if payload.get("type") != "answer":
@@ -634,6 +691,25 @@ class ArenaService:
         self._prune_wait_queue()
         return [(player_id, self._queue_status_payload(player_id)) for player_id in self._waiting_player_ids]
 
+    def _match_waiting_players(self) -> ArenaMatch | None:
+        # Pairs the first two waiting players into a registered ranked match. A waiting player whose principal has become
+        # unavailable leaves the queue and is closed.
+        while len(self._waiting_player_ids) >= 2:
+            opponent_id, current_id = self._waiting_player_ids[0], self._waiting_player_ids[1]
+            try:
+                match = self._build_ranked_match(opponent_id, current_id)
+            except _UnavailableArenaPlayer as stale:
+                self._remove_from_wait_queue(stale.player_id)
+                self._close_in_background(self._connections.pop(stale.player_id), 4403, "Arena principal is unavailable.")
+                continue
+            self._waiting_player_ids.popleft()
+            self._waiting_player_ids.popleft()
+            self._matches[match.match_id] = match
+            self._player_match[opponent_id] = match.match_id
+            self._player_match[current_id] = match.match_id
+            return match
+        return None
+
     def _pick_challenge(self, match: ArenaMatch) -> ArenaChallenge:
         eligible = [
             challenge
@@ -664,7 +740,7 @@ class ArenaService:
                 await asyncio.sleep(ROUND_ADVANCE_DELAY_SECONDS)
             await self._start_round(match_id)
 
-        asyncio.create_task(delayed_start())
+        self._spawn(delayed_start())
 
     async def _start_round(self, match_id: str) -> None:
         finalize_match = False
@@ -682,8 +758,7 @@ class ArenaService:
                 match.current_answers = {}
                 match.current_answer_times = {}
                 match.round_started_at = time.time()
-                if match.round_task and not match.round_task.done():
-                    match.round_task.cancel()
+                self._stop_round_timer(match)
                 match.round_task = asyncio.create_task(self._round_timeout(match_id, match.current_round))
                 payload = {
                     "type": "challenge",
@@ -695,6 +770,7 @@ class ArenaService:
                     "challenge": match.current_challenge.to_client_payload(),
                     "players": self._scoreboard(match),
                 }
+                match.challenge_frames.append(payload)
                 posted = self._post_to_match(match, payload)
                 bot_targets = [player.player_id for player in match.players.values() if player.is_bot]
         if finalize_match:
@@ -702,7 +778,7 @@ class ArenaService:
             return
         await self._flush(posted)
         for bot_player_id in bot_targets:
-            asyncio.create_task(self._bot_submit(match_id, match.current_round, bot_player_id))
+            self._spawn(self._bot_submit(match_id, match.current_round, bot_player_id))
 
     async def _round_timeout(self, match_id: str, round_number: int) -> None:
         await asyncio.sleep(ROUND_DURATION_SECONDS)
@@ -745,8 +821,8 @@ class ArenaService:
             if not match or not match.current_challenge or match.current_round != round_number:
                 return
             challenge = match.current_challenge
-            if match.round_task and not match.round_task.done():
-                match.round_task.cancel()
+            # On a timeout this is the timer's own task, which must live on to send the result and schedule the next round.
+            self._stop_round_timer(match)
             answer_state: list[dict[str, Any]] = []
             correct_count = 0
             for player in match.players.values():
@@ -788,24 +864,53 @@ class ArenaService:
             }
             posted = self._post_to_match(match, payload)
             match.current_challenge = None
-        await self._flush(posted)
+        # Before the sends: a slow socket must hold neither the match nor the other players (its frames queue meanwhile).
         await self._schedule_next_round(match_id)
+        await self._flush(posted)
 
-    async def _finish_match(self, match_id: str, forfeit_player_id: str | None = None) -> None:
+    async def _finish_match(self, match_id: str, forfeit_player_id: str | None = None, interrupted: bool = False) -> None:
+        void = False
+        posted: list[WebSocket | None] = []
+        rematch_id: str | None = None
         async with self._lock:
             match = self._matches.pop(match_id, None)
             if not match:
                 return
-            if match.round_task and not match.round_task.done():
-                match.round_task.cancel()
+            self._stop_round_timer(match)
+            for held_player_id in list(match.held_leavers):
+                self._end_hold(match, held_player_id)
             for player_id in list(match.players):
                 self._player_match.pop(player_id, None)
                 self._remove_from_wait_queue(player_id)
-            if forfeit_player_id and forfeit_player_id in match.players:
-                match.players[forfeit_player_id].score = max(0, match.players[forfeit_player_id].score - 120)
-            players = list(match.players.values())
-            highest_score = max(player.score for player in players)
-            winner_ids = {player.player_id for player in players if player.score == highest_score}
+            if interrupted:
+                # The server interrupted the match (see disconnect): it is dropped, and nobody is rated.
+                return
+            void = forfeit_player_id is not None and not self._is_rated(match)
+            if void:
+                # The match ended by a leave before a challenge reached every human in it. Nothing is persisted, and each
+                # other human with a socket goes back to the front of the queue, with a fresh queue status.
+                survivors = [
+                    player_id for player_id, player in match.players.items()
+                    if not player.is_bot and player_id != forfeit_player_id and player_id in self._connections
+                ]
+                self._waiting_player_ids.extendleft(reversed(survivors))
+                self._prune_wait_queue()
+                rematch = self._match_waiting_players()
+                if rematch is not None:
+                    posted.extend(self._post(player_id, self._match_found_payload(rematch, player_id)) for player_id in rematch.players)
+                    rematch_id = rematch.match_id
+                posted.extend(self._post(target, update) for target, update in self._waiting_queue_updates())
+            else:
+                if forfeit_player_id and forfeit_player_id in match.players:
+                    match.players[forfeit_player_id].score = max(0, match.players[forfeit_player_id].score - 120)
+                players = list(match.players.values())
+                highest_score = max(player.score for player in players)
+                winner_ids = {player.player_id for player in players if player.score == highest_score}
+        if void:
+            if rematch_id:
+                await self._schedule_next_round(rematch_id, immediate=True)
+            await self._flush(posted)
+            return
         payload = {
             "type": "match_complete",
             "winner_handles": sorted(match.players[winner_id].public_handle for winner_id in winner_ids),
@@ -935,6 +1040,7 @@ class ArenaService:
             if outbox is None or outbox.sending:
                 continue
             outbox.sending = True
+            left = False
             try:
                 while outbox.frames:
                     payload = outbox.frames.popleft()
@@ -944,20 +1050,54 @@ class ArenaService:
                         # This socket is gone, with its remaining frames. A newer socket of the principal that replaced it
                         # meanwhile stays registered.
                         outbox.frames.clear()
-                        if self._connections.get(outbox.player_id) is websocket:
-                            self._connections.pop(outbox.player_id, None)
+                        left = self._connections.get(outbox.player_id) is websocket
+                        if left:
+                            del self._connections[outbox.player_id]
+                    else:
+                        self._note_delivery(outbox.player_id, payload)
             finally:
                 # A sender cancelled mid-queue leaves the rest queued, for the next _flush of this socket to send first.
                 outbox.sending = False
                 if not outbox.frames:
                     del self._outboxes[id(websocket)]
+            if left:
+                # Its player leaves now: a match_found that never arrives voids the match (see disconnect).
+                await self.disconnect(outbox.player_id, websocket, send_failed=True)
+
+    def _note_delivery(self, player_id: str, payload: dict[str, Any]) -> None:
+        # A send of a challenge of the player's match has returned: the challenge has reached the player.
+        if payload.get("type") != "challenge":
+            return
+        match = self._matches.get(self._player_match.get(player_id, ""))
+        if match is not None and any(payload is frame for frame in match.challenge_frames):
+            match.challenged.add(player_id)
+
+    @staticmethod
+    def _stop_round_timer(match: ArenaMatch) -> None:
+        # The timer is detached first, so no later stop can cancel a timer that is finalizing its round; and a timer never
+        # cancels itself, as its task sends the round's result and schedules the next round.
+        timer, match.round_task = match.round_task, None
+        if timer is not None and not timer.done() and timer is not asyncio.current_task():
+            timer.cancel()
+
+    def _spawn(self, coroutine) -> asyncio.Task:
+        # The service's own tasks are referenced until they end.
+        task = asyncio.create_task(coroutine)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        return task
+
+    def _close_in_background(self, websocket: WebSocket, code: int, reason: str) -> None:
+        # A close waits for the client's closing handshake, seconds on a slow network: no caller waits on it.
+        self._spawn(self._close_quietly(websocket, code, reason))
 
     @staticmethod
     async def _close_quietly(websocket: WebSocket, code: int, reason: str) -> None:
         try:
             await websocket.close(code=code, reason=reason)
-        except Exception:
-            pass
+        except Exception as exc:
+            # Usually a socket that had already closed. No identifier is logged.
+            LOGGER.warning("Closing an Arena socket with code %s failed: %s", code, type(exc).__name__)
 
 
 @lru_cache
