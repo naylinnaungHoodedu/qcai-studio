@@ -18,6 +18,7 @@ if str(API_ROOT) not in sys.path:
 
 from app.core.config_package import ConfigPackageError, DEFAULT_PACKAGE_PATH, load_config_package
 from app.services.rollout.stages import SERVICES
+from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.triggers import assess_soak, compare_slos, instant
 
 if __package__:
@@ -89,7 +90,7 @@ def _export_lines(raw_lines, since, until):
     return unique, normalised
 
 
-def _check_window(packet, package, scope):
+def _check_window(packet, package, scope, *, chart_only=False):
     refused = {"decision": "hold", "promotion_authorized": False, "problems": ["incomplete or malformed observation window"]}
     if not isinstance(packet, dict) or not isinstance(packet.get("lines"), list):
         return refused
@@ -100,15 +101,33 @@ def _check_window(packet, package, scope):
         return refused
     try:
         lines, normalised = _export_lines(packet["lines"], since, until)
+    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+        return refused
+    evidence = packet.get("canary_chart")
+    if isinstance(evidence, dict) and isinstance(evidence.get("earlier_lines"), list):
+        start = instant(evidence.get("history_since"))
+        try:
+            if start is None or start > since:
+                raise ValueError("invalid chart history")
+            _, earlier = _export_lines(evidence["earlier_lines"], start, since)
+            evidence = {**evidence, "earlier_lines": earlier}
+        except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+            evidence = None
+    chart_scope = {key: scope[key] for key in ("service", "candidate", "since", "until")}
+    chart = assess_cusum(evidence, normalised, package, **chart_scope)
+    apply_exported_alarms(chart, normalised, package, **chart_scope)
+    if chart_only:
+        return chart
+    try:
         report = slo_report.report(lines, package, since=since, until=until, canary=scope["candidate"][0],
                                    incumbent=scope["incumbent"][0])
     except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
-        return refused
+        return {**refused, "cusum": chart, "decision": "rollback" if chart["decision"] == "rollback" else "hold"}
     metrics = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
     soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, **scope)
-    decisions = {metrics["decision"], soak["decision"]}
+    decisions = {metrics["decision"], soak["decision"], chart["decision"]}
     decision = "rollback" if "rollback" in decisions else "hold" if "hold" in decisions else "pass"
-    return {"decision": decision, "promotion_authorized": False, "metrics": metrics, "soak": soak}
+    return {"decision": decision, "promotion_authorized": False, "metrics": metrics, "soak": soak, "cusum": chart}
 
 
 def main(argv=None):
@@ -116,13 +135,16 @@ def main(argv=None):
     checks = parser.add_mutually_exclusive_group(required=True)
     checks.add_argument("--check-metrics", action="store_true", help="compare the supplied Phase 11 SLO report")
     checks.add_argument("--check-canary-window", action="store_true", help="measure the supplied export and check the canary soak")
+    checks.add_argument("--check-cusum", action="store_true", help="check the canary chart and attributed alarm receipts")
     parser.add_argument("--service", choices=SERVICES, required=True)
     for side in ("canary", "incumbent"):
         for field in ("revision", "commit", "digest"):
-            parser.add_argument(f"--{side}-{field}", required=True)
+            parser.add_argument(f"--{side}-{field}", required=(side == "canary"))
     parser.add_argument("--since", required=True)
     parser.add_argument("--until", required=True)
     args = parser.parse_args(argv)
+    if not args.check_cusum and not all((args.incumbent_revision, args.incumbent_commit, args.incumbent_digest)):
+        parser.error("the comparison requires both known releases")
     try:
         report = json.load(sys.stdin, object_pairs_hook=_unique_fields)
         package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
@@ -132,8 +154,8 @@ def main(argv=None):
     scope = {"service": args.service, "candidate": (args.canary_revision, args.canary_commit, args.canary_digest),
              "incumbent": (args.incumbent_revision, args.incumbent_commit, args.incumbent_digest),
              "since": args.since, "until": args.until}
-    if args.check_canary_window:
-        result = _check_window(report, package, scope)
+    if args.check_canary_window or args.check_cusum:
+        result = _check_window(report, package, scope, chart_only=args.check_cusum)
     else:
         result = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
     print(json.dumps(result, sort_keys=True))

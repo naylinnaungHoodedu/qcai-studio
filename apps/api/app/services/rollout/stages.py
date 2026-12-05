@@ -79,6 +79,20 @@ def _revision_matches(export, service, revision, digest):
             and status.get("imageDigest") == f"{IMAGE_REGISTRY}/{service}@{digest}")
 
 
+def tagged_ready_body(evidence, service, identity):
+    """Read only the readiness body bound to the named tag, image and commit."""
+    revision, commit, digest = identity
+    if not isinstance(evidence, dict) or not valid_release_identity(service, revision, commit, digest):
+        return None
+    origin = _candidate_origin(evidence.get("service_export"), service, revision, commit)
+    if origin is None or not _revision_matches(evidence.get("revision_export"), service, revision, digest):
+        return None
+    for endpoint in ("health", "ready"):
+        if _endpoint_problem(evidence.get(endpoint), endpoint, origin=origin, commit=commit, revision=revision, service=service):
+            return None
+    return evidence["ready"]["body"]
+
+
 def candidate_build_problems(evidence: object, *, service: str, revision: str, commit: str,
                              digest: str, repository: str) -> list[str]:
     """Check three PD-252 prerequisites. Candidate identity comes from the caller, independently of the evidence."""
