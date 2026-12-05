@@ -1,19 +1,27 @@
 """Arena socket principal, Origin and per-principal limits (plan task 1.4, AC-1-4)."""
 
+import asyncio
 import json
 import re
 import socket
 import threading
 import time
+from contextlib import suppress
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import uvicorn
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from starlette.websockets import WebSocketDisconnect
+from websockets.client import ClientProtocol
 from websockets.exceptions import ConnectionClosed
+from websockets.frames import Close, Opcode
 from websockets.sync.client import connect as connect_on_the_wire
+from websockets.typing import Origin
+from websockets.uri import parse_uri
 
 from app.api.routes import arena
 from app.core.arena_tickets import ARENA_PROTOCOL, ARENA_TICKET_TTL_SECONDS, issue_arena_ticket, verify_arena_ticket
@@ -23,6 +31,7 @@ from app.core.guest_tokens import GUEST_TOKEN_COOKIE, guest_csrf_for, issue_gues
 from app.core.rate_limit import SlidingWindowLimiter
 from app.db_models import ArenaProfile
 from app.main import app
+from app.services.arena_engine import ArenaService
 from app.services.guest_sessions import revoke_guest
 from app.services.public_handles import public_handle
 
@@ -190,6 +199,196 @@ def test_bot_match_streams_rounds_and_sends_no_internal_id():
         assert INTERNAL_ID_PATTERN.search(text) is None, text
 
 
+class _ServerSocket:
+    """The server side of one Arena socket, as the service sees it. As with uvicorn's, a send waits until the opening
+    handshake has completed; after that, the send of whichever task runs first goes out first. A send of the frame type
+    named by `stall` waits until `resume` is set, as a send to a slow client does."""
+
+    def __init__(self, handshake_done: bool = True):
+        self.state = SimpleNamespace()
+        self.handshake = asyncio.Event()
+        if handshake_done:
+            self.handshake.set()
+        self.sending = asyncio.Event()
+        self.stall: str | None = None
+        self.stalled = asyncio.Event()
+        self.resume = asyncio.Event()
+        self.attempts = 0
+        self.frames: list[dict] = []
+        self.close_code: int | None = None
+
+    async def send_json(self, payload: dict) -> None:
+        self.attempts += 1
+        self.sending.set()
+        await self.handshake.wait()
+        if payload["type"] == self.stall:
+            self.stalled.set()
+            await self.resume.wait()
+        if self.close_code is not None:
+            raise RuntimeError("The socket is closed.")
+        self.frames.append(payload)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.close_code = code
+
+    def types(self) -> list[str]:
+        return [frame["type"] for frame in self.frames]
+
+
+async def _settle() -> None:
+    # Every other task of the service runs to its end (a cancelled round timer included).
+    others = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+    await asyncio.wait_for(asyncio.gather(*others, return_exceptions=True), WIRE_TIMEOUT_SECONDS)
+
+
+def test_a_newcomer_hears_connected_and_match_found_before_any_frame_another_task_sends_it():
+    # The interleaving behind a CI failure, forced. The newcomer's connect matches it with the queued player, then
+    # waits for its handshake to send `connected`. The handshake completes, but the queued player's handler is
+    # runnable first: it leaves, and the forfeit's `match_complete` reaches the newcomer before its connect resumes.
+    departing_id, newcomer_id = _guest_id(), _guest_id()
+
+    async def interleave() -> list[str]:
+        service = ArenaService()
+        departing, newcomer = _ServerSocket(), _ServerSocket(handshake_done=False)
+        await service.connect(departing, departing_id, "Pilot", "ranked")
+        joining = asyncio.create_task(service.connect(newcomer, newcomer_id, "Pilot", "ranked"))
+        await newcomer.sending.wait()
+        newcomer.handshake.set()
+        await service.disconnect(departing_id, departing)
+        await joining
+        await _settle()
+        return newcomer.types()
+
+    assert asyncio.run(interleave()) == ["connected", "match_found", "match_complete"]
+
+
+def test_a_frame_decided_later_never_overtakes_one_decided_before_it():
+    # A round starts while the first player's socket is slow, and that player leaves before the round's challenge has
+    # reached the second player. The forfeit is decided after the challenge, so the second player hears it after it.
+    slow_id, other_id = _guest_id(), _guest_id()
+
+    async def interleave() -> list[str]:
+        service = ArenaService()
+        slow, other = _ServerSocket(), _ServerSocket()
+        slow.stall = "challenge"
+        await service.connect(slow, slow_id, "Pilot", "ranked")
+        await service.connect(other, other_id, "Pilot", "ranked")
+        await slow.stalled.wait()
+        await service.disconnect(slow_id, slow)
+        slow.resume.set()
+        await _settle()
+        return other.types()
+
+    assert asyncio.run(interleave()) == ["connected", "match_found", "challenge", "match_complete"]
+
+
+def test_a_replaced_socket_whose_send_fails_leaves_its_successor_registered():
+    # A learner reconnects while the first socket still waits to send `connected`. The newer socket takes over and
+    # closes the first; the first socket's send then fails. That socket gets no further send, and the newer one stays.
+    player_id = _guest_id()
+
+    async def interleave() -> tuple[dict, list[str], _ServerSocket]:
+        service = ArenaService()
+        first, second = _ServerSocket(handshake_done=False), _ServerSocket()
+        connecting = asyncio.create_task(service.connect(first, player_id, "Pilot", "ranked"))
+        await first.sending.wait()
+        await service.connect(second, player_id, "Pilot", "ranked")
+        first.handshake.set()
+        await connecting
+        return service.status(), second.types(), first
+
+    status, second_types, first = asyncio.run(interleave())
+
+    assert (first.close_code, first.attempts, first.frames) == (4409, 1, [])
+    assert (status["connected_players"], status["queue_size"]) == (1, 1), status
+    assert second_types[0] == "connected" and set(second_types[1:]) == {"queue_status"}, second_types
+
+
+def test_a_connect_that_fails_sends_nothing_and_keeps_nothing_queued(monkeypatch):
+    # The route closes such a socket with 4403; it never hears `connected`.
+    async def refuse() -> tuple[list[dict], dict]:
+        service = ArenaService()
+        websocket = _ServerSocket()
+
+        def unavailable(*args):
+            raise HTTPException(status_code=409, detail="Arena principal is unavailable.")
+
+        monkeypatch.setattr(service, "_build_bot_match", unavailable)
+        with pytest.raises(HTTPException):
+            await service.connect(websocket, _guest_id(), "Pilot", "bot")
+        return websocket.frames, dict(service._outboxes)
+
+    assert asyncio.run(refuse()) == ([], {})
+
+
+def test_frames_a_cancelled_sender_leaves_queued_go_out_first_on_the_next_send():
+    player_id = _guest_id()
+
+    async def interleave() -> list[str]:
+        service = ArenaService()
+        websocket = _ServerSocket()
+        await service.connect(websocket, player_id, "Pilot", "ranked")
+        websocket.stall = "first"
+        posted = [service._post(player_id, {"type": "first"}), service._post(player_id, {"type": "second"})]
+        sending = asyncio.create_task(service._flush(posted))
+        await websocket.stalled.wait()
+        sending.cancel()
+        with suppress(asyncio.CancelledError):
+            await sending
+        await service._flush([service._post(player_id, {"type": "third"})])
+        return websocket.types()
+
+    # `first` was in flight when its sender was cancelled; the rest keep their order.
+    assert asyncio.run(interleave())[-2:] == ["second", "third"]
+
+
+@pytest.mark.parametrize("how", ["leaves", "is-replaced"])
+def test_a_socket_that_goes_takes_the_frames_a_cancelled_sender_left_for_it(how):
+    player_id = _guest_id()
+
+    async def interleave() -> dict:
+        service = ArenaService()
+        websocket = _ServerSocket()
+        await service.connect(websocket, player_id, "Pilot", "ranked")
+        websocket.stall = "first"
+        posted = [service._post(player_id, {"type": "first"}), service._post(player_id, {"type": "second"})]
+        sending = asyncio.create_task(service._flush(posted))
+        await websocket.stalled.wait()
+        sending.cancel()
+        with suppress(asyncio.CancelledError):
+            await sending
+        if how == "is-replaced":
+            successor = _ServerSocket()
+            await service.connect(successor, player_id, "Pilot", "ranked")
+            assert websocket.close_code == 4409
+        await service.disconnect(player_id, websocket)
+        return dict(service._outboxes)
+
+    assert asyncio.run(interleave()) == {}
+
+
+def test_a_send_in_flight_is_the_last_frame_of_a_socket_that_leaves():
+    player_id = _guest_id()
+
+    async def interleave() -> tuple[list[str], dict]:
+        service = ArenaService()
+        websocket = _ServerSocket()
+        await service.connect(websocket, player_id, "Pilot", "ranked")
+        websocket.stall = "first"
+        posted = [service._post(player_id, {"type": "first"}), service._post(player_id, {"type": "second"})]
+        sending = asyncio.create_task(service._flush(posted))
+        await websocket.stalled.wait()
+        await service.disconnect(player_id, websocket)
+        websocket.resume.set()
+        await sending  # The sender ends cleanly.
+        return websocket.types(), dict(service._outboxes)
+
+    types, outboxes = asyncio.run(interleave())
+
+    assert types[-1] == "first" and "second" not in types, types
+    assert outboxes == {}
+
+
 def test_a_display_name_is_trimmed_and_never_defaults_to_the_player_id():
     guest_id = _guest_id()
     with _open(ticket=_ticket(guest_id), query="?mode=bot&display_name=" + "N" * 80) as websocket:
@@ -319,12 +518,63 @@ def test_sliding_window_limiter_counts_per_key_within_the_window():
     assert limiter.allow("a", now=10.5) is True
 
 
+class _ReleaseRecordingArena(ArenaService):
+    """Records the socket's state each time the route takes its player out of the Arena."""
+
+    def __init__(self, refuse_connect: bool):
+        super().__init__()
+        self.refuse_connect = refuse_connect
+        self.released_while: list[str] = []
+
+    async def connect(self, websocket, player_id, display_name, mode):
+        if self.refuse_connect:
+            raise HTTPException(status_code=409, detail="Arena principal is unavailable.")
+        await super().connect(websocket, player_id, display_name, mode)
+
+    async def disconnect(self, player_id, websocket):
+        self.released_while.append(websocket.application_state.name)
+        await super().disconnect(player_id, websocket)
+
+
+@pytest.mark.parametrize(
+    ("frames", "refuse_connect", "code"),
+    [
+        (["x" * (arena.ARENA_MAX_MESSAGE_BYTES + 1)], False, 1009),
+        ([b"\x00\x01"], False, 1003),
+        (["not json"], False, 1003),
+        (["[1, 2]"], False, 1003),
+        ([json.dumps({"type": "noop"})] * (arena.ARENA_MESSAGES_PER_10_SECONDS + 1), False, 4429),
+        ([], True, 4403),
+    ],
+    ids=["oversized", "binary", "not-json", "not-an-object", "flood", "principal-unavailable"],
+)
+def test_the_player_leaves_the_arena_before_each_close_the_server_starts(monkeypatch, frames, refuse_connect, code):
+    # Once, and while the socket is still open: a close takes a round trip, and the player must not be matchable meanwhile.
+    service = _ReleaseRecordingArena(refuse_connect)
+    monkeypatch.setattr(arena, "get_arena_service", lambda: service)
+    with _open(ticket=_ticket(_guest_id()), query="?mode=ranked&display_name=Pilot") as websocket:
+        for frame in frames:
+            if isinstance(frame, bytes):
+                websocket.send_bytes(frame)
+            else:
+                websocket.send_text(frame)
+        message = websocket.receive()
+        while message["type"] != "websocket.close":
+            message = websocket.receive()
+
+    assert message["code"] == code
+    assert service.released_while == ["CONNECTED"]
+
+
 # On the wire: a real uvicorn server and a real WebSocket client. The test client reports a close sent before
 # accept as its code, but a real client then sees only an HTTP 403 handshake rejection (task 1.4 finding).
 
 
 @pytest.fixture
-def live_arena_url():
+def live_arena_url(monkeypatch):
+    # The server's own Arena state: no queued player or match of another test can reach these sockets.
+    service = ArenaService()
+    monkeypatch.setattr(arena, "get_arena_service", lambda: service)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -360,6 +610,14 @@ def _wire_close_code(base_url: str, origin: str | None, protocols: list[str]) ->
     return excinfo.value.rcvd.code
 
 
+def _wait_until_the_server_released_every_socket() -> None:
+    # The service's own count, read between sockets: no connect runs meanwhile, so the read races no queue change.
+    deadline = time.monotonic() + WIRE_TIMEOUT_SECONDS
+    while arena.get_arena_service().status()["connected_players"]:
+        assert time.monotonic() < deadline, "the server never released a closed socket"
+        time.sleep(0.01)
+
+
 def _wire_close_code_after_sending(base_url: str, frames: list[str | bytes]) -> int:
     # Ranked mode with no opponent goes quiet after the queue status, so only a close can end the wait.
     with _on_the_wire(base_url, [ARENA_PROTOCOL, _ticket(_guest_id())], mode="ranked") as websocket:
@@ -369,7 +627,35 @@ def _wire_close_code_after_sending(base_url: str, frames: list[str | bytes]) -> 
         with pytest.raises(ConnectionClosed) as excinfo:
             for _ in range(5):
                 websocket.recv(timeout=WIRE_TIMEOUT_SECONDS)
+    # The next ranked guest of a test must find this one gone, never queued and matched with it.
+    _wait_until_the_server_released_every_socket()
     return excinfo.value.rcvd.code
+
+
+def _raw_ranked_guest(base_url: str) -> tuple[ClientProtocol, socket.socket]:
+    # A ranked guest on a plain socket, driven by websockets' sans-I/O client: the test decides what goes out, so
+    # unlike a real client it can leave the server's close frame unanswered.
+    uri = parse_uri(f"{base_url}?mode=ranked&display_name=Pilot")
+    protocol = ClientProtocol(uri, origin=Origin(TRUSTED_ORIGIN), subprotocols=[ARENA_PROTOCOL, _ticket(_guest_id())])
+    connection = socket.create_connection((uri.host, uri.port), timeout=WIRE_TIMEOUT_SECONDS)
+    protocol.send_request(protocol.connect())
+    connection.sendall(b"".join(protocol.data_to_send()))
+    return protocol, connection
+
+
+def _raw_frames_until(protocol: ClientProtocol, connection: socket.socket, done) -> list:
+    # The frames received until one satisfies `done`. Never sends: a close frame stays unanswered.
+    frames: list = []
+    while not any(done(frame) for frame in frames):
+        data = connection.recv(65536)
+        assert data, "the server ended the connection"
+        protocol.receive_data(data)
+        frames.extend(event for event in protocol.events_received() if hasattr(event, "opcode"))
+    return frames
+
+
+def _is_text(kind: str):
+    return lambda frame: frame.opcode is Opcode.TEXT and json.loads(frame.data)["type"] == kind
 
 
 def test_on_the_wire_a_client_sees_4401_and_4403_after_an_accepted_handshake(live_arena_url, monkeypatch):
@@ -385,6 +671,49 @@ def test_on_the_wire_oversized_binary_and_non_object_messages_close_the_socket(l
     assert _wire_close_code_after_sending(live_arena_url, [b"\x00\x01"]) == 1003
     assert _wire_close_code_after_sending(live_arena_url, ["not json"]) == 1003
     assert _wire_close_code_after_sending(live_arena_url, ["[1, 2]"]) == 1003
+
+
+def test_on_the_wire_a_socket_the_server_closes_leaves_the_ranked_queue_before_the_close_handshake(live_arena_url):
+    # The departing guest leaves the server's close frame unanswered, so the closing handshake stays open (as on a slow
+    # network). A newcomer who connects meanwhile must find the queue empty: no match with a player already closed.
+    protocol, connection = _raw_ranked_guest(live_arena_url)
+    try:
+        queued = _raw_frames_until(protocol, connection, _is_text("queue_status"))
+        protocol.send_text(("x" * (arena.ARENA_MAX_MESSAGE_BYTES + 1)).encode())
+        connection.sendall(b"".join(protocol.data_to_send()))
+        closing = _raw_frames_until(protocol, connection, lambda frame: frame.opcode is Opcode.CLOSE)
+        with _on_the_wire(live_arena_url, [ARENA_PROTOCOL, _ticket(_guest_id())], mode="ranked") as newcomer:
+            first = json.loads(newcomer.recv(timeout=WIRE_TIMEOUT_SECONDS))
+            second = json.loads(newcomer.recv(timeout=WIRE_TIMEOUT_SECONDS))
+    finally:
+        connection.close()
+
+    queued_types = [json.loads(frame.data)["type"] for frame in queued]
+    assert queued_types[0] == "connected" and set(queued_types[1:]) == {"queue_status"}, queued_types
+    assert [Close.parse(frame.data).code for frame in closing if frame.opcode is Opcode.CLOSE] == [1009]
+    assert first["type"] == "connected"
+    assert (second["type"], second.get("position"), second.get("queue_size")) == ("queue_status", 1, 1), second
+
+
+class _FailingRelease(ArenaService):
+    async def disconnect(self, player_id, websocket):
+        await super().disconnect(player_id, websocket)
+        raise RuntimeError("Synthetic failure while leaving the Arena.")
+
+
+@pytest.mark.parametrize(
+    ("frames", "code"),
+    [
+        (["x" * (arena.ARENA_MAX_MESSAGE_BYTES + 1)], 1009),
+        ([json.dumps({"type": "noop"})] * (arena.ARENA_MESSAGES_PER_10_SECONDS + 1), 4429),
+    ],
+    ids=["closed", "rejected"],
+)
+def test_on_the_wire_the_socket_is_closed_even_when_leaving_the_arena_fails(live_arena_url, monkeypatch, frames, code):
+    # The failure still reaches the server's own error handling, after the close.
+    service = _FailingRelease()
+    monkeypatch.setattr(arena, "get_arena_service", lambda: service)
+    assert _wire_close_code_after_sending(live_arena_url, frames) == code
 
 
 def test_on_the_wire_a_message_flood_closes_with_4429(live_arena_url):

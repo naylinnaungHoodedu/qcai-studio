@@ -307,6 +307,21 @@ class _UnavailableArenaPlayer(Exception):
         self.player_id = player_id
 
 
+@dataclass
+class _Outbox:
+    """One socket's frames in the order the service decided them, sent by one task at a time.
+
+    A frame is posted where it is decided, with no await in between, so no frame decided later can overtake it, and a
+    socket's first frame is `connected`, posted as the socket is registered. A send awaits (a new socket's first one waits
+    for the opening handshake), and frames posted meanwhile join the queue behind it instead of racing it.
+    """
+
+    player_id: str
+    websocket: WebSocket
+    frames: deque[dict[str, Any]] = field(default_factory=deque)
+    sending: bool = False
+
+
 class ArenaService:
     def __init__(self):
         self._lock = asyncio.Lock()
@@ -314,6 +329,8 @@ class ArenaService:
         self._matches: dict[str, ArenaMatch] = {}
         self._player_match: dict[str, str] = {}
         self._waiting_player_ids: deque[str] = deque()
+        # By id() of a socket with frames still to send; the entry holds the socket, so the id cannot be reused meanwhile.
+        self._outboxes: dict[int, _Outbox] = {}
 
     def leaderboard(self, limit: int = 12) -> list[ArenaLeaderboardEntry]:
         with SessionLocal() as session:
@@ -396,74 +413,84 @@ class ArenaService:
         match_start_id: str | None = None
         payload: dict[str, Any] | None = None
         queue_updates: list[tuple[str, dict[str, Any]]] = []
-        direct_messages: list[tuple[str, dict[str, Any]]] = []
         stale_sockets: list[WebSocket] = []
+        posted: list[WebSocket | None] = [websocket]
         async with self._lock:
             replaced = self._connections.get(player_id)
             self._connections[player_id] = websocket
-            self._remove_from_wait_queue(player_id)
-            if player_id in self._player_match:
-                match = self._matches.get(self._player_match[player_id])
-                payload = self._match_found_payload(match, player_id) if match else None
-            elif mode == "bot":
-                match = self._build_bot_match(player_id, handle, display_name, websocket)
-                self._matches[match.match_id] = match
-                self._player_match[player_id] = match.match_id
-                payload = self._match_found_payload(match, player_id)
-                match_start_id = match.match_id
-            else:
-                self._waiting_player_ids.append(player_id)
-                self._prune_wait_queue()
-                while len(self._waiting_player_ids) >= 2:
-                    opponent_id, current_id = self._waiting_player_ids[0], self._waiting_player_ids[1]
-                    try:
-                        match = self._build_ranked_match(opponent_id, current_id)
-                    except _UnavailableArenaPlayer as stale:
-                        self._remove_from_wait_queue(stale.player_id)
-                        stale_sockets.append(self._connections.pop(stale.player_id))
-                        continue
-                    self._waiting_player_ids.popleft()
-                    self._waiting_player_ids.popleft()
+            # The socket's first frame, posted as it is registered: every frame any task posts for it later follows.
+            self._post(player_id, {"type": "connected", "public_handle": handle, "display_name": display_name})
+            try:
+                self._remove_from_wait_queue(player_id)
+                if player_id in self._player_match:
+                    match = self._matches.get(self._player_match[player_id])
+                    payload = self._match_found_payload(match, player_id) if match else None
+                elif mode == "bot":
+                    match = self._build_bot_match(player_id, handle, display_name, websocket)
                     self._matches[match.match_id] = match
-                    self._player_match[opponent_id] = match.match_id
-                    self._player_match[current_id] = match.match_id
-                    direct_messages.append((opponent_id, self._match_found_payload(match, opponent_id)))
-                    if current_id == player_id:
-                        payload = self._match_found_payload(match, current_id)
-                    else:
-                        direct_messages.append((current_id, self._match_found_payload(match, current_id)))
-                        payload = self._queue_status_payload(player_id)
+                    self._player_match[player_id] = match.match_id
+                    payload = self._match_found_payload(match, player_id)
                     match_start_id = match.match_id
-                    break
                 else:
-                    payload = self._queue_status_payload(player_id)
-                queue_updates = self._waiting_queue_updates()
+                    self._waiting_player_ids.append(player_id)
+                    self._prune_wait_queue()
+                    while len(self._waiting_player_ids) >= 2:
+                        opponent_id, current_id = self._waiting_player_ids[0], self._waiting_player_ids[1]
+                        try:
+                            match = self._build_ranked_match(opponent_id, current_id)
+                        except _UnavailableArenaPlayer as stale:
+                            self._remove_from_wait_queue(stale.player_id)
+                            stale_sockets.append(self._connections.pop(stale.player_id))
+                            continue
+                        self._waiting_player_ids.popleft()
+                        self._waiting_player_ids.popleft()
+                        self._matches[match.match_id] = match
+                        self._player_match[opponent_id] = match.match_id
+                        self._player_match[current_id] = match.match_id
+                        posted.append(self._post(opponent_id, self._match_found_payload(match, opponent_id)))
+                        if current_id == player_id:
+                            payload = self._match_found_payload(match, current_id)
+                        else:
+                            posted.append(self._post(current_id, self._match_found_payload(match, current_id)))
+                            payload = self._queue_status_payload(player_id)
+                        match_start_id = match.match_id
+                        break
+                    else:
+                        payload = self._queue_status_payload(player_id)
+                    queue_updates = self._waiting_queue_updates()
+                if payload:
+                    self._post(player_id, payload)
+                posted.extend(self._post(target, update) for target, update in queue_updates)
+            except BaseException:
+                # A connect that fails sends nothing, not even `connected`; the route then closes the socket.
+                self._outboxes.pop(id(websocket), None)
+                raise
         if replaced is not None and replaced is not websocket:
             await self._close_quietly(replaced, REPLACED_CLOSE_CODE, "Replaced by a newer Arena connection.")
         for stale_socket in stale_sockets:
             await self._close_quietly(stale_socket, 4403, "Arena principal is unavailable.")
-        await self._send(player_id, {"type": "connected", "public_handle": handle, "display_name": display_name})
-        for target_player_id, queued_payload in queue_updates:
-            await self._send(target_player_id, queued_payload)
-        for target_player_id, direct_payload in direct_messages:
-            await self._send(target_player_id, direct_payload)
-        if payload:
-            await self._send(player_id, payload)
+        await self._flush(posted)
         if match_start_id:
             await self._schedule_next_round(match_start_id, immediate=True)
 
     async def disconnect(self, player_id: str, websocket: WebSocket) -> None:
         should_finish = False
         match_id: str | None = None
-        queue_updates: list[tuple[str, dict[str, Any]]] = []
         async with self._lock:
+            # A socket that leaves, or was replaced, gets no further frame: what is queued for it goes now, and a send
+            # already in flight is its last.
+            outbox = self._outboxes.get(id(websocket))
+            if outbox is not None:
+                outbox.frames.clear()
+                if not outbox.sending:
+                    del self._outboxes[id(websocket)]
             current = self._connections.get(player_id)
             if current is not None and current is not websocket:
                 # A newer connection of this principal replaced this one and keeps its queue place and match.
                 return
             self._connections.pop(player_id, None)
             self._remove_from_wait_queue(player_id)
-            queue_updates = self._waiting_queue_updates()
+            posted = [self._post(target, update) for target, update in self._waiting_queue_updates()]
             match_id = self._player_match.get(player_id)
             if not match_id:
                 pass
@@ -475,8 +502,7 @@ class ArenaService:
                 else:
                     remaining_humans = [candidate for candidate, player in match.players.items() if candidate != player_id and not player.is_bot]
                     should_finish = bool(remaining_humans)
-        for target_player_id, payload in queue_updates:
-            await self._send(target_player_id, payload)
+        await self._flush(posted)
         if should_finish and match_id:
             await self._finish_match(match_id, forfeit_player_id=player_id)
 
@@ -642,7 +668,7 @@ class ArenaService:
 
     async def _start_round(self, match_id: str) -> None:
         finalize_match = False
-        payload: dict[str, Any] | None = None
+        posted: list[WebSocket | None] = []
         bot_targets: list[str] = []
         async with self._lock:
             match = self._matches.get(match_id)
@@ -669,12 +695,12 @@ class ArenaService:
                     "challenge": match.current_challenge.to_client_payload(),
                     "players": self._scoreboard(match),
                 }
+                posted = self._post_to_match(match, payload)
                 bot_targets = [player.player_id for player in match.players.values() if player.is_bot]
         if finalize_match:
             await self._finish_match(match_id)
             return
-        if payload:
-            await self._broadcast(match_id, payload)
+        await self._flush(posted)
         for bot_player_id in bot_targets:
             asyncio.create_task(self._bot_submit(match_id, match.current_round, bot_player_id))
 
@@ -714,7 +740,6 @@ class ArenaService:
             await self._finalize_round(match_id, round_number)
 
     async def _finalize_round(self, match_id: str, round_number: int) -> None:
-        payload: dict[str, Any] | None = None
         async with self._lock:
             match = self._matches.get(match_id)
             if not match or not match.current_challenge or match.current_round != round_number:
@@ -761,9 +786,9 @@ class ArenaService:
                 "answer_state": answer_state,
                 "next_difficulty_band": match.difficulty_band,
             }
+            posted = self._post_to_match(match, payload)
             match.current_challenge = None
-        if payload:
-            await self._broadcast(match_id, payload)
+        await self._flush(posted)
         await self._schedule_next_round(match_id)
 
     async def _finish_match(self, match_id: str, forfeit_player_id: str | None = None) -> None:
@@ -787,7 +812,7 @@ class ArenaService:
             "players": self._scoreboard(match),
             "xp_updates": self._persist_results(match, winner_ids),
         }
-        await self._broadcast(match, payload)
+        await self._flush(self._post_to_match(match, payload))
 
     def _persist_results(self, match: ArenaMatch, winner_ids: set[str]) -> list[dict[str, Any]]:
         xp_updates: list[dict[str, Any]] = []
@@ -887,14 +912,45 @@ class ArenaService:
             )
             session.commit()
 
-    async def _send(self, player_id: str, payload: dict[str, Any]) -> None:
+    def _post(self, player_id: str, payload: dict[str, Any]) -> WebSocket | None:
+        """Queue a frame for the player's current socket, behind every frame posted for it before; no await, so call it
+        where the frame is decided. Returns the socket for _flush, or None when the player has no socket."""
         websocket = self._connections.get(player_id)
-        if not websocket:
-            return
-        try:
-            await websocket.send_json(payload)
-        except Exception:
-            self._connections.pop(player_id, None)
+        if websocket is None:
+            return None
+        outbox = self._outboxes.get(id(websocket))
+        if outbox is None:
+            outbox = self._outboxes[id(websocket)] = _Outbox(player_id, websocket)
+        outbox.frames.append(payload)
+        return websocket
+
+    def _post_to_match(self, match: ArenaMatch, payload: dict[str, Any]) -> list[WebSocket | None]:
+        return [self._post(player.player_id, payload) for player in match.players.values() if player.websocket]
+
+    async def _flush(self, websockets: list[WebSocket | None]) -> None:
+        # Sends each socket's queued frames in order. A socket another task is already sending for is skipped: that task
+        # sends these frames too, since it stops only once the queue is empty.
+        for websocket in websockets:
+            outbox = self._outboxes.get(id(websocket)) if websocket is not None else None
+            if outbox is None or outbox.sending:
+                continue
+            outbox.sending = True
+            try:
+                while outbox.frames:
+                    payload = outbox.frames.popleft()
+                    try:
+                        await websocket.send_json(payload)
+                    except Exception:
+                        # This socket is gone, with its remaining frames. A newer socket of the principal that replaced it
+                        # meanwhile stays registered.
+                        outbox.frames.clear()
+                        if self._connections.get(outbox.player_id) is websocket:
+                            self._connections.pop(outbox.player_id, None)
+            finally:
+                # A sender cancelled mid-queue leaves the rest queued, for the next _flush of this socket to send first.
+                outbox.sending = False
+                if not outbox.frames:
+                    del self._outboxes[id(websocket)]
 
     @staticmethod
     async def _close_quietly(websocket: WebSocket, code: int, reason: str) -> None:
@@ -902,17 +958,6 @@ class ArenaService:
             await websocket.close(code=code, reason=reason)
         except Exception:
             pass
-
-    async def _broadcast(self, match_or_id: ArenaMatch | str, payload: dict[str, Any]) -> None:
-        if isinstance(match_or_id, ArenaMatch):
-            match = match_or_id
-        else:
-            match = self._matches.get(match_or_id)
-        if not match:
-            return
-        for player in match.players.values():
-            if player.websocket:
-                await self._send(player.player_id, payload)
 
 
 @lru_cache
