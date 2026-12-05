@@ -5912,7 +5912,7 @@
       "test_a_send_that_fails_during_a_shutdown_rates_nothing": "12e6c241b28468c4594d01af6b314350d999acb075725af2598044edca4bc649",
       "test_a_reconnect_neither_waits_for_nor_is_delayed_by_the_close_of_the_socket_it_replaced": "b92d9972991552cb5ab7306fbba5518994dae301b96fb869940317434acbbcce",
       "test_a_connect_that_fails_after_replacing_a_socket_closes_it_and_keeps_neither": "50a5a5b6513dad3cae4f8e7d09145c341b1b01d453e5d89195b39deadafe8dbc",
-      "test_a_close_that_fails_is_logged_with_its_code_and_no_identifier": "fae905a722a9c5a0bf143eadb0a706d0b45b50b6f2a270ce557908fd0d569edf",
+      "test_a_close_that_fails_is_logged_with_its_code_and_no_identifier": "d96c11dbd28220cf679e5cbc92268203bcf8f6152137bfe9adb0d1c7070b6dc4",
       "test_connected_is_a_new_socket_s_first_frame_while_the_socket_it_replaced_closes": "dc0993efdd1bec5b38b38c6ba293f179c5b30af43fd7b1ee7eca6159c082ccee",
       "test_a_client_that_closes_its_ranked_socket_leaves_the_arena": "8e201a4637bf72118189649c2fbd4f38cb421e0be140b972ed0256419154ea82",
       "live_arena": "0793c7d94bf64f5a9dc51f92a40c184220db18e229d8e27b909388bdb4b96d2b",
