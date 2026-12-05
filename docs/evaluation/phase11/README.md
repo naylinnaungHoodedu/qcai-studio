@@ -66,7 +66,7 @@ comments, glossary, chart, SmartArt, embedded workbook or object, altChunk or an
 it holds a digit), and a body element outside the reader's vocabulary (an equation, text box, AlternateContent, object,
 altChunk, symbol, note reference, a drawing that is not a picture, a picture or table whose alt text holds a digit
 (D4-03), or text holding a noncharacter, which the reader reserves for its marks). Any other fault reading the register,
-the inventory, a report, a DOCX or git is exit 2 too, never the "differs" exit 1 of `--check` (D4-05); git lists the DOCX
+the inventory, a report, a DOCX or git is exit 2 too, never the "differs" exit 1 of `--check` (D4-05), and so is a register whose number entry's `source_value` is not a plain decimal string, or whose absent phrase or bound statement has an empty or non-string one (the lead's addendum E1); git lists the DOCX
 once per run, NUL-separated, with a 120 s timeout (D4-08). R-18
 reads headers and notes for terms and phrases, which needs no location; the inventory has no identity rule for a token
 there, so it stops instead of passing it.
@@ -80,7 +80,7 @@ file is regenerated and one entry `{authority, identities, recorded}` is appende
 the UTC date (the entries before R75-03 have none). CI compares the inventory with its
 base's (D4-01): a pull request's base commit, on a push to `main` the commit before the push (none or all zeros: no
 comparison, and the gate says so), on any other push `main`'s tip, so a branch behind `main` can fail, and the exit 8
-message says to merge `main` first. An earlier `changes` entry edited or removed, an identity changed without a later entry
+message says to merge `main` first. The base's copy is read with `git cat-file blob <ref>:<path>`: `git show` without `--` let Git for Windows stat the argument as a working-tree path, which fails on a long repository path (the lead's addendum E3). An earlier `changes` entry edited or removed, an identity changed without a later entry
 naming it, or an inventory present at the base and absent at head is exit 8. A base without an inventory passes with
 "no base inventory at <ref>: append-only not checked" (the 11-B pull request itself). The authority id is checked for form
 only: the author of a bad change could rewrite the inventory with any id, so review of the diff is the control.

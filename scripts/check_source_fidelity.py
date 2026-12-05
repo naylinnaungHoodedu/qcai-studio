@@ -19,7 +19,9 @@ anchor, never by index (former indices are kept as "seen_at" and never read):
   data row, the cells of the key columns) equal the registered ones; none or several, or a removed (tracked-deleted or
   hidden) row or cell, is exit 2 ("register table not found"). An equal table in another DOCX is not counted;
 - a number entry's row is the one whose key cells equal its registered key, its column the one whose header equals its
-  column label (a repeated label is exit 2); the cell holds a plain decimal compared with the source value as decimals;
+  column label (a repeated label is exit 2); the cell holds a plain decimal compared with the source value as decimals.
+  The register's source value is itself a plain decimal string for a number entry and a non-empty string for an absent
+  phrase or a bound statement; any other value is a malformed register, exit 2, in every mode (addendum E1);
 - a paragraph is the one body paragraph (content controls and accepted insertions included) whose text holds the
   registered anchor (both read as plain text: spaces and dashes as one space, hidden runs included); several are exit 2; none makes its entries "location changed" (a mismatch, exit 7 under
   --require-zero), so an inserted, deleted or moved paragraph or table elsewhere moves no location;
@@ -94,16 +96,17 @@ The numeric inventory (11-B C7; design E11, PD-100, PD-101; docs/evaluation/phas
   it, or when the base holds an inventory and head does not. A base without one passes with "no base inventory at <ref>:
   append-only not checked" (the 11-B pull request itself). CI passes the pull request's base commit, on a push to main the
   commit before the push, and on any other push main's tip, so a branch behind main can see main's own changes (the exit 8
-  message says so; D4-01). Exit 2 for
+  message says so; D4-01). The base copy is read by `git cat-file blob <ref>:<path>` (addendum E3). Exit 2 for
   an unknown ref, an unreadable git object, a missing inventory with no base copy, a malformed inventory, register or base,
   and a refused part or element. --write-inventory appends {authority, identities, recorded} to "changes" (recorded: the
   UTC date; entries before R75-03 have none); the authority id is checked for form only, so review of the diff is the
   control (the author of a bad change could rewrite the inventory). A v1 inventory is read as a base or a committed copy
   and compared, its rows named "<path>:media:<part>"; a v1 copy at head is never current.
-Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1, a
-register location that is not found or not unique, a refused part or element, or any fault reading the register, an
-inventory, a report, a DOCX or git (OSError, ValueError, KeyError, TypeError, AttributeError, a subprocess error, a bad
-zip or package, XML that does not parse; D4-05); 7 mismatches under --require-zero; 8 the numeric inventory is not current or not append-only.
+Exit codes: 0 ok; 1 the report differs from a fresh run (--check); 2 usage, a DOCX count other than 12, a register v1 or
+a malformed register (addendum E1), a register location that is not found or not unique, a refused part or element, or
+any fault reading the register, an inventory, a report, a DOCX or git (OSError, ValueError, KeyError, TypeError,
+AttributeError, ArithmeticError, a subprocess error, a bad zip or package, XML that does not parse; D4-05); 7 mismatches
+under --require-zero; 8 the numeric inventory is not current or not append-only.
 """
 
 from __future__ import annotations
@@ -143,6 +146,8 @@ SENTENCE_END = r"\.(?=[0-9]*(?:\s*\Z|\s+[^\sa-z]))"
 SENTENCE_BOUNDARY = re.compile(r"(?:(?<![0-9])[.?!][0-9]*|[.?!])\s+")
 SENTENCE_START = re.compile(r"(?:\A|" + SENTENCE_BOUNDARY.pattern + r")\Z")
 PLAIN_DECIMAL = r"(?:0|[1-9][0-9]*)\.[0-9]+"
+# The register entry kinds whose source value is text the report repeats (addendum E1: a non-empty string).
+TEXT_SOURCE_VALUE = {"absent_phrase": "an absent phrase's", "bound_statement": "a bound statement's"}
 # In a mention's context: any one plain decimal (a figure the register holds no source value for).
 FIGURE = "{figure}"
 # An absent phrase and its paragraph are compared without case and without what shows no glyph of its own: every separator
@@ -689,6 +694,15 @@ def check_register(register: dict) -> None:
     for entry in register["entries"]:
         if any(name in entry["location"] for name in ("row", "column")) or isinstance(entry["location"].get("paragraph"), int):
             raise FidelityError(f"{entry['id']}: an index location is register v1's")
+        # Addendum E1: a number entry's source value is a plain decimal string ('n/a', '0,828' or '' raised Decimal's
+        # InvalidOperation; a JSON number, or '0.828 ', which Decimal reads after stripping, was taken as the value and
+        # reported as a DOCX mismatch); a text entry's is a non-empty string. Either way a malformed register, exit 2.
+        value = entry.get("source_value")
+        if entry.get("kind") == "number" and not (isinstance(value, str) and re.fullmatch(PLAIN_DECIMAL, value)):
+            raise FidelityError(f"malformed register: {entry['id']}: a number entry's source_value is a plain decimal string")
+        if entry.get("kind") in TEXT_SOURCE_VALUE and not (isinstance(value, str) and value.strip()):
+            raise FidelityError(f"malformed register: {entry['id']}: {TEXT_SOURCE_VALUE[entry['kind']]} source_value is a "
+                                "non-empty string")
 
 
 def candidate_tcs(candidate: dict, source: Source) -> list:
@@ -1389,7 +1403,9 @@ def base_inventory(ref: str, path: Path, git_root: Path = REPO_ROOT) -> dict | N
         raise FidelityError(f"unknown ref {ref!r}")
     if git("cat-file", "-e", f"{ref}:{relative}").returncode != 0:
         return None
-    shown = git("show", f"{ref}:{relative}")
+    # Addendum E3: cat-file takes an object name only; `git show` let Git for Windows lstat it as a working-tree path
+    # first, which failed ("Filename too long") under a long repository path right after cat-file -e succeeded.
+    shown = git("cat-file", "blob", f"{ref}:{relative}")
     if shown.returncode != 0:
         raise FidelityError(f"unreadable git object {ref}:{relative}")
     try:
@@ -1584,11 +1600,12 @@ def main(argv: list[str] | None = None) -> int:
     except FidelityError as exc:
         print(f"source fidelity: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, zipfile.BadZipFile,
-            PackageNotFoundError, LxmlError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, subprocess.SubprocessError,
+            zipfile.BadZipFile, PackageNotFoundError, LxmlError) as exc:
         # D4-05: any other fault reading the register, the inventory, a report, a DOCX (a bad zip or package, XML that does
         # not parse) or git is exit 2 too, never the "differs" exit 1 of --check; one line, the exception's class and the
-        # first line of its message. AttributeError is a register item that is not an object.
+        # first line of its message. AttributeError is a register item that is not an object; ArithmeticError (decimal's
+        # InvalidOperation) is the backstop behind check_register's source-value rule (addendum E1).
         detail = (str(exc).strip().splitlines() or [""])[0][:200]
         print(f"source fidelity: {type(exc).__name__}" + (f": {detail}" if detail else ""), file=sys.stderr)
         return EXIT_USAGE

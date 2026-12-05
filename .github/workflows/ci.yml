@@ -10,8 +10,16 @@ permissions:
 jobs:
   api-and-evaluation:
     runs-on: ubuntu-latest
+    # Phase 11 (content): on a pull_request run of slice 11-B's branch its changed-file record is compared with git (D6-02).
+    # This job checks out the whole history, so origin/<base> and the merge base exist before pytest, and sets
+    # QCAI_REQUIRE_BASE_COMPARISON, under which a base that is not fetched, or shallow, fails that test instead of
+    # skipping it (the lead's addendum E6). The Postgres jobs keep the depth-1 checkout, and the skip.
+    env:
+      QCAI_REQUIRE_BASE_COMPARISON: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -43,7 +51,8 @@ jobs:
           print("\n".join(changed) or f"every one of the {len(pinned)} lock pins is installed")
           raise SystemExit(1 if changed else 0)
           PY
-      - run: python -m pytest -q -m "not release_artifacts" apps/api/tests evaluation/tests
+      # Phase 11 (content): -rs lists each skipped test with its reason, so the run shows whether the record comparison ran.
+      - run: python -m pytest -q -rs -m "not release_artifacts" apps/api/tests evaluation/tests
       # --check-recall-stop: plan Phase 2 L, spec conflict 29 (no approved document under the p1-floor gate).
       - run: python scripts/validate_corpus.py --check-public-assets --check-recall-stop
       - run: python scripts/validate_lqs.py --allow-draft
@@ -108,7 +117,7 @@ jobs:
       - run: python scripts/check_source_fidelity.py --check docs/evaluation/phase11/source_fidelity_report_v2.json --register docs/evaluation/phase11/source_fidelity_register_v2.json
       # Phase 11 (content): the numeric inventory gate (design E11, PD-100, PD-101). Exit 8 when a listed DOCX figure, its
       # context, its order or an image differs from the committed inventory, or when the inventory is not append-only against
-      # its base, fetched here by commit and read with git show; exit 2 for a part or element it cannot read. The base
+      # its base, fetched here by commit and read with git cat-file blob (addendum E3); exit 2 for a part or element it cannot read. The base
       # (D4-01): a pull request's base commit (github.event.pull_request.base.sha), so a re-run compares what its merge ref
       # compares; a push to main, the commit before the push (github.event.before; a new branch's all-zero one, or none,
       # skips the append-only comparison); any other push, main's tip, so a branch behind main can fail, and the message

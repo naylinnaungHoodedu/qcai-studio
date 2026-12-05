@@ -1157,6 +1157,46 @@ def test_every_string_of_the_state_file_is_checked_as_a_transcript_s_are(key, va
     assert refused.value.rule == rule
 
 
+# Addendum E4 (the lead's addendum to 4631b39): a state-file key that is not a sha256 was raised as its own index, so
+# --check-transcripts printed it verbatim and at any length (a probe printed 1,048,604 characters), and the comment above
+# the state reader said every state string was capped when keys were not. A row's key is now named by its position, and
+# every object key is held to 100 characters (rule key.too_long).
+STATE_KEYS = {"sentence": ("a sentence quoted from the state file", "state.sha256"), "upper_case_hex": ("A" * 64, "state.sha256"),
+              "long": ("k" * 101, "key.too_long"), "a_megabyte": ("k" * 1_048_576, "key.too_long")}
+
+
+@pytest.mark.parametrize("name", list(STATE_KEYS))
+def test_a_state_key_is_never_echoed_and_is_held_to_100_characters(matrix_build, tmp_path, monkeypatch, caplog, name):
+    key, rule = STATE_KEYS[name]
+    settings, item, _ = matrix_build
+    data = _transcript_bytes(item)
+    (settings.transcripts_dir / "v2" / f"{item.sha256}.json").write_bytes(data)
+    row = {"item_id": item.item_id, "transcript": "aligned_transcript", "transcript_sha256": sha256_hex(data)}
+    state = _bytes({"format": contract.STATE_FORMAT, "note": "fixture",
+                    "videos": {item.sha256: row, key: {**row, "item_id": "another-item"}}})
+    with pytest.raises(TranscriptRejected) as refused:
+        parse_state(state, pinned=None)
+    # The second row is named by its position; a key over the cap by the file, before any row is read.
+    assert (refused.value.rule, refused.value.index) == (rule, 1 if rule == "state.sha256" else "state")
+    assert str(refused.value) == f"{rule} at {refused.value.index}"
+    path = tmp_path / "state.json"
+    path.write_bytes(state)
+    monkeypatch.setattr(contract, "state_file_path", lambda: path)
+    monkeypatch.setattr(contract, "MEDIA_TEXT_STATE_SHA256", sha256_hex(state))
+    # validate_corpus.py --check-transcripts prints the rule and the place, never the key.
+    problems, _ = _validate_corpus().check_transcripts(CorpusRegistry(settings), settings.transcripts_dir)
+    assert problems == [f"state file: {rule} at {refused.value.index}"], [problem[:80] for problem in problems]
+    # The API's event stays the rule alone.
+    monkeypatch.setattr(transcripts_module, "_STATE_REJECTION_LOGGED", False)
+    with caplog.at_level(logging.WARNING, logger="qcai.api.transcripts"):
+        CourseStore(settings)
+    assert _rejections(caplog) == [{"event": "transcripts.state_rejected", "rule": rule}]
+    assert key[:40] not in caplog.text
+    # Control: the same state without the second row is read, and a sha256 key of 64 characters is within the cap.
+    assert list(parse_state(_bytes({"format": contract.STATE_FORMAT, "note": "fixture", "videos": {item.sha256: row}}),
+                            pinned=None)) == [item.sha256]
+
+
 # ------------------------------------------------------------------------------------------------ D2-01, D2-03 (lead's review of b4ed56e)
 
 LONE_SURROGATES = ("\ud800", "\udbff", "\udc00", "\udfff", "\ud83d")

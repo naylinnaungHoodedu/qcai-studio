@@ -77,7 +77,8 @@ COVERS = frozenset({"cues", "bounds", "titles", "summaries"})
 DECISION_ID = re.compile(r"(?:P2-12-D|P1-D)-[0-9]{2,3}|D-[0-9]{2}|Q-[0-9]{2}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 CHAPTER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
-MAX_TEXT = {"title": 200, "summary": 1000, "excerpt": 1000, "text": 1000, "tool": 100, "version": 100}
+# "key": every object key of a transcript or the state file (addendum E4: the longest a file needs is a 64-character sha256).
+MAX_TEXT = {"title": 200, "summary": 1000, "excerpt": 1000, "text": 1000, "tool": 100, "version": 100, "key": 100}
 # D2-01: the bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069). They reorder the text
 # a learner reads around them, so no string of a file may hold one.
 BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -457,7 +458,9 @@ def parse_state(data: bytes, *, pinned: str | None | object = _CODE_PIN) -> dict
     document = parse_strict_json(data)
     _keys(document, {"format", "note", "videos"}, set(), "state", "state")
     # R75-02 (found by the state matrix): every string of the state file is checked as a transcript's are (NFC, no
-    # control character, at most 1,000 characters), so a row's item id cannot carry a megabyte into the log.
+    # control character; a value at most 1,000 characters), so a row's item id cannot carry a megabyte into the log.
+    # Addendum E4: keys too, each at most 100 characters (key.too_long), and a key that is not a sha256 is named by its
+    # row's position below, never echoed.
     _strings_nfc(document, "state")
     if not isinstance(document["format"], str) or document["format"] != STATE_FORMAT:
         raise TranscriptRejected("state.format")
@@ -467,9 +470,9 @@ def parse_state(data: bytes, *, pinned: str | None | object = _CODE_PIN) -> dict
         raise TranscriptRejected("state.videos")
     rows: dict[str, StateRow] = {}
     item_ids: set[str] = set()
-    for sha, row in videos.items():
+    for position, (sha, row) in enumerate(videos.items()):
         if not isinstance(sha, str) or not SHA256.fullmatch(sha):
-            raise TranscriptRejected("state.sha256", sha if isinstance(sha, str) else None)
+            raise TranscriptRejected("state.sha256", position)
         if not isinstance(row, dict) or "transcript" not in row:
             raise TranscriptRejected("state.row_keys", sha)
         transcript = row["transcript"]
