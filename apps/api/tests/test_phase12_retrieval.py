@@ -14,10 +14,6 @@ from app.services.tutor_pipeline.retrieve import retrieve
 from rollout_fakes import ANSWER_ROUTES, CHAT_ROUTES, QUESTION, TutorClientProbe, answer_request, install_grounded_service
 
 
-class ShadowEvidenceStillActive(AssertionError):
-    """DI-420: the shadow pipeline uses a separate lexical entry point."""
-
-
 class GroundedDispatchStillActive(AssertionError):
     """DI-418: the grounded tutor selects passages separately."""
 
@@ -75,17 +71,27 @@ def test_phase12_held_search_records_one_text_free_retrieval_decision(monkeypatc
     assert event["surface"] == "qa" and event["abstained"] and QUESTION not in str(event)
 
 
-@pytest.mark.xfail(strict=True, raises=ShadowEvidenceStillActive, reason="DI-420: evidence() is outside row 29")
 def test_phase12_shadow_retrieval_switch_withholds_the_evidence_bundle(monkeypatch):
     engine = get_retrieval_engine()
     request = RetrievalRequest(text=QUESTION, lesson_slug=None, corpus_version=engine.store.corpus_version)
     registry = get_corpus_registry(engine.settings)
     monkeypatch.setattr(engine.settings, "retrieval_kill_switch", "none")
-    assert retrieve(engine, request, top_k=4, registry=registry).spans
+    normal = retrieve(engine, request, top_k=4, registry=registry)
+    assert normal.spans
     monkeypatch.setattr(engine.settings, "retrieval_kill_switch", "abstain_only")
     held = retrieve(engine, request, top_k=4, registry=registry)
-    if held.spans:
-        raise ShadowEvidenceStillActive(f"Shadow retrieval returned {len(held.spans)} spans under abstain_only")
+    assert held.spans == () and held.sufficiency.decision == "abstain"
+    monkeypatch.setattr(engine.settings, "retrieval_kill_switch", "none")
+    assert retrieve(engine, request, top_k=4, registry=registry).spans == normal.spans
+
+
+def test_phase12_shadow_stop_precedes_lexical_reads_and_never_emits_a_delivery_decision(monkeypatch):
+    engine = get_retrieval_engine()
+    monkeypatch.setattr(engine.settings, "retrieval_kill_switch", "abstain_only")
+    monkeypatch.setattr(engine.store, "evaluate", lambda *args, **kwargs: pytest.fail("shadow stop read lexical evidence"))
+    monkeypatch.setattr(retrieval_engine, "record_decision", lambda *args: pytest.fail("shadow retrieval counted as delivery"))
+    request = RetrievalRequest(text=QUESTION, lesson_slug=None, corpus_version=engine.store.corpus_version)
+    held = retrieve(engine, request, top_k=4, registry=get_corpus_registry(engine.settings))
     assert held.spans == () and held.sufficiency.decision == "abstain"
 
 

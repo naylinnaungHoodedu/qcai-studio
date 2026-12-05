@@ -42,7 +42,7 @@ Phase 12 owns the offline rollout mechanisms. Two services have independent rele
 | 26 | Phase 12 files | Own the specification, rollout service modules, settings module, plan-only tools, tests and synthetic evaluation records. Operational evidence uses the established review and release channels. |
 | 27 | Branch agent instructions | Appendix B is the sole branch-rules change. Escalate a later concurrent edit before resolving it. |
 | 28 | Phase 10 repository-wide test infrastructure | Keep the existing conftest, ignore rules, source tests and research-plane boundaries. |
-| 29 | Retrieval engine | One guarded early return from RetrievalEngine.search when retrieval is set to abstain_only. Preserve the rest of the retrieval algorithm. |
+| 29 | Retrieval engine | P2-12-D-43 extends the existing early return in `RetrievalEngine.search` to `RetrievalEngine.evidence`. Both stop before evidence reads under `abstain_only`. The exception covers these two methods. |
 | 30 | Cloud-write classification | Only the PLAN_ONLY tuple may gain the exact Phase 12 script names shown before commit. Re-pin that declaration with the established helper. |
 | 31 | Grounded tutor and ebook work | Read the existing behavior and retain the owning tracks' changes. Recheck the passage path, provider gates, model list and audit exclusions after integration. |
 
@@ -160,7 +160,7 @@ A panel-wide stop records an abstention and makes zero verifier calls. Removing 
 
 ## 7. File-by-file changes
 
-At entry the isolated branch-rules commit is `83b0b20`. W12-00 added this specification, its document guards, the test-strategy section, the LF attribute and the baseline registration under row 15. W12-01 added the settings module, its field block and its delegating validator under row 10. The production override reporter and event registry add five booleans under rows 9 and 14. W12-03 changes only the early stop in `RetrievalEngine.search` under row 29. The separate `evidence` implementation remains the subject of DI-420.
+At entry the isolated branch-rules commit is `83b0b20`. W12-00 added this specification, its document guards, the test-strategy section, the LF attribute and the baseline registration under row 15. W12-01 added the settings module, its field block and its delegating validator under row 10. The production override reporter and event registry add five booleans under rows 9 and 14. W12-03 guards both retrieval entry points under row 29 as amended by P2-12-D-43.
 
 ## 8. Database
 
@@ -174,7 +174,7 @@ The recorded API source `77953a98` and integration base `739bf96` have the same 
 
 The retrieval switch acts at the start of `RetrievalEngine.search`. In `abstain_only` mode it returns no spans, keeps the current gate, thresholds and index version, and emits one retrieval decision with the existing `no_match` reason. It never runs lexical or semantic search for that request. In contained mode the GET search endpoint returns an empty result and the three answer endpoints return an abstention with no citations.
 
-Two independent paths need explicit treatment. The grounded tutor uses its own passage selector (DI-418). Shadow retrieval calls `RetrievalEngine.evidence` directly from `apps/api/app/services/tutor_pipeline/retrieve.py`. A governed evidence request with an in-scope question still returned spans after the allowed search guard was installed. Row 29 permits an edit to `search` only. DI-420 records the outstanding scope decision. Search-route coverage does not prove either of these paths is held.
+Shadow retrieval calls `RetrievalEngine.evidence` directly. With `abstain_only`, the method returns an empty lexical result before the store evaluates the query. The shadow pipeline abstains and contributes no learner-facing retrieval metric. With `none`, the same governed request returns its original spans. The grounded tutor uses a separate passage selector. DI-418 belongs to the main track until its fix merges and both chat routes can be checked on the integrated branch.
 
 ## 10. Startup, readiness, logs and SLIs
 
@@ -341,7 +341,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-417 | A database-backed runtime kill switch: a switch row read per request (an Alembic table and a read near gateway eligibility, on the gateway_stops pattern) with an operator command whose clear is audited as operator, so that a switch acts without a new revision. Phase 12 builds settings-only kill switches with no /ready exposure (PD-250, PD-259); a return from a safe value to none is an operator settings change on a new revision under D-05. A deferred design for after the freeze. Blocked by: learner-facing capability outside development and a production deploy under D-05 (the freeze). | Eng / PfO | Deferred |
 | DI-418 | Apply the retrieval switch to the separate grounded tutor passage path. Blocked by: the tutor and gateway ownership boundaries in rows 20, 21 and 31. The main track owns the integration. | Main track | Handed over |
 | DI-419 | Extend re-commissioning to the Claude adapter and its fallbacks. Keep the D-29 reporting exclusions until the main track provides the corresponding model and evidence contracts. Blocked by: the tutor and package ownership boundaries in rows 20, 21 and 31. | Main track | Handed over |
-| DI-420 | The shadow retriever reads spans through a separate lexical method that bypasses the permitted guard in `search`. Blocked by: §0.1 row 29 and rule 12. Owner question (open): may Phase 12 guard `RetrievalEngine.evidence` in the same file, or will the main track implement that guard? | Main track / Phase 12 | Stopped |
+| DI-420 | Closed 2026-12-05 by lead decision P2-12-D-43 under P2-12-D-33. The amended row 29 permits the guard in `RetrievalEngine.evidence`. Removing just that guard restored shadow spans and reached the lexical store under `abstain_only`; both regression tests failed. | Phase 12 | Closed |
 | DI-421 | On 2026-12-04 the owner assigned the main track to add the frontend image commit to successful `/ready` responses. PD-252 continues to require the commit from both tagged endpoints. Blocked by: §8.2 item 3 reserves the frontend for the main track. The current response holds the frontend candidate until the addition lands and is evidenced. | Main track | Handed over |
 | DI-422 | W12-06 requires the deployment writer to emit version 4. The inherited writer test at `apps/api/tests/test_deployment_pipeline.py:201` expects literal version 3. An isolated test with the writer constant set to 4 failed on that value alone. Blocked by: §8.1 limits shared-file edits and the test is outside its exceptions. For Claude: should the main track change the expected value to `record.RECORD_VERSION` and refresh its declaration pin, or will the owner authorize Phase 12 for that one assertion and pin? | Main track / owner | Stopped |
 

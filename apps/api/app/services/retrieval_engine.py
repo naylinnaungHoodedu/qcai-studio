@@ -302,6 +302,12 @@ class RetrievalEngine:
         backend, so no resolved question reaches an embeddings provider (D-12, R-10). It records no Phase 2
         retrieval SLI, so shadow runs never double-count learner-facing decisions.
         """
+        if getattr(self.settings, "retrieval_kill_switch", "none") == "abstain_only":
+            floor, margin, _ = self.store.index.thresholds
+            return RetrievalResponse(
+                results=[], mode="lexical", abstained=True, reason="no_match", gate=self.store.gate,
+                index_version=self.store.index_version, floor=floor, margin=margin,
+            )
         decision = self.store.evaluate(query, lesson_slug=lesson_slug, top_k=max(top_k * 2, top_k))
         results = [self.store.to_search_result(scored, lesson_slug) for scored in decision.results][:top_k]
         return RetrievalResponse(
