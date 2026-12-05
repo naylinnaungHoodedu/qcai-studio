@@ -2785,7 +2785,7 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
         monkeypatch, caplog, route, question):
     """The switch does not reach a stored answer (R74-01). With paid-request protection on, a retry of a submission
     completed before the switch, with the same key, is answered from its stored record and never reaches the tutor
-    (no learner record or thread turn is written): the original body byte for byte (a Claude answer stays labelled as
+    (no Q&A record or thread turn is written): the original body byte for byte (a Claude answer stays labelled as
     one) and marked replayed, with no new call, no claude_tutor.call line, no spend, no new attempt (so no new counted
     turn) and no new accounting movement. A new submission under the switch still gets the contained answer."""
     from sqlalchemy import func, select
@@ -2798,7 +2798,7 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
     from app.services.turn_idempotency import REPLAYED_HEADER
 
     def rows():
-        """Attempts and accounting movements, and what a delivered turn writes: the learner record and the thread turn."""
+        """Attempts and accounting movements, and what a delivered turn writes: the Q&A record (QAInteraction) and the thread turn (TutorTurn)."""
         with SessionLocal() as db:
             return tuple(db.scalar(select(func.count()).select_from(table))
                          for table in (TutorProviderAttempt, TutorProviderAccountingMovement, QAInteraction, TutorTurn))
@@ -2834,7 +2834,7 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
         assert replay.headers["x-assistant-provider"] == "anthropic" and replay.headers[REPLAYED_HEADER] == "true"
         assert budget.snapshot()["spent_today"] == spent
         assert attempt_record(key) == completed
-        assert rows() == counts  # no attempt, accounting movement, learner record or thread turn was written
+        assert rows() == counts  # no attempt, accounting movement, Q&A record or thread turn was written
 
         fresh = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": submission_key()})
         assert fresh.status_code == 200 and fresh.headers["x-assistant-provider"] == "none" and len(api.client.calls) == 1
