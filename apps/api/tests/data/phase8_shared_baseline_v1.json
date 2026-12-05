@@ -5368,7 +5368,7 @@
       "test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_back": "d97e655de9de50b7f50bc28fe041d0515014c4ba40dbbd74bc19e68e256adc64",
       "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
       "test_a_negation_is_a_whole_word_or_contraction_in_the_resets_own_clause": "cbbac850823aba2e6a470290f7eb3bc877e61e5c8d467f76d1dbaddd956ae1e1",
-      "_set_retrieval_switch": "81744d3b459b5b0368898ca48a965dcb2cc40485754f0cd49b3eb6760b6b8e5c",
+      "_set_retrieval_switch": "eaca4687dff61308d2c0a4031b1be96f188af7febc4014eec15880e9099e86a6",
       "_retrieval_switch": "c603561f193943865ae48536d34fc4f02417d2226780e1780ed992106c5ef6e8",
       "test_the_retrieval_kill_switch_closes_gate_3_at_every_value_but_none": "4d130bcb38b8e9e4bae792ec1f11c41cc6ad5f2210b36b528d940c38fb7c1e5c",
       "_call_lines": "9b047dc900bc9299504172a64b2f75c76306c7a6b7ef75c2774f4b558daee6f5",
@@ -5377,7 +5377,7 @@
       "_tutor_api": "da06a093ab0ac71d7bbce1a36ab198305d2677409cabd40795e4e9c9d9bda5a3",
       "_without_ids": "91700d27080e5b12a2f5bb1c0bf2b65b204e266c36abd0c6283cf587c9bfc753",
       "SWITCH_QUESTIONS": "aa8dd72390b4bdb8f824d5bc2a08d8ed366cefc82f55cfe750e4d224c9de57ac",
-      "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "af3170537d802b255ebcaf2db589fb14316ffe4f1e8a26d01269d08794f7e46a",
+      "test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes": "f2040381a578716475917e7bcd87ae8825d53fc0da51cb87045663d50e52cfab",
       "test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends_nothing": "32b504a3212088ca18af9d3e56c0a4d8933a3d9d2645b1bbe3e497285cd3a8ad",
       "test_with_the_retrieval_switch_set_health_still_reports_the_grounded_mode": "0dabb3a7ec52722633b4d040edb2c70aadf282daa7c07fcfcadb0be9aac2f21e"
     },

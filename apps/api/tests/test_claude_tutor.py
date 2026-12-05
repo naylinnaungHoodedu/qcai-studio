@@ -58,9 +58,9 @@ NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
 
 def _set_retrieval_switch(settings: Settings, value: str) -> Settings:
-    """settings with RETRIEVAL_KILL_SWITCH at value, in place. The setting is Phase 12's (W12-03; the tutor's gate is the
-    DI-418 hand-over): its branch declares it in config.py, and a tree without that declaration ignores the variable, so
-    the value is set as an attribute, which is all the gate reads (getattr, as for MODEL_GATEWAY_KILL_SWITCH)."""
+    """settings with RETRIEVAL_KILL_SWITCH at value, in place. The setting is Phase 12's (the tutor's gate is the DI-418
+    hand-over): Phase 12 declares it in config.py, and a tree without that declaration ignores the variable, so the value
+    is set as an attribute, which is all the gate reads (getattr, as for MODEL_GATEWAY_KILL_SWITCH)."""
     settings.__dict__["retrieval_kill_switch"] = value
     return settings
 
@@ -2569,7 +2569,7 @@ def test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanu
     assert exited.wait(5.0)
 
 
-# --- the retrieval kill switch (Phase 12 W12-03, AC-12-3; the DI-418 hand-over) -----------------------------------------
+# --- the retrieval kill switch (Phase 12, AC-12-3; the DI-418 hand-over) ------------------------------------------------
 
 
 def test_the_retrieval_kill_switch_closes_gate_3_at_every_value_but_none():
@@ -2688,7 +2688,7 @@ SWITCH_QUESTIONS = [QUESTION, "Explain the two MME scores reported by the QUBISS
 @pytest.mark.parametrize("question", SWITCH_QUESTIONS, ids=["lesson", "reading"])
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
 def test_the_retrieval_kill_switch_stops_the_claude_tutor_on_both_chat_routes(monkeypatch, caplog, route, question):
-    """DI-418 (Phase 12 W12-03, AC-12-3): with the mode grounded, RETRIEVAL_KILL_SWITCH=abstain_only makes no Claude call
+    """DI-418 (Phase 12, AC-12-3): with the mode grounded, RETRIEVAL_KILL_SWITCH=abstain_only makes no Claude call
     on either chat route, for a lesson and a course-reading question alike: the learner gets today's contained answer
     (what the mode-off tutor answers under the same switch: a quotation or an abstention, and an abstention once the
     switch also holds retrieval), with nothing reserved, no learner turn counted and no claude_tutor.call line. The

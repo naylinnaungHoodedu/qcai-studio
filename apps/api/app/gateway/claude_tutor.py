@@ -14,7 +14,7 @@ Gates, in order; the first that fails makes no call and returns None:
   1. TUTOR_CLAUDE_MODE is "grounded" (the default, off, is today's tutor exactly);
   2. now is before TUTOR_CLAUDE_EXPIRES_AT;
   3. MODEL_GATEWAY_KILL_SWITCH is "none" (reason "kill_switch"), and so is RETRIEVAL_KILL_SWITCH (reason
-     "retrieval_kill_switch"; Phase 12 W12-03, DI-418): its "abstain_only" makes every answer surface abstain, and the
+     "retrieval_kill_switch"; Phase 12, DI-418): its "abstain_only" makes every answer surface abstain, and the
      selection here reads no search result, so this gate is what stops the Claude tutor, the course readings included.
      Both are read the same way: any value but "none" closes the gate, and a settings object without the setting (one
      built before Phase 12 declares it) leaves it open;
