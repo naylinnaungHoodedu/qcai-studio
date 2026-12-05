@@ -2777,3 +2777,67 @@ def test_with_paid_request_protection_on_the_retrieval_switch_reserves_and_sends
                 marker = db.get(TutorProviderDispatchPolicy, 1)
                 if marker is not None:
                     db.delete(marker)
+
+
+@pytest.mark.parametrize("question", SWITCH_QUESTIONS, ids=["lesson", "reading"])
+@pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])
+def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submissions_and_a_completed_one_replays(
+        monkeypatch, caplog, route, question):
+    """The switch contains new submissions only (R74-01). With paid-request protection on, a retry of a submission
+    completed before the switch, with the same key, is answered from its stored record before the tutor runs: the
+    original body byte for byte (a Claude answer stays labelled as one) and marked replayed, with no new call, no
+    claude_tutor.call line, no spend, no new attempt (so no new counted turn) and no new accounting movement. A new
+    submission under the switch still gets the contained answer."""
+    from sqlalchemy import func, select
+    from test_provider_attempts import _test_dispatch_policy, attempt_record, submission_key
+
+    from app.core.db import SessionLocal
+    from app.db_models import TutorProviderAccountingMovement, TutorProviderAttempt, TutorProviderDispatchPolicy, UserAccount
+    from app.services import provider_attempts
+    from app.services.turn_idempotency import REPLAYED_HEADER
+
+    def rows():
+        with SessionLocal() as db:
+            return (db.scalar(select(func.count()).select_from(TutorProviderAttempt)),
+                    db.scalar(select(func.count()).select_from(TutorProviderAccountingMovement)))
+
+    _test_dispatch_policy(monkeypatch, enabled=True, cutover=datetime.now(UTC) - timedelta(days=3))
+    monkeypatch.setattr(provider_attempts, "_cutover_observed", False)
+    # Built after the policy's environment, as the served process reads it.
+    settings = _retrieval_switch(Settings(model_egress_providers=OPEN.model_egress_providers, enforce_corpus_governance=True,
+                                          retrieval_gate=OPEN.retrieval_gate, corpus_manifest_path=OPEN.corpus_manifest_path),
+                                 "none")
+    assert settings.tutor_provider_attempts_enabled is True
+    api = _tutor_api(monkeypatch, settings)
+    with SessionLocal.begin() as db:
+        existing_cutover = provider_attempts.stored_cutover(db)
+        db.add(UserAccount(user_id=api.user.user_id, email=api.user.user_id + "@example.invalid", password_hash="unused",
+                           role="learner"))
+    try:
+        key = submission_key()
+        original = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": key})
+        assert original.status_code == 200 and original.json()["provider"] == "anthropic" and len(api.client.calls) == 1
+        assert REPLAYED_HEADER not in original.headers
+        completed = attempt_record(key)
+        assert completed[1][:3] == ("completed", "actual", "counted") and [posting[0] for posting in completed[2]] == ["reserve", "settle"]
+
+        _set_retrieval_switch(settings, "abstain_only")
+        budget = claude_tutor.default_budget(api.service.claude_settings)
+        spent, counts = budget.snapshot()["spent_today"], rows()
+        with caplog.at_level(logging.INFO, logger="qcai.gateway"):
+            caplog.clear()  # the original's own call line
+            replay = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": key})
+        assert len(api.client.calls) == 1 and _call_lines(caplog) == []  # nothing reached the tutor or the provider
+        assert replay.status_code == 200 and replay.content == original.content
+        assert replay.headers["x-assistant-provider"] == "anthropic" and replay.headers[REPLAYED_HEADER] == "true"
+        assert budget.snapshot()["spent_today"] == spent
+        assert attempt_record(key) == completed and rows() == counts
+
+        fresh = api.http.post(route, json={"message": question}, headers={"Idempotency-Key": submission_key()})
+        assert fresh.status_code == 200 and fresh.headers["x-assistant-provider"] == "none" and len(api.client.calls) == 1
+    finally:
+        if existing_cutover is None:
+            with SessionLocal.begin() as db:
+                marker = db.get(TutorProviderDispatchPolicy, 1)
+                if marker is not None:
+                    db.delete(marker)

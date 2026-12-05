@@ -48,7 +48,7 @@ The HTTP envelope of a provider-neutral adapter (`HttpJsonAdapter`) is `{model, 
 
 ## Claude tutor item (`app/gateway/claude_tutor.py`; owner decision P2-12-D-18, grounded only)
 
-A recorded exception to the payload policy, outside the gateway registry: it is sent only while `TUTOR_CLAUDE_MODE` is `grounded` and every gate of the module holds (`MODEL_EGRESS_PROVIDERS` names `anthropic`, the kill switches are `none` (`MODEL_GATEWAY_KILL_SWITCH`, and `RETRIEVAL_KILL_SWITCH` once Phase 12 declares it, DI-418), `claude-tutor` is not a disabled adapter, the key is bound, the expiry has not passed, and the daily caps are not spent). With the default `off` nothing below leaves the process. Unlike the items above it carries the learner's question text, which P2-12-D-18 accepts for this path only; the owner's review of this section is part of enabling it.
+A recorded exception to the payload policy, outside the gateway registry: it is sent only while `TUTOR_CLAUDE_MODE` is `grounded` and every gate of the module holds (`MODEL_EGRESS_PROVIDERS` names `anthropic`, the kill switches are `none` (`MODEL_GATEWAY_KILL_SWITCH`, and `RETRIEVAL_KILL_SWITCH` once Phase 12 declares it, DI-418; the gates act on new submissions, and a keyed retry of a submission already completed is answered from its stored record, which sends nothing), `claude-tutor` is not a disabled adapter, the key is bound, the expiry has not passed, and the daily caps are not spent). With the default `off` nothing below leaves the process. Unlike the items above it carries the learner's question text, which P2-12-D-18 accepts for this path only; the owner's review of this section is part of enabling it.
 
 | Field | Source | Plane | Bound |
 |---|---|---|---|
