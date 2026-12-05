@@ -328,3 +328,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). SEV-2 goes to one daily digest issue and SEV-3 is a ticket (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
 | Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
 | Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |
+
+## Phase 12 SLIs: rollout
+
+Outside development, the `config.override` event names each enabled rollout setting in its details: `rollout_controller_plan`, `rollout_cohort_on`, `rollout_smoke_on`, `rollout_audit_on` and `rollout_refresh_on`. The existing override alert covers these keys.

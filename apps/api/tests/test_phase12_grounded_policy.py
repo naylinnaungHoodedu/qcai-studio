@@ -105,25 +105,28 @@ def test_phase12_grounded_policy_counts_an_outstanding_reservation_on_its_origin
     table = GatewayBudgetDay.__table__
     dates = [DAY]
     budget = controls.DatabaseBudget("claude-tutor", 7_000_000, today=lambda: dates[0])
-    monkeypatch.setattr(controls, "_engine", lambda: engine)
     packet = _grounded_packet()
     packet["tutor_policy"]["limits"]["daily_micro_usd"] = 4_000_000
     try:
         table.create(engine)
-        charge = budget.reserve_charge(5_000_000)
-        assert charge is not None
-        def exported_row():
-            with engine.connect() as connection:
-                row = connection.execute(select(table.c.registry, table.c.day, table.c.spent)
-                                         .where(table.c.registry == charge.registry, table.c.day == charge.day.isoformat())).one()
-                return dict(row._mapping)
-        packet["tutor_policy"]["budget_day"] = exported_row()
-        assert _policy(packet)["problems"] and packet["tutor_policy"]["budget_day"]["spent"] == 5_000_000
-        dates[0] = DAY.replace(day=5)
-        budget.release(2_000_000, charge)
-        packet["tutor_policy"]["budget_day"] = exported_row()
-        assert packet["tutor_policy"]["budget_day"]["spent"] == 3_000_000
-        assert not _policy(packet)["problems"]
+        # Restore the shared engine before pytest runs its gateway cleanup fixtures.
+        with monkeypatch.context() as reservation_patch:
+            reservation_patch.setattr(controls, "_engine", lambda: engine)
+            charge = budget.reserve_charge(5_000_000)
+            assert charge is not None
+
+            def exported_row():
+                with engine.connect() as connection:
+                    row = connection.execute(select(table.c.registry, table.c.day, table.c.spent)
+                                             .where(table.c.registry == charge.registry, table.c.day == charge.day.isoformat())).one()
+                    return dict(row._mapping)
+            packet["tutor_policy"]["budget_day"] = exported_row()
+            assert _policy(packet)["problems"] and packet["tutor_policy"]["budget_day"]["spent"] == 5_000_000
+            dates[0] = DAY.replace(day=5)
+            budget.release(2_000_000, charge)
+            packet["tutor_policy"]["budget_day"] = exported_row()
+            assert packet["tutor_policy"]["budget_day"]["spent"] == 3_000_000
+            assert not _policy(packet)["problems"]
     finally:
         engine.dispose()
 

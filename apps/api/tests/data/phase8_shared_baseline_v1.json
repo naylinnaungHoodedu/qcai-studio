@@ -5938,7 +5938,7 @@
       "test_phase12_d29_refuses_missing_authority_bounds_and_incomplete_scope": "466bbe4010204a7a7211164f864118a7d1438fb93155f83530b0a92d17cc4c13",
       "test_phase12_unknown_tutor_mode_cannot_be_interpreted_as_off": "89afc4039939c6656e954f39fcbb7d6f7e3d95d4e01eb457c5d6856bf59b6268",
       "test_phase12_stricter_operating_limits_apply_to_the_actual_day_charge": "a47dbff5cae9c57dc692093420ad618e1ab5a61b6ccd3856a6b58be830229fab",
-      "test_phase12_grounded_policy_counts_an_outstanding_reservation_on_its_original_day": "38a49c9e7c283936ed14d86a5e16dfc14dea0ead2c6eb51d3084f74f8cec4ccb",
+      "test_phase12_grounded_policy_counts_an_outstanding_reservation_on_its_original_day": "d9753795db5c9b8bbb23d83136195181b6eb5424a279e484049a4bb653683519",
       "test_phase12_grounded_cli_binds_the_policy_to_the_correct_tag_and_utc_day": "40d2fe27541e262443a34a4ed4f7fd04b10e0968cfa1e4b2c766ae66ef693d84"
     },
     "test_phase12_schema_compatibility.py": {
