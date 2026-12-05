@@ -16,7 +16,8 @@ skipped; a record without kind is a deployment. The plan names the target's dige
 verification and binding (a record before slice 11-E has none: "not recorded"). The commit is the service's own, from its
 entry's /health, /ready and provenance (service_commit), never the record's release commit alone: a release of one
 service records the other service at its earlier commit. Every printed command uses it. Every record version from 1 (no
-record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
+record_version) on is read, and a later version as version 3 (it keeps version 3's fields); a record_version that is not
+a whole number from 1 up is refused (record_version), and so is a kind not in RECORD_KINDS (record_kind).
 The redeploy step carries `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target
 record states that the digest passed the provenance gate as bound (version 3 or later: fields_verified, binding bound, no
 owner exception), as an image from the repository-connected triggers does (P2-12-D-37); that target needs no exception.
