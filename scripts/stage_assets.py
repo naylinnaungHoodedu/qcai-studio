@@ -1,0 +1,249 @@
+"""Plan the media bucket's cloud writes from a checked staging tree (Phase 11 slice 11-D; design E14, E14e; PD-116,
+PD-117, PD-123; SC-11D-8). Plan only: it prints `gcloud storage` commands, each marked "# cloud write, D-05 approval",
+and runs none.
+
+Run: python scripts/stage_assets.py --bucket NAME --staging DIR [--listing FILE] [--previous-manifest PATH]
+         checks DIR with stage_media.check first (every approved video of the current manifest by full sha256, and
+         nothing else), then prints a `gcloud storage cp` for each approved object that is neither in the listing nor
+         withdrawn. With a listing it prints a `gcloud storage rm` for each present withdrawn object, and with
+         --previous-manifest (the previous release's manifest, the rollback planner's rule) an rm for each object outside
+         PD-123's keep set: approved by the current or the previous release's manifest, less the withdrawn.
+     python scripts/stage_assets.py --bucket NAME --withdraw ITEM_ID --basis REF [--on YYYY-MM-DD]
+         prints the rm for that item's object and the PD-116 entry to append to corpus/public/withdrawals.json, built and
+         checked with app.core.withdrawals; an item the manifest does not name is refused
+
+The current manifest must approve no withdrawn item (refused, as scripts/rollback_by_digest.py refuses a target that
+does). --bucket has no default: no bucket name is written in the repository. The listing is an owner export: the JSON
+of `gcloud storage ls --json gs://<bucket>/**`, or one gs:// URL per line. scripts/stage_media.py stays the local stager
+(SC-11D-8): this script reuses its approved set and its check, and adds only the printed cloud commands. It imports
+stage_media, rollback_by_digest and the app package only, none of which imports a process module (the cloud-write gate,
+apps/api/tests/test_cloud_write_gate.py, plan-only class). scripts/check_asset_store.py checks the bucket afterwards.
+
+Exit: 0 a plan printed; 1 refused (a withdrawn item approved, a staging tree that fails its check, an unknown item, a
+withdrawals file that is missing or not the PD-116 shape); 2 usage or an unreadable export.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import shlex
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+API_ROOT = REPO_ROOT / "apps" / "api"
+SCRIPTS_ROOT = REPO_ROOT / "scripts"
+for path in (SCRIPTS_ROOT, API_ROOT):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import rollback_by_digest  # noqa: E402  (process-free: the rollback planner)
+import stage_media  # noqa: E402  (process-free: the local stager)
+from app.core.withdrawals import (  # noqa: E402  (standard library only)
+    SCHEMA_VERSION,
+    WithdrawalsError,
+    is_listed,
+    load_withdrawals_file,
+    parse_withdrawals,
+    withdrawals_path,
+)
+
+DEFAULT_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
+WRITE_MARK = rollback_by_digest.WRITE_MARK
+OBJECT_NAME = re.compile(r"media/sha256/(?P<sha256>[0-9a-f]{64})")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+BUCKET = re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]")
+URL = re.compile(r"gs://(?P<bucket>[^/\s]+)/(?P<name>\S.*)")
+
+
+class Refused(Exception):
+    """The plan is refused (exit 1)."""
+
+
+class InputError(Exception):
+    """A usage error or an export that cannot be read (exit 2)."""
+
+
+def read_listing(path: Path) -> tuple[set[str], set[str]]:
+    """(buckets, object names) of an owner export: the JSON of a recursive `ls --json` (a list of objects, each with a
+    "url"; prefixes are skipped), or one gs:// URL per line (a line ending in "/" is a prefix)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise InputError(f"the listing cannot be read ({type(error).__name__})") from error
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError as error:
+            raise InputError("the listing is not valid JSON") from error
+        urls = []
+        for entry in payload:
+            if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
+                raise InputError('each entry of a JSON listing must be an object with a "url"')
+            if entry.get("type") != "prefix":
+                urls.append(entry["url"])
+    else:
+        urls = [line.strip() for line in stripped.splitlines() if line.strip()]
+    buckets, names = set(), set()
+    for url in urls:
+        if url.endswith("/"):
+            continue
+        match = URL.fullmatch(url)
+        if match is None:
+            raise InputError("a listing line is not a gs:// object URL")
+        buckets.add(match["bucket"])
+        names.add(match["name"])
+    return buckets, names
+
+
+def load_manifest(path: Path) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InputError(f"{path.name} cannot be read ({type(error).__name__})") from error
+    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        raise InputError(f"{path.name} is not a corpus manifest")
+    return payload
+
+
+def load_entries(path: Path) -> list[dict[str, str]]:
+    try:
+        return load_withdrawals_file(path)
+    except WithdrawalsError as error:
+        raise Refused(f"{path.name}: {error}") from error
+
+
+def withdrawn_hashes(entries: list[dict[str, str]], *manifests: dict) -> set[str]:
+    """Every listed sha256, and the sha256 of every manifest item listed by its id (a re-ingest stays withdrawn)."""
+    hashes = {entry["sha256"] for entry in entries}
+    for manifest in manifests:
+        hashes |= {item["sha256"] for item in manifest["items"] if isinstance(item, dict)
+                   and isinstance(item.get("sha256"), str) and is_listed(item.get("id"), None, entries)}
+    return hashes
+
+
+def keep_set(current: list, previous: dict | None, entries: list[dict[str, str]], withdrawn: set[str]) -> set[str]:
+    """PD-123: the objects approved by the current manifest (stage_media's approved videos) or by the previous release's
+    (the planner's wider rule, any kind: a wider set only keeps more), less the withdrawn."""
+    keep = {item.sha256 for item in current}
+    if previous is not None:
+        keep |= {item["sha256"] for item in rollback_by_digest.approved_items(previous)
+                 if isinstance(item.get("sha256"), str) and SHA256.fullmatch(item["sha256"])}
+    return {sha for sha in keep if sha not in withdrawn}
+
+
+def refuse_withdrawn_approvals(manifest: dict, entries: list[dict[str, str]]) -> None:
+    listed = rollback_by_digest.withdrawn_approvals(manifest, entries)
+    if listed:
+        raise Refused(f"the current manifest approves {len(listed)} withdrawn item(s): {', '.join(listed)}")
+
+
+def _object_url(bucket: str, sha256: str) -> str:
+    return f"gs://{bucket}/media/sha256/{sha256}"
+
+
+def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Path, listing: Path | None,
+               previous: Path | None) -> list[str]:
+    manifest = load_manifest(manifest_path)
+    entries = load_entries(withdrawals)
+    refuse_withdrawn_approvals(manifest, entries)
+    previous_manifest = load_manifest(previous) if previous else None
+    present: set[str] | None = None
+    if listing is not None:
+        buckets, present = read_listing(listing)
+        if buckets - {bucket}:
+            raise InputError("the listing names another bucket than --bucket")
+    with contextlib.redirect_stdout(sys.stderr):  # stage_media.check prints one line per object: keep stdout the plan
+        problems = stage_media.check(staging, manifest_path)
+    if problems:
+        raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
+    current = stage_media.approved_videos(manifest_path)
+    withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
+    lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed."]
+    uploads = [item for item in current if not is_listed(item.item_id, item.sha256, entries)
+               and (present is None or f"media/sha256/{item.sha256}" not in present)]
+    for item in uploads:
+        source = shlex.quote(str(stage_media.object_path(staging.resolve(), item.sha256)))
+        lines.append(f"gcloud storage cp {source} {_object_url(bucket, item.sha256)}  {WRITE_MARK}")
+    if not uploads:
+        lines.append("No upload: every approved object is already in the listing.")
+    if present is not None:
+        misnamed = sorted(name for name in present if not OBJECT_NAME.fullmatch(name))
+        if misnamed:
+            raise Refused(f"the listing holds {len(misnamed)} object(s) not named media/sha256/<64 hex>; "
+                          "check_asset_store.py fails them: review them by hand")
+        hashes = {OBJECT_NAME.fullmatch(name)["sha256"] for name in present}
+        keep = keep_set(current, previous_manifest, entries, withdrawn)
+        removals = sorted(hashes & withdrawn)
+        if previous_manifest is not None:
+            removals = sorted((hashes - keep) | set(removals))
+        else:
+            lines.append("No retention removal: --previous-manifest not given (PD-123 keeps the previous release's objects).")
+        lines += [f"gcloud storage rm {_object_url(bucket, sha)}  {WRITE_MARK}" for sha in removals]
+    lines.append("Run each marked line by hand after its D-05 approval, then check the bucket with scripts/check_asset_store.py.")
+    return lines
+
+
+def withdraw_plan(bucket: str, manifest_path: Path, withdrawals: Path, item_id: str, basis: str, on: str) -> list[str]:
+    manifest = load_manifest(manifest_path)
+    entries = load_entries(withdrawals)
+    item = next((item for item in manifest["items"] if isinstance(item, dict) and item.get("id") == item_id), None)
+    if item is None:
+        raise Refused(f"the manifest names no item {item_id!r}")
+    entry = {"item_id": item_id, "sha256": item.get("sha256"), "basis": basis, "withdrawn_on": on}
+    try:
+        parse_withdrawals({"schema_version": SCHEMA_VERSION, "withdrawals": [*entries, entry]})
+    except WithdrawalsError as error:
+        raise Refused(f"the new entry is refused: {error}") from error
+    lines = [f"Withdrawal plan for {item_id} (plan only; nothing was run).",
+             f"gcloud storage rm {_object_url(bucket, entry['sha256'])}  {WRITE_MARK}",
+             'Append this entry to the "withdrawals" list of corpus/public/withdrawals.json:',
+             json.dumps(entry)]
+    if rollback_by_digest.withdrawn_approvals(manifest, [entry]):
+        lines.append("The current manifest approves this item: unapprove it in the same change (a manifest that approves "
+                     "a withdrawn item is refused).")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bucket", required=True, help="the private media bucket's name (no default)")
+    parser.add_argument("--staging", type=Path, help="a stage_media.py --out tree")
+    parser.add_argument("--listing", type=Path, help="an owner export of the bucket's objects")
+    parser.add_argument("--previous-manifest", type=Path, help="the previous release's corpus manifest")
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="the current corpus manifest")
+    parser.add_argument("--withdrawals", type=Path, default=withdrawals_path(), help="the withdrawals list")
+    parser.add_argument("--withdraw", metavar="ITEM_ID", help="plan the withdrawal of one manifest item")
+    parser.add_argument("--basis", help="the decision id or license-register:<item id> for --withdraw")
+    parser.add_argument("--on", default=datetime.now(timezone.utc).date().isoformat(), help="the withdrawal date")
+    args = parser.parse_args(argv)
+    try:
+        if not BUCKET.fullmatch(args.bucket):
+            raise InputError("--bucket must be a bucket name (no gs:// and no path)")
+        if args.withdraw is not None:
+            if args.basis is None or args.staging or args.listing or args.previous_manifest:
+                raise InputError("--withdraw needs --basis and takes no --staging, --listing or --previous-manifest")
+            lines = withdraw_plan(args.bucket, args.manifest, args.withdrawals, args.withdraw, args.basis, args.on)
+        else:
+            if args.staging is None:
+                raise InputError("give --staging DIR (or --withdraw ITEM_ID --basis REF)")
+            if args.previous_manifest is not None and args.listing is None:
+                raise InputError("--previous-manifest needs --listing (the removals are of listed objects)")
+            lines = stage_plan(args.bucket, args.staging, args.manifest, args.withdrawals, args.listing, args.previous_manifest)
+    except InputError as error:
+        print(f"stage_assets: {error}", file=sys.stderr)
+        return 2
+    except Refused as refusal:
+        print(f"Staging refused: {refusal}", file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

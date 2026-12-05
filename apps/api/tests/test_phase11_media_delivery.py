@@ -3,20 +3,30 @@ SC-11D-6, SC-11D-24, SC-11D-28). Mechanism only: no test here is evidence that A
 
 C3: the committed withdrawals list and its one parser, app.core.withdrawals (standard library only), read from a
 code-relative path and refused on any shape but PD-116's.
+C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
+none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
+set and reader-only access, and prints counts and member kinds only. Synthetic bytes and placeholder members only.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shlex
 import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 from app.core import withdrawals as withdrawals_module
+from app.core.manifest_v2 import compute_corpus_version
 from app.core.withdrawals import EMPTY_FILE_TEXT, WithdrawalsError, is_listed, load_withdrawals_file, parse_withdrawals
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -146,3 +156,283 @@ def test_the_parser_uses_the_standard_library_only():
     imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert imported == {"__future__", "datetime", "json", "pathlib", "re"}
+
+
+# --- C7: stage_assets.py (plan-only) and check_asset_store.py (no write verb) over owner exports (PD-123, SC-11D-8) ---
+# The bucket, the members and the project below are placeholders (fence 4): no real name, address or project id.
+
+BUCKET = "placeholder-media-bucket"
+API_MEMBER = "serviceAccount:placeholder-api-reader"
+STAGING_MEMBER = "serviceAccount:placeholder-media-stager"
+REPO_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
+REPO_VIDEOS = [item["asset_filenames"][0] for item in json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))["items"]
+               if item["kind"] == "video" and item["public_service"] and item["asset_filenames"]][:4]
+
+
+def _script(name: str):
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "scripts" / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _media_manifest(path: Path, approved: dict[str, bytes]) -> Path:
+    """The committed manifest with every approval withdrawn, then the given videos approved with synthetic bytes."""
+    manifest = json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))
+    for entry in manifest["items"]:
+        entry["public_service"] = False
+        name = (entry["asset_filenames"] or [None])[0]
+        if name in approved:
+            sha = hashlib.sha256(approved[name]).hexdigest()
+            entry.update(sha256=sha, size_bytes=len(approved[name]), version=f"sha256:{sha[:16]}", public_service=True)
+    manifest["corpus_version"] = compute_corpus_version(manifest["items"], manifest["span_scheme"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def media(tmp_path, capsys):
+    """Videos A, B and C approved now (staged under tmp_path), A, B and D by the previous release: synthetic bytes only."""
+    stage_assets = _script("stage_assets")
+    names = dict(zip("ABCD", REPO_VIDEOS))
+    data = {key: f"synthetic media object for {name}\n".encode("utf-8") for key, name in names.items()}
+    current = _media_manifest(tmp_path / "current" / "manifest.json", {names[key]: data[key] for key in "ABC"})
+    previous = _media_manifest(tmp_path / "previous" / "manifest.json", {names[key]: data[key] for key in "ABD"})
+    source = tmp_path / "hydrated"
+    source.mkdir()
+    for key in "ABC":
+        (source / names[key]).write_bytes(data[key])
+    staging = tmp_path / "staged"
+    assert stage_assets.stage_media.stage([source], staging, current) == []
+    capsys.readouterr()
+    withdrawals = tmp_path / "withdrawals.json"
+    withdrawals.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    items = {item["asset_filenames"][0]: item["id"] for item in json.loads(current.read_text(encoding="utf-8"))["items"] if item["asset_filenames"]}
+    return SimpleNamespace(tmp=tmp_path, current=current, previous=previous, staging=staging, withdrawals=withdrawals,
+                           sha={key: hashlib.sha256(value).hexdigest() for key, value in data.items()},
+                           ids={key: items[name] for key, name in names.items()})
+
+
+def _listing(path: Path, names, *, json_form: bool = False, bucket: str = BUCKET) -> Path:
+    urls = [f"gs://{bucket}/{name}" for name in sorted(names)]
+    if json_form:
+        text = json.dumps([{"url": f"gs://{bucket}/media/", "type": "prefix"}] + [{"url": url, "type": "cloud_object"} for url in urls])
+    else:
+        text = "\n".join(urls) + "\n"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _objects(media, keys: str) -> set[str]:
+    return {f"media/sha256/{media.sha[key]}" for key in keys}
+
+
+def _withdraw(media, *entries: tuple[str, str]) -> None:
+    """Write a withdrawals list: each (key, "id" or "sha256") lists that video by its id or by its sha256 alone."""
+    rows = [{"item_id": media.ids[key] if how == "id" else f"re-ingested-{key.lower()}",
+             "sha256": media.sha[key] if how == "sha256" else "f" * 63 + str(index),
+             "basis": "D-16(b)", "withdrawn_on": "2026-12-05"} for index, (key, how) in enumerate(entries)]
+    media.withdrawals.write_text(json.dumps({"schema_version": "1.0", "withdrawals": rows}), encoding="utf-8")
+
+
+def _stage(media, capsys, *extra: str):
+    code = _script("stage_assets").main(["--bucket", BUCKET, "--manifest", str(media.current), "--withdrawals", str(media.withdrawals), *extra])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_stage_assets_prints_every_write_with_the_mark_and_runs_none(media, capsys, monkeypatch):
+    calls = []
+
+    def recorder(name):
+        def record(*args, **kwargs):
+            calls.append(name)
+            raise AssertionError(f"{name} must not run")
+        return record
+
+    for name in ("run", "Popen", "call", "check_call", "check_output"):
+        monkeypatch.setattr(subprocess, name, recorder(f"subprocess.{name}"))
+    for name in ("system", "popen", "execv", "execvp", "spawnv"):
+        monkeypatch.setattr(os, name, recorder(f"os.{name}"))
+    stray = "e" * 64
+    listing = _listing(media.tmp / "listing.json", _objects(media, "AD") | {f"media/sha256/{stray}"}, json_form=True)
+    code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing), "--previous-manifest", str(media.previous))
+    assert (code, calls) == (0, []), err
+    writes = [line for line in out.splitlines() if "gcloud storage" in line]
+    assert writes and all(line.endswith("# cloud write, D-05 approval") for line in writes)
+    # A listed object (A) gets no cp; B and C are uploaded from the checked staging tree.
+    copies = sorted(shlex.split(line.split("  #")[0])[3:] for line in writes if line.startswith("gcloud storage cp "))
+    assert copies == sorted([str((media.staging / "media" / "sha256" / media.sha[key]).resolve()),
+                             f"gs://{BUCKET}/media/sha256/{media.sha[key]}"] for key in "BC")
+    # PD-123: the previous release's object (D) is kept; only the stray object is removed.
+    assert [line for line in writes if line.startswith("gcloud storage rm ")] == [f"gcloud storage rm gs://{BUCKET}/media/sha256/{stray}  # cloud write, D-05 approval"]
+    # Without the previous manifest nothing is removed for retention, and the plan says so.
+    code, out, _ = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing))
+    assert code == 0 and "gcloud storage rm" not in out and "--previous-manifest not given" in out
+    # With every approved object listed (a plain URL list) there is nothing to upload.
+    full = _listing(media.tmp / "listing.txt", _objects(media, "ABC"))
+    code, out, _ = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(full))
+    assert code == 0 and "gcloud storage cp" not in out and "No upload" in out
+
+
+def test_a_withdrawn_object_is_removed_never_uploaded_and_an_approved_withdrawn_item_refuses(media, capsys):
+    listing = _listing(media.tmp / "listing.txt", _objects(media, "ABD"))
+    # D (the previous release's) is withdrawn by its sha256 under another id: removed even with no previous manifest, and
+    # not kept by it.
+    _withdraw(media, ("D", "sha256"))
+    for extra in ((), ("--previous-manifest", str(media.previous))):
+        code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing), *extra)
+        assert code == 0, err
+        removals = [line for line in out.splitlines() if line.startswith("gcloud storage rm ")]
+        assert removals == [f"gcloud storage rm gs://{BUCKET}/media/sha256/{media.sha['D']}  # cloud write, D-05 approval"]
+        assert f"media/sha256/{media.sha['D']}" not in "".join(line for line in out.splitlines() if " cp " in line)
+    # A current approved item listed by its id, or by its sha256 alone, refuses the whole plan: nothing is printed.
+    for how in ("id", "sha256"):
+        _withdraw(media, ("C", how))
+        code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing))
+        assert (code, out) == (1, "") and "approves 1 withdrawn item(s)" in err, how
+    # A withdrawals file that is not the PD-116 shape refuses too (one parser, app.core.withdrawals).
+    media.withdrawals.write_text(json.dumps([{"item_id": media.ids["D"]}]), encoding="utf-8")
+    code, out, err = _stage(media, capsys, "--staging", str(media.staging))
+    assert (code, out) == (1, "") and "withdrawals.json" in err
+
+
+def test_withdraw_prints_the_rm_line_and_a_checked_entry_and_refuses_an_unknown_item(media, capsys):
+    code, out, err = _stage(media, capsys, "--withdraw", media.ids["C"], "--basis", "D-16(b)", "--on", "2026-12-05")
+    assert code == 0, err
+    lines = out.splitlines()
+    assert f"gcloud storage rm gs://{BUCKET}/media/sha256/{media.sha['C']}  # cloud write, D-05 approval" in lines
+    entry = json.loads(next(line for line in lines if line.startswith("{")))
+    assert entry == {"item_id": media.ids["C"], "sha256": media.sha["C"], "basis": "D-16(b)", "withdrawn_on": "2026-12-05"}
+    assert parse_withdrawals({"schema_version": "1.0", "withdrawals": [entry]}) == [entry]
+    assert any("unapprove it in the same change" in line for line in lines)
+    # Refused: an item the manifest does not name, a basis that is not a reference, and an item already withdrawn.
+    code, out, err = _stage(media, capsys, "--withdraw", "no-such-item", "--basis", "D-16(b)")
+    assert (code, out) == (1, "") and "names no item 'no-such-item'" in err
+    code, out, err = _stage(media, capsys, "--withdraw", media.ids["C"], "--basis", "because")
+    assert (code, out) == (1, "") and "basis" in err
+    _withdraw(media, ("D", "id"))
+    code, out, err = _stage(media, capsys, "--withdraw", media.ids["D"], "--basis", "D-16(b)")
+    assert (code, out) == (1, "") and "duplicate item_id" in err
+    # --withdraw needs --basis and takes no staging tree.
+    for extra in ((), ("--basis", "D-16(b)", "--staging", str(media.staging))):
+        assert _stage(media, capsys, "--withdraw", media.ids["C"], *extra)[0] == 2
+
+
+def test_stage_assets_refuses_bad_inputs(media, capsys):
+    with pytest.raises(SystemExit) as raised:  # --bucket is required: no default bucket
+        _script("stage_assets").main(["--staging", str(media.staging)])
+    assert raised.value.code == 2
+    capsys.readouterr()
+    for bucket in (f"gs://{BUCKET}", f"{BUCKET}/media", "A"):
+        code = _script("stage_assets").main(["--bucket", bucket, "--staging", str(media.staging), "--manifest", str(media.current)])
+        assert code == 2 and "--bucket must be a bucket name" in capsys.readouterr().err
+    assert _stage(media, capsys)[0] == 2  # neither --staging nor --withdraw
+    code, _, err = _stage(media, capsys, "--staging", str(media.staging), "--previous-manifest", str(media.previous))
+    assert code == 2 and "--previous-manifest needs --listing" in err
+    other = _listing(media.tmp / "other.txt", _objects(media, "A"), bucket="another-placeholder-bucket")
+    code, _, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(other))
+    assert code == 2 and "another bucket" in err
+    (media.tmp / "bad.txt").write_text("not a url\n", encoding="utf-8")
+    assert _stage(media, capsys, "--staging", str(media.staging), "--listing", str(media.tmp / "bad.txt"))[0] == 2
+    # The staging tree is checked first (stage_media.check): a damaged object refuses the plan.
+    object_file = media.staging / "media" / "sha256" / media.sha["B"]
+    object_file.write_bytes(bytes(object_file.stat().st_size))
+    code, out, err = _stage(media, capsys, "--staging", str(media.staging))
+    assert (code, out) == (1, "") and "fails stage_media.check" in err
+
+
+PASSING_BINDINGS = (
+    ("roles/storage.objectViewer", API_MEMBER),
+    ("roles/storage.objectAdmin", STAGING_MEMBER),
+    ("roles/storage.legacyBucketReader", "projectViewer:placeholder-project"),
+)
+
+
+def _check(media, capsys, *, objects: set[str], bindings=PASSING_BINDINGS, previous: bool = True, extra=()):
+    listing = _listing(media.tmp / "check-listing.json", objects, json_form=True)
+    policy = media.tmp / "policy.json"
+    grouped: dict[str, list[str]] = {}
+    for role, member in bindings:
+        grouped.setdefault(role, []).append(member)
+    policy.write_text(json.dumps({"bindings": [{"role": role, "members": members} for role, members in grouped.items()], "etag": "CAE="}), encoding="utf-8")
+    arguments = ["--listing", str(listing), "--iam-policy", str(policy), "--api-member", API_MEMBER, "--staging-member", STAGING_MEMBER,
+                 "--manifest", str(media.current), "--withdrawals", str(media.withdrawals), *extra]
+    if previous:
+        arguments += ["--previous-manifest", str(media.previous)]
+    code = _script("check_asset_store").main(arguments)
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_check_asset_store_passes_a_bucket_at_pd123_with_reader_only_access(media, capsys):
+    code, out, err = _check(media, capsys, objects=_objects(media, "ABCD"))
+    assert (code, err) == (0, ""), err
+    assert out.rstrip().endswith("media bucket matches PD-123 and its access policy")
+    assert "by kind: projectViewer 1, serviceAccount 2" in out
+    # Without the previous manifest, the current release's objects alone pass.
+    assert _check(media, capsys, objects=_objects(media, "ABC"), previous=False)[0] == 0
+
+
+CHECK_CASES = {
+    "an object not named media/sha256/<64 hex>": ({"media/other/object"}, (), None, "not named media/sha256/<64 hex>"),
+    "an object outside the keep set": ({"media/sha256/" + "e" * 64}, (), None, "1 object(s) outside the keep set"),
+    "a missing current object": (set(), (), "C", "1 current approved object(s) missing"),
+    "a withdrawn object present": (set(), (), "withdraw-D", "1 withdrawn object(s) present"),
+    "a current manifest approving a withdrawn item": (set(), (), "withdraw-A", "approves 1 withdrawn item(s)"),
+    "allUsers": (set(), (("roles/storage.objectViewer", "allUsers"),), None, "allUsers or allAuthenticatedUsers"),
+    "allAuthenticatedUsers": (set(), (("roles/storage.legacyObjectReader", "allAuthenticatedUsers"),), None, "allUsers or allAuthenticatedUsers"),
+    "the API member with objectAdmin": (set(), (("roles/storage.objectAdmin", API_MEMBER),), None, "API member holds 1 role(s)"),
+    "the API member with legacyBucketWriter": (set(), (("roles/storage.legacyBucketWriter", API_MEMBER),), None, "API member holds 1 role(s)"),
+    "a project editor with legacyBucketOwner (a default binding)": (
+        set(), (("roles/storage.legacyBucketOwner", "projectEditor:placeholder-project"),), None, "write-capable role (by kind: projectEditor 1)"),
+    "another service account with objectCreator": (
+        set(), (("roles/storage.objectCreator", "serviceAccount:placeholder-other"),), None, "write-capable role (by kind: serviceAccount 1)"),
+    "a custom role (fail closed)": (
+        set(), (("projects/placeholder-project/roles/mediaReader", "group:placeholder-readers"),), None, "write-capable role (by kind: group 1)"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(CHECK_CASES))
+def test_check_asset_store_fails_each_case_and_names_no_member(media, capsys, case):
+    added, bindings, change, finding = CHECK_CASES[case]
+    objects = _objects(media, "ABCD") | added
+    if change == "C":
+        objects -= _objects(media, "C")
+    elif change == "withdraw-D":
+        _withdraw(media, ("D", "sha256"))
+    elif change == "withdraw-A":
+        _withdraw(media, ("A", "id"))
+    code, out, err = _check(media, capsys, objects=objects, bindings=PASSING_BINDINGS + bindings)
+    assert code == 1 and finding in err, err
+    # Counts and member kinds only: no member identifier and no bucket name is printed.
+    for secret in ("placeholder-api-reader", "placeholder-media-stager", "placeholder-other", "placeholder-readers",
+                   "placeholder-project", BUCKET):
+        assert secret not in out + err, (case, secret)
+
+
+def test_check_asset_store_refuses_bad_inputs(media, capsys):
+    objects = _objects(media, "ABC")
+    for api, staging in (("placeholder-api-reader", STAGING_MEMBER), (API_MEMBER, API_MEMBER)):
+        listing = _listing(media.tmp / "l.txt", objects)
+        code = _script("check_asset_store").main(["--listing", str(listing), "--iam-policy", str(listing), "--api-member", api,
+                                                  "--staging-member", staging, "--manifest", str(media.current)])
+        assert code == 2
+    capsys.readouterr()
+    two = media.tmp / "two.txt"
+    two.write_text(f"gs://{BUCKET}/media/sha256/{media.sha['A']}\ngs://another-placeholder-bucket/media/sha256/{media.sha['B']}\n", encoding="utf-8")
+    policy = media.tmp / "policy.json"
+    policy.write_text(json.dumps({"bindings": []}), encoding="utf-8")
+    common = ["--iam-policy", str(policy), "--api-member", API_MEMBER, "--staging-member", STAGING_MEMBER, "--manifest", str(media.current),
+              "--withdrawals", str(media.withdrawals)]
+    assert _script("check_asset_store").main(["--listing", str(two), *common]) == 2
+    assert "spans 2 buckets" in capsys.readouterr().err
+    policy.write_text(json.dumps({"etag": "CAE="}), encoding="utf-8")
+    assert _script("check_asset_store").main(["--listing", str(_listing(media.tmp / "l.txt", objects)), *common]) == 2
+    # A missing withdrawals list is refused, never read as empty.
+    media.withdrawals.unlink()
+    code, _, err = _check(media, capsys, objects=objects)
+    assert code == 1 and "withdrawals.json is missing" in err
