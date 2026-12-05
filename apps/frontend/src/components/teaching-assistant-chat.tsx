@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
 import { chatWithTeachingAssistant, fetchMe, fetchServiceHealth, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
+import { ASSISTANT_MODAL_QUERY, dockPageBesidePanel, inertBackground } from "@/lib/inert-background";
+import { scrollBehavior } from "@/lib/motion";
 import { AssistantChatMessage, AssistantChatResponse, EvidenceConflictPayload } from "@/lib/types";
 
 import {
@@ -58,6 +60,26 @@ function inferLessonSlug(pathname: string): string | undefined {
   const match = pathname.match(/^\/lessons\/([^/?#]+)/);
   return match?.[1];
 }
+
+// Phase 11 slice 11-C (plan C8): whether the panel is modal at the current width (lib/inert-background.ts). Read
+// through useSyncExternalStore, so a resize across the width updates it without a state write in an effect; the
+// server render and the first client render assume a wide screen.
+function subscribeToModalWidth(onChange: () => void): () => void {
+  const media = window.matchMedia(ASSISTANT_MODAL_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function readModalWidth(): boolean {
+  return window.matchMedia(ASSISTANT_MODAL_QUERY).matches;
+}
+
+function readModalWidthOnServer(): boolean {
+  return false;
+}
+
+const FOCUSABLE_IN_PANEL =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function formatTimestamp(value: string): string {
   return new Date(value).toLocaleTimeString([], {
@@ -119,6 +141,40 @@ export function TeachingAssistantChat() {
   const sessionEpoch = useRef(0);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const launcherRef = useRef<HTMLButtonElement | null>(null);
+  // Set when the learner closes the panel (button or Escape): the launcher mounts only after the panel unmounts, so
+  // focus moves to it in the effect after that render (plan C8, F15).
+  const returnFocusToLauncher = useRef(false);
+  const narrowScreen = useSyncExternalStore(subscribeToModalWidth, readModalWidth, readModalWidthOnServer);
+  const isModal = isOpen && narrowScreen;
+  // A route change closes a modal panel, so the page the learner moved to is not left inert behind it.
+  const [shownPathname, setShownPathname] = useState(pathname);
+  if (shownPathname !== pathname) {
+    setShownPathname(pathname);
+    if (isModal) {
+      setIsOpen(false);
+    }
+  }
+
+  // One effect with its cleanup for the page around the open panel: inert behind a modal panel, docked beside a
+  // non-modal one. Close, Escape, a route change, unmounting and a resize across the modal width each run the cleanup.
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!isOpen || !shell) {
+      return;
+    }
+    return isModal ? inertBackground(shell) : dockPageBesidePanel(document.documentElement);
+  }, [isOpen, isModal]);
+
+  useEffect(() => {
+    if (isOpen || !returnFocusToLauncher.current) {
+      return;
+    }
+    returnFocusToLauncher.current = false;
+    launcherRef.current?.focus();
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -206,24 +262,62 @@ export function TeachingAssistantChat() {
     }
     transcriptRef.current?.scrollTo({
       top: transcriptRef.current.scrollHeight,
-      behavior: "smooth",
+      behavior: scrollBehavior(),
     });
   }, [isOpen, messages, isSending]);
 
+  // Escape closes the panel only when focus is inside it or on the body, so an Escape that closes the nav menu leaves
+  // the panel open; inside the panel it stops there. While the panel is modal, Tab and Shift+Tab wrap inside it.
   useEffect(() => {
-    if (!isOpen) {
+    const panel = panelRef.current;
+    if (!isOpen || !panel) {
       return;
     }
 
-    function handleKeydown(event: KeyboardEvent) {
+    function close() {
+      returnFocusToLauncher.current = true;
+      setIsOpen(false);
+    }
+
+    function handlePanelKeydown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setIsOpen(false);
+        event.stopPropagation();
+        close();
+        return;
+      }
+      if (event.key !== "Tab" || !isModal || !panel) {
+        return;
+      }
+      const stops = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE_IN_PANEL)].filter((item) => item.getClientRects().length > 0);
+      if (!stops.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     }
 
-    window.addEventListener("keydown", handleKeydown);
-    return () => window.removeEventListener("keydown", handleKeydown);
-  }, [isOpen]);
+    function handleWindowKeydown(event: KeyboardEvent) {
+      const active = document.activeElement;
+      if (event.key === "Escape" && (active === null || active === document.body)) {
+        close();
+      }
+    }
+
+    panel.addEventListener("keydown", handlePanelKeydown);
+    window.addEventListener("keydown", handleWindowKeydown);
+    return () => {
+      panel.removeEventListener("keydown", handlePanelKeydown);
+      window.removeEventListener("keydown", handleWindowKeydown);
+    };
+  }, [isOpen, isModal]);
 
   async function submitMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -375,15 +469,15 @@ export function TeachingAssistantChat() {
   const sendLabel = isSending ? "Sending message" : pending?.payload.message === draft.trim() ? "Retry submission" : "Send message";
 
   return (
-    <div className="assistant-shell" data-open={isOpen ? "true" : "false"}>
+    <div className="assistant-shell" data-open={isOpen ? "true" : "false"} ref={shellRef}>
       {isOpen ? (
         <aside
-          aria-busy={isSending}
           aria-describedby="assistant-compose-note"
           aria-labelledby="assistant-panel-title"
-          aria-modal="false"
+          aria-modal={isModal}
           className="assistant-panel"
           id="teaching-assistant-panel"
+          ref={panelRef}
           role="dialog"
         >
           <header className="assistant-panel-header">
@@ -402,7 +496,10 @@ export function TeachingAssistantChat() {
             <button
               aria-label="Close teaching assistant"
               className="assistant-close-button"
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                returnFocusToLauncher.current = true;
+                setIsOpen(false);
+              }}
               type="button"
             >
               <CloseIcon />
@@ -412,11 +509,13 @@ export function TeachingAssistantChat() {
           <div className="assistant-transcript-surface">
             <div
               aria-busy={isSending}
+              aria-label="Conversation"
               aria-live="polite"
               aria-relevant="additions text"
               className="assistant-transcript"
               ref={transcriptRef}
               role="log"
+              tabIndex={0}
             >
               {messages.map((message) => (
                 <article
@@ -482,6 +581,11 @@ export function TeachingAssistantChat() {
             <p className="assistant-compose-note muted" id="assistant-compose-note">
               Ask me about qubits, gates, algorithms, or our course materials.
             </p>
+            {/* Persistent and outside the log: the log is busy while a question is sent, which keeps assistive
+                technology from reading it, so this line announces sending and errors (plan C8, F15). */}
+            <p className="sr-only" role="status">
+              {isSending ? "Checking the course sources..." : (error ?? "")}
+            </p>
             {error ? <p className="assistant-compose-error">{error}</p> : null}
             {pending && !isSending ? (
               <button type="button" className="secondary-button" onClick={() => {
@@ -502,6 +606,7 @@ export function TeachingAssistantChat() {
           aria-label="Open teaching assistant"
           className="assistant-launcher"
           onClick={openAssistant}
+          ref={launcherRef}
           type="button"
         >
           <span className="assistant-launcher-icon" aria-hidden="true">

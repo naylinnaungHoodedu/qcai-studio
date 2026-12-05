@@ -12,12 +12,15 @@ import {
   DROPPED_NAVIGATION_TYPES,
   expectedFlowSteps,
   FLOW_STEPS,
+  FOCUS_WITHIN_DEPTH,
+  focusWithinIndicator,
   inDigestScope,
   judgeFlow,
   judgeKeyboardWalk,
   judgeMetrics,
   judgeVitalsCheck,
   median,
+  MODAL_STEPS,
   parseAuditArgs,
   PRESETS,
   recordEntry,
@@ -37,6 +40,7 @@ import {
   expectedWalkCells,
   FOCUS_RETURN_STATES,
   LAB_PAGES,
+  MODAL_STATES,
   ROUTE_TEMPLATES,
   ROUTES,
   servedRoutes,
@@ -632,12 +636,99 @@ test("the keyboard walk covers every route on both viewports and each state, and
   assert.equal(judgeKeyboardWalk(partly, expectedWalkCells(), options).ok, true);
 });
 
+// Plan C8 (F15): on a phone the open panel is modal. The walk records that the page behind it is inert and that Tab
+// stays inside it, then counts the elements left inert after Escape, the close button, a navigation and a resize.
+test("the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert", () => {
+  assert.deepEqual([...MODAL_STATES], ["chat open on phone"]);
+  assert.deepEqual([...MODAL_STEPS], ["Escape", "close button", "navigate", "resize to 1280 px"]);
+  const state = STATES.find((item) => item.name === "chat open on phone");
+  assert.ok(state && state.route === "/lessons/[slug]" && state.viewport === "phone");
+  const options = { focusReturnStates: [...FOCUS_RETURN_STATES], modalStates: [...MODAL_STATES] };
+  const good = { whileOpen: { modal: true, siblingsInert: true, tabStayedInPanel: true }, steps: MODAL_STEPS.map((step: string) => ({ step, inertLeft: 0 })) };
+  const phone = (item: Walk) => item.state === "chat open on phone";
+  const withModal = (modal: unknown) => walks((item) => (phone(item) ? { ...item, modal } as Walk : item));
+  assert.equal(judgeKeyboardWalk(withModal(good), expectedWalkCells(), options).ok, true);
+  const key = "/lessons/[slug] | chat open on phone | phone";
+  const cases: [string, unknown, string][] = [
+    ["not modal", { ...good, whileOpen: { ...good.whileOpen, modal: false } }, `${key}: the open panel is not modal`],
+    ["page live", { ...good, whileOpen: { ...good.whileOpen, siblingsInert: false } }, `${key}: the page behind the modal panel is not inert`],
+    ["Tab leaves", { ...good, whileOpen: { ...good.whileOpen, tabStayedInPanel: false } }, `${key}: Tab reached the page while the panel was modal`],
+    ["left inert", { ...good, steps: good.steps.map((item) => (item.step === "navigate" ? { ...item, inertLeft: 4 } : item)) }, `${key}: 4 element(s) left inert after navigate`],
+    ["a step missing", { ...good, steps: good.steps.filter((item) => item.step !== "resize to 1280 px") }, `${key}: no modal check after resize to 1280 px`],
+    ["a step that could not run", { ...good, steps: good.steps.map((item) => (item.step === "Escape" ? { step: "Escape", problem: "timeout" } : item)) }, `${key}: the modal check after Escape could not run (timeout)`],
+  ];
+  for (const [label, modal, failure] of cases) {
+    assert.deepEqual(judgeKeyboardWalk(withModal(modal), expectedWalkCells(), options).failures, [failure], label);
+  }
+  // No record at all fails every check.
+  assert.equal(judgeKeyboardWalk(walks(), expectedWalkCells(), options).failures.length, 3 + MODAL_STEPS.length);
+  // The runner passes the modal states to the judge and runs the steps on the walk's own page.
+  const runner = scriptSource("run-keyboard-walk.mjs");
+  assert.match(runner, /judgeKeyboardWalk\(walks, expectedWalkCells\(\), \{ focusReturnStates: \[\.\.\.FOCUS_RETURN_STATES\], modalStates: \[\.\.\.MODAL_STATES\] \}\)/);
+  assert.match(runner, /if \(MODAL_STATES\.includes\(cell\.state\)\) \{\s*result\.modal = await checkModalPanel\(opened\.page, entry\.path\);/);
+  for (const step of MODAL_STEPS) {
+    assert.ok(runner.includes(`await step("${step}", async () => {`), step);
+  }
+});
+
 test("the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop", () => {
   const source = scriptSource("audit-browser.mjs");
   assert.match(source, /const covered = !points\.some\(onElement\);/);
   assert.match(source, /partlyObscured: sized && inView && partlyCovered,/);
   assert.match(source, /obscured: !sized \|\| !inView \|\| covered,/);
-  assert.equal((source.match(/\[rect\.(?:left|right) [+-] (?:1|rect\.width \/ 2), rect\.(?:top|bottom) [+-] (?:1|rect\.height \/ 2)\]/g) ?? []).length, 5);
+  assert.match(source, /\[rect\.left \+ rect\.width \/ 2, rect\.top \+ rect\.height \/ 2\],/);
+  // Plan C8: each corner point sits inside its rounded corner (the pill-shaped skip link was read as partly covered).
+  for (const [name, x, y, property] of [
+    ["topLeft", "left +", "top +", "TopLeft"],
+    ["topRight", "right -", "top +", "TopRight"],
+    ["bottomLeft", "left +", "bottom -", "BottomLeft"],
+    ["bottomRight", "right -", "bottom -", "BottomRight"],
+  ]) {
+    assert.ok(source.includes(`[rect.${x} ${name}, rect.${y} ${name}],`), name);
+    assert.ok(source.includes(`const ${name} = corner(style.border${property}Radius);`), name);
+  }
+  assert.match(source, /const radius = Math\.min\(Math\.max\(length\(horizontal, rect\.width\), length\(vertical, rect\.height\)\), rect\.width \/ 2, rect\.height \/ 2\);/);
+  assert.match(source, /return 1 \+ Math\.max\(0, radius\) \* \(1 - Math\.SQRT1_2\);/);
+  assert.match(source, /const length = \(value, size\) => \(value\.endsWith\("%"\) \? \(Number\.parseFloat\(value\) \/ 100\) \* size : Number\.parseFloat\(value\)\) \|\| 0;/);
+});
+
+test("a stop's indicator may be a ring its box draws under :focus-within, never one drawn always or by another rule", () => {
+  // Plan C8 (F6): the tutor's text field draws no outline; its box does, under :focus-within, outside the white field.
+  const box = { selector: "div.assistant-compose-input", outline: true, shadow: true, focusWithinOutline: true, focusWithinShadow: true, holdsElement: true };
+  const plain = { selector: "form.assistant-compose", outline: false, shadow: false, focusWithinOutline: false, focusWithinShadow: false, holdsElement: true };
+  assert.equal(focusWithinIndicator([box]), "div.assistant-compose-input");
+  assert.equal(focusWithinIndicator([plain, box]), "div.assistant-compose-input");
+  assert.equal(focusWithinIndicator([{ ...box, shadow: false, focusWithinShadow: false }]), "div.assistant-compose-input");
+  assert.equal(focusWithinIndicator([{ ...box, outline: false, focusWithinOutline: false }]), "div.assistant-compose-input");
+  // Drawn always (no :focus-within rule declares it), drawn by the rule but not now, or a box that does not hold the
+  // element: no indicator.
+  assert.equal(focusWithinIndicator([{ ...box, focusWithinOutline: false, focusWithinShadow: false }]), null);
+  assert.equal(focusWithinIndicator([{ ...box, outline: false, shadow: false }]), null);
+  assert.equal(focusWithinIndicator([{ ...box, shadow: false, focusWithinOutline: false }]), null);
+  assert.equal(focusWithinIndicator([{ ...box, outline: false, focusWithinShadow: false }]), null);
+  assert.equal(focusWithinIndicator([{ ...box, holdsElement: false }]), null);
+  // Only the nearest FOCUS_WITHIN_DEPTH ancestors count.
+  assert.equal(FOCUS_WITHIN_DEPTH, 3);
+  assert.equal(focusWithinIndicator([plain, plain, plain, box]), null);
+  assert.equal(focusWithinIndicator([plain, plain, box]), "div.assistant-compose-input");
+  assert.equal(focusWithinIndicator([]), null);
+  assert.equal(focusWithinIndicator(undefined), null);
+  // describeFocus lists the ancestors only for a sized stop without its own indicator, reads :focus-within rules, and
+  // the walk's verdict is the element's own indicator or the helper's.
+  const source = scriptSource("audit-browser.mjs");
+  assert.match(source, /ancestors: sized && !\(outline \|\| shadow\) \? ancestorsOf\(\) : \[\],/);
+  assert.match(source, /rule\.selectorText\.includes\(":focus-within"\)/);
+  assert.match(source, /for \(let node = element\.parentElement; node && node !== document\.body && list\.length < depth; node = node\.parentElement\)/);
+  assert.match(source, /\}, handle, FOCUS_WITHIN_DEPTH\);/);
+  assert.match(source, /const ring = focusWithinIndicator\(ancestors\);/);
+  // A rule declares a ring only with a value other than none or zero, read from the shorthand too (var() leaves the
+  // longhands empty), and only through a selector of its list that holds :focus-within.
+  assert.match(source, /return values\.length > 0 && !values\.some\(\(value\) => value === "none" \|\| value === "0" \|\| value === "0px"\);/);
+  assert.match(source, /focusWithinOutline: matching\.some\(\(rule\) => declared\(rule, \["outline", "outline-style", "outline-width", "outline-color"\]\)\),/);
+  assert.match(source, /focusWithinShadow: matching\.some\(\(rule\) => declared\(rule, \["box-shadow"\]\)\),/);
+  assert.match(source, /return parts\.map\(\(part\) => part\.trim\(\)\)\.filter\(\(part\) => part\.includes\(":focus-within"\)\);/);
+  assert.match(source, /indicatorVisible: described\.indicatorVisible \|\| ring !== null,/);
+  assert.match(source, /holdsElement: box\.left <= rect\.left \+ 1 && box\.top <= rect\.top \+ 1 && box\.right >= rect\.right - 1 && box\.bottom >= rect\.bottom - 1,/);
 });
 
 test("every record names its tool, commit, date, browser, environment, digest note and what it does not cover", () => {

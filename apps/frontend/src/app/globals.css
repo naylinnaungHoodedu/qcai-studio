@@ -45,9 +45,15 @@
   --text: var(--ink);
   --text-muted: var(--muted);
   --border: var(--line);
-  --focus-ring: rgba(15, 118, 110, 0.42);
+  /* Phase 11 slice 11-C (plan C8, F6): the focus ring is at least 3:1 on the page (11.27:1 on the dark canvas). */
+  --focus-ring: #1bd4ff;
   --success: #24b765;
   --danger: #ff6086;
+  /* The tutor chat stays dark in both themes, so it has its own theme-independent tokens (plan C8, F5). No light-theme
+     block redefines them, and no light-theme block redefines --ink for the chat. */
+  --chat-ink: #f2f7ff;
+  --chat-muted: #95acd1;
+  --chat-ring: #1bd4ff;
 }
 
 * {
@@ -116,7 +122,7 @@ summary:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 3px solid rgba(15, 118, 110, 0.42);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -216,7 +222,8 @@ select option:focus {
   border-radius: 999px;
   background: rgba(10, 21, 43, 0.96);
   border: 1px solid var(--line);
-  z-index: 20;
+  /* Above the sticky header (z-index 30) and the tutor (50), which partly covered it when focused (plan C8). */
+  z-index: 60;
   box-shadow: var(--shadow);
 }
 
@@ -2537,7 +2544,7 @@ button:disabled,
 
 .builder-slot:focus-visible,
 .builder-slot:focus-within {
-  outline: 3px solid rgba(15, 118, 110, 0.42);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
   border-color: rgba(130, 231, 255, 0.42);
 }
@@ -2821,6 +2828,10 @@ button:disabled,
   box-shadow:
     0 30px 90px rgba(0, 0, 0, 0.46),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  /* Plan C8 (F5, F6): the chat's text and focus ring come from the chat tokens in both themes; the launcher, which
+     stands on the page, keeps the page's ring. */
+  color: var(--chat-ink);
+  --focus-ring: var(--chat-ring);
 }
 
 .assistant-panel-header,
@@ -2890,8 +2901,8 @@ button:disabled,
 }
 
 .assistant-close-button {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
@@ -2908,7 +2919,7 @@ button:disabled,
 }
 
 .assistant-close-button:hover {
-  color: var(--ink);
+  color: var(--chat-ink);
   border-color: rgba(145, 189, 255, 0.3);
   background: rgba(255, 255, 255, 0.07);
 }
@@ -2931,7 +2942,15 @@ button:disabled,
   align-content: start;
   gap: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 8px;
+}
+
+/* The log is focusable (it scrolls even when it holds no link); its ring sits outside its edge, on the transcript
+   surface (plan C8, F15). */
+.assistant-transcript:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 .assistant-bubble {
@@ -2993,7 +3012,12 @@ button:disabled,
 
 .assistant-citation span,
 .assistant-bubble-time {
-  color: var(--muted);
+  color: var(--chat-muted);
+}
+
+/* The learner's own bubble is a bright gradient: white keeps at least 4.69:1 along it (plan C8, F5). */
+.assistant-bubble--user .assistant-bubble-time {
+  color: #ffffff;
 }
 
 /* P2-12-D-18: the label on a reply Claude wrote from the course passages. */
@@ -3001,7 +3025,7 @@ button:disabled,
   margin: 0 0 6px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--chat-muted);
 }
 
 /* Phase 3 (task 3.8): the evidence panel of a contained answer, labels only. */
@@ -3081,11 +3105,15 @@ button:disabled,
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
+/* The text field draws no outline of its own (below); its box shows the chat ring instead (plan C8, F6: the old
+   border and halo were 2.08:1). */
 .assistant-compose-input:focus-within {
   border-color: rgba(93, 194, 255, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.03),
     0 0 0 1px rgba(93, 194, 255, 0.16);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .assistant-compose textarea {
@@ -3101,6 +3129,12 @@ button:disabled,
 
 .assistant-compose textarea:focus-visible {
   outline: none;
+}
+
+/* The placeholder takes the theme's muted text on the theme's own field colour (plan C8, F5). */
+.assistant-compose textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .assistant-compose-note,
@@ -3129,6 +3163,15 @@ button:disabled,
 .assistant-compose-note {
   text-align: center;
   font-size: 0.88rem;
+  color: var(--chat-muted);
+}
+
+/* Wide screens (plan C8, SC-11C-20): while the non-modal panel is open the page is docked beside it, so the panel
+   never covers a control in the tab order (WCAG 2.4.11). The panel is 438px wide there, standing
+   max(24px, safe area) from the edge; 16px more keep a gap. The root carries the attribute only on wide screens
+   (lib/inert-background.ts). */
+:root[data-assistant-docked="true"] body {
+  padding-right: calc(438px + max(24px, env(safe-area-inset-right)) + 16px);
 }
 
 .assistant-compose-error {
@@ -3451,10 +3494,23 @@ button:disabled,
     height: 18px;
   }
 
+  /* Plan C8 (F15): on phones the open panel is modal and fills the screen, inside the safe areas, so no page
+     content is left visible beside it; the 16px text field keeps the browser from zooming on focus. */
+  .assistant-shell[data-open="true"] {
+    inset: 0;
+    max-width: none;
+  }
+
   .assistant-panel {
-    width: min(100vw - 16px, 430px);
-    height: min(calc(100dvh - 18px), 88dvh);
-    border-radius: 24px;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  .assistant-compose textarea {
+    font-size: 16px;
   }
 
   .assistant-bubble {
@@ -3550,7 +3606,8 @@ button:disabled,
   --surface: rgba(255, 255, 255, 0.86);
   --surface-strong: #ffffff;
   --line: rgba(31, 61, 122, 0.18);
-  --accent: #0b8fb8;
+  /* Plan C8 (F7): #0b8fb8 was 3.34:1 on the canvas; #0a6f8f is 5.12:1 there and 5.70:1 on white. */
+  --accent: #0a6f8f;
   --accent-deep: #5a4fd6;
   --accent-soft: rgba(11, 143, 184, 0.12);
   --warm: #0b6e8c;
@@ -3562,7 +3619,7 @@ button:disabled,
   --text: var(--ink);
   --text-muted: var(--muted);
   --border: var(--line);
-  --focus-ring: rgba(11, 143, 184, 0.45);
+  --focus-ring: #0a6f8f;
 }
 
 :root[data-theme="light"] body {
@@ -3678,6 +3735,12 @@ button:disabled,
 :root[data-theme="light"] .footer-link,
 :root[data-theme="light"] .footer-link-list a {
   color: #0b6e8c;
+}
+
+/* Plan C8 (F7): the skip link kept the dark background under light ink (1.04:1). */
+:root[data-theme="light"] .skip-link {
+  background: #ffffff;
+  color: var(--ink);
 }
 
 /* The floating assistant chat keeps its dark styling in the light theme, so the

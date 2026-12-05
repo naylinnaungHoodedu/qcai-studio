@@ -5824,7 +5824,7 @@
       "only the Claude tutor label and its description use grounded on answer surfaces": "a408090cde1ec330061001fafa94b4dfff24cb8dc0211ddd921d0f13ee4e8582"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "8d7c0702e825e7fce24b6109a3b3040208592b35387fb922e96032f16f8a6fd8",
+      "module setup": "ffeeb15f5d9f2229e66341b60c65d7c7e8a52e39f71bf0f02fe0556c09599b5a",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -5844,11 +5844,13 @@
       "the Lighthouse summary needs every lab page on mobile and desktop with three runs each": "d21c0069439528f3e0752b0926bd0489aa18d5a8056918b50f9fb659ac8df264",
       "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "1519451804a7f05160f0dda82a81143d2c5486c03b84160897b32a11c220b998",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "f527e20a8fcc018a2d609f0fdce0801575d865b96b14f987cb2d46edb0d73be9",
-      "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "67b31b297c9088bff96ae33e60f792297bad467cff387626e6e4df002ee814c8",
+      "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "7f5e7c57bdfe3acef224f8d33a6ec08794e4c10344e109aac6b4773f2012cc5b",
       "every record names its tool, commit, date, browser, environment, digest note and what it does not cover": "acaf6a71065803dbe3b4fc2d9b7da8961906efaeec1da0b59a28abccc1fa5c1a",
-      "the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop": "dbd7004880ddde6dd393f02b26de6a7792bd6f99492093b6e7576ccc73a69f2d",
+      "the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop": "93f4ca4f1ee1543cbb79e3192313973f1539aa52a5cab86463646f1cad3c5b0b",
       "the vitals check judges the strict fields, one id per metric, document loads only, and CLS re-sent in the load's cell": "bdf322197dc13cbb647d51af5d9fd8bd7483cc2f9ea182e436e330f52bcd4616",
-      "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "425dc6c7e7e9912934fc7657c3b831c3721f938db027939fffaead66987b1d26"
+      "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "425dc6c7e7e9912934fc7657c3b831c3721f938db027939fffaead66987b1d26",
+      "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
+      "a stop's indicator may be a ring its box draws under :focus-within, never one drawn always or by another rule": "d4c708f1a3c88f4b150b7839c92e616349bbb8d4d785a0367616644df73301d5"
     },
     "test_frontend_browser_job.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5933,6 +5935,38 @@
       "/status reads the budget for its own build, labels the old summary mixed and never says passed": "a1a94158f3a61776002effcbe52df1c93551f8920472a530c29563fe0f0a6b67",
       "what /status says CI runs is the frontend-browser job's steps": "0cd2151b43d0d5a730d8367dc4536bfb3ab0d455d25ee80d8032dbb31be826bc",
       "the lab thresholds and budgets on /status are the runners' own": "dbbe722b406043b0c6237f02e317f181fec5352add4bde8dcec41177a9172ebd"
+    },
+    "apps/frontend/tests/teaching-assistant.integration.test.ts": {
+      "module setup": "aa7e303a674977157b3403248f1a63d907bb18a7dd0dfe0831d0e19f99b3c3e4",
+      "app shell mounts the global teaching assistant widget": "43eaef11dfb2fc10a2d87e5c2da421a9a8aea8e17c9c28102e72ba26336774b8",
+      "frontend API client exposes the teaching assistant chat helper": "61c5c3f6e6f8e2cb94a7083f850d09d6c50225da3c83c3f78bf23a4974c790b4",
+      "teaching assistant widget uses page context and renders the expected product copy": "f0238c9598ff3d808412dcb33307328b75a9e699e4622491873505fee4106a64",
+      "teaching assistant widget removes provider metadata and the old context chrome": "7afa8d4cb774a880596b5f6f640d44a4b206872319574075ea2d48413210e374",
+      "teaching assistant widget exposes dialog semantics and keyboard-safe controls": "a6f3dae3d932d26f27f85c961ffa72c0de900f5cd072a2f8d7cae832a11a448b",
+      "teaching assistant launcher hides while the drawer is open": "78cbb4b121cb592a33a128a5d1fdc011f29c800e539c8b600291c755393cae80",
+      "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
+    },
+    "apps/frontend/tests/contrast.integration.test.ts": {
+      "module setup": "d2dd119f63a976bffe784a2644fdfebc71ccbf0e29182567a7eedb6a5f256239",
+      "every chat, ring and skip-link pair meets its contrast in both themes": "dad8fff59f2771e7b15ad8fffd806f80065357388737041780d28b20f4ef82d3",
+      "the control: the same code on the base values fails on every pair the plan lists": "3cfd824c4901dd8348291855ef23ae86099cee4669b6b9733961138fed4cc348",
+      "a pair whose rule is missing fails rather than passing": "d5308aa66d2c92385a922a6d8d770dcd8c0ef1eef99d2dfa76a65f38568bd6f6",
+      "the chat tokens are theme-independent and no light-theme block redefines them": "ef9ae0f82a00fdbdffd05a247db032d678c1cfe21c5547beb918b7c979756baa",
+      "the learner's bubble holds no focusable element (a ring there is 2.66:1)": "a1523562a0e697f080e3a756a3c160c18038e691e56c78e9a5b10b3e8bca4779",
+      "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0"
+    },
+    "apps/frontend/tests/chat-panel.integration.test.ts": {
+      "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
+      "no focus outline is removed without the ring token drawn somewhere else": "eded98ce023f8991ee28f34a6d8df44d4b4d9750734f3a720cdfe36fc4bcae82",
+      "closing the panel by its button or by Escape returns focus to the launcher": "995d1185e6f818840ad7e51b3edbdec1a2b8ea1f0f85ba5f36605e13659af910",
+      "Escape closes the panel only from inside it or from the body, and stops there": "84f64769cc2ef0f1ff502959bd1ed630fd6ae448027acc2d7c38868dbaebf919",
+      "the log is focusable and named, stays busy while sending, and a status line outside it announces": "f5042a52962d0f4eeac2630c6a5ed7302a28f225b42d61d3b790ccc31a81d9d8",
+      "scrolling honours reduced motion: the helper, and every script scroll uses it": "ffd47998a838a486dfb94f01a3b4acbf1214b8202997804bd36c1081b335dba2",
+      "inertBackground marks every sibling of the shell inert and restores each earlier value": "20ed378a887a1e3aea92f44c1abbe0f0dafb0033e1db7213d975f7e057f6a1b8",
+      "dockPageBesidePanel marks the root and restores its earlier value": "14486d6b8fdd8aef6a1d0346bbfcbc79e495cee863517c2458cd4ed0768c2105",
+      "the panel is modal on narrow screens and docks the page on wide ones, in one effect with its cleanup": "a2a59878b83bd1b5e339c05e298c834496e1d0f958f727629f48fe20b22c3882",
+      "the root layout keeps the theme script and the reporter and declares a zoomable viewport": "241b3382bf9483f9e642b159f9993a251b34106742dbfabf20323a9fc851c84a",
+      "the skip link stands above the sticky header and reads in both themes": "43b5a8e65d3a84e2c8601aab6c463f94c18eb1c443904d74db7d597ea08a8c9a"
     }
   },
   "removed_on_main": [],

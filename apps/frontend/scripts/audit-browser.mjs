@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import * as chromeLauncher from "chrome-launcher";
 import puppeteer from "puppeteer-core";
 
-import { AXE_TAGS, CHROME_FLAGS, checkRendered } from "./audit-lib.mjs";
+import { AXE_TAGS, CHROME_FLAGS, FOCUS_WITHIN_DEPTH, checkRendered, focusWithinIndicator } from "./audit-lib.mjs";
 import { ERROR_BOUNDARY_H1, NOT_FOUND_H1, THEME_STORAGE_KEY, VIEWPORTS } from "./a11y-routes.mjs";
 
 const require = createRequire(import.meta.url);
@@ -241,6 +241,7 @@ async function clickAndWait(page, selector, waitFor) {
 export async function applyState(page, state) {
   switch (state.name) {
     case "chat open, empty":
+    case "chat open on phone":
       await clickAndWait(page, ".assistant-launcher", "#teaching-assistant-panel");
       return;
     case "chat open, one answer":
@@ -329,7 +330,7 @@ export async function describeFocus(page) {
         last = key;
       }
     }, handle);
-    const stop = await page.evaluate((element) => {
+    const stop = await page.evaluate((element, depth) => {
       if (!element || element === document.body || element === document.documentElement) {
         return { atBody: true };
       }
@@ -348,26 +349,108 @@ export async function describeFocus(page) {
       const inView = rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
       // WCAG 2.4.11 (AA): focus is obscured when the element is entirely hidden by author content. Five points (the
       // centre and each corner, 1 px inside, clipped to the viewport) are hit-tested: none on the element = entirely
-      // covered (fails), some = partly covered (recorded only; 2.4.12 is AAA).
+      // covered (fails), some = partly covered (recorded only; 2.4.12 is AAA). A rounded corner is not painted, so a
+      // point there would hit what lies beneath (the pill-shaped skip link read as partly covered): each corner point
+      // moves inside its curve, r(1 - 1/sqrt 2) further in, with r the larger of the corner's two radii (a percentage
+      // taken of the box's width or height), capped at half the box (plan C8).
       const clampX = (value) => Math.min(Math.max(value, 0), window.innerWidth - 1);
       const clampY = (value) => Math.min(Math.max(value, 0), window.innerHeight - 1);
+      const length = (value, size) => (value.endsWith("%") ? (Number.parseFloat(value) / 100) * size : Number.parseFloat(value)) || 0;
+      const corner = (radii) => {
+        const [horizontal, vertical = horizontal] = radii.trim().split(/\s+/);
+        const radius = Math.min(Math.max(length(horizontal, rect.width), length(vertical, rect.height)), rect.width / 2, rect.height / 2);
+        return 1 + Math.max(0, radius) * (1 - Math.SQRT1_2);
+      };
+      const topLeft = corner(style.borderTopLeftRadius);
+      const topRight = corner(style.borderTopRightRadius);
+      const bottomLeft = corner(style.borderBottomLeftRadius);
+      const bottomRight = corner(style.borderBottomRightRadius);
       const points = [
         [rect.left + rect.width / 2, rect.top + rect.height / 2],
-        [rect.left + 1, rect.top + 1],
-        [rect.right - 1, rect.top + 1],
-        [rect.left + 1, rect.bottom - 1],
-        [rect.right - 1, rect.bottom - 1],
+        [rect.left + topLeft, rect.top + topLeft],
+        [rect.right - topRight, rect.top + topRight],
+        [rect.left + bottomLeft, rect.bottom - bottomLeft],
+        [rect.right - bottomRight, rect.bottom - bottomRight],
       ].map(([x, y]) => document.elementFromPoint(clampX(x), clampY(y)));
       const onElement = (hit) => Boolean(hit) && (hit === element || element.contains(hit) || hit.contains(element));
       const covering = points.find((hit) => hit && !onElement(hit)) ?? null;
       const covered = !points.some(onElement);
       const partlyCovered = !covered && points.some((hit) => !onElement(hit));
       const describe = (node) => `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}${[...node.classList].slice(0, 3).map((name) => `.${name}`).join("")}`;
+      // Plan C8 (F6): when the element draws no indicator, its nearest ancestors (at most `depth`) are listed with
+      // what each draws, whether a :focus-within rule that matches it declares that, and whether its box holds the
+      // element; focusWithinIndicator (audit-lib.mjs) decides.
+      const collectFocusWithin = (rules, into) => {
+        for (const rule of rules) {
+          if (typeof rule.selectorText === "string" && rule.selectorText.includes(":focus-within")) {
+            into.push(rule);
+          }
+          if (rule.cssRules) {
+            collectFocusWithin(rule.cssRules, into);
+          }
+        }
+        return into;
+      };
+      const focusWithinSelectors = (text) => {
+        const parts = [];
+        let nesting = 0;
+        let start = 0;
+        for (let index = 0; index < text.length; index += 1) {
+          if (text[index] === "(") {
+            nesting += 1;
+          } else if (text[index] === ")") {
+            nesting -= 1;
+          } else if (text[index] === "," && nesting === 0) {
+            parts.push(text.slice(start, index));
+            start = index + 1;
+          }
+        }
+        parts.push(text.slice(start));
+        return parts.map((part) => part.trim()).filter((part) => part.includes(":focus-within"));
+      };
+      const matchesRule = (node, rule) => focusWithinSelectors(rule.selectorText).some((selector) => {
+        try {
+          return node.matches(selector);
+        } catch {
+          return false;
+        }
+      });
+      // A shorthand holding var() leaves its longhands empty in the CSSOM, so the shorthand is read too.
+      const declared = (rule, names) => {
+        const values = names.map((name) => rule.style.getPropertyValue(name).trim()).filter(Boolean);
+        return values.length > 0 && !values.some((value) => value === "none" || value === "0" || value === "0px");
+      };
+      const ancestorsOf = () => {
+        const rules = [];
+        for (const sheet of document.styleSheets) {
+          try {
+            collectFocusWithin(sheet.cssRules, rules);
+          } catch {
+            // A stylesheet from another origin cannot be read; it declares nothing here.
+          }
+        }
+        const list = [];
+        for (let node = element.parentElement; node && node !== document.body && list.length < depth; node = node.parentElement) {
+          const computed = getComputedStyle(node);
+          const box = node.getBoundingClientRect();
+          const matching = rules.filter((rule) => matchesRule(node, rule));
+          list.push({
+            selector: describe(node),
+            outline: computed.outlineStyle !== "none" && (Number.parseFloat(computed.outlineWidth) || 0) > 0 && !transparent(computed.outlineColor),
+            shadow: Boolean(computed.boxShadow) && computed.boxShadow !== "none",
+            focusWithinOutline: matching.some((rule) => declared(rule, ["outline", "outline-style", "outline-width", "outline-color"])),
+            focusWithinShadow: matching.some((rule) => declared(rule, ["box-shadow"])),
+            holdsElement: box.left <= rect.left + 1 && box.top <= rect.top + 1 && box.right >= rect.right - 1 && box.bottom >= rect.bottom - 1,
+          });
+        }
+        return list;
+      };
       return {
         atBody: false,
         id: ids.map.get(element),
         selector: describe(element),
         indicatorVisible: sized && (outline || shadow),
+        ancestors: sized && !(outline || shadow) ? ancestorsOf() : [],
         indicator: {
           outlineStyle: style.outlineStyle,
           outlineWidth,
@@ -381,12 +464,20 @@ export async function describeFocus(page) {
         partlyObscured: sized && inView && partlyCovered,
         coveredBy: sized && inView && covering ? describe(covering) : null,
       };
-    }, handle);
+    }, handle, FOCUS_WITHIN_DEPTH);
     if (stop.atBody) {
       return stop;
     }
+    const { ancestors, ...described } = stop;
+    const ring = focusWithinIndicator(ancestors);
     const node = await page.accessibility.snapshot({ root: handle, interestingOnly: false }).catch(() => null);
-    return { ...stop, role: node?.role ?? null, name: node?.name ?? "" };
+    return {
+      ...described,
+      indicatorVisible: described.indicatorVisible || ring !== null,
+      indicatorFrom: described.indicatorVisible ? "element" : ring === null ? null : `${ring} (:focus-within)`,
+      role: node?.role ?? null,
+      name: node?.name ?? "",
+    };
   } finally {
     await handle.dispose().catch(() => undefined);
   }

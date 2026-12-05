@@ -125,6 +125,8 @@ export const ROUTES = Object.freeze([
 export const STATES = Object.freeze([
   Object.freeze({ name: "chat open, empty", route: "/lessons/[slug]", viewport: "desktop" }),
   Object.freeze({ name: "chat open, one answer", route: "/lessons/[slug]", viewport: "desktop" }),
+  // Plan C8: on a phone the open panel is modal; the walk also checks that the page behind it is inert and comes back.
+  Object.freeze({ name: "chat open on phone", route: "/lessons/[slug]", viewport: "phone" }),
   Object.freeze({ name: "builder node selected", route: "/builder", viewport: "desktop" }),
   Object.freeze({ name: "quiz answered", route: "/quiz/[lessonSlug]", viewport: "desktop" }),
   Object.freeze({ name: "support form with errors", route: "/support", viewport: "desktop" }),
@@ -185,6 +187,9 @@ export function expectedAxeCells() {
 // one theme. The chat states also check that focus returns to the launcher after Escape and after the close button.
 export const WALK_THEME = "dark";
 export const FOCUS_RETURN_STATES = Object.freeze(["chat open, empty"]);
+// The modal states (plan C8): while the panel is open, Tab stays inside it and the page behind it is inert; after each
+// of Escape, the close button, a client-side navigation and a resize to a desktop width, no element is left inert.
+export const MODAL_STATES = Object.freeze(["chat open on phone"]);
 
 export function expectedWalkCells() {
   const cells = [];

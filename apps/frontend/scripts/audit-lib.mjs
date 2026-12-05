@@ -585,13 +585,41 @@ export function judgeFlow(steps) {
 // its first stop) or was trapped; and, for the chat states, whether focus returns to the launcher after Escape and after
 // the close button. A scripted walk is never a person's keyboard record (fence 3).
 export const FOCUS_RETURN_CLOSES = Object.freeze(["Escape", "close button"]);
+// The steps after which a modal panel must leave no element inert (plan C8, F15).
+export const MODAL_STEPS = Object.freeze(["Escape", "close button", "navigate", "resize to 1280 px"]);
+
+// Plan C8 (F6): a text field may show its focus on the box around it instead of on itself. The tutor's compose box does
+// so, because the chat ring on the light theme's white field would fall under 3:1, so the ring sits outside the box.
+// describeFocus lists the focused element's nearest ancestors (at most FOCUS_WITHIN_DEPTH, nearest first) when the
+// element draws no indicator of its own. For each it records:
+// - whether it draws an outline or a box shadow now;
+// - whether a stylesheet rule with :focus-within that matches it declares that outline or shadow;
+// - whether its box holds the element's box.
+// The stop's indicator is the first ancestor that passes all three, named by its selector. A ring that an ancestor
+// always draws, or one that no :focus-within rule declares, never counts.
+export const FOCUS_WITHIN_DEPTH = 3;
+
+/**
+ * @param {{ selector: string, outline: boolean, shadow: boolean, focusWithinOutline: boolean,
+ *   focusWithinShadow: boolean, holdsElement: boolean }[] | undefined} ancestors
+ * @returns {string | null}
+ */
+export function focusWithinIndicator(ancestors) {
+  for (const ancestor of (ancestors ?? []).slice(0, FOCUS_WITHIN_DEPTH)) {
+    const drawn = (ancestor.outline && ancestor.focusWithinOutline) || (ancestor.shadow && ancestor.focusWithinShadow);
+    if (drawn && ancestor.holdsElement) {
+      return ancestor.selector;
+    }
+  }
+  return null;
+}
 
 /**
  * @param {any[]} walks
  * @param {{ route: string, viewport: string, state: string }[]} expected
  * @param {{ focusReturnStates?: string[] }} [options]
  */
-export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [] } = {}) {
+export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [], modalStates = [] } = {}) {
   const failures = [];
   const walkKey = (item) => `${item.route} | ${item.state} | ${item.viewport}`;
   const keys = new Set(walks.map(walkKey));
@@ -635,6 +663,30 @@ export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [] } = 
           failures.push(`${key}: no focus-return check after ${closedBy}`);
         } else if (check.returned !== true) {
           failures.push(`${key}: focus did not return to the launcher after ${closedBy}`);
+        }
+      }
+    }
+    if (modalStates.includes(walk.state)) {
+      const modal = walk.modal ?? {};
+      const open = modal.whileOpen ?? {};
+      if (open.modal !== true) {
+        failures.push(`${key}: the open panel is not modal`);
+      }
+      if (open.siblingsInert !== true) {
+        failures.push(`${key}: the page behind the modal panel is not inert`);
+      }
+      if (open.tabStayedInPanel !== true) {
+        failures.push(`${key}: Tab reached the page while the panel was modal`);
+      }
+      const steps = Array.isArray(modal.steps) ? modal.steps : [];
+      for (const name of MODAL_STEPS) {
+        const step = steps.find((item) => item.step === name);
+        if (!step) {
+          failures.push(`${key}: no modal check after ${name}`);
+        } else if (step.problem) {
+          failures.push(`${key}: the modal check after ${name} could not run (${step.problem})`);
+        } else if (step.inertLeft !== 0) {
+          failures.push(`${key}: ${step.inertLeft} element(s) left inert after ${name}`);
         }
       }
     }

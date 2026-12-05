@@ -3,8 +3,10 @@
 // controls or wraps to its first stop, recording each stop's role, accessible name, focus indicator, geometry and
 // whether it is covered (entirely covered fails, WCAG 2.4.11; partly covered is recorded with what covers it); a cycle
 // that does not pass the first stop is a trap. On the chat states the walk also closes
-// the chat with Escape and with the close button and records whether focus returns to the launcher. One JSON record,
-// written inside --out only.
+// the chat with Escape and with the close button and records whether focus returns to the launcher. On the phone chat
+// state (plan C8) the panel is modal: the walk records that the page behind it is inert and that Tab stays inside it,
+// then after each of Escape, the close button, a client-side navigation and a resize to 1280 px counts the elements
+// left inert. One JSON record, written inside --out only.
 //
 // Usage: node ./scripts/run-keyboard-walk.mjs --base-url http://localhost:3000 --api-url http://127.0.0.1:8000
 //          --out <dir> --commit <ci-sha | sha> [--env ci|local] [--report-only]
@@ -18,6 +20,7 @@ import {
   API_SLUGS,
   expectedWalkCells,
   FOCUS_RETURN_STATES,
+  MODAL_STATES,
   NOT_AUDITED,
   routeFor,
   STATES,
@@ -101,6 +104,91 @@ async function checkFocusReturn(page) {
   return checks;
 }
 
+const PANEL = "#teaching-assistant-panel";
+
+async function modalState(page) {
+  return page.evaluate((panelSelector) => {
+    const shell = document.querySelector(".assistant-shell");
+    const siblings = shell?.parentElement ? [...shell.parentElement.children].filter((element) => element !== shell) : [];
+    const panel = document.querySelector(panelSelector);
+    return {
+      open: Boolean(panel),
+      modal: panel?.getAttribute("aria-modal") === "true",
+      siblingsInert: siblings.length > 0 && siblings.every((element) => element.inert === true),
+      inertLeft: document.querySelectorAll("[inert]").length,
+    };
+  }, PANEL);
+}
+
+async function openPanelFromLauncher(page, { modal }) {
+  await page.waitForSelector(".assistant-launcher", { visible: true, timeout: 10000 });
+  await page.focus(".assistant-launcher");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(`${PANEL}[aria-modal=${modal ? "true" : "false"}]`, { timeout: 10000 });
+}
+
+// Tab and Shift+Tab, each past the number of controls in the panel, must keep focus inside it.
+async function tabStaysInPanel(page) {
+  const count = await page.evaluate((panelSelector) => document.querySelector(panelSelector)?.querySelectorAll("a[href], button, textarea, input, select, [tabindex]").length ?? 0, PANEL);
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let press = 0; press < count + 2; press += 1) {
+      if (key === "Tab") {
+        await page.keyboard.press("Tab");
+      } else {
+        await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+      }
+      const inside = await page.evaluate((panelSelector) => Boolean(document.activeElement?.closest(panelSelector)), PANEL);
+      if (!inside) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// The modal panel on a phone (plan C8, F15). The walk leaves the panel open; the steps then close it in turn.
+async function checkModalPanel(page, lessonPath) {
+  const before = await modalState(page);
+  const result = { whileOpen: { modal: before.modal, siblingsInert: before.siblingsInert, tabStayedInPanel: await tabStaysInPanel(page) }, steps: [] };
+  const step = async (name, action) => {
+    try {
+      await action();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const after = await modalState(page);
+      result.steps.push({ step: name, open: after.open, modal: after.modal, inertLeft: after.inertLeft });
+    } catch (error) {
+      result.steps.push({ step: name, problem: error instanceof Error ? error.message.split("\n")[0] : String(error) });
+    }
+  };
+  await step("Escape", async () => {
+    await page.focus("#assistant-message");
+    await page.keyboard.press("Escape");
+  });
+  await step("close button", async () => {
+    await openPanelFromLauncher(page, { modal: true });
+    await page.focus(".assistant-close-button");
+    await page.keyboard.press("Enter");
+  });
+  // A client-side route change: the brand link goes home, the panel opens there, and the browser's Back returns to the
+  // lesson without a reload; the modal panel must close and leave nothing inert.
+  await step("navigate", async () => {
+    await page.click(".brand-mark");
+    await page.waitForFunction(() => window.location.pathname === "/", { timeout: 20000 });
+    await openPanelFromLauncher(page, { modal: true });
+    await page.evaluate(() => window.history.back());
+    await page.waitForFunction((path) => window.location.pathname === path, { timeout: 20000 }, lessonPath);
+  });
+  // A resize across the modal width: the panel stays open, no longer modal, and the page is live again.
+  await step("resize to 1280 px", async () => {
+    await openPanelFromLauncher(page, { modal: true });
+    await page.setViewport({ ...VIEWPORTS.phone, width: 1280, height: 900 });
+    await page.waitForSelector(`${PANEL}[aria-modal=false]`, { timeout: 10000 });
+  });
+  return result;
+}
+
 async function walkCell(browser, options, cell) {
   const entry = routeFor(cell.route);
   const state = STATES.find((item) => item.name === cell.state) ?? null;
@@ -132,6 +220,9 @@ async function walkCell(browser, options, cell) {
       if (FOCUS_RETURN_STATES.includes(cell.state)) {
         result.focusReturn = await checkFocusReturn(opened.page);
       }
+      if (MODAL_STATES.includes(cell.state)) {
+        result.modal = await checkModalPanel(opened.page, entry.path);
+      }
     }
   } finally {
     await opened.context.close().catch(() => undefined);
@@ -155,14 +246,14 @@ async function main() {
       const walk = await walkCell(launched.browser, options, cell);
       walks.push(walk);
       const verdict = walk.rendered?.ok
-        ? `${walk.stops.length} stops, ${walk.trap ? "TRAP" : walk.end}${walk.focusReturn ? `, focus return ${JSON.stringify(walk.focusReturn.map((item) => item.returned))}` : ""}`
+        ? `${walk.stops.length} stops, ${walk.trap ? "TRAP" : walk.end}${walk.focusReturn ? `, focus return ${JSON.stringify(walk.focusReturn.map((item) => item.returned))}` : ""}${walk.modal ? `, modal ${JSON.stringify(walk.modal.whileOpen)} inert left ${JSON.stringify(walk.modal.steps.map((item) => item.problem ? "problem" : item.inertLeft))}` : ""}`
         : `NOT RENDERED: ${walk.rendered?.problems.join("; ")}`;
       console.log(`${cell.route} | ${cell.state} | ${cell.viewport}: ${verdict}`);
     }
   } finally {
     await launched.close();
   }
-  const summary = judgeKeyboardWalk(walks, expectedWalkCells(), { focusReturnStates: [...FOCUS_RETURN_STATES] });
+  const summary = judgeKeyboardWalk(walks, expectedWalkCells(), { focusReturnStates: [...FOCUS_RETURN_STATES], modalStates: [...MODAL_STATES] });
   const record = {
     ...recordHeader({
       tool: "keyboard-walk",
