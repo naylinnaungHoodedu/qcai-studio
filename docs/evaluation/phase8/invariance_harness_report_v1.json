@@ -14,7 +14,7 @@
       "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
       "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
       "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-      "apps/api/app/core/phase12_settings.py": "45cd371fcc755126d1c4f38ba52e0be95703b9b4522c45fa305acf11dd8a459f",
+      "apps/api/app/core/phase12_settings.py": "29d4f2dec5f51da33347aee6c88a78dba18f60cb32fd202b61f9bdccb12d6195",
       "apps/api/app/core/phase8_settings.py": "36cc4fa73fdd1988637e97b0b713a0ed585a938bbc766a221e678b352078a74c",
       "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
       "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -116,7 +116,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "cb777da150a5d20d063c0d5403bbf128aa2d89560e3fdfd64fdbc19b3894c220"
+    "sha256": "89080b258c79bb18b3b7263c93059bce14a9cb0c3667892bb0fae38a95e8a507"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
