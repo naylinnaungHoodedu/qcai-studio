@@ -1072,3 +1072,17 @@ infra/app.yaml	high_entropy_assignment	API_KEY: projects/example-project/secrets
 docs/urls.md	-	docker://alpine:3.21+mysql://svc:<<alnum40>><<at>>db/0	a stated limit: a URL joined by + to the text before it is no URL of its own
 docs/urls.md	-	https://[::1]/+redis://svc:<<alnum40>><<at>>h	a stated limit: a URL joined by + to the text before it is no URL of its own
 docs/urls.md	url_credentials	https://[::1]/x+redis://svc:<<alnum40>><<at>>h	a + after a letter run is part of a scheme (x+redis)
+docs/urls.md	email_address	redis://svc<<at>>[::1]/db?sslmode=require,learner.one<<at>>mail-provider.net	an @ directly before [ ends the user part (an IPv6 host): no password, and the address counts
+docs/urls.md	email_address	postgresql://app<<at>>[2001:db8::5]:5432/orders?application_name=billing&notify=ops-team<<at>>corp-net.io	an @ directly before [ ends the user part: the : inside the IPv6 host starts no password
+docs/urls.md	email_address	amqp://guest<<at>>[fd00:1234:5678::10]:5672/vhost?reply_to=Alerts<<at>>corp-net.io	an @ directly before [ ends the user part: the : inside the IPv6 host starts no password
+docs/urls.md	-	ssh://git<<at>>[2001:db8::42]:2222/OrgName/RepoName.git#branch<<at>>v2	an @ directly before [ ends the user part: no password before the host's :, none to the later @
+docs/urls.md	url_credentials	redis://admin<<at>>srv:<<alnum32>><<at>>[::1]/0	an @ not directly before [ stays in the user part, so the password before an IPv6 host is read
+web/src/config.ts	high_entropy_assignment	const apiKey: [[[[string]]]] = "<<alnum40>>";	a type nested four deep that starts with [ is read in the flat form
+src/config.rs	high_entropy_assignment	const API_KEY: &[[[[u8]]]] = b"<<alnum40>>";	a type nested four deep that starts with & and [ is read in the flat form
+web/src/config.ts	high_entropy_assignment	const apiKey: <Array<Array<Array<string>>>> = "<<alnum40>>";	a type nested four deep that starts with < is read in the flat form
+app/settings.py	-	api_key: [[[[a, b]]]] = "<<alnum40>>"	a stated limit: a type nested more than three deep that holds a , is not read
+app/settings.py	-	api_key: [[[[a]]]]  # other = "<<alnum40>>"	a comment after a flat-form type ends the annotation
+scripts/env.sh	-	export API_KEY=${A:-${B:-x,<<alnum40>>}}	a stated limit: a substitution default that holds a { or } is not read
+scripts/env.sh	-	export API_KEY=${A:-${B:-<<alnum40>>}}	a stated limit: a substitution default that holds a { or } is not read
+scripts/env.sh	-	export API_KEY=${A:-<<alnum40>>${B}}	a stated limit: a substitution default that holds a { or } is not read
+scripts/env.sh	high_entropy_assignment	export API_KEY=${A:-<<alnum40>>}${B}	a substitution after the first one's } leaves its default read

@@ -67,30 +67,31 @@ UTF-16BE when the same holds with odd and even swapped) and read line by line fo
   deep) before its `=`, after an optional `&` and Rust lifetime (`&str`, `&'static str`), and may start with a bracket
   pair (`&[u8]`, `[string, string]`); inside a bracket pair `,`, `&`, `'` and `;` are type text too (`Dict[str, Any]`,
   `Record<string, string>`, `[&str; 2]`), a `#`, `!`, `/` or a quote ends it, and so does a `;` or a `,` outside
-  brackets, so a comment or a later clause is never read as one; a type nested deeper is read in the flat form, up to
-  60 letters, digits, spaces and `_.|?*[]<>`. A quoted literal may carry a string
-  prefix (b, r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an f-string's or a template's) is
-  an expression, so only the text outside it counts. In a configuration member (CONFIG_SUFFIXES and Dockerfiles) an
-  unquoted value counts too: it runs to the next whitespace, quote or `,` (a `--set-env-vars` or `--set-secrets` list
-  separates its items with `,`), or, when it starts with `${`, to that substitution's `}` first, so it may hold `=` and
+  brackets, so a comment or a later clause is never read as one; a type nested deeper is read in the flat form: from a
+  letter, `_`, `[` or `<` (`[[[[string]]]]`, `&[[[[u8]]]]`), up to 60 letters, digits, spaces and `_.|?*[]<>`. A quoted
+  literal may carry a string prefix (b, r, u, f) or backticks; an interpolation inside it (`{...}` or `${...}`, an
+  f-string's or a template's) is an expression, so only the text outside it counts. In a configuration member
+  (CONFIG_SUFFIXES and Dockerfiles) an unquoted value counts too: it runs to the next whitespace, quote or `,` (a
+  `--set-env-vars` or `--set-secrets` list separates its items with `,`), or, when it starts with a `${...}` that holds
+  no `{` or `}`, to that substitution's `}` first, so it may hold `=` and
   `:` (in an INI, CFG or CONF member a `;` ends it too, as INI and supervisord lists separate items), and one that
   starts with `$` is a substitution, of which only a `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}` or
-  `${NAME=default}` default counts (it may hold `,` and `;`); a name inside an unquoted value already read is read for
-  a quoted literal only (its text is part of that value). A Dockerfile `ENV NAME value` counts too (the value to its
-  end, `=` and padding kept). In code an unquoted value is an expression, never a literal. A Secret Manager resource
-  name (`projects/<project>/secrets/<name>`, with an optional `:<version>` or `/versions/<version>`, the version a
-  number or `latest`) is a reference, never a value, quoted or not. url_credentials:
+  `${NAME=default}` default counts (it may hold `,` and `;`, never `{` or `}`); a name inside an unquoted value already
+  read is read for a quoted literal only (its text is part of that value). A Dockerfile `ENV NAME value` counts too (the
+  value to its end, `=` and padding kept). In code an unquoted value is an expression, never a literal. A Secret Manager
+  resource name (`projects/<project>/secrets/<name>`, with an optional `:<version>` or `/versions/<version>`, the
+  version a number or `latest`) is a reference, never a value, quoted or not. url_credentials:
   the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image reference) under the same
   thresholds. Each URL is read up to the next URL on the line, so a failover list's URLs are read one by one; a
   `scheme://` right after a URL's user part belongs to that URL (as a password that starts with `//`) only when the user
   part holds no `,`, `;`, `|`, `#`, `?` or `/` and the URL is no `docker://` reference, so the item after a list
   separator, and every `scheme://` after a `docker://` reference, is a URL of its own. The user part runs to the first
-  `:` or `/` and may hold `@` (`user@server:password@host`); an authority that starts with `[` (an IPv6 host) has no
-  user part. The password is read both as SQLAlchemy reads a database URL (from that `:` to the first `@` after it, so
-  it may hold `/`, `?` and `#`; none when the user part is a host name, one holding a `.` or `localhost`, followed by a
-  port of 1 to 5 digits and a `/`, `?` or `#`, unless a `://` comes before that `@`) and as the URL standard does (to
-  the userinfo's last `@`, below, so it may hold `@`). key_file: a
-  member named as a key file (KEY_FILE_NAMES; never opened) or
+  `:` or `/`, or to an `@` directly before a `[` (`user@[::1]`, an IPv6 host), and may hold any other `@`
+  (`user@server:password@host`); an authority that starts with `[` (an IPv6 host) has no user part. The password is read
+  both as SQLAlchemy reads a database URL (from that `:` to the first `@` after it, so it may hold `/`, `?` and `#`;
+  none when the user part is a host name, one holding a `.` or `localhost`, followed by a port of 1 to 5 digits and a
+  `/`, `?` or `#`, unless a `://` comes before that `@`) and as the URL standard does (to the userinfo's last `@`,
+  below, so it may hold `@`). key_file: a member named as a key file (KEY_FILE_NAMES; never opened) or
   whose first bytes are a DER private key or PKCS#12 store (an ASN.1 sequence opening with a version integer) or a
   Java keystore;
 - personal data: e-mail addresses outside the reserved names (example.com, example.net, example.org and their
@@ -109,7 +110,8 @@ form) is not seen; a literal or URL password below the thresholds passes; a run-
 (`dbkey`, `mytoken`) and an all-capital one with no separator before its last word (`MYAPIKEY`) are not secret names; in
 a configuration member an unquoted value holding `,` (in an INI, CFG or CONF member also `;`) is read up to it, outside
 a `${...}` that starts it; a type annotation nested more than three deep that holds a `,`, `&`, `'`, `;`, `(` or `)`
-(`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read; a single
+(`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read; in a configuration member a
+substitution default that holds a `{` or `}` (`${A:-${B:-...}}`, `${A:-...${B}}`) is not read; a single
 `=` comparison (`[ "$API_TOKEN" = "..." ]`, `test`, SQL `WHERE api_key = '...'`) is read as an assignment, so its
 literal counts as one (it is in the file either way); a URL password that holds `://` after its start
 (`user:ab+cd://...@host`) starts a new URL at the scheme-shaped text before that `://`, so it is not read (one that
@@ -410,12 +412,14 @@ TOKEN_FORMATS = (
 # SECRET_ASSIGNMENT_TAIL reads an optional TypeScript `?`, a closing quote or subscript bracket, then `=`, `:=` or `:`,
 # or a type annotation (`:`, an optional `&` and Rust lifetime, type-shaped text of up to 60 letters, digits, spaces,
 # `_.|?*` and bracket pairs three deep, which may start it and inside which `,`, `&`, `'` and `;` are type text too,
-# or, deeper, the flat form of up to 60 letters, digits, spaces and `_.|?*[]<>`, then `=`), and a quoted literal, with
+# or, deeper, the flat form, from a letter, `_`, `[` or `<`, of up to 60 letters, digits, spaces and `_.|?*[]<>`,
+# then `=`), and a quoted literal, with
 # an optional string prefix or backticks (group 1). `==`, `!=`, `<=` and `>=` are no assignment, and a `#`, `!`, `/`,
 # a quote, or a `;` or `,` outside brackets (a comment or another clause) ends a type annotation; a single `=`
 # comparison (shell `[ ... = ... ]` or `test`, SQL `WHERE`) is read as an assignment (a stated limit). In a
 # configuration member, where no quoted literal follows, SECRET_UNQUOTED_TAIL reads an unquoted value after `=`, `:=` or
-# `:`: everything to the next whitespace, quote or `,` (after a leading `${...}`, which runs to its `}`), so it may hold
+# `:`: everything to the next whitespace, quote or `,` (after a leading `${...}` holding no `{` or `}`, which runs to
+# its `}`), so it may hold
 # `=` and `:` (in an INI, CFG or CONF member
 # SECRET_UNQUOTED_LIST_TAIL, where `;` ends it too: INI and supervisord lists). GO_TYPED_TAIL reads a Go declaration
 # with a type and no colon (`var NAME TYPE = ...`, or `NAME TYPE = ...` at the start of a line, a `var (...)` block's
@@ -428,7 +432,7 @@ _TYPE_INNER = r"[A-Za-z0-9_.|?*,&'; ]"
 _TYPE_PAIR = r"[\[<(]" + _TYPE_INNER + r"{0,60}[\]>)]"
 _TYPE_PAIR_2 = r"[\[<(](?:" + _TYPE_INNER + r"|" + _TYPE_PAIR + r"){0,60}[\]>)]"
 _TYPE_BRACKETS = r"[\[<(](?:" + _TYPE_INNER + r"|" + _TYPE_PAIR_2 + r"){0,60}[\]>)]"
-_TYPE_FLAT = r"[A-Za-z_][A-Za-z0-9_.\[\]|<>?* ]{0,60}"
+_TYPE_FLAT = r"[A-Za-z_\[<][A-Za-z0-9_.\[\]|<>?* ]{0,60}"
 _ANNOTATION = (r":\s*&?(?:'[A-Za-z_][A-Za-z0-9_]*\s+)?(?:(?:[A-Za-z_]|" + _TYPE_BRACKETS + r")(?:[A-Za-z0-9_.|?* ]|"
                + _TYPE_BRACKETS + r"){0,60}|" + _TYPE_FLAT + r")(?<![<>])=\s*")
 SECRET_ASSIGNMENT_TAIL = re.compile(_AFTER_NAME + r"(?:" + _ANNOTATION + r"|" + _ASSIGN + r")" + _QUOTED)
@@ -437,7 +441,7 @@ SECRET_UNQUOTED_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"(" + _SUBSTITUTION +
 SECRET_UNQUOTED_LIST_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"(" + _SUBSTITUTION + r"[^\s\"'`,;]*|[^\s\"'`,;]+)")
 GO_TYPED_TAIL = re.compile(r"\s+[A-Za-z_*\[\]][A-Za-z0-9_.*\[\]]{0,60}\s*=(?!=)\s*" + _QUOTED)
 # A substitution is no literal, but the default it names is: `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}`
-# or `${NAME=default}` (group 1).
+# or `${NAME=default}` (group 1), a default holding no `{` or `}` (a nested one is a stated limit).
 SHELL_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=]([^{}]+)\}")
 GO_DECLARATION = re.compile(r"(?<![A-Za-z0-9_\-])(?:var|const)\s+$")
 SECRET_NAME = re.compile(
@@ -455,7 +459,7 @@ DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"']+)
 CONFIG_SUFFIXES = (".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".bash")
 LIST_SUFFIXES = (".ini", ".cfg", ".conf")
 URL_SCHEME = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://")
-URL_USER = re.compile(r"(?=\[)|[^:/\s\"'`]*")
+URL_USER = re.compile(r"(?=\[)|(?:[^:/\s\"'`@]|@(?!\[))*")
 URL_TO_AT = re.compile(r"[^@\s\"'`]*")
 URL_AUTHORITY = re.compile(r"[^/?#\s\"'`]*")
 URL_LIST_BREAK = re.compile(r"[,;|#?/]")
@@ -751,8 +755,9 @@ def _url_userinfo(line: str) -> list[tuple[str, int, int, list[str]]]:
     on the line (a failover list's next URL is read on its own), so each run of the line is read a bounded number of
     times; a scheme whose `://` directly follows a URL's user part is part of that URL (its password starts with `//`),
     not another URL, unless the user part holds a `,`, `;`, `|`, `#`, `?` or `/` (URL_LIST_BREAK: a list item) or the
-    URL is a `docker://` reference, which never has a password of that kind. The user part runs to the first `:` or `/`
-    and may hold `@`; an authority that starts with `[` (an IPv6 host) has none. After a `:`, the password is read as
+    URL is a `docker://` reference, which never has a password of that kind. The user part runs to the first `:` or `/`,
+    or to an `@` directly before a `[` (an IPv6 host), and may hold any other `@`; an authority that starts with `[`
+    has none. After a `:`, the password is read as
     SQLAlchemy reads a database URL (to the first `@` after the `:`, so `/`, `?` and `#` may be in it), except after a
     host name and port followed by `/`, `?` or `#` (URL_HOST_PORT) with no `://` before that `@`. The userinfo (start
     to end, where no address is read) runs to the last `@` before the first `/`, `?` or `#`, and ends before a `,`, `;`

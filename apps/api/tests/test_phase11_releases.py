@@ -1047,6 +1047,8 @@ def test_the_scanner_states_its_remaining_content_limits():
                   "read up to it, outside a `${...}` that starts it",
                   "a type annotation nested more than three deep that holds a `,`, `&`, `'`, `;`, `(` or `)` "
                   "(`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read",
+                  "in a configuration member a substitution default that holds a `{` or `}` (`${A:-${B:-...}}`, "
+                  "`${A:-...${B}}`) is not read",
                   "a `scheme://` joined by a `+` to text that cannot start a scheme (`.../+redis://`, "
                   "`img:3.21+mysql://`) is no URL of its own, since `+` is a scheme character (`git+ssh`), so its "
                   "password is read only as part of the URL before it, if any",
@@ -1073,17 +1075,20 @@ def test_the_scanner_states_its_remaining_content_limits():
                  "`,` outside brackets",
                  "after an optional `&` and Rust lifetime (`&str`, `&'static str`), and may start with a bracket pair "
                  "(`&[u8]`, `[string, string]`)",
-                 "a type nested deeper is read in the flat form, up to 60 letters, digits, spaces and `_.|?*[]<>`",
+                 "a type nested deeper is read in the flat form: from a letter, `_`, `[` or `<` (`[[[[string]]]]`, "
+                 "`&[[[[u8]]]]`), up to 60 letters, digits, spaces and `_.|?*[]<>`",
                  "it runs to the next whitespace, quote or `,`",
-                 "or, when it starts with `${`, to that substitution's `}` first",
+                 "or, when it starts with a `${...}` that holds no `{` or `}`, to that substitution's `}` first",
+                 "`${NAME=default}` default counts (it may hold `,` and `;`, never `{` or `}`)",
                  "A Secret Manager resource name (`projects/<project>/secrets/<name>`, with an optional "
                  "`:<version>` or `/versions/<version>`, the version a number or `latest`) is a reference, never a "
                  "value, quoted or not",
                  "only when the user part holds no `,`, `;`, `|`, `#`, `?` or `/` and the URL is no `docker://` "
                  "reference, so the item after a list separator, and every `scheme://` after a `docker://` reference, "
                  "is a URL of its own",
-                 "The user part runs to the first `:` or `/` and may hold `@` (`user@server:password@host`); an "
-                 "authority that starts with `[` (an IPv6 host) has no user part",
+                 "The user part runs to the first `:` or `/`, or to an `@` directly before a `[` (`user@[::1]`, an "
+                 "IPv6 host), and may hold any other `@` (`user@server:password@host`); an authority that starts "
+                 "with `[` (an IPv6 host) has no user part",
                  "none when the user part is a host name, one holding a `.` or `localhost`, followed by a port of 1 to "
                  "5 digits and a `/`, `?` or `#`, unless a `://` comes before that `@`",
                  "inside a URL's userinfo, which runs to the last `@` before the first `/`, `?` or `#` and ends "
@@ -1095,6 +1100,8 @@ def test_the_scanner_states_its_remaining_content_limits():
     assert "as either password reading takes it" not in doc
     assert "two deep" not in doc and "The user part runs to the first `:`, `/` or `[`" not in doc
     assert "the item after a `docker://` reference in a list is a URL of its own" not in doc
+    assert "The user part runs to the first `:` or `/` and may hold `@`" not in doc
+    assert "read in the flat form, up to 60" not in doc and "when it starts with `${`, to" not in doc
 
 
 # PD-121's regression corpus: one line per assignment, URL, token and personal-data form seen over the 11-D reviews, with
@@ -1149,7 +1156,7 @@ def test_the_regression_corpus_gives_every_form_its_expected_rules():
     # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
     # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
     values, rows = _corpus_values(), _corpus_rows()
-    assert len(rows) == 1068
+    assert len(rows) == 1082
     mismatches = []
     for number, member, expected, template in rows:
         line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
@@ -1193,7 +1200,10 @@ def test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear():
                         ("key=${a}," * 110_000, True),
                         ("a://h.io:1/x+b://" * 60_000, False), (("a://h.io:1/" + "x" * 50 + "@") * 16_000, False),
                         ("docker://i&" * 90_000, False), ("a://u[" * 160_000, False),
-                        ("key=projects/a/secrets/b:" * 40_000, False), ("a://" + "h." * 500_000 + ":1/x@", False)):
+                        ("key=projects/a/secrets/b:" * 40_000, False), ("a://" + "h." * 500_000 + ":1/x@", False),
+                        ("key: [[[[" * 110_000, False), ("key: &[[[[" * 100_000, False), ("key: <<<<" * 110_000, False),
+                        ("key: [[[[a]]]] # " * 60_000, False), ("a://u@[" * 140_000, False),
+                        ("a://u@[::1:" * 90_000, False), ("key=${A:-${" * 90_000, False)):
         start = time.perf_counter()
         scanner.line_findings(line, config=True, lists=lists)
         assert time.perf_counter() - start < 5, line[:20]
