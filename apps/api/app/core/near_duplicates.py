@@ -116,9 +116,11 @@ def near_duplicate_pairs(candidates: list[Candidate], params: NearDuplicateParam
 
 
 def chapter_text(settings: Settings, filename: str) -> str:
-    from app.services.transcripts import load_video_chapters
+    """The curated-chapter input of the video rule: the frozen titles and summaries (11-B C1), never a file beside the code,
+    so a transcripts/<stem>.json changes no gate input (SC-11B-5). settings is kept for the callers."""
+    from app.services.transcripts_legacy_curated import load_legacy_chapters
 
-    return "\n".join(f"{chapter.title}\n{chapter.summary}" for chapter in load_video_chapters(settings.transcripts_dir, filename))
+    return "\n".join(f"{chapter.title}\n{chapter.summary}" for chapter in load_legacy_chapters(filename))
 
 
 def candidates_from_manifest(manifest: dict[str, Any], root: Path, package: ConfigPackage) -> list[Candidate]:
@@ -155,3 +157,65 @@ def candidates_from_manifest(manifest: dict[str, Any], root: Path, package: Conf
                 )
             )
     return out
+
+
+# ------------------------------------------------------------------ Phase 11 design E13 (AC-11-4): the catalogue invariant
+# "No two listed, servable or lesson-bound videos share a version family or are near-duplicates, in development and
+# governed builds." There is no version-family field in the manifest (SC-11B-12, PD-106): a family is read as the shipped
+# video rule above (equal sha256, equal size, mp4-mvhd-v1 duration and size, curated-chapter Jaccard) plus the Q-10
+# unbound set, so a catalogue with an unbound member fails too. The rule sees hash, size, duration and (for 12 files) the
+# frozen curated chapters; a re-export with another duration is invisible (a decoded fingerprint stays deferred, above).
+
+
+def catalogue_video_names(store: Any) -> list[str]:
+    """Every video a built CourseStore lists, serves or binds: the overview's video assets, then each lesson's primary
+    video and its companions, in that order, each once. A lesson without a video adds nothing."""
+    names = [asset.filename for asset in store.overview.source_assets if asset.kind == "video"]
+    for lesson in store.lessons.values():
+        if lesson.video_asset is not None:
+            names.append(lesson.video_asset.filename)
+        names.extend(asset.filename for asset in (lesson.companion_videos or []))
+    return list(dict.fromkeys(names))
+
+
+def catalogue_candidates(names: list[str], registry: Any, settings: Settings) -> list[Candidate]:
+    """The video candidates of the named files, with the fingerprint inputs the registry's manifest records (sha256, size,
+    duration) and the frozen curated chapters; a file the manifest does not name keeps its canonical asset id."""
+    from app.core.source_assets import source_asset_id
+
+    out = []
+    for name in names:
+        item = registry.item_for_filename(name)
+        out.append(Candidate(item.item_id if item is not None else source_asset_id(name, "video"), "video",
+                             sha256=item.sha256 if item is not None else None,
+                             size_bytes=item.size_bytes if item is not None else None,
+                             duration_s=item.media_duration_s if item is not None else None,
+                             chapter_text=chapter_text(settings, name) or None))
+    return out
+
+
+def catalogue_duplicates(candidates: list[Candidate], params: NearDuplicateParams, unbound_item_ids: frozenset[str] | set[str]) -> list[str]:
+    """Pure: the problems of one catalogue's videos. An unbound member (Q-10), then every pair the shipped video rule
+    flags (an equal sha256 included). [] is a clean catalogue."""
+    problems = [f"{candidate.item_id}: unbound (Q-10) but in the catalogue" for candidate in candidates if candidate.item_id in unbound_item_ids]
+    for a, b in combinations(candidates, 2):
+        pair = video_pair(a, b, params)
+        if pair:
+            problems.append(f"{a.item_id} ~ {b.item_id}: {'; '.join(pair.reasons)}")
+    return problems
+
+
+def unbound_item_ids(registry: Any, names: list[str]) -> frozenset[str]:
+    """The item ids among the named files that the registry does not bind (Q-10 by id or by filename, or bound false)."""
+    return frozenset(candidate.item_id for candidate, name in zip(catalogue_candidates(names, registry, registry.settings), names, strict=True)
+                     if not registry.is_bound(name))
+
+
+def check_catalogue(store: Any) -> list[str]:
+    """The invariant over one built store (development, governed checkout or governed mount)."""
+    from app.core.corpus_governance import get_corpus_registry
+
+    registry = get_corpus_registry(store.settings)
+    names = catalogue_video_names(store)
+    return catalogue_duplicates(catalogue_candidates(names, registry, store.settings), store.package.near_duplicate,
+                                unbound_item_ids(registry, names))
