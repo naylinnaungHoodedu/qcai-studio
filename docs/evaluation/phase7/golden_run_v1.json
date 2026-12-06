@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-06T08:38:41+00:00",
- "commit": "e30cae5fc0d8de398f822b49d1ca32cadd85fddc",
+ "created_at": "2026-12-06T12:14:41+00:00",
+ "commit": "c95f6817ddf30af70ac48cd1d3c88aa95909c0e5",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
