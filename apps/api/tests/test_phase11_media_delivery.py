@@ -6,6 +6,8 @@ code-relative path and refused on any shape but PD-116's.
 C4 (PD-117; SC-11D-4, SC-11D-9, SC-11D-20, SC-11D-23): the list is read once per process and applied by the registry's
 is_servable_asset, the media store and validate_corpus.py --check-public-assets. A withdrawn item is the "not approved"
 404 in every mode and leaves the catalogue; approved_items, the index inputs and source_assets_approved keep it.
+C5 (design E14c; PD-114; SC-11D-10, SC-11D-11, SC-11D-16): MEDIA_VERIFY=size is V-1's check; sha256 serves an object only
+once one background thread has hashed it (503 with Retry-After until then, 404 for a mismatch, logged once by item id).
 C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
 none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
 set and reader-only access, and prints counts, member kinds and predefined role names only (a custom role is
@@ -743,6 +745,10 @@ from app.main import app
 requests = json.loads(os.environ["D11_REQUESTS"])
 out = {"responses": []}
 with TestClient(app, base_url="https://qantumlearn.academy") as client:
+    if os.environ.get("D11_JOIN"):
+        import app.main as main
+        from app.core.media_store import get_media_store
+        assert get_media_store(main.settings).join_verification(60)
     ready = client.get("/ready")
     out["ready"] = {"status_code": ready.status_code, "body": ready.json()}
     for method, path in requests:
@@ -930,3 +936,210 @@ def test_the_withdrawn_approved_event_is_registered_alerted_at_sev1_and_in_the_1
     observability = (REPO_ROOT / "infra" / "cloudrun" / "observability.md").read_text(encoding="utf-8")
     section = observability.split("\n## Phase 11 media (slice 11-D)\n", 1)[1].split("\n## ", 1)[0]
     assert f"`{event_filter}`" in section and "`asset-store-withdrawn-approved`" in section
+
+
+# --- C5: per-instance verification behind MEDIA_VERIFY (design E14c; PD-114; SC-11D-10, SC-11D-11, SC-11D-16) ---
+# "size" (the default) is V-1's behaviour byte for byte (test_video_serving.py runs under it unchanged); "sha256" hashes
+# each present object once per instance in one background thread. A test that drives the thread injects the hasher
+# (app.core.manifest_v2.file_sha256_and_size, the one both the thread and drift_report call), so the order is
+# deterministic.
+
+import threading  # noqa: E402
+
+from starlette.requests import Request  # noqa: E402
+
+from app.core import manifest_v2  # noqa: E402
+from app.core.media_store import get_media_store  # noqa: E402
+
+
+def _mount_settings_c5(manifest: Path, root: Path, **extra) -> Settings:
+    return Settings(_env_file=None, environment="production", enforce_corpus_governance=True, corpus_manifest_path=str(manifest),
+                    allowed_origins=["https://qantumlearn.academy"], asset_source="mount", source_media_root=str(root), **extra)
+
+
+class _Hasher:
+    """The thread's hasher, counted; while gated, each call waits until the test opens the gate."""
+
+    def __init__(self, gated: bool = False):
+        self.real = manifest_v2.file_sha256_and_size
+        self.calls: list[str] = []
+        self.gate = threading.Event()
+        if not gated:
+            self.gate.set()
+
+    def __call__(self, path, **kwargs):
+        self.calls.append(Path(path).name)
+        assert self.gate.wait(30), "the test never opened the gate"
+        return self.real(path, **kwargs)
+
+
+def _verify_threads() -> list[threading.Thread]:
+    return [thread for thread in threading.enumerate() if thread.name == "media-verify"]
+
+
+def test_media_verify_defaults_to_size_and_size_starts_no_thread_and_hashes_nothing(monkeypatch, tmp_path):
+    assert Settings.model_fields["media_verify"].default == "size" and Settings(_env_file=None).media_verify == "size"
+    manifest, root = _mount_fixture(tmp_path)
+    hasher = _Hasher()
+    monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+    before = len(_verify_threads())
+    store = MediaStore(_mount_settings_c5(manifest, root))
+    store.open()
+    assert store.verification_thread is None and len(_verify_threads()) == before and hasher.calls == []
+    media, state = store.serve_state(V02)
+    assert media is not None and state == "present"
+    assert store.counts() == {"approved": 3, "present": 3, "missing": 0, "verified": 0, "unverified": 0, "mismatched": 0,
+                              "withdrawn": 0}
+
+
+def _route_settings(monkeypatch, settings: Settings):
+    import app.api.routes.assets as assets
+
+    monkeypatch.setattr(assets, "get_settings", lambda: settings)
+    return assets
+
+
+def test_under_sha256_an_object_is_503_with_retry_after_until_verified_then_206(monkeypatch, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    hasher = _Hasher(gated=True)
+    monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+    settings = _mount_settings_c5(manifest, root, media_verify="sha256")
+    assets = _route_settings(monkeypatch, settings)
+    store = get_media_store(settings)
+    try:
+        store.open()
+        assert store.verification_thread is not None and store.verification_thread.name == "media-verify"
+        with pytest.raises(HTTPException) as waiting:
+            assets._resolve_asset_path(V02)
+        assert (waiting.value.status_code, waiting.value.detail, waiting.value.headers) == (
+            503, "Source asset is being verified.", {"Retry-After": "30"})
+        counts = store.counts()
+        assert (counts["present"], counts["verified"], counts["unverified"], counts["mismatched"]) == (3, 0, 3, 0)
+        # The catalogue and the drift check still see the present objects while none is verified (lookup keeps V-1's meaning).
+        assert store.lookup(V02) is not None and len(store.present_objects()) == 3
+    finally:
+        hasher.gate.set()
+    assert store.join_verification(30)
+    counts = store.counts()
+    assert (counts["verified"], counts["unverified"], counts["mismatched"]) == (3, 0, 0)
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [(b"range", b"bytes=0-3")]})
+    response = assets._serve_source_asset(assets._resolve_asset_path(V02), request)
+    assert response.status_code == 206
+    # Each present object is hashed once, in manifest order, by one thread.
+    assert sorted(hasher.calls) == sorted(object_path(root, hashlib.sha256(_bytes(name)).hexdigest()).name for name in (V02, V05, V14))
+
+
+def test_a_missing_object_stays_v1_under_sha256_and_is_never_hashed(monkeypatch, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    object_path(root, hashlib.sha256(_bytes(V14)).hexdigest()).unlink()
+    hasher = _Hasher()
+    monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+    settings = _mount_settings_c5(manifest, root, media_verify="sha256")
+    assets = _route_settings(monkeypatch, settings)
+    store = get_media_store(settings)
+    report = store.open()
+    assert store.join_verification(30) and report.missing == (_item_sha(manifest, V14)[0],)
+    assert store.serve_state(V14) == (None, "missing") and len(hasher.calls) == 2
+    with pytest.raises(HTTPException) as missing:
+        assets._resolve_asset_path(V14)
+    assert (missing.value.status_code, missing.value.detail) == (404, "Source asset not found.")
+    counts = store.counts()
+    assert (counts["present"], counts["missing"], counts["verified"]) == (2, 1, 2)
+
+
+def test_drift_counts_under_sha256_equal_size_and_full_reads_each_object_twice(monkeypatch, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    checkout = tmp_path / "no-checkout"
+    checkout.mkdir()
+    reports = {}
+    for verify in ("size", "sha256"):
+        hasher = _Hasher(gated=True)
+        monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+        settings = _mount_settings_c5(manifest, root, media_verify=verify)
+        store = MediaStore(settings)
+        try:
+            store.open()
+            # While every object is unverified, no object is absent and none drifts.
+            drift = store.registry.drift_report(checkout, "fast", settings=settings, media_store=store)
+            reports[verify] = (drift.checked, drift.absent, drift.drifted)
+        finally:
+            hasher.gate.set()
+        assert store.join_verification(30)
+    assert reports["sha256"] == reports["size"]
+    # The documented cost: MANIFEST_DRIFT_CHECK=full hashes every approved object at start-up, and sha256 hashes it again.
+    for drift_mode, expected in (("fast", 3), ("full", 6)):
+        hasher = _Hasher()
+        monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+        settings = _mount_settings_c5(manifest, root, media_verify="sha256")
+        store = MediaStore(settings)
+        store.open()
+        store.registry.drift_report(checkout, drift_mode, settings=settings, media_store=store)
+        assert store.join_verification(30)
+        assert len(hasher.calls) == expected, (drift_mode, hasher.calls)
+
+
+def test_a_hasher_failure_is_a_mismatch_never_served(monkeypatch, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    real = manifest_v2.file_sha256_and_size
+    unreadable = object_path(root, hashlib.sha256(_bytes(V05)).hexdigest()).name
+
+    def failing(path, **kwargs):
+        if Path(path).name == unreadable:
+            raise OSError("the mount refused the read")
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(manifest_v2, "file_sha256_and_size", failing)
+    settings = _mount_settings_c5(manifest, root, media_verify="sha256")
+    assets = _route_settings(monkeypatch, settings)
+    store = get_media_store(settings)
+    store.open()
+    assert store.join_verification(30)
+    assert store.serve_state(V05)[1] == "mismatched" and store.counts()["mismatched"] == 1
+    with pytest.raises(HTTPException) as refused:
+        assets._resolve_asset_path(V05)
+    assert (refused.value.status_code, refused.value.detail) == (404, "Source asset not found.")
+
+
+def test_under_sha256_a_same_size_substitute_is_404_logged_once_by_id_and_listed_until_restart(fresh_database_url, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    item_id, sha = _item_sha(manifest, V05)
+    original = _bytes(V05)
+    object_path(root, sha).write_bytes(bytes(reversed(original)))  # the same size, other bytes
+    withdrawals = tmp_path / "withdrawals.json"
+    withdrawals.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    requests = [["GET", f"/source-assets/{V05}"], ["GET", f"/source-assets/{V02}"]]
+    # Under size (V-1) a same-size substitute is served: the limit sha256 removes.
+    result, _output = _probe(fresh_database_url, tmp_path, withdrawals, manifest=manifest, media_root=root, requests=requests)
+    assert [r["status_code"] for r in result["responses"]] == [206, 206]
+    result, output = _probe(fresh_database_url, tmp_path, withdrawals, manifest=manifest, media_root=root, requests=requests,
+                            MEDIA_VERIFY="sha256", D11_JOIN="1")
+    assert [(r["status_code"], r["detail"]) for r in result["responses"]] == [(404, "Source asset not found."), (206, None)]
+    # SC-11D-11: out of service, not out of the catalogue built at start-up.
+    assert (result["ready"]["body"]["source_assets"], result["ready"]["body"]["source_assets_approved"]) == (3, 3)
+    mismatches = _log_lines(output, "asset_store.hash_mismatch")
+    assert len(mismatches) == 1 and mismatches[0]["item_id"] == item_id and mismatches[0]["severity"] == "ERROR"
+    assert str(root) not in json.dumps(mismatches[0]) and sha not in json.dumps(mismatches[0])
+    done = _log_lines(output, "asset_store.verification_done")
+    assert len(done) == 1 and (done[0]["verified"], done[0]["mismatched"]) == (2, 1)
+    assert isinstance(done[0]["seconds"], (int, float)) and done[0]["seconds"] >= 0
+
+
+def test_the_verification_events_are_registered_and_hash_mismatch_is_alerted_at_sev1():
+    from app.core import log_events
+
+    assert log_events.EVENTS["asset_store.hash_mismatch"] == frozenset({"item_id"})
+    assert log_events.EVENTS["asset_store.verification_done"] == frozenset({"verified", "mismatched", "seconds"})
+    keys = list(log_events.EVENTS)
+    assert keys[keys.index("asset_store.withdrawn_approved"):][:3] == [
+        "asset_store.withdrawn_approved", "asset_store.hash_mismatch", "asset_store.verification_done"]
+    metrics = json.loads((REPO_ROOT / "infra" / "monitoring" / "metrics" / "events.json").read_text(encoding="utf-8"))["metrics"]
+    alerts = json.loads((REPO_ROOT / "infra" / "monitoring" / "alerts" / "events.json").read_text(encoding="utf-8"))["alerts"]
+    event_filter = 'jsonPayload.event="asset_store.hash_mismatch"'
+    assert [metric["filter"] for metric in metrics if metric["id"] == "asset-store-hash-mismatch"] == [event_filter]
+    alert = next(alert for alert in alerts if alert["id"] == "asset-store-hash-mismatch")
+    assert (alert["severity"], alert["notification"]) == ("SEV-1", "sev1-page")
+    assert [condition["filter"] for condition in alert["conditions"]] == [event_filter]
+    observability = (REPO_ROOT / "infra" / "cloudrun" / "observability.md").read_text(encoding="utf-8")
+    section = observability.split("\n## Phase 11 media (slice 11-D)\n", 1)[1].split("\n## ", 1)[0]
+    assert f"`{event_filter}`" in section and "`asset-store-hash-mismatch`" in section
+    assert '`jsonPayload.event="asset_store.verification_done"`' in section
