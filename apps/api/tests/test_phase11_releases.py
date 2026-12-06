@@ -1164,7 +1164,7 @@ def test_the_regression_corpus_gives_every_form_its_expected_rules():
     # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
     # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
     values, rows = _corpus_values(), _corpus_rows()
-    assert len(rows) == 1094
+    assert len(rows) == 1098
     mismatches = []
     for number, member, expected, template in rows:
         line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)

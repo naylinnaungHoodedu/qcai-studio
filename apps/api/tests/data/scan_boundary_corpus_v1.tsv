@@ -1098,3 +1098,7 @@ docs/urls.md	-	https://h.corp-net.io/9redis://svc:<<alnum32>><<at>>h	a stated li
 docs/urls.md	-	https://h.corp-net.io/x%2Fredis://svc:<<alnum32>><<at>>h	a stated limit: after %2F (no list separator) a scheme run starts with a digit, so no URL of its own
 scripts/env.sh	-	export API_KEY=${A:-<<alnum40>> x}	a stated limit: a substitution default that holds whitespace is not read
 scripts/env.sh	-	export API_KEY=${A:-<<alnum40>>'x'}	a stated limit: a substitution default that holds a quote is not read
+infra/app.yaml	url_credentials	url: https://h.corp-net.io/a%3Bs3://u-1:<<alnum32>><<at>>10.0.0.5/db	a scheme starts a URL after %3B, a URL-encoded list separator, and only that URL holds the password
+src/config.rs	high_entropy_assignment	static API_KEY: &'static<u8> = b"<<alnum40>>";	a lifetime with no space before a < type is read
+src/config.rs	high_entropy_assignment	static API_KEY: &'a(u8, u8) = b"<<alnum40>>";	a lifetime with no space before a ( type is read
+infra/app.yaml	-	api_key: 'abc = "<<alnum40>>"	a lifetime needs a space, [, < or ( after it and then a type, so a quoted word before = is no type annotation
