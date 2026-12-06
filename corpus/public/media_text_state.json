@@ -1,0 +1,62 @@
+{
+  "format": "qcai-media-text-state-v1",
+  "note": "Phase 11 slice 11-B (design E12, PD-103): one row per approved video, by its sha256. transcript is none, author_note or aligned_transcript; a row that is not none names its transcripts/v2/<video sha256>.json by transcript_sha256. Pinned in apps/api/app/services/transcript_contract.py (MEDIA_TEXT_STATE_SHA256): every change is a reviewed code change. No video has a transcript or an author note (Q-10; DI-174).",
+  "videos": {
+    "7202ffc000e552f9f2ef616f9c4c17dc59f8ed9704d7aa7c6facff9a2a262acd": {
+      "item_id": "advanced_programming_and_software_development_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-video",
+      "transcript": "none"
+    },
+    "2c969076258b7e8890d663b9367ed2fac99a9f186a693b4f1d6f820e09411c71": {
+      "item_id": "industry-use-cases",
+      "transcript": "none"
+    },
+    "a4bcc7bbcc7d479eaf484c8e8e403750b3bfe7846708805ece4e9acbb85a5355": {
+      "item_id": "intermediate_quantum_programming_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-video",
+      "transcript": "none"
+    },
+    "c7f7b6fad085f584b7339f444c22ca398a380f5c313cad8e8bd677c33da50c59": {
+      "item_id": "introduction_to_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-video",
+      "transcript": "none"
+    },
+    "26e93bd8eda0091ff657acc1683fa0326ba5687a5ebcea88be84eacf91a91fe6": {
+      "item_id": "module2_routing-graph-shrinking-and-logistics-under-hardware-constraints-video",
+      "transcript": "none"
+    },
+    "0b1692931bff0df4c2e87f587e9c775540ff32cd27ebaf72787f3611f8624738": {
+      "item_id": "module3_quantum-vision-gnn-and-few-shot-hybrid-architectures-video",
+      "transcript": "none"
+    },
+    "8f571fbc2d43adf6ba9e792596411b8396076b09766de2d746a17ac70a6f00da": {
+      "item_id": "module4_expressive-bottlenecks-compression-language-and-explanation-video",
+      "transcript": "none"
+    },
+    "2e1beba533733267c0e7b9dd3eafdaf41f115bd13b29956df9ffd985db189be7": {
+      "item_id": "module6_from-algorithmic-novelty-to-sustainable-hybrid-systems-video",
+      "transcript": "none"
+    },
+    "ca2967923dc9b756346aa4f45e611bbbab50c590b4436f2aef841b4cd9728ba3": {
+      "item_id": "qc_ai_2025_workshop_proceedings_15minutes",
+      "transcript": "none"
+    },
+    "7fc4f38f4b9afd2bde1e592783b06a062f078f2a2fa4b9828d2ab650bcae5ce1": {
+      "item_id": "qc_ai_2026_workshop_proceedings_15minutes",
+      "transcript": "none"
+    },
+    "31310664d882084d20fa5c92c8aea5ffc801d3b4f2fc7511c66b2e524c3e9310": {
+      "item_id": "quantum-computing-and-artificial-intelligence-2025",
+      "transcript": "none"
+    },
+    "554554712fc8f076623bcdc3d3c702f408acf3b20a11c63d27ec413ceab67fd0": {
+      "item_id": "quantum_ai_industry_use_cases_15minutes",
+      "transcript": "none"
+    },
+    "644e7a9507b0c83180d64a0ec916a746ae8a92edea8bb26125d24ad301595dd4": {
+      "item_id": "quantum_finance_programming_and_optimization_for_hardware-constrained_learning_for_quantum_computing_and_artificial_intelligence-video",
+      "transcript": "none"
+    },
+    "8c6c5e060d243be71010f09801530d4588aa2c9913df58cb929b4fc0640ab9d3": {
+      "item_id": "the-hardware-first-imperative-in-quantum-machine-learninghardware-constrained_learning_for_quantum_computing_and_artificial_intelligence_models",
+      "transcript": "none"
+    }
+  }
+}

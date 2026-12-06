@@ -10,6 +10,7 @@ Only the AC-2-5 tests and scripts/calibrate_abstention.py import it; an AST test
 It reproduces the old CourseStore.build chunk loop exactly: colliding chunk ids, video chapter summaries as
 chunks, the authored fallback for lessons with no other chunk, module boosts and substring scoring. The 2026
 video stays bound here, as it was at a257dd11.
+Phase 11 SC-11B-4: one import, one call and this sentence read the frozen chapters from transcripts_legacy_curated.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from app.services.content_assembler import ASSET_TITLE_MAP, DOCUMENT_TITLE_MAP, 
 from app.services.docx_parser import SectionRecord, parse_docx_sections
 from app.services.retrieval_p1 import QUERY_STOPWORDS, SCORE_FLOOR, IndexedChunk, _floor_score, _tokenize
 from app.services.text_utils import truncate_display_excerpt
-from app.services.transcripts import load_video_chapters
+from app.services.transcripts_legacy_curated import load_legacy_chapters
 
 LEGACY_ALGORITHM = "score-floor-p1-v1"
 
@@ -125,7 +126,7 @@ def build_legacy_chunks(settings: Settings, documents: list[Path], videos: list[
         for lesson in _module_lessons(blueprint):
             matched = _match_sections(sections, lesson["section_refs"], lesson.get("document_file"))
             video_asset = next((asset for asset in video_assets if asset.filename == lesson["video_file"]), None)
-            chapters = load_video_chapters(settings.transcripts_dir, video_asset.filename) if video_asset else []
+            chapters = load_legacy_chapters(video_asset.filename) if video_asset else []
             lesson_chunks: list[IndexedChunk] = []
             for section in matched:
                 for index, excerpt in enumerate(splitter.split_text(section.body), start=1):

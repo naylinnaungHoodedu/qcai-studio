@@ -4,7 +4,14 @@ Run: python scripts/validate_corpus.py --check-public-assets   (AC-1-5; task 1.8
      python scripts/validate_corpus.py --check-recall-stop     (plan Phase 2 L, spec conflict 29: no approved document
                                                                  under the p1-floor gate outside development)
      python scripts/validate_corpus.py --check-hashes          (AC-2-6: every manifest hash matches disk)
-     python scripts/validate_corpus.py --check-near-duplicates (AC-2-8; task 2.9: no two bound items are near-duplicates)
+     python scripts/validate_corpus.py --check-transcripts     (Phase 11 E12, AC-11-4: the media-text state file and every
+                                                                 transcripts/v2 file; prints "0 transcript files; alignment
+                                                                 is not evidenced" when there is none)
+     python scripts/validate_corpus.py --check-near-duplicates (AC-2-8; task 2.9: no two bound items are near-duplicates;
+                                                                 Phase 11 E13: neither catalogue the servability predicate
+                                                                 admits, governed or development, holds two near-duplicate
+                                                                 or an unbound video; it builds no store, so what a built
+                                                                 store lists is the store tests' to prove)
 
 --check-hashes accepts a Git LFS pointer's oid as the content hash (CI checks out without LFS) and recomputes
 each item's span count and span-set digest and the corpus_version. --video-hash size checks a pointer by oid and
@@ -126,7 +133,101 @@ def check_near_duplicates(registry: CorpusRegistry, root: Path) -> tuple[list[st
     pairs = near_duplicate_pairs(candidates, package.near_duplicate)
     problems = [f"{pair.a} ~ {pair.b}: {'; '.join(pair.reasons)}" for pair in pairs]
     lines = [f"near-duplicate gate ({package.raw['near_duplicate']['version']}): {len(candidates)} bound public items, {len(pairs)} near-duplicate pair(s)"]
+    for label, catalogue_registry in (("governed", registry), ("development", CorpusRegistry(Settings(
+            enforce_corpus_governance=False, corpus_manifest_path=str(registry.manifest_path))))):
+        names = catalogue_names(catalogue_registry)
+        found = catalogue_problems(catalogue_registry, names, package)
+        problems.extend(f"catalogue ({label}): {problem}" for problem in found)
+        lines.append(f"catalogue invariant ({label}, design E13): {len(names)} servable or lesson-bound video(s), {len(found)} problem(s)")
     return problems, lines
+
+
+EXAMPLE_TRANSCRIPT = "_example.chapter-transcript.json"
+
+
+def check_transcripts(registry: CorpusRegistry, transcripts_dir: Path) -> tuple[list[str], list[str]]:
+    """Phase 11 design E12 (AC-11-4): the state file matches its code pin and holds exactly one row per approved video;
+    every transcripts/v2/<video sha256>.json is named by a row that is not none, has that row's sha256 and passes the
+    contract as that row's kind; no other JSON is in transcripts/ (a stem file of the old shape is refused), the example
+    excepted. Messages name a rule and an item id, never file text; any other exception while a file is parsed or
+    validated is the rule file.unexpected_input (state.unexpected_input for the state file), never a traceback (R75-02)."""
+    from app.services.transcript_contract import (
+        STATE_UNEXPECTED_INPUT,
+        UNEXPECTED_INPUT,
+        TranscriptRejected,
+        parse_state,
+        sha256_hex,
+        state_file_path,
+        state_problems,
+        validate_transcript,
+    )
+    from app.services.transcripts import approved_videos, transcript_path
+
+    problems: list[str] = []
+    lines: list[str] = []
+    try:
+        rows = parse_state(state_file_path().read_bytes())
+    except OSError:
+        return ["state file: unreadable"], lines
+    except TranscriptRejected as exc:
+        return [f"state file: {exc}"], lines
+    except Exception:
+        return [f"state file: {STATE_UNEXPECTED_INPUT}"], lines
+    approved = approved_videos(registry)
+    problems.extend(state_problems(rows, approved))
+    v2 = transcripts_dir / "v2"
+    files = sorted(v2.iterdir()) if v2.is_dir() else []
+    for path in sorted(transcripts_dir.rglob("*")) if transcripts_dir.is_dir() else []:
+        if path.is_file() and path.parent != v2 and path.suffix.lower() == ".json" and path.name != EXAMPLE_TRANSCRIPT:
+            problems.append(f"transcripts: {path.relative_to(transcripts_dir).as_posix()} is not a v2 transcript (refused)")
+    for path in files:
+        stem = path.name[:-5] if path.name.endswith(".json") else None
+        row = rows.get(stem) if stem else None
+        if row is None or row.transcript == "none":
+            problems.append(f"transcripts: v2/{path.name} is named by no state row")
+    for sha, row in sorted(rows.items(), key=lambda pair: pair[1].item_id):
+        if row.transcript == "none":
+            continue
+        path = transcript_path(transcripts_dir, sha)
+        if not path.is_file():
+            problems.append(f"{row.item_id}: state names a {row.transcript} but v2/{sha}.json is missing")
+            continue
+        data = path.read_bytes()
+        if sha256_hex(data) != row.transcript_sha256:
+            problems.append(f"{row.item_id}: v2/{sha}.json differs from its state row's transcript_sha256")
+            continue
+        try:
+            transcript = validate_transcript(data, approved.get(sha))
+        except TranscriptRejected as exc:
+            problems.append(f"{row.item_id}: {exc}")
+            continue
+        except Exception:
+            problems.append(f"{row.item_id}: {UNEXPECTED_INPUT}")
+            continue
+        if transcript.kind != row.transcript:
+            problems.append(f"{row.item_id}: the file is a {transcript.kind}, the state row says {row.transcript}")
+    checked = sum(1 for row in rows.values() if row.transcript != "none")
+    lines.append(f"media-text state: {len(rows)} row(s) for {len(approved)} approved video(s); pin and rows checked")
+    lines.append("0 transcript files; alignment is not evidenced" if not files and not checked
+                 else f"{len(files)} transcript file(s), {checked} named by the state file")
+    return problems, lines
+
+
+def catalogue_names(registry: CorpusRegistry) -> list[str]:
+    """Every video a build with this registry could list, serve or bind (any asset source): the application's videos the
+    registry may serve (is_servable_asset), then the lessons' primary and companion videos it may serve, each once."""
+    from app.services.content_assembler import MODULE_BLUEPRINTS, _module_lessons
+
+    bound = [name for blueprint in MODULE_BLUEPRINTS for lesson in _module_lessons(blueprint)
+             for name in [lesson.get("video_file"), *lesson.get("companion_video_files", [])] if name]
+    return [name for name in dict.fromkeys([*ALL_VIDEO_NAMES, *bound]) if registry.is_servable_asset(name)]
+
+
+def catalogue_problems(registry: CorpusRegistry, names: list[str], package) -> list[str]:
+    from app.core.near_duplicates import catalogue_candidates, catalogue_duplicates, unbound_item_ids
+
+    return catalogue_duplicates(catalogue_candidates(names, registry, registry.settings), package.near_duplicate,
+                                unbound_item_ids(registry, names))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -137,7 +238,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Require every approved asset to have a reviewed license-register row (AC-1-5; task 1.8).",
     )
     parser.add_argument("--check-hashes", action="store_true", help="every manifest hash matches disk (AC-2-6)")
-    parser.add_argument("--check-near-duplicates", action="store_true", help="the fingerprint gate (AC-2-8, task 2.9)")
+    parser.add_argument("--check-transcripts", action="store_true",
+                        help="the media-text state file and the v2 transcripts (Phase 11 design E12, AC-11-4)")
+    parser.add_argument("--check-near-duplicates", action="store_true",
+                        help="the fingerprint gate (AC-2-8, task 2.9) and the catalogue invariant (Phase 11 design E13, AC-11-4)")
     parser.add_argument(
         "--check-recall-stop",
         action="store_true",
@@ -186,6 +290,13 @@ def main(argv: list[str] | None = None) -> int:
         if problems:
             failed = True
             print("Near-duplicate bound items (task 2.9):\n" + "\n".join(f"- {problem}" for problem in problems), file=sys.stderr)
+    if args.check_transcripts:
+        problems, lines = check_transcripts(registry, args.root.resolve() / "transcripts")
+        for line in lines:
+            print(line)
+        if problems:
+            failed = True
+            print("Transcripts are not valid (Phase 11 E12):\n" + "\n".join(f"- {problem}" for problem in problems), file=sys.stderr)
     if args.check_recall_stop:
         # Approving a document while the gate outside development is p1-floor lowers recall@5 (spec conflict 29).
         # The gate is the one these settings resolve (RETRIEVAL_GATE, else the production default p1-floor); the

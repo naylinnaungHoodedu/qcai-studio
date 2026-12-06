@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-06T08:57:59+00:00",
- "commit": "eb97fce4c06ad12c8144006b27e8be0afea89f8a",
+ "created_at": "2026-12-05T17:54:36+00:00",
+ "commit": "20714b9b35bea3abaa9fa8938d7fe84cac4ca276",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.036,
-   "panel": 7.444
+   "gateway_call": 0.041,
+   "panel": 7.152
   }
  },
  "result": "pass",
@@ -238,7 +238,7 @@
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "7aabb5cc60e255c9bdd72d6b8bb93ac9597c2195972f38ce3a52ce1ff503fe9a",
    "apps/api/app/core/config_package.py": "9d704d326f9677dff11c7274454563dd011b2e648abcdcde9651dd412b0add69",
-   "apps/api/app/core/corpus_governance.py": "efc27f39759a6b1a844d89b40274117f87b98ec900e70c2ef56abc01dba0533e",
+   "apps/api/app/core/corpus_governance.py": "28f151681f235861008a8265b648d90d25a0fe53bc660784a08810841ffdab73",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
@@ -265,10 +265,10 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/schemas.py": "9c0379c1f79eaa499d42664fb2431b782c789c7fb32054985d74d51c6e1ceb8e",
+   "apps/api/app/schemas.py": "b28bc992d26ae8c605c4a4d7c1018e4af01014dd9de906bfffc7f1484940773e",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
-   "apps/api/app/services/content_assembler.py": "ad2c7c8650b082fd0d74ca452a0a276ebcdcb3f3b24af6b0b135192b654c307c",
+   "apps/api/app/services/content_assembler.py": "8c6450317f9013ec65e7f32dbb30c3fcd425e1decdbf2be2a22509fdb2957881",
    "apps/api/app/services/course_readings.py": "1029f6ddb1cd67dbed171c1b3a6a285df5059a03412d7298bcbc47e53b209714",
    "apps/api/app/services/docx_parser.py": "c0b549050d0381f0bf14a26052fa66d082e9d470ca284b35e9529ed872274bd1",
    "apps/api/app/services/ehmf/__init__.py": "e82e8b2e8fdc9423bc7d1deb3cf12aeadd002ae24a20a560975ecd7f29c940bd",
@@ -295,7 +295,9 @@
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
    "apps/api/app/services/spans.py": "29a60dfa4549b1d29b2b59b836cfe26bf84ec61b8d8252ca3001eb0431c4225e",
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
-   "apps/api/app/services/transcripts.py": "1a55f3f5b7e0ce0b9f74999691b50fa3ebb9aeb63bc1051f2bc16b334bd8f053",
+   "apps/api/app/services/transcript_contract.py": "f6e9ef793c9b878d7a6d121c53310f199c4912481a6754fae0ecf40d2b953f28",
+   "apps/api/app/services/transcripts.py": "70e4f4ff833386a9aa13746147ddeeffc65a862e19ec39aa2afc9aaad922022f",
+   "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
@@ -340,6 +342,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "edad061e52c3ae5046ab8cc85f4af2b338a04683ddef21c2488d7756a94cbb69"
+  "sha256": "0ddb098211c6b7ea145e7894e7cac20a23c62b46d31f166e14cf4b20197c5b7c"
  }
 }

@@ -918,7 +918,9 @@ def test_ac_2_8_the_2026_video_stays_unbound_even_when_approved(tmp_path):
 
     registry = CorpusRegistry(settings_for("governed_empty", manifest=edited_manifest(tmp_path, approve_2026)))
     assert registry.is_public_asset(VIDEO_2026) is False and registry.is_bound(VIDEO_2026) is False
-    assert get_corpus_registry(Settings()).is_public_asset(VIDEO_2026) is True  # development still lists and serves it
+    # Development keeps it public in the AC-2-5 sense (served(), is_public_asset); since Phase 11 E13 it is neither listed
+    # nor served there either (is_servable_asset, test_phase11_catalogue.py).
+    assert get_corpus_registry(Settings()).is_public_asset(VIDEO_2026) is True
 
 
 # ======================================================================================================== AC-2-9

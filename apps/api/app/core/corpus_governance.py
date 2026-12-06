@@ -358,6 +358,12 @@ class CorpusRegistry:
             return True
         return any(filename in item.asset_filenames for item in self.approved_items)
 
+    def is_servable_asset(self, filename: str) -> bool:
+        """May the asset routes serve or list this file (Phase 11 design E13, AC-11-4; PD-105): public as is_public_asset
+        says AND bound, in every mode. An unbound item (Q-10: the 2026 video) is unservable with enforcement on or off.
+        is_public_asset and served() keep their meaning: they feed the AC-2-5 baseline and the calibration record."""
+        return self.is_bound(filename) and self.is_public_asset(filename)
+
     def is_indexable(self, filename: str) -> bool:
         """May this file feed lessons, the index and quotations: public, bound and on the public plane."""
         return self.is_public_asset(filename) and self.is_bound(filename) and not self.is_private_plane(filename)
@@ -446,7 +452,9 @@ class CorpusRegistry:
             raise CorpusGovernanceError("No reviewed public corpus manifest is available.")
 
     def require_public_asset(self, filename: str) -> None:
-        if self.is_public_asset(filename):
+        """The asset routes' check, before any file is read: a file that is not servable (unapproved, private-plane or
+        unbound; is_servable_asset) is the "not approved" 404, under ASSET_SOURCE=checkout and mount alike."""
+        if self.is_servable_asset(filename):
             return
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source asset is not approved for public service.")
 
