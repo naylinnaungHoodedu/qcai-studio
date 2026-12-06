@@ -255,6 +255,7 @@ Each item gives the conflict and the resolution this spec implements. Every reso
 15. **AC-2-5 baseline [R29].**
     - The plan's baseline is "the pre-migration commit in the same CI run". CI checks out with `fetch-depth: 1`, so `a257dd11` is not available in the run.
     - **Resolution:** the baseline is a frozen verbatim copy of the `a257dd11` search, run in the same test and calibration run. A snapshot recorded from the unmodified code proves its fidelity (test 15).
+    - **Phase 11 exception (SC-11B-4, slice 11-B).** The frozen copy reads its video chapters from `services/transcripts_legacy_curated.py` (`load_legacy_chapters`), the frozen move of the 65 curated outlines, instead of `services/transcripts.py`: one import, one call and one header sentence changed; the chapter data, the search and the snapshot are unchanged (`test_phase11_transcripts.py::test_the_frozen_search_differs_only_by_the_recorded_import_call_and_header`).
 16. **AC-2-7 passage scans.**
     - These need salted fingerprints from the private plane (D-14 is open).
     - Public CI proves the path scans only, and its report says `passage_scan.status: "not_run"` and `ac_2_7.status: "partial"`. AC-2-7 is therefore **partially met (path half only)** and may not be cited as passed.
@@ -269,7 +270,7 @@ Each item gives the conflict and the resolution this spec implements. Every reso
     - The unbound 2026 video's chapters disappear because its lesson no longer binds that video.
 20. **Unbound items in development.**
     - "CourseStore must not bind an unbound item to any lesson" (D8) is enforced in every mode, including `lesson.video_asset`, `lesson.chapters` and `lesson.source_assets` [R11].
-    - The development overview and `/source-assets` still list and serve the 2026 file, as today, so the dev-only tests stay unchanged.
+    - Until Phase 11 slice 11-B the development overview and `/source-assets` still listed and served the 2026 file. Since 11-B (design E13, PD-105) an unbound item is neither listed nor served in any mode (`CorpusRegistry.is_servable_asset`); `served()` and `is_public_asset`, the AC-2-5 inputs, are unchanged.
     - Governed builds never serve an unbound item, even if it is approved.
 21. **Span registration and D-31.**
     - Jobs register text-free span identity for public-plane items present on disk, approved or not; legacy matching needs it.
@@ -1240,7 +1241,7 @@ def legacy_search(chunks: list[IndexedChunk], query: str, lesson_slug: str | Non
                   *, score_floor: int = SCORE_FLOOR) -> list[LegacyResult]
 ```
 - `build_legacy_chunks` reproduces the old `CourseStore.build` chunk loop exactly: `_load_sections`, `_match_sections`, `_build_chunks` with video chapters, the authored fallback and module boosts. The 2026 video stays bound, as at `a257dd11`.
-- It imports P1 helpers from `retrieval_p1`, plus blueprint helpers, the parser, `load_video_chapters`, `source_asset_id` and `text_utils`.
+- It imports P1 helpers from `retrieval_p1`, plus blueprint helpers, the parser, `load_legacy_chapters` (Phase 11 SC-11B-4; `load_video_chapters` until slice 11-B), `source_asset_id` and `text_utils`.
 
 ### 4.13 MOD `apps/api/app/services/content_assembler.py`
 **Moves and re-exports.** P1 helpers move to `retrieval_p1` and are re-exported. `_build_chunks` and `_build_authored_lesson_chunks` move to the frozen module. `DOCUMENT_TITLE_MAP`, `ASSET_TITLE_MAP`, `MODULE_BLUEPRINTS`, `_lesson_blueprint`, `_module_lessons` and `_format_timestamp` stay.
