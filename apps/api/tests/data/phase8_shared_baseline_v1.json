@@ -5919,7 +5919,8 @@
       "_wire_frames_until": "6de5ed362939ec3656b7688250c87d2688b19a588458183c17a9d4668959fa51",
       "_wire_close_of": "032237be8413fb226694739661fa3f2fa60aaabffe99985a9c61d12d7aea0706",
       "test_on_the_wire_a_match_with_a_player_whose_own_close_is_still_open_is_void": "4f7c8517ec04f2636c3f3bc66532f98e0c4d91486faaad35511e7aee9654763d",
-      "test_on_the_wire_a_server_shutdown_rates_no_match_it_interrupts": "29307ccf65e2b334fa5667b1065c441bb5b41d771c160ad7890c329b0bb107b7"
+      "test_on_the_wire_a_server_shutdown_rates_no_match_it_interrupts": "29307ccf65e2b334fa5667b1065c441bb5b41d771c160ad7890c329b0bb107b7",
+      "test_the_closes_a_connect_starts_have_begun_when_it_returns": "a71c58ebfc21696eaddfe7d1f1a36471be6b4ce0f6bc64c777d3ea8893581cbb"
     },
     "apps/frontend/tests/arena-socket.integration.test.ts": {
       "module setup": "0eea7cdf98409f57e3b32679ba5f798729be3dc10f6b429d25cf982c90c2a005",
