@@ -275,8 +275,8 @@ class ArenaMatch:
     current_answer_times: dict[str, float] = field(default_factory=dict)
     round_started_at: float = 0.0
     round_task: asyncio.Task | None = None
-    # The match's challenge frames, and the players a send of one has reached. A match that ends by a leave before a
-    # challenge has reached every human in it is void (see ArenaService._finish_match).
+    # The match's challenge frames, and the players a send of one has reached. A ranked match that ends, by a leave or
+    # after its last round, before a challenge has reached every human in it is void (see ArenaService._finish_match).
     challenge_frames: list[dict[str, Any]] = field(default_factory=list)
     challenged: set[str] = field(default_factory=set)
     # Players whose 1012 leave is held (see ArenaService.disconnect), each with the task that ends the hold.
@@ -889,15 +889,20 @@ class ArenaService:
             if interrupted:
                 # The server interrupted the match (see disconnect): it is dropped, and nobody is rated.
                 return
-            void = forfeit_player_id is not None and not self._is_rated(match)
+            # A ranked match rates its two players against each other, so however it ends, by a leave or after its last
+            # round, it is rated only once a challenge of it has reached both.
+            void = match.mode == "ranked" and not self._is_rated(match)
             if void:
-                # The match ended by a leave before a challenge reached every human in it. Nothing is persisted, and each
-                # other human with a socket goes back to the front of the queue, with a fresh queue status.
+                # Nothing is persisted. Each other human with a socket is queued again, with a fresh queue status: one the
+                # match reached at the front, one it never reached (a socket still taking its first challenge, say) at
+                # the back, so a player waiting meanwhile is matched first with one the match reached.
                 survivors = [
                     player_id for player_id, player in match.players.items()
                     if not player.is_bot and player_id != forfeit_player_id and player_id in self._connections
                 ]
-                self._waiting_player_ids.extendleft(reversed(survivors))
+                reached = [player_id for player_id in survivors if player_id in match.challenged]
+                self._waiting_player_ids.extendleft(reversed(reached))
+                self._waiting_player_ids.extend(player_id for player_id in survivors if player_id not in reached)
                 self._prune_wait_queue()
                 rematch = self._match_waiting_players()
                 if rematch is not None:
