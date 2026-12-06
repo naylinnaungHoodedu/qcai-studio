@@ -7,6 +7,8 @@ import { mediaDisclosure } from "@/lib/media-disclosure";
 import { mediaTextView } from "@/lib/media-text";
 import { SourceAsset, VideoChapter } from "@/lib/types";
 
+import { VideoStatusSlot, type VideoStreamMessage, type VideoStreamState } from "./video-status-slot";
+
 function formatTimestamp(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
@@ -28,12 +30,12 @@ export function VideoPanel({
   const labelId = useId();
   const [activeChapterId, setActiveChapterId] = useState(chapters[0]?.id ?? "");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [streamState, setStreamState] = useState<"preparing" | "ready" | "error">("preparing");
-  const [streamMessage, setStreamMessage] = useState("Loading the lesson video…");
+  const [streamState, setStreamState] = useState<VideoStreamState>("preparing");
+  // Plan C7: a key of VIDEO_STREAM_MESSAGES, never a literal text (video-status-slot.tsx).
+  const [streamMessage, setStreamMessage] = useState<VideoStreamMessage>("preparing");
   const [refreshToken, setRefreshToken] = useState(0);
   const resolvedVideoUrl =
     videoAsset?.download_url != null ? `${getClientApiBaseUrl()}${videoAsset.download_url}` : null;
-  const showStreamRecoveryControls = streamState !== "ready";
   // Phase 11 slice 11-B (design E12, SC-11B-18): times, excerpts and seek only for validated chapters (lib/media-text.ts).
   const view = mediaTextView(videoAsset?.transcript_state, chapters);
   const seek = view.seek;
@@ -70,7 +72,7 @@ export function VideoPanel({
     async function bootstrapStream() {
       setVideoUrl(null);
       setStreamState("preparing");
-      setStreamMessage("Loading the lesson video…");
+      setStreamMessage("preparing");
 
       try {
         const response = await fetch(streamUrl, {
@@ -89,15 +91,13 @@ export function VideoPanel({
         }
         setVideoUrl(streamUrl);
         setStreamState("ready");
-        setStreamMessage("Video ready to play. If it stalls, retry.");
+        setStreamMessage("ready");
       } catch {
         if (cancelled) {
           return;
         }
         setStreamState("error");
-        setStreamMessage(
-          "We couldn't load the video here. You can retry or open it directly, or keep going: the lesson text below is available now.",
-        );
+        setStreamMessage("loadError");
       }
     }
 
@@ -152,45 +152,31 @@ export function VideoPanel({
       ) : null}
       <div className={hasChapters ? "video-panel-grid" : "stack"}>
         <div className="stack">
-          {showStreamRecoveryControls ? (
-            <div className={`video-status-banner ${streamState}`}>
-              <p className="eyebrow">Stream status</p>
-              <p>{streamMessage}</p>
-              <div className="button-row">
-                <button
-                  className="secondary-button"
-                  onClick={() => setRefreshToken((current) => current + 1)}
-                  type="button"
-                >
-                  Retry stream
-                </button>
-                <a className="secondary-button" href={resolvedVideoUrl} rel="noreferrer" target="_blank">
-                  Open direct asset
-                </a>
-              </div>
-            </div>
-          ) : (
-            <div className="video-ready-indicator" role="status" aria-live="polite">
-              <span className="status-pill completed">Stream ready</span>
-            </div>
-          )}
+          <VideoStatusSlot
+            assetUrl={resolvedVideoUrl}
+            message={streamMessage}
+            onRetry={() => setRefreshToken((current) => current + 1)}
+            state={streamState}
+          />
+          {/* Plan C7: width and height give the box its 16:9 ratio before the metadata loads (.lesson-video). */}
           <video
             aria-describedby={disclosure ? labelId : undefined}
             aria-label={`${eyebrow}: ${videoAsset.title}`}
             className="lesson-video"
             controls
+            height={720}
             onError={() => {
               setStreamState("error");
-              setStreamMessage(
-                "The video ran into a playback problem. Retry, open it directly, or keep going with the lesson text below.",
-              );
+              setStreamMessage("playbackError");
             }}
             onLoadedData={() => {
               setStreamState("ready");
+              setStreamMessage("ready");
             }}
             playsInline
             preload="metadata"
             ref={videoRef}
+            width={1280}
           >
             {videoUrl ? <source src={videoUrl} type="video/mp4" /> : null}
           </video>

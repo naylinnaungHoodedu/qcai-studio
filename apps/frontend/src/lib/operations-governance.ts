@@ -116,6 +116,11 @@ export const BROWSER_CHECKS_IN_CI = {
       mode: null,
       detail: "The web-vitals check: each sample reaches the API with the build id, the route template and the load's form factor.",
     },
+    {
+      script: "test:layout",
+      mode: null,
+      detail: "The layout check on the lesson page: the video's status keeps one height in all three states, and no layout shift moves the video.",
+    },
     { script: "test:axe", mode: null, detail: "axe-core on every served route in both themes and at phone and desktop width, and the named states." },
     { script: "test:keyboard", mode: null, detail: "A scripted keyboard walk. It is not a person's keyboard record." },
   ],

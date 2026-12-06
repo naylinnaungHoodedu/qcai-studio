@@ -11,13 +11,17 @@ import {
   checkRendered,
   DROPPED_NAVIGATION_TYPES,
   expectedFlowSteps,
+  expectedLayoutCells,
   FLOW_STEPS,
   FOCUS_WITHIN_DEPTH,
   focusWithinIndicator,
   inDigestScope,
   judgeFlow,
   judgeKeyboardWalk,
+  judgeLayoutCheck,
   judgeMetrics,
+  LAYOUT_ROOT_FONTS,
+  LAYOUT_WIDTHS,
   judgeVitalsCheck,
   median,
   MODAL_STEPS,
@@ -27,11 +31,13 @@ import {
   recordHeader,
   requireLocalBase,
   routeListProblems,
+  SLOT_HEIGHT_TOLERANCE,
   sourceDigest,
   STRICT_VITAL_FIELDS,
   summarizeAxe,
   summarizeLighthouse,
   takeFlag,
+  VIDEO_STATES,
   VITALS_DOCUMENTS,
   writeReport,
 } from "../scripts/audit-lib.mjs";
@@ -363,7 +369,9 @@ test("declared versions equal the lock and are exact", () => {
 // --- Plan C2: the runners ----------------------------------------------------------------------------------------------
 
 const SCRIPTS = resolve(FRONTEND, "scripts");
-const RUNNERS = ["run-axe-audit.mjs", "run-lighthouse-audit.mjs", "run-lighthouse-flow.mjs", "run-keyboard-walk.mjs", "run-vitals-check.mjs"];
+const RUNNERS = [
+  "run-axe-audit.mjs", "run-lighthouse-audit.mjs", "run-lighthouse-flow.mjs", "run-keyboard-walk.mjs", "run-vitals-check.mjs", "run-layout-check.mjs",
+];
 const BROWSER_FILES = ["audit-browser.mjs", ...RUNNERS];
 
 // Read with LF line ends, as the runner checks them on any checkout (a Windows checkout may hold CRLF).
@@ -851,4 +859,102 @@ test("the vitals runner opens both documents at phone width, simulates hide and 
   assert.match(source, /a scripted check is never AC-11-1 evidence/);
   // Samples reach the CI API; the check intercepts nothing.
   assert.doesNotMatch(source, /setRequestInterception|request\.respond|request\.abort/);
+});
+
+// --- Plan C7: the layout check of the lesson video's status slot -------------------------------------------------------
+
+type LayoutCell = {
+  width: number; rootFont: string; state: string; rendered: { ok: boolean; problems: string[] }; stateReached: boolean;
+  slotHeight: number | null; rootFontPx: number; shifts: { value: number; sources: { node: string | null; videoOrSlot: boolean }[] }[];
+};
+
+function layoutCells(change: (cell: LayoutCell) => LayoutCell = (cell) => cell): LayoutCell[] {
+  return expectedLayoutCells().map((expected: { width: number; rootFont: string; state: string }) =>
+    change({
+      ...expected,
+      rendered: { ok: true, problems: [] },
+      stateReached: true,
+      slotHeight: expected.rootFont === "200%" ? 260 : 130,
+      rootFontPx: expected.rootFont === "200%" ? 32 : 16,
+      shifts: [{ value: 0.001, sources: [{ node: "footer.site-footer", videoOrSlot: false }] }],
+    }),
+  );
+}
+
+test("the layout check needs every video state at four widths and two root fonts, one slot height each, and no shift of the video", () => {
+  assert.deepEqual([...LAYOUT_WIDTHS], [320, 360, 390, 1280]);
+  assert.deepEqual([...LAYOUT_ROOT_FONTS], ["100%", "200%"]);
+  assert.deepEqual([...VIDEO_STATES], ["preparing", "ready", "error"]);
+  assert.equal(expectedLayoutCells().length, 24);
+  assert.ok(SLOT_HEIGHT_TOLERANCE > 0 && SLOT_HEIGHT_TOLERANCE < 0.1);
+  // A shift elsewhere on the page is recorded, not judged here (the lab CLS is Lighthouse's).
+  assert.deepEqual(judgeLayoutCheck(layoutCells()), { ok: true, failures: [] });
+  const cases: [string, LayoutCell[], RegExp][] = [
+    ["a missing cell", layoutCells().slice(1), /^320 px, root font 100%, preparing: missing$/],
+    ["no slot", layoutCells((cell) => (cell.state === "error" && cell.width === 360 ? { ...cell, slotHeight: null } : cell)), /360 px, root font 100%, error: no video status slot/],
+    ["a page that did not render", layoutCells((cell) => (cell.width === 390 && cell.rootFont === "100%" && cell.state === "ready" ? { ...cell, rendered: { ok: false, problems: ["status 500"] } } : cell)), /390 px, root font 100%, ready: the page did not render \(status 500\)/],
+    ["a state never reached", layoutCells((cell) => (cell.width === 1280 && cell.state === "error" && cell.rootFont === "100%" ? { ...cell, stateReached: false } : cell)), /1280 px, root font 100%, error: the video never reached the state/],
+    ["a root font not applied", layoutCells((cell) => (cell.rootFont === "200%" && cell.width === 320 && cell.state === "ready" ? { ...cell, rootFontPx: 16 } : cell)), /320 px, root font 200%, ready: the root font is 16 px, not 32 px/],
+    ["a taller ready slot", layoutCells((cell) => (cell.width === 360 && cell.rootFont === "200%" && cell.state === "ready" ? { ...cell, slotHeight: 259.9 } : cell)), /^360 px, root font 200%: the slot's height differs between states \(260, 259\.9, 260 px\)$/],
+    ["a shift that moves the video", layoutCells((cell) => (cell.width === 1280 && cell.rootFont === "100%" && cell.state === "ready" ? { ...cell, shifts: [{ value: 0.04, sources: [{ node: "video.lesson-video", videoOrSlot: true }] }] } : cell)), /1280 px, root font 100%, ready: a layout shift of 0\.04 moved the video or its status slot/],
+  ];
+  for (const [name, cells, message] of cases) {
+    const verdict = judgeLayoutCheck(cells);
+    assert.equal(verdict.ok, false, name);
+    assert.ok(verdict.failures.some((failure: string) => message.test(failure)), `${name}: ${verdict.failures.join(" | ")}`);
+  }
+  // A difference inside the rounding tolerance is one height.
+  const rounded = layoutCells((cell) => (cell.state === "error" ? { ...cell, slotHeight: (cell.slotHeight ?? 0) + SLOT_HEIGHT_TOLERANCE / 2 } : cell));
+  assert.equal(judgeLayoutCheck(rounded).ok, true);
+});
+
+test("the layout runner forces the video's states, opens each width on its preset at each root font, and records what it does not cover", () => {
+  assert.equal(JSON.parse(readFileSync(resolve(FRONTEND, "package.json"), "utf8")).scripts["test:layout"], "node ./scripts/run-layout-check.mjs");
+  const source = scriptSource("run-layout-check.mjs");
+  assert.match(source, /^const LAYOUT_ROUTE = "\/lessons\/\[slug\]";$/m);
+  assert.match(source, /for \(const expected of expectedLayoutCells\(\)\) \{/);
+  assert.match(source, /viewport: expected\.width < PHONE_BELOW \? "phone" : "desktop",\n\s+width: expected\.width,\n\s+rootFontSize: expected\.rootFont === "100%" \? undefined : expected\.rootFont,\n\s+handlers: \[videoHandler\(expected\.state, released\)\],/);
+  assert.match(source, /^const PHONE_BELOW = 768;$/m);
+  assert.match(source, /\.waitForSelector\(`\.video-status-slot\.\$\{expected\.state\}`, \{ timeout: 20000 \}\)/);
+  // A shift is reported only inside the viewport: the slot, still preparing, is scrolled to the middle of the view
+  // first, and only then is the held answer released, so the change of state happens in view.
+  const order = [
+    '.waitForSelector(".video-status-slot.preparing", { timeout: 20000 })',
+    '.then((slot) => slot.evaluate((element) => element.scrollIntoView({ block: "center" })))',
+    "await pause(QUIET_MS);\n    release();",
+    "const stateReached = inView && await opened.page",
+    ".waitForSelector(`.video-status-slot.${expected.state}`",
+    "...(await measure(opened.page))",
+  ];
+  const at = order.map((part) => source.indexOf(part));
+  assert.ok(at.every((index) => index > 0), order.filter((_, index) => at[index] < 0).join(" | "));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "scroll into view, then release, then wait for the state, then measure");
+  assert.equal(source.split("release();").length - 1, 1, "the answer is released once, after the scroll");
+  assert.match(source, /return \{ \.\.\.expected, rendered, inView, stateReached, \.\.\.\(await measure\(opened\.page\)\) \};/);
+  // Every shift since the navigation began, each source marked when it is the video, the slot or inside the slot.
+  assert.match(source, /observer\.observe\(\{ type: "layout-shift", buffered: true \}\);/);
+  assert.match(source, /videoOrSlot: node\.matches\("video\.lesson-video"\) \|\| Boolean\(node\.closest\("\.video-status-slot"\)\),/);
+  assert.match(source, /slotHeight: slot \? slot\.getBoundingClientRect\(\)\.height : null,/);
+  assert.match(source, /const summary = judgeLayoutCheck\(cells\);/);
+  assert.match(source, /writeReport\(options\.out, "layout-check\.json", record\)/);
+  assert.match(source, /a real video: the three states are forced by interception/);
+  assert.match(source, /a scripted check is never AC-11-1 evidence/);
+  // The axe states wait for the same slot.
+  const browser = scriptSource("audit-browser.mjs");
+  for (const state of VIDEO_STATES) {
+    assert.ok(browser.includes(`await page.waitForSelector(".video-status-slot.${state}", { timeout: 20000 });`), state);
+  }
+  // openCell takes a width on top of the preset, and sets a root font on <html> through the CSSOM (the CSP is untouched).
+  assert.match(browser, /await page\.setViewport\(\{ \.\.\.VIEWPORTS\[viewport\], \.\.\.\(width \? \{ width \} : \{\}\) \}\);/);
+  assert.match(browser, /document\.documentElement\.style\.fontSize = size;/);
+  assert.doesNotMatch(browser, /createElement\("style"\)|<style|insertAdjacentHTML/);
+  // With a release promise, every answer that ends "preparing" (the 206 probe, the 503) waits for it; without one, the
+  // axe states answer at once as before. The interception listener answers a deferred action when it settles.
+  assert.match(browser, /export function videoHandler\(mode, release = null\) \{/);
+  assert.match(browser, /const answer = \(respond\) => \(release \? \{ deferred: release\.then\(\(\) => respond\) \} : \{ respond \}\);/);
+  const handler = browser.slice(browser.indexOf("export function videoHandler"), browser.indexOf("export function handlersForState"));
+  assert.equal(handler.split("return answer(").length - 1, 2, "the 503 and the 206 both go through answer()");
+  assert.doesNotMatch(handler, /return \{ respond/);
+  assert.match(browser, /\} else if \(action\.deferred\) \{\n\s+void action\.deferred\.then\(\(respond\) => request\.respond\(respond\)\)\.catch\(\(\) => undefined\);/);
+  assert.match(browser, /return \[videoHandler\(state\.video\)\];/);
 });

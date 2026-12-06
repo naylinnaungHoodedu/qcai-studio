@@ -15,7 +15,8 @@
     "test:axe": "node ./scripts/run-axe-audit.mjs",
     "test:flow": "node ./scripts/run-lighthouse-flow.mjs",
     "test:keyboard": "node ./scripts/run-keyboard-walk.mjs",
-    "test:vitals": "node ./scripts/run-vitals-check.mjs"
+    "test:vitals": "node ./scripts/run-vitals-check.mjs",
+    "test:layout": "node ./scripts/run-layout-check.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.95.2",

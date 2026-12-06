@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 
+import { ListPlaceholder } from "@/components/page-state";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { askQuestion, fetchQAHistory, postAnalyticsEvent } from "@/lib/api";
 import { QAHistoryItem, QAResponse } from "@/lib/types";
@@ -132,7 +133,7 @@ export function QAPanel({
               <h3>Your last 5 questions</h3>
             </div>
           </div>
-          {historyQuery.isLoading ? <p className="muted">Loading recent questions...</p> : null}
+          {historyQuery.isLoading ? <ListPlaceholder label="Loading recent questions..." /> : null}
           {historyQuery.isError ? (
             <p className="muted">{toErrorMessage(historyQuery.error, "Could not load recent questions.")}</p>
           ) : null}

@@ -780,3 +780,74 @@ export function judgeVitalsCheck(documents, { commit, route, formFactor }) {
   }
   return { ok: failures.length === 0, failures };
 }
+
+// --- The layout check (plan C7; design E7; F12) -------------------------------------------------------------------------
+
+// The lesson video's status slot is measured in its three states, at three phone widths and one desktop width, each at
+// the browser's default root font and at twice it. The slot's height must be the same in every state of a width and
+// font, and no layout shift may move the video or its slot.
+export const LAYOUT_WIDTHS = Object.freeze([320, 360, 390, 1280]);
+export const LAYOUT_ROOT_FONTS = Object.freeze(["100%", "200%"]);
+export const VIDEO_STATES = Object.freeze(["preparing", "ready", "error"]);
+// Heights within this many CSS pixels are equal (layout rounds to 1/64 px).
+export const SLOT_HEIGHT_TOLERANCE = 0.05;
+
+export function expectedLayoutCells() {
+  return LAYOUT_WIDTHS.flatMap((width) =>
+    LAYOUT_ROOT_FONTS.flatMap((rootFont) => VIDEO_STATES.map((state) => ({ width, rootFont, state }))),
+  );
+}
+
+function layoutCellKey(cell) {
+  return `${cell.width} px, root font ${cell.rootFont}, ${cell.state}`;
+}
+
+/**
+ * Judges the layout check's cells. A cell fails when it is missing, did not render, did not reach its state, has no
+ * slot, did not apply its root font (16 px at 100%), or holds a layout shift with the video or the slot among its
+ * sources; a width and font fail when their states' slot heights differ.
+ * @param {any[]} cells
+ */
+export function judgeLayoutCheck(cells) {
+  const failures = [];
+  const found = new Map((cells ?? []).map((cell) => [layoutCellKey(cell), cell]));
+  for (const expected of expectedLayoutCells()) {
+    const key = layoutCellKey(expected);
+    const cell = found.get(key);
+    if (!cell) {
+      failures.push(`${key}: missing`);
+      continue;
+    }
+    if (!cell.rendered?.ok) {
+      failures.push(`${key}: the page did not render (${(cell.rendered?.problems ?? []).join("; ")})`);
+      continue;
+    }
+    if (!cell.stateReached) {
+      failures.push(`${key}: the video never reached the state`);
+      continue;
+    }
+    if (typeof cell.slotHeight !== "number" || !(cell.slotHeight > 0)) {
+      failures.push(`${key}: no video status slot`);
+    }
+    const percent = Number.parseFloat(expected.rootFont);
+    if (cell.rootFontPx !== (16 * percent) / 100) {
+      failures.push(`${key}: the root font is ${cell.rootFontPx} px, not ${(16 * percent) / 100} px`);
+    }
+    for (const shift of cell.shifts ?? []) {
+      if ((shift.sources ?? []).some((source) => source.videoOrSlot)) {
+        failures.push(`${key}: a layout shift of ${shift.value} moved the video or its status slot`);
+      }
+    }
+  }
+  for (const width of LAYOUT_WIDTHS) {
+    for (const rootFont of LAYOUT_ROOT_FONTS) {
+      const heights = VIDEO_STATES.map((state) => found.get(layoutCellKey({ width, rootFont, state }))?.slotHeight).filter(
+        (height) => typeof height === "number",
+      );
+      if (heights.length > 1 && Math.max(...heights) - Math.min(...heights) > SLOT_HEIGHT_TOLERANCE) {
+        failures.push(`${width} px, root font ${rootFont}: the slot's height differs between states (${heights.join(", ")} px)`);
+      }
+    }
+  }
+  return { ok: failures.length === 0, failures };
+}

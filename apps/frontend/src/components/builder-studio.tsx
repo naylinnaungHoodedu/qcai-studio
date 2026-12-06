@@ -11,6 +11,7 @@ import {
   shareBuilderScenario,
   submitBuilderScenario,
 } from "@/lib/api";
+import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
 import {
   formatBuilderFeedAuthorLabel,
@@ -260,6 +261,7 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-scenario-list">
+            {scenariosQuery.isLoading ? <ListPlaceholder label="Loading scenarios..." /> : null}
             {scenarios.map((scenario) => (
               <button
                 className={cx(
@@ -537,12 +539,13 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-badge-row">
+            {profileQuery.isLoading ? <ListPlaceholder label="Loading badges..." /> : null}
             {(profileQuery.data?.badges ?? []).map((badge) => (
               <span className="status-pill completed" key={badge}>
                 {badge}
               </span>
             ))}
-            {!profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
+            {!profileQuery.isLoading && !profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
           </div>
         </section>
 
@@ -558,6 +561,7 @@ export function BuilderStudio({
             fictional personas used for seeded examples.
           </p>
           <div className="stack">
+            {feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}
             {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
               <article className="citation-card" key={item.id}>
                 <strong>{item.scenario_title}</strong>
@@ -568,7 +572,7 @@ export function BuilderStudio({
                 <p>{item.caption}</p>
               </article>
             ))}
-            {!feedQuery.data?.length ? (
+            {!feedQuery.isLoading && !feedQuery.data?.length ? (
               <article className="empty-state-card">
                 <strong>No shared maps yet</strong>
                 <p className="muted">

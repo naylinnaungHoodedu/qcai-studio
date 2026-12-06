@@ -212,6 +212,8 @@ select option:focus {
 
 #main-content {
   min-width: 0;
+  /* Plan C7 (F12): the footer stays out of the first view while the page streams in. */
+  min-height: 100svh;
 }
 
 .skip-link {
@@ -1020,6 +1022,9 @@ select option:focus {
 
 .lesson-video {
   width: 100%;
+  /* Plan C7 (F12): the box has its 16:9 height before the metadata loads (video-panel.tsx sets width and height). */
+  aspect-ratio: 16 / 9;
+  height: auto;
   border-radius: 18px;
   background: #03060d;
   border: 1px solid rgba(88, 137, 255, 0.18);
@@ -2184,9 +2189,19 @@ select option:focus {
   margin: 0;
 }
 
-.video-ready-indicator {
-  display: flex;
-  align-items: center;
+/* Plan C7 (F12): every message of the slot sits in one grid cell, the visible one over hidden sizers, so the slot is as
+   high as its longest message in every state; the button row keeps its space while hidden. */
+.video-status-messages {
+  display: grid;
+}
+
+.video-status-messages > p {
+  grid-area: 1 / 1;
+}
+
+.video-status-sizer,
+.video-status-actions.is-hidden {
+  visibility: hidden;
 }
 
 .transcript-panel {
@@ -2266,6 +2281,28 @@ button.transcript-segment {
 }
 
 .loading-card {
+  min-height: 160px;
+}
+
+/* Plan C7 (F12): skeleton parts shaped like the lesson header and video panel (page-state.tsx). */
+.loading-line-title {
+  height: 2.2em;
+  width: min(640px, 100%);
+}
+
+.loading-line-pill,
+.loading-line-button {
+  height: 40px;
+  width: min(320px, 80%);
+}
+
+.loading-card-video {
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+}
+
+/* Plan C7 (F13): the space a client-filled list keeps while its query has no data (ListPlaceholder). */
+.list-placeholder {
   min-height: 160px;
 }
 

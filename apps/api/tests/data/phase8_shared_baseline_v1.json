@@ -6202,7 +6202,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "ffeeb15f5d9f2229e66341b60c65d7c7e8a52e39f71bf0f02fe0556c09599b5a",
+      "module setup": "e07cbeb710eb3be6f507c073003b8fb7af3bf419607adc0b7636a2bbd92d918a",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6215,7 +6215,7 @@
       "summarizeAxe passes serious-only fixtures and reports them": "c1d1500f26581fc22f423d9450be343bfe4ef4765071b47f07812a011cfb6857",
       "records hold rule, impact, tags, node count and selector and no page text or html": "69727d7923114dd062c6e2fd5d1385d95d3c920b2c7fc4147ffeb1af6a85916d",
       "median of three, and two runs is refused": "92326e3f533541651ff90825219262f56ab61e3d1c270ab6cb9c12faa4e75035",
-      "declared versions equal the lock and are exact": "703aa8a8812f7f706621d9385f8158392e66c58d53f99c7efb32ffad80895f3f",
+      "declared versions equal the lock and are exact": "17f28a47e3fb5d2508ee45cdcc09f857fc4901cf1aeed6117e622f3319495206",
       "no runner relaxes the site's CSP, and every browser is launched in one place with the resolver rule": "c9fcb173a005a8815b573cc723114244e79d6d78b65ccceb81c326652a28778e",
       "no runner writes outside --out": "d4d7455493f82ee268c74be67c25d1d2387c9360b3a0c5944682484c4b05a8b8",
       "the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags": "92aa657eb7dab70c76d23a550e9afdb5d1b3c137c9b0b89f4ce9bba997bdd2b4",
@@ -6228,7 +6228,9 @@
       "a stop's indicator may be a ring its box draws under :focus-within, never one drawn always or by another rule": "d4c708f1a3c88f4b150b7839c92e616349bbb8d4d785a0367616644df73301d5",
       "every record names its tool, commit, date, browser, environment, digest note and what it does not cover": "acaf6a71065803dbe3b4fc2d9b7da8961906efaeec1da0b59a28abccc1fa5c1a",
       "the vitals check judges the strict fields, one id per metric, document loads only, and CLS re-sent in the load's cell": "bdf322197dc13cbb647d51af5d9fd8bd7483cc2f9ea182e436e330f52bcd4616",
-      "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "425dc6c7e7e9912934fc7657c3b831c3721f938db027939fffaead66987b1d26"
+      "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "64347a61ed48c12975ab75c7ede3cd95881d0b29eb2cc48621599e0f512e6539",
+      "the layout check needs every video state at four widths and two root fonts, one slot height each, and no shift of the video": "8a9d7cda40cad72e8af879b9f8515e5bf7d76f3ddc0318972b73be6aa98548d6",
+      "the layout runner forces the video's states, opens each width on its preset at each root font, and records what it does not cover": "e0e6203762e74e28d0e73d94b3a43dbb898f735c7ce32390c0449ffcf4558b94"
     },
     "test_frontend_browser_job.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6242,13 +6244,13 @@
       "SITE": "3a0793a2980fdadaff979218b61e5558fe66d0301e68f579e3fc82316b64e4ec",
       "OUT": "2c5089b940400ffe89e1b9875140cd9cea8ce5fa28ee89d10163fe6c87c30aa3",
       "REQUIRED": "6acbe791c9377176e1940e170a2c47f597fad075a4e51ba5ddd2c0ec8aa1621e",
-      "RUNNER_SCRIPTS": "33dc6c45495d547d20ff78164c84468fd070267930729cf88c7e50d499fa7f34",
+      "RUNNER_SCRIPTS": "48116df61cca635bf071dbb98966c9e246fc19647c0b4b131154ea09a70cadd7",
       "AUDIT_LIMITS": "863fff4918d9fde29b8d9ff7b13816e5a65bc4fd6a82da49d05588cb0425d626",
       "RESOLVER_RULE": "dc7cb7d56a72810316a7a6d4880931b50beb8ed6f667f339a29d3606fe75fd0a",
       "_jobs": "1c1a3fd0c1ae6b23c61cb7ef65a347fc9b5849b566311f0f623254ecf9f168c9",
       "_steps": "498986c41343b4404682ddba66288c2b1c450996bf73481b451b473fa23257c8",
       "_runs": "e890ffa47acaf01dfb58e4a8a75222d992487c3bdde430b101ce97e8ad9ace58",
-      "_audit_steps": "8a1edbf2ac233a1ae0e5ef3fe889352325dad91776f2bb18c4fd9a914863567d",
+      "_audit_steps": "b7dcbc5e24a6a4ec34860708d79aa2b3c809f604e8e0dd920370b6b0f26bf4da",
       "_build_step": "ad2441a7c0d7d451eff1f5d1782efb2ba0a8bcaea24b22c75799df735dde4774",
       "_server_step": "a21a45497d83eab588dd98f03c72d685a362c5cad663b7b90cd38916eea916f9",
       "_api_step": "87d2b590fab075243c0c42f3c900b538445a18d5500e308e1cc25cc3b4986443",
@@ -6261,7 +6263,7 @@
       "test_audit_limits_are_set_only_on_the_audit_api_step": "92eceb498030f6aa0f4fa5b98f943918326255a02d4c460e229d6ae5cb7a82dd",
       "test_the_guest_secret_is_generated_at_run_time": "f0df92e13f56cafbe861d77d6fd7d70652b4290559f656a7da21d408c490b05f",
       "test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock": "22c7342649b03fe075502b6188361dd13b8bffe78b887bab7884e0741ba6b793",
-      "test_every_audit_is_report_only_until_the_gate_commit": "394196791b2a74830231560ef46030aa7e6bedafd25859b984f5982d3fc39dac"
+      "test_every_audit_is_report_only_until_the_gate_commit": "038849c1af8abe445d3a2026e803ebee1571d5c15f206071af16f5e7e2a40e40"
     },
     "apps/frontend/tests/web-vitals.integration.test.ts": {
       "module setup": "03dc9be09569393394d11f8753a5bfae7658fc7103e681e7fb6bca951fb28e75",
@@ -6330,6 +6332,16 @@
       "the panel is modal on narrow screens and docks the page on wide ones, in one effect with its cleanup": "a2a59878b83bd1b5e339c05e298c834496e1d0f958f727629f48fe20b22c3882",
       "the root layout keeps the theme script and the reporter and declares a zoomable viewport": "241b3382bf9483f9e642b159f9993a251b34106742dbfabf20323a9fc851c84a",
       "the skip link stands above the sticky header and reads in both themes": "43b5a8e65d3a84e2c8601aab6c463f94c18eb1c443904d74db7d597ea08a8c9a"
+    },
+    "apps/frontend/tests/layout-stability.integration.test.ts": {
+      "module setup": "6462ac05f622a2893647e2b8b08d67e3d6c6d01cc66f1b9b7b7f5c294858d5c9",
+      "the video slot renders the same sizers in every state, one per message, beside one visible status line": "097736dcf736352358aefb5ce7976711490522c52606840bf9946c08eb5c40a0",
+      "the slot's buttons keep their space in every state, hidden and inert only while the video is ready": "b517c2668c9216040c471e4a842bc6d85641dad156bfe9b886139fb87a68e673",
+      "the panel sets only keys of the message map, never a message text, and renders the slot once": "8a46e2c78a2f99b0425aa4b31f13983bc8f3c620c8d3cd372e690dfa2b1d3358",
+      "the video box has its 16:9 ratio before the metadata loads": "e1b5720b52f56350f02ab6f5f115819dd103df96632b28a29b066a79c44af1d2",
+      "the slot's messages share one grid cell, and its sizers and hidden buttons keep their space": "97aaa205a3d48cb01f60fc8390bc8c3277341a69f7da594768cf93e8b60a7bb1",
+      "the lesson and modules pages have loading states whose first block is their page's first block": "da6544b8d580c6b371b5931d430e8ed302ee0418c902d988df62ce0b6d123152",
+      "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "829fd858b5e4a0b32258b4e13e8281eec6c6c77b2d5a4fc8a7b45494a3b26e93"
     }
   },
   "removed_on_main": [],

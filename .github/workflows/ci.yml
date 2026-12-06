@@ -463,6 +463,11 @@ jobs:
       - if: matrix.part == 'lab'
         run: npm run test:vitals -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
         working-directory: apps/frontend
+      # Phase 11 (web quality): the video status slot keeps one height in its three states at four widths and two root
+      # font sizes, and no layout shift moves the video (plan C7).
+      - if: matrix.part == 'lab'
+        run: npm run test:layout -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+        working-directory: apps/frontend
       - if: matrix.part == 'a11y'
         run: npm run test:axe -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
         working-directory: apps/frontend

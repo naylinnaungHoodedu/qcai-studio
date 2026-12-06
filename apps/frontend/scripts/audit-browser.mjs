@@ -104,9 +104,11 @@ export function supportErrorHandler(request) {
 }
 
 // The lesson video's range probe and media request (video-panel.tsx): held (preparing), 206 (ready; the media request
-// that follows is held, so no decode error ends the state) or 503 (error).
-export function videoHandler(mode) {
+// that follows is held, so no decode error ends the state) or 503 (error). With a release promise (plan C7's layout
+// check), the answer that ends "preparing" waits for it, so the change of state happens when the runner chooses.
+export function videoHandler(mode, release = null) {
   let probed = false;
+  const answer = (respond) => (release ? { deferred: release.then(() => respond) } : { respond });
   return (request) => {
     if (!pathOf(request).startsWith("/api/backend/source-assets/")) {
       return null;
@@ -115,18 +117,16 @@ export function videoHandler(mode) {
       return { hold: true };
     }
     if (mode === "error") {
-      return { respond: { status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Synthetic audit outage." }) } };
+      return answer({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Synthetic audit outage." }) });
     }
     if (!probed && (request.headers().range ?? "") === "bytes=0-1023") {
       probed = true;
-      return {
-        respond: {
-          status: 206,
-          headers: { "Content-Range": "bytes 0-1023/1048576", "Accept-Ranges": "bytes" },
-          contentType: "video/mp4",
-          body: Buffer.alloc(1024),
-        },
-      };
+      return answer({
+        status: 206,
+        headers: { "Content-Range": "bytes 0-1023/1048576", "Accept-Ranges": "bytes" },
+        contentType: "video/mp4",
+        body: Buffer.alloc(1024),
+      });
     }
     return { hold: true };
   };
@@ -154,10 +154,11 @@ async function settle(page, timeout = 15000) {
 
 // Opens one cell: a fresh context, the viewport, the theme before load, the state's interception; collects every failed
 // response that was not synthetic. Returns { context, page, status, failedResponses }.
-export async function openCell(browser, { base, path, theme, viewport, handlers = [] }) {
+export async function openCell(browser, { base, path, theme, viewport, handlers = [], width, rootFontSize }) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  await page.setViewport({ ...VIEWPORTS[viewport] });
+  // Plan C7: the layout check opens a preset at another width (the preset's mobile and touch flags kept).
+  await page.setViewport({ ...VIEWPORTS[viewport], ...(width ? { width } : {}) });
   await page.evaluateOnNewDocument(
     (key, value) => {
       try {
@@ -169,6 +170,26 @@ export async function openCell(browser, { base, path, theme, viewport, handlers 
     THEME_STORAGE_KEY,
     theme,
   );
+  if (rootFontSize) {
+    // Plan C7: a larger root font, as a reader's browser setting gives it, set on <html> as soon as it exists, before the
+    // stylesheets apply (through the CSSOM, so the site's CSP is untouched).
+    await page.evaluateOnNewDocument((size) => {
+      const apply = () => {
+        if (!document.documentElement) {
+          return false;
+        }
+        document.documentElement.style.fontSize = size;
+        return true;
+      };
+      if (!apply()) {
+        new MutationObserver((_, observer) => {
+          if (apply()) {
+            observer.disconnect();
+          }
+        }).observe(document, { childList: true });
+      }
+    }, rootFontSize);
+  }
   const failedResponses = [];
   const synthetic = new WeakSet();
   page.on("response", (response) => {
@@ -188,6 +209,8 @@ export async function openCell(browser, { base, path, theme, viewport, handlers 
           synthetic.add(request);
           if (action.respond) {
             void request.respond(action.respond);
+          } else if (action.deferred) {
+            void action.deferred.then((respond) => request.respond(respond)).catch(() => undefined);
           }
           return;
         }
@@ -279,13 +302,13 @@ export async function applyState(page, state) {
       await clickAndWait(page, ".site-nav-toggle", ".site-nav-toggle[aria-expanded=true]");
       return;
     case "lesson video preparing":
-      await page.waitForSelector(".video-status-banner.preparing", { timeout: 20000 });
+      await page.waitForSelector(".video-status-slot.preparing", { timeout: 20000 });
       return;
     case "lesson video ready":
-      await page.waitForSelector(".video-ready-indicator", { timeout: 20000 });
+      await page.waitForSelector(".video-status-slot.ready", { timeout: 20000 });
       return;
     case "lesson video error":
-      await page.waitForSelector(".video-status-banner.error", { timeout: 20000 });
+      await page.waitForSelector(".video-status-slot.error", { timeout: 20000 });
       return;
     default:
       throw new Error(`Unknown state ${state.name}.`);
