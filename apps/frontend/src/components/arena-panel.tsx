@@ -249,13 +249,15 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
       }
       if (message.type === "queue_status") {
         // Also after a ranked match that ended before it reached both players: the server voids it and queues the
-        // learner again, so the abandoned match's challenge and clock go too.
+        // learner again, so the abandoned match's challenge, clock, round and band go too.
         setChallenge(null);
         setRoundResult(null);
         setPlayers([]);
         setRoundStartedAt(null);
         setRoundDurationSeconds(0);
         setPendingAnswer("");
+        setRoundNumber(0);
+        setDifficultyBand(1);
         setConnectionState("queued");
         const position = message.position ? ` Queue position ${message.position as number}.` : "";
         setStatusMessage(`${(message.message as string) ?? "Waiting for the next challenger."}${position}`);
