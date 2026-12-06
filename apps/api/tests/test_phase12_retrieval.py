@@ -60,11 +60,12 @@ def test_phase12_held_search_records_one_text_free_retrieval_decision(monkeypatc
     with caplog.at_level("INFO", logger=retrieval_engine.DECISION_LOGGER.name):
         response = engine.search(QUESTION, surface="qa")
     assert len(counts) == 1
-    assert counts[0][:5] == ("qa", response.mode, response.gate, True, "no_match")
+    assert counts[0][:5] == ("qa", response.mode, response.gate, True, "retrieval_kill_switch")
     events = [getattr(record, FIELDS, {}) for record in caplog.records]
     event, = [fields for fields in events if fields.get("event") == "retrieval.decision"]
     assert event["results"] == event["near_floor"] == 0 and event["top_score"] is None
     assert event["surface"] == "qa" and event["abstained"] and QUESTION not in str(event)
+    assert event["reason"] == "retrieval_kill_switch"
 
 
 def test_phase12_shadow_retrieval_switch_withholds_the_evidence_bundle(monkeypatch):

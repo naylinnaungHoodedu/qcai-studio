@@ -262,11 +262,12 @@ class RetrievalEngine:
                 index_version=self.store.index_version, floor=floor, margin=margin,
             )
             latency_ms = (time.perf_counter() - started) * 1000
-            record_decision(surface, held.mode, held.gate, held.abstained, held.reason, latency_ms)
+            reason = "retrieval_kill_switch"
+            record_decision(surface, held.mode, held.gate, held.abstained, reason, latency_ms)
             DECISION_LOGGER.info(
                 "Retrieval decision",
                 extra={FIELDS: {"event": "retrieval.decision", "surface": surface, "mode": held.mode,
-                                "gate": held.gate, "abstained": True, "reason": held.reason, "results": 0,
+                                "gate": held.gate, "abstained": True, "reason": reason, "results": 0,
                                 "near_floor": 0, "top_score": None, "latency_ms": round(latency_ms, 3),
                                 "index_version": held.index_version, "threshold_version": threshold_version}},
             )

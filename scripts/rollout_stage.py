@@ -33,7 +33,7 @@ def _history_check(evidence, args):
         freeze = assess_freeze(history, args.service)
     except OrderRefused as error:
         return [], {**empty, "problems": [str(error)]}
-    except (TypeError, ValueError, OverflowError, RecursionError):
+    except Exception:
         return [], {**empty, "problems": ["missing, mismatched or invalid committed deployment history"]}
     return [record for _, record in history if record.get("kind", "deployment") == "deployment"], freeze
 

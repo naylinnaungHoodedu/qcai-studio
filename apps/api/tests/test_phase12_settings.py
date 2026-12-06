@@ -115,8 +115,8 @@ def test_phase12_settings_load_the_normal_environment_keys(monkeypatch):
     assert settings.rollout_controller == "off" and settings.retrieval_kill_switch == "abstain_only"
 
 
-def test_ac_12_3_safe_retrieval_setting_is_not_a_production_relaxation(monkeypatch):
+def test_ac_12_3_production_records_the_engaged_retrieval_switch(monkeypatch):
     from test_configuration_overrides import PRODUCTION, _override_details
 
     safe = Settings(_env_file=None, **PRODUCTION, retrieval_kill_switch="abstain_only")
-    assert _override_details(monkeypatch, safe) is None
+    assert _override_details(monkeypatch, safe) == {"retrieval_kill_switch_abstain_only": True}

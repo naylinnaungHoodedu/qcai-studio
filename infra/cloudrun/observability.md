@@ -332,3 +332,5 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 ## Phase 12 SLIs: rollout
 
 Outside development, the `config.override` event names each enabled rollout setting in its details: `rollout_controller_plan`, `rollout_cohort_on`, `rollout_smoke_on`, `rollout_audit_on` and `rollout_refresh_on`. The existing override alert covers these keys.
+
+Outside development, `config.override` also emits `retrieval_kill_switch_abstain_only` when the protective switch is active. A held search records `retrieval_kill_switch` as the reason on the `retrieval.decision` event.

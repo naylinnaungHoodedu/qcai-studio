@@ -27,12 +27,35 @@ def _request(index, *, side=CANDIDATE, at=None, method="POST", route="/assistant
     return line
 
 
-def _assess(lines, *, end=None, intervals=None):
+def _assess(lines, *, end=None, intervals=None, now=None):
     from app.services.rollout.triggers import assess_soak
     end = end or START + timedelta(days=1)
     return assess_soak([SR.normalise(line) for line in lines], intervals if intervals is not None else [_interval(START, end)],
                        answer_routes=SR.ANSWER_ROUTES, service="qcai-api", candidate=CANDIDATE, incumbent=PREVIOUS,
-                       since=START, until=end)
+                       since=START, until=end, now=now or end)
+
+
+def test_future_window_cannot_supply_the_minimum_soak_duration():
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+    from scripts.rollout_guard import _check_window
+
+    end = START + timedelta(hours=24)
+    now = START + timedelta(hours=2)
+    lines = [_request(i) for i in range(200)]
+    result = _assess(lines, end=end, now=now)
+    assert result["decision"] == "hold" and result["answer_requests"] is None
+    packet = {"log_window": {"since": START.isoformat(), "until": end.isoformat()}, "lines": lines,
+              "traffic_intervals": [_interval(START, end)]}
+    scope = dict(service="qcai-api", candidate=CANDIDATE, incumbent=PREVIOUS, since=START, until=end)
+    checked = _check_window(packet, load_config_package(DEFAULT_PACKAGE_PATH, governed=True), scope, now=now)
+    assert checked["decision"] == "hold" and checked["problems"]
+    assert checked.get("soak", {}).get("answer_requests") is None
+
+
+def test_future_http_observation_is_rejected_in_a_completed_window():
+    end = START + timedelta(hours=24)
+    lines = [_request(i) for i in range(200)] + [_request(201, at=end + timedelta(seconds=1))]
+    assert _assess(lines, end=end)["decision"] == "hold"
 
 
 @pytest.mark.parametrize("hours,requests,decision", [(23, 200, "hold"), (24, 199, "hold"), (24, 200, "pass"),

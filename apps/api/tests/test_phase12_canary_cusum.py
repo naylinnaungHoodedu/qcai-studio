@@ -159,6 +159,45 @@ def test_phase12_cusum_preserves_prior_history_and_prior_open_hold_across_the_so
     assert [a["ledger_seq"] for a in result["alarms"]] == [8]
 
 
+@pytest.mark.parametrize("carry_in", [False, True])
+def test_missing_closures_do_not_clear_a_sustained_alarm(package, carry_in):
+    evidence, lines = _evidence(package, [0] * 8)
+    del evidence["x5_closures"]
+    if carry_in:
+        for i, line in enumerate(lines[:4]):
+            line["time"] = (START - timedelta(seconds=10 - i)).isoformat()
+        evidence["earlier_lines"], lines = lines[:4], lines[4:]
+    result = _assess(evidence, lines, package)
+    assert result["decision"] == "rollback" and result["stop_the_line"] is True
+    assert result["alarms"][-1]["sustained"] is True
+    assert result["problems"] == ["X5 closure evidence missing"]
+
+
+@pytest.mark.parametrize("mismatched", [False, True])
+def test_canary_chart_ignores_only_bound_original_incumbent_results(package, mismatched):
+    evidence, lines = _evidence(package, [0] * 4)
+    for row, line in zip(evidence["ranking_rows"], lines, strict=True):
+        row["ledger_seq"] *= 2
+        line["seq"] *= 2
+    for seq in (1, 3, 5, 7):
+        digest = f"{seq + 100:064x}"
+        other = _line(INCUMBENT[0], INCUMBENT[1], seq, event="tutor.ledger.appended", seq=seq,
+                      delivery="delivered", record_hash=digest, duplicate=False)
+        lines.append(other)
+        evidence["ranking_rows"].append({
+            "ledger_seq": seq, "record_hash": "f" * 64 if mismatched else digest,
+            "kind": "outcome", "model": package.ranking.static_models[0], "y": 1,
+        })
+    result = _assess(evidence, lines, package)
+    if mismatched:
+        assert result["decision"] == "hold" and result["verified_outcomes"] == 0
+        assert result["problems"]
+    else:
+        assert result["decision"] == "rollback" and result["verified_outcomes"] == 4
+        assert not result["problems"]
+        assert [alarm["ledger_seq"] for alarm in result["alarms"]] == [8]
+
+
 @pytest.mark.parametrize("fault", ["late-hash", "late-commit", "missing-closures"])
 def test_phase12_a_proven_first_alarm_survives_unusable_later_evidence(package, fault):
     evidence, lines = _evidence(package, [0]*5)
@@ -348,6 +387,18 @@ def _cli(packet, monkeypatch, capsys, mode="--check-cusum"):
     result = json.loads(capsys.readouterr().out)
     assert rc == int(result["decision"] != "pass") and not result["promotion_authorized"]
     return result
+
+
+def test_bad_http_duplicate_cannot_erase_a_sustained_chart_alarm(package, monkeypatch, capsys):
+    evidence, lines = _evidence(package, [0] * 8)
+    http = _line(CANDIDATE[0], CANDIDATE[1], 9, event="http.request", status=200,
+                 method="POST", route="/assistant/chat")
+    packet = {"log_window": {"since": START.isoformat(), "until": END.isoformat()},
+              "lines": [http, *lines, http], "canary_chart": evidence}
+    result = _cli(packet, monkeypatch, capsys, "--check-canary-window")
+    assert result["decision"] == "rollback" and result["stop_the_line"] is True
+    assert [alarm["ledger_seq"] for alarm in result["cusum"]["alarms"]] == [4, 8]
+    assert result["problems"]
 
 
 def test_phase12_window_cli_independent_alarm_overrides_missing_soak_and_metrics(package, monkeypatch, capsys):

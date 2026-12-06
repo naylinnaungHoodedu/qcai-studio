@@ -90,3 +90,14 @@ def test_repeated_cloud_log_delivery_counts_one_stop_event(package, monkeypatch,
     result = _assess(_packet(entry, entry), monkeypatch, capsys)
     assert result["decision"] == "rollback" and result["stop_the_line"] is True
     assert result["stop_events"]["counts"]["unresolvable_citation"] == 1
+
+
+@pytest.mark.parametrize("fault", ["string-status", "ambiguous-repeat"])
+def test_bad_http_lines_cannot_erase_a_confirmed_citation_stop(package, fault, monkeypatch, capsys):
+    signal = _line(package, {"event": "citations.unresolved_on_read"})
+    http = _line(package, {"event": "http.request", "method": "POST", "route": "/assistant/chat",
+                           "status": "200" if fault == "string-status" else 200})
+    packet = _packet(signal, http) if fault == "string-status" else _packet(http, signal, http)
+    result = _assess(packet, monkeypatch, capsys)
+    assert result["decision"] == "rollback" and result["stop_the_line"] is True
+    assert result["stop_events"]["counts"]["unresolvable_citation"] == 1 and result["problems"]

@@ -1,6 +1,7 @@
 """Check canary service levels using a supplied Phase 11 JSON report. No traffic commands are emitted."""
 
 import argparse
+from datetime import UTC, datetime
 from fractions import Fraction
 from hashlib import sha256
 import json
@@ -47,7 +48,10 @@ def native_count_fields(package):
     return fields
 
 
-def _export_lines(raw_lines, since, until):
+EXPORT_ERRORS = (TypeError, ValueError, AttributeError, OverflowError, RecursionError)
+
+
+def _export_lines(raw_lines, since, until, now):
     """Deduplicate identified deliveries and refuse ambiguous repeats before either measurement uses them."""
     cloud, identified, bare = {}, set(), set()
     unique, normalised = [], []
@@ -56,6 +60,8 @@ def _export_lines(raw_lines, since, until):
             raise ValueError("invalid export entry")
         entry = slo_report.normalise(line)
         when = instant(entry["time"])
+        if when is not None and when > now:
+            raise ValueError("log observation is in the future")
         if when is not None and not since <= when < until:
             continue
         payload = entry["payload"]
@@ -91,45 +97,80 @@ def _export_lines(raw_lines, since, until):
     return unique, normalised
 
 
-def _check_window(packet, package, scope, *, chart_only=False):
+def _canary_signals(lines):
+    """Select chart and stop inputs for when the full measurement export is unusable."""
+    chart, stops = [], []
+    for line in lines:
+        if not isinstance(line, dict):
+            continue
+        payload = line.get("jsonPayload", line)
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("event") in ("tutor.ledger.appended", "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event"):
+            chart.append(line)
+        if payload.get("event") == "citations.unresolved_on_read" or payload.get("event_type") == "config.override":
+            stops.append(line)
+    return chart, stops
+
+
+def _check_window(packet, package, scope, *, chart_only=False, now=None):
     refused = {"decision": "hold", "promotion_authorized": False, "problems": ["incomplete or malformed observation window"]}
     if not isinstance(packet, dict) or not isinstance(packet.get("lines"), list):
         return refused
     window = packet.get("log_window")
     since, until = instant(scope["since"]), instant(scope["until"])
-    if (not isinstance(window, dict) or since is None or until is None or since >= until
+    now = datetime.now(UTC) if now is None else instant(now)
+    if (not isinstance(window, dict) or since is None or until is None or now is None or since >= until or until > now
             or instant(window.get("since")) != since or instant(window.get("until")) != until):
         return refused
+    export_problem = False
     try:
-        lines, normalised = _export_lines(packet["lines"], since, until)
-    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
-        return refused
+        lines, normalised = _export_lines(packet["lines"], since, until, now)
+        chart_lines = stop_lines = normalised
+    except EXPORT_ERRORS:
+        export_problem = True
+        chart_export, stop_export = _canary_signals(packet["lines"])
+        try:
+            _, chart_lines = _export_lines(chart_export, since, until, now)
+        except EXPORT_ERRORS:
+            chart_lines = []
+        try:
+            _, stop_lines = _export_lines(stop_export, since, until, now)
+        except EXPORT_ERRORS:
+            stop_lines = []
     evidence = packet.get("canary_chart")
     if isinstance(evidence, dict) and isinstance(evidence.get("earlier_lines"), list):
         start = instant(evidence.get("history_since"))
         try:
             if start is None or start > since:
                 raise ValueError("invalid chart history")
-            _, earlier = _export_lines(evidence["earlier_lines"], start, since)
+            _, earlier = _export_lines(evidence["earlier_lines"], start, since, now)
             evidence = {**evidence, "earlier_lines": earlier}
-        except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+        except EXPORT_ERRORS:
             evidence = None
     chart_scope = {key: scope[key] for key in ("service", "candidate", "since", "until")}
-    chart = assess_cusum(evidence, normalised, package, **chart_scope)
-    apply_exported_alarms(chart, normalised, package, **chart_scope)
+    chart = assess_cusum(evidence, chart_lines, package, **chart_scope)
+    apply_exported_alarms(chart, chart_lines, package, **chart_scope)
     if chart_only:
+        if export_problem:
+            chart["problems"].extend(refused["problems"])
+            if chart["decision"] == "pass":
+                chart["decision"] = "hold"
         return chart
-    stops = assess_stop_events(normalised, package, **chart_scope)
+    stops = assess_stop_events(stop_lines, package, **chart_scope)
     stopped = chart["stop_the_line"] or stops["stop_the_line"]
     decisions = {chart["decision"], stops["decision"]}
+    fallback = {**refused, "cusum": chart, "stop_events": stops, "stop_the_line": stopped,
+                "decision": "rollback" if "rollback" in decisions else "hold"}
+    if export_problem:
+        return fallback
     try:
         report = slo_report.report(lines, package, since=since, until=until, canary=scope["candidate"][0],
                                    incumbent=scope["incumbent"][0])
-    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError):
-        return {**refused, "cusum": chart, "stop_events": stops, "stop_the_line": stopped,
-                "decision": "rollback" if "rollback" in decisions else "hold"}
+    except EXPORT_ERRORS:
+        return fallback
     metrics = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
-    soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, **scope)
+    soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, now=now, **scope)
     decisions.update((metrics["decision"], soak["decision"]))
     decision = "rollback" if "rollback" in decisions else "hold" if "hold" in decisions else "pass"
     return {"decision": decision, "promotion_authorized": False, "stop_the_line": stopped,

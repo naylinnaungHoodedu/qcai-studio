@@ -178,12 +178,13 @@ def compare_slos(report, package, *, native_count_fields, service, candidate, in
     return result
 
 
-def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumbent, since, until):
+def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumbent, since, until, now=None):
     """Count response log lines on the candidate in a trusted full-window export. The end is exclusive."""
     result = {"decision": "hold", "condition": "canary_soak", "promotion_authorized": False,
               "answer_requests": None, "timely_answer_requests": None, "reason": "invalid soak scope"}
     since, until = instant(since), instant(until)
-    if (since is None or until is None or since >= until or not isinstance(lines, list)
+    now = datetime.now(UTC) if now is None else instant(now)
+    if (since is None or until is None or now is None or since >= until or until > now or not isinstance(lines, list)
             or not all(isinstance(side, (tuple, list)) and len(side) == 3 and valid_release_identity(service, *side)
                        for side in (candidate, incumbent)) or candidate[0] == incumbent[0]):
         return result
@@ -207,6 +208,8 @@ def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumben
         if not isinstance(line, dict):
             return result
         when = instant(line.get("time"))
+        if when is not None and when > now:
+            return result
         payload = line.get("payload")
         if (line.get("revision") in (None, "", "unknown") and isinstance(payload, dict)
                 and payload.get("event") == "http.request" and (when is None or since <= when < until)):

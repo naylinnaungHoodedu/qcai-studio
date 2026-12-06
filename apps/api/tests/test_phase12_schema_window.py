@@ -90,6 +90,13 @@ def test_phase12_an_unclassified_module_body_or_rebound_import_refuses():
         assert _check([], candidate="b", files={"b.py": source + addition + "\n"})["problems"]
 
 
+@pytest.mark.parametrize("declaration", ["from alembic import op", "import sqlalchemy as sa"])
+def test_additive_migration_requires_the_imports_used_by_its_upgrade(declaration):
+    source = _revision("b", "a", 'op.create_table("t", sa.Column("n", sa.Integer()))')
+    assert not _check([], candidate="b", files={"b.py": source})["problems"]
+    assert _check([], candidate="b", files={"b.py": source.replace(declaration + "\n", "")})["problems"]
+
+
 def test_phase12_schema_cli_reads_the_real_graph_and_refuses_an_unpinned_incumbent(capsys):
     import json
     from scripts import check_schema_window as checker

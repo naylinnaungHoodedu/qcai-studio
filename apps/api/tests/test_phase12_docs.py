@@ -1,8 +1,10 @@
 """Phase 12 entry, acceptance coverage and evidence attribution."""
 
 import ast
+import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -19,6 +21,16 @@ HAND_BACK_FIELDS = (
     "Branch", "Package", "Shared files edited", "Verification", "AC map", "Mechanism vs deferred",
     "PD and DI rows", "Cloud surface", "Settings", "Records", "CI steps", "Preventive rules",
     "Rules that no longer fit", "Stopped items", "Exit", "Review status",
+)
+TRACE_HEADER = "| Test module | Declaration | Reason |"
+OVERRIDE_PATH = "apps/api/tests/test_configuration_overrides.py"
+ENTRY_OVERRIDE_BLOB = "0cb14e5077abb60db6a36c2cfc1bdeaf8640004e"
+ENTRY_OVERRIDE_AST = "361dbd68e93c61ebdb12183ab5cbe3f11410bb032152466e72eb7eea75a5694a"
+NARRATIVE = re.compile(
+    r"\b(?:corrected|superseded|revised|renamed|replaced|removed|marked|added|until|since) in "
+    r"(?:Phase \d+ )?(?:spec )?18\.\d|\b(?:until|since) (?:Phase \d+ )?(?:spec )?18\.\d"
+    r"|first wording|spec-time|kept as history|\bthis (?:said|(?:comment|docstring|row|line|bullet|listing) said)\b"
+    r"|^\s*History:", re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -127,3 +139,107 @@ def test_phase12_entry_keeps_production_acceptance_open():
     for text in (spec, phase):
         assert not claim.search(text)
     assert "Grounded AI response" in spec and "P2-12-D-42" in spec
+
+
+def test_phase12_spec_and_strategy_name_every_test_module():
+    spec = SPEC.read_text(encoding="utf-8").split("### 13.2 Test modules\n", 1)[1].split("\n### ", 1)[0]
+    strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
+    expected = {path.relative_to(ROOT).as_posix() for path in (ROOT / "apps/api/tests").glob("test_phase12_*.py")}
+    recorded = re.findall(r"`(apps/api/tests/test_phase12_\w+\.py)`", spec)
+    rows = _table(strategy, "| Test module | Coverage |")
+    actual = [path.strip("`") for path, _ in rows if path.startswith("`apps/api/tests/test_phase12_")]
+    assert set(recorded) == set(actual) == expected
+    assert len(recorded) == len(actual) == len(expected)
+    assert all(len(description) >= 100 for _, description in rows)
+
+
+def test_phase12_canary_defaults_match_their_numbered_spec_rows():
+    from app.services.rollout.rollback_freeze import FREEZE_AFTER
+    from app.services.rollout.stage_order import STAGE_PERCENT
+    from app.services.rollout.triggers import MINIMUM_ANSWER_REQUESTS, MINIMUM_SOAK, SAMPLE_DEADLINE
+
+    defaults = {row[0]: row[3] for row in _table(SPEC.read_text(encoding="utf-8"),
+                                                "| # | Decision | Plan text | Default applied | Where |")}
+    assert defaults["PD-254"].startswith(f"{STAGE_PERCENT['canary']}% to the canary revision")
+    soak = defaults["PD-255"]
+    assert f"at least {MINIMUM_SOAK.total_seconds() / 3600:g} h" in soak
+    assert f"at least {MINIMUM_ANSWER_REQUESTS} canary requests" in soak
+    assert f"within {SAMPLE_DEADLINE.days} days" in soak
+    assert defaults["PD-258"].startswith(f"{FREEZE_AFTER}, counted per service")
+
+
+def test_phase12_event_fields_are_documented_in_spec_section_10():
+    from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
+
+    runtime = ast.parse((ROOT / "apps/api/app/main.py").read_bytes())
+    function = next(node for node in runtime.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "_record_configuration_overrides")
+    names = {node.elts[0].value for node in ast.walk(function) if isinstance(node, ast.Tuple)
+             and len(node.elts) == 2 and isinstance(node.elts[0], ast.Constant)}
+    phase12_keys = {name for name in names if name.startswith(("rollout_", "retrieval_kill_switch_"))}
+    assert phase12_keys and phase12_keys <= SECURITY_EVENT_TYPES["config.override"]
+    assert "reason" in EVENTS["retrieval.decision"]
+    spec = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
+    assert all(f"`{key}`" in spec for key in phase12_keys)
+    for event in ("config.override", "retrieval.decision", "citations.unresolved_on_read", "tutor.ledger.appended",
+                  "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event"):
+        assert f"`{event}`" in spec
+
+
+def test_phase12_inherited_override_edits_equal_both_trace_tables():
+    spec = SPEC.read_text(encoding="utf-8")
+    strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
+    trace = _table(spec, TRACE_HEADER)
+    assert trace == _table(strategy, TRACE_HEADER)
+    recorded = {(path.strip("`"), name.strip("`")) for path, name, _ in trace}
+    current = ast.parse((ROOT / OVERRIDE_PATH).read_bytes())
+    entry = subprocess.run(["git", "cat-file", "blob", ENTRY_OVERRIDE_BLOB], cwd=ROOT, capture_output=True, check=False)
+    if entry.returncode == 0:
+        from test_phase8_docs import _test_source_symbols
+
+        before = _test_source_symbols(OVERRIDE_PATH, entry.stdout.decode("utf-8"))
+        after = _test_source_symbols(OVERRIDE_PATH, (ROOT / OVERRIDE_PATH).read_text(encoding="utf-8"))
+        assert recorded == {(OVERRIDE_PATH, key) for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+    # Shallow checkouts may lack the old blob. Removing only the permitted keys
+    # must reproduce the pinned entry AST, including unaffected declarations.
+    changed = set()
+    keys = {"REFUSED_RELAXATIONS": {"rollout_controller_plan", "rollout_cohort_on", "rollout_smoke_on",
+                                    "rollout_audit_on", "rollout_refresh_on"},
+            "SETTING_RELAXATIONS": {"retrieval_kill_switch_abstain_only"}}
+    for node in current.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+            continue
+        name = node.targets[0].id
+        if name not in keys:
+            continue
+        present = [(k, value) for k, value in zip(node.value.keys, node.value.values, strict=True)
+                   if k.value not in keys[name]]
+        assert len(present) == len(node.value.keys) - len(keys[name])
+        node.value.keys, node.value.values = map(list, zip(*present, strict=True))
+        changed.add((OVERRIDE_PATH, name))
+    assert changed == recorded
+    assert hashlib.sha256(ast.dump(current).encode()).hexdigest() == ENTRY_OVERRIDE_AST
+
+
+def test_phase12_authoritative_text_states_current_behavior():
+    paths = (SPEC, ROOT / "infra/cloudrun/deployment.md", ROOT / "infra/cloudrun/observability.md")
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if path != SPEC:
+            text = text.split("\n## Phase 12", 1)[1]
+        assert not NARRATIVE.search(text), path.name
+    assert not NARRATIVE.search(STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1])
+
+
+def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
+    writer = ast.parse((ROOT / "scripts/deployment_record.py").read_bytes())
+    version = [node.value.value for node in writer.body if isinstance(node, ast.Assign)
+               and any(isinstance(target, ast.Name) and target.id == "RECORD_VERSION" for target in node.targets)]
+    assert version == [3]
+    spec = SPEC.read_text(encoding="utf-8")
+    state = spec.split("**Implementation state.**", 1)[1].split("\n\n", 1)[0]
+    assert "`RECORD_VERSION` at 3" in state and "writes nothing under `deploy/records/`" in state
+    algorithms = spec.split("## 4. Algorithms\n", 1)[1].split("\n## ", 1)[0]
+    assert "before DI-198 is on main and the version-4 writer has landed" in algorithms
+    runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
+    assert "before DI-198 and the version-4 writer land" in runbook

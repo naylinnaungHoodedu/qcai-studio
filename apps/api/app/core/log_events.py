@@ -242,7 +242,7 @@ SECURITY_EVENT_TYPES: dict[str, frozenset[str]] = {
         "learner_privacy_on", "learner_sync_on", "ledger_append_budget_overridden", "ledger_route_enabled",
         "model_egress_opt_in", "model_gateway_on", "model_gateway_shadow", "p1_floor_recall_stop_overridden",
         "ranking_on", "ranking_shadow", "ranking_shadow_generation", "rate_limit_storage_memory_override",
-        "retrieval_gate_bm25", "semantic_retrieval_enabled", "shadow_budget_overridden",
+        "retrieval_gate_bm25", "retrieval_kill_switch_abstain_only", "semantic_retrieval_enabled", "shadow_budget_overridden",
         "span_resolver_route_enabled", "transcript_policy_legacy", "tutor_ledger_disabled", "two_pass_tutor_shadow",
         "v1_pipeline_enforce", "v3_queue_on", "v3_queue_shadow", "rollout_controller_plan", "rollout_cohort_on",
         "rollout_smoke_on", "rollout_audit_on", "rollout_refresh_on"}),

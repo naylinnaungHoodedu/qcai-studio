@@ -47,7 +47,7 @@ def _integer(value, minimum=0):
     return type(value) is int and value >= minimum
 
 
-def _receipts(lines, candidate, package, start, end, errors):
+def _receipts(lines, candidate, package, start, end, errors, other_appends):
     originals = {}
     for line in lines:
         if not isinstance(line, dict) or not isinstance(line.get("payload"), dict):
@@ -56,12 +56,19 @@ def _receipts(lines, candidate, package, start, end, errors):
         if body.get("event") != "tutor.ledger.appended":
             continue
         origin = line.get("revision")
-        if origin not in (None, "", "unknown", candidate[0]):
-            continue
         when = instant(line.get("time"))
         if when is not None and not start <= when < end:
             continue
         seq = body.get("seq")
+        if origin not in (None, "", "unknown", candidate[0]):
+            digest, commit = body.get("record_hash"), line.get("commit")
+            if (_integer(seq, 1) and when is not None and body.get("duplicate") is False
+                    and isinstance(origin, str) and isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}", commit)
+                    and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)):
+                receipt = (origin, commit, digest)
+                if other_appends.setdefault(seq, receipt) != receipt:
+                    errors[seq] = "conflicting original appends"
+            continue
         if not _integer(seq, 1):
             raise ChartEvidenceError("append sequence missing")
         if when is None:
@@ -93,7 +100,7 @@ def _receipts(lines, candidate, package, start, end, errors):
     return originals
 
 
-def _projection_index(rows, originals, errors):
+def _projection_index(rows, originals, other_appends, errors):
     index = {}
     if not isinstance(rows, list):
         raise ChartEvidenceError("ranking projection missing")
@@ -103,6 +110,8 @@ def _projection_index(rows, originals, errors):
         seq = row.get("ledger_seq")
         if not _integer(seq, 1):
             raise ChartEvidenceError("invalid ranking ledger sequence")
+        if seq in other_appends and seq not in originals and row.get("record_hash") == other_appends[seq][2]:
+            continue
         if seq not in originals or row.get("record_hash") != originals[seq][0]:
             errors.setdefault(seq, "ranking result not bound to an original append")
             continue
@@ -222,18 +231,19 @@ def assess_cusum(evidence, lines, package, *, service, candidate, since, until):
         result["problems"].append("complete revision chart history not established")
         return result
     try:
-        errors = {}
-        prior = _receipts(evidence["earlier_lines"], candidate, package, created, since, errors)
-        current = _receipts(lines, candidate, package, since, until, errors)
+        errors, other_appends = {}, {}
+        prior = _receipts(evidence["earlier_lines"], candidate, package, created, since, errors, other_appends)
+        current = _receipts(lines, candidate, package, since, until, errors, other_appends)
         if not current:
             raise ChartEvidenceError("no original candidate appends established during the soak")
         if prior.keys() & current.keys() or (prior and current and max(prior) >= min(current)):
             raise ChartEvidenceError("ledger order crosses the observation boundary")
         receipts = prior | current
-        rows = _projection_index(evidence.get("ranking_rows"), receipts, errors)
+        for seq in receipts.keys() & other_appends.keys():
+            errors[seq] = "conflicting original appends"
+        rows = _projection_index(evidence.get("ranking_rows"), receipts, other_appends, errors)
         closures = evidence.get("x5_closures")
-        closures_known = isinstance(closures, list)
-        if not closures_known:
+        if not isinstance(closures, list):
             result["problems"].append("X5 closure evidence missing")
             closures = []
         by_seq = _closure_index(closures, receipts, created, until, result["problems"])
@@ -269,7 +279,7 @@ def assess_cusum(evidence, lines, package, *, service, candidate, since, until):
                 if seq in current:
                     result["verified_outcomes"] += 1
                 if statistic > h:
-                    sustained = closures_known and active_hold is not None
+                    sustained = active_hold is not None
                     active_hold = active_hold or hold_id("alarm", stream, seq)
                     pending[seq] = receipts[seq][2]
                     if seq in current:

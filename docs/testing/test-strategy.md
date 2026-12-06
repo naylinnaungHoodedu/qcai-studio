@@ -661,4 +661,11 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `apps/api/tests/test_phase12_canary_stops.py` | Checks both registered stop signals in the offline canary guard, attribution and observation-window bounds, the difference between an override and provider opt-in, replay deduplication, and rollback when other evidence is unavailable. |
 | `apps/api/tests/test_phase12_rollback_freeze.py` | Replays two rollbacks across releases of one service, verifies a dated clearance against the complete records tree, and keeps rollback, safe kill switches and fix-forward planning available. Tests exercise the canary admission CLI with omitted, superseded and modified history. |
 
+### Phase 12 changes to existing test modules
+
+| Test module | Declaration | Reason |
+|---|---|---|
+| `apps/api/tests/test_configuration_overrides.py` | `REFUSED_RELAXATIONS` | Add five Phase 12 rollout values to the production refusal and startup override matrix (row 9). The existing Phase 8 trace remains pinned. |
+| `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
+
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

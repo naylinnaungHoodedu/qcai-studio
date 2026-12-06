@@ -1,9 +1,10 @@
-"""Exercise the per-service rollback freeze exclusively with synthetic deployment history."""
+"""Exercise the freeze with synthetic histories and the committed release-record formats."""
 
 from hashlib import sha1
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
@@ -11,7 +12,8 @@ import pytest
 from test_phase12_stage_order import ORDER, SERVICE, TARGET, _record
 
 
-SAMPLES = Path(__file__).resolve().parents[3] / "docs/evaluation/phase12"
+ROOT = Path(__file__).resolve().parents[3]
+SAMPLES = ROOT / "docs/evaluation/phase12"
 CLEAR = "2026-11-01T000004Z.freeze-clearance"
 
 
@@ -102,6 +104,39 @@ def test_an_observed_new_ten_percent_split_proves_a_second_attempt(monkeypatch, 
     stage["services"][0]["stage"]["outcome"] = outcome
     records = _event(1) | {name: json.dumps(stage)} | _event(3)
     assert _cli(monkeypatch, capsys, records)["frozen"] is True
+
+
+def test_previous_stage_label_cannot_hide_a_live_canary_rollback(monkeypatch, capsys):
+    files = {}
+    for split, release in ((1, 2), (4, 3)):
+        name, source = next(iter(_event(split, "canary", "passed", release=release).items()))
+        record = json.loads(source)
+        record["services"][0]["stage"]["outcome"] = "held"
+        files[name] = json.dumps(record)
+        files.update(_event(split + 1, "opt-in-cohort", release=release))
+        files.update(_event(split + 2, "opt-in-cohort", release=release))
+    result = _cli(monkeypatch, capsys, files)
+    assert result["consecutive_rollbacks"] == 2 and result["frozen"] is True
+
+
+def test_production_pass_after_rollback_requires_a_new_attempt(monkeypatch, capsys):
+    files = _event(1) | _event(2, "production", "passed") | _event(3, release=3)
+    result = _cli(monkeypatch, capsys, files)
+    assert result["frozen"] is None
+    assert result["problems"] == ["promotion follows a rollback without a new stage attempt"]
+
+
+@pytest.mark.parametrize("clearance", [False, True])
+def test_deployment_and_clearance_suffixes_must_match_their_kind(monkeypatch, capsys, clearance):
+    files = _event(1) | _event(3, release=3)
+    if clearance:
+        files[CLEAR.replace(".freeze-clearance", ".json")] = _clearing()[CLEAR]
+    else:
+        name, source = next(iter(_event(4, "production", "passed").items()))
+        files[name.replace(".json", ".freeze-clearance")] = source
+    result = _cli(monkeypatch, capsys, files)
+    assert result["frozen"] is None
+    assert result["problems"] == ["clearance and deployment record types differ"]
 
 
 def test_inconclusive_rollback_counts_and_stale_clearance_cannot_clear_a_later_rollback(monkeypatch, capsys):
@@ -196,7 +231,8 @@ def test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries(monkeypat
     assert _cli(monkeypatch, capsys, records)["problems"]
 
 
-def test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary(monkeypatch, capsys):
+@pytest.mark.parametrize("explicit_stage", [False, True])
+def test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary(monkeypatch, capsys, explicit_stage):
     from scripts import rollout_stage
 
     files = _event(1, release=3) | _event(2, release=4)
@@ -205,8 +241,10 @@ def test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary
         row = _event(index, stage, "passed")
         ladder.append(json.loads(next(iter(row.values()))))
         files.update(row)
-    args = ["--check-stage-order", "--stage", "canary", "--environment", "development", "--service", SERVICE,
+    args = ["--check-stage-order", "--environment", "development", "--service", SERVICE,
             "--revision", TARGET["revision"], "--commit", TARGET["commit"], "--digest", TARGET["digest"]]
+    if explicit_stage:
+        args.extend(["--stage", "canary"])
     for extra in ([], ["--records-tree", _pin(files)]):
         monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"stage_records": ladder, "record_files": files})))
         assert rollout_stage.main([*args, *extra]) == 1
@@ -214,3 +252,78 @@ def test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary
         assert result["problems"] and result["promotion_authorized"] is False
         if extra:
             assert result["freeze"]["frozen"] is True
+            assert "rollback_freeze" in result["conditions"]
+
+
+def test_shadow_stage_cannot_accept_an_invalid_committed_records_tree(monkeypatch, capsys):
+    from scripts import rollout_stage
+
+    files = _event(1)
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files})))
+    args = ["--check-stage-order", "--stage", "shadow", "--environment", "development", "--service", SERVICE,
+            "--revision", TARGET["revision"], "--commit", TARGET["commit"], "--digest", TARGET["digest"],
+            "--records-tree", "f" * 40]
+    assert rollout_stage.main(args) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["freeze"]["problems"] == ["deployment history differs from the trusted records tree"]
+
+
+@pytest.fixture(scope="module")
+def committed_records():
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD:deploy/records"], cwd=ROOT).decode().strip()
+    paths = subprocess.check_output(["git", "ls-tree", "--name-only", tree], cwd=ROOT).decode().splitlines()
+    files = {name: subprocess.check_output(["git", "cat-file", "blob", f"{tree}:{name}"], cwd=ROOT).decode()
+             for name in paths}
+    records = [json.loads(source) for name, source in files.items() if name.endswith(".json")]
+    assert len(records) >= 16
+    assert {1, 2, 3} <= {row.get("record_version", 1) for row in records}
+    assert any(row.get("kind") == "refused_attempt" for row in records)
+    assert any(route.get("image_digest") is None for record in records for service in record["services"]
+               for route in service.get("traffic", []))
+    return tree, files
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_phase12_readers_accept_the_committed_v1_to_v3_records(monkeypatch, capsys, committed_records, service):
+    from scripts import rollout_stage
+
+    tree, files = committed_records
+    for stage in ("canary", "production"):
+        result = _cli(monkeypatch, capsys, files, pin=tree, service=service, action=stage)
+        assert not result["problems"] and result["frozen"] is False
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files})))
+    args = ["--check-stage-order", "--stage", "shadow", "--environment", "development", "--service", service,
+            "--revision", f"{service}-00123-test", "--commit", TARGET["commit"], "--digest", TARGET["digest"],
+            "--records-tree", tree]
+    assert rollout_stage.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["next_stage"] == "shadow" and not result["problems"]
+
+
+def test_existing_record_readers_ignore_the_phase12_clearance(committed_records, tmp_path):
+    from scripts import rollback_by_digest, synthetic_probe
+
+    _, files = committed_records
+    records_dir = tmp_path / "records"
+    records_dir.mkdir()
+    for name, source in files.items():
+        (records_dir / name).write_bytes(source.encode())
+
+    def read():
+        records = rollback_by_digest.load_records(records_dir)
+        result = [records, synthetic_probe.latest_record(records_dir)]
+        for service in ("qcai-api", "qcai-frontend"):
+            for reader in (rollback_by_digest.current_record, rollback_by_digest.previous_record):
+                try:
+                    result.append(reader(records, service))
+                except rollback_by_digest.RollbackRefused as exc:
+                    # Older readers can refuse a mixed-service history. Compare their exact result.
+                    result.append(str(exc))
+        return result
+
+    before = read()
+    (records_dir / "2026-12-31T000000Z.freeze-clearance").write_text(_clearing()[CLEAR], encoding="utf-8")
+    assert read() == before
+    assert [path.name for path in sorted(records_dir.glob("*.json"))] == sorted(
+        name for name in files if name.endswith(".json")
+    )

@@ -109,6 +109,7 @@ def _clearance_applies(record, service, trigger):
 def assess_freeze(history, service):
     streak, trigger = 0, None
     terminals, identities = {}, {}
+    live_attempts = set()
     for filename, record in history:
         if record.get("kind") == "canary_freeze_clearance":
             if _clearance_applies(record, service, trigger):
@@ -120,9 +121,14 @@ def assess_freeze(history, service):
         candidate, name, outcome, share = observation
         if identities.setdefault(candidate[0], candidate) != candidate:
             raise OrderRefused("a revision changed identity in the deployment history")
-        if (name == "shadow" and outcome == "passed") or (name == "canary" and share == STAGE_PERCENT["canary"]):
+        if name == "shadow" and outcome == "passed":
+            live_attempts.discard(candidate)
             terminals.pop(candidate, None)  # A fresh attempt may reuse the same immutable revision.
-        if name not in PROTECTED_STAGES or outcome == "held":
+        elif name == "canary" and share == STAGE_PERCENT["canary"]:
+            live_attempts.add(candidate)
+            terminals.pop(candidate, None)
+        if (name not in PROTECTED_STAGES and not (outcome == "rolled_back" and candidate in live_attempts)
+                or outcome == "held"):
             continue
         if outcome == "passed" and name != "production":
             continue

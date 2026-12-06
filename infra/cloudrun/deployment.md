@@ -500,3 +500,11 @@ CI runs the Tier L restore drill (`python scripts/restore_drill.py local`) in ea
 Only snapshots that name the requested project, region and service enter the rollback history. An API-only snapshot leaves frontend history unchanged. A snapshot that names the service but has ambiguous traffic prevents selecting it as a known release. For a non-default project or region, the recorder uses the HTTPS URL returned by each selected service description. An operator may override it with `--service SERVICE=https://host`. When discovery supplies no usable URL, the recorder skips both probes for that service and records the failed check. Publish records on a filesystem supporting same-directory hard links. Readers see a complete JSON file as soon as its final name appears.
 
 **Synthetic probe (design E20).** `python scripts/synthetic_probe.py` GETs `/health` and `/ready` on both public hosts and checks each against the latest committed record. On the API, it checks the commit, status `ready`, `governance_enforced: true` and `source_assets == source_assets_approved`. On the frontend, it checks the commit, status `ready` and `api_status: ready`. A field a host does not report fails as "not yet reported". The workflow `.github/workflows/synthetic-probe.yml` runs it by hand only; a schedule needs the owner's go-ahead (DI-156). It fails on production until a Phase 11 build serves: commit f0beef5 reports no `source_assets_approved`.
+
+## Phase 12: progressive rollout
+
+Slice 12-1 adds offline release-evidence checks and the protective retrieval setting. Use the supplied stage and observation packets with the documented checkers. A successful check establishes its own condition. The release operator applies the remaining admission rules.
+
+Deployment records remain at version 3 for slice 12-1. No split, canary, stage or clearing record goes under `deploy/records/` before DI-198 and the version-4 writer land. Clearance uses the separately named `.freeze-clearance` format approved in P2-12-D-44 amendment (7).
+
+With `RETRIEVAL_KILL_SWITCH=abstain_only`, new tutor submissions are held and the startup override event records containment outside development. Completed Slice A replays keep their stored response under a valid key. Older API revisions lack the retrieval setting, so rolling back by revision name to an earlier release makes the switch inert.

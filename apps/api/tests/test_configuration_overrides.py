@@ -93,6 +93,7 @@ SETTING_RELAXATIONS = {
     # legacy transcript policy, the rollback (E12).
     "rate_limit_storage_memory_override": {"rate_limit_storage": "memory", "rate_limit_storage_override": True},
     "transcript_policy_legacy": {"transcript_policy": "legacy"},
+    "retrieval_kill_switch_abstain_only": {"retrieval_kill_switch": "abstain_only"},
 }
 PACKAGE_RELAXATIONS = {"config_package_path_overridden": {"is_default_path": False}, "config_package_hash_unverified": {"hash_verified": False}}
 # Phase 4: a relaxation Settings refuse outside development before the Phase 4 exit (V1_PIPELINE=enforce). The alert
