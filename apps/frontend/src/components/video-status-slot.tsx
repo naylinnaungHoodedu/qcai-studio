@@ -3,6 +3,8 @@
 // status line, so the slot is always as high as its longest message at any width, zoom or font size, with no hard-coded
 // height: changing the state never moves the video below it. The button row always keeps its space; while the video is
 // ready it is hidden and inert, so it takes no focus.
+// Plan C9 (F16; WCAG 2.5.3, 2.4.4): each control's name starts with its visible words and ends with the video's title,
+// so two panels on one page never share a name; the file link says it opens a new tab.
 
 import type { ReactNode } from "react";
 
@@ -33,11 +35,13 @@ export function VideoStatusSlot({
   state,
   message,
   assetUrl,
+  videoTitle,
   onRetry,
 }: {
   state: VideoStreamState;
   message: VideoStreamMessage;
   assetUrl: string;
+  videoTitle: string;
   onRetry: () => void;
 }) {
   const ready = state === "ready";
@@ -56,10 +60,10 @@ export function VideoStatusSlot({
       </div>
       <div className={`button-row video-status-actions${ready ? " is-hidden" : ""}`} inert={ready}>
         <button className="secondary-button" onClick={onRetry} type="button">
-          Retry stream
+          Retry video<span className="sr-only">{`: ${videoTitle}`}</span>
         </button>
         <a className="secondary-button" href={assetUrl} rel="noreferrer" target="_blank">
-          Open direct asset
+          Open video file<span className="sr-only">{`: ${videoTitle} (new tab)`}</span>
         </a>
       </div>
     </div>

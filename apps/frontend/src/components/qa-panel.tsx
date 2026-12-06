@@ -1,10 +1,11 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 
-import { ListPlaceholder } from "@/components/page-state";
+import { QACitationList } from "@/components/citation-lists";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
+import { ListPlaceholder } from "@/components/page-state";
 import { askQuestion, fetchQAHistory, postAnalyticsEvent } from "@/lib/api";
 import { QAHistoryItem, QAResponse } from "@/lib/types";
 
@@ -25,6 +26,7 @@ export function QAPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const historyHeadingId = useId();
 
   const historyQuery = useQuery({
     queryKey: ["qa-history", lessonSlug],
@@ -57,13 +59,13 @@ export function QAPanel({
 
   function renderHistoryItem(item: QAHistoryItem) {
     return (
-      <article className="citation-card" key={item.id}>
+      <li className="citation-card" key={item.id}>
         <strong>{item.question}</strong>
         <p className="muted">{new Date(item.created_at).toLocaleString()}</p>
         <p className={item.withdrawn ? "muted" : undefined}>{item.answer}</p>
         {/* Phase 4 (V1.7, AC-4-6): a stored answer quoting passages that may disagree is shown with its disclosure. */}
         <ConflictDisclosure conflicts={item.conflicts} />
-      </article>
+      </li>
     );
   }
 
@@ -103,41 +105,38 @@ export function QAPanel({
           </button>
         </div>
       </form>
-      {error ? <p className="muted">{error}</p> : null}
-      {response ? (
-        <div className="qa-response" aria-live="polite">
-          <p className="retrieval-mode">{response.retrieval_mode}</p>
-          <p>{response.answer}</p>
-          <div className="stack">
-            {response.citations.map((citation) => (
-              <article className="citation-card" key={citation.chunk_id}>
-                <strong>{citation.section_title}</strong>
-                <p className="muted">
-                  {citation.source_title}
-                  {citation.timestamp_label ? ` | ${citation.timestamp_label}` : ""}
-                  {citation.provisional ? " | Provisional citation" : ""}
-                </p>
-                <p>{citation.excerpt}</p>
-              </article>
-            ))}
+      {/* Plan C9 (F8): one polite live region, rendered before any answer and kept in every state, so the answer or
+          the error that arrives inside it is announced (a region inserted together with its content may not be). */}
+      <div aria-live="polite" className="qa-live">
+        {error ? <p className="muted">{error}</p> : null}
+        {response ? (
+          <div className="qa-response">
+            <p className="retrieval-mode">{response.retrieval_mode}</p>
+            <p>{response.answer}</p>
+            <QACitationList citations={response.citations} />
+            {/* Phase 3 (task 3.8, E-46): the evidence panel, only when the API sent one (development by default). */}
+            {response.evidence ? <EvidencePanel evidence={response.evidence} /> : null}
           </div>
-          {/* Phase 3 (task 3.8, E-46): the evidence panel, only when the API sent one (development by default). */}
-          {response.evidence ? <EvidencePanel evidence={response.evidence} /> : null}
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {showHistory ? (
         <div className="stack">
           <div className="panel-header">
             <div>
               <p className="eyebrow">Recent questions</p>
-              <h3>Your last 5 questions</h3>
+              <h3 id={historyHeadingId}>Your last 5 questions</h3>
             </div>
           </div>
           {historyQuery.isLoading ? <ListPlaceholder label="Loading recent questions..." /> : null}
           {historyQuery.isError ? (
             <p className="muted">{toErrorMessage(historyQuery.error, "Could not load recent questions.")}</p>
           ) : null}
-          {(historyQuery.data ?? []).map(renderHistoryItem)}
+          {/* Plan C9 (F8): the recent questions are a list named by the heading above it; no empty list. */}
+          {historyQuery.data?.length ? (
+            <ul aria-labelledby={historyHeadingId} className="stack citation-list">
+              {historyQuery.data.map(renderHistoryItem)}
+            </ul>
+          ) : null}
           {historyQuery.data?.length === 0 ? (
             <p className="muted">No saved Q&A yet for this lesson.</p>
           ) : null}

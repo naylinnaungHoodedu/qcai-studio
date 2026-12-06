@@ -170,28 +170,31 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <div className="panel-header">
             <div>
               <p className="eyebrow">Source-grounded sections</p>
-              <h2>Document sections used in this lesson</h2>
+              <h2 id="lesson-document-sections">Document sections used in this lesson</h2>
             </div>
           </div>
-          <div className="stack">
-            {lesson.sections.length ? (
-              lesson.sections.map((section) => (
-                <article className="citation-card" key={section.id}>
-                  <strong>{section.heading}</strong>
+          {/* Plan C9 (F8): the sections are a list named by the panel's heading, each card headed by an h3. */}
+          {lesson.sections.length ? (
+            <ul aria-labelledby="lesson-document-sections" className="stack citation-list">
+              {lesson.sections.map((section) => (
+                <li className="citation-card" key={section.id}>
+                  <h3>{section.heading}</h3>
                   <p className="muted">{section.source_title}</p>
                   <p>{section.summary}</p>
                   <p className="muted">{section.excerpt}</p>
-                </article>
-              ))
-            ) : (
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="stack">
               <article className="citation-card">
                 <strong>No matched source excerpts</strong>
                 <p className="muted">
                   This lesson currently relies on authored scaffolding rather than directly matched source-document sections.
                 </p>
               </article>
-            )}
-          </div>
+            </div>
+          )}
         </section>
         <QAPanel lessonSlug={lesson.slug} seedQuestions={lesson.learner_questions} />
       </div>

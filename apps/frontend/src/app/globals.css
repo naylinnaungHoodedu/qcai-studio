@@ -1044,6 +1044,19 @@ select option:focus {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
+/* Plan C9 (F8): the Q&A's citations and recent questions and the lesson's document sections are lists of cards. The
+   list style is removed and the role kept; a section card's h3 reads at the size of the card titles beside it. */
+.citation-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.citation-card h3 {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
 .note-input {
   width: 100%;
   border-radius: 16px;
@@ -2662,6 +2675,12 @@ button:disabled,
   margin-top: auto;
 }
 
+/* Plan C9 (F11): the slot's own "Place here" button, below the step's text. */
+.builder-slot-place {
+  justify-self: start;
+  align-self: end;
+}
+
 .builder-selection-card strong {
   font-size: 1.05rem;
   line-height: 1.2;
@@ -3030,10 +3049,13 @@ button:disabled,
   border-color: rgba(255, 96, 134, 0.24);
 }
 
+/* Plan C9 (F8): an ordered list whose [n] is the position; its list style is removed, its role is not overridden. */
 .assistant-citation-list {
   display: grid;
   gap: 8px;
-  padding-top: 2px;
+  margin: 0;
+  padding: 2px 0 0;
+  list-style: none;
 }
 
 .assistant-citation {

@@ -6334,14 +6334,34 @@
       "the skip link stands above the sticky header and reads in both themes": "43b5a8e65d3a84e2c8601aab6c463f94c18eb1c443904d74db7d597ea08a8c9a"
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
-      "module setup": "6462ac05f622a2893647e2b8b08d67e3d6c6d01cc66f1b9b7b7f5c294858d5c9",
+      "module setup": "f572cfef48f6888acb5977d40f68a0359dbf346044611a41bc63e1b45d0ddee2",
       "the video slot renders the same sizers in every state, one per message, beside one visible status line": "097736dcf736352358aefb5ce7976711490522c52606840bf9946c08eb5c40a0",
-      "the slot's buttons keep their space in every state, hidden and inert only while the video is ready": "b517c2668c9216040c471e4a842bc6d85641dad156bfe9b886139fb87a68e673",
+      "the slot's buttons keep their space in every state, hidden and inert only while the video is ready": "20da3db12746ecf8a0596f37aed29ed9c2e42cca9990790a8c7a21cfd184a867",
       "the panel sets only keys of the message map, never a message text, and renders the slot once": "8a46e2c78a2f99b0425aa4b31f13983bc8f3c620c8d3cd372e690dfa2b1d3358",
       "the video box has its 16:9 ratio before the metadata loads": "e1b5720b52f56350f02ab6f5f115819dd103df96632b28a29b066a79c44af1d2",
       "the slot's messages share one grid cell, and its sizers and hidden buttons keep their space": "97aaa205a3d48cb01f60fc8390bc8c3277341a69f7da594768cf93e8b60a7bb1",
       "the lesson and modules pages have loading states whose first block is their page's first block": "da6544b8d580c6b371b5931d430e8ed302ee0418c902d988df62ce0b6d123152",
       "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "829fd858b5e4a0b32258b4e13e8281eec6c6c77b2d5a4fc8a7b45494a3b26e93"
+    },
+    "apps/frontend/tests/citation-cards.integration.test.ts": {
+      "module setup": "1111561021fa077bb38a15bf2a064d7a2e2e8bf90633856b38d7408080016f02",
+      "the tutor's sources are one named ordered list whose [n] is the position, with no role overridden": "d870a7c4d708b07a8e7f1d012f2c5b48f8408992c678cf9e2b63aca03949db12",
+      "the Q&A's sources are a named list of cards with every citation's text, and nothing when there are none": "f3a893a86ac2402174f1ca8b85bfe32de7d7c8384ba4ca8d6aa616f1e9c51232",
+      "the Q&A panel renders its polite live region before any answer, and the history is a list named by its heading": "c3382cb552481a3d8c8011b0ba4d36d155496ed1c2c339005a7f77b5996c093a",
+      "the lesson's document sections are a list named by the panel's heading, each card headed by an h3": "3c55dbb1c030cd24defa56ca530fcd46cf50e9f7a4298a6629d12516c2b513f3",
+      "two video panels on one page never share a control name; each name starts with its visible words": "b42ac89f0843893ceff8a26747862ba369794e6731334b47ba97735f80fc725a",
+      "the active chapter is marked by aria-current and a text marker, never by colour alone": "2584cc77da310bbc772c6cdf99dff260ee7d5cd41e429c3dc44815d207658bd9",
+      "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "841320e5a872d34cf077bc1fdd0c17f22e754b3175737c5fea09dc11b25e1677"
+    },
+    "apps/frontend/tests/builder-workbench.integration.test.ts": {
+      "module setup": "bd336ba5df1d4f693978b0456f439adbccaeea2e90d0afa73925420372fe3dfe",
+      "builder canvas layout keeps the workbench slots inside the safe frame": "ccb35f99d6e132bb22cdae11a441eb0c82e896dcb0d9c37b5828da2284f50eac",
+      "placing a concept removes duplicate usage and replaces the target slot": "d31738d34daa7549a13f91a279432a272b1bec8cd1d0841ebbc4e86beb942c34",
+      "removing a concept clears only the requested slot": "98d4b549cf4782fd4dfdc78e69820f0d720928c7b777b4f25fb2a2509dc0a2a2",
+      "builder layout renders the scenario ladder before the workbench": "062f1d82a6a25134a88a86a4e9d2d0c6f1290dd469531c368045be79935a2c6b",
+      "builder workbench keeps the drag-and-drop columns side by side on desktop": "d49aed17dc404d7ff864e8ab9f0b9bb9d74e5041b1f4a7dba266af3a90455038",
+      "builder slots stay keyboard reachable and advertise keyboard placement help": "87c601af23b0f595197774da999de7d40f45d60b17185b62f60cf549917fa97c",
+      "builder slot focus styles are defined for keyboard and assistive-technology navigation": "068c2952cf25807f653859249dc7c9c5e989e2292eaa630cd96284f4f96a9a9a"
     }
   },
   "removed_on_main": [],

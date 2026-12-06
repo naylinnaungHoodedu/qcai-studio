@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 
+import { AssistantCitationList } from "@/components/citation-lists";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
 import { chatWithTeachingAssistant, fetchMe, fetchServiceHealth, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
@@ -524,22 +525,8 @@ export function TeachingAssistantChat() {
                 >
                   {message.aiGenerated ? <p className="assistant-ai-label">{AI_GENERATED_LABEL}</p> : null}
                   <p>{message.content}</p>
-                  {message.citations?.length ? (
-                    <div className="assistant-citation-list">
-                      {message.citations.map((citation, index) => (
-                        <div className="assistant-citation" key={`${message.id}-${citation.chunk_id}`}>
-                          <strong>
-                            [{index + 1}] {citation.section_title}
-                          </strong>
-                          <span>
-                            {citation.source_title}
-                            {citation.timestamp_label ? ` | ${citation.timestamp_label}` : ""}
-                            {citation.provisional ? " | Provisional citation" : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
+                  {/* Plan C9 (F8): the sources as a named, ordered list; nothing when there are none. */}
+                  <AssistantCitationList citations={message.citations} keyPrefix={message.id} />
                   {message.evidence ? <EvidencePanel evidence={message.evidence} /> : <ConflictDisclosure conflicts={message.conflicts} />}
                   <time className="assistant-bubble-time" dateTime={message.createdAt}>
                     {formatTimestamp(message.createdAt)}

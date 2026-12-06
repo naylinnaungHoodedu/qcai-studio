@@ -39,7 +39,9 @@ const STATES: Array<[VideoStreamState, VideoStreamMessage]> = [
 ];
 
 function slot(state: VideoStreamState, message: VideoStreamMessage): string {
-  return renderToStaticMarkup(createElement(VideoStatusSlot, { state, message, assetUrl: "/source-assets/x.mp4", onRetry: () => undefined }));
+  return renderToStaticMarkup(
+    createElement(VideoStatusSlot, { state, message, assetUrl: "/source-assets/x.mp4", videoTitle: "Lesson video", onRetry: () => undefined }),
+  );
 }
 
 function sizers(markup: string): string[] {
@@ -71,8 +73,8 @@ test("the slot's buttons keep their space in every state, hidden and inert only 
     const markup = slot(state, message);
     const actions = markup.match(/<div class="button-row video-status-actions([^"]*)"([^>]*)>/);
     assert.ok(actions, `${state}: the button row is rendered`);
-    assert.match(markup, />Retry stream<\/button>/);
-    assert.match(markup, /href="\/source-assets\/x\.mp4"[^>]*>Open direct asset<\/a>/);
+    assert.match(markup, />Retry video<span class="sr-only">: Lesson video<\/span><\/button>/);
+    assert.match(markup, /href="\/source-assets\/x\.mp4"[^>]*>Open video file<span class="sr-only">: Lesson video \(new tab\)<\/span><\/a>/);
     if (state === "ready") {
       assert.equal(actions[1], " is-hidden");
       assert.match(actions[2], /\binert=""/);

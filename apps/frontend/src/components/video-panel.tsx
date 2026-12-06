@@ -157,6 +157,7 @@ export function VideoPanel({
             message={streamMessage}
             onRetry={() => setRefreshToken((current) => current + 1)}
             state={streamState}
+            videoTitle={videoAsset.title}
           />
           {/* Plan C7: width and height give the box its 16:9 ratio before the metadata loads (.lesson-video). */}
           <video
@@ -220,13 +221,16 @@ export function VideoPanel({
             {chapters.map((chapter, index) => (
               <li key={chapter.id}>
                 {view.seek ? (
+                  // Plan C9 (F8; WCAG 1.4.1): aria-current and a text marker, not colour alone, mark the active chapter.
                   <button
+                    aria-current={chapter.id === activeChapterId ? "true" : undefined}
                     className={`transcript-segment ${chapter.id === activeChapterId ? "is-active" : ""}`}
                     onClick={() => seekToChapter(chapter)}
                     type="button"
                   >
                     <span className="eyebrow">
                       {index + 1}. {formatTimestamp(chapter.timestamp_start)}
+                      {chapter.id === activeChapterId ? <span className="transcript-current"> · Current</span> : null}
                     </span>
                     <strong>{chapter.title}</strong>
                     <p>{(view.showExcerpts && chapter.transcript_excerpt) || chapter.summary}</p>
