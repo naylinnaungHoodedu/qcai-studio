@@ -6415,7 +6415,7 @@
       "V1_HEADING": "1e4a88441af38c1daffa04948533394ad17c27b48506c0376adbdc82205f63fa",
       "OBSERVABILITY_HEADING": "c539f1a22eacfbf268672268de42ba84b5d2225401bb7f59991efe27a0336f57",
       "STRATEGY_HEADING": "6a4c82762e178d0c36b761b823048abe55dd781f9e4eeb8c4dc2c6244987c3f3",
-      "NEW_FILES_11D": "c23a856cb6963aefcfd4bf6e5600e61944f4f448f76fecd514fb904dd08f9d77",
+      "NEW_FILES_11D": "dc6eb1bb5189e7841d7181ab3e79d1226bbee1f6c60de620c35aaf2e750e32d3",
       "SHARED_FILES_11D": "a8c41ae371cbb1f128ca4ed2d9b2327d0b30b4d3ac630a73a8be3be1374bd934",
       "MARK_11D": "d11f294e301ba5dda39da745500ad9b030d0a7562164fdb5667c3d91f4e412b4",
       "CLAUSE_11D": "2d4f2332ec5faeb259daa627d6d028eaff98eec1f84593bc7fadda60ca980acb",
@@ -6449,7 +6449,16 @@
       "test_the_ac_claim_scan_reads_each_sentence": "4af3b472e940a98d55f77d46f4b12456cae42ff2b210706e28e10a6bd1b1466c",
       "test_no_11d_text_says_ac_11_5_passed_and_a_zero_item_check_says_it_is_vacuous": "193a01e6b9b9d381b617f0f6dc264bc3609f003a338153eac94e2710cc71d2cd",
       "_number_problems": "7f38a77368d5e7337cf41e58ad41f43becb93d84a0ab0415bd1baf67136bc41b",
-      "test_every_11d_number_cited_has_its_spec_row_and_no_placeholder_stays": "0b8b1fc595ded79925bec7162073a100ab18e672399b9f8cfef59f34f7313125"
+      "test_every_11d_number_cited_has_its_spec_row_and_no_placeholder_stays": "0b8b1fc595ded79925bec7162073a100ab18e672399b9f8cfef59f34f7313125",
+      "BRANCH_11D": "11a635606384d47a9eef78064b7d42f6599ed4a1a916f207b92a5caeeca1dbb2",
+      "CHANGED_FILES_11D": "4f128859e2766f2b29d98a8192f40e7fb53db5c5168528fc45e765ba74af52ab",
+      "DESIGN_LIST_11D": "32a97df7ed581ac14b69e69b321a1cdef248c350f0b63aea38e5681249fdd674",
+      "SC_ROW_11D": "f76a8c18616dfc4e31de3626a782f179ac8462c327332710308625683c4efb22",
+      "_changed_file_problems": "0fccc76aae31b4148d66df9f11f312d3766e75c777d37e83a3dfc6671ffa6df8",
+      "_git_record_problems": "a18226411a60244838be85c38f3c275f28491b3c28022412d2e1801f7b94c8fb",
+      "_record_11d": "8a00be33f0d804a7d58c65e1f81e92d0c8ff8f05e5d9d64c509b6f328301209d",
+      "test_every_11d_changed_file_is_in_the_design_list_or_has_an_sc_row": "228a6a14d3ed3a15a61f40bff15e7449b4e184fafa11aebbfa0380c6aa16f969",
+      "test_the_11d_changed_file_record_equals_git_on_its_pull_request_run": "5b15c9d28190e84abf25505d56efac023637c58114ddbadc61d9fbe710999955"
     }
   },
   "removed_on_main": [],

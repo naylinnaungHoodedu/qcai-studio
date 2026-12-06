@@ -9,6 +9,10 @@ infra/cloudrun/observability.md names each 11-D event, its fields and the /ready
 a pass for AC-11-5, and a check over zero items says it is vacuous; every PD-114..PD-123, DI-193..DI-198 and
 SC-11D number that 11-D's text cites has its row in the Phase 11 spec, and no unnumbered row or placeholder stays.
 
+C11: the dated record docs/architecture/phase11d_changed_files.json names every file 11-D changed with the design list
+or the SC-11D row that admits it, and on a pull-request run of 11-D's own branch it equals git's list, as slice
+11-B's record does.
+
 The slice's text is read as 11-D wrote it: its new files whole; in shared Markdown the sentences and ;-separated clauses
 of each block that name 11-D or one of its ids, with the spec's 11-D blocks and rows and the test strategy's 11-D
 subsection and AC-11-5 row; in a shared Python source the lines that name 11-D, one of its ids or AC-11-5.
@@ -35,12 +39,27 @@ WITHDRAWALS = REPO_ROOT / "corpus" / "public" / "withdrawals.json"
 V1_HEADING = "## Video serving (V-1): the media mount\n"
 OBSERVABILITY_HEADING = "## Phase 11 media (slice 11-D)\n"
 STRATEGY_HEADING = "### Slice 11-D: new tests, changed existing tests and mutation checks"
+CHANGED_FILES_11D = REPO_ROOT / "docs" / "architecture" / "phase11d_changed_files.json"
+BRANCH_11D = "phase11/11-D-media-releases"
+# The design's slice 11-D file list (p11_design.txt L883-894, as build plan section 2.1 states it), less the files it
+# names that 11-D leaves unchanged (their SC-11D rows say why). A changed file outside it names an SC-11D row of the
+# spec whose conflict cell names it in backticks.
+DESIGN_LIST_11D = (
+    ".dockerignore", ".gcloudignore", ".github/workflows/ci.yml", "apps/api/app/api/routes/assets.py",
+    "apps/api/app/core/config.py", "apps/api/app/core/corpus_governance.py", "apps/api/app/main.py",
+    "apps/api/tests/test_boundary_scan.py", "apps/api/tests/test_corpus_catalogue.py",
+    "apps/api/tests/test_deployment_artifacts.py", "corpus/public/withdrawals.json", "docs/adr/ADR-013-media-delivery.md",
+    "scripts/check_asset_store.py", "scripts/rollback_by_digest.py", "scripts/scan_boundary.py", "scripts/stage_assets.py",
+    "tools/package_release.py",
+)
+SC_ROW_11D = re.compile(r"^\| (SC-11D-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
 
 # The files slice 11-D added, read whole.
 NEW_FILES_11D = (
     "apps/api/app/core/withdrawals.py", "apps/api/tests/data/scan_boundary_corpus_v1.tsv",
     "apps/api/tests/test_phase11_media_delivery.py", "apps/api/tests/test_phase11_media_docs.py",
     "apps/api/tests/test_phase11_releases.py", "corpus/public/withdrawals.json", "docs/adr/ADR-013-media-delivery.md",
+    "docs/architecture/phase11d_changed_files.json",
     "infra/cloudrun/runbooks/asset-store-hash-mismatch.md", "infra/cloudrun/runbooks/asset-store-withdrawn-approved.md",
     "scripts/check_asset_store.py", "scripts/stage_assets.py",
 )
@@ -344,3 +363,104 @@ def test_every_11d_number_cited_has_its_spec_row_and_no_placeholder_stays():
     assert any("placeholder" in problem for problem in _number_problems(planted, spec))
     tbd = {**texts, "scripts/stage_assets.py": texts["scripts/stage_assets.py"] + " T" + "BD"}
     assert any("placeholder" in problem for problem in _number_problems(tbd, spec))
+
+
+# --- C11: the dated changed-file record ---
+
+
+def _record_11d() -> dict:
+    return json.loads(_text(CHANGED_FILES_11D))
+
+
+def _changed_file_problems(record: dict, spec: str) -> list[str]:
+    rows = {match.group(1): match.group(3) for match in SC_ROW_11D.finditer(spec)}
+    problems = []
+    paths = [entry["path"] for entry in record["files"]]
+    if paths != sorted(set(paths)):
+        problems.append("the paths are not sorted and unique")
+    for own in ("docs/architecture/phase11d_changed_files.json", "docs/architecture/phase11-implementation-spec.md"):
+        if own not in paths:
+            problems.append(f"the record does not list {own}")
+    for entry in record["files"]:
+        path, source = entry["path"], entry["source"]
+        if source == "design list":
+            if path not in DESIGN_LIST_11D:
+                problems.append(f"{path}: not in the design list and names no SC row")
+        elif source not in rows:
+            problems.append(f"{path}: {source} is not an SC-11D row of the spec")
+        elif path not in re.findall(r"`([^`]+)`", rows[source]):
+            problems.append(f"{path}: {source} does not name it")
+    return problems
+
+
+def test_every_11d_changed_file_is_in_the_design_list_or_has_an_sc_row():
+    # C11: the dated record names every file 11-D changed with the design list or the SC-11D row whose conflict cell
+    # names it, and the branch point and the merge comparison base apart. apps/api/tests/test_corpus_catalogue.py names
+    # SC-11D-26, whose row gives the reason its one test was removed. No git call: the record is the dated list.
+    record, spec = _record_11d(), _text(SPEC)
+    assert (record["slice"], record["base"], record["branch"]) == ("11-D", "739bf96", BRANCH_11D)
+    assert re.fullmatch(r"[0-9a-f]{7,40}", record["merge_comparison_base"]) and record["merge_comparison_base"] != record["base"]
+    assert _changed_file_problems(record, spec) == []
+    sources = {entry["path"]: entry["source"] for entry in record["files"]}
+    assert sources["apps/api/tests/test_corpus_catalogue.py"] == "SC-11D-26"
+    assert f"`docs/architecture/phase11d_changed_files.json` ({len(record['files'])} paths)" in spec
+    # Control: a file outside the design list with no SC row, a deleted SC row and a row that does not name the file fail.
+    planted = {**record, "files": sorted([*record["files"], {"path": "zz/outside.py", "source": "design list"}],
+                                         key=lambda entry: entry["path"])}
+    assert any("zz/outside.py" in problem for problem in _changed_file_problems(planted, spec))
+    without = "\n".join(line for line in spec.splitlines() if not line.startswith("| SC-11D-16 |"))
+    assert any("SC-11D-16 is not an SC-11D row" in problem for problem in _changed_file_problems(record, without))
+    renamed = {**record, "files": [entry if entry["source"] != "SC-11D-11" else {**entry, "source": "SC-11D-10"}
+                                   for entry in record["files"]]}
+    assert any("does not name it" in problem for problem in _changed_file_problems(renamed, spec))
+    own = CHANGED_FILES_11D.relative_to(REPO_ROOT).as_posix()
+    unlisted = {**record, "files": [entry for entry in record["files"] if entry["path"] != own]}
+    assert any(f"does not list {own}" in problem for problem in _changed_file_problems(unlisted, spec))
+
+
+def _git_record_problems(record: dict, listed: list[str], merge_base: str, absent: list[str]) -> list[str]:
+    """The record against git: its paths are git diff --name-only <base>...<head>, merge_comparison_base is git
+    merge-base <base> <head>, and NEW_FILES_11D are the paths absent at that merge base."""
+    problems = []
+    paths = sorted(entry["path"] for entry in record["files"])
+    if paths != sorted(listed):
+        problems.append(f"the record's paths differ from git: missing {sorted(set(listed) - set(paths))}, "
+                        f"extra {sorted(set(paths) - set(listed))}")
+    if not merge_base.startswith(record["merge_comparison_base"]):
+        problems.append(f"merge_comparison_base {record['merge_comparison_base']} is not the merge base {merge_base[:12]}")
+    if sorted(absent) != sorted(NEW_FILES_11D):
+        problems.append(f"the new files differ: {sorted(set(absent) ^ set(NEW_FILES_11D))}")
+    return problems
+
+
+def test_the_11d_changed_file_record_equals_git_on_its_pull_request_run():
+    # C11, built as slice 11-B's record check: on a pull-request run of 11-D's own branch (GITHUB_BASE_REF set, the head
+    # 11-D's branch, the base fetched with history shared with HEAD) the record's paths are git diff --name-only
+    # <base>...<head>, its merge_comparison_base is git's merge base and the new files are the paths absent there. On
+    # GitHub's merge ref the pull request's head is HEAD's second parent. Where CI requires the comparison
+    # (QCAI_REQUIRE_BASE_COMPARISON=1 in the api-and-evaluation job, which checks out the whole history) a base that
+    # cannot be read fails; elsewhere (a push run, another branch's pull request, a workstation) it skips and says why.
+    # The base and head readers are slice 11-B's, tested there over temporary repositories for any branch.
+    import os
+
+    from test_phase11_content_fidelity import (REQUIRE_BASE_11B, _base_comparison_required_11b, _git_11b,
+                                               _pull_request_base_11b)
+
+    base, reason = _pull_request_base_11b(REPO_ROOT, BRANCH_11D)
+    if base is None:
+        if _base_comparison_required_11b(REPO_ROOT, BRANCH_11D):
+            pytest.fail(f"{REQUIRE_BASE_11B}=1 on a pull_request run of 11-D's branch, but {reason}")
+        pytest.skip(reason)
+    parents = _git_11b("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    head = parents[1] if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and len(parents) == 2 else "HEAD"
+    listed = _git_11b("-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}")
+    merge_base = _git_11b("merge-base", base, head)
+    assert listed.returncode == 0 and merge_base.returncode == 0, (listed.stderr, merge_base.stderr)
+    paths = [path for path in listed.stdout.split("\0") if path]
+    absent = [path for path in paths if _git_11b("cat-file", "-e", f"{merge_base.stdout.strip()}:{path}").returncode != 0]
+    record = _record_11d()
+    assert _git_record_problems(record, paths, merge_base.stdout.strip(), absent) == []
+    # Control: a path left out, a stale merge base and a shared file taken for a new one are each found.
+    assert _git_record_problems({**record, "files": record["files"][1:]}, paths, merge_base.stdout.strip(), absent)
+    assert _git_record_problems({**record, "merge_comparison_base": "0000000"}, paths, merge_base.stdout.strip(), absent)
+    assert _git_record_problems(record, paths, merge_base.stdout.strip(), [*absent, "README.md"])
