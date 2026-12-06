@@ -62,7 +62,7 @@
       "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
       "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
       "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
-      "apps/api/app/services/retrieval_engine.py": "411f523bafc17db9eae23035a6d7410143130f5a7640abe74afd70c175ac9e5f",
+      "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
       "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
       "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
       "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -116,7 +116,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "89080b258c79bb18b3b7263c93059bce14a9cb0c3667892bb0fae38a95e8a507"
+    "sha256": "deff138cb9a6962b775a93bff334e155a2f78a3bce1413779bba4c3b67dae839"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",

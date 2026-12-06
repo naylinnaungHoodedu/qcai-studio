@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-05T14:58:04+00:00",
- "commit": "85657442060dd27b7234b71265797112b1fab23a",
+ "created_at": "2026-12-06T15:21:58+00:00",
+ "commit": "a9cf202ed1214f87bf7a557b56b37c8a73d5c6f6",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -143,7 +143,7 @@
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
    "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
-   "apps/api/app/services/retrieval_engine.py": "411f523bafc17db9eae23035a6d7410143130f5a7640abe74afd70c175ac9e5f",
+   "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -184,6 +184,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "d459b7040c7ee2997bd82b1810a86756e70d216a20a6a19e1993d106eb94701c"
+  "sha256": "e7c9aaa704cfb6be564ab1f9fed0c8161ddacc68200541450059d592ddfea93e"
  }
 }

@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-05T14:59:07+00:00",
- "commit": "85657442060dd27b7234b71265797112b1fab23a",
+ "created_at": "2026-12-06T15:22:35+00:00",
+ "commit": "a9cf202ed1214f87bf7a557b56b37c8a73d5c6f6",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.05,
-   "panel": 13.987
+   "gateway_call": 0.047,
+   "panel": 7.139
   }
  },
  "result": "pass",
@@ -290,7 +290,7 @@
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
    "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
-   "apps/api/app/services/retrieval_engine.py": "411f523bafc17db9eae23035a6d7410143130f5a7640abe74afd70c175ac9e5f",
+   "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -341,6 +341,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "b6ec7a3390036bd19e6cfe4efa4fd45b4c0caf9d9661cbdbd16c3a0042e140bc"
+  "sha256": "ea7292f5df685edb476f84f93550d7b668be8c5c9888981c1ed6c4abb1dbc925"
  }
 }
