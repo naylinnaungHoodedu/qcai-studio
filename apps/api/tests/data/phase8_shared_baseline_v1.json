@@ -5925,8 +5925,8 @@
     "apps/frontend/tests/arena-socket.integration.test.ts": {
       "module setup": "0eea7cdf98409f57e3b32679ba5f798729be3dc10f6b429d25cf982c90c2a005",
       "the arena socket offers the session ticket as a subprotocol, never in the URL": "034e6879ee4a5047551fa2b7332f87a8f1b8c728fa456605059db09ec96785dd",
-      "the arena panel deletes the old browser-chosen player id and reads its own profile": "967b79223cdbd449f924aa66fe99555cd401b2245cfea8f17df5c2338910a76b",
-      "a queue status clears the abandoned match's challenge and clock": "18efa93075e6578e069bdd78c1c3cacea014251e91e5519985fa0087d5506e8b"
+      "the arena panel deletes the old browser-chosen player id and reads its own profile": "e72ca74c76956631aded180d29443e67a90e6007ec5a9460c60954b7e44566f9",
+      "a queue status clears the abandoned match's challenge and clock": "2476bedc6b30e9f0ffa2250c32c45ee1ac5909d2d9e8a4ca671cc2b328f09781"
     }
   },
   "removed_on_main": [],
