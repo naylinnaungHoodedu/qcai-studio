@@ -7,6 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC = ROOT / "docs/architecture/phase12-implementation-spec.md"
@@ -23,9 +25,8 @@ HAND_BACK_FIELDS = (
     "Rules that no longer fit", "Stopped items", "Exit", "Review status",
 )
 TRACE_HEADER = "| Test module | Declaration | Reason |"
-OVERRIDE_PATH = "apps/api/tests/test_configuration_overrides.py"
-ENTRY_OVERRIDE_BLOB = "0cb14e5077abb60db6a36c2cfc1bdeaf8640004e"
-ENTRY_OVERRIDE_AST = "361dbd68e93c61ebdb12183ab5cbe3f11410bb032152466e72eb7eea75a5694a"
+INHERITED = ROOT / "docs/evaluation/phase12/inherited_contract_v1.json"
+INTEGRATION_BASE = "54d157bf521c3116504d0ac159cad193b6d352ea"
 NARRATIVE = re.compile(
     r"\b(?:corrected|superseded|revised|renamed|replaced|removed|marked|added|until|since) in "
     r"(?:Phase \d+ )?(?:spec )?18\.\d|\b(?:until|since) (?:Phase \d+ )?(?:spec )?18\.\d"
@@ -145,9 +146,10 @@ def test_phase12_spec_and_strategy_name_every_test_module():
     spec = SPEC.read_text(encoding="utf-8").split("### 13.2 Test modules\n", 1)[1].split("\n### ", 1)[0]
     strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
     expected = {path.relative_to(ROOT).as_posix() for path in (ROOT / "apps/api/tests").glob("test_phase12_*.py")}
-    recorded = re.findall(r"`(apps/api/tests/test_phase12_\w+\.py)`", spec)
+    expected.add("apps/api/tests/rollout_fakes.py")
+    recorded = re.findall(r"`(apps/api/tests/(?:test_phase12_\w+|rollout_fakes)\.py)`", spec)
     rows = _table(strategy, "| Test module | Coverage |")
-    actual = [path.strip("`") for path, _ in rows if path.startswith("`apps/api/tests/test_phase12_")]
+    actual = [path.strip("`") for path, _ in rows]
     assert set(recorded) == set(actual) == expected
     assert len(recorded) == len(actual) == len(expected)
     assert all(len(description) >= 100 for _, description in rows)
@@ -170,55 +172,80 @@ def test_phase12_canary_defaults_match_their_numbered_spec_rows():
 
 def test_phase12_event_fields_are_documented_in_spec_section_10():
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
+    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
 
-    runtime = ast.parse((ROOT / "apps/api/app/main.py").read_bytes())
-    function = next(node for node in runtime.body if isinstance(node, ast.FunctionDef)
-                    and node.name == "_record_configuration_overrides")
-    names = {node.elts[0].value for node in ast.walk(function) if isinstance(node, ast.Tuple)
-             and len(node.elts) == 2 and isinstance(node.elts[0], ast.Constant)}
-    phase12_keys = {name for name in names if name.startswith(("rollout_", "retrieval_kill_switch_"))}
-    assert phase12_keys and phase12_keys <= SECURITY_EVENT_TYPES["config.override"]
+    inherited = json.loads(INHERITED.read_bytes())
+    phase12_keys = SECURITY_EVENT_TYPES["config.override"] - set(inherited["override_keys"])
+    phase12_events = (EVENTS.keys() | SECURITY_EVENT_TYPES.keys()) - set(inherited["event_names"])
+    assert phase12_keys
     assert "reason" in EVENTS["retrieval.decision"]
-    spec = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
-    assert all(f"`{key}`" in spec for key in phase12_keys)
-    for event in ("config.override", "retrieval.decision", "citations.unresolved_on_read", "tutor.ledger.appended",
-                  "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event"):
-        assert f"`{event}`" in spec
+    section = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
+    consumed = {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    assert all(f"`{name}`" in section for name in phase12_keys | phase12_events | consumed)
 
 
-def test_phase12_inherited_override_edits_equal_both_trace_tables():
+@pytest.mark.parametrize("kind", ["registered event", "override detail"])
+def test_phase12_documentation_guard_catches_a_new_name_without_a_phase_prefix(monkeypatch, kind):
+    from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
+
+    name = "new.synthetic_name"
+    if kind == "registered event":
+        monkeypatch.setitem(EVENTS, name, frozenset())
+    else:
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", SECURITY_EVENT_TYPES["config.override"] | {name})
+    with pytest.raises(AssertionError):
+        test_phase12_event_fields_are_documented_in_spec_section_10()
+
+
+def _inherited_test_changes(contract):
+    from scripts.refresh_test_baseline import module_path
+    from test_phase8_docs import _test_source_symbols
+
+    changed = set()
+    for key, digest in contract["module_digests"].items():
+        path = module_path(ROOT, key)
+        current = _test_source_symbols(key, path.read_text(encoding="utf-8"))
+        original = contract["traced_originals"].get(key, {})
+        restored = current | original
+        actual = hashlib.sha256(json.dumps(restored, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        assert actual == digest, f"untraced inherited test edits in {key}"
+        changed.update((path.relative_to(ROOT).as_posix(), name)
+                       for name, fingerprint in original.items() if current.get(name) != fingerprint)
+    return changed
+
+
+def test_phase12_inherited_test_edits_equal_both_trace_tables():
+    contract = json.loads(INHERITED.read_bytes())
+    assert contract["base"] == INTEGRATION_BASE
+    baseline = subprocess.run(["git", "cat-file", "blob", contract["baseline_blob"]],
+                              cwd=ROOT, capture_output=True, check=False)
+    if baseline.returncode == 0:
+        # A full checkout can also verify the module inventory against the actual base baseline.
+        pinned = json.loads(baseline.stdout)
+        modules = (pinned["test_symbols"].keys() | pinned["main_test_symbols"].keys()) - set(pinned["removed_on_main"])
+        assert contract["module_digests"].keys() == modules
     spec = SPEC.read_text(encoding="utf-8")
     strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
     trace = _table(spec, TRACE_HEADER)
     assert trace == _table(strategy, TRACE_HEADER)
-    recorded = {(path.strip("`"), name.strip("`")) for path, name, _ in trace}
-    current = ast.parse((ROOT / OVERRIDE_PATH).read_bytes())
-    entry = subprocess.run(["git", "cat-file", "blob", ENTRY_OVERRIDE_BLOB], cwd=ROOT, capture_output=True, check=False)
-    if entry.returncode == 0:
-        from test_phase8_docs import _test_source_symbols
+    assert {(path.strip("`"), name.strip("`")) for path, name, _ in trace} == _inherited_test_changes(contract)
 
-        before = _test_source_symbols(OVERRIDE_PATH, entry.stdout.decode("utf-8"))
-        after = _test_source_symbols(OVERRIDE_PATH, (ROOT / OVERRIDE_PATH).read_text(encoding="utf-8"))
-        assert recorded == {(OVERRIDE_PATH, key) for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
-    # Shallow checkouts may lack the old blob. Removing only the permitted keys
-    # must reproduce the pinned entry AST, including unaffected declarations.
-    changed = set()
-    keys = {"REFUSED_RELAXATIONS": {"rollout_controller_plan", "rollout_cohort_on", "rollout_smoke_on",
-                                    "rollout_audit_on", "rollout_refresh_on"},
-            "SETTING_RELAXATIONS": {"retrieval_kill_switch_abstain_only"}}
-    for node in current.body:
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
-            continue
-        name = node.targets[0].id
-        if name not in keys:
-            continue
-        present = [(k, value) for k, value in zip(node.value.keys, node.value.values, strict=True)
-                   if k.value not in keys[name]]
-        assert len(present) == len(node.value.keys) - len(keys[name])
-        node.value.keys, node.value.values = map(list, zip(*present, strict=True))
-        changed.add((OVERRIDE_PATH, name))
-    assert changed == recorded
-    assert hashlib.sha256(ast.dump(current).encode()).hexdigest() == ENTRY_OVERRIDE_AST
+
+def test_phase12_inherited_guard_detects_an_edit_outside_the_override_module(monkeypatch):
+    import test_phase8_docs
+
+    source_symbols = test_phase8_docs._test_source_symbols
+
+    def changed_symbols(key, source):
+        symbols = source_symbols(key, source)
+        if key == "test_tutor_warmup.py":
+            name = next(iter(symbols))
+            symbols[name] = "0" * 64
+        return symbols
+
+    monkeypatch.setattr(test_phase8_docs, "_test_source_symbols", changed_symbols)
+    with pytest.raises(AssertionError, match="untraced inherited test edits in test_tutor_warmup.py"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
 def test_phase12_authoritative_text_states_current_behavior():

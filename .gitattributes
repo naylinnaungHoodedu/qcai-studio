@@ -31,3 +31,4 @@ corpus/public/media_text_state.json text eol=lf
 docs/evaluation/phase11/*.json text eol=lf
 docs/architecture/phase12-implementation-spec.md text eol=lf
 docs/evaluation/phase12/*.freeze-clearance text eol=lf
+docs/evaluation/phase12/inherited_contract_v1.json text eol=lf

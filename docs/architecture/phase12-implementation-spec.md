@@ -2,7 +2,7 @@
 
 ## Progressive rollout and continuous assurance (plan L1801–1857)
 
-Repository: the project's GitHub repository. Plan: the owner's upgrade plan, Appendix A extracts L1801–1857, 2263, 2292, 2343–2344, 2371–2405 and 2430–2435. The branch was cut at `5880ed0ee9e0fe5707ce1a79859c98ceb927de08`. The current integration base is `main` at `850c59dc4c0e87fdbef34f17691f61ea33b3f833`, integrated in merge `c36741194f3b3a6066520fcd33fb62020a50de6a`.
+Repository: the project's GitHub repository. Plan: the owner's upgrade plan, Appendix A extracts L1801–1857, 2263, 2292, 2343–2344, 2371–2405 and 2430–2435. The branch was cut at `5880ed0ee9e0fe5707ce1a79859c98ceb927de08`. The current integration base is `main` at `54d157bf521c3116504d0ac159cad193b6d352ea` (Phase 11-B), integrated in merge `0ab1147`.
 
 **Implementation state.** Slice 12-1 implements configuration admission, protective-switch observability and offline checks for progressive rollout under P2-12-D-44 amendment (7). It writes nothing under `deploy/records/`, prints no traffic plan and leaves `RECORD_VERSION` at 3. A later Phase 12 PR carries W12-06, the version-4 writer and stage record integration after main has DI-198. Phase 12 acceptance remains open under DI-400.
 
@@ -305,6 +305,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
 | `apps/api/tests/test_phase11_supply_chain_docs.py` | `test_supply_chain_text_is_a_subsection_of_the_phase_11_section` | Keep the supply-chain subsection under 11-A operations and preserve the adjacent recovery heading while permitting later phase headings (Q0). |
 
+The inherited declaration contract in `docs/evaluation/phase12/inherited_contract_v1.json` records the integration base and its Phase 8 baseline blob. Enumerate the union of the baseline's two module maps, omitting `removed_on_main`. Fingerprint each module's source at that base with the existing Phase 8 declaration helper. The module digest is SHA-256 over the sorted declaration map serialized as compact UTF-8 JSON. Save the original fingerprints of each §13.3 declaration alongside the module digests. The test restores only those originals before it compares each digest, and it compares the actual changes with both trace tables. The contract also lists the base event names and override keys from `core/log_events.py`. This gives shallow checkouts the same inherited inventory.
+
 ### 13.4 Frontend coverage
 
 The existing frontend integration suite remains part of the full checklist. No Phase 12 frontend module is planned.
@@ -439,3 +441,4 @@ All eleven retained packages and the default passed the package check. The focus
 |---|---|---|
 | Spec (pre-code) | Entry base `5880ed0e`, integrated in `b57099ad` | Initial acceptance design. The acceptance map and entry boundaries are recorded. |
 | Slice 12-1 lead review | 2026-12-06. Reviewed `37e70b3`. Fixes `a9cf202`, records `bb4cb0b` | Canary rollback counting, stop preservation, X5 closure and shared-ledger attribution, future-window refusal, committed history and clearance compatibility, slice boundaries, inherited declaration traces and protective-switch observability. Tests are listed in §13.2 and §13.3. |
+| Slice 12-1 lead recheck | 2026-12-06. Reviewed `bb4cb0b`. Mechanism fixes `5986f99`, merge `0ab1147` | Q0 keeps the Phase 12 heading and fixes the 11-E guard. Q1–Q5 cover independent stop and chart evidence, bounded projections, conflicts and attempt termination. Q6–Q8 record safe containment, reasons and dated evidence. Q9–Q13 extend the inherited declaration, inventory and deferral checks and document the existing ledger reason. |
