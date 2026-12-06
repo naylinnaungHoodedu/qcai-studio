@@ -14,6 +14,9 @@ a count mismatch. Nothing is hashed at start-up: a network mount cannot hash abo
 same-size substituted object is not caught here (a recorded deviation from E14; the objects are named by hash, write
 access is meant to be limited to the staging identity, which is not verified for the deployed bucket, and the owner's
 full-download sha256 probe covers it).
+
+Slice 11-D (PD-117): an approved video that corpus/public/withdrawals.json lists, by its item id or its sha256, is given
+the state "withdrawn" before any stat: it is never served or listed and is counted apart, never as missing.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from app.core.structured_logging import FIELDS
 LOGGER = logging.getLogger("qcai.api.media_store")
 PRESENT = "present"
 MISSING = "missing"
+WITHDRAWN = "withdrawn"
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,7 @@ class MediaObject:
     sha256: str
     size_bytes: int
     path: Path
-    state: str  # "present" | "missing"
+    state: str  # "present" | "missing" | "withdrawn"
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,7 @@ class MediaStoreReport:
     approved: int
     present: int
     missing: tuple[str, ...]  # item ids
+    withdrawn: tuple[str, ...] = ()  # item ids the withdrawals list names (PD-117)
 
 
 def object_path(root: Path, sha256: str) -> Path:
@@ -86,6 +91,7 @@ class MediaStore:
             )
         objects: dict[str, MediaObject] = {}
         missing: list[str] = []
+        withdrawn: list[str] = []
         for item in registry.approved_items:
             if item.kind != "video" or not item.asset_filenames:
                 continue
@@ -93,7 +99,11 @@ class MediaStore:
             # The sha256 was validated as 64 lowercase hex characters at load, so the path cannot leave the root.
             if not path.resolve().is_relative_to(self.root):
                 raise CorpusGovernanceError(f"media object path leaves SOURCE_MEDIA_ROOT: {item.item_id}")
-            if not path.is_file():
+            if registry.is_withdrawn(item.asset_filenames[0]):
+                # PD-117: never served, whatever the bucket holds; app.main logs asset_store.withdrawn_approved for it.
+                state = WITHDRAWN
+                withdrawn.append(item.item_id)
+            elif not path.is_file():
                 LOGGER.warning("Approved media object missing", extra={FIELDS: {"event": "media.object_missing", "item_id": item.item_id}})
                 state = MISSING
                 missing.append(item.item_id)
@@ -105,7 +115,7 @@ class MediaStore:
             objects[filename] = MediaObject(item.item_id, filename, item.sha256, item.size_bytes, path, state)
         present = sum(1 for media in objects.values() if media.state == PRESENT)
         self._objects = objects
-        self.report = MediaStoreReport(approved=len(objects), present=present, missing=tuple(missing))
+        self.report = MediaStoreReport(approved=len(objects), present=present, missing=tuple(missing), withdrawn=tuple(withdrawn))
         LOGGER.info(
             "Media store checked",
             extra={FIELDS: {"event": "media.store_checked", "approved": len(objects), "present": present, "missing": len(missing)}},

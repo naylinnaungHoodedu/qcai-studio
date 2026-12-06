@@ -328,3 +328,11 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). SEV-2 goes to one daily digest issue and SEV-3 is a ticket (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
 | Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
 | Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |
+
+## Phase 11 media (slice 11-D)
+
+**Not set up yet.** The metric and the alert below are defined as code in `infra/monitoring/` and nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05.
+
+| SLI or event | Log-based metric or alert |
+|---|---|
+| Withdrawn and still approved | `jsonPayload.event="asset_store.withdrawn_approved"` (`item_id` only, never a path or a hash): a governed start-up logs one line per approved manifest item that `corpus/public/withdrawals.json` lists by its id or its sha256 (PD-117), and continues (SC-11D-9). The item is never served or listed. A counter (`asset-store-withdrawn-approved`) and the SEV-1 alert `asset-store-withdrawn-approved` |

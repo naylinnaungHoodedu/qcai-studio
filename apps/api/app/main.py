@@ -18,7 +18,7 @@ from sqlalchemy.exc import DataError, DBAPIError, OperationalError
 
 from app.api.routes import admin, analytics, arena, assets, assistant, auth, builder, content, insights, learner_record, ledger, projects, qa, search, spans, support, tutor, v3
 from app.core.config_package import ConfigPackageError, get_config_package
-from app.core.corpus_governance import CorpusGovernanceError, DriftReport, get_corpus_registry, p1_floor_recall_stop
+from app.core.corpus_governance import CorpusGovernanceError, DriftReport, current_withdrawals, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
 from app.gateway import claude_tutor, tutor_warmup
@@ -157,11 +157,18 @@ def _check_corpus_before_any_table() -> None:
     # The configuration package: a structural error always stops start-up, a hash mismatch in a governed build.
     package = get_config_package(settings)
     _check_tutor_pipeline_package(package)
+    # Slice 11-D (PD-117): the withdrawals list is read here, once per process, in every mode; a missing or malformed file
+    # stops start-up instead of failing a request. Every registry carries the cached list.
+    current_withdrawals()
     # The served catalogue is the manifest (Decision P1-D-07, D-31): an empty one starts and serves no asset.
     registry = get_corpus_registry(settings)
     # Every later log line carries these versions (design E18; plan 13.8).
     set_log_versions(_log_versions(package, registry))
     registry.assert_ready_to_serve()
+    if settings.enforce_corpus_governance:
+        # SC-11D-9: an approval of a listed item is never served; start-up continues and says so once per item (SEV-1).
+        for item in registry.withdrawn_approved():
+            LOGGER.error("Withdrawn item still approved", extra={FIELDS: {"event": "asset_store.withdrawn_approved", "item_id": item.item_id}})
     media_store = None
     if settings.asset_source == "mount":
         # V-1 (P2-12-D-15): the root is a directory, the manifest is 2.0, no document is approved, and every present

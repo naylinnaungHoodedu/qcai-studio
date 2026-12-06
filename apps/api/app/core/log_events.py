@@ -90,6 +90,9 @@ EVENTS: dict[str, frozenset[str]] = {
     # contract rule id, never file text), and a refused media-text state file (once per process; no chapter is served).
     "transcripts.rejected": frozenset({"item_id", "rule"}),
     "transcripts.state_rejected": frozenset({"rule"}),
+    # Media and withdrawals (Phase 11 slice 11-D, PD-117, SC-11D-9): an approved item the withdrawals list names, logged
+    # once per item by a governed start-up (the item id only, never a path or a hash); it is never served.
+    "asset_store.withdrawn_approved": frozenset({"item_id"}),
     # Analytics.
     "analytics.consent_withheld": frozenset({"reason"}),
     # Guest sessions: the event and the reason only, never a reference to the guest (design E18).

@@ -3,6 +3,9 @@ SC-11D-6, SC-11D-24, SC-11D-28). Mechanism only: no test here is evidence that A
 
 C3: the committed withdrawals list and its one parser, app.core.withdrawals (standard library only), read from a
 code-relative path and refused on any shape but PD-116's.
+C4 (PD-117; SC-11D-4, SC-11D-9, SC-11D-20, SC-11D-23): the list is read once per process and applied by the registry's
+is_servable_asset, the media store and validate_corpus.py --check-public-assets. A withdrawn item is the "not approved"
+404 in every mode and leaves the catalogue; approved_items, the index inputs and source_assets_approved keep it.
 C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
 none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
 set and reader-only access, and prints counts, member kinds and predefined role names only (a custom role is
@@ -608,3 +611,322 @@ def test_pd123_manifests_must_be_the_releases(media, capsys, script):
     # No history, or none in the project and region: refused, never an empty keep set.
     code, out, err = _retention(media, capsys, script, _write_history(media.tmp / f"{script}-empty"))
     assert (code, out) == (1, "") and "no deployment record" in err
+
+
+# --- C4: withdrawals in governance, the media store and the validator (PD-117; SC-11D-4, SC-11D-9, SC-11D-20, SC-11D-23) ---
+# A withdrawn item is unservable in every mode: the asset routes, the catalogue and the media store. Retrieval, citation and
+# transcripts keep reading approved_items (SC-11D-20), and source_assets_approved still counts it. Every fixture that writes
+# its own manifest shares the committed, empty list, so none of them changes.
+
+from fastapi import HTTPException  # noqa: E402
+
+from app.core import corpus_governance  # noqa: E402
+from app.core.config import MEDIA_STORE_VIDEO_NAMES, Settings  # noqa: E402
+from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry, current_withdrawals  # noqa: E402
+from app.core.media_store import MediaStore, object_path  # noqa: E402
+from app.core.source_assets import legacy_source_asset_id  # noqa: E402
+
+API_ROOT = REPO_ROOT / "apps" / "api"
+V02, V05, V14 = "Industry Use Cases.mp4", "Quantum Computing and Artificial Intelligence 2025.mp4", MEDIA_STORE_VIDEO_NAMES[1]
+# The guest-token signing secret of these tests, assembled at run time: synthetic, never a credential.
+GUEST_SECRET = hashlib.sha256(b"phase 11 slice 11-D media delivery tests").hexdigest()
+D11_MARKER = "D11-JSON "
+
+
+def _bytes(name: str) -> bytes:
+    return f"synthetic media object for {name}\n".encode("utf-8")
+
+
+def _listing_entry(item_id: str, sha256: str) -> dict:
+    return {"item_id": item_id, "sha256": sha256, "basis": "D-16(b)", "withdrawn_on": "2026-12-06"}
+
+
+def _cached(monkeypatch, *entries: dict) -> None:
+    """The process's withdrawals list as start-up would have cached it (the file itself is the committed one)."""
+    monkeypatch.setattr(corpus_governance, "_WITHDRAWALS", tuple(entries))
+
+
+def _item_sha(manifest: Path, name: str) -> tuple[str, str]:
+    item = next(item for item in json.loads(manifest.read_text(encoding="utf-8"))["items"] if item["asset_filenames"][:1] == [name])
+    return item["id"], item["sha256"]
+
+
+def test_the_withdrawals_list_is_read_once_per_process_and_no_registry_reads_it_again(monkeypatch, tmp_path):
+    monkeypatch.setattr(corpus_governance, "_WITHDRAWALS", None)
+    reads = []
+    real = withdrawals_module.load_withdrawals_file
+    monkeypatch.setattr(withdrawals_module, "load_withdrawals_file", lambda path: reads.append(path) or real(path))
+    assert current_withdrawals() == () and [path.name for path in reads] == ["withdrawals.json"]
+    registries = [CorpusRegistry(Settings(_env_file=None)) for _ in range(3)]
+    assert len(reads) == 1 and all(registry.withdrawals == () for registry in registries)
+    # After start-up has read it, a registry built later reads no file: a list removed or broken since then cannot make a
+    # route answer 500.
+    monkeypatch.setattr(withdrawals_module, "withdrawals_path", lambda: tmp_path / "gone.json")
+    assert CorpusRegistry(Settings(_env_file=None)).withdrawals == () and len(reads) == 1
+
+
+@pytest.mark.parametrize("text", [None, "[]", '{"schema_version": "1.0", "withdrawn": []}', "{not json"])
+def test_a_missing_or_malformed_list_refuses_every_registry_and_is_never_cached(monkeypatch, tmp_path, text):
+    path = tmp_path / "withdrawals.json"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(corpus_governance, "_WITHDRAWALS", None)
+    monkeypatch.setattr(withdrawals_module, "withdrawals_path", lambda: path)
+    for settings in (Settings(_env_file=None), Settings(_env_file=None, environment="production", enforce_corpus_governance=True)):
+        with pytest.raises(CorpusGovernanceError, match=r"^withdrawals list: withdrawals\.json[ :]"):
+            CorpusRegistry(settings)
+    assert corpus_governance._WITHDRAWALS is None
+    path.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    assert current_withdrawals() == () and corpus_governance._WITHDRAWALS == ()
+
+
+def _checkout_settings(tmp_path: Path, manifest: Path, **extra) -> Settings:
+    assets = tmp_path / "assets"
+    assets.mkdir(exist_ok=True)
+    for name in (V02, V05):
+        (assets / name).write_bytes(_bytes(name))
+    return Settings(_env_file=None, corpus_manifest_path=str(manifest), source_assets_root=str(assets), **extra)
+
+
+@pytest.mark.parametrize("governed", [True, False], ids=["enforced", "development"])
+def test_a_listed_item_is_404_by_name_and_by_id_under_checkout_and_leaves_the_catalogue(monkeypatch, tmp_path, governed):
+    import app.api.routes.assets as assets
+    from app.main import _approved_source_assets
+    from app.services.content_assembler import CourseStore
+
+    manifest = _media_manifest(tmp_path / "manifest.json", {name: _bytes(name) for name in (V02, V05)})
+    extra = {"environment": "production", "enforce_corpus_governance": True,
+             "allowed_origins": ["https://qantumlearn.academy"]} if governed else {}
+    settings = _checkout_settings(tmp_path, manifest, **extra)
+    monkeypatch.setattr(assets, "get_settings", lambda: settings)
+    item_id, _sha = _item_sha(manifest, V05)
+    _cached(monkeypatch, _listing_entry(item_id, "e" * 64))
+    registry = CorpusRegistry(settings)
+    assert registry.is_withdrawn(V05) and not registry.is_withdrawn(V02) and not registry.is_servable_asset(V05)
+    for refused in (lambda: assets._resolve_asset_path(V05), lambda: assets._resolve_asset_path_by_id(item_id),
+                    lambda: assets._resolve_asset_path_by_id(legacy_source_asset_id(V05))):
+        with pytest.raises(HTTPException) as error:
+            refused()
+        assert (error.value.status_code, error.value.detail) == (404, "Source asset is not approved for public service.")
+    assert assets._resolve_asset_path(V02)[1] == V02
+    # Not listed in the catalogue; still approved, so source_assets_approved and the index inputs keep it (SC-11D-20).
+    listed = {asset.filename for asset in CourseStore(settings).overview.source_assets}
+    assert V05 not in listed and V02 in listed
+    assert {item.item_id for item in registry.approved_items} >= {item_id} and registry.is_indexable(V05)
+    if governed:
+        monkeypatch.setattr("app.main.settings", settings)
+        assert _approved_source_assets() == 2
+        assert [item.item_id for item in registry.withdrawn_approved()] == [item_id]
+
+
+def test_a_listed_sha256_withdraws_an_item_under_another_id(monkeypatch, tmp_path):
+    manifest = _media_manifest(tmp_path / "manifest.json", {V02: _bytes(V02)})
+    _item_id, sha = _item_sha(manifest, V02)
+    _cached(monkeypatch, _listing_entry("re-ingested-video", sha))
+    registry = CorpusRegistry(_checkout_settings(tmp_path, manifest, environment="production", enforce_corpus_governance=True,
+                                                 allowed_origins=["https://qantumlearn.academy"]))
+    assert registry.is_withdrawn(V02) and not registry.is_servable_asset(V02) and registry.withdrawn_approved()
+    # Without a manifest no file maps to an item, so the list cannot apply (a development-only build that approves nothing).
+    bare = CorpusRegistry(Settings(_env_file=None, corpus_manifest_path=str(tmp_path / "absent.json")))
+    assert bare.manifest_path is None and not bare.is_withdrawn(V02)
+
+
+# Start-up and /ready in a fresh process: the driver points the withdrawals list at a temporary file before the app is
+# imported (the path is code-relative and never a setting), then reads /ready and requests assets.
+D11_PROBE = """
+import json, os, sys
+from pathlib import Path
+import app.core.withdrawals as withdrawals
+withdrawals.withdrawals_path = lambda: Path(os.environ["D11_WITHDRAWALS"])
+from fastapi.testclient import TestClient
+from app.main import app
+requests = json.loads(os.environ["D11_REQUESTS"])
+out = {"responses": []}
+with TestClient(app, base_url="https://qantumlearn.academy") as client:
+    ready = client.get("/ready")
+    out["ready"] = {"status_code": ready.status_code, "body": ready.json()}
+    for method, path in requests:
+        response = client.request(method, path, headers={"range": "bytes=0-3"}, cookies={"qcai_guest_token": os.environ["D11_GUEST"]})
+        detail = response.json().get("detail") if response.headers.get("content-type", "").startswith("application/json") else None
+        out["responses"].append({"status_code": response.status_code, "detail": detail,
+                                 "retry_after": response.headers.get("retry-after")})
+print("D11-JSON " + json.dumps(out), flush=True)
+"""
+
+
+def _probe(database_url: str, tmp_path: Path, withdrawals: Path, *, manifest: Path | None = None, media_root: Path | None = None,
+           requests=(), expect_start: bool = True, **env: str) -> tuple[dict | None, str]:
+    import time
+    from uuid import uuid4
+
+    from app.core.guest_tokens import issue_guest_token
+
+    base = {key: value for key, value in os.environ.items()
+            if key not in {"TEST_DATABASE_URL", "ENFORCE_CORPUS_GOVERNANCE", "ENABLE_DEMO_AUTH", "ENVIRONMENT", "K_REVISION",
+                           "CONFIG_PACKAGE_PATH", "SOURCE_ASSETS_ROOT", "CORPUS_MANIFEST_PATH", "ASSET_SOURCE", "SOURCE_MEDIA_ROOT",
+                           "MANIFEST_DRIFT_CHECK", "TRANSCRIPT_POLICY", "MEDIA_VERIFY"}}
+    assets = tmp_path / "empty-assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    base.update({"DATABASE_URL": database_url, "SOURCE_ASSETS_ROOT": str(assets), "GUEST_TOKEN_SECRET": GUEST_SECRET,
+                 "ALLOWED_ORIGINS": "https://qantumlearn.academy", "PYTHONUNBUFFERED": "1", "D11_WITHDRAWALS": str(withdrawals),
+                 "D11_REQUESTS": json.dumps(list(requests)),
+                 "D11_GUEST": issue_guest_token(GUEST_SECRET, f"guest-{uuid4()}", int(time.time()))})
+    if media_root is not None:
+        base.update({"ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "true", "ASSET_SOURCE": "mount",
+                     "SOURCE_MEDIA_ROOT": str(media_root), "CORPUS_MANIFEST_PATH": str(manifest)})
+    else:
+        base.update({"ENVIRONMENT": "development"})
+    base.update(env)
+    completed = subprocess.run([sys.executable, "-c", D11_PROBE], cwd=API_ROOT, env=base, capture_output=True, text=True, timeout=300)
+    output = completed.stdout + completed.stderr
+    lines = [line for line in completed.stdout.splitlines() if line.startswith(D11_MARKER)]
+    if not expect_start:
+        assert completed.returncode != 0 and not lines, output[-2000:]
+        return None, output
+    assert completed.returncode == 0 and len(lines) == 1, output[-3000:]
+    return json.loads(lines[0][len(D11_MARKER):]), output
+
+
+def _log_lines(output: str, event: str) -> list[dict]:
+    return [json.loads(line) for line in output.splitlines() if line.startswith("{") and f'"event": "{event}"' in line]
+
+
+def _mount_fixture(tmp_path: Path, names=(V02, V05, V14)) -> tuple[Path, Path]:
+    from app.core.media_store import object_path
+
+    objects = {name: _bytes(name) for name in names}
+    manifest = _media_manifest(tmp_path / "corpus" / "public" / "manifest.json", objects)
+    root = tmp_path / "media-mount"
+    for data in objects.values():
+        path = object_path(root, hashlib.sha256(data).hexdigest())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return manifest, root
+
+
+def _store_and_drift(monkeypatch, settings: Settings, checkout: Path, *entries: dict):
+    _cached(monkeypatch, *entries)
+    registry = CorpusRegistry(settings)
+    store = MediaStore(settings, registry)
+    report = store.open()
+    return store, report, registry.drift_report(checkout, "fast", settings=settings, media_store=store)
+
+
+def test_under_mount_a_listed_object_is_withdrawn_never_listed_and_never_counted_absent(monkeypatch, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    item_id, _sha = _item_sha(manifest, V05)
+    settings = Settings(_env_file=None, environment="production", enforce_corpus_governance=True, corpus_manifest_path=str(manifest),
+                        allowed_origins=["https://qantumlearn.academy"], asset_source="mount", source_media_root=str(root))
+    checkout = tmp_path / "no-checkout"
+    checkout.mkdir()
+    _store, control, unlisted = _store_and_drift(monkeypatch, settings, checkout)
+    assert (control.approved, control.present, control.missing, control.withdrawn) == (3, 3, (), ())
+    # A withdrawn object gets its state before any stat: one the bucket still holds at another size never stops start-up.
+    object_path(root, _sha).write_bytes(_bytes(V05) + b"changed")
+    store, report, drift = _store_and_drift(monkeypatch, settings, checkout, _listing_entry(item_id, "e" * 64))
+    assert (report.approved, report.present, report.missing, report.withdrawn) == (3, 2, (), (item_id,))
+    assert store.lookup(V05) is None and [media.filename for media in store.present_objects()] == [
+        media.filename for media in _store.present_objects() if media.filename != V05]
+    # Present in the bucket but withdrawn: neither checked nor absent (the documents of the empty checkout are absent in both).
+    assert (drift.checked, drift.absent, drift.drifted) == (unlisted.checked - 1, unlisted.absent, ())
+
+
+def test_under_mount_a_listed_present_object_is_404_counted_and_logged_once(fresh_database_url, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    item_id, _sha = _item_sha(manifest, V05)
+    withdrawals = tmp_path / "withdrawals.json"
+    withdrawals.write_text(json.dumps({"schema_version": "1.0", "withdrawals": [_listing_entry(item_id, "e" * 64)]}), encoding="utf-8")
+    result, output = _probe(fresh_database_url, tmp_path, withdrawals, manifest=manifest, media_root=root, requests=[
+        ["GET", f"/source-assets/{V05}"], ["GET", f"/source-assets/by-id/{item_id}"],
+        ["GET", f"/source-assets/by-id/{legacy_source_asset_id(V05)}"], ["GET", f"/source-assets/{V02}"]])
+    assert [(r["status_code"], r["detail"]) for r in result["responses"]] == [
+        (404, "Source asset is not approved for public service.")] * 3 + [(206, None)]
+    body = result["ready"]["body"]
+    # The catalogue lists the two others; the manifest still approves three (SC-11D-9: start-up continues).
+    assert (body["source_assets"], body["source_assets_approved"]) == (2, 3)
+    assert body["media_store"] == {"approved": 3, "present": 2, "missing": 0}
+    assert body["slis"]["manifest_drift"]["drifted"] == 0 and not _log_lines(output, "media.object_missing")
+    lines = _log_lines(output, "asset_store.withdrawn_approved")
+    assert len(lines) == 1 and lines[0]["item_id"] == item_id and lines[0]["severity"] == "ERROR"
+    assert str(root) not in json.dumps(lines[0]) and "media/sha256" not in json.dumps(lines[0])
+
+
+def test_a_development_start_up_withholds_a_listed_item_and_logs_nothing(fresh_database_url, tmp_path):
+    # The committed manifest approves the item; a development build with an empty checkout neither serves nor logs it (the
+    # SEV-1 line is a governed start-up's alone).
+    item = next(item for item in json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))["items"] if item["public_service"])
+    withdrawals = tmp_path / "withdrawals.json"
+    withdrawals.write_text(json.dumps({"schema_version": "1.0", "withdrawals": [_listing_entry(item["id"], "e" * 64)]}), encoding="utf-8")
+    result, output = _probe(fresh_database_url, tmp_path, withdrawals, requests=[["GET", f"/source-assets/by-id/{item['id']}"]])
+    assert [(r["status_code"], r["detail"]) for r in result["responses"]] == [(404, "Source asset is not approved for public service.")]
+    assert not _log_lines(output, "asset_store.withdrawn_approved")
+
+
+@pytest.mark.parametrize("governed", [True, False], ids=["mount", "development-checkout"])
+@pytest.mark.parametrize("text", [None, '{"schema_version": "1.0"}'], ids=["missing", "malformed"])
+def test_a_missing_or_malformed_list_refuses_start_up_in_every_mode(fresh_database_url, tmp_path, governed, text):
+    withdrawals = tmp_path / "withdrawals.json"
+    if text is not None:
+        withdrawals.write_text(text, encoding="utf-8")
+    manifest, root = _mount_fixture(tmp_path) if governed else (None, None)
+    _result, output = _probe(fresh_database_url, tmp_path, withdrawals, manifest=manifest, media_root=root, expect_start=False)
+    assert "withdrawals list: withdrawals.json" in output
+
+
+VALIDATE_DRIVER = """
+import os, sys
+from pathlib import Path
+sys.path[:0] = [os.environ["D11_REPO"], os.environ["D11_API"]]
+import app.core.withdrawals as withdrawals
+withdrawals.withdrawals_path = lambda: Path(os.environ["D11_WITHDRAWALS"])
+import importlib.util
+spec = importlib.util.spec_from_file_location("validate_corpus", Path(os.environ["D11_REPO"]) / "scripts" / "validate_corpus.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+sys.exit(module.main(["--check-public-assets"]))
+"""
+
+
+def _validate(withdrawals: Path) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key not in {"CORPUS_MANIFEST_PATH", "ENVIRONMENT", "ENFORCE_CORPUS_GOVERNANCE"}}
+    env.update({"D11_REPO": str(REPO_ROOT), "D11_API": str(API_ROOT), "D11_WITHDRAWALS": str(withdrawals), "PYTHONDONTWRITEBYTECODE": "1"})
+    return subprocess.run([sys.executable, "-c", VALIDATE_DRIVER], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
+
+
+def test_validate_corpus_refuses_a_manifest_approving_a_listed_item_and_a_missing_or_malformed_list(tmp_path):
+    withdrawals = tmp_path / "withdrawals.json"
+    withdrawals.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    assert _validate(withdrawals).returncode == 0
+    item = next(item for item in json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))["items"] if item["public_service"])
+    for entry in (_listing_entry(item["id"], "e" * 64), _listing_entry("re-ingested-video", item["sha256"])):
+        withdrawals.write_text(json.dumps({"schema_version": "1.0", "withdrawals": [entry]}), encoding="utf-8")
+        completed = _validate(withdrawals)
+        assert completed.returncode == 1
+        assert (f"{item['id']}: approved in the manifest but listed in corpus/public/withdrawals.json; withdraw the approval in "
+                "the manifest and the licence register in the same pull request") in completed.stderr
+    for text in (None, "[]"):
+        withdrawals.unlink(missing_ok=True)
+        if text is not None:
+            withdrawals.write_text(text, encoding="utf-8")
+        completed = _validate(withdrawals)
+        assert completed.returncode == 1, completed.stderr[-500:]
+        assert "Cannot check the corpus without its withdrawals list (PD-117): withdrawals list: withdrawals.json" in completed.stderr
+
+
+def test_the_withdrawn_approved_event_is_registered_alerted_at_sev1_and_in_the_11d_observability_section():
+    from app.core import log_events
+
+    assert log_events.EVENTS["asset_store.withdrawn_approved"] == frozenset({"item_id"})
+    keys = list(log_events.EVENTS)
+    assert keys.index("asset_store.withdrawn_approved") == keys.index("transcripts.state_rejected") + 1
+    metrics = json.loads((REPO_ROOT / "infra" / "monitoring" / "metrics" / "events.json").read_text(encoding="utf-8"))["metrics"]
+    alerts = json.loads((REPO_ROOT / "infra" / "monitoring" / "alerts" / "events.json").read_text(encoding="utf-8"))["alerts"]
+    event_filter = 'jsonPayload.event="asset_store.withdrawn_approved"'
+    assert [metric["filter"] for metric in metrics if metric["id"] == "asset-store-withdrawn-approved"] == [event_filter]
+    alert = next(alert for alert in alerts if alert["id"] == "asset-store-withdrawn-approved")
+    assert (alert["severity"], alert["notification"]) == ("SEV-1", "sev1-page")
+    assert [condition["filter"] for condition in alert["conditions"]] == [event_filter]
+    assert (REPO_ROOT / alert["runbook"]).is_file()
+    observability = (REPO_ROOT / "infra" / "cloudrun" / "observability.md").read_text(encoding="utf-8")
+    section = observability.split("\n## Phase 11 media (slice 11-D)\n", 1)[1].split("\n## ", 1)[0]
+    assert f"`{event_filter}`" in section and "`asset-store-withdrawn-approved`" in section
