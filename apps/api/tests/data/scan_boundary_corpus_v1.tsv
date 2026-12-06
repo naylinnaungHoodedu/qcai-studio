@@ -1086,3 +1086,15 @@ scripts/env.sh	-	export API_KEY=${A:-${B:-x,<<alnum40>>}}	a stated limit: a subs
 scripts/env.sh	-	export API_KEY=${A:-${B:-<<alnum40>>}}	a stated limit: a substitution default that holds a { or } is not read
 scripts/env.sh	-	export API_KEY=${A:-<<alnum40>>${B}}	a stated limit: a substitution default that holds a { or } is not read
 scripts/env.sh	high_entropy_assignment	export API_KEY=${A:-<<alnum40>>}${B}	a substitution after the first one's } leaves its default read
+src/config.rs	high_entropy_assignment	const API_KEY: &&str = "<<alnum40>>";	a double reference type (&&) is read
+src/config.rs	high_entropy_assignment	const API_KEY: &&[u8] = b"<<alnum40>>";	a double reference to a bracket type is read
+src/config.rs	high_entropy_assignment	static API_KEY: &'static[u8] = b"<<alnum40>>";	a lifetime with no space before a bracket type is read
+src/config.rs	high_entropy_assignment	static API_KEY: &'static[[[[u8]]]] = b"<<alnum40>>";	a lifetime with no space before a type nested four deep: the flat form is read
+docs/urls.md	url_credentials	https://h.corp-net.io/db%2Cpostgresql://u:<<alnum32>><<at>>h/db	a scheme starts a URL after %2C, a URL-encoded list separator
+infra/app.yaml	url_credentials	url: https://h.corp-net.io/a%2Cs3://u-1:<<alnum32>><<at>>10.0.0.5/db	a scheme starts a URL after %2C, a URL-encoded list separator
+docs/urls.md	url_credentials	redis://h1:6379/0?fallback=x%3Bredis://svc:<<alnum32>><<at>>h2:6379/0	a scheme starts a URL after %3B, a URL-encoded list separator
+docs/urls.md	url_credentials	https://h.corp-net.io/hosts=a%7cmysql://svc:<<alnum32>><<at>>db/0	a scheme starts a URL after %7c (either case), a URL-encoded list separator
+docs/urls.md	-	https://h.corp-net.io/9redis://svc:<<alnum32>><<at>>h	a stated limit: a scheme run that starts with a digit is no URL of its own
+docs/urls.md	-	https://h.corp-net.io/x%2Fredis://svc:<<alnum32>><<at>>h	a stated limit: after %2F (no list separator) a scheme run starts with a digit, so no URL of its own
+scripts/env.sh	-	export API_KEY=${A:-<<alnum40>> x}	a stated limit: a substitution default that holds whitespace is not read
+scripts/env.sh	-	export API_KEY=${A:-<<alnum40>>'x'}	a stated limit: a substitution default that holds a quote is not read

@@ -64,7 +64,8 @@ UTF-16BE when the same holds with odd and even swapped) and read line by line fo
   `api_key: str="..."`, `const NAME:string = ...`, a TypeScript `name?: string = ...`, a Go `var name string = ...`
   or a `name string = ...` line) or a subscript (`env["NAME"] = ...`); `==`, `!=`, `<=` and `>=` are no assignment, and
   a type annotation is up to 60 letters, digits, spaces, `_.|?*` and bracket pairs (`[...]`, `<...>` or `(...)`, three
-  deep) before its `=`, after an optional `&` and Rust lifetime (`&str`, `&'static str`), and may start with a bracket
+  deep) before its `=`, after an optional `&` or `&&` and Rust lifetime (`&str`, `&&[u8]`, `&'static str`,
+  `&'static[u8]`), and may start with a bracket
   pair (`&[u8]`, `[string, string]`); inside a bracket pair `,`, `&`, `'` and `;` are type text too (`Dict[str, Any]`,
   `Record<string, string>`, `[&str; 2]`), a `#`, `!`, `/` or a quote ends it, and so does a `;` or a `,` outside
   brackets, so a comment or a later clause is never read as one; a type nested deeper is read in the flat form: from a
@@ -73,16 +74,18 @@ UTF-16BE when the same holds with odd and even swapped) and read line by line fo
   f-string's or a template's) is an expression, so only the text outside it counts. In a configuration member
   (CONFIG_SUFFIXES and Dockerfiles) an unquoted value counts too: it runs to the next whitespace, quote or `,` (a
   `--set-env-vars` or `--set-secrets` list separates its items with `,`), or, when it starts with a `${...}` that holds
-  no `{` or `}`, to that substitution's `}` first, so it may hold `=` and
+  no `{`, `}`, whitespace, quote or backtick, to that substitution's `}` first, so it may hold `=` and
   `:` (in an INI, CFG or CONF member a `;` ends it too, as INI and supervisord lists separate items), and one that
   starts with `$` is a substitution, of which only a `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}` or
-  `${NAME=default}` default counts (it may hold `,` and `;`, never `{` or `}`); a name inside an unquoted value already
-  read is read for a quoted literal only (its text is part of that value). A Dockerfile `ENV NAME value` counts too (the
-  value to its end, `=` and padding kept). In code an unquoted value is an expression, never a literal. A Secret Manager
-  resource name (`projects/<project>/secrets/<name>`, with an optional `:<version>` or `/versions/<version>`, the
-  version a number or `latest`) is a reference, never a value, quoted or not. url_credentials:
-  the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image reference) under the same
-  thresholds. Each URL is read up to the next URL on the line, so a failover list's URLs are read one by one; a
+  `${NAME=default}` default counts (it may hold `,` and `;`, never `{`, `}`, whitespace, a quote or a backtick); a name
+  inside an unquoted value already read is read for a quoted literal only (its text is part of that value). A Dockerfile
+  `ENV NAME value` counts too (the value to its end, `=` and padding kept). In code an unquoted value is an expression,
+  never a literal. A Secret Manager resource name (`projects/<project>/secrets/<name>`, with an optional `:<version>` or
+  `/versions/<version>`, the version a number or `latest`) is a reference, never a value, quoted or not.
+  url_credentials: the password of a URL's userinfo (`scheme://user:password@host`, not a `docker://` image reference)
+  under the same thresholds. Each URL is read up to the next URL on the line, so a failover list's URLs are read one by
+  one (a `scheme://` starts a URL after a character that cannot be in a scheme, and after a URL-encoded list separator,
+  `%2C`, `%3B` or `%7C`); a
   `scheme://` right after a URL's user part belongs to that URL (as a password that starts with `//`) only when the user
   part holds no `,`, `;`, `|`, `#`, `?` or `/` and the URL is no `docker://` reference, so the item after a list
   separator, and every `scheme://` after a `docker://` reference, is a URL of its own. The user part runs to the first
@@ -111,20 +114,22 @@ form) is not seen; a literal or URL password below the thresholds passes; a run-
 a configuration member an unquoted value holding `,` (in an INI, CFG or CONF member also `;`) is read up to it, outside
 a `${...}` that starts it; a type annotation nested more than three deep that holds a `,`, `&`, `'`, `;`, `(` or `)`
 (`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read; in a configuration member a
-substitution default that holds a `{` or `}` (`${A:-${B:-...}}`, `${A:-...${B}}`) is not read; a single
+substitution default that holds a `{`, `}`, whitespace, a quote or a backtick (`${A:-${B:-...}}`, `${A:-...${B}}`,
+`${A:-... x}`) is not read; a single
 `=` comparison (`[ "$API_TOKEN" = "..." ]`, `test`, SQL `WHERE api_key = '...'`) is read as an assignment, so its
 literal counts as one (it is in the file either way); a URL password that holds `://` after its start
 (`user:ab+cd://...@host`) starts a new URL at the scheme-shaped text before that `://`, so it is not read (one that
-starts with `//` is read whole); a `scheme://` joined by a `+` to text that cannot start a scheme (`.../+redis://`,
-`img:3.21+mysql://`) is no URL of its own, since `+` is a scheme character (`git+ssh`), so its password is read only as
-part of the URL before it, if any; after a user part that is a host name (one holding a `.`, or `localhost`), a URL
-password of 1 to 5 digits and then `/`, `?` or `#` (`user.name:1234/...@host`) is read as a port, so it is not read
-unless a `://` comes before its `@`; a URL password holding an `@` and, after it, a `,`, `;` or `|`
-(`user:ab@cd,ef@host`) is read only to the last `@` before that field break; a BOM-less UTF-16 member is decoded as
-UTF-8, or as UTF-16 in the other byte order, when, in its first 4096 bytes, fewer than half of the bytes at its
-high-byte offsets (odd ones for UTF-16LE, even ones for UTF-16BE) are zero, or more than a tenth of those at its other
-offsets are, so its text is not read; an encrypted DER key has a certificate's shape and is caught by its name only;
-personal names are not machine-detected.
+starts with `//` is read whole); a `scheme://` is read from the start of the run of letters, digits, `+`, `.` and `-`
+before its `://`, so when that run starts with a digit, `+`, `.` or `-` (`.../+redis://`, `img:3.21+mysql://`,
+`/9redis://`, `%2Fredis://`) it is no URL of its own (after a URL-encoded list separator it is one), since those are
+scheme characters (`git+ssh`), so its password is read only as part of the URL before it, if any; after a user part that
+is a host name (one holding a `.`, or `localhost`), a URL password of 1 to 5 digits and then `/`, `?` or `#`
+(`user.name:1234/...@host`) is read as a port, so it is not read unless a `://` comes before its `@`; a URL password
+holding an `@` and, after it, a `,`, `;` or `|` (`user:ab@cd,ef@host`) is read only to the last `@` before that field
+break; a BOM-less UTF-16 member is decoded as UTF-8, or as UTF-16 in the other byte order, when, in its first 4096
+bytes, fewer than half of the bytes at its high-byte offsets (odd ones for UTF-16LE, even ones for UTF-16BE) are zero,
+or more than a tenth of those at its other offsets are, so its text is not read; an encrypted DER key has a
+certificate's shape and is caught by its name only; personal names are not machine-detected.
 FIXTURE_FINDINGS allows a known synthetic line by (path, rule, line sha256, reason); an entry whose file is in the
 bundle without that line is a finding. In GENERATED_DIGEST_FILES only, an exact 64-character lowercase hex value is a
 sha256 digest. Findings report path, line and rule (secret_findings, personal_data_findings), never the value. The
@@ -410,16 +415,16 @@ TOKEN_FORMATS = (
 # Every name on a line is tested: a name is one run of letters, digits, "_" and "-" (the runs do not overlap, so a long
 # line is read in linear time), and a name that is not a secret's never hides a later one. After a secret name,
 # SECRET_ASSIGNMENT_TAIL reads an optional TypeScript `?`, a closing quote or subscript bracket, then `=`, `:=` or `:`,
-# or a type annotation (`:`, an optional `&` and Rust lifetime, type-shaped text of up to 60 letters, digits, spaces,
-# `_.|?*` and bracket pairs three deep, which may start it and inside which `,`, `&`, `'` and `;` are type text too,
-# or, deeper, the flat form, from a letter, `_`, `[` or `<`, of up to 60 letters, digits, spaces and `_.|?*[]<>`,
+# or a type annotation (`:`, an optional `&` or `&&` and Rust lifetime, type-shaped text of up to 60 letters, digits,
+# spaces, `_.|?*` and bracket pairs three deep, which may start it and inside which `,`, `&`, `'` and `;` are type text
+# too, or, deeper, the flat form, from a letter, `_`, `[` or `<`, of up to 60 letters, digits, spaces and `_.|?*[]<>`,
 # then `=`), and a quoted literal, with
 # an optional string prefix or backticks (group 1). `==`, `!=`, `<=` and `>=` are no assignment, and a `#`, `!`, `/`,
 # a quote, or a `;` or `,` outside brackets (a comment or another clause) ends a type annotation; a single `=`
 # comparison (shell `[ ... = ... ]` or `test`, SQL `WHERE`) is read as an assignment (a stated limit). In a
 # configuration member, where no quoted literal follows, SECRET_UNQUOTED_TAIL reads an unquoted value after `=`, `:=` or
-# `:`: everything to the next whitespace, quote or `,` (after a leading `${...}` holding no `{` or `}`, which runs to
-# its `}`), so it may hold
+# `:`: everything to the next whitespace, quote or `,` (after a leading `${...}` holding no `{`, `}`,
+# whitespace, quote or backtick, which runs to its `}`), so it may hold
 # `=` and `:` (in an INI, CFG or CONF member
 # SECRET_UNQUOTED_LIST_TAIL, where `;` ends it too: INI and supervisord lists). GO_TYPED_TAIL reads a Go declaration
 # with a type and no colon (`var NAME TYPE = ...`, or `NAME TYPE = ...` at the start of a line, a `var (...)` block's
@@ -433,15 +438,16 @@ _TYPE_PAIR = r"[\[<(]" + _TYPE_INNER + r"{0,60}[\]>)]"
 _TYPE_PAIR_2 = r"[\[<(](?:" + _TYPE_INNER + r"|" + _TYPE_PAIR + r"){0,60}[\]>)]"
 _TYPE_BRACKETS = r"[\[<(](?:" + _TYPE_INNER + r"|" + _TYPE_PAIR_2 + r"){0,60}[\]>)]"
 _TYPE_FLAT = r"[A-Za-z_\[<][A-Za-z0-9_.\[\]|<>?* ]{0,60}"
-_ANNOTATION = (r":\s*&?(?:'[A-Za-z_][A-Za-z0-9_]*\s+)?(?:(?:[A-Za-z_]|" + _TYPE_BRACKETS + r")(?:[A-Za-z0-9_.|?* ]|"
-               + _TYPE_BRACKETS + r"){0,60}|" + _TYPE_FLAT + r")(?<![<>])=\s*")
+_ANNOTATION = (r":\s*&{0,2}(?:'[A-Za-z_][A-Za-z0-9_]*(?:\s+|(?=[\[<(])))?(?:(?:[A-Za-z_]|" + _TYPE_BRACKETS
+               + r")(?:[A-Za-z0-9_.|?* ]|" + _TYPE_BRACKETS + r"){0,60}|" + _TYPE_FLAT + r")(?<![<>])=\s*")
 SECRET_ASSIGNMENT_TAIL = re.compile(_AFTER_NAME + r"(?:" + _ANNOTATION + r"|" + _ASSIGN + r")" + _QUOTED)
 _SUBSTITUTION = r"\$\{[^{}\s\"'`]*\}"
 SECRET_UNQUOTED_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"(" + _SUBSTITUTION + r"[^\s\"'`,]*|[^\s\"'`,]+)")
 SECRET_UNQUOTED_LIST_TAIL = re.compile(_AFTER_NAME + _ASSIGN + r"(" + _SUBSTITUTION + r"[^\s\"'`,;]*|[^\s\"'`,;]+)")
 GO_TYPED_TAIL = re.compile(r"\s+[A-Za-z_*\[\]][A-Za-z0-9_.*\[\]]{0,60}\s*=(?!=)\s*" + _QUOTED)
 # A substitution is no literal, but the default it names is: `${NAME:-default}`, `${NAME-default}`, `${NAME:=default}`
-# or `${NAME=default}` (group 1), a default holding no `{` or `}` (a nested one is a stated limit).
+# or `${NAME=default}` (group 1), a default holding no `{` or `}`; one holding those, whitespace, a quote or a
+# backtick is a stated limit.
 SHELL_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=]([^{}]+)\}")
 GO_DECLARATION = re.compile(r"(?<![A-Za-z0-9_\-])(?:var|const)\s+$")
 SECRET_NAME = re.compile(
@@ -458,7 +464,9 @@ DOCKERFILE_ENV = re.compile(r"^\s*(?i:ENV)\s+([A-Za-z0-9_]+)\s+[\"']?([^\s\"']+)
 # members a `;` does too (INI and supervisord lists).
 CONFIG_SUFFIXES = (".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".bash")
 LIST_SUFFIXES = (".ini", ".cfg", ".conf")
-URL_SCHEME = re.compile(r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]*)://")
+# A scheme starts a URL after a character that cannot be in a scheme, or after a URL-encoded list separator
+# (`%2C`, `%3B` or `%7C`, either case).
+URL_SCHEME = re.compile(r"(?:(?<![A-Za-z0-9+.\-])|(?<=%2[Cc])|(?<=%3[Bb])|(?<=%7[Cc]))([A-Za-z][A-Za-z0-9+.\-]*)://")
 URL_USER = re.compile(r"(?=\[)|(?:[^:/\s\"'`@]|@(?!\[))*")
 URL_TO_AT = re.compile(r"[^@\s\"'`]*")
 URL_AUTHORITY = re.compile(r"[^/?#\s\"'`]*")

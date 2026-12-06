@@ -1047,11 +1047,13 @@ def test_the_scanner_states_its_remaining_content_limits():
                   "read up to it, outside a `${...}` that starts it",
                   "a type annotation nested more than three deep that holds a `,`, `&`, `'`, `;`, `(` or `)` "
                   "(`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read",
-                  "in a configuration member a substitution default that holds a `{` or `}` (`${A:-${B:-...}}`, "
-                  "`${A:-...${B}}`) is not read",
-                  "a `scheme://` joined by a `+` to text that cannot start a scheme (`.../+redis://`, "
-                  "`img:3.21+mysql://`) is no URL of its own, since `+` is a scheme character (`git+ssh`), so its "
-                  "password is read only as part of the URL before it, if any",
+                  "in a configuration member a substitution default that holds a `{`, `}`, whitespace, a quote or a "
+                  "backtick (`${A:-${B:-...}}`, `${A:-...${B}}`, `${A:-... x}`) is not read",
+                  "a `scheme://` is read from the start of the run of letters, digits, `+`, `.` and `-` before its "
+                  "`://`, so when that run starts with a digit, `+`, `.` or `-` (`.../+redis://`, `img:3.21+mysql://`, "
+                  "`/9redis://`, `%2Fredis://`) it is no URL of its own (after a URL-encoded list separator it is "
+                  "one), since those are scheme characters (`git+ssh`), so its password is read only as part of the "
+                  "URL before it, if any",
                   "after a user part that is a host name (one holding a `.`, or `localhost`), a URL password of 1 to 5 "
                   "digits and then `/`, `?` or `#` (`user.name:1234/...@host`) is read as a port, so it is not read "
                   "unless a `://` comes before its `@`",
@@ -1073,13 +1075,17 @@ def test_the_scanner_states_its_remaining_content_limits():
                  "inside a bracket pair `,`, `&`, `'` and `;` are type text too (`Dict[str, Any]`, "
                  "`Record<string, string>`, `[&str; 2]`), a `#`, `!`, `/` or a quote ends it, and so does a `;` or a "
                  "`,` outside brackets",
-                 "after an optional `&` and Rust lifetime (`&str`, `&'static str`), and may start with a bracket pair "
-                 "(`&[u8]`, `[string, string]`)",
+                 "after an optional `&` or `&&` and Rust lifetime (`&str`, `&&[u8]`, `&'static str`, "
+                 "`&'static[u8]`), and may start with a bracket pair (`&[u8]`, `[string, string]`)",
                  "a type nested deeper is read in the flat form: from a letter, `_`, `[` or `<` (`[[[[string]]]]`, "
                  "`&[[[[u8]]]]`), up to 60 letters, digits, spaces and `_.|?*[]<>`",
                  "it runs to the next whitespace, quote or `,`",
-                 "or, when it starts with a `${...}` that holds no `{` or `}`, to that substitution's `}` first",
-                 "`${NAME=default}` default counts (it may hold `,` and `;`, never `{` or `}`)",
+                 "or, when it starts with a `${...}` that holds no `{`, `}`, whitespace, quote or backtick, to that "
+                 "substitution's `}` first",
+                 "`${NAME=default}` default counts (it may hold `,` and `;`, never `{`, `}`, whitespace, a quote or a "
+                 "backtick)",
+                 "a `scheme://` starts a URL after a character that cannot be in a scheme, and after a URL-encoded "
+                 "list separator, `%2C`, `%3B` or `%7C`",
                  "A Secret Manager resource name (`projects/<project>/secrets/<name>`, with an optional "
                  "`:<version>` or `/versions/<version>`, the version a number or `latest`) is a reference, never a "
                  "value, quoted or not",
@@ -1102,6 +1108,8 @@ def test_the_scanner_states_its_remaining_content_limits():
     assert "the item after a `docker://` reference in a list is a URL of its own" not in doc
     assert "The user part runs to the first `:` or `/` and may hold `@`" not in doc
     assert "read in the flat form, up to 60" not in doc and "when it starts with `${`, to" not in doc
+    assert "joined by a `+` to text that cannot start a scheme" not in doc
+    assert "after an optional `&` and Rust lifetime" not in doc and "that holds no `{` or `}`, to" not in doc
 
 
 # PD-121's regression corpus: one line per assignment, URL, token and personal-data form seen over the 11-D reviews, with
@@ -1156,7 +1164,7 @@ def test_the_regression_corpus_gives_every_form_its_expected_rules():
     # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
     # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
     values, rows = _corpus_values(), _corpus_rows()
-    assert len(rows) == 1082
+    assert len(rows) == 1094
     mismatches = []
     for number, member, expected, template in rows:
         line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
@@ -1203,7 +1211,10 @@ def test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear():
                         ("key=projects/a/secrets/b:" * 40_000, False), ("a://" + "h." * 500_000 + ":1/x@", False),
                         ("key: [[[[" * 110_000, False), ("key: &[[[[" * 100_000, False), ("key: <<<<" * 110_000, False),
                         ("key: [[[[a]]]] # " * 60_000, False), ("a://u@[" * 140_000, False),
-                        ("a://u@[::1:" * 90_000, False), ("key=${A:-${" * 90_000, False)):
+                        ("a://u@[::1:" * 90_000, False), ("key=${A:-${" * 90_000, False),
+                        ("key: &&'a[" * 100_000, False), ("key: &'a[[[[" * 80_000, False),
+                        ("x%2Ca://" * 125_000, False), ("%3Ba://u:" * 110_000, False),
+                        ("key=${a:-b c" * 80_000, False), ("key=${a:-b'" * 90_000, False)):
         start = time.perf_counter()
         scanner.line_findings(line, config=True, lists=lists)
         assert time.perf_counter() - start < 5, line[:20]
