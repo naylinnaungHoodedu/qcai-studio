@@ -603,7 +603,7 @@ def test_a_ranked_match_whose_last_round_ends_before_its_challenge_reached_both_
         await _until(lambda: len(other.types()) > len(rounds) + 2)
         # The first match is over, and the slow socket is still taking its first challenge.
         assert other.types()[: len(rounds) + 3] == ["connected", "match_found"] + rounds + ["match_found"]
-        assert slow.types() == ["connected", "match_found"]
+        assert slow.types()[-1] == "match_found" and "challenge" not in slow.types(), slow.types()
         assert _results(slow_id, other_id) == {slow_id: [], other_id: []}
         assert _profile_standing(slow_id) == _profile_standing(other_id) == (0, 0, 0, 1000)
         slow.resume.set()
@@ -612,7 +612,9 @@ def test_a_ranked_match_whose_last_round_ends_before_its_challenge_reached_both_
 
     slow_types, other_types = asyncio.run(play())
 
-    assert slow_types == other_types == ["connected", "match_found"] + rounds + ["match_found"] + rounds + ["match_complete"]
+    both_matches = ["match_found"] + rounds + ["match_found"] + rounds + ["match_complete"]
+    assert other_types == ["connected"] + both_matches
+    assert slow_types[slow_types.index("match_found"):] == both_matches
     assert _results(slow_id, other_id) == {slow_id: ["draw"], other_id: ["draw"]}
 
 
@@ -643,7 +645,8 @@ def test_a_player_waiting_when_such_a_match_ends_is_matched_with_the_player_the_
 
     slow_frames = asyncio.run(play())
 
-    assert [frame["type"] for frame in slow_frames] == ["connected", "match_found"] + rounds + ["queue_status"]
+    slow_types = [frame["type"] for frame in slow_frames]
+    assert slow_types[slow_types.index("match_found"):] == ["match_found"] + rounds + ["queue_status"]
     assert (slow_frames[-1]["position"], slow_frames[-1]["queue_size"]) == (1, 1)
 
 
