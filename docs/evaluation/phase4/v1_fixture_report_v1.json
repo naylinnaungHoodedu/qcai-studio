@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-06T12:13:20+00:00",
- "commit": "c95f6817ddf30af70ac48cd1d3c88aa95909c0e5",
+ "created_at": "2026-12-06T13:39:55+00:00",
+ "commit": "d3c92e086b3b6542f99447d6dbb399d7a2bcf5c0",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 5.855,
+    "p95_ms": 5.751,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 6.522,
+    "p95_ms": 6.012,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 5.685,
+  "p95_ms": 5.562,
   "budget_ms": 250,
   "within_budget": true
  },
