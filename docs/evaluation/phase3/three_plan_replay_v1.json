@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-05T17:53:21+00:00",
- "commit": "20714b9b35bea3abaa9fa8938d7fe84cac4ca276",
+ "created_at": "2026-12-06T19:09:52+00:00",
+ "commit": "3cefe221660bf138b74e69f28981b2dd54ec2cb0",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -169,13 +169,14 @@
   "rule": "imported-repository-modules-sha256-lf-v1",
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
-   "apps/api/app/core/config.py": "7aabb5cc60e255c9bdd72d6b8bb93ac9597c2195972f38ce3a52ce1ff503fe9a",
+   "apps/api/app/core/config.py": "c42b8031f5e006643cc57fc595200b757fbbc6e1e45bb2b0da66c679b65366ed",
    "apps/api/app/core/config_package.py": "9d704d326f9677dff11c7274454563dd011b2e648abcdcde9651dd412b0add69",
    "apps/api/app/core/corpus_governance.py": "28f151681f235861008a8265b648d90d25a0fe53bc660784a08810841ffdab73",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/log_redaction.py": "ac76ce9520ac9b42986775b36bb803b00105edb9a6b256748f541022437582c3",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
+   "apps/api/app/core/phase12_settings.py": "29d4f2dec5f51da33347aee6c88a78dba18f60cb32fd202b61f9bdccb12d6195",
    "apps/api/app/core/phase8_settings.py": "36cc4fa73fdd1988637e97b0b713a0ed585a938bbc766a221e678b352078a74c",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
    "apps/api/app/core/structured_logging.py": "2fd5e00eff6f8b9c465aca053b0804ef88530d7df5ec6e4410d7846cec9f8f32",
@@ -206,7 +207,7 @@
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
-   "apps/api/app/services/retrieval_engine.py": "8311231f10b2bf35efb2ce118c4d60778de53df439b2775686d1971a45c0b62a",
+   "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
@@ -253,6 +254,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "5413399ba21b57723e1b1921368a31c0e63042658e4259f904e04b404ea10542"
+  "sha256": "ea7e1021ab1607482291945d86bc34204e2394ec411b16905f85f3937410a178"
  }
 }
