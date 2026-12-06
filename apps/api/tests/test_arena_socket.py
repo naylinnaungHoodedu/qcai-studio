@@ -650,6 +650,30 @@ def test_a_player_waiting_when_such_a_match_ends_is_matched_with_the_player_the_
     assert (slow_frames[-1]["position"], slow_frames[-1]["queue_size"]) == (1, 1)
 
 
+def test_a_bot_match_whose_learner_is_slow_to_take_its_first_challenge_ends_as_before_and_queues_no_one(monkeypatch):
+    # A bot match rates no learner against another, so the rule above is for ranked matches only. This one ends after its
+    # last round as it always has, with a result for its learner, and never puts that learner in the ranked queue.
+    monkeypatch.setattr(arena_engine, "ROUND_DURATION_SECONDS", 0.05)
+    monkeypatch.setattr(arena_engine, "ROUND_ADVANCE_DELAY_SECONDS", 0.01)
+    monkeypatch.setattr(ArenaService, "_bot_submit", _never_answers)
+    learner_id = _guest_id()
+
+    async def play() -> list[str]:
+        service = ArenaService()
+        learner = _ServerSocket()
+        learner.stall = "challenge"
+        await service.connect(learner, learner_id, "Pilot", "bot")
+        await _until(lambda: service.status()["active_matches"] == 0)
+        assert service.status()["queue_size"] == 0, service.status()
+        learner.resume.set()
+        await _until(lambda: "match_complete" in learner.types())
+        await _settle()
+        return learner.types()
+
+    assert asyncio.run(play()) == ["connected", "match_found"] + ["challenge", "round_result"] * 5 + ["match_complete"]
+    assert len(_results(learner_id)[learner_id]) == 1
+
+
 def test_the_other_player_of_a_void_match_is_matched_at_once_with_a_player_waiting_meanwhile():
     leaver_id, newcomer_id, waiting_id = _guest_id(), _guest_id(), _guest_id()
 
