@@ -1033,3 +1033,42 @@ scripts/check.sh	high_entropy_assignment	test "$API_TOKEN" = "<<alnum40>>"	a sta
 db/queries.sql	high_entropy_assignment	SELECT id FROM clients WHERE api_key = '<<alnum40>>'	a stated limit: a single = comparison is read as an assignment
 app/queries.py	high_entropy_assignment	cursor.execute("SELECT id FROM clients WHERE api_key = '<<alnum40>>'")	a stated limit: a single = comparison is read as an assignment
 docs/urls.md	email_address	https://cdn.corp-net.io,learner.one<<at>>mail-provider.net:8443/x?to=a<<at>>b	an address in a list field before a port, with an at sign later in the URL
+docs/urls.md	url_credentials	https://ci.corp-net.io/run?image=docker://app&cache=redis://svc:<<alnum32>><<at>>h:6379	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	IMAGE=docker://app&&REDIS=redis://svc:<<alnum32>><<at>>h	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	[img](docker://img)redis://svc:<<alnum32>><<at>>h	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	docker://img\redis://svc:<<alnum32>><<at>>h	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	docker://img<<at>>redis://svc:<<alnum32>><<at>>h	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	docker://img=redis://svc:<<alnum32>><<at>>h	a docker reference never takes the next URL as its password
+docs/urls.md	url_credentials	postgres://adm[1]:<<alnum32>><<at>>h/db	a [ inside a user name: only an authority that starts with [ is an IPv6 host
+docs/urls.md	url_credentials	postgres://adm[in:<<alnum32>><<at>>h/db	a [ inside a user name: only an authority that starts with [ is an IPv6 host
+src/config.rs	high_entropy_assignment	const API_KEY: &[u8] = b"<<alnum40>>";	a Rust slice reference: a type may start with a bracket pair
+src/config.rs	high_entropy_assignment	static API_KEY: &[u8] = b"<<alnum40>>";	a Rust slice reference: a type may start with a bracket pair
+src/config.rs	high_entropy_assignment	static API_KEY: &'static [u8] = b"<<alnum40>>";	a Rust slice reference with a lifetime
+src/config.rs	high_entropy_assignment	const API_KEY: &[&str; 2] = "<<alnum40>>";	a Rust array type: ; is type text inside brackets
+web/src/config.ts	high_entropy_assignment	const apiKey: [string, string] = "<<alnum40>>";	a TypeScript tuple type starts with a bracket pair
+app/settings.py	-	api_key: [str]; other = "<<alnum40>>"	a ; outside brackets still ends the annotation
+app/settings.py	high_entropy_assignment	api_key: Optional[List[Tuple[str]]] = "<<alnum40>>"	a type nested three deep
+app/settings.py	high_entropy_assignment	api_key: List[List[List[str]]] = "<<alnum40>>"	a type nested three deep
+app/settings.py	high_entropy_assignment	api_key: dict[str, list[tuple[int, str]]] = "<<alnum40>>"	a type nested three deep, with commas
+web/src/config.ts	high_entropy_assignment	const apiKey: Array<Array<Array<string>>> = "<<alnum40>>";	a type nested three deep
+web/src/config.ts	high_entropy_assignment	const apiKey: Readonly<Record<string, Array<string>>> = "<<alnum40>>";	a type nested three deep, with a comma
+app/settings.py	high_entropy_assignment	api_key: List[List[List[List[str]]]] = "<<alnum40>>"	a type nested four deep, read in the flat form without ,
+app/settings.py	-	api_key: Dict[str, List[List[List[str]]]] = "<<alnum40>>"	a stated limit: a type nested more than three deep that holds a , is not read
+scripts/env.sh	high_entropy_assignment	export API_KEY=${API_KEY:-ab,<<alnum40>>}	a substitution's default runs to its } before a , ends the value
+infra/app.ini	high_entropy_assignment	api_key=${API_KEY:-ab;<<alnum40>>}	a substitution's default runs to its } before a ; ends the value
+scripts/deploy.sh	-	  --set-env-vars=API_KEY=${API_KEY:-x},OTHER=<<alnum40>> \	after the }, a , still ends the value
+docs/urls.md	-	https://api.corp-net.io:8443/v2/users/search?handle=<<at>>LearnerOneOfficial	a host name and port: the text to a later at sign is no password
+docs/urls.md	-	http://localhost:4873/MyScopedPkg/v2/Tarball/Latest<<at>>1.0.0	a host name and port: the text to a later at sign is no password
+docs/urls.md	url_credentials	https://cdn.corp-net.io:8443/v1/2026+redis://svc:<<alnum40>><<at>>h	a :// before the at sign keeps the password reading after a port (a URL joined by +)
+docs/urls.md	url_credentials	postgres://u:1234/<<alnum32>><<at>>h/db	a user name without a dot: digits and / still start a password
+docs/urls.md	-	postgres://user.name:1234/<<alnum32>><<at>>h/db	a stated limit: after a user name holding a dot, digits and / are read as a port
+docs/urls.md	email_address	smtp://learner.one<<at>>mail-provider.net:pw<<at>>smtp.mail-provider.net:587,learner.two<<at>>mail-provider.net	the URL standard's password ends before a list field
+docs/urls.md	-	redis://u:ab<<at>>cd,<<alnum32>><<at>>h	a stated limit: a password holding an at sign and then a , is read only to that at sign
+docs/urls.md	url_credentials	redis://u:<<alnum32>><<at>>cd,ef<<at>>h	a password before the first at sign is still read
+infra/cloudbuild.yaml	-	      - --set-secrets=ANTHROPIC_API_KEY=projects/123456789/secrets/anthropic-api-key:latest,DB_PASSWORD=db-password:3	a Secret Manager resource name is a reference, not a value
+scripts/deploy.sh	-	  --set-secrets=API_KEY=projects/example-project/secrets/anthropic-api-key/versions/2 \	a Secret Manager resource name is a reference, not a value
+app/settings.py	-	API_KEY_SECRET = "projects/example-project/secrets/anthropic-api-key/versions/latest"	a Secret Manager resource name is a reference, not a value
+infra/app.yaml	high_entropy_assignment	API_KEY: projects/example-project/secrets/<<alnum40>>/extra	more than a resource name still counts
+docs/urls.md	-	docker://alpine:3.21+mysql://svc:<<alnum40>><<at>>db/0	a stated limit: a URL joined by + to the text before it is no URL of its own
+docs/urls.md	-	https://[::1]/+redis://svc:<<alnum40>><<at>>h	a stated limit: a URL joined by + to the text before it is no URL of its own
+docs/urls.md	url_credentials	https://[::1]/x+redis://svc:<<alnum40>><<at>>h	a + after a letter run is part of a scheme (x+redis)

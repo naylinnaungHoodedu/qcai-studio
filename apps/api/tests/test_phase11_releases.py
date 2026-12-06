@@ -1044,7 +1044,17 @@ def test_the_scanner_states_its_remaining_content_limits():
     for limit in ("a run-together name other than those above (`dbkey`, `mytoken`) and an all-capital one with no "
                   "separator before its last word (`MYAPIKEY`) are not secret names",
                   "in a configuration member an unquoted value holding `,` (in an INI, CFG or CONF member also `;`) is "
-                  "read up to it",
+                  "read up to it, outside a `${...}` that starts it",
+                  "a type annotation nested more than three deep that holds a `,`, `&`, `'`, `;`, `(` or `)` "
+                  "(`Dict[str, List[List[List[str]]]]`) is not read as one, so its literal is not read",
+                  "a `scheme://` joined by a `+` to text that cannot start a scheme (`.../+redis://`, "
+                  "`img:3.21+mysql://`) is no URL of its own, since `+` is a scheme character (`git+ssh`), so its "
+                  "password is read only as part of the URL before it, if any",
+                  "after a user part that is a host name (one holding a `.`, or `localhost`), a URL password of 1 to 5 "
+                  "digits and then `/`, `?` or `#` (`user.name:1234/...@host`) is read as a port, so it is not read "
+                  "unless a `://` comes before its `@`",
+                  "a URL password holding an `@` and, after it, a `,`, `;` or `|` (`user:ab@cd,ef@host`) is read only "
+                  "to the last `@` before that field break",
                   "a single `=` comparison (`[ \"$API_TOKEN\" = \"...\" ]`, `test`, SQL `WHERE api_key = '...'`) "
                   "is read as an assignment, so its literal counts as one (it is in the file either way)",
                   "a URL password that holds `://` after its start (`user:ab+cd://...@host`) starts a new URL at the "
@@ -1057,19 +1067,34 @@ def test_the_scanner_states_its_remaining_content_limits():
     assert "is read up to it; a BOM-less" not in doc and "holding `=` or `:`" not in doc
     assert "is read up to the scheme before it" not in doc and "fewer than half of the code units" not in doc
     # How types, lists and userinfos are read, as the rules now say.
-    for rule in ("inside a bracket pair `,`, `&` and `'` are type text too (`Dict[str, Any]`, "
-                 "`Record<string, string>`), and a `#`, `;`, `!`, `/`, a quote, or a `,` outside brackets ends it",
-                 "after an optional `&` and Rust lifetime (`&str`, `&'static str`)",
+    for rule in ("bracket pairs (`[...]`, `<...>` or `(...)`, three deep)",
+                 "inside a bracket pair `,`, `&`, `'` and `;` are type text too (`Dict[str, Any]`, "
+                 "`Record<string, string>`, `[&str; 2]`), a `#`, `!`, `/` or a quote ends it, and so does a `;` or a "
+                 "`,` outside brackets",
+                 "after an optional `&` and Rust lifetime (`&str`, `&'static str`), and may start with a bracket pair "
+                 "(`&[u8]`, `[string, string]`)",
+                 "a type nested deeper is read in the flat form, up to 60 letters, digits, spaces and `_.|?*[]<>`",
                  "it runs to the next whitespace, quote or `,`",
-                 "only when the user part holds no `,`, `;`, `|`, `#`, `?` or `/`",
-                 "The user part runs to the first `:`, `/` or `[`",
+                 "or, when it starts with `${`, to that substitution's `}` first",
+                 "A Secret Manager resource name (`projects/<project>/secrets/<name>`, with an optional "
+                 "`:<version>` or `/versions/<version>`, the version a number or `latest`) is a reference, never a "
+                 "value, quoted or not",
+                 "only when the user part holds no `,`, `;`, `|`, `#`, `?` or `/` and the URL is no `docker://` "
+                 "reference, so the item after a list separator, and every `scheme://` after a `docker://` reference, "
+                 "is a URL of its own",
+                 "The user part runs to the first `:` or `/` and may hold `@` (`user@server:password@host`); an "
+                 "authority that starts with `[` (an IPv6 host) has no user part",
+                 "none when the user part is a host name, one holding a `.` or `localhost`, followed by a port of 1 to "
+                 "5 digits and a `/`, `?` or `#`, unless a `://` comes before that `@`",
                  "inside a URL's userinfo, which runs to the last `@` before the first `/`, `?` or `#` and ends "
-                 "before a `,`, `;` or `|` outside its password (a port before one, and a `docker://` reference, have "
-                 "no password)",
+                 "before a `,`, `;` or `|` outside its SQLAlchemy password (a port before one, a host name and port as "
+                 "above, and a `docker://` reference have no password)",
                  "at least half of the bytes at odd offsets and at most a tenth of those at even offsets are zero, and "
                  "UTF-16BE when the same holds with odd and even swapped"):
         assert rule in doc, rule
     assert "as either password reading takes it" not in doc
+    assert "two deep" not in doc and "The user part runs to the first `:`, `/` or `[`" not in doc
+    assert "the item after a `docker://` reference in a list is a URL of its own" not in doc
 
 
 # PD-121's regression corpus: one line per assignment, URL, token and personal-data form seen over the 11-D reviews, with
@@ -1124,7 +1149,7 @@ def test_the_regression_corpus_gives_every_form_its_expected_rules():
     # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
     # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
     values, rows = _corpus_values(), _corpus_rows()
-    assert len(rows) == 1029
+    assert len(rows) == 1068
     mismatches = []
     for number, member, expected, template in rows:
         line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
@@ -1161,7 +1186,14 @@ def test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear():
                         (("a://u:p" + "@" + "h,b" + "@" + "c.dd,") * 60_000, False), ("a://[" * 200_000, False),
                         ("a://u," * 160_000, False), ("a://u|b://" * 100_000, False), ("key: T[a, b] " * 70_000, False),
                         ("key: D[" + "[a]," * 250_000, False), ("key: &'a T<" * 90_000, False),
-                        ("key: A[[" * 120_000, False), ("key: A[a, " * 100_000, False), ("key=a,b " * 125_000, False)):
+                        ("key: A[[" * 120_000, False), ("key: A[a, " * 100_000, False), ("key=a,b " * 125_000, False),
+                        ("key: &[" * 140_000, False), ("key: A[[[a; " * 80_000, False), ("key: A[[[[" * 100_000, False),
+                        ("key: A[B[C[d]]] " * 60_000, False), ("key: L[L[L[" + "a," * 500_000, False),
+                        ("key=${a," * 125_000, False), ("key=${" + "a" * 1_000_000, False),
+                        ("key=${a}," * 110_000, True),
+                        ("a://h.io:1/x+b://" * 60_000, False), (("a://h.io:1/" + "x" * 50 + "@") * 16_000, False),
+                        ("docker://i&" * 90_000, False), ("a://u[" * 160_000, False),
+                        ("key=projects/a/secrets/b:" * 40_000, False), ("a://" + "h." * 500_000 + ":1/x@", False)):
         start = time.perf_counter()
         scanner.line_findings(line, config=True, lists=lists)
         assert time.perf_counter() - start < 5, line[:20]
