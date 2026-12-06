@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-05T19:16:35+00:00",
- "commit": "ce34001d3eddf00fb6345f505ee48d12d8e083c4",
+ "created_at": "2026-12-06T08:57:38+00:00",
+ "commit": "eb97fce4c06ad12c8144006b27e8be0afea89f8a",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -545,7 +545,7 @@
    "apps/api/app/main.py": "b29f1ab14a79c4ba367f6617a765b186c2178f4db65da280640d8204a66255cf",
    "apps/api/app/schemas.py": "9c0379c1f79eaa499d42664fb2431b782c789c7fb32054985d74d51c6e1ceb8e",
    "apps/api/app/services/answer_history.py": "10b8e776d6149f453dfbe7ec8fe4d4219b6a45e5afc636327d9de29875a4a49f",
-   "apps/api/app/services/arena_engine.py": "8778d7f09a33b26b09101ff64474d37f3c41e66cf96688d602ed917197e2b2be",
+   "apps/api/app/services/arena_engine.py": "35991a0bff9ffc9974ba307c4059825bf95203420e7f2a7ca64aa5730da820a1",
    "apps/api/app/services/citation_migration.py": "15968f9b4d25c3d5fe16dd93d4bb2c58c5a6ce8be78e221262bb2fa29a6d357e",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
@@ -709,6 +709,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "68eeef8170f07d3ae625d3694d2daf995932f29e578d7acf2071f13352e17f40"
+  "sha256": "d37ce56b70220e45c8140b97dd6aa33578103f2331cfb1a720e425533fe26ec7"
  }
 }
