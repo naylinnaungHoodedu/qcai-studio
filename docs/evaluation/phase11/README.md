@@ -66,7 +66,7 @@ comments, glossary, chart, SmartArt, embedded workbook or object, altChunk or an
 it holds a digit), and a body element outside the reader's vocabulary (an equation, text box, AlternateContent, object,
 altChunk, symbol, note reference, a drawing that is not a picture, a picture or table whose alt text holds a digit
 (D4-03), or text holding a noncharacter, which the reader reserves for its marks). Any other fault reading the register,
-the inventory, a report, a DOCX or git is exit 2 too, never the "differs" exit 1 of `--check` (D4-05), and so is a register whose number entry's `source_value` is not a plain decimal string, or whose absent phrase or bound statement has an empty or non-string one (the lead's addendum E1); git lists the DOCX
+the inventory, a report, a DOCX or git is exit 2 too, never the "differs" exit 1 of `--check` (D4-05), and so is a register whose number entry's `source_value` is not a plain decimal string, or whose absent phrase or bound statement has an empty, blank or non-string one (the lead's addendum E1); git lists the DOCX
 once per run, NUL-separated, with a 120 s timeout (D4-08). R-18
 reads headers and notes for terms and phrases, which needs no location; the inventory has no identity rule for a token
 there, so it stops instead of passing it.
