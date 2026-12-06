@@ -482,6 +482,9 @@ class ArenaService:
         if match_start_id:
             await self._schedule_next_round(match_start_id, immediate=True)
         await self._flush(posted)
+        # The closes this connect started (a replaced or a stale socket) begin before it returns. It never waits for one
+        # to end: this is one pass of the event loop.
+        await asyncio.sleep(0)
 
     async def disconnect(
         self, player_id: str, websocket: WebSocket, close_code: int | None = None, *, send_failed: bool = False
