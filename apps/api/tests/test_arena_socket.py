@@ -748,6 +748,37 @@ def test_a_reconnect_neither_waits_for_nor_is_delayed_by_the_close_of_the_socket
     assert (still_closing, tracked, old_code) == (True, 1, 4409)
 
 
+def test_the_closes_a_connect_starts_have_begun_when_it_returns(monkeypatch):
+    # A connect never waits for a close to end (above), but the closes it starts begin before it returns: a socket whose
+    # close does not suspend is closed by then. Phase 8's privacy test relies on it for an erased player still queued.
+    replaced_id, stale_id, next_id = _guest_id(), _guest_id(), _guest_id()
+    ranked_player = ArenaService._ranked_player
+
+    def unavailable_when_stale(self, player_id: str, *, create_missing: bool):
+        if player_id == stale_id:
+            raise arena_engine._UnavailableArenaPlayer(player_id)
+        return ranked_player(self, player_id, create_missing=create_missing)
+
+    async def replace() -> int | None:
+        service = ArenaService()
+        replaced = _ServerSocket()
+        await service.connect(replaced, replaced_id, "Pilot", "ranked")
+        await service.connect(_ServerSocket(), replaced_id, "Pilot", "ranked")
+        return replaced.close_code
+
+    async def drop_the_stale_player() -> tuple[int | None, list[str]]:
+        service = ArenaService()
+        stale = _ServerSocket()
+        await service.connect(stale, stale_id, "Pilot", "ranked")
+        monkeypatch.setattr(ArenaService, "_ranked_player", unavailable_when_stale)
+        newcomer = _ServerSocket()
+        await service.connect(newcomer, next_id, "Pilot", "ranked")
+        return stale.close_code, newcomer.types()
+
+    assert asyncio.run(replace()) == 4409
+    assert asyncio.run(drop_the_stale_player()) == (4403, ["connected", "queue_status", "queue_status"])
+
+
 def test_a_connect_that_fails_after_replacing_a_socket_closes_it_and_keeps_neither(monkeypatch):
     player_id = _guest_id()
 
