@@ -137,6 +137,7 @@ def assess_freeze(history, service):
         if terminals.get(candidate) == "rolled_back":
             raise OrderRefused("promotion follows a rollback without a new stage attempt")
         terminals[candidate] = outcome
+        live_attempts.discard(candidate)
         if outcome == "rolled_back":
             streak += 1
             if streak >= FREEZE_AFTER:

@@ -644,7 +644,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `apps/api/tests/test_phase12_docs.py` | Compares the implementation specification with this acceptance map, checks the measured package catalogue, verifies decision and deferred-item rows, and protects the distinction between repository checks and production evidence. |
 | `apps/api/tests/test_phase12_settings.py` | Exercises the Phase 12 settings through the normal settings constructor, including invalid exit signals, wrong-path packages, unverified hashes, environment overrides and protective switches before the release exit. |
 | `apps/api/tests/test_phase12_retrieval.py` | Derives the learner-facing route set, checks an answerable control and empty results under the retrieval stop, and separately tests the shadow evidence path and both grounded tutor routes with synthetic requests. |
-| `rollout_fakes.py` | Supplies the shared route inventory and governed in-process tutor service used by Phase 12 tests. The injected client records stream calls and returns synthetic responses through the established tutor test interface. |
+| `apps/api/tests/rollout_fakes.py` | Supplies the shared route inventory and governed in-process tutor service used by Phase 12 tests. The injected client records stream calls and returns synthetic responses through the established tutor test interface. |
 | `apps/api/tests/test_phase12_kill_switches.py` | Compares contained response bytes and grounded refusal reasons on the HTTP routes, then checks the shadow record and adapter calls for a full panel, a targeted exclusion, complete exclusion and a panel-wide stop. |
 | `apps/api/tests/test_phase12_provenance.py` | Pins the result grammar and diagnostics to the deployment recorder, checks offline build evidence against the candidate digest and commit, and exercises refusal, archive exception, source mismatch and process isolation. |
 | `apps/api/tests/test_phase12_stage_boundary.py` | Compares the deploy tool's cloud write verbs and call sites with the entry Git blob using syntax trees. Planted changes cover duplicating, moving and replacing a write call without running any command from the tool. |
@@ -667,5 +667,6 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 |---|---|---|
 | `apps/api/tests/test_configuration_overrides.py` | `REFUSED_RELAXATIONS` | Add five Phase 12 rollout values to the production refusal and startup override matrix (row 9). The existing Phase 8 trace remains pinned. |
 | `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
+| `apps/api/tests/test_phase11_supply_chain_docs.py` | `test_supply_chain_text_is_a_subsection_of_the_phase_11_section` | Keep the supply-chain subsection under 11-A operations and preserve the adjacent recovery heading while permitting later phase headings (Q0). |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

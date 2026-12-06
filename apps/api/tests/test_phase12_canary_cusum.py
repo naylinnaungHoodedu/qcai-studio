@@ -490,3 +490,83 @@ def test_phase12_combined_result_exposes_the_confirmed_stop_even_if_sli_measurem
     result = _cli({"log_window":{"since":START.isoformat(),"until":END.isoformat()},
                    "canary_chart":evidence, "lines":lines}, monkeypatch, capsys, "--check-canary-window")
     assert result["decision"] == "rollback" and result.get("stop_the_line") is True
+
+@pytest.mark.parametrize("mode", ["--check-canary-window", "--check-cusum"])
+@pytest.mark.parametrize("fault", ["future-current", "future-history", "repeated-incumbent"])
+def test_bad_export_line_does_not_revoke_a_sustained_alarm(package, mode, fault, monkeypatch, capsys):
+    from datetime import datetime
+    from scripts import rollout_guard
+
+    real_check = rollout_guard._check_window
+
+    def check_at_window_end(packet, config, scope, *, chart_only=False):
+        return real_check(packet, config, scope, chart_only=chart_only,
+                          now=datetime.fromisoformat(END.isoformat()))
+
+    monkeypatch.setattr(rollout_guard, "_check_window", check_at_window_end)
+    evidence, lines = _evidence(package, [0] * 8)
+    other = _line(INCUMBENT[0], INCUMBENT[1], 15, event="tutor.ledger.appended", seq=99,
+                  record_hash="f" * 64, duplicate=False, delivery="delivered")
+    if fault.startswith("future-"):
+        other["time"] = (END + timedelta(seconds=1)).isoformat()
+    if fault == "future-history":
+        prior = lines.pop(0)
+        prior["time"] = (START - timedelta(seconds=1)).isoformat()
+        evidence["earlier_lines"] = [prior, other]
+    elif fault == "repeated-incumbent":
+        lines.extend([other, other])
+    else:
+        lines.append(other)
+    packet = {"log_window": {"since": START.isoformat(), "until": END.isoformat()},
+              "lines": lines, "canary_chart": evidence}
+    result = _cli(packet, monkeypatch, capsys, mode)
+    assert result["decision"] == "rollback" and result["stop_the_line"] is True
+    chart = result["cusum"] if mode == "--check-canary-window" else result
+    assert [row["ledger_seq"] for row in chart["alarms"]] == [4, 8]
+
+
+@pytest.mark.parametrize("fault", ["candidate-sequence", "two-originals", "duplicate-retry"])
+def test_bound_original_appends_separate_cross_revision_conflicts_and_retries(package, fault):
+    evidence, lines = _evidence(package, [0] * 4)
+    sequence = 1 if fault != "two-originals" else 5
+    digest = "e" * 64
+    incumbent = _line(INCUMBENT[0], INCUMBENT[1], sequence, event="tutor.ledger.appended", seq=sequence,
+                      delivery="delivered", record_hash=digest, duplicate=fault == "duplicate-retry")
+    if fault == "two-originals":
+        # This conflict precedes the first candidate in the ledger, even though the receipt is inside the window.
+        for row, line in zip(evidence["ranking_rows"], lines, strict=True):
+            row["ledger_seq"] += 5
+            line["seq"] += 5
+        lines.append({**incumbent, "record_hash": "d" * 64})
+    result = _assess(evidence, [incumbent, *lines], package)
+    if fault == "duplicate-retry":
+        assert result["decision"] == "rollback" and result["verified_outcomes"] == 4
+        assert not result["problems"]
+    else:
+        assert result["decision"] == "hold" and result["verified_outcomes"] == 0
+        assert "conflicting original appends" in result["problems"]
+
+
+@pytest.mark.parametrize("offset", [timedelta(seconds=-1), timedelta(seconds=0)])
+def test_ranking_projection_reports_originals_outside_creation_window(package, offset):
+    evidence, lines = _evidence(package, [0] * 4)
+    for row, line in zip(evidence["ranking_rows"], lines, strict=True):
+        row["ledger_seq"] += 1
+        line["seq"] += 1
+    from datetime import datetime
+
+    created = datetime.fromisoformat(evidence["history_since"])
+    digest = "e" * 64
+    other = _line(INCUMBENT[0], INCUMBENT[1], 1, event="tutor.ledger.appended", seq=1,
+                  delivery="delivered", record_hash=digest, duplicate=False)
+    other["time"] = (created + offset).isoformat()
+    evidence["earlier_lines"].append(other)
+    evidence["ranking_rows"].append({"kind": "outcome", "ledger_seq": 1, "record_hash": digest,
+                                     "model": package.ranking.static_models[0], "y": 1})
+    result = _assess(evidence, lines, package)
+    if offset:
+        assert result["decision"] == "hold" and not result["verified_outcomes"]
+        assert "ranking projection has no original append in the chart history window" in result["problems"]
+    else:
+        assert result["decision"] == "rollback" and result["verified_outcomes"] == 4
+        assert not result["problems"]

@@ -327,3 +327,9 @@ def test_existing_record_readers_ignore_the_phase12_clearance(committed_records,
     assert [path.name for path in sorted(records_dir.glob("*.json"))] == sorted(
         name for name in files if name.endswith(".json")
     )
+
+def test_shadow_rollback_after_completed_production_is_not_a_second_canary_attempt(monkeypatch, capsys):
+    files = (_event(1, "canary", "passed") | _event(2, "production", "passed")
+             | _event(3, "shadow", "rolled_back") | _event(4, release=3))
+    report = _cli(monkeypatch, capsys, files)
+    assert report["consecutive_rollbacks"] == 1 and not report["frozen"]

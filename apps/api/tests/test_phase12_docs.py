@@ -243,3 +243,54 @@ def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
     assert "before DI-198 is on main and the version-4 writer has landed" in algorithms
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
     assert "before DI-198 and the version-4 writer land" in runbook
+
+def test_phase12_runbook_append_preserves_the_11a_heading_adjacency():
+    deployment = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    headings = re.findall(r"(?m)^## .+$", deployment)
+    operations = "## Phase 11 operations core (slice 11-A): defaults, refusals, start-up and rollback"
+    recovery = "## Phase 11: disaster recovery and the migrations in the image (slice 11-A)"
+    index = headings.index(operations)
+    assert headings.count(operations) == headings.count(recovery) == 1
+    assert headings[index + 1] == recovery
+    assert headings[-1] == "## Phase 12: progressive rollout"
+
+
+def test_phase12_protective_override_runbook_keeps_containment_on():
+    key = "retrieval_kill_switch_abstain_only"
+    runbook = (ROOT / "infra/cloudrun/runbooks/config-override.md").read_text(encoding="utf-8")
+    section = runbook.split("## Mitigate\n", 1)[1].split("\n## ", 1)[0]
+    assert f"`{key}`" in section and "Keep containment active" in section
+    assert "incident lead" in section
+    observability = (ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
+    assert "`config-override`" in observability and "incident lead" in observability
+
+
+def test_phase12_retrieval_responses_and_ledger_keep_the_inherited_reason():
+    text = SPEC.read_text(encoding="utf-8")
+    retrieval = text.split("## 9. ", 1)[1].split("\n## ", 1)[0]
+    monitoring = text.split("## 10. ", 1)[1].split("\n## ", 1)[0]
+    assert "`no_match`" in retrieval and "`retrieval_kill_switch`" in retrieval
+    assert "Shadow and ledger rows retain `no_match`" in monitoring
+    assert "`config.override` identifies the active setting" in monitoring
+
+
+def test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits():
+    text = SPEC.read_text(encoding="utf-8")
+    verification = text.split("### 17.1 ", 1)[1].split("\n### ", 1)[0]
+    assert re.search(r"2026-12-0[56].*a9cf202.*bb4cb0b", verification)
+    assert "47666659144" in verification and "failed" in verification
+    history = _table(text.split("## 18. Review history\n", 1)[1],
+                     "| Round | Commit | Findings fixed (one line each, with their tests) |")
+    original = next(row for row in history if row[0] == "Slice 12-1 lead review")
+    assert all(commit in original[1] for commit in ("37e70b3", "a9cf202", "bb4cb0b"))
+    work = text.split("## 7. ", 1)[1].split("\n## ", 1)[0]
+    for key in ("W12-05,", "W12-07 "):
+        row = next(line for line in work.splitlines() if line.startswith(f"| {key}"))
+        assert "§0.1" in row
+
+
+def test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies():
+    rows = {row[0]: row for row in _table(SPEC.read_text(encoding="utf-8"), "| # | Item | Who | State |")}
+    assert rows["DI-422"][3] == "Deferred" and "P2-12-D-44" in rows["DI-422"][1]
+    assert rows["DI-424"][3] == "Handed over"
+    assert all(term in rows["DI-424"][1] for term in ("DI-198", "stage-record PR"))

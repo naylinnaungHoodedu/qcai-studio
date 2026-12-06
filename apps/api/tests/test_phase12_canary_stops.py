@@ -101,3 +101,18 @@ def test_bad_http_lines_cannot_erase_a_confirmed_citation_stop(package, fault, m
     result = _assess(packet, monkeypatch, capsys)
     assert result["decision"] == "rollback" and result["stop_the_line"] is True
     assert result["stop_events"]["counts"]["unresolvable_citation"] == 1 and result["problems"]
+
+@pytest.mark.parametrize("fault", ["future-incumbent", "repeat-incumbent", "repeat-candidate", "mixed-citation"])
+def test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line(package, fault, monkeypatch, capsys):
+    citation = _line(package, {"event": "citations.unresolved_on_read"})
+    if fault == "mixed-citation":
+        lines = [citation, {"insertId": "citation-copy", "logName": "fixture",
+                            "timestamp": citation["time"], "jsonPayload": citation}]
+    else:
+        other = _line(package, {"event_type": "config.override", "details": {"rollout_smoke_on": True}},
+                      side=CANDIDATE if fault == "repeat-candidate" else INCUMBENT,
+                      at=END + timedelta(days=365) if fault == "future-incumbent" else START)
+        lines = [citation, other] if fault == "future-incumbent" else [citation, other, other]
+    result = _assess(_packet(*lines), monkeypatch, capsys)
+    assert result["decision"] == "rollback" and result["stop_the_line"] is True
+    assert result["stop_events"]["counts"]["unresolvable_citation"] == 1

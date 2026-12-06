@@ -51,42 +51,51 @@ def native_count_fields(package):
 EXPORT_ERRORS = (TypeError, ValueError, AttributeError, OverflowError, RecursionError)
 
 
+def _export_entry(line, since, until, *, now=None):
+    if not isinstance(line, dict):
+        raise ValueError("invalid export entry")
+    entry = slo_report.normalise(line)
+    when = instant(entry["time"])
+    if now is not None and when is not None and when > now:
+        raise ValueError("log observation is in the future")
+    if when is not None and not since <= when < until:
+        return None
+    payload = entry["payload"]
+    if payload.get("event") == "http.request":
+        status = payload.get("status")
+        if type(status) is not int or not 100 <= status <= 599:
+            raise ValueError("invalid HTTP observation")
+    # Cloud wrappers and different UTC spellings must not give one observation two fingerprints.
+    observation = {**entry, "time": when.isoformat() if when else None,
+                   "payload": {key: val for key, val in payload.items() if key != "time"}}
+    fingerprint = sha256(json.dumps(observation, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
+    identity = None
+    if "insertId" in line:
+        log, identifier = line.get("logName"), line["insertId"]
+        stamped = instant(line.get("timestamp", payload.get("time")))
+        if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier or stamped is None:
+            raise ValueError("invalid export identity")
+        identity = (log, identifier, entry["revision"], stamped)
+    return entry, fingerprint, identity
+
+
 def _export_lines(raw_lines, since, until, now):
-    """Deduplicate identified deliveries and refuse ambiguous repeats before either measurement uses them."""
+    """Refuse an ambiguous full export before using it as a denominator."""
     cloud, identified, bare = {}, set(), set()
     unique, normalised = [], []
     for line in raw_lines:
-        if not isinstance(line, dict):
-            raise ValueError("invalid export entry")
-        entry = slo_report.normalise(line)
-        when = instant(entry["time"])
-        if when is not None and when > now:
-            raise ValueError("log observation is in the future")
-        if when is not None and not since <= when < until:
+        parsed = _export_entry(line, since, until, now=now)
+        if parsed is None:
             continue
-        payload = entry["payload"]
-        if payload.get("event") == "http.request":
-            status = payload.get("status")
-            if type(status) is not int or not 100 <= status <= 599:
-                raise ValueError("invalid HTTP observation")
-        # A raw event and its Cloud Logging wrapper may describe the same response.
-        # Do not count both merely because the outer JSON or UTC spelling differs.
-        observation = {**entry, "time": when.isoformat() if when else None,
-                       "payload": {key: val for key, val in payload.items() if key != "time"}}
-        fingerprint = sha256(json.dumps(observation, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
-        if "insertId" in line:
-            log, identifier = line.get("logName"), line["insertId"]
-            stamped = instant(line.get("timestamp", payload.get("time")))
-            if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier or stamped is None:
-                raise ValueError("invalid export identity")
+        entry, fingerprint, identity = parsed
+        if identity is not None:
             if fingerprint in bare:
                 raise ValueError("ambiguous mixed log representations")
-            key = (log, identifier, entry["revision"], stamped)
-            if key in cloud:
-                if cloud[key] != fingerprint:
+            if identity in cloud:
+                if cloud[identity] != fingerprint:
                     raise ValueError("conflicting export entries")
                 continue
-            cloud[key] = fingerprint
+            cloud[identity] = fingerprint
             identified.add(fingerprint)
         elif fingerprint in bare or fingerprint in identified:
             raise ValueError("ambiguous repeated entry without an export identity")
@@ -95,6 +104,38 @@ def _export_lines(raw_lines, since, until, now):
         unique.append(line)
         normalised.append(entry)
     return unique, normalised
+
+
+def _signal_lines(raw_lines, since, until, *, candidate_revision=None):
+    """Keep independent in-window confirmations from an unusable measurement export."""
+    retained, identities, conflicts, problems = [], {}, set(), set()
+    for line in raw_lines:
+        try:
+            parsed = _export_entry(line, since, until)
+            if parsed is None:
+                continue
+            entry, fingerprint, identity = parsed
+            if candidate_revision is not None and entry["revision"] not in (candidate_revision, "unknown"):
+                continue
+            if identity is not None and identities.setdefault(identity, fingerprint) != fingerprint:
+                conflicts.add(identity)
+                problems.add("conflicting event export identity")
+            retained.append(parsed)
+        except EXPORT_ERRORS:
+            problems.add("malformed event export entry")
+    unique = {}
+    for entry, fingerprint, identity in retained:
+        if identity in conflicts:
+            continue
+        if fingerprint in unique:
+            problems.add("repeated event observation")
+        unique.setdefault(fingerprint, entry)
+    return list(unique.values()), sorted(problems)
+
+
+CHART_EVENTS = ("tutor.ledger.appended", "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event")
+STOP_EVENT = "citations.unresolved_on_read"
+STOP_EVENT_TYPE = "config.override"
 
 
 def _canary_signals(lines):
@@ -106,9 +147,9 @@ def _canary_signals(lines):
         payload = line.get("jsonPayload", line)
         if not isinstance(payload, dict):
             continue
-        if payload.get("event") in ("tutor.ledger.appended", "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event"):
+        if payload.get("event") in CHART_EVENTS:
             chart.append(line)
-        if payload.get("event") == "citations.unresolved_on_read" or payload.get("event_type") == "config.override":
+        if payload.get("event") == STOP_EVENT or payload.get("event_type") == STOP_EVENT_TYPE:
             stops.append(line)
     return chart, stops
 
@@ -124,40 +165,40 @@ def _check_window(packet, package, scope, *, chart_only=False, now=None):
             or instant(window.get("since")) != since or instant(window.get("until")) != until):
         return refused
     export_problem = False
+    chart_problems, stop_problems = [], []
     try:
         lines, normalised = _export_lines(packet["lines"], since, until, now)
         chart_lines = stop_lines = normalised
     except EXPORT_ERRORS:
         export_problem = True
         chart_export, stop_export = _canary_signals(packet["lines"])
-        try:
-            _, chart_lines = _export_lines(chart_export, since, until, now)
-        except EXPORT_ERRORS:
-            chart_lines = []
-        try:
-            _, stop_lines = _export_lines(stop_export, since, until, now)
-        except EXPORT_ERRORS:
-            stop_lines = []
+        chart_lines, chart_problems = _signal_lines(chart_export, since, until)
+        stop_lines, stop_problems = _signal_lines(stop_export, since, until, candidate_revision=scope["candidate"][0])
     evidence = packet.get("canary_chart")
     if isinstance(evidence, dict) and isinstance(evidence.get("earlier_lines"), list):
         start = instant(evidence.get("history_since"))
-        try:
-            if start is None or start > since:
-                raise ValueError("invalid chart history")
-            _, earlier = _export_lines(evidence["earlier_lines"], start, since, now)
-            evidence = {**evidence, "earlier_lines": earlier}
-        except EXPORT_ERRORS:
+        if start is None or start > since:
             evidence = None
+        else:
+            earlier, archive_problems = _signal_lines(evidence["earlier_lines"], start, since)
+            evidence = {**evidence, "earlier_lines": earlier}
+            chart_problems.extend(archive_problems)
     chart_scope = {key: scope[key] for key in ("service", "candidate", "since", "until")}
     chart = assess_cusum(evidence, chart_lines, package, **chart_scope)
     apply_exported_alarms(chart, chart_lines, package, **chart_scope)
+    if chart_only and export_problem:
+        chart_problems.extend(refused["problems"])
+    if chart_problems:
+        chart["problems"].extend(sorted(set(chart_problems)))
+        if chart["decision"] == "pass":
+            chart["decision"] = "hold"
     if chart_only:
-        if export_problem:
-            chart["problems"].extend(refused["problems"])
-            if chart["decision"] == "pass":
-                chart["decision"] = "hold"
         return chart
     stops = assess_stop_events(stop_lines, package, **chart_scope)
+    if stop_problems:
+        stops["problems"].extend(stop_problems)
+        if stops["decision"] == "pass":
+            stops["decision"] = "hold"
     stopped = chart["stop_the_line"] or stops["stop_the_line"]
     decisions = {chart["decision"], stops["decision"]}
     fallback = {**refused, "cusum": chart, "stop_events": stops, "stop_the_line": stopped,

@@ -333,4 +333,4 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 Outside development, the `config.override` event names each enabled rollout setting in its details: `rollout_controller_plan`, `rollout_cohort_on`, `rollout_smoke_on`, `rollout_audit_on` and `rollout_refresh_on`. The existing override alert covers these keys.
 
-Outside development, `config.override` also emits `retrieval_kill_switch_abstain_only` when the protective switch is active. A held search records `retrieval_kill_switch` as the reason on the `retrieval.decision` event.
+Outside development, `config.override` also emits `retrieval_kill_switch_abstain_only` when the protective switch is active. A held search records `retrieval_kill_switch` as the reason on the `retrieval.decision` event. The `config-override` alert treats this key as protective containment. Keep it active until the incident lead records a decision to restore service. [Override runbook](runbooks/config-override.md)

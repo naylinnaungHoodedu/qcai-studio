@@ -112,7 +112,10 @@ def _projection_index(rows, originals, other_appends, errors):
             raise ChartEvidenceError("invalid ranking ledger sequence")
         if seq in other_appends and seq not in originals and row.get("record_hash") == other_appends[seq][2]:
             continue
-        if seq not in originals or row.get("record_hash") != originals[seq][0]:
+        if seq not in originals:
+            errors.setdefault(seq, "ranking projection has no original append in the chart history window")
+            continue
+        if row.get("record_hash") != originals[seq][0]:
             errors.setdefault(seq, "ranking result not bound to an original append")
             continue
         required = {"ledger_seq", "record_hash", "kind"}

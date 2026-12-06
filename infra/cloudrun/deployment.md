@@ -503,7 +503,7 @@ Only snapshots that name the requested project, region and service enter the rol
 
 ## Phase 12: progressive rollout
 
-Slice 12-1 adds offline release-evidence checks and the protective retrieval setting. Use the supplied stage and observation packets with the documented checkers. A successful check establishes its own condition. The release operator applies the remaining admission rules.
+Slice 12-1 adds offline release-evidence checks and the protective retrieval setting. Use the supplied stage and observation packets with the documented checkers. A successful check establishes its own condition. The release operator applies the remaining admission rules. Supply CUSUM `ranking_rows` only for original appends in the half-open chart history interval `[history_since, history_until)`, including incumbent appends inside that interval. Before projecting a ledger-wide scan, match rows to that interval's original receipt sequence, hash and timestamp. Rows without a matching original in that interval require a corrected export.
 
 Deployment records remain at version 3 for slice 12-1. No split, canary, stage or clearing record goes under `deploy/records/` before DI-198 and the version-4 writer land. Clearance uses the separately named `.freeze-clearance` format approved in P2-12-D-44 amendment (7).
 
