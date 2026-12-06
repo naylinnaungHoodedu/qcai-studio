@@ -154,8 +154,10 @@ def test_course_overview():
     assert data["id"] == "qcai-hardware-aware-course"
     assert len(data["modules"]) == 11
     assert sum(len(module["lesson_slugs"]) for module in data["modules"]) == 12
-    assert len(data["source_assets"]) == 24
+    # 23: the unbound 2026 video (Q-10) is no longer listed in any mode (Phase 11 design E13, PD-105).
+    assert len(data["source_assets"]) == 23
     source_filenames = [asset["filename"] for asset in data["source_assets"]]
+    assert "Quantum Computing and Artificial Intelligence 2026.mp4" not in source_filenames
     assert "Quantum Computing and Artificial Intelligence Industry Use Cases.docx" in source_filenames
     assert "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.docx" in source_filenames
     assert "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.docx" in source_filenames
@@ -627,12 +629,12 @@ def test_video_source_asset_supports_id_based_head_requests():
     assert response.status_code == 200
 
 
-def test_renamed_2026_source_asset_supports_head_requests():
-    response = client.head(
-        "/source-assets/Quantum%20Computing%20and%20Artificial%20Intelligence%202026.mp4",
-        headers=DEMO_HEADERS,
-    )
-    assert response.status_code == 200
+def test_the_unbound_2026_source_asset_is_404_by_head_in_development():
+    # Phase 11 design E13 (PD-105): unbound means unservable in every mode, development (enforcement off) included.
+    for path in ("/source-assets/Quantum%20Computing%20and%20Artificial%20Intelligence%202026.mp4",
+                 "/source-assets/by-id/quantum-computing-and-artificial-intelligence-2026"):
+        response = client.head(path, headers=DEMO_HEADERS)
+        assert response.status_code == 404
 
 
 def test_video_source_asset_supports_byte_ranges(monkeypatch, tmp_path: Path):
@@ -748,7 +750,9 @@ def test_video_assets_use_updated_titles():
     assert response.status_code == 200
     assets = response.json()["source_assets"]
     video_titles = [asset["title"] for asset in assets if asset["kind"] == "video"]
-    assert DISPLAY_VIDEO_TITLES <= set(video_titles)
+    # The unbound 2026 video (Q-10) is not listed (Phase 11 design E13, PD-105).
+    assert DISPLAY_VIDEO_TITLES - {"Quantum Computing and Artificial Intelligence 2026"} <= set(video_titles)
+    assert "Quantum Computing and Artificial Intelligence 2026" not in video_titles
     assert not (set(video_titles) & RAW_VIDEO_TITLES)
 
 
@@ -759,7 +763,7 @@ def test_video_assets_use_updated_filenames():
     video_filenames = [asset["filename"] for asset in assets if asset["kind"] == "video"]
     assert "Industry Use Cases.mp4" in video_filenames
     assert "Quantum Computing and Artificial Intelligence 2025.mp4" in video_filenames
-    assert "Quantum Computing and Artificial Intelligence 2026.mp4" in video_filenames
+    assert "Quantum Computing and Artificial Intelligence 2026.mp4" not in video_filenames  # unbound (Q-10; E13)
     assert "Module2_Routing, Graph Shrinking, and Logistics under Hardware Constraints.mp4" in video_filenames
     assert "Module3_Quantum Vision, GNN, and Few-Shot Hybrid Architectures.mp4" in video_filenames
     assert "Module4_Expressive Bottlenecks Compression, Language, and Explanation.mp4" in video_filenames
@@ -784,7 +788,7 @@ def test_video_assets_use_updated_filenames():
         "Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4"
         in video_filenames
     )
-    assert len(video_filenames) == 12
+    assert len(video_filenames) == 11
     video_urls = [asset["download_url"] for asset in assets if asset["kind"] == "video"]
     assert all(url.startswith("/source-assets/by-id/") for url in video_urls)
     assert not any(any(raw_title in url for raw_title in RAW_VIDEO_TITLES) for url in video_urls)

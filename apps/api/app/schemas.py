@@ -24,6 +24,14 @@ if "value" in _ExcludeIfProbe().model_dump() or "value" in _ExcludeIfProbe().mod
     )
 
 
+# Phase 11 slice 11-B (design E12): the closed set of chapter statuses. aligned_transcript and author_note come only from
+# a transcripts/v2 file that passes the contract (services/transcript_contract.py); the two curated values are the
+# frozen outlines, served only under TRANSCRIPT_POLICY=legacy and never aligned with a recording.
+TranscriptStatus = Literal["chapter_summary_only", "curated_chapter_summary", "author_note", "aligned_transcript"]
+# A served video's text state (corpus/public/media_text_state.json): none, or the kind of its validated file.
+TranscriptState = Literal["none", "author_note", "aligned_transcript"]
+
+
 class SourceAsset(BaseModel):
     id: str
     title: str
@@ -42,6 +50,9 @@ class SourceAsset(BaseModel):
     # basis "named" (what the video summarises) or "course" (not stated for the video: the course's primary sources).
     primary_sources: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     primary_sources_basis: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Phase 11 slice 11-B (design E12): a served video's transcript state under TRANSCRIPT_POLICY=strict; omitted when None
+    # (every document, and every body under legacy, keeps its keys byte for byte).
+    transcript_state: TranscriptState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Citation(BaseModel):
@@ -108,7 +119,7 @@ class VideoChapter(BaseModel):
     timestamp_end: int
     summary: str
     transcript_excerpt: str | None = None
-    transcript_status: str = "chapter_summary_only"
+    transcript_status: TranscriptStatus = "chapter_summary_only"
 
 
 class LessonSection(BaseModel):
@@ -180,6 +191,9 @@ class LessonDetail(BaseModel):
     # empty, so a lesson body without one keeps its keys.
     companion_videos: list[SourceAsset] = Field(default_factory=list, exclude_if=lambda value: not value)
     chapters: list[VideoChapter] = Field(default_factory=list)
+    # Phase 11 slice 11-B (design E12): each companion video's validated chapters by its asset id (strict only; a companion
+    # never has curated chapters). Omitted when empty, so a body without one keeps its keys.
+    companion_chapters: dict[str, list[VideoChapter]] = Field(default_factory=dict, exclude_if=lambda value: not value)
     flashcards: list[Flashcard] = Field(default_factory=list)
     quiz_questions: list[QuizQuestion] = Field(default_factory=list)
     related_lessons: list[RelatedLessonSummary] = Field(default_factory=list)

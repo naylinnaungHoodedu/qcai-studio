@@ -1180,7 +1180,8 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     assert {key: values[key] for key in ("quen-external-sensitivity", "quen-external-fp-rate", "gea-alignment-wording")} == {
         "quen-external-sensitivity": ("0.828", "0.828"), "quen-external-fp-rate": ("1.143", "1.143"),
         "gea-alignment-wording": ("absent", "GEA = 0.40")}
-    committed = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_report_v1.json"
+    # Phase 11 slice 11-B (SC-11B-20): the committed report is v2's; register v1 and its report are hash-pinned records.
+    committed = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_report_v2.json"
     assert fidelity.main(["--check", str(committed)]) == 0
     assert fidelity.main(["--require-zero"]) == 0
     # the check still reports the transposition and the wording on a copy that reintroduces them
@@ -1195,10 +1196,10 @@ def test_plan_p_the_source_fidelity_check_reports_the_quen_transposition(tmp_pat
     reverted = tmp_path / "reverted.docx"
     document.save(str(reverted))
     report = fidelity.compute(docx_paths={name: reverted})
-    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:4", "paragraph:68"}
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:quen-model-variants", "paragraph:qgshap-gea-paragraph"}
     assert report["mismatches"] == 5 and [entry["docx_value"] for entry in report["entries"]][:3] == ["1.143", "0.828", "present"]
     assert all(entry["match"] for entry in report["entries"][3:])
-    for path in (committed, REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_register.json"):
+    for path in (committed, fidelity.DEFAULT_REGISTER):
         def strings(value, key=None):
             if isinstance(value, dict):
                 for k, v in value.items():
@@ -1438,9 +1439,12 @@ def test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and
         edit(document)
         changed = tmp_path / "table-change.docx"
         document.save(changed)
-        report = fidelity.compute(docx_paths={FIDELITY_DOCX: changed})
-        if any(entry["docx_value"] == "location changed" for entry in report["entries"]):
-            assert any(not block["match"] for block in report["blocks"])
+        # Register v2 (Phase 11 slice 11-B): a table is found by its whole header and key cells, so a relabelled, added,
+        # removed, hidden or deleted row or column, or a second equal table in the DOCX, is no registered table: exit 2.
+        try:
+            report = fidelity.compute(docx_paths={FIDELITY_DOCX: changed})
+        except fidelity.FidelityError as exc:
+            assert "register table not found" in str(exc)
             return "moved"
         return {entry["id"] for entry in report["entries"] if not entry["match"]}
 
@@ -1477,7 +1481,7 @@ def test_plan_p_the_fidelity_check_binds_each_cell_to_its_dataset_comparator_and
         "hidden-row": row_property(4, 2, "hidden"), "deleted-cell": deleted_cell,
     }.items():
         assert outcome(edit) == "moved", name
-    assert outcome(table_again) == {"gea-measured-values"} and outcome(lambda document: None) == set()
+    assert outcome(table_again) == "moved" and outcome(lambda document: None) == set()
     # the comparator: the statement's "equal to SubgraphX" holds only while both GEA cells hold the source's equal values
     assert outcome(cell(6, 3, 5, "0.39")) == {"subgraphx-ba2motif-gea", "gea-measured-values"}
     assert outcome(cell(6, 4, 5, "0.41")) == {"qgshap-ba2motif-gea", "gea-measured-values"}
@@ -1600,15 +1604,15 @@ def test_plan_p_the_fidelity_check_accepts_a_sentence_ending_in_a_number_before_
 def test_plan_p_the_register_binds_every_number_entry_to_a_registered_table_row():
     fidelity = scripts_module("check_source_fidelity")
     register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
-    assert register["format_version"] == 1  # register v2 is 11-B's
+    assert register["format_version"] == 2  # register v2 (Phase 11 slice 11-B): labels and keys, never indices
     tables = register["tables"]
     for entry in register["entries"]:
         if entry["kind"] == "number":
-            (spec,) = [table for table in tables if table["docx"] == entry["docx"] and table["table"] == entry["location"]["table"]]
-            assert spec["header"][entry["location"]["column"]] == entry["column_label"]
-            assert spec["keys"][entry["location"]["row"] - 1][0] == entry["row_label"]
+            (spec,) = [table for table in tables if table["docx"] == entry["docx"] and table["id"] == entry["location"]["table"]]
+            assert spec["header"].count(entry["column_label"]) == 1 and entry["location"]["key"] in spec["keys"]
+            assert entry["location"]["key"][0] == entry["row_label"] and set(entry["location"]) == {"table", "key"}
             assert spec["key_columns"][0] == spec["header"][0] and set(spec["key_columns"]) <= set(spec["header"])
-    (qgshap,) = [table for table in tables if table["table"] == 6]
+    (qgshap,) = [table for table in tables if table["id"] == "gnn-explainers"]
     assert qgshap["key_columns"] == ["Explainer", "Dataset"]
     assert ["SubgraphX", "BA2-Motif"] in qgshap["keys"] and ["QGSHAP (Proposed)", "BA2-Motif"] in qgshap["keys"]
     # the equality names the two entries of its figure, dataset and comparator; a register whose equality names others is a usage fault
@@ -1621,7 +1625,7 @@ def test_plan_p_the_register_binds_every_number_entry_to_a_registered_table_row(
         with pytest.raises(fidelity.FidelityError):
             fidelity.compute(register_path=_write_json(broken))
     unbound = json.loads(json.dumps(register))
-    unbound["tables"] = [table for table in tables if table["table"] != 6]
+    unbound["tables"] = [table for table in tables if table["id"] != "gnn-explainers"]
     with pytest.raises(fidelity.FidelityError):
         fidelity.compute(register_path=_write_json(unbound))
 
@@ -1653,9 +1657,10 @@ def test_plan_p_the_prose_bindings_derive_from_the_registered_source_values():
     next(e for e in broken["entries"] if e["id"] == "quen-external-prose")["statement"][2] = {"entry": "no-such-entry"}
     with pytest.raises(fidelity.FidelityError):
         fidelity.compute(register_path=_write_json(broken))
+    # Register v2: an anchor that occurs in several body paragraphs is a usage fault ("QUEN" occurs in four).
     moved = json.loads(json.dumps(register))
-    next(e for e in moved["entries"] if e["id"] == "gea-measured-values")["location"]["paragraph"] = 49
-    with pytest.raises(fidelity.FidelityError, match="register location moved"):
+    next(p for p in moved["paragraphs"] if p["id"] == "qgshap-gea-paragraph")["anchor"] = "QUEN"
+    with pytest.raises(fidelity.FidelityError, match="register anchor not unique"):
         fidelity.compute(register_path=_write_json(moved))
 
 
@@ -1668,20 +1673,23 @@ def _write_json(value) -> Path:
 
 
 def test_plan_p_the_fidelity_report_keeps_ac_11_3_pending_until_the_11_b_work(capsys):
-    # Codex review of 04da9bf, finding 3: matching registered checks are not AC-11-3; the Phase 11 spec still assigns
-    # register v2, the inventory gate and the --require-zero CI step to 11-B, and Q-11 is open (DI-105).
+    # Codex review of 04da9bf, finding 3: matching registered checks are not AC-11-3. Phase 11 slice 11-B built register v2,
+    # the inventory gate and the --require-zero CI step (C6-C8); Q-11 is open (DI-105), so AC-11-3 stays pending.
     fidelity = scripts_module("check_source_fidelity")
     report = fidelity.compute()
-    assert report["format_version"] == 2 and report["registered_checks"] == "match" and report["ac_11_3"] == "pending"
+    assert report["format_version"] == 3 and report["registered_checks"] == "match" and report["ac_11_3"] == "pending"
     open_items = " | ".join(report["ac_11_3_open"])
-    for requirement in ("register v2", "inventory gate", "--require-zero", "Q-11"):
-        assert requirement in open_items, requirement
+    assert "Q-11" in open_items
+    for built in ("register v2", "inventory gate", "--require-zero"):
+        assert built not in open_items, built
     assert not any("zero DOCX mismatches" in item for item in report["ac_11_3_open"])
-    committed = REPO_ROOT / "docs" / "evaluation" / "phase7" / "source_fidelity_report_v1.json"
+    committed = REPO_ROOT / "docs" / "evaluation" / "phase11" / "source_fidelity_report_v2.json"
     assert fidelity.main(["--check", str(committed)]) == 0
     assert "registered checks match; AC-11-3 pending" in capsys.readouterr().out
     spec11 = (REPO_ROOT / "docs" / "architecture" / "phase11-implementation-spec.md").read_text(encoding="utf-8")
-    assert "Gap: register v2, the inventory gate and the prepared `--require-zero` (11-B)" in spec11
+    ac_11_3 = next(line for line in spec11.splitlines() if line.startswith("| AC-11-3 Zero DOCX mismatches"))
+    assert "Built by 11-B: register v2" in ac_11_3 and "the numeric inventory gate" in ac_11_3 and "`--require-zero` as a CI step" in ac_11_3
+    assert "Gap: register v2" not in spec11 and "the prepared `--require-zero`" not in spec11
     spec7 = spec_text()
     assert '"ac_11_3": "met"' not in spec7 and '"ac_11_3": "pending"' in spec7
 
@@ -1700,13 +1708,19 @@ def test_phase7_records_state_the_applied_correction_and_the_remaining_work():
             assert stale not in flat, stale
     for text in (" ".join(readme.split()), pd49):
         assert "2026-12-01" in text and "P2-12-D-16" in text and "DI-105" in text and "Q-11" in text and "--require-zero" in text
+    # Phase 11 slice 11-B (C8): register v2, the inventory gate and --require-zero as a CI step are built, not remaining.
+    assert "Phase 11 slice 11-B built register v2, the inventory gate and `--require-zero` as a CI step" in " ".join(readme.split())
+    assert "built by Phase 11 slice 11-B: register v2" in pd49 and "remaining (DI-105): Q-11;" in pd49
     # verifier V-3: the DI-104 and DI-105 register rows agree: the correction no longer blocks, and DI-105 names all the remaining work
     di104 = next(line for line in spec7.splitlines() if line.startswith("| DI-104 |"))
     di105 = next(line for line in spec7.splitlines() if line.startswith("| DI-105 |"))
     assert "Blocked by: the Content Owner's correction" not in di104 and "the Content Owner's correction at source (D-16, DI-105)" not in di104
     assert "R-18" in di104 and "--require-zero" in di104 and "Q-11" in di104
-    for remaining in ("--require-zero", "register v2", "the inventory gate", "11-B", "Q-11"):
-        assert remaining in di105, remaining
+    assert "for Q-11 (DI-105; `--require-zero` is a CI step since Phase 11 slice 11-B)" in di104
+    for named in ("--require-zero", "register v2", "the inventory gate", "11-B", "Q-11"):
+        assert named in di105, named
+    assert "Built by Phase 11 slice 11-B: register v2, the inventory gate and `check_source_fidelity.py --require-zero` as a CI step" in di105
+    assert "Remaining: answer Q-11" in di105 and "add `check_source_fidelity.py --require-zero` to CI" not in di105
 
 
 # ===================================================================================================== golden set, routing
@@ -2171,7 +2185,7 @@ def test_registered_block_edits_need_deliberate_approval(monkeypatch, tmp_path, 
     report = fidelity.compute()
     assert report["registered_checks"] == "mismatch"
     changed, = [block for block in report["blocks"] if not block["match"]]
-    assert changed["block"] == f"paragraph:{index}"
+    assert changed["block"] == {68: "paragraph:qgshap-gea-paragraph", 49: "paragraph:quen-external-paragraph"}[index]
     if after.startswith("How"):
         assert all(entry["match"] for entry in report["entries"])
         register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
@@ -2195,7 +2209,12 @@ def test_registered_block_includes_whole_tables_and_context(monkeypatch, kind, i
     monkeypatch.setattr(docx, "Document", lambda _: document)
     report = fidelity.compute()
     assert report["registered_checks"] == "mismatch"
-    assert [b["block"] for b in report["blocks"] if not b["match"]] == [f"{kind}:{index}"]
+    # Register v2 keys a pin by its registered block and role (Phase 11 slice 11-B), never by index.
+    assert [b["block"] for b in report["blocks"] if not b["match"]] == [{
+        ("paragraph", 48): "table:quen-model-variants:before", ("paragraph", 50): "paragraph:quen-external-paragraph:after",
+        ("paragraph", 66): "table:gnn-explainers:before", ("paragraph", 67): "table:gnn-explainers:after",
+        ("paragraph", 69): "paragraph:qgshap-gea-paragraph:after", ("table", 4): "table:quen-model-variants",
+        ("table", 6): "table:gnn-explainers"}[(kind, index)]]
 
 
 @pytest.mark.parametrize(("path", "replacement"), [(("format_version",), True), (("queries", "count"), 298.0),
@@ -2220,12 +2239,23 @@ def test_registered_block_drift_reports_changed_table_keys_and_paragraph_anchors
     import docx
 
     fidelity = scripts_module("check_source_fidelity")
-    document = docx.Document(REPO_ROOT / FIDELITY_DOCX)
+    # Register v2: a relabelled key column leaves no registered table (exit 2); a paragraph rewritten without its anchor is a
+    # location change, a mismatch (exit 7), with its pin and its neighbour's.
+    opened = docx.Document
+    document = opened(REPO_ROOT / FIDELITY_DOCX)
     document.tables[6].cell(0, 1).text = "Cohort"
-    document.paragraphs[49].text = "The comparison was withdrawn."
     monkeypatch.setattr(docx, "Document", lambda _: document)
+    with pytest.raises(fidelity.FidelityError, match="register table not found: gnn-explainers"):
+        fidelity.compute()
+    assert fidelity.main(["--require-zero"]) == fidelity.EXIT_USAGE
+    rewritten = opened(REPO_ROOT / FIDELITY_DOCX)
+    rewritten.paragraphs[49].text = "The comparison was withdrawn."
+    monkeypatch.setattr(docx, "Document", lambda _: rewritten)
     report = fidelity.compute()
-    assert {b["block"] for b in report["blocks"] if not b["match"]} == {"table:6", "paragraph:49"}
+    # The unlocated paragraph's pins are gone, and the rewritten paragraph is now the table's unpinned neighbour.
+    assert {b["block"] for b in report["blocks"] if not b["match"]} == {
+        "paragraph:quen-external-paragraph", "paragraph:quen-external-paragraph:after", "table:quen-model-variants:after"}
+    assert [e["id"] for e in report["entries"] if e["docx_value"] == "location changed"] == ["quen-external-prose"]
     assert report["registered_checks"] == "mismatch"
     assert fidelity.main(["--require-zero"]) == fidelity.EXIT_MISMATCH
 
@@ -2241,12 +2271,13 @@ def test_block_pins_respect_sections_normalization_and_cell_boundaries():
     table = document.add_table(rows=1, cols=2)
     table.cell(0, 0).text, table.cell(0, 1).text = "AB", "C"
     document.add_heading("Next", level=2)
-    source = fidelity.Source(document, {"entries": [], "tables": [{"docx": "test", "table": 0}]}, "test")
+    register = {"entries": [], "tables": [{"id": "t", "docx": "test", "header": ["AB", "C"], "key_columns": ["AB"], "keys": []}]}
+    source = fidelity.Source(document, register, "test")
     hashes = fidelity.block_hashes(source)
-    assert set(hashes) == {"paragraph:2", "table:0"}
+    assert set(hashes) == {"table:t:before", "table:t"}
     paragraph.clear()
     paragraph.add_run("cafe\u0301 ")
     paragraph.add_run("review").bold = True
     assert fidelity.block_hashes(source) == hashes
     table.cell(0, 0).text, table.cell(0, 1).text = "A", "BC"
-    assert fidelity.block_hashes(source)["table:0"] != hashes["table:0"]
+    assert fidelity.block_hashes(source)["table:t"] != hashes["table:t"]
