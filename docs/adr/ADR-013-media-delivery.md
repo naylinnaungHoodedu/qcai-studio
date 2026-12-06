@@ -66,7 +66,7 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
   real tag push; the statement is unsigned; the passage scan needs the private fingerprint file), DI-197 (the image
   media scans run in a job that is not a required check). DI-198 (P2-12-D-44, main track, built in this slice): split
   records are never read as releases by the rollback planner, PD-123's retention or the synthetic probe.
-- The slice's readings and choices are its SC-11D rows; the Phase 11 spec records them when the slice is merged.
+- The slice's readings and choices are its SC-11D rows, recorded in section 7 of the Phase 11 spec with its PD and DI rows (sections 12.1 and 12.2).
 - A withdrawal is one pull request that lists the item and withdraws its approval in the manifest and the licence
   register together (SC-11D-20); the bucket object is then removed by the printed cloud write, after its approval.
 - A release carries no media: learners get media only through the route, and a clone hydrates its own MP4 payloads with
@@ -88,6 +88,9 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
 - AC-11-5 is not claimed. Its evidence needs the first pushed CI runs of the image and bundle scans and a real release
   tag (DI-196); this record describes the mechanism only.
 - The D-10 reading awaits the PfO's ratification (DI-149); H9 and Q-20 stay open (DI-193).
-- This record precedes part of what it decides: the withdrawals list in governance, the media store and the validator,
-  `MEDIA_VERIFY` and the `/ready` block are built after slice 11-B merges, and both images' scans and the pull-request
-  bundle check in CI after slice 11-C's frontend build change (the slice plan's C4 to C6 and C9).
+- The withdrawals list in governance, the media store and the validator, `MEDIA_VERIFY` and the `/ready` block were
+  built after slice 11-B merged. Both images' scans in CI, the frontend image's build-commit check and the
+  pull-request bundle check wait for slice 11-C's frontend build change: they are not in this slice's pull request
+  and land in a follow-up after 11-C merges, a recorded deviation from the QC-01 order (the Phase 11 spec, sections
+  12.2 and 13). Until then CI scans the API image and the build contexts only, and the bundle check
+  (`tools/package_release.py --check`) runs on a workstation before a pull request, not in CI.

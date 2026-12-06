@@ -1,5 +1,5 @@
 """Phase 11 slice 11-D: media delivery, withdrawals and the media store (design E14, E14e, E15; PD-116, PD-117;
-SC-11D-6, SC-11D-24, SC-11D-28). Mechanism only: no test here is evidence that AC-11-5 or plan H is met.
+SC-11D-6, SC-11D-24, SC-11D-28). Mechanism only: no test here is evidence for AC-11-5 or plan H.
 
 C3: the committed withdrawals list and its one parser, app.core.withdrawals (standard library only), read from a
 code-relative path and refused on any shape but PD-116's.

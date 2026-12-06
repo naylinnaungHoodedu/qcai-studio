@@ -1,5 +1,5 @@
 """Phase 11 slice 11-D: the media category of the boundary scan and code-only releases (design E15, E16, E25; AC-11-5
-mechanism only, never evidence that AC-11-5 is met; PD-119, PD-120, PD-121, PD-122; SC-11D-12, SC-11D-13, SC-11D-21,
+mechanism only, never evidence for it; PD-119, PD-120, PD-121, PD-122; SC-11D-12, SC-11D-13, SC-11D-21,
 SC-11D-22, SC-11D-26, SC-11D-27).
 
 Every test builds a synthetic tree, image tar, zip or temporary git repository, or reads the repository's real ignore

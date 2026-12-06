@@ -331,7 +331,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Phase 11 media (slice 11-D)
 
-**Not set up yet.** The metric and the alert below are defined as code in `infra/monitoring/` and nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05.
+**Not set up yet.** The two metrics and the two alerts below are defined as code in `infra/monitoring/` and nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05 (DI-160).
 
 | SLI or event | Log-based metric or alert |
 |---|---|
