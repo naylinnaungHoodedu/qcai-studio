@@ -397,6 +397,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-422 | The three named edits and the version-4 record bump are decided by P2-12-D-44. Bump pending (W12-06, a later Phase 12 PR). Blocked by: the stage-record integration waits for DI-198 under amendment (7). | Phase 12 / Main track | Deferred |
 | DI-423 | Stop the canary when learner state reaches an evidential prompt (PD-256, plan 13.6). Blocked by: DI-319 on the main track and the shared-file limit in row 22. Phase 12 will consume the registered event and its candidate attribution after that integration. | Main track | Handed over |
 | DI-424 | Integrate DI-198 and verify the Phase 11-D manifest and per-service release readers before the stage-record PR. Blocked by: 11-D on the main track. Slice 12-1 exercises the existing rollback and synthetic probe readers on committed history plus a synthetic clearance. | Main track / Phase 12 | Handed over |
+| DI-425 | Resolve the inherited 11-E runbook heading assertion. Hosted CI run 47666659144 fails in SQLite and both PostgreSQL jobs because the test expects 11-A to end the file. Phase 12 brief section 8.1 row 18 requires the new section at the end. Blocked by: the inherited test is outside the Phase 12 write scope under section 8.3 and rule 12. The main track can check the two 11-A headings in order and preserve the existing supply-chain nesting assertions while allowing subsequent phase sections. | Main track | Handed over |
 
 ## 17. Verification, work order and exit
 
