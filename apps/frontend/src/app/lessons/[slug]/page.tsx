@@ -135,7 +135,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
             <VideoPanel chapters={lesson.chapters} videoAsset={lesson.video_asset} />
           ) : null}
           {(lesson.companion_videos ?? []).map((companion) => (
-            <VideoPanel chapters={[]} eyebrow="Documentary" key={companion.id} videoAsset={companion} />
+            <VideoPanel chapters={lesson.companion_chapters?.[companion.id] ?? []} eyebrow="Documentary" key={companion.id} videoAsset={companion} />
           ))}
         </div>
         <section className="panel">

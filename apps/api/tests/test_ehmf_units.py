@@ -232,11 +232,13 @@ def test_the_fidelity_checker_refuses_a_moved_location_and_matches_a_corrected_c
 
     fidelity = scripts_module("check_source_fidelity")
     register = json.loads(fidelity.DEFAULT_REGISTER.read_text(encoding="utf-8"))
-    moved = json.loads(json.dumps(register))
-    moved["entries"][0]["location"]["column"] = 3
-    moved_path = tmp_path / "moved.json"
-    moved_path.write_text(json.dumps(moved), encoding="utf-8")
-    assert fidelity.main(["--require-zero", "--register", str(moved_path)]) == 2
+    # Register v2 (Phase 11 slice 11-B): a column label or a row key the DOCX does not hold is a usage fault (exit 2).
+    for change in ({"column_label": "No Such Column"}, {"location": {"table": "quen-model-variants", "key": ["No such row"]}}):
+        moved = json.loads(json.dumps(register))
+        moved["entries"][0].update(change)
+        moved_path = tmp_path / "moved.json"
+        moved_path.write_text(json.dumps(moved), encoding="utf-8")
+        assert fidelity.main(["--require-zero", "--register", str(moved_path)]) == 2, change
     name = register["entries"][0]["docx"]
     document = docx.Document(str(REPO_ROOT / name))
     cells = document.tables[4].rows[2].cells

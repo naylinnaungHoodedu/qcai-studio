@@ -174,7 +174,7 @@ def test_display_excerpt_cleanup_repairs_common_mojibake():
 
 
 def test_curated_transcript_copy_is_public_safe():
-    transcripts_source = _read_text("apps/api/app/services/transcripts.py")
+    transcripts_source = _read_text("apps/api/app/services/transcripts_legacy_curated.py")
 
     assert "local development" not in transcripts_source
     assert "Full transcript alignment can replace this field later." not in transcripts_source

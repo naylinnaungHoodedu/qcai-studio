@@ -23,5 +23,11 @@ docs/architecture/phase8-implementation-spec.md text eol=lf
 docs/evaluation/phase8/erasure_proof_v1.json text eol=lf
 # Phase 11: the spec stays LF in every checkout.
 docs/architecture/phase11-implementation-spec.md text eol=lf
+# Phase 11 slice 11-B (SC-11B-9): hashed transcript and state files and the content-fidelity records stay LF in every
+# checkout (transcript_sha256, MEDIA_TEXT_STATE_SHA256 and the records' sha256 are over their bytes).
+transcripts/v2/*.json text eol=lf
+transcripts/_example.chapter-transcript.json text eol=lf
+corpus/public/media_text_state.json text eol=lf
+docs/evaluation/phase11/*.json text eol=lf
 docs/architecture/phase12-implementation-spec.md text eol=lf
 docs/evaluation/phase12/*.freeze-clearance text eol=lf
