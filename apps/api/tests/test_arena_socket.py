@@ -584,6 +584,69 @@ def test_a_match_that_ends_before_its_challenge_reached_both_players_is_void():
     assert _results(leaver_id, newcomer_id) == {leaver_id: [], newcomer_id: []}
 
 
+def test_a_ranked_match_whose_last_round_ends_before_its_challenge_reached_both_players_is_void(monkeypatch):
+    # The slow player's socket is still taking round 1's challenge when round 5 ends; the other player has had all five
+    # rounds meanwhile. The match never reached the slow player, so it is void: nobody is rated, and both are queued
+    # again, which matches them with each other. Once the slow socket catches up, it takes the void match's frames in
+    # order, then the new match's; that match has reached both players, so it is rated.
+    monkeypatch.setattr(arena_engine, "ROUND_DURATION_SECONDS", 0.05)
+    monkeypatch.setattr(arena_engine, "ROUND_ADVANCE_DELAY_SECONDS", 0.01)
+    slow_id, other_id = _guest_id(), _guest_id()
+    rounds = ["challenge", "round_result"] * 5
+
+    async def play() -> tuple[list[str], list[str]]:
+        service = ArenaService()
+        slow, other = _ServerSocket(), _ServerSocket()
+        slow.stall = "challenge"
+        await service.connect(slow, slow_id, "Pilot", "ranked")
+        await service.connect(other, other_id, "Pilot", "ranked")
+        await _until(lambda: len(other.types()) > len(rounds) + 2)
+        # The first match is over, and the slow socket is still taking its first challenge.
+        assert other.types()[: len(rounds) + 3] == ["connected", "match_found"] + rounds + ["match_found"]
+        assert slow.types() == ["connected", "match_found"]
+        assert _results(slow_id, other_id) == {slow_id: [], other_id: []}
+        assert _profile_standing(slow_id) == _profile_standing(other_id) == (0, 0, 0, 1000)
+        slow.resume.set()
+        await _until(lambda: "match_complete" in slow.types() and "match_complete" in other.types())
+        return slow.types(), other.types()
+
+    slow_types, other_types = asyncio.run(play())
+
+    assert slow_types == other_types == ["connected", "match_found"] + rounds + ["match_found"] + rounds + ["match_complete"]
+    assert _results(slow_id, other_id) == {slow_id: ["draw"], other_id: ["draw"]}
+
+
+def test_a_player_waiting_when_such_a_match_ends_is_matched_with_the_player_the_match_reached(monkeypatch):
+    # As above, but a third player has been waiting since round 1. The other player goes back to the front of the queue
+    # and the slow player to its back, so the waiting player is matched with the other player, and the slow player waits.
+    monkeypatch.setattr(arena_engine, "ROUND_DURATION_SECONDS", 0.05)
+    monkeypatch.setattr(arena_engine, "ROUND_ADVANCE_DELAY_SECONDS", 0.01)
+    slow_id, other_id, waiting_id = _guest_id(), _guest_id(), _guest_id()
+    rounds = ["challenge", "round_result"] * 5
+
+    async def play() -> list[dict]:
+        service = ArenaService()
+        slow, other, waiting = _ServerSocket(), _ServerSocket(), _ServerSocket()
+        slow.stall = "challenge"
+        await service.connect(slow, slow_id, "Pilot", "ranked")
+        await service.connect(other, other_id, "Pilot", "ranked")
+        await _until(slow.stalled.is_set)
+        await service.connect(waiting, waiting_id, "Pilot", "ranked")
+        await _until(lambda: len(other.types()) > len(rounds) + 2)
+        assert other.types()[len(rounds) + 2] == "match_found"
+        assert service._player_match.get(other_id) == service._player_match.get(waiting_id) is not None
+        assert slow_id not in service._player_match
+        assert _results(slow_id, other_id) == {slow_id: [], other_id: []}
+        slow.resume.set()
+        await _until(lambda: "queue_status" in slow.types())
+        return slow.frames
+
+    slow_frames = asyncio.run(play())
+
+    assert [frame["type"] for frame in slow_frames] == ["connected", "match_found"] + rounds + ["queue_status"]
+    assert (slow_frames[-1]["position"], slow_frames[-1]["queue_size"]) == (1, 1)
+
+
 def test_the_other_player_of_a_void_match_is_matched_at_once_with_a_player_waiting_meanwhile():
     leaver_id, newcomer_id, waiting_id = _guest_id(), _guest_id(), _guest_id()
 
