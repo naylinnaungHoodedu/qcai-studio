@@ -15,7 +15,15 @@ export type SourceAsset = {
   // video summarises) or "course" (not stated for the video: the course's primary sources).
   primary_sources?: string[] | null;
   primary_sources_basis?: "named" | "course" | null;
+  // Phase 11 slice 11-B (design E12): a served video's transcript state under TRANSCRIPT_POLICY=strict; absent on documents
+  // and under legacy.
+  transcript_state?: TranscriptState | null;
 };
+
+// Phase 11 slice 11-B: a video's text state, and the closed set of chapter statuses (aligned_transcript and author_note
+// only from a validated transcript file; the curated values are the legacy outlines, never aligned with a recording).
+export type TranscriptState = "none" | "author_note" | "aligned_transcript";
+export type TranscriptStatus = "chapter_summary_only" | "curated_chapter_summary" | "author_note" | "aligned_transcript";
 
 export type ModuleSummary = {
   slug: string;
@@ -58,7 +66,7 @@ export type VideoChapter = {
   timestamp_end: number;
   summary: string;
   transcript_excerpt?: string | null;
-  transcript_status: string;
+  transcript_status: TranscriptStatus;
 };
 
 export type Flashcard = {
@@ -102,6 +110,8 @@ export type LessonDetail = {
   // V-1: companion videos (the documentaries) beside the lesson's primary video; absent when there is none.
   companion_videos?: SourceAsset[];
   chapters: VideoChapter[];
+  // Phase 11 slice 11-B: each companion video's validated chapters by its asset id; absent when there is none.
+  companion_chapters?: Record<string, VideoChapter[]>;
   flashcards: Flashcard[];
   quiz_questions: QuizQuestion[];
   related_lessons: RelatedLesson[];

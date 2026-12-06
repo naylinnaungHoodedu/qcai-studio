@@ -1,0 +1,572 @@
+{
+ "register": "qcai-source-fidelity-register",
+ "format_version": 2,
+ "scope": "the 12 tracked DOCX (git ls-files '*.docx')",
+ "q11": "unresolved: other DOCX-source discrepancies are not known (Q-11)",
+ "supersedes": {
+  "register": "docs/evaluation/phase7/source_fidelity_register.json",
+  "sha256": "4ceb8f8466690c0033e48cc64532eb4dfe707daf5ca66fcd97985f6b211f8c6d",
+  "note": "register v1: a dated record of main 1ca74df4, hash-pinned, never computed again (SC-11B-20)"
+ },
+ "tables": [
+  {
+   "id": "quen-model-variants",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "seen_at": 4,
+   "header": [
+    "Model Variant",
+    "Internal Sens.",
+    "Internal FP Rate",
+    "Internal Dice",
+    "External Sens.",
+    "External FP Rate",
+    "External Dice"
+   ],
+   "key_columns": [
+    "Model Variant"
+   ],
+   "keys": [
+    [
+     "Quantum Encoder Only"
+    ],
+    [
+     "QUEN (Proposed)"
+    ]
+   ]
+  },
+  {
+   "id": "gnn-explainers",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "seen_at": 6,
+   "header": [
+    "Explainer",
+    "Dataset",
+    "Fidelity+",
+    "Fidelity-",
+    "Sparsity",
+    "GEA",
+    "Top-2 Acc"
+   ],
+   "key_columns": [
+    "Explainer",
+    "Dataset"
+   ],
+   "keys": [
+    [
+     "GNNExplainer",
+     "BA2-Motif"
+    ],
+    [
+     "PGExplainer",
+     "BA2-Motif"
+    ],
+    [
+     "SubgraphX",
+     "BA2-Motif"
+    ],
+    [
+     "QGSHAP (Proposed)",
+     "BA2-Motif"
+    ]
+   ]
+  }
+ ],
+ "paragraphs": [
+  {
+   "id": "quen-external-paragraph",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "anchor": "Lausanne (internal) and ADAM (external)",
+   "seen_at": 49
+  },
+  {
+   "id": "qgshap-gea-paragraph",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "anchor": "Its GEA, the Jaccard similarity",
+   "seen_at": 68
+  }
+ ],
+ "entries": [
+  {
+   "id": "quen-external-sensitivity",
+   "kind": "number",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "table": "quen-model-variants",
+    "key": [
+     "QUEN (Proposed)"
+    ]
+   },
+   "seen_at": {
+    "table": 4,
+    "row": 2,
+    "column": 4
+   },
+   "row_label": "QUEN (Proposed)",
+   "column_label": "External Sens.",
+   "source_value": "0.828",
+   "authority": "plan F-7 (E-30): \"DOCX transposes Sens 1.143 / FP 0.828 (source: FP 1.143 / Sens 0.828)\""
+  },
+  {
+   "id": "quen-external-fp-rate",
+   "kind": "number",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "table": "quen-model-variants",
+    "key": [
+     "QUEN (Proposed)"
+    ]
+   },
+   "seen_at": {
+    "table": 4,
+    "row": 2,
+    "column": 5
+   },
+   "row_label": "QUEN (Proposed)",
+   "column_label": "External FP Rate",
+   "source_value": "1.143",
+   "authority": "plan F-7 (E-30)"
+  },
+  {
+   "id": "gea-alignment-wording",
+   "kind": "absent_phrase",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "paragraph": "qgshap-gea-paragraph"
+   },
+   "seen_at": {
+    "paragraph": 68,
+    "anchor": "GEA"
+   },
+   "phrase": "perfectly aligned",
+   "source_value": "GEA = 0.40",
+   "authority": "plan F-7 (E-30): \"\\\"perfectly aligned\\\" where GEA = 0.40\""
+  },
+  {
+   "id": "quen-encoder-only-external-fp-rate",
+   "kind": "number",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "table": "quen-model-variants",
+    "key": [
+     "Quantum Encoder Only"
+    ]
+   },
+   "seen_at": {
+    "table": 4,
+    "row": 1,
+    "column": 5
+   },
+   "row_label": "Quantum Encoder Only",
+   "column_label": "External FP Rate",
+   "source_value": "1.583",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the QUEN prose comparator; proceedings Table 3 (external, ADAM), Quantum Encoder Only FP rate 1.583"
+  },
+  {
+   "id": "qgshap-ba2motif-gea",
+   "kind": "number",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "table": "gnn-explainers",
+    "key": [
+     "QGSHAP (Proposed)",
+     "BA2-Motif"
+    ]
+   },
+   "seen_at": {
+    "table": 6,
+    "row": 4,
+    "column": 5
+   },
+   "row_label": "QGSHAP (Proposed)",
+   "column_label": "GEA",
+   "source_value": "0.40",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): proceedings Table 1 (QGShap), BA2-Motif GEA 0.40, equal to SubgraphX"
+  },
+  {
+   "id": "subgraphx-ba2motif-gea",
+   "kind": "number",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "table": "gnn-explainers",
+    "key": [
+     "SubgraphX",
+     "BA2-Motif"
+    ]
+   },
+   "seen_at": {
+    "table": 6,
+    "row": 3,
+    "column": 5
+   },
+   "row_label": "SubgraphX",
+   "column_label": "GEA",
+   "source_value": "0.40",
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): proceedings Table 1 (QGShap), BA2-Motif GEA 0.40, equal to SubgraphX"
+  },
+  {
+   "id": "quen-external-prose",
+   "kind": "bound_statement",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "paragraph": "quen-external-paragraph"
+   },
+   "seen_at": {
+    "paragraph": 49,
+    "anchor": "QUEN"
+   },
+   "statement": [
+    "On the external ADAM dataset",
+    "QUEN's false positive rate was",
+    {
+     "entry": "quen-external-fp-rate"
+    },
+    "against",
+    {
+     "entry": "quen-encoder-only-external-fp-rate"
+    },
+    "for the Quantum Encoder Only variant",
+    "at a sensitivity of",
+    {
+     "entry": "quen-external-sensitivity"
+    }
+   ],
+   "source_value": "ADAM (external): QUEN FP rate 1.143 against 1.583 (Quantum Encoder Only), at sensitivity 0.828",
+   "mentions": [
+    {
+     "term": "ADAM",
+     "case": true,
+     "contexts": [
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the external ADAM dataset",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "false positive",
+     "contexts": [
+      {
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
+       "count": 1
+      },
+      {
+       "text": "QUEN's false positive rate was",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "FP",
+     "contexts": [
+      {
+       "text": "Internal FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External FP Rate",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "sensitivit",
+     "contexts": [
+      {
+       "text": "at a sensitivity of",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "Sens.",
+     "contexts": [
+      {
+       "text": "Internal Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External Sens.",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Encoder Only",
+     "contexts": [
+      {
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
+       "count": 1
+      },
+      {
+       "text": "for the Quantum Encoder Only variant",
+       "count": 1
+      },
+      {
+       "text": "Quantum Encoder Only",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Lausanne",
+     "contexts": [
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "internal",
+     "contexts": [
+      {
+       "text": "internal density, external connectivity",
+       "count": 1
+      },
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the internal test set, QUEN achieved",
+       "count": 1
+      },
+      {
+       "text": "Internal Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "Internal FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "Internal Dice",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "external",
+     "contexts": [
+      {
+       "text": "internal density, external connectivity",
+       "count": 1
+      },
+      {
+       "text": "Evaluated on the Lausanne (internal) and ADAM (external) datasets",
+       "count": 1
+      },
+      {
+       "text": "On the external ADAM dataset",
+       "count": 1
+      },
+      {
+       "text": "External Sens.",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External FP Rate",
+       "count": 1,
+       "cell": true
+      },
+      {
+       "text": "External Dice",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "test set",
+     "contexts": [
+      {
+       "text": "On the internal test set, QUEN achieved",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "Full QUEN",
+     "contexts": [
+      {
+       "text": "Crucially, the false positive detection rate dropped significantly from {figure} per subject (Quantum Encoder Only) to {figure} per subject (Full QUEN)",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the prose under the QUEN table restated with FP rate 1.143 at sensitivity 0.828; proceedings Table 3 (external, ADAM)"
+  },
+  {
+   "id": "gea-measured-values",
+   "kind": "bound_statement",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "location": {
+    "paragraph": "qgshap-gea-paragraph"
+   },
+   "seen_at": {
+    "paragraph": 68,
+    "anchor": "GEA"
+   },
+   "statement": [
+    "Its GEA",
+    "the Jaccard similarity between predicted and ground-truth important nodes",
+    "was",
+    {
+     "entry": "qgshap-ba2motif-gea"
+    },
+    "on BA2-Motif",
+    {
+     "term": "equal to SubgraphX",
+     "equal": [
+      "qgshap-ba2motif-gea",
+      "subgraphx-ba2motif-gea"
+     ]
+    },
+    "on the Bridge dataset it was",
+    {
+     "value": "1.00"
+    }
+   ],
+   "source_value": "QGSHAP GEA 0.40 on BA2-Motif (equal to SubgraphX); 1.00 on Bridge",
+   "follows": "QGSHAP achieved",
+   "mentions": [
+    {
+     "term": "GEA",
+     "contexts": [
+      {
+       "text": "Its GEA",
+       "count": 1
+      },
+      {
+       "text": "GEA penalises explanations",
+       "count": 1
+      },
+      {
+       "text": "GEA",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Jaccard",
+     "contexts": [
+      {
+       "text": "the Jaccard similarity between",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "term": "SubgraphX",
+     "contexts": [
+      {
+       "text": "(like SubgraphX, GNNShap",
+       "count": 1
+      },
+      {
+       "text": "the approximate SubgraphX but",
+       "count": 1
+      },
+      {
+       "text": "equal to SubgraphX",
+       "count": 1
+      },
+      {
+       "text": "SubgraphX",
+       "count": 1,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "BA2",
+     "contexts": [
+      {
+       "text": "the synthetic Bridge and BA2-Motif datasets",
+       "count": 1
+      },
+      {
+       "text": "In the BA2-Motif dataset",
+       "count": 1
+      },
+      {
+       "text": "on BA2-Motif",
+       "count": 1
+      },
+      {
+       "text": "BA2-Motif",
+       "count": 4,
+       "cell": true
+      }
+     ]
+    },
+    {
+     "term": "Bridge",
+     "case": true,
+     "contexts": [
+      {
+       "text": "the synthetic Bridge and",
+       "count": 1
+      },
+      {
+       "text": "on the Bridge dataset it was",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "authority": "P2-12-D-16 (2026-12-01, the Content Owner's approved correction at source, D-16 (a)): the \"perfectly aligned\" GEA wording replaced by the measured GEA; proceedings Table 1 (QGShap): BA2-Motif 0.40, Bridge 1.00"
+  }
+ ],
+ "candidates": [
+  {
+   "id": "quen-external-dice",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "di": "DI-105",
+   "kind": "number",
+   "locator": {
+    "table": "quen-model-variants",
+    "column_label": "External Dice"
+   },
+   "note": "the External Dice cells may hold IoU values (Q-11); located and counted, never valued"
+  },
+  {
+   "id": "gnnexplainer-vastly-outperforming",
+   "docx": "Quantum Computing AI Research Synthesis 2026.docx",
+   "di": "DI-105",
+   "kind": "text",
+   "locator": {
+    "anchor": "vastly outperforming perturbation-based methods like GNNExplainer"
+   },
+   "note": "the GNNExplainer comparison wording (Q-11); outside every token count"
+  }
+ ],
+ "block_pins": {
+  "Quantum Computing AI Research Synthesis 2026.docx": {
+   "paragraph:qgshap-gea-paragraph": "17cc78abb03f3e1d53bbc1b11043ec096998aa85c481bc3f10f4a7720c53a571",
+   "paragraph:qgshap-gea-paragraph:after": "e995da5bf09a51b39ad5212c8a12730e7365e1f8e0e3c47b0be7080bf6c56f7f",
+   "paragraph:quen-external-paragraph": "8b3b2799fcf3864f166e433940b4e8c4c782831bd17bf85a2b042f7ce76a17eb",
+   "paragraph:quen-external-paragraph:after": "39f00ff4ed0d3f771f267ec9bce27897ceec5f986366e8999c4b81a4e9d3fbc4",
+   "table:gnn-explainers": "f013a5ed42a95d06a2b1fb840a5205a5d16be4612750d6858b2b040a7c69f4d1",
+   "table:gnn-explainers:after": "3cbae8677b893d0d19ec56859048aaf784dccab3b125c18d6e98eaec8e9568d2",
+   "table:gnn-explainers:before": "6bc0af94d62ed100e920b31b62257402266cd03ec9fef4b07a15c49f35d1737d",
+   "table:quen-model-variants": "6411dbc6ba5b6379ead545222108687660c6b81ffc77e26256c250ed864ad2b0",
+   "table:quen-model-variants:before": "b2fd2d1c557784a2cdf5bf1c361f258725f9a6adab1ba51c59f282bc582c8bb0"
+  }
+ }
+}

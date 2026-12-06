@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import AuthUser, get_current_user
 from app.core.corpus_governance import get_corpus_registry
-from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, Settings, get_settings
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, SOURCE_VIDEO_NAMES, Settings, get_settings
 from app.core.data_planes import PrivatePlaneAccessError, assert_public_plane_path
 from app.core.db import get_db
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
@@ -95,38 +95,50 @@ def _resolve_from_media_store(name: str, settings: Settings) -> ResolvedAsset:
 
 def _known_name(matches, settings: Settings) -> str:
     """The known asset name a mount lookup refers to. A legacy id is built from the stem only, so a document and the video
-    of the same stem share it (eight approved videos do): the first match the registry approves wins, so an approved
-    video is reached by its legacy id under mount as it is under checkout (V1-R1-01). Without an approved match the first
-    match is kept, and require_public_asset answers it with the usual "not approved" 404."""
+    of the same stem share it (eight approved videos do): the first match the registry may serve (is_servable_asset:
+    approved and bound) wins, so an approved video is reached by its legacy id under mount as it is under checkout
+    (V1-R1-01). Without a servable match the first match is kept, and require_public_asset answers it with the usual "not
+    approved" 404."""
     names = [name for name in [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES] if matches(name)]
     if not names:
         raise HTTPException(status_code=404, detail="Source asset not found.")
     registry = get_corpus_registry(settings)
-    return next((name for name in names if registry.is_public_asset(name)), names[0])
+    return next((name for name in names if registry.is_servable_asset(name)), names[0])
+
+
+def _resolve_from_checkout(names: list[str], settings: Settings) -> ResolvedAsset:
+    """ASSET_SOURCE=checkout: governance before the filesystem (design E13, PD-105). The names the request matches, documents
+    first (the order of SOURCE_DOCUMENT_NAMES then SOURCE_VIDEO_NAMES); those the registry may not serve are dropped before
+    any file is looked at, and the first remaining one present on disk is served. No servable match is the "not approved"
+    404, whether or not a file exists; a servable match with no file is "not found". So an unbound item (the 2026 video) is
+    404 with enforcement on or off, and a legacy id shared by an approved video and an unapproved same-stem document
+    reaches the video under enforcement as it does under mount."""
+    if not names:
+        raise HTTPException(status_code=404, detail="Source asset not found.")
+    registry = get_corpus_registry(settings)
+    servable = [name for name in names if registry.is_servable_asset(name)]
+    if not servable:
+        registry.require_public_asset(names[0])  # raises the "not approved" 404
+    for name in servable:
+        for path in settings._resolve_source_assets([name]):
+            return _public_plane(path, settings), path.name, None
+    raise HTTPException(status_code=404, detail="Source asset not found.")
 
 
 def _resolve_asset_path(filename: str) -> ResolvedAsset:
     settings = get_settings()
     if settings.asset_source == "mount":
         return _resolve_from_media_store(_known_name(lambda name: name == filename, settings), settings)
+    # An unknown name keeps today's answer: governance first ("not approved" when enforcement refuses it), then "not found".
     get_corpus_registry(settings).require_public_asset(filename)
-    allowed_paths = settings.source_documents + settings.source_videos
-    for path in allowed_paths:
-        if path.name == filename and path.exists():
-            return _public_plane(path, settings), path.name, None
-    raise HTTPException(status_code=404, detail="Source asset not found.")
+    return _resolve_from_checkout([name for name in [*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES] if name == filename], settings)
 
 
 def _resolve_asset_path_by_id(asset_id: str) -> ResolvedAsset:
     settings = get_settings()
     if settings.asset_source == "mount":
         return _resolve_from_media_store(_known_name(lambda name: asset_id in source_asset_lookup_ids(name), settings), settings)
-    allowed_paths = settings.source_documents + settings.source_videos
-    for path in allowed_paths:
-        if asset_id in source_asset_lookup_ids(path.name) and path.exists():
-            get_corpus_registry(settings).require_public_asset(path.name)
-            return _public_plane(path, settings), path.name, None
-    raise HTTPException(status_code=404, detail="Source asset not found.")
+    return _resolve_from_checkout([name for name in [*SOURCE_DOCUMENT_NAMES, *SOURCE_VIDEO_NAMES] if asset_id in source_asset_lookup_ids(name)], settings)
 
 
 def _iter_file_range(path: Path, start: int, end: int, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
