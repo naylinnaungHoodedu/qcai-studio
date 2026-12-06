@@ -8,6 +8,8 @@ is_servable_asset, the media store and validate_corpus.py --check-public-assets.
 404 in every mode and leaves the catalogue; approved_items, the index inputs and source_assets_approved keep it.
 C5 (design E14c; PD-114; SC-11D-10, SC-11D-11, SC-11D-16): MEDIA_VERIFY=size is V-1's check; sha256 serves an object only
 once one background thread has hashed it (503 with Retry-After until then, 404 for a mismatch, logged once by item id).
+C6 (design E15; PD-118; SC-11D-7): /ready slis.asset_store, two strings and seven counts, the last SLI, from one registry
+per call.
 C7 (PD-123, SC-11D-8): scripts/stage_assets.py prints the bucket's cloud writes from a checked staging tree and runs
 none; scripts/check_asset_store.py checks owner exports (the listing and the bucket IAM policy) against PD-123's keep
 set and reader-only access, and prints counts, member kinds and predefined role names only (a custom role is
@@ -643,6 +645,16 @@ def _listing_entry(item_id: str, sha256: str) -> dict:
     return {"item_id": item_id, "sha256": sha256, "basis": "D-16(b)", "withdrawn_on": "2026-12-06"}
 
 
+ASSET_STORE_KEYS = ["mode", "verify", "approved", "present", "missing", "verified", "unverified", "mismatched", "withdrawn"]
+
+
+def _block(mode: str, verify: str, approved: int, present: int, missing: int, *, withdrawn: int = 0, verified: int = 0,
+           unverified: int = 0, mismatched: int = 0) -> dict:
+    """/ready slis.asset_store as PD-118 orders it."""
+    return {"mode": mode, "verify": verify, "approved": approved, "present": present, "missing": missing, "verified": verified,
+            "unverified": unverified, "mismatched": mismatched, "withdrawn": withdrawn}
+
+
 def _cached(monkeypatch, *entries: dict) -> None:
     """The process's withdrawals list as start-up would have cached it (the file itself is the committed one)."""
     monkeypatch.setattr(corpus_governance, "_WITHDRAWALS", tuple(entries))
@@ -749,8 +761,16 @@ with TestClient(app, base_url="https://qantumlearn.academy") as client:
         import app.main as main
         from app.core.media_store import get_media_store
         assert get_media_store(main.settings).join_verification(60)
+    if os.environ.get("D11_COUNT"):
+        import app.main as main_module
+        fields = main_module._build_fields()
+        main_module._build_fields = lambda: fields
+        built, real = [], main_module.get_corpus_registry
+        main_module.get_corpus_registry = lambda settings: built.append(1) or real(settings)
     ready = client.get("/ready")
     out["ready"] = {"status_code": ready.status_code, "body": ready.json()}
+    if os.environ.get("D11_COUNT"):
+        out["registries"] = len(built)
     for method, path in requests:
         response = client.request(method, path, headers={"range": "bytes=0-3"}, cookies={"qcai_guest_token": os.environ["D11_GUEST"]})
         detail = response.json().get("detail") if response.headers.get("content-type", "").startswith("application/json") else None
@@ -851,6 +871,7 @@ def test_under_mount_a_listed_present_object_is_404_counted_and_logged_once(fres
     # The catalogue lists the two others; the manifest still approves three (SC-11D-9: start-up continues).
     assert (body["source_assets"], body["source_assets_approved"]) == (2, 3)
     assert body["media_store"] == {"approved": 3, "present": 2, "missing": 0}
+    assert body["slis"]["asset_store"] == _block("mount", "size", 3, 2, 0, withdrawn=1)
     assert body["slis"]["manifest_drift"]["drifted"] == 0 and not _log_lines(output, "media.object_missing")
     lines = _log_lines(output, "asset_store.withdrawn_approved")
     assert len(lines) == 1 and lines[0]["item_id"] == item_id and lines[0]["severity"] == "ERROR"
@@ -1116,6 +1137,7 @@ def test_under_sha256_a_same_size_substitute_is_404_logged_once_by_id_and_listed
     assert [(r["status_code"], r["detail"]) for r in result["responses"]] == [(404, "Source asset not found."), (206, None)]
     # SC-11D-11: out of service, not out of the catalogue built at start-up.
     assert (result["ready"]["body"]["source_assets"], result["ready"]["body"]["source_assets_approved"]) == (3, 3)
+    assert result["ready"]["body"]["slis"]["asset_store"] == _block("mount", "sha256", 3, 3, 0, verified=2, mismatched=1)
     mismatches = _log_lines(output, "asset_store.hash_mismatch")
     assert len(mismatches) == 1 and mismatches[0]["item_id"] == item_id and mismatches[0]["severity"] == "ERROR"
     assert str(root) not in json.dumps(mismatches[0]) and sha not in json.dumps(mismatches[0])
@@ -1143,3 +1165,104 @@ def test_the_verification_events_are_registered_and_hash_mismatch_is_alerted_at_
     section = observability.split("\n## Phase 11 media (slice 11-D)\n", 1)[1].split("\n## ", 1)[0]
     assert f"`{event_filter}`" in section and "`asset-store-hash-mismatch`" in section
     assert '`jsonPayload.event="asset_store.verification_done"`' in section
+
+
+# --- C6: /ready slis.asset_store (design E15; PD-118; SC-11D-7) ---
+# Two strings and seven counts, always present, never an id, a path or a hash: approved is source_assets_approved's count,
+# withdrawn the approved and listed, present the approved, unlisted and servable now, missing the rest; verified, unverified
+# and mismatched partition present under mount with MEDIA_VERIFY=sha256 and are 0 elsewhere.
+
+
+def _empty_withdrawals(tmp_path: Path) -> Path:
+    path = tmp_path / "withdrawals.json"
+    path.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    return path
+
+
+def test_ready_asset_store_under_mount_for_no_approved_item_is_equal_and_vacuous(fresh_database_url, tmp_path):
+    """k = 0: nothing is approved and nothing is served, so source_assets == source_assets_approved holds as 0 == 0. That is
+    vacuous: it says nothing about serving an approved item (the next test does)."""
+    manifest = _media_manifest(tmp_path / "corpus" / "public" / "manifest.json", {})
+    root = tmp_path / "media-mount"
+    root.mkdir()
+    result, _output = _probe(fresh_database_url, tmp_path, _empty_withdrawals(tmp_path), manifest=manifest, media_root=root)
+    body = result["ready"]["body"]
+    assert (body["source_assets"], body["source_assets_approved"]) == (0, 0)
+    assert body["slis"]["asset_store"] == _block("mount", "size", 0, 0, 0)
+
+
+def test_ready_asset_store_under_mount_for_k_items_from_one_registry_in_the_last_place(fresh_database_url, tmp_path):
+    from app.services.retrieval_metrics import snapshot as retrieval_slis
+    from app.services.tutor_pipeline.metrics import snapshot as tutor_slis
+
+    manifest, root = _mount_fixture(tmp_path)
+    result, _output = _probe(fresh_database_url, tmp_path, _empty_withdrawals(tmp_path), manifest=manifest, media_root=root,
+                             D11_COUNT="1")
+    body = result["ready"]["body"]
+    assert (body["source_assets"], body["source_assets_approved"]) == (3, 3)
+    block = body["slis"]["asset_store"]
+    assert block == _block("mount", "size", 3, 3, 0)
+    # Integers and two strings only: no id, path or hash can hide in it.
+    assert list(block) == ASSET_STORE_KEYS and all(isinstance(block[key], str) for key in ASSET_STORE_KEYS[:2])
+    assert all(type(block[key]) is int for key in ASSET_STORE_KEYS[2:])
+    # One registry per /ready call: source_assets_approved and slis.asset_store read the same one.
+    assert result["registries"] == 1
+    # Phase 12 row 9: no /ready key moves, and asset_store is the last SLI.
+    assert list(body)[:6] == ["status", "database", "lessons", "source_assets", "source_assets_approved", "media_store"]
+    assert list(body)[-2:] == ["ledger", "slis"]
+    assert list(body["slis"]) == [*retrieval_slis(), "manifest_drift", *tutor_slis(None), "asset_store"]
+
+
+def test_ready_asset_store_counts_a_missing_object_as_missing(fresh_database_url, tmp_path):
+    manifest, root = _mount_fixture(tmp_path)
+    object_path(root, hashlib.sha256(_bytes(V14)).hexdigest()).unlink()
+    result, _output = _probe(fresh_database_url, tmp_path, _empty_withdrawals(tmp_path), manifest=manifest, media_root=root)
+    body = result["ready"]["body"]
+    assert (body["source_assets"], body["source_assets_approved"]) == (2, 3)
+    assert body["slis"]["asset_store"] == _block("mount", "size", 3, 2, 1)
+
+
+def test_ready_asset_store_under_checkout_counts_files_on_disk_and_never_the_media_store_names(monkeypatch, tmp_path):
+    import app.main as main
+
+    # V02 and V05 on disk, V05 listed; V14 lives only in the media store, so under checkout it is approved and missing.
+    manifest = _media_manifest(tmp_path / "manifest.json", {name: _bytes(name) for name in (V02, V05, V14)})
+    settings = _checkout_settings(tmp_path, manifest, environment="production", enforce_corpus_governance=True,
+                                  allowed_origins=["https://qantumlearn.academy"])
+    monkeypatch.setattr(main, "settings", settings)
+    _cached(monkeypatch, _listing_entry(_item_sha(manifest, V05)[0], "e" * 64))
+    registry = CorpusRegistry(settings)
+    assert main._approved_source_assets(registry) == 3
+    assert main._slis(registry)["asset_store"] == _block("checkout", "none", 3, 1, 1, withdrawn=1)
+    _cached(monkeypatch)
+    assert main._slis(CorpusRegistry(settings))["asset_store"] == _block("checkout", "none", 3, 2, 1)
+
+
+def test_ready_asset_store_under_sha256_partitions_present_at_every_read(monkeypatch, tmp_path):
+    import app.main as main
+
+    manifest, root = _mount_fixture(tmp_path)
+    hasher = _Hasher(gated=True)
+    monkeypatch.setattr(manifest_v2, "file_sha256_and_size", hasher)
+    settings = _mount_settings_c5(manifest, root, media_verify="sha256")
+    monkeypatch.setattr(main, "settings", settings)
+    registry = CorpusRegistry(settings)
+    try:
+        before = main._asset_store_sli(registry)
+    finally:
+        hasher.gate.set()
+    assert get_media_store(settings).join_verification(30)
+    after = main._asset_store_sli(registry)
+    assert before == _block("mount", "sha256", 3, 3, 0, unverified=3)
+    assert after == _block("mount", "sha256", 3, 3, 0, verified=3)
+    for block in (before, after):
+        assert block["verified"] + block["unverified"] + block["mismatched"] == block["present"]
+
+
+def test_the_asset_store_block_is_in_the_11d_observability_section():
+    observability = (REPO_ROOT / "infra" / "cloudrun" / "observability.md").read_text(encoding="utf-8")
+    section = observability.split("\n## Phase 11 media (slice 11-D)\n", 1)[1].split("\n## ", 1)[0]
+    row = next(line for line in section.splitlines() if line.startswith("| `/ready` `slis.asset_store` |"))
+    assert all(f"`{key}`" in row for key in ASSET_STORE_KEYS) and "never an id, a path or a hash" in row
+    eleven_a = observability.split("\n## Phase 11 log line and /ready fields (slice 11-A)\n", 1)[1].split("\n## ", 1)[0]
+    assert "asset_store" not in eleven_a
