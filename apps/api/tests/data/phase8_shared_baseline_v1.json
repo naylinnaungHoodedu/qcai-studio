@@ -6458,7 +6458,8 @@
       "_git_record_problems": "a18226411a60244838be85c38f3c275f28491b3c28022412d2e1801f7b94c8fb",
       "_record_11d": "8a00be33f0d804a7d58c65e1f81e92d0c8ff8f05e5d9d64c509b6f328301209d",
       "test_every_11d_changed_file_is_in_the_design_list_or_has_an_sc_row": "228a6a14d3ed3a15a61f40bff15e7449b4e184fafa11aebbfa0380c6aa16f969",
-      "test_the_11d_changed_file_record_equals_git_on_its_pull_request_run": "5b15c9d28190e84abf25505d56efac023637c58114ddbadc61d9fbe710999955"
+      "test_the_11d_changed_file_record_equals_git_on_its_pull_request_run": "5b15c9d28190e84abf25505d56efac023637c58114ddbadc61d9fbe710999955",
+      "test_a_required_11d_comparison_fails_where_it_would_skip": "1957abd73bc9050d296adc7f4cc19c283fc5face50e9666572a8bdc67c3f875d"
     }
   },
   "removed_on_main": [],

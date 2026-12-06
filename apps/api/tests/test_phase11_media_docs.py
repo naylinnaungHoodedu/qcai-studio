@@ -464,3 +464,19 @@ def test_the_11d_changed_file_record_equals_git_on_its_pull_request_run():
     assert _git_record_problems({**record, "files": record["files"][1:]}, paths, merge_base.stdout.strip(), absent)
     assert _git_record_problems({**record, "merge_comparison_base": "0000000"}, paths, merge_base.stdout.strip(), absent)
     assert _git_record_problems(record, paths, merge_base.stdout.strip(), [*absent, "README.md"])
+
+
+def test_a_required_11d_comparison_fails_where_it_would_skip(monkeypatch):
+    # C11, as slice 11-B's rule: where CI requires the comparison on 11-D's own pull-request run, a base that cannot be
+    # read is a failure; elsewhere the skip and its reason stay. The outcome is compared whole, so a skip where the
+    # failure is required is wrong, not a pass. The requirement is asked for 11-D's branch, never 11-B's.
+    import test_phase11_content_fidelity as fidelity
+
+    reason = "the base main is not fetched in this checkout: not compared"
+    monkeypatch.setattr(fidelity, "_pull_request_base_11b", lambda root=None, branch=None: (None, reason))
+    monkeypatch.setattr(fidelity, "_base_comparison_required_11b", lambda root=None, branch=None: branch == BRANCH_11D)
+    assert fidelity._outcome_11b(test_the_11d_changed_file_record_equals_git_on_its_pull_request_run) == (
+        "failed", f"{fidelity.REQUIRE_BASE_11B}=1 on a pull_request run of 11-D's branch, but {reason}")
+    monkeypatch.setattr(fidelity, "_base_comparison_required_11b", lambda root=None, branch=None: False)
+    assert fidelity._outcome_11b(test_the_11d_changed_file_record_equals_git_on_its_pull_request_run) == (
+        "skipped", reason)
