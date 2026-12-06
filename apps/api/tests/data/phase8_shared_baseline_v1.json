@@ -6269,7 +6269,10 @@
       "_wire_close_of": "032237be8413fb226694739661fa3f2fa60aaabffe99985a9c61d12d7aea0706",
       "test_on_the_wire_a_match_with_a_player_whose_own_close_is_still_open_is_void": "4f7c8517ec04f2636c3f3bc66532f98e0c4d91486faaad35511e7aee9654763d",
       "test_on_the_wire_a_server_shutdown_rates_no_match_it_interrupts": "29307ccf65e2b334fa5667b1065c441bb5b41d771c160ad7890c329b0bb107b7",
-      "test_the_closes_a_connect_starts_have_begun_when_it_returns": "a71c58ebfc21696eaddfe7d1f1a36471be6b4ce0f6bc64c777d3ea8893581cbb"
+      "test_the_closes_a_connect_starts_have_begun_when_it_returns": "a71c58ebfc21696eaddfe7d1f1a36471be6b4ce0f6bc64c777d3ea8893581cbb",
+      "test_a_ranked_match_whose_last_round_ends_before_its_challenge_reached_both_players_is_void": "a4b1339f709e6c9a5d88118b9a087292e65ef2afa4497d48e39a6454144a76bf",
+      "test_a_player_waiting_when_such_a_match_ends_is_matched_with_the_player_the_match_reached": "af02adb515f959efe8e47ad1028a8f67f93ca2728a2a3f94cf28079d6a126fe5",
+      "test_a_bot_match_whose_learner_is_slow_to_take_its_first_challenge_ends_as_before_and_queues_no_one": "a2a1a5d2c1a5032ddafc82361722f5144d542d8e2a119dfc513add052a328447"
     },
     "apps/frontend/tests/arena-socket.integration.test.ts": {
       "module setup": "0eea7cdf98409f57e3b32679ba5f798729be3dc10f6b429d25cf982c90c2a005",
