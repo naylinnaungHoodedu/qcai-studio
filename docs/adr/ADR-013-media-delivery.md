@@ -52,7 +52,8 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
    first bytes (a renamed DOCX, and a binary or ASCII cpio, among them), and is scanned for secrets and personal data.
    Not seen (stated): a renamed
    DOCX inside an image or a build context, an archive inside an image file, an MP4 whose major brand is rewritten to an
-   image brand, a `%PDF-` that does not start a line of the first 512 bytes, and the names `.mkv`, `.avi` and `.doc` on
+   image brand, a `%PDF-` that does not start a line of the first 512 bytes, a binary cpio whose first name is longer
+   than 485 bytes (its NUL falls past the first 512 bytes), and the names `.mkv`, `.avi` and `.doc` on
    a file whose bytes are not media (they are no media names; their media bytes are sniffed). The one exception is a
    third-party package file pinned by its exact full in-image path and sha256 (SC-11D-21): the locked `python-docx`
    package's own template,

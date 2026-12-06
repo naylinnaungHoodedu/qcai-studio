@@ -434,10 +434,10 @@ def test_an_oci_only_layout_is_refused_and_a_dual_layout_reads_manifest_json(tmp
     assert report["scans"][0]["format"] == "docker-save" and report["scans"][0]["media_paths"] == ["app/lecture.mp4"]
 
 
-def _binary_cpio(order: str) -> bytes:
+def _binary_cpio(order: str, first_name: bytes = b"data.txt") -> bytes:
     """An old binary cpio header (magic 070707 octal, every field a 16-bit word in the given byte order) and its first
     name, NUL-terminated as the header's name size says."""
-    name = b"data.txt\x00"
+    name = first_name + b"\x00"
     # magic, dev, ino, mode, uid, gid, nlink, rdev, mtime (two words), namesize, filesize (two words)
     fields = (0o070707, 0, 1, 0o100644, 0, 0, 1, 0, 0, 0, len(name), 0, 0)
     return b"".join(field.to_bytes(2, order) for field in fields) + name + b"\x00" * 16
@@ -445,17 +445,27 @@ def _binary_cpio(order: str) -> bytes:
 
 def test_a_binary_cpio_fails_a_release_by_its_first_bytes(tmp_path):
     files = {"data/cpio_le.bin": _binary_cpio("little"), "data/cpio_be.bin": _binary_cpio("big"),
+             # A first name of 485 bytes ends in a NUL at byte 511, the last of the first SNIFF_BYTES: seen. One of 486
+             # bytes ends past them, so that cpio is not seen (the stated bound).
+             "data/cpio_name485.bin": _binary_cpio("little", b"n" * 485),
+             "data/cpio_name486.bin": _binary_cpio("little", b"n" * 486),
              # Text that starts with the same two bytes ("q" and a Latin letter whose UTF-8 lead byte is C7) is no cpio.
              "docs/q.md": "q\u01c7 is text whose first name would never end in a NUL\n".encode("utf-8")}
+    assert scanner.SNIFF_BYTES == 512
     report = scanner.run(_args(release_zip=[str(_zip(tmp_path / "bundle.zip", files))]))
     (scan,) = report["scans"]
     assert scan["media_content"] == [{"path": "data/cpio_be.bin", "kind": "archive"},
-                                     {"path": "data/cpio_le.bin", "kind": "archive"}]
+                                     {"path": "data/cpio_le.bin", "kind": "archive"},
+                                     {"path": "data/cpio_name485.bin", "kind": "archive"}]
     doc = " ".join((scanner.__doc__ or "").split())
     assert "a binary one whose first name ends in a NUL where its header says" in doc
+    assert "a first name of up to 485 bytes, so that its NUL is inside the first SNIFF_BYTES" in doc
+    assert ("a binary cpio in a release zip whose first name is longer than 485 bytes (its NUL is past the first "
+            "SNIFF_BYTES)") in doc
     assert "a binary (old) cpio" not in doc
     adr = " ".join((REPO_ROOT / "docs" / "adr" / "ADR-013-media-delivery.md").read_text(encoding="utf-8").split())
     assert "(a renamed DOCX, and a binary or ASCII cpio, among them)" in adr
+    assert "a binary cpio whose first name is longer than 485 bytes" in adr
 
 
 def test_image_member_names_are_normalised_and_an_escape_or_a_collision_exits_2(tmp_path, capsys):
@@ -1033,12 +1043,33 @@ def test_the_scanner_states_its_remaining_content_limits():
     doc = " ".join((scanner.__doc__ or "").split())
     for limit in ("a run-together name other than those above (`dbkey`, `mytoken`) and an all-capital one with no "
                   "separator before its last word (`MYAPIKEY`) are not secret names",
-                  "in an INI, CFG or CONF member an unquoted value holding `,` or `;` is read up to it",
-                  "a URL password holding `://` is read up to the scheme before it",
-                  "a BOM-less UTF-16 member is decoded as UTF-8 when fewer than half of the code units in its first 4096 "
-                  "bytes are at most U+00FF, or more than a tenth have a zero low byte, so its text is not read"):
+                  "in a configuration member an unquoted value holding `,` (in an INI, CFG or CONF member also `;`) is "
+                  "read up to it",
+                  "a single `=` comparison (`[ \"$API_TOKEN\" = \"...\" ]`, `test`, SQL `WHERE api_key = '...'`) "
+                  "is read as an assignment, so its literal counts as one (it is in the file either way)",
+                  "a URL password that holds `://` after its start (`user:ab+cd://...@host`) starts a new URL at the "
+                  "scheme-shaped text before that `://`, so it is not read (one that starts with `//` is read whole)",
+                  "a BOM-less UTF-16 member is decoded as UTF-8, or as UTF-16 in the other byte order, when, in its "
+                  "first 4096 bytes, fewer than half of the bytes at its high-byte offsets (odd ones for UTF-16LE, "
+                  "even ones for UTF-16BE) are zero, or more than a tenth of those at its other offsets are, so its "
+                  "text is not read"):
         assert limit in doc, limit
     assert "is read up to it; a BOM-less" not in doc and "holding `=` or `:`" not in doc
+    assert "is read up to the scheme before it" not in doc and "fewer than half of the code units" not in doc
+    # How types, lists and userinfos are read, as the rules now say.
+    for rule in ("inside a bracket pair `,`, `&` and `'` are type text too (`Dict[str, Any]`, "
+                 "`Record<string, string>`), and a `#`, `;`, `!`, `/`, a quote, or a `,` outside brackets ends it",
+                 "after an optional `&` and Rust lifetime (`&str`, `&'static str`)",
+                 "it runs to the next whitespace, quote or `,`",
+                 "only when the user part holds no `,`, `;`, `|`, `#`, `?` or `/`",
+                 "The user part runs to the first `:`, `/` or `[`",
+                 "inside a URL's userinfo, which runs to the last `@` before the first `/`, `?` or `#` and ends "
+                 "before a `,`, `;` or `|` outside its password (a port before one, and a `docker://` reference, have "
+                 "no password)",
+                 "at least half of the bytes at odd offsets and at most a tenth of those at even offsets are zero, and "
+                 "UTF-16BE when the same holds with odd and even swapped"):
+        assert rule in doc, rule
+    assert "as either password reading takes it" not in doc
 
 
 # PD-121's regression corpus: one line per assignment, URL, token and personal-data form seen over the 11-D reviews, with
@@ -1093,7 +1124,7 @@ def test_the_regression_corpus_gives_every_form_its_expected_rules():
     # Each line is scanned as the only line of a member of its name (so a configuration or INI-list member is read as
     # one) and must give exactly its expected rules; every mismatch is reported, by template, never by value.
     values, rows = _corpus_values(), _corpus_rows()
-    assert len(rows) == 986
+    assert len(rows) == 1029
     mismatches = []
     for number, member, expected, template in rows:
         line = _CORPUS_PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
@@ -1125,7 +1156,12 @@ def test_userinfo_addresses_distinct_literals_and_unquoted_values_stay_linear():
                         ("key=" * 250_000, False), ("key=a:" * 166_666, False), ('key="' + "key=" * 250_000, False),
                         ("key=${a:-" * 111_111, False), ("key=a," * 166_666, True), ("key: a <=" * 111_111, False),
                         ("key: a b c d e f " * 58_823, False), ("a://:p@h," * 111_111, False), ("a://u@h:" * 125_000, False),
-                        ("a://" + "u@" * 500_000 + ":p@h", False), ("a://u:p@h;" * 100_000, False)):
+                        ("a://" + "u@" * 500_000 + ":p@h", False), ("a://u:p@h;" * 100_000, False),
+                        ("a://h:1," * 125_000, False), (("docker://i:1,x" + "@" + "y.zz ") * 50_000, False),
+                        (("a://u:p" + "@" + "h,b" + "@" + "c.dd,") * 60_000, False), ("a://[" * 200_000, False),
+                        ("a://u," * 160_000, False), ("a://u|b://" * 100_000, False), ("key: T[a, b] " * 70_000, False),
+                        ("key: D[" + "[a]," * 250_000, False), ("key: &'a T<" * 90_000, False),
+                        ("key: A[[" * 120_000, False), ("key: A[a, " * 100_000, False), ("key=a,b " * 125_000, False)):
         start = time.perf_counter()
         scanner.line_findings(line, config=True, lists=lists)
         assert time.perf_counter() - start < 5, line[:20]
@@ -1140,6 +1176,20 @@ def test_a_bom_less_utf16_member_is_read_while_half_its_code_units_are_latin_1(t
         data = f'# {comment}\nAPI_KEY = "{_high_entropy(40)}"\n'.encode(encoding)
         rules = [(number, rule) for number, rule, _ in scanner.content_findings("app/notes.py", data)]
         assert rules == ([(2, "high_entropy_assignment")] if read else []), (encoding, share)
+
+
+def test_a_bom_less_utf16le_member_whose_low_bytes_are_mostly_zero_is_decoded_as_utf16be():
+    # The stated limit, exactly: the test reads the bytes at odd and even offsets, so a UTF-16LE member whose code units
+    # mostly have a zero low byte (U+4E00, U+4F00, ...) meets the mirrored condition and is decoded as UTF-16BE (so its
+    # text is not read), not as UTF-8.
+    text = "".join(chr(0x4E00 + 0x100 * (index % 16)) for index in range(1500)) + f'\nAPI_KEY = "{_high_entropy(40)}"\n'
+    data = text.encode("utf-16-le")
+    assert scanner.decode_member(data) == data.decode("utf-16-be", errors="replace")
+    assert scanner.content_findings("app/notes.py", data) == []
+    # Mirrored: its UTF-16BE twin is decoded as UTF-16LE.
+    twin = text.encode("utf-16-be")
+    assert scanner.decode_member(twin) == twin.decode("utf-16-le", errors="replace")
+    assert scanner.content_findings("app/notes.py", twin) == []
 
 
 # --- C8: the code-only packager (PD-120; SC-11D-12, SC-11D-13, SC-11D-22, SC-11D-26) over temporary git repositories ---

@@ -902,7 +902,7 @@ scripts/deploy.sh	high_entropy_assignment	API_KEY=${API_KEY:-<<alnum40>>}	a subs
 infra/compose.yaml	high_entropy_assignment	password: ${DB_PASSWORD:-<<alnum40>>}	a substitution's default is a literal
 scripts/deploy.sh	high_entropy_assignment	API_KEY=${API_KEY:=<<alnum40>>}	a substitution's default is a literal
 scripts/deploy.sh	hex_assignment	TOKEN=${TOKEN-<<hex40>>}	a substitution's default is a literal
-scripts/deploy.sh	high_entropy_assignment	gcloud run deploy --set-env-vars=PASSWORD=short,OTHER=<<alnum40>>	outside INI, CFG and CONF members a `,` does not end a value
+scripts/deploy.sh	-	gcloud run deploy --set-env-vars=PASSWORD=short,OTHER=<<alnum40>>	a `,` ends an unquoted value in every configuration member, and OTHER is no secret name
 infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>10.20.30.40:5432/qcai	
 infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>db:5432/qcai	
 infra/db.yaml	url_credentials	postgresql://admin<<at>>srv:<<alnum40>><<at>>db.internal-corp.net:5432/qcai	
@@ -912,7 +912,7 @@ app/db.py	url_credentials	DATABASE_URL = "postgresql<<plus>>psycopg://qcai:<<aln
 infra/db.yaml	url_credentials	DATABASE_URL: postgresql://qcai:<<alnum40>><<at>>cache.internal:5432/qcai	
 infra/db.yaml	url_credentials	postgresql://qcai:<<pwslash>><<at>>10.20.30.40:5432/qcai	
 infra/db.yaml	url_credentials	postgresql://qcai:<<pwat>><<at>>10.20.30.40:5432/qcai	
-infra/db.yaml	url_credentials	url: redis://:<<pwslash>><<at>>cache.internal:6379/0	
+infra/db.yaml	email_address,url_credentials	url: redis://:<<pwslash>><<at>>cache.internal:6379/0	the SQLAlchemy reading gives a password only, so an address-shaped tail past the first / counts as an address
 infra/db.yaml	url_credentials	url: redis://:<<pwat>><<at>>cache.internal:6379/0	
 infra/db.yaml	url_credentials	postgresql://qcai:<<pwpct>><<at>>db/qcai	
 infra/db.yaml	url_credentials	url: postgresql://svc:<<b64pad>><<at>>db.internal.svc:5432/qcai?sslmode=require	
@@ -990,3 +990,46 @@ app/slack.py	slack_token	T = '<<xoxe>>'
 app/slack.py	slack_token	T = '<<xapp>>'	
 app/key_block.py	private_key_block	value = '<<rsablock>>'	
 app/pkcs8.pem.txt	private_key_block	<<pkcs8block>>	
+docs/urls.md	url_credentials	docker://img,redis://svc:<<alnum32>><<at>>h:6379	a docker reference before a list separator does not take the next URL
+docs/urls.md	url_credentials	docker://img|amqp://svc:<<alnum32>><<at>>h	a docker reference before a list separator does not take the next URL
+docs/urls.md	url_credentials	docker://svc<<at>>db.internal#frag;git<<plus>>ssh://u:<<alnum32>><<at>>h/r	a docker reference before a list separator does not take the next URL
+docs/urls.md	url_credentials	docker://img;redis://svc:<<alnum32>><<at>>h	a docker reference before a list separator does not take the next URL
+docs/urls.md	url_credentials	docker://img?x,redis://svc:<<alnum32>><<at>>h	a docker reference before a list separator does not take the next URL
+docs/urls.md	email_address	https://store.corp-net.io:8443/x,learner.one<<at>>mail-provider.net	an address in a list field after a URL with a port
+docs/urls.md	email_address	https://api.corp-net.io:8443/v1/users/learner.one<<at>>mail-provider.net	an address in the path of a URL with a port
+docs/urls.md	email_address	http://localhost:8000/x|learner.one<<at>>mail-provider.net	an address in a list field after a URL with a port
+docs/urls.md	email_address	http://localhost:8000/x;learner.one<<at>>mail-provider.net	an address in a list field after a URL with a port
+docs/urls.md	email_address	https://[2001:db8::1]:8443/x?to=learner.one<<at>>mail-provider.net	an IPv6 host has no user part before it: no password, and the address counts
+docs/urls.md	email_address	https://cdn.corp-net.io,learner.one<<at>>mail-provider.net	an address in a list field after a URL with no userinfo
+docs/urls.md	email_address	https://h:8443,learner.one<<at>>mail-provider.net	a port before a list field is no password
+docs/urls.md	email_address	docker://alpine:3.21,learner.one<<at>>mail-provider.net	a docker reference has no password, so a list field ends it
+infra/redis.yaml	email_address,url_credentials	REDIS_URL: redis://u:<<alnum32>><<at>>h:6379,learner.one<<at>>mail-provider.net	an address in a list field after a URL with a password
+infra/redis.yaml	email_address,url_credentials	redis://u:<<alnum32>><<at>>db|learner.one<<at>>mail-provider.net	an address in a list field after a URL with a password
+docs/urls.md	-	redis://u:ab;cd<<at>>db.internal-corp.net	a password holding ; is no list field
+docs/urls.md	-	redis://:dev,pass<<at>>cache.corp-net.io:6379/0	a password holding , is no list field
+app/settings.py	high_entropy_assignment	api_key: Union[str, None] = "<<alnum40>>"	a comma inside a type's brackets
+app/settings.py	high_entropy_assignment	api_key: Optional[Union[str, bytes]] = "<<alnum40>>"	a comma inside nested brackets
+app/settings.py	high_entropy_assignment	api_key: Annotated[str, Field()] = "<<alnum40>>"	a call inside a type's brackets
+app/settings.py	high_entropy_assignment	api_key: Dict[str, Any] = "<<alnum40>>"	
+app/settings.py	high_entropy_assignment	api_key: Callable[[str], str] = "<<alnum40>>"	
+app/settings.py	high_entropy_assignment	api_key: Literal['live', 'test'] = "<<alnum40>>"	quotes inside a type's brackets
+web/src/config.ts	high_entropy_assignment	const apiKey: Record<string, string> = "<<alnum40>>";	
+web/src/config.ts	high_entropy_assignment	let apiKey: Map<string, Array<string>> = "<<alnum40>>";	
+src/config.rs	high_entropy_assignment	const API_KEY: &str = "<<alnum40>>";	a Rust reference type
+src/config.rs	high_entropy_assignment	pub const API_KEY: &'static str = "<<alnum40>>";	a Rust reference type with a lifetime
+src/config.rs	high_entropy_assignment	static API_KEY: Option<&'static str> = "<<alnum40>>";	a reference inside a type's brackets
+app/settings.py	-	api_key: Dict[str, Any], other = "<<alnum40>>"	a comma after the brackets ends the annotation
+app/settings.py	-	api_key: List[str]  # other = "<<alnum40>>"	a comment after the brackets ends the annotation
+app/settings.py	-	api_key: Dict[str, Any] == "<<alnum40>>"	a comparison after a bracketed type
+scripts/deploy.sh	-	  --set-secrets=ANTHROPIC_API_KEY=anthropic-api-key:latest,DB_PASSWORD=db-password:3 \	secret references, not values: a , ends an unquoted value
+infra/cloudbuild.yaml	-	      - --set-secrets=ANTHROPIC_API_KEY=anthropic-api-key:latest,DB_PASSWORD=db-password:3	secret references, not values: a , ends an unquoted value
+infra/cloudbuild.yaml	-	      - '--set-secrets=ANTHROPIC_API_KEY=anthropic-api-key:latest,DB_PASSWORD=db-password:3'	secret references, not values: a , ends an unquoted value
+scripts/deploy.sh	-	  --set-env-vars=APP_ENV=production,SESSION_SECRET=from-secret-manager,LOG_LEVEL=info,REGION=us-central1 \	a , ends an unquoted value in every configuration member
+infra/cloudbuild.yaml	-	      - --set-env-vars=APP_ENV=production,SESSION_SECRET=from-secret-manager,LOG_LEVEL=info	a , ends an unquoted value in every configuration member
+scripts/deploy.sh	high_entropy_assignment	  --set-secrets=API_KEY=<<alnum40>>,OTHER=x \	a literal before the , still counts
+docs/urls.md	-	redis://u:ab<<plus>>cd://<<alnum32>><<at>>h	a stated limit: a password holding :// after its start starts a new URL there, so it is not read
+scripts/check.sh	high_entropy_assignment	[ "$API_TOKEN" = "<<alnum40>>" ]	a stated limit: a single = comparison is read as an assignment (the literal is in the file either way)
+scripts/check.sh	high_entropy_assignment	test "$API_TOKEN" = "<<alnum40>>"	a stated limit: a single = comparison is read as an assignment
+db/queries.sql	high_entropy_assignment	SELECT id FROM clients WHERE api_key = '<<alnum40>>'	a stated limit: a single = comparison is read as an assignment
+app/queries.py	high_entropy_assignment	cursor.execute("SELECT id FROM clients WHERE api_key = '<<alnum40>>'")	a stated limit: a single = comparison is read as an assignment
+docs/urls.md	email_address	https://cdn.corp-net.io,learner.one<<at>>mail-provider.net:8443/x?to=a<<at>>b	an address in a list field before a port, with an at sign later in the URL
