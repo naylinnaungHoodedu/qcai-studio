@@ -80,9 +80,16 @@ export function isIsoDay(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-// A lab time in whole milliseconds, or null.
 function wholeMs(value) {
-  return value === undefined || value === null ? null : Math.round(value);
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
+}
+
+// L81-1: a lab report's host calibration holds CPU_CALIBRATION.samples positive indexes and their finite median.
+function hostCalibrationOk(calibration) {
+  const indexes = calibration?.indexes;
+  return Array.isArray(indexes) && indexes.length === CPU_CALIBRATION.samples
+    && indexes.every((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
+    && typeof calibration.median === "number" && Number.isFinite(calibration.median) && calibration.median > 0;
 }
 
 function count(value) {
@@ -166,6 +173,9 @@ export function buildRecord(reports, { commit, checkout, run }) {
   }
   const axe = parsed["axe.json"];
   const lighthouse = parsed["lighthouse-metrics.json"];
+  if (lighthouse && !hostCalibrationOk(lighthouse.calibration)) {
+    problems.push(`lighthouse-metrics.json: no host calibration of ${CPU_CALIBRATION.samples} benchmark indexes`);
+  }
   const flow = parsed["lighthouse-flow.json"];
   const walk = parsed["keyboard-walk.json"];
   const layout = parsed["layout-check.json"];
@@ -195,7 +205,11 @@ export function buildRecord(reports, { commit, checkout, run }) {
       violations: impacts(axe.counts?.violations),
       incomplete: impacts(axe.counts?.incomplete),
       serious: (axe.serious ?? []).map((entry) => ({ cell: entry.cell, rule: entry.rule, nodes: Number(entry.nodeCount ?? 0) })),
-      open_critical: (axe.openCritical ?? []).map((item) => ({ rule: item.rule, route: item.route, state: item.state, reason: item.reason, cells: Number(item.cells ?? 0) })),
+      // L81-3: each open item with the axe selectors of its nodes and their count.
+      open_critical: (axe.openCritical ?? []).map((item) => ({
+        rule: item.rule, route: item.route, state: item.state, reason: item.reason, cells: Number(item.cells ?? 0), nodes: Number(item.nodes ?? 0),
+        selectors: [...(item.selectors ?? [])],
+      })),
       dispositions: { live: Number(axe.dispositions?.live ?? 0), problems: count(axe.dispositions?.problems), unused: count(axe.dispositions?.unused) },
       contrast: {
         nodes: Number(axe.contrast?.nodes ?? 0),
@@ -217,34 +231,39 @@ export function buildRecord(reports, { commit, checkout, run }) {
         tbt_ms: page.metrics?.tbt?.median === undefined || page.metrics?.tbt?.median === null ? null : Math.round(page.metrics.tbt.median),
         performance: page.categories?.performance?.median ?? null,
         accessibility: page.categories?.accessibility?.median ?? null,
-        // N81-2: the fresh set's medians beside the first set's, when one was measured.
-        confirmation: page.confirmation ? {
-          cls: page.confirmation.metrics?.cls?.median ?? null,
-          lcp_ms: wholeMs(page.confirmation.metrics?.lcp?.median),
-          tbt_ms: wholeMs(page.confirmation.metrics?.tbt?.median),
-        } : null,
+        // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail.
+        runs: (page.runs ?? []).map((run) => ({
+          benchmark_index: run.benchmarkIndex ?? null,
+          cpu_slowdown_multiplier: run.cpuSlowdownMultiplier ?? null,
+          lcp_ms: wholeMs(run.lcp),
+          observed_lcp_ms: wholeMs(run.observedLcp),
+          lcp_element: run.lcpElement ?? null,
+          lcp_breakdown_ms: run.lcpBreakdown ? {
+            ttfb: wholeMs(run.lcpBreakdown.ttfb),
+            load_delay: wholeMs(run.lcpBreakdown.loadDelay),
+            load_duration: wholeMs(run.lcpBreakdown.loadDuration),
+            render_delay: wholeMs(run.lcpBreakdown.renderDelay),
+          } : null,
+          server_response_ms: wholeMs(run.serverResponseTime),
+        })),
       })),
       replaced: (lighthouse.results ?? []).reduce((total, result) => total + count(result.replaced), 0),
-      confirmed: (lighthouse.results ?? []).filter((result) => result.confirmation).length,
-      // N81-2: the runner's benchmark readings, their median and the mobile CPU multiplier; null before N81-2.
+      // L81-1: the host's benchmark indexes from the calibration navigations and their median.
       calibration: lighthouse.calibration ? {
-        benchmark_index: lighthouse.calibration.index,
-        readings: [...(lighthouse.calibration.readings ?? [])],
-        cpu_slowdown_multiplier: lighthouse.calibration.multiplier,
-        reference_index: CPU_CALIBRATION.referenceIndex,
-        reference_multiplier: CPU_CALIBRATION.referenceMultiplier,
+        path: lighthouse.calibration.path ?? null,
+        benchmark_indexes: [...(lighthouse.calibration.indexes ?? [])],
+        benchmark_index: lighthouse.calibration.median ?? null,
+        host_cpu: lighthouse.calibration.host?.cpu ?? null,
+        host_cores: lighthouse.calibration.host?.cores ?? null,
       } : null,
     } : null,
     flow: flow ? {
       route: flow.route,
       inp_below_ms: flow.inpBelow,
-      steps: (flow.steps ?? []).map((step) => ({
-        name: step.name,
-        preset: step.preset,
-        inp_ms: step.median === null || step.median === undefined ? null : Math.round(step.median),
-        skipped: step.skipped ?? null,
-        confirmation_inp_ms: wholeMs(step.confirmation?.median),
-      })),
+      steps: (flow.steps ?? []).map((step) => ({ name: step.name, preset: step.preset, inp_ms: step.median === null || step.median === undefined ? null : Math.round(step.median), skipped: step.skipped ?? null })),
+      // L81-1: the timespans run unthrottled; each run's benchmark index.
+      timespans_throttled: flow.timespansThrottled ?? null,
+      benchmark_indexes: (flow.benchmark ?? []).map((item) => ({ preset: item.preset, run: item.run, benchmark_index: item.benchmarkIndex ?? null })),
     } : null,
     keyboard: walk ? {
       theme: walk.theme,

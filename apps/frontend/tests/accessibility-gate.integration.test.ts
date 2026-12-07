@@ -93,7 +93,8 @@ test("a valid open disposition is live and covers its critical incomplete in eve
   assert.equal(gated.ok, true, gated.failures.join("\n"));
   assert.equal(gated.criticalIncompletes.length, 4);
   // An open disposition is not a resolution: it is listed as an open critical-severity item.
-  assert.deepEqual(openCriticalItems(gated), [{ rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4 }]);
+  assert.deepEqual(openCriticalItems(gated), [{ rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4, nodes: 4,
+    selectors: ["button.assistant-launcher"] }]);
 });
 
 test("the dispositions file has its schema, exactly the known fields and well-formed values", () => {
@@ -190,7 +191,8 @@ test("video-caption can only be 'open: DI-184' and color-contrast is never dispo
     { expected: expectedAxeCells(), dispositions: open.live });
   assert.equal(gated.ok, true, gated.failures.join("\n"));
   assert.deepEqual(openCriticalItems(gated), [
-    { rule: "video-caption", route: "/lessons/[slug]", state: "lesson video ready", reason: "open: DI-184", cells: 2 },
+    { rule: "video-caption", route: "/lessons/[slug]", state: "lesson video ready", reason: "open: DI-184", cells: 2, nodes: 2,
+      selectors: ["button.assistant-launcher"] },
   ]);
   assert.deepEqual([...NEVER_DISPOSITIONED], ["color-contrast"]);
   assert.deepEqual(kinds(checkDispositions(file(entry({ rule: "color-contrast" })), context())), ["rule"]);

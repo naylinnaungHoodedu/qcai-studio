@@ -151,7 +151,7 @@ async function main() {
   if (openCritical.length) {
     console.log("\nopen critical-severity items (dispositioned, not resolved):");
     for (const item of openCritical) {
-      console.log(`- ${item.rule} on ${item.route} | ${item.state}: ${item.reason} (${item.cells} cells)`);
+      console.log(`- ${item.rule} on ${item.route} | ${item.state}: ${item.reason} (${item.cells} cells, ${item.nodes} nodes: ${item.selectors.join(", ")})`);
     }
   }
   if (unused.length) {

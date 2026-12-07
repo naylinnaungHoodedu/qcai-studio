@@ -101,12 +101,19 @@ function reports(): Record<string, Record<string, unknown>> {
         lcp: { audit: "largest-contentful-paint", below: 2500, unit: "ms", provisional: true },
         tbt: { audit: "total-blocking-time", below: 200, unit: "ms", provisional: true },
       },
+      // L81-1: the host's benchmark index from the calibration navigations, before any page.
+      calibration: { path: "/health", indexes: [1580, 1620, 1600], median: 1600, host: { cpu: "Test CPU @ 2.00GHz", cores: 4 } },
       pages: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
         page,
         preset,
         metrics: { cls: { median: 0 }, lcp: { median: 1173.8397 }, tbt: { median: 56 } },
         categories: { performance: { median: 0.97 }, accessibility: { median: 1 } },
         problems: [],
+        // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail.
+        runs: [1590, 1600, 1610].map((benchmarkIndex) => ({
+          benchmarkIndex, cpuSlowdownMultiplier: preset === "mobile" ? 4 : 1, lcp: 1173.8397, observedLcp: 660.2, lcpElement: "main > h1",
+          lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, serverResponseTime: 38.4,
+        })),
       }))),
       results: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
         page,
@@ -127,6 +134,9 @@ function reports(): Record<string, Record<string, unknown>> {
         median: step.name === "chapter seek" ? null : 120.4,
         within: true,
       })),
+      // L81-1: each run's benchmark index, from its navigation; the timespans run unthrottled.
+      timespansThrottled: false,
+      benchmark: PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmarkIndex: 1600 + run }))),
     },
     "vitals-check.json": { ...header("vitals-check", "scripted"), route: "/lessons/[slug]", documents: [{}, {}] },
     "layout-check.json": { ...header("layout-check", "scripted"), route: "/lessons/[slug]", theme: "dark", cells: Array.from({ length: 24 }, () => ({})) },
@@ -144,9 +154,9 @@ function reports(): Record<string, Record<string, unknown>> {
         { cell: "/privacy | light | phone | page", kind: "violation", rule: "scrollable-region-focusable", impact: "serious", tags: [], nodeCount: 1, selectors: [] },
       ],
       openCritical: [
-        { rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4 },
-        { rule: "aria-valid-attr-value", route: "/about", state: "page", reason: "open: DI-187", cells: 4 },
-        { rule: "video-caption", route: "/lessons/[slug]", state: "page", reason: "open: DI-184", cells: 4 },
+        { rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4, nodes: 4, selectors: ["button.assistant-launcher"] },
+        { rule: "aria-valid-attr-value", route: "/about", state: "page", reason: "open: DI-187", cells: 4, nodes: 4, selectors: ["button.assistant-launcher"] },
+        { rule: "video-caption", route: "/lessons/[slug]", state: "page", reason: "open: DI-184", cells: 4, nodes: 4, selectors: ["video.lesson-video"] },
       ],
       dispositions: { path: "docs/accessibility/dispositions_v1.json", day: "2031-01-02", live: 39, problems: [], unused: [] },
       contrast: { nodes: 1000, computed: 989, named: 11, failed: 0, pairs: [{ ratio: 4.669016309304205, need: 4.5, nodes: 4 }] },
@@ -216,29 +226,6 @@ test("a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.j
   assert.equal(buildRecord(bytesOf(late), { commit: COMMIT, checkout: CHECKOUT, run: RUN }).record.date, "2031-01-01");
 });
 
-test("the record keeps the lab's CPU calibration and each fresh set's medians beside the first set's (N81-2)", () => {
-  const noisy = reports();
-  const lab = noisy["lighthouse-metrics.json"] as Loose;
-  lab.calibration = { readings: [1100, 1120, 1090, 1105, 1110], index: 1105, multiplier: 2.53 };
-  lab.pages[0].confirmation = { metrics: { cls: { median: 0 }, lcp: { median: 912.4 }, tbt: { median: 141.6 } } };
-  lab.results[0].confirmation = { runs: [{}, {}, {}], replaced: [], problems: [] };
-  const flow = noisy["lighthouse-flow.json"] as Loose;
-  flow.steps[0].confirmation = { median: 101.6, within: true };
-  const built = buildRecord(bytesOf(noisy), { commit: COMMIT, checkout: CHECKOUT, run: RUN });
-  assert.deepEqual(built.problems, []);
-  const record: Loose = built.record;
-  assert.deepEqual(record.lighthouse.calibration,
-    { benchmark_index: 1105, readings: [1100, 1120, 1090, 1105, 1110], cpu_slowdown_multiplier: 2.53, reference_index: 1750, reference_multiplier: 4 });
-  assert.deepEqual(record.lighthouse.pages[0].confirmation, { cls: 0, lcp_ms: 912, tbt_ms: 142 });
-  assert.equal(record.lighthouse.pages[1].confirmation, null);
-  assert.equal(record.lighthouse.confirmed, 1);
-  assert.equal(record.flow.steps[0].confirmation_inp_ms, 102);
-  assert.equal(record.flow.steps[1].confirmation_inp_ms, null);
-  // A report from before N81-2 has no calibration, and its record says so.
-  assert.equal(greenRecord().lighthouse.calibration, null);
-  assert.equal(greenRecord().lighthouse.confirmed, 0);
-});
-
 test("a malformed, undated or partial record fails", () => {
   const name = "2031-01-02_0123456_ci.json";
   const broken = (change: (record: Loose) => void) => {
@@ -292,6 +279,46 @@ test("the builder records each problem of a red or partial run", () => {
   const red = buildRecord(bytesOf(reports()), { commit: COMMIT, checkout: CHECKOUT, run: { ...RUN, result: "failure" } }).record;
   assert.equal(red.ok, false);
   assert.match(checkRecord(red, recordName(red.date, red.commit)).join("\n"), /result of success/);
+});
+
+test("the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)", () => {
+  const record = greenRecord();
+  assert.deepEqual(record.lighthouse.calibration, {
+    path: "/health", benchmark_indexes: [1580, 1620, 1600], benchmark_index: 1600, host_cpu: "Test CPU @ 2.00GHz", host_cores: 4,
+  });
+  const mobile = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "mobile");
+  assert.deepEqual(mobile.runs, [1590, 1600, 1610].map((benchmarkIndex) => ({
+    benchmark_index: benchmarkIndex, cpu_slowdown_multiplier: 4, lcp_ms: 1174, observed_lcp_ms: 660, lcp_element: "main > h1",
+    lcp_breakdown_ms: { ttfb: 41, load_delay: null, load_duration: null, render_delay: 619 }, server_response_ms: 38,
+  })));
+  assert.equal(record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop").runs[0].cpu_slowdown_multiplier, 1);
+  assert.equal(record.flow.timespans_throttled, false);
+  assert.deepEqual(record.flow.benchmark_indexes, PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmark_index: 1600 + run }))));
+  const problems = (change: (values: Record<string, Record<string, unknown>>) => void) => {
+    const values = reports();
+    change(values);
+    const built = buildRecord(bytesOf(values), { commit: COMMIT, checkout: CHECKOUT, run: RUN });
+    return { problems: built.problems.join("\n"), ok: built.record.ok };
+  };
+  const lab = (values: Record<string, Record<string, unknown>>) => values["lighthouse-metrics.json"] as Loose;
+  for (const [label, change] of [
+    ["no calibration", (values) => { delete lab(values).calibration; }],
+    ["two indexes", (values) => { lab(values).calibration.indexes = [1580, 1620]; }],
+    ["a zero index", (values) => { lab(values).calibration.indexes = [1580, 0, 1600]; }],
+    ["no median", (values) => { lab(values).calibration.median = null; }],
+  ] as [string, (values: Record<string, Record<string, unknown>>) => void][]) {
+    const built = problems(change);
+    assert.match(built.problems, /lighthouse-metrics\.json: no host calibration of 3 benchmark indexes/, label);
+    assert.equal(built.ok, false, label);
+  }
+});
+
+test("the record keeps each open critical item's selectors and node count (L81-3)", () => {
+  const record = greenRecord();
+  assert.deepEqual(record.axe.open_critical[0], {
+    rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4, nodes: 4, selectors: ["button.assistant-launcher"],
+  });
+  assert.deepEqual(record.axe.open_critical[2].selectors, ["video.lesson-video"]);
 });
 
 test("the CLI writes the dated file below --out, prints its sha256 and exits 1 on a red run", () => {
@@ -410,28 +437,6 @@ test("a record older than 90 days is labelled so, from the time of the request",
   const old = text(render(pageRecord(), undefined, day91));
   assert.match(old, /Older than 90 days: the CI run's artifact is gone, so this record can no longer be checked against it\./);
   assert.match(old, /\(91 days ago\)/);
-});
-
-test("the page shows the lab's CPU calibration and a fresh set's medians only when the record has them (N81-2)", () => {
-  const now = new Date("2031-01-05T12:00:00Z");
-  const before = text(render(pageRecord(), undefined, now));
-  assert.ok(!before.includes("calibrated"), "a record from before N81-2 shows no calibration");
-  assert.ok(!before.includes("measured again"), "and no fresh set");
-  const noisy = text(render(pageRecord((record) => {
-    record.lighthouse.calibration = {
-      benchmark_index: 1105, readings: [1100, 1120, 1090, 1105, 1110], cpu_slowdown_multiplier: 2.53, reference_index: 1750, reference_multiplier: 4,
-    };
-    record.lighthouse.pages[0].confirmation = { cls: 0, lcp_ms: 912, tbt_ms: 142 };
-    record.flow.steps[0].confirmation_inp_ms = 102;
-  }), undefined, now));
-  for (const expected of [
-    "The mobile preset's CPU slowdown was 2.53x, calibrated to the runner's benchmark index 1105 (4x at an index of 1750).",
-    `${LAB_PAGES[0]} (mobile): accessibility score 1.00, CLS 0, LCP 1174 ms, TBT 56 ms; measured again: CLS 0, LCP 912 ms, TBT 142 ms`,
-    "theme toggle (mobile) INP 120 ms, measured again 102 ms",
-  ]) {
-    assert.ok(noisy.includes(expected), expected);
-  }
-  assert.ok(!noisy.includes(`${LAB_PAGES[0]} (desktop): accessibility score 1.00, CLS 0, LCP 1174 ms, TBT 56 ms; measured again`));
 });
 
 test("the page renders the record it is given, never its own dates, commits or counts", () => {

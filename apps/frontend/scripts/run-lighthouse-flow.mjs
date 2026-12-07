@@ -8,10 +8,10 @@
 //          --out <dir> --commit <ci-sha | sha> [--env ci|local] [--report-only]
 // Exit 0 when every step passes (or with --report-only), 1 on a failure, 2 on a usage or start-up error.
 // A lab INP is never AC-11-1 evidence (CT-10 is the field p75; plan C7, fence 3).
-// Runner noise (lead finding N81-2; audit-lib.mjs): a step whose complete first set puts its median INP at or over the
-// bound is judged again on one fresh set of its preset's runs (breachedFlowSteps, judgeFlow), measured only when the
-// preset's first runs had no problem; every run of both sets stays in the record with the benchmark index Lighthouse
-// measured for its navigation. The INP is observed, not simulated, so no CPU multiplier applies to it.
+// Lead finding L81-1: Lighthouse's simulated throttling applies no CPU slowdown inside a timespan
+// (lighthouse/core/lib/emulation.js throttle() acts only for the devtools method), so each step's INP is the host's own,
+// unthrottled, on both presets; the record says so. Each run keeps the benchmark index Lighthouse measured for its
+// navigation, so a slow host can be told from a slow page.
 
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,6 @@ import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
 import {
   ALLOWED_FLOW_SKIPS,
-  breachedFlowSteps,
   checkApiSlugs,
   checkRendered,
   FLOW_INP_BELOW,
@@ -111,18 +110,6 @@ async function runFlowOnce(browser, options, preset, run) {
   }
 }
 
-// Per step of one preset, from its first set: shown in any run, the INP of each run where it was timed, and the listed
-// skip when its control was shown in no run.
-function stepsOf(runs, preset) {
-  const presetRuns = runs.filter((item) => item.preset === preset && item.set !== 2);
-  return FLOW_STEPS.filter((step) => step.presets.includes(preset)).map((step) => {
-    const present = presetRuns.some((item) => item.presence[step.name] === true);
-    const skipped = !present && step.name in ALLOWED_FLOW_SKIPS ? ALLOWED_FLOW_SKIPS[step.name] : null;
-    const inp = presetRuns.filter((item) => step.name in item.inp).map((item) => item.inp[step.name]);
-    return { name: step.name, preset, present, skipped, inp };
-  });
-}
-
 async function main() {
   let options;
   try {
@@ -134,40 +121,31 @@ async function main() {
   await checkApiSlugs(options.api, API_SLUGS);
   const launched = await launchAuditChrome();
   const runs = [];
-  const confirmations = new Map();
   try {
     for (const preset of PRESETS) {
       for (let run = 0; run < RUNS; run += 1) {
         const once = await runFlowOnce(launched.browser, options, preset, run);
         runs.push({ preset, run: run + 1, ...once });
-        console.log(`${preset} run ${run + 1}: INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
-      }
-      // N81-2, rule 2: one fresh set of this preset's runs for its breached steps, after a first set without a problem.
-      const toConfirm = breachedFlowSteps(stepsOf(runs, preset));
-      if (toConfirm.length && runs.filter((item) => item.preset === preset).every((item) => item.problems.length === 0)) {
-        confirmations.set(preset, toConfirm.map((step) => step.name));
-        console.log(`${preset}: ${toConfirm.map((step) => step.name).join(", ")} at or over ${FLOW_INP_BELOW} ms; one fresh set of ${RUNS} runs is measured`);
-        for (let run = 0; run < RUNS; run += 1) {
-          const once = await runFlowOnce(launched.browser, options, preset, RUNS + run);
-          runs.push({ preset, run: run + 1, set: 2, ...once });
-          console.log(`${preset} confirmation run ${run + 1}: INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
-        }
+        console.log(`${preset} run ${run + 1}: benchmarkIndex ${once.benchmarkIndex}; INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
       }
     }
   } finally {
     await launched.close();
   }
-  // Per step and preset: its first set (stepsOf) and, for a confirmed step, the INP of each fresh run where it was timed.
-  const steps = PRESETS.flatMap((preset) => {
-    const confirmed = new Set(confirmations.get(preset) ?? []);
-    const fresh = runs.filter((item) => item.preset === preset && item.set === 2);
-    return stepsOf(runs, preset).map((step) => ({
-      ...step,
-      confirmInp: confirmed.has(step.name) ? fresh.filter((item) => step.name in item.inp).map((item) => item.inp[step.name]) : null,
-    }));
-  });
+  // Per step and preset: shown in any run, the INP of each run where it was timed, and the listed skip when its control
+  // was shown in no run.
+  const steps = [];
+  for (const step of FLOW_STEPS) {
+    for (const preset of step.presets) {
+      const presetRuns = runs.filter((item) => item.preset === preset);
+      const present = presetRuns.some((item) => item.presence[step.name] === true);
+      const skipped = !present && step.name in ALLOWED_FLOW_SKIPS ? ALLOWED_FLOW_SKIPS[step.name] : null;
+      const inp = presetRuns.filter((item) => step.name in item.inp).map((item) => item.inp[step.name]);
+      steps.push({ name: step.name, preset, present, skipped, inp });
+    }
+  }
   const summary = judgeFlow(steps);
-  const problems = runs.flatMap((item) => item.problems.map((problem) => `${item.preset} ${item.set === 2 ? "confirmation " : ""}run ${item.run}: ${problem}`));
+  const problems = runs.flatMap((item) => item.problems.map((problem) => `${item.preset} run ${item.run}: ${problem}`));
   const ok = summary.ok && problems.length === 0;
   const record = {
     ...recordHeader({
@@ -190,8 +168,9 @@ async function main() {
     failures: [...summary.failures, ...problems],
     steps: summary.steps,
     measured: steps,
-    // N81-2: every run of both sets with the benchmark index Lighthouse measured for its navigation.
-    benchmark: runs.map((item) => ({ preset: item.preset, set: item.set ?? 1, run: item.run, benchmarkIndex: item.benchmarkIndex })),
+    // L81-1: the timespans run unthrottled; each run's benchmark index, from its navigation.
+    timespansThrottled: false,
+    benchmark: runs.map((item) => ({ preset: item.preset, run: item.run, benchmarkIndex: item.benchmarkIndex })),
   };
   const written = writeReport(options.out, "lighthouse-flow.json", record);
   for (const skip of record.skips) {

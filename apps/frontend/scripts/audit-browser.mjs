@@ -12,7 +12,6 @@ import { createRequire } from "node:module";
 
 import * as chromeLauncher from "chrome-launcher";
 import puppeteer from "puppeteer-core";
-import { pageFunctions } from "lighthouse/core/lib/page-functions.js";
 
 import { AXE_TAGS, CHROME_FLAGS, FOCUS_WITHIN_DEPTH, checkRendered, focusWithinIndicator } from "./audit-lib.mjs";
 import { ERROR_BOUNDARY_H1, NOT_FOUND_H1, THEME_STORAGE_KEY, VIEWPORTS } from "./a11y-routes.mjs";
@@ -34,23 +33,6 @@ export async function launchAuditChrome() {
       await chrome.kill();
     },
   };
-}
-
-// Lead finding N81-2 (CPU_CALIBRATION in audit-lib.mjs): the host CPU, read with Lighthouse's own benchmark (the page
-// function Lighthouse evaluates before each navigation for lhr.environment.benchmarkIndex), `count` times in one blank
-// page of a fresh context of the audit browser, before any lab page is opened.
-export async function measureBenchmarkIndex(browser, count) {
-  const context = await browser.createBrowserContext();
-  try {
-    const page = await context.newPage();
-    const readings = [];
-    for (let reading = 0; reading < count; reading += 1) {
-      readings.push(await page.evaluate(pageFunctions.computeBenchmarkIndex));
-    }
-    return readings;
-  } finally {
-    await context.close().catch(() => undefined);
-  }
 }
 
 // A state's request handlers: each returns null (not mine), { hold: true } (never answered) or { respond } (synthetic).

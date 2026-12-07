@@ -34,7 +34,8 @@ export type AccessibilityAuditRecord = {
     violations: AuditImpactCounts;
     incomplete: AuditImpactCounts;
     serious: { cell: string; rule: string; nodes: number }[];
-    open_critical: { rule: string; route: string; state: string; reason: string; cells: number }[];
+    // L81-3: the nodes' selectors and count; a record from before L81-3 has neither.
+    open_critical: { rule: string; route: string; state: string; reason: string; cells: number; nodes?: number; selectors?: string[] }[];
     dispositions: { live: number; problems: number; unused: number };
     contrast: { nodes: number; computed: number; named: number; failed: number; lowest: { ratio: number; need: number } | null };
   };
@@ -50,28 +51,42 @@ export type AccessibilityAuditRecord = {
       tbt_ms: number | null;
       performance: number | null;
       accessibility: number | null;
-      // Lead finding N81-2: the fresh set's medians, when a median at or over its bound was measured again.
-      confirmation?: { cls: number | null; lcp_ms: number | null; tbt_ms: number | null } | null;
+      // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail; a record from before L81-1 has none.
+      runs?: AccessibilityLabRun[];
     }[];
     replaced: number;
-    // N81-2: absent or null in a record from before it.
-    confirmed?: number;
-    calibration?: {
-      benchmark_index: number;
-      readings: number[];
-      cpu_slowdown_multiplier: number;
-      reference_index: number;
-      reference_multiplier: number;
-    } | null;
+    calibration?: AccessibilityLabCalibration | null;
   };
   flow: {
     route: string;
     inp_below_ms: number;
-    steps: { name: string; preset: string; inp_ms: number | null; skipped: string | null; confirmation_inp_ms?: number | null }[];
+    steps: { name: string; preset: string; inp_ms: number | null; skipped: string | null }[];
+    timespans_throttled?: boolean | null;
+    benchmark_indexes?: { preset: string; run: number; benchmark_index: number | null }[];
   };
   keyboard: { theme: string; walks: { route: string; viewport: string; state: string; stops: number; ended: boolean }[]; failures: number };
   layout: { cells: number; failures: number };
   vitals: { documents: number; failures: number };
+};
+
+// Lead findings L81-1 and L81-2: one lab run's host index, applied CPU multiplier and LCP detail.
+export type AccessibilityLabRun = {
+  benchmark_index: number | null;
+  cpu_slowdown_multiplier: number | null;
+  lcp_ms: number | null;
+  observed_lcp_ms: number | null;
+  lcp_element: string | null;
+  lcp_breakdown_ms: { ttfb: number | null; load_delay: number | null; load_duration: number | null; render_delay: number | null } | null;
+  server_response_ms: number | null;
+};
+
+// Lead finding L81-1: the host's benchmark indexes from the calibration navigations and their median.
+export type AccessibilityLabCalibration = {
+  path: string | null;
+  benchmark_indexes: number[];
+  benchmark_index: number | null;
+  host_cpu: string | null;
+  host_cores: number | null;
 };
 
 // Plan C12 (design E10; DI-185): what the page shows of a committed human keyboard record (audit-lib.mjs's

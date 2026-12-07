@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import {
   ALLOWED_FLOW_SKIPS,
-  breachedFlowSteps,
-  calibrateCpu,
   CHROME_FLAGS,
   checkRendered,
   CPU_CALIBRATION,
@@ -18,17 +16,21 @@ import {
   FLOW_STEPS,
   FOCUS_WITHIN_DEPTH,
   focusWithinIndicator,
+  hostBenchmark,
   inDigestScope,
   judgeFlow,
   judgeKeyboardWalk,
   judgeLayoutCheck,
   judgeMetrics,
+  LAB_BUDGET,
+  LAB_DETAIL_AUDITS,
   LAYOUT_ROOT_FONTS,
   LAYOUT_WIDTHS,
   judgeVitalsCheck,
+  lcpDetail,
   median,
   MODAL_STEPS,
-  needsConfirmation,
+  openCriticalItems,
   parseAuditArgs,
   PRESETS,
   recordEntry,
@@ -466,8 +468,14 @@ test("the runners take a local base, an api origin, an out directory and the aud
   assert.deepEqual(takeFlag(["--out", "x"], "mode"), { value: null, rest: ["--out", "x"] });
 });
 
+// A text LCP element: its breakdown has no resource load delay or duration (Lighthouse 13 leaves those rows out).
+const LCP_BREAKDOWN = { ttfb: 40, loadDelay: null, loadDuration: null, renderDelay: 620 };
+
 function labRun(overrides: Record<string, unknown> = {}) {
-  return { cls: 0.01, lcp: 1800, tbt: 40, scores: { performance: 0.9, accessibility: 0.97 }, ...overrides };
+  return {
+    cls: 0.01, lcp: 1800, tbt: 40, benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcpElement: "main > h1",
+    lcpBreakdown: { ...LCP_BREAKDOWN }, observedLcp: 660, serverResponseTime: 38, scores: { performance: 0.9, accessibility: 0.97 }, ...overrides,
+  };
 }
 
 function labResults(pages: string[]) {
@@ -480,9 +488,10 @@ test("the Lighthouse summary needs every lab page on mobile and desktop with thr
   assert.deepEqual([...PRESETS], ["mobile", "desktop"]);
   const fine = summarizeLighthouse(labResults(pages), { pages, thresholds, metrics: true });
   assert.equal(fine.ok, true, fine.failures.join("\n"));
-  // The JSON shape a record keeps: one entry per page and preset with the median metrics and the judged categories.
+  // The JSON shape a record keeps: one entry per page and preset with the median metrics, the judged categories and
+  // what each run recorded of its host and its LCP (L81-1, L81-2).
   assert.equal(fine.pages.length, pages.length * 2);
-  assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "confirmation", "metrics", "page", "preset", "problems"]);
+  assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "metrics", "page", "preset", "problems", "runs"]);
   assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true });
   assert.deepEqual(fine.pages[0].categories.accessibility, { median: 0.97, threshold: 0.95, within: true });
   assert.deepEqual(fine.pages[0].categories.performance, { median: 0.9, threshold: null, within: true });
@@ -551,7 +560,7 @@ test("a flow step without an INP value fails, and the only allowed skip is a pri
   const fine = judgeFlow(flowSteps());
   assert.equal(fine.ok, true, fine.failures.join("\n"));
   assert.deepEqual(fine.steps.find((step: { name: string; preset: string }) => step.name === "theme toggle" && step.preset === "desktop"),
-    { name: "theme toggle", preset: "desktop", skipped: null, median: 50, within: true, confirmation: null });
+    { name: "theme toggle", preset: "desktop", skipped: null, median: 50, within: true });
   const cases: [string, (step: FlowStep) => FlowStep, string][] = [
     ["a null INP", (step) => (step.name === "tutor launcher" && step.preset === "mobile" ? { ...step, inp: [40, null, 50] } : step),
       "tutor launcher (mobile): a run has no INP value"],
@@ -584,125 +593,142 @@ test("a flow step without an INP value fails, and the only allowed skip is a pri
   assert.equal(withChapters.steps.filter((step: { skipped: unknown }) => step.skipped).length, 0);
 });
 
-// ---- Runner noise (lead finding N81-2; PD-107 as amended) ---------------------------------------------------------------
+// Lead findings L81-1 and L81-2 (PR #81): what the lab records of its host and of each run's LCP.
 
-test("the mobile CPU multiplier is calibrated from the median of five benchmark readings: 4x at 1750, held between 1 and 10", () => {
-  assert.deepEqual({ ...CPU_CALIBRATION }, { referenceIndex: 1750, referenceMultiplier: 4, min: 1, max: 10, readings: 5 });
-  const reference = calibrateCpu([1700, 1750, 1800, 1760, 1740]);
-  assert.deepEqual(reference, { readings: [1700, 1750, 1800, 1760, 1740], index: 1750, multiplier: 4 });
-  // A slower runner simulates the same phone with a smaller multiplier, a faster one with a larger; the median decides,
-  // never one reading, and the multiplier is kept to two decimals.
-  assert.equal(calibrateCpu([1000, 990, 3000, 1010, 1000]).multiplier, 2.29);
-  assert.equal(calibrateCpu([2625, 2625, 2625, 2625, 2625]).multiplier, 6);
-  assert.equal(calibrateCpu([100, 120, 110, 100, 100]).multiplier, 1, "never below 1: the host is never sped up");
-  assert.equal(calibrateCpu([9000, 9000, 9000, 9000, 9000]).multiplier, 10, "never above 10, the guide's widest range");
-  assert.throws(() => calibrateCpu([1750, 1750, 1750, 1750]), /exactly 5 readings/);
-  assert.throws(() => calibrateCpu([1750, 1750, 1750, 1750, 1750, 1750]), /exactly 5 readings/);
-  assert.throws(() => calibrateCpu([1750, Number.NaN, 1750, 1750, 1750]), /positive finite/);
-  assert.throws(() => calibrateCpu([1750, 0, 1750, 1750, 1750]), /positive finite/);
+test("the host's benchmark index is the median of three calibration navigations; fewer, NaN, zero or a negative index is refused", () => {
+  assert.equal(CPU_CALIBRATION.samples, 3);
+  assert.equal(CPU_CALIBRATION.base, 4);
+  assert.equal(CPU_CALIBRATION.path, "/health");
+  assert.deepEqual(hostBenchmark([1500, 1700, 1600]), { indexes: [1500, 1700, 1600], median: 1600 });
+  // The median: one outlier, high or low, does not move it.
+  assert.equal(hostBenchmark([1600, 1650, 9000]).median, 1650);
+  assert.equal(hostBenchmark([100, 1600, 1650]).median, 1600);
+  for (const bad of [[], [1600, 1650], [1600, 1650, 1700, 1750], [1600, Number.NaN, 1700], [1600, 0, 1700], [1600, -5, 1700],
+    [1600, null, 1700], [1600, "1650", 1700], [1600, Number.POSITIVE_INFINITY, 1700]]) {
+    assert.throws(() => hostBenchmark(bad as number[]), /calibration/, JSON.stringify(bad));
+  }
+  assert.throws(() => hostBenchmark(undefined as unknown as number[]), /calibration/);
 });
 
-test("a clean first set with a median at or over a bound gets one fresh set, and the breach fails only when the fresh set repeats it", () => {
+test("a lab run without its benchmark index, applied CPU multiplier, LCP element or LCP breakdown fails the summary, whose bounds stay at 0.1, 2500 ms and 200 ms", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(LAB_BUDGET).map(([name, budget]) => [name, (budget as { below: number }).below])),
+    { cls: 0.1, lcp: 2500, tbt: 200 });
   const pages = [...LAB_PAGES];
   const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
-  const over = [labRun({ tbt: 230 }), labRun({ tbt: 210 }), labRun({ tbt: 190 })];
-  const first = { page: "/", preset: "mobile", runs: over, replaced: [], problems: [] as string[] };
-  assert.equal(needsConfirmation(first), true);
-  assert.equal(needsConfirmation({ ...first, runs: [labRun(), labRun(), labRun()] }), false, "within its bounds: no fresh set");
-  assert.equal(needsConfirmation({ ...first, problems: ["run 2: document status 500"] }), false, "a problem fails as it is");
-  assert.equal(needsConfirmation({ ...first, runs: over.slice(0, 2) }), false, "an incomplete set fails as it is");
-  assert.equal(needsConfirmation({ ...first, runs: [labRun({ tbt: 230 }), labRun({ tbt: 210, lcp: null }), labRun({ tbt: 250 })] }), false,
-    "a run without a value fails as it is");
-  const judged = (change: Record<string, unknown>) => summarizeLighthouse(
-    labResults(pages).map((result) => (result.page === "/" && result.preset === "mobile" ? { ...result, runs: over, ...change } : result)),
-    { pages, thresholds, metrics: true },
-  );
-  const fresh = (runs: unknown[], extra: Record<string, unknown> = {}) => ({ confirmation: { runs, replaced: [], problems: [], ...extra } });
-  // Without a fresh set the breach fails as it always did.
-  assert.deepEqual(judged({}).failures, ["/ (mobile): tbt: median 210ms is not below 200ms"]);
-  // A fresh set within the bound passes; both sets stay in the summary.
-  const passed = judged(fresh([labRun({ tbt: 150 }), labRun({ tbt: 170 }), labRun({ tbt: 260 })]));
-  assert.equal(passed.ok, true, passed.failures.join("\n"));
-  const page = passed.pages.find((item: { page: string; preset: string }) => item.page === "/" && item.preset === "mobile");
-  assert.equal(page?.metrics?.tbt.median, 210);
-  assert.equal(page?.metrics?.tbt.within, false);
-  assert.equal(page?.confirmation?.metrics.tbt.median, 170);
-  assert.equal(passed.pages.find((item: { page: string }) => item.page === "/modules")?.confirmation, null);
-  // A fresh set that repeats the breach fails and names both medians.
-  assert.deepEqual(judged(fresh([labRun({ tbt: 220 }), labRun({ tbt: 230 }), labRun({ tbt: 150 })])).failures,
-    ["/ (mobile): tbt: median 210ms is not below 200ms, nor is the confirmation set's median 220ms"]);
-  // Only the breached metric is judged again: an LCP over its bound in the fresh set alone does not fail it.
-  assert.equal(judged(fresh([labRun({ lcp: 2700 }), labRun({ lcp: 2700 }), labRun({ lcp: 2700 })])).ok, true);
-  // A fresh set that is incomplete, has a problem or a run without a value fails.
-  assert.deepEqual(judged(fresh([labRun(), labRun()])).failures, [
-    "/ (mobile): confirmation set: 3 runs are needed; got 2",
-    "/ (mobile): confirmation set: cls: 3 runs with a value are needed; got 2",
-    "/ (mobile): confirmation set: lcp: 3 runs with a value are needed; got 2",
-    "/ (mobile): confirmation set: tbt: 3 runs with a value are needed; got 2",
-  ]);
-  assert.deepEqual(judged(fresh([labRun(), labRun(), labRun()], { problems: ["run 1: document status 500"] })).failures,
-    ["/ (mobile): confirmation set: run 1: document status 500"]);
-  assert.deepEqual(judged(fresh([labRun(), labRun({ cls: null }), labRun()])).failures,
-    ["/ (mobile): confirmation set: cls: 3 runs with a value are needed; got 2"]);
-  // A fresh set the first set did not need is refused, and so is one after a problem.
-  const unneeded = summarizeLighthouse(
-    labResults(pages).map((result) => (result.page === "/" && result.preset === "mobile" ? { ...result, ...fresh([labRun(), labRun(), labRun()]) } : result)),
-    { pages, thresholds, metrics: true },
-  );
-  assert.deepEqual(unneeded.failures, ["/ (mobile): a confirmation set was measured although the first set needs none"]);
-  assert.ok(judged({ problems: ["run 3: final URL http://localhost:3000/elsewhere"], ...fresh([labRun(), labRun(), labRun()]) }).failures
-    .includes("/ (mobile): a confirmation set was measured although the first set needs none"));
+  const fine = summarizeLighthouse(labResults(pages), { pages, thresholds, metrics: true });
+  assert.equal(fine.ok, true, fine.failures.join("\n"));
+  assert.deepEqual(fine.pages[0].runs[1], {
+    benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcp: 1800, observedLcp: 660, lcpElement: "main > h1",
+    lcpBreakdown: { ttfb: 40, loadDelay: null, loadDuration: null, renderDelay: 620 }, serverResponseTime: 38,
+  });
+  const cases: [string, Record<string, unknown>, string][] = [
+    ["no benchmark index", { benchmarkIndex: null }, "no benchmark index"],
+    ["a zero benchmark index", { benchmarkIndex: 0 }, "no benchmark index"],
+    ["no CPU multiplier", { cpuSlowdownMultiplier: undefined }, "no CPU multiplier"],
+    ["a NaN CPU multiplier", { cpuSlowdownMultiplier: Number.NaN }, "no CPU multiplier"],
+    ["no LCP element", { lcpElement: null }, "no LCP element"],
+    ["an empty LCP element", { lcpElement: "" }, "no LCP element"],
+    ["no LCP breakdown", { lcpBreakdown: null }, "no LCP breakdown"],
+    ["a breakdown without its time to first byte", { lcpBreakdown: { ...LCP_BREAKDOWN, ttfb: null } }, "no LCP breakdown"],
+    ["a breakdown without its render delay", { lcpBreakdown: { ...LCP_BREAKDOWN, renderDelay: undefined } }, "no LCP breakdown"],
+  ];
+  for (const [label, change, problem] of cases) {
+    const results = labResults(pages).map((result) => (result.page === "/builder" && result.preset === "mobile"
+      ? { ...result, runs: [labRun(), labRun(change), labRun()] } : result));
+    assert.deepEqual(summarizeLighthouse(results, { pages, thresholds, metrics: true }).failures, [`/builder (mobile): run 2: ${problem}`], label);
+    // The category-only modes judge no lab metric, so they ask for none of it.
+    assert.equal(summarizeLighthouse(results, { pages, thresholds, metrics: false }).ok, true, label);
+  }
 });
 
-test("a flow step whose median INP is at or over its bound is judged again on one fresh set of its preset's runs", () => {
-  const slow = (confirmInp?: (number | null)[]) => flowSteps((step) => (step.name === "theme toggle" && step.preset === "desktop"
-    ? { ...step, inp: [190, 230, 210], ...(confirmInp ? { confirmInp } : {}) } : step));
-  assert.deepEqual(breachedFlowSteps(slow()), [{ name: "theme toggle", preset: "desktop" }]);
-  assert.deepEqual(breachedFlowSteps(flowSteps()), []);
-  assert.deepEqual(breachedFlowSteps(flowSteps((step) => (step.name === "nav toggle" ? { ...step, inp: [250, null, 260] } : step))), [],
-    "a run without an INP value fails as it is");
-  assert.deepEqual(breachedFlowSteps(flowSteps((step) => (step.name === "nav toggle" ? { ...step, inp: [250, 260] } : step))), [],
-    "an incomplete set fails as it is");
-  assert.deepEqual(judgeFlow(slow()).failures, ["theme toggle (desktop): median INP 210 ms is not below 200 ms"]);
-  const passed = judgeFlow(slow([120, 260, 110]));
-  assert.equal(passed.ok, true, passed.failures.join("\n"));
-  assert.deepEqual(passed.steps.find((step: { name: string; preset: string }) => step.name === "theme toggle" && step.preset === "desktop"),
-    { name: "theme toggle", preset: "desktop", skipped: null, median: 210, within: false, confirmation: { median: 120, within: true } });
-  assert.deepEqual(judgeFlow(slow([205, 220, 110])).failures,
-    ["theme toggle (desktop): median INP 210 ms is not below 200 ms, nor is the confirmation set's median INP 205 ms"]);
-  assert.deepEqual(judgeFlow(slow([120, 110])).failures, ["theme toggle (desktop): confirmation set: 3 runs are needed; got 2"]);
-  assert.deepEqual(judgeFlow(slow([120, null, 110])).failures, ["theme toggle (desktop): confirmation set: a run has no INP value"]);
-  assert.deepEqual(judgeFlow(flowSteps((step) => (step.name === "tutor launcher" && step.preset === "mobile" ? { ...step, confirmInp: [40, 50, 60] } : step))).failures,
-    ["tutor launcher (mobile): a confirmation set was measured although the first set needs none"]);
+function lighthouseResult({ node = "main > h1" as string | null, rows = [["timeToFirstByte", 41.2], ["elementRenderDelay", 618.9]] as [string, number][],
+  observed = 660.1 as number | null, serverResponse = 38.4 as number | null } = {}) {
+  return {
+    audits: {
+      "lcp-breakdown-insight": {
+        details: {
+          type: "list",
+          items: [
+            { type: "table", headings: [], items: rows.map(([subpart, duration]) => ({ subpart, label: `${subpart} label`, duration })) },
+            ...(node ? [{ type: "node", selector: node, nodeLabel: "Secret page text", snippet: "<h1>Secret page text</h1>", path: "1,HTML" }] : []),
+          ],
+        },
+      },
+      metrics: { details: { type: "debugdata", items: [{ observedLargestContentfulPaint: observed, largestContentfulPaint: 1800 }] } },
+      "server-response-time": { numericValue: serverResponse },
+    },
+  };
+}
+
+test("the LCP element, its breakdown, the observed LCP and the server response are read from Lighthouse 13's result, never its page text", () => {
+  assert.deepEqual([...LAB_DETAIL_AUDITS], ["network-requests", "metrics", "lcp-breakdown-insight", "server-response-time"]);
+  const text = lcpDetail(lighthouseResult());
+  assert.deepEqual(text, {
+    lcpElement: "main > h1", lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, observedLcp: 660.1, serverResponseTime: 38.4,
+  });
+  assert.ok(!JSON.stringify(text).includes("Secret page text"));
+  const image = lcpDetail(lighthouseResult({ node: "img.hero", rows: [["timeToFirstByte", 40], ["resourceLoadDelay", 300], ["resourceLoadDuration", 900], ["elementRenderDelay", 60]] }));
+  assert.deepEqual(image.lcpBreakdown, { ttfb: 40, loadDelay: 300, loadDuration: 900, renderDelay: 60 });
+  assert.equal(image.lcpElement, "img.hero");
+  // No insight, an insight without its table or node, or no metrics: each value it lacks is null, never invented.
+  assert.deepEqual(lcpDetail({ audits: {} }), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null });
+  assert.deepEqual(lcpDetail(lighthouseResult({ node: null })).lcpElement, null);
+  assert.deepEqual(lcpDetail(lighthouseResult({ rows: [] })).lcpBreakdown, { ttfb: null, loadDelay: null, loadDuration: null, renderDelay: null });
+  assert.deepEqual(lcpDetail(lighthouseResult({ observed: null, serverResponse: null })).observedLcp, null);
+  assert.deepEqual(lcpDetail(undefined), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null });
 });
 
-test("the Lighthouse runner calibrates the mobile CPU before any page, checks the multiplier each run applied and measures the fresh set", () => {
+test("the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail", () => {
   const source = scriptSource("run-lighthouse-audit.mjs");
-  assert.match(source, /\n\s+calibration = calibrateCpu\(await measureBenchmarkIndex\(launched\.browser, CPU_CALIBRATION\.readings\)\);/);
-  assert.ok(source.indexOf("calibration = calibrateCpu(") < source.indexOf("for (const page of DEFAULT_PAGES) {"), "calibrated before the first page");
-  // Only the mobile preset takes the calibrated multiplier; the desktop preset keeps Lighthouse's desktop config (1x).
-  assert.match(source, /\.\.\.\(preset === "mobile" \? \{ throttling: \{ cpuSlowdownMultiplier: multiplier \} \} : \{\}\),/);
-  assert.match(source, /const result = await lighthouse\(targetUrl, flags, preset === "desktop" \? desktopConfig : undefined\);/);
-  assert.match(source, /const expected = preset === "mobile" \? multiplier : 1;/);
-  assert.match(source, /if \(applied !== expected\) \{\n\s+problems\.push\(`CPU multiplier \$\{applied\}, expected \$\{expected\}`\);/);
-  // Each run keeps the index Lighthouse measured for it and the multiplier it applied.
-  assert.match(source, /benchmarkIndex: lhr\.environment\?\.benchmarkIndex \?\? null, cpuSlowdownMultiplier: applied,/);
-  // The fresh set: only in metrics mode, only when needsConfirmation says so, with its own replacement allowance, kept.
-  assert.match(source, /if \(mode === "metrics" && needsConfirmation\(result\)\) \{\n\s+result\.confirmation = \{ runs: \[\], replaced: \[\], problems: \[\] \};/);
-  assert.match(source, /await measureSet\(port, targetUrl, preset, categories, calibration\.multiplier, result\.confirmation, "confirmation set"\);/);
-  assert.match(source, /\n\s+calibration,\n\s+reportOnly: options\.reportOnly,/);
-  const browser = scriptSource("audit-browser.mjs");
-  assert.match(browser, /import \{ pageFunctions \} from "lighthouse\/core\/lib\/page-functions\.js";/);
-  assert.match(browser, /readings\.push\(await page\.evaluate\(pageFunctions\.computeBenchmarkIndex\)\);/);
+  const calibrated = source.indexOf("const host = hostBenchmark(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));");
+  assert.ok(calibrated > 0 && calibrated < source.indexOf("for (const page of DEFAULT_PAGES)"), "the calibration comes before the page loop");
+  assert.match(source, /for \(let sample = 0; sample < CPU_CALIBRATION\.samples; sample \+= 1\) \{\n\s+const result = await lighthouse\(url, \{ port, logLevel: "error", output: "json", onlyAudits: \["network-requests"\] \}\);\n\s+indexes\.push\(result\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null\);/);
+  assert.match(source, /onlyAudits: \[\.\.\.LAB_DETAIL_AUDITS\],/);
+  assert.match(source, /benchmarkIndex: lhr\.environment\?\.benchmarkIndex \?\? null,/);
+  assert.match(source, /cpuSlowdownMultiplier: lhr\.configSettings\?\.throttling\?\.cpuSlowdownMultiplier \?\? null,/);
+  assert.match(source, /\.\.\.lcpDetail\(lhr\),/);
+  assert.match(source, /calibration = \{ path: CPU_CALIBRATION\.path, \.\.\.host, host: HOST \};/);
+  assert.match(source, /const HOST = \{ cpu: cpus\(\)\[0\]\?\.model \?\? null, cores: cpus\(\)\.length \};/);
+  // Every run's host index, multiplier and LCP detail is printed, so the job's log alone shows them.
+  assert.match(source, /console\.log\(`\$\{page\} \(\$\{preset\}\) run \$\{attempt\}: benchmarkIndex \$\{run\.benchmarkIndex\}, CPU \$\{run\.cpuSlowdownMultiplier\}x/);
+  // No run is measured again: the runtime-error replacement is the only extra run (plan C10).
+  assert.ok(!/confirm/i.test(source), "no fresh set");
 });
 
-test("the flow runner measures a fresh set of a preset's runs for its breached steps only and records each run's benchmark index", () => {
+test("the flow runner keeps each run's benchmark index and records that its timespans run unthrottled", () => {
   const source = scriptSource("run-lighthouse-flow.mjs");
-  assert.match(source, /const toConfirm = breachedFlowSteps\(stepsOf\(runs, preset\)\);/);
-  assert.match(source, /if \(toConfirm\.length && runs\.filter\(\(item\) => item\.preset === preset\)\.every\(\(item\) => item\.problems\.length === 0\)\) \{/);
-  assert.match(source, /runs\.push\(\{ preset, run: run \+ 1, set: 2, \.\.\.once \}\);/);
-  assert.match(source, /confirmInp: confirmed\.has\(step\.name\) \?/);
   assert.match(source, /benchmarkIndex: result\.steps\[0\]\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null/);
+  assert.match(source, /benchmark: runs\.map\(\(item\) => \(\{ preset: item\.preset, run: item\.run, benchmarkIndex: item\.benchmarkIndex \}\)\),/);
+  assert.match(source, /timespansThrottled: false,/);
+  assert.ok(!/confirm/i.test(source), "no fresh set");
+});
+
+// Lead finding L81-3 (PR #81): an open critical item names the nodes it covers.
+test("an open critical item carries every selector and the node count of the cells it covers", () => {
+  // The first of the four cells has a node no other cell has, and the last a second one: both are kept.
+  const first = expectedAxeCells().find((expected) => expected.route === "/" && expected.state === "page");
+  const cells = fullCells((made) => {
+    if (made.route === "/" && made.state === "page") {
+      const selectors = ["button.assistant-launcher"];
+      if (made.theme === first?.theme && made.viewport === first?.viewport) {
+        selectors.push("#first-cell-only");
+      }
+      if (made.theme === "light" && made.viewport === "phone") {
+        selectors.push("#new-disclosure-toggle");
+      }
+      made.incomplete = [axeResult("aria-valid-attr-value", "critical", selectors)];
+    }
+  });
+  assert.ok(!(first?.theme === "light" && first?.viewport === "phone"));
+  const dispositions = [{ rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187",
+    selectors: ["button.assistant-launcher", "#first-cell-only", "#new-disclosure-toggle"] }];
+  const summary = summarizeAxe(cells, { expected: expectedAxeCells(), dispositions });
+  assert.deepEqual(openCriticalItems(summary), [{
+    rule: "aria-valid-attr-value", route: "/", state: "page", reason: "open: DI-187", cells: 4, nodes: 6,
+    selectors: ["#first-cell-only", "#new-disclosure-toggle", "button.assistant-launcher"],
+  }]);
+  const runner = scriptSource("run-axe-audit.mjs");
+  assert.match(runner, /\(\$\{item\.cells\} cells, \$\{item\.nodes\} nodes: \$\{item\.selectors\.join\(", "\)\}\)/);
 });
 
 type Walk = {
