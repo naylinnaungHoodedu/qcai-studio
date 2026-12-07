@@ -518,7 +518,8 @@ test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mod
   assert.match(source, /function resolveMode\(\)/);
   assert.match(source, /\["full", "a11y", "metrics"\]/);
   assert.match(source, /if \(mode === "a11y"\) \{\n\s+return \["accessibility"\];/);
-  assert.match(source, /for \(let run = 0; run < RUNS; run \+= 1\)/);
+  // RUNS measured runs; a run that ended in a runtime error alone is replaced once (plan C10, replaceableRun).
+  assert.match(source, /for \(let attempt = 1; attempt <= RUNS \+ result\.replaced\.length; attempt \+= 1\)/);
   assert.match(source, /for \(const preset of PRESETS\)/);
   assert.match(source, /metrics: mode === "metrics"/);
   // Lighthouse's final URL and document status are compared after each run.

@@ -6220,7 +6220,7 @@
       "no runner writes outside --out": "d4d7455493f82ee268c74be67c25d1d2387c9360b3a0c5944682484c4b05a8b8",
       "the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags": "92aa657eb7dab70c76d23a550e9afdb5d1b3c137c9b0b89f4ce9bba997bdd2b4",
       "the Lighthouse summary needs every lab page on mobile and desktop with three runs each": "d21c0069439528f3e0752b0926bd0489aa18d5a8056918b50f9fb659ac8df264",
-      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "1519451804a7f05160f0dda82a81143d2c5486c03b84160897b32a11c220b998",
+      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "fa4b55f685a0ed05805a044581c0705b95a2bc15c0146060f6e7d1a48d587b85",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "f527e20a8fcc018a2d609f0fdce0801575d865b96b14f987cb2d46edb0d73be9",
       "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "7f5e7c57bdfe3acef224f8d33a6ec08794e4c10344e109aac6b4773f2012cc5b",
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
@@ -6257,13 +6257,14 @@
       "_source": "9727b89b0f1e11e868693a800f97e9f5d0243961fe61c8bd429bf1035e6422cb",
       "test_both_api_bases_are_set_on_build_and_start": "b549c99974ae8068ce1efd33d5c4844e5cb2b18d5255022a57201616be503478",
       "test_the_build_id_is_ci_and_the_head_commit": "f58ecaa95bc272dcca950a2d50b4c22d321e9d62e90c30cd5ca906c7e9fbcb3a",
-      "test_every_browser_command_carries_the_resolver_rule": "4b103ca707b69a89165722a71397fbfb16e42dd9266555e715fd027c991b2a1b",
+      "test_every_browser_command_carries_the_resolver_rule": "5d6309cf6a74a903bde4e9e10cf3120c78c45aac81cb5f9438fd1cf2da053fbf",
       "test_the_job_uploads_every_report_with_if_always_and_90_days": "f7c3bd66d3c8f30bf072cee23272399f9428acd57823ee4b4923c2cb84096a7d",
       "test_the_job_is_not_required_and_no_required_job_needs_it": "6ebde210629c5f561ea2acd96b54a447694cc3dcbafb43f604e86d106904aaeb",
       "test_audit_limits_are_set_only_on_the_audit_api_step": "92eceb498030f6aa0f4fa5b98f943918326255a02d4c460e229d6ae5cb7a82dd",
       "test_the_guest_secret_is_generated_at_run_time": "f0df92e13f56cafbe861d77d6fd7d70652b4290559f656a7da21d408c490b05f",
       "test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock": "22c7342649b03fe075502b6188361dd13b8bffe78b887bab7884e0741ba6b793",
-      "test_every_audit_is_report_only_until_the_gate_commit": "038849c1af8abe445d3a2026e803ebee1571d5c15f206071af16f5e7e2a40e40"
+      "AUDIT_IF": "1f7f5f0f68811604b51b602243d589e194d6540fc3e6f803140e33b55df122c4",
+      "test_report_only_is_absent": "407c309f6d4e45c860d76748a0f30bf58021cc49ce3931a8f48afc2cfea04220"
     },
     "apps/frontend/tests/web-vitals.integration.test.ts": {
       "module setup": "03dc9be09569393394d11f8753a5bfae7658fc7103e681e7fb6bca951fb28e75",
@@ -6308,17 +6309,18 @@
       "the stated window and sample rule is the shipped package's": "141f986dca26b2b90d832e4cabc88b7a3048f35ce2187714c28faf536bc25f5e",
       "the budget reader is its own server-side fetch, cached 300 s, outside lib/api.ts": "388ac837242ec4a99a8fd857544107636cf19f1a143715cc4dc9ad11f9ddadcd",
       "/status reads the budget for its own build, labels the old summary mixed and never says passed": "a1a94158f3a61776002effcbe52df1c93551f8920472a530c29563fe0f0a6b67",
-      "what /status says CI runs is the frontend-browser job's steps": "0cd2151b43d0d5a730d8367dc4536bfb3ab0d455d25ee80d8032dbb31be826bc",
+      "what /status says CI runs is the frontend-browser job's steps": "b28f339ca60b2fb3bada352e34a034c3bae52dc6ec329db2eb0e1f95bfb35ba7",
       "the lab thresholds and budgets on /status are the runners' own": "dbbe722b406043b0c6237f02e317f181fec5352add4bde8dcec41177a9172ebd"
     },
     "apps/frontend/tests/contrast.integration.test.ts": {
-      "module setup": "d2dd119f63a976bffe784a2644fdfebc71ccbf0e29182567a7eedb6a5f256239",
-      "every chat, ring and skip-link pair meets its contrast in both themes": "dad8fff59f2771e7b15ad8fffd806f80065357388737041780d28b20f4ef82d3",
+      "module setup": "2705d310fb329c1acf5eb053ce53d8179706b4395ebfad1cf4594264cf2f3e9a",
       "the control: the same code on the base values fails on every pair the plan lists": "3cfd824c4901dd8348291855ef23ae86099cee4669b6b9733961138fed4cc348",
       "a pair whose rule is missing fails rather than passing": "d5308aa66d2c92385a922a6d8d770dcd8c0ef1eef99d2dfa76a65f38568bd6f6",
       "the chat tokens are theme-independent and no light-theme block redefines them": "ef9ae0f82a00fdbdffd05a247db032d678c1cfe21c5547beb918b7c979756baa",
       "the learner's bubble holds no focusable element (a ring there is 2.66:1)": "a1523562a0e697f080e3a756a3c160c18038e691e56c78e9a5b10b3e8bca4779",
-      "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0"
+      "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0",
+      "every computed pair (chat, rings, skip link, select field, the plan C10 colours) meets its contrast in both themes": "59b1dcff8a33cfad775d6b9c1e2c69d6cbf491640091550ae8affdc389cc6c69",
+      "every named pair the axe gate uses is computed here, for the one problem it covers": "10a2b719417e501432eff653b25e53c80607d403dd0cc56eddcb4480dd44e1e9"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
@@ -6362,6 +6364,24 @@
       "builder workbench keeps the drag-and-drop columns side by side on desktop": "d49aed17dc404d7ff864e8ab9f0b9bb9d74e5041b1f4a7dba266af3a90455038",
       "builder slots stay keyboard reachable and advertise keyboard placement help": "87c601af23b0f595197774da999de7d40f45d60b17185b62f60cf549917fa97c",
       "builder slot focus styles are defined for keyboard and assistive-technology navigation": "068c2952cf25807f653859249dc7c9c5e989e2292eaa630cd96284f4f96a9a9a"
+    },
+    "apps/frontend/tests/accessibility-gate.integration.test.ts": {
+      "module setup": "01971410358550ff4bf8d1c3e6fae6d963721c16a110926d066ce64c887c165f",
+      "a valid open disposition is live and covers its critical incomplete in every theme and viewport": "fafe4ee62b58253bc430cfc425a1e7ad3d30f8565acecf9aa5cc630d69bd98a9",
+      "the dispositions file has its schema, exactly the known fields and well-formed values": "67a660581ce729be4d3d698f9ce9d608d292dc832d025dceed927b07b3984214",
+      "a disposition expires when a listed file changes or is gone, and after 90 days": "26fe5560b588a27639d8a5cd5fa743248a57c87f11e49754f70dce99ba7c9d06",
+      "'not applicable' needs a committed human record; an AI-written entry can only say 'open: DI-n'": "e81a45c5eab03fe91761d3145e5d0633279d4b783891320489cbe11d45e37314",
+      "video-caption can only be 'open: DI-184' and color-contrast is never dispositioned": "a59d504255b7ccfcec4eb0ae1c0b4abe93c9c8aeae92d67ac0faa47986e1bb7f",
+      "the committed dispositions file holds only well-formed entries on existing files, each an open DI": "63cd6380721d1ef2d13d74761f10180ade4c6f6f9733651df2cdad4ba444f214",
+      "a color-contrast incomplete is judged on its computed contrast: 4.5:1, or 3:1 for large text": "6a608c72dfe75ea443a572b8593770b0cbc070a53ce609575ffb97f1c4085dad",
+      "gradients are sampled as contrast.integration samples them, and the worst sample decides": "59b2e8999b3e4d6d999633e1fcbe0318d269f07e5b5fc3fe448f64f0d8dae7de",
+      "a pseudo-element's tint is painted with its opacity over its element and counted where it is and where it is not": "d6a58708662f8c535edbe57ab815306b5d042254c5775d72444570903b96c33f",
+      "a named pair covers a whole compound of the target, and only for the problems it lists": "673b5bf5523409a1711b8d85c0e9428778e9b4d86c85460388d055c79acbfe2c",
+      "a node whose contrast cannot be computed fails unless a named pair covers it; a computed failure always fails": "ef093f79cc1b990cbc5948a5a05cd4ed2498177dc858fc79bd5133c4b9aeef49",
+      "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
+      "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "6336e3bcc13a025b9b0b292e561a9928651f95cfc37d2271b680c82e0b1ff2ba",
+      "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
+      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4"
     }
   },
   "removed_on_main": [],

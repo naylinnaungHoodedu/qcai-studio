@@ -508,11 +508,58 @@ export async function describeFocus(page) {
 
 // axe on the current document: the four WCAG tags, violations and incompletes only, and only what a record keeps
 // (rule, impact, tags, node targets); node html and messages never leave the page.
+// Plan C10 (PD-108; SC-11C-25): for each color-contrast incomplete, the computed sample judgeContrast composites (in
+// audit-lib.mjs): the node's text colour, size and weight, and the computed background of the node and of each ancestor
+// up to the root. Colours and sizes only, never page text.
 export async function runAxe(page) {
   await page.evaluate(AXE_SOURCE);
   return page.evaluate(async (tags) => {
     const result = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations", "incomplete"] });
-    const strip = (items) => items.map((item) => ({ id: item.id, impact: item.impact, tags: item.tags, nodes: item.nodes.map((node) => ({ target: node.target })) }));
+    const sampleOf = (target) => {
+      if (!Array.isArray(target) || target.length !== 1 || typeof target[0] !== "string") {
+        return { problem: "the node is inside a frame or a shadow root" };
+      }
+      const element = document.querySelector(target[0]);
+      if (!element) {
+        return { problem: "the node was not found again" };
+      }
+      const style = getComputedStyle(element);
+      const layers = [];
+      let opacity = 1;
+      let clippedText = false;
+      const painted = (style) => style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none";
+      for (let node = element; node; node = node.parentElement) {
+        const own = getComputedStyle(node);
+        opacity *= Number(own.opacity);
+        clippedText = clippedText || own.backgroundClip === "text" || own.webkitBackgroundClip === "text";
+        // A pseudo-element's background (a card's tint) paints above its element's own background and under the
+        // content: it is read here, above that background, with its opacity. A fixed one (the page's pattern overlays,
+        // body::before and ::after) is not, as in contrast.integration.
+        for (const which of ["::after", "::before"]) {
+          const pseudo = getComputedStyle(node, which);
+          if (pseudo.content !== "none" && pseudo.content !== "normal" && pseudo.display !== "none" && pseudo.position !== "fixed" && painted(pseudo)) {
+            layers.push({ backgroundColor: pseudo.backgroundColor, backgroundImage: pseudo.backgroundImage, opacity: Number(pseudo.opacity), pseudo: true });
+          }
+        }
+        if (painted(own)) {
+          layers.push({ backgroundColor: own.backgroundColor, backgroundImage: own.backgroundImage });
+        }
+      }
+      return {
+        color: style.webkitTextFillColor || style.color,
+        fontSize: Number.parseFloat(style.fontSize),
+        fontWeight: Number(style.fontWeight),
+        opacity,
+        clippedText,
+        layers,
+      };
+    };
+    const strip = (items) => items.map((item) => ({
+      id: item.id,
+      impact: item.impact,
+      tags: item.tags,
+      nodes: item.nodes.map((node) => (item.id === "color-contrast" ? { target: node.target, contrast: sampleOf(node.target) } : { target: node.target })),
+    }));
     return { version: window.axe.version, violations: strip(result.violations), incomplete: strip(result.incomplete) };
   }, [...AXE_TAGS]);
 }

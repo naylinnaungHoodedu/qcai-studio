@@ -356,7 +356,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  # Phase 11 (web quality): the browser audits of slice 11-C (design E8-E10), report-only until the gate commit. This
+  # Phase 11 (web quality): the browser audits of slice 11-C (design E8-E10), each a gate since plan C10. This
   # job is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend) and no job needs it. Each
   # part builds the frontend as the image ships it (the standalone server, with the public and static files copied as
   # the Dockerfile copies them) against a local API on a temporary SQLite file with development settings, and audits it
@@ -452,27 +452,28 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
           ENABLE_DEMO_AUTH: "false"
           NEXT_PUBLIC_ENABLE_DEMO_AUTH: "false"
-      # Phase 11 (web quality): the audits, each writing its JSON report into one directory. Report-only until the
-      # gate commit: a finding is recorded, and only a usage or start-up error fails the step.
-      - if: matrix.part == 'lab'
-        run: npm run test:lighthouse -- --mode=metrics --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      # Phase 11 (web quality): the audits, each writing its JSON report into one directory. Each is a gate (plan C10):
+      # a finding fails its step and the job. Each audit runs unless the run was cancelled, so every report is written
+      # even after an earlier audit failed.
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:lighthouse -- --mode=metrics --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
-      - if: matrix.part == 'lab'
-        run: npm run test:flow -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:flow -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
-      - if: matrix.part == 'lab'
-        run: npm run test:vitals -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:vitals -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
       # Phase 11 (web quality): the video status slot keeps one height in its three states at four widths and two root
       # font sizes, and no layout shift moves the video (plan C7).
-      - if: matrix.part == 'lab'
-        run: npm run test:layout -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:layout -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
-      - if: matrix.part == 'a11y'
-        run: npm run test:axe -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      - if: ${{ !cancelled() && matrix.part == 'a11y' }}
+        run: npm run test:axe -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
-      - if: matrix.part == 'a11y'
-        run: npm run test:keyboard -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci --report-only
+      - if: ${{ !cancelled() && matrix.part == 'a11y' }}
+        run: npm run test:keyboard -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
         working-directory: apps/frontend
       # Phase 11 (web quality): each report's sha256 in the log, then every report uploaded even when a step failed.
       - if: always()

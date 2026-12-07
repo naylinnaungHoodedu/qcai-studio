@@ -103,7 +103,8 @@ export const ACCESSIBILITY_TRACKED_FOLLOWUPS = [
 // scripts/run-lighthouse-audit.mjs, and LAB_METRIC_BUDGETS, LAB_RUNS and LAB_PRESETS to scripts/audit-lib.mjs.
 export const BROWSER_CHECKS_IN_CI = {
   job: "frontend-browser",
-  reportOnly: true,
+  // Plan C10: each check is a gate.
+  reportOnly: false,
   checks: [
     {
       script: "test:lighthouse",

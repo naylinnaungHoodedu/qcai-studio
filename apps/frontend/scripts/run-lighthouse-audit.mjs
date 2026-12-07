@@ -25,6 +25,7 @@ import {
   takeFlag,
   PRESETS,
   recordHeader,
+  replaceableRun,
   RUNS,
   sourceDigestOfCheckout,
   summarizeLighthouse,
@@ -149,11 +150,18 @@ async function main() {
         await opened.context.close().catch(() => undefined);
       }
       for (const preset of PRESETS) {
-        const result = { page, preset, rendered, runs: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
+        const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
         if (rendered.ok) {
-          for (let run = 0; run < RUNS; run += 1) {
+          // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced
+          // once; it stays in the record and the log. Every other run counts as it is.
+          for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
             const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories);
-            result.problems.push(...once.problems.map((problem) => `run ${run + 1}: ${problem}`));
+            if (replaceableRun(once.problems, result.replaced.length)) {
+              result.replaced.push({ run: attempt, problem: once.problems[0] });
+              console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
+              continue;
+            }
+            result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));
             if (once.run) {
               result.runs.push(once.run);
             }

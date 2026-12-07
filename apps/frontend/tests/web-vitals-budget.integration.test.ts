@@ -279,8 +279,10 @@ test("what /status says CI runs is the frontend-browser job's steps", () => {
   for (const line of runs) {
     assert.equal(line.trimEnd().endsWith(" --report-only"), BROWSER_CHECKS_IN_CI.reportOnly, line);
   }
+  // Plan C10: no step reports only, so the page says a finding fails the job.
+  assert.equal(BROWSER_CHECKS_IN_CI.reportOnly, false);
   const page = read("apps/frontend/src/app/status/page.tsx");
-  assert.match(page, /For now they report only: a finding is recorded in the job's reports and does not fail the job\./);
+  assert.match(page, /: "A finding fails the job\. The job is not a required check\."\}/);
 });
 
 test("the lab thresholds and budgets on /status are the runners' own", () => {

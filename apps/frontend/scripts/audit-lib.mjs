@@ -207,9 +207,228 @@ export function cellKey(cell) {
 
 const IMPACTS = ["critical", "serious", "moderate", "minor"];
 
-function pairFor(selector, contrastPairs) {
-  return contrastPairs.find((pair) => (pair.selectors ?? []).some((fragment) => selector.includes(fragment))) ?? null;
+// A pair covers a node when one of its selector fragments stands in the node's target as a whole compound or a whole
+// run of compounds (".is-selected" is not "select"), and, when the pair lists problems, only a node that cannot be
+// computed for one of them.
+function standsIn(selector, fragment) {
+  const before = (char) => char === undefined || /[\s>+~]/.test(char);
+  const after = (char) => char === undefined || /[\s>+~:.#[]/.test(char);
+  for (let at = selector.indexOf(fragment); fragment && at !== -1; at = selector.indexOf(fragment, at + 1)) {
+    if (before(selector[at - 1]) && after(selector[at + fragment.length])) {
+      return true;
+    }
+  }
+  return false;
 }
+
+function pairFor(selector, contrastPairs, problem = null) {
+  return contrastPairs.find((pair) => (pair.selectors ?? []).some((fragment) => standsIn(selector, fragment))
+    && (!Array.isArray(pair.problems) || pair.problems.includes(problem))) ?? null;
+}
+
+// --- Computed contrast of a color-contrast incomplete (plan C10; PD-108; SC-11C-25) -------------------------------------
+//
+// axe reports contrast on gradients and translucent layers as incomplete (F9). The body's own background is a gradient,
+// so almost every text node of the site is such an incomplete. For each one the runner reads, in the page, the node's
+// computed text colour, size and weight and the computed backgrounds of the node and each ancestor. judgeContrast then
+// composites them with the rule contrast.integration uses for the token pairs (plan C8):
+// - the page starts white (the canvas under a transparent root);
+// - a colour is painted over every sample of the surface below;
+// - a linear gradient is sampled at both stops and 50 points between, each sample over the darkest and the lightest
+//   sample below;
+// - a radial tint is counted both where it is (its first stop over the darkest and lightest samples below) and where
+//   it is not;
+// - a positioned pseudo-element's background (a card's tint) is painted with its opacity above its element's own
+//   background, and counted both where it is and where it is not; the fixed page overlays (body::before and ::after)
+//   are not counted, as in contrast.integration;
+// - the text, with its own alpha, is composited over each sample.
+// The node passes when the lowest ratio is at least 4.5:1, or 3:1 for large text (24 px, or 18.66 px at weight 700).
+// An image background, a conic or repeating gradient, text clipped to its background, a translucent ancestor or a
+// colour that does not parse cannot be computed: such a node fails unless a named pair covers it.
+
+export const TEXT_CONTRAST = 4.5;
+export const LARGE_TEXT_CONTRAST = 3;
+
+// The named pairs for nodes whose contrast cannot be computed: each name is a pair contrast.integration computes from
+// globals.css (its test checks every name here), its selectors are the compounds of the axe targets it covers, and its
+// problems are the only reasons it covers them for.
+export const CONTRAST_PAIRS = Object.freeze([
+  // The select chevron is an image layer in the field's right padding (contrast.integration checks where it sits).
+  Object.freeze({ name: "select text", selectors: Object.freeze(["select"]), problems: Object.freeze(["background layer url cannot be computed"]) }),
+]);
+
+export function parseCssColor(raw) {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (value === "transparent") {
+    return [0, 0, 0, 0];
+  }
+  let match = value.match(/^#([0-9a-f]{6})$/);
+  if (match) {
+    const hex = match[1];
+    return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), 1];
+  }
+  match = value.match(/^#([0-9a-f]{3})$/);
+  if (match) {
+    const [r, g, b] = [...match[1]].map((digit) => parseInt(digit + digit, 16));
+    return [r, g, b, 1];
+  }
+  match = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/)
+    ?? value.match(/^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)\s*)?\)$/);
+  if (match) {
+    return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 1 : Number(match[4])];
+  }
+  return null;
+}
+
+function splitTopLevel(value) {
+  const parts = [];
+  let depth = 0;
+  let current = "";
+  for (const char of value) {
+    if (char === "(") {
+      depth += 1;
+    }
+    if (char === ")") {
+      depth -= 1;
+    }
+    if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) {
+    parts.push(current.trim());
+  }
+  return parts;
+}
+
+function luminanceOf([r, g, b]) {
+  const linear = (channel) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+export function contrastRatio(a, b) {
+  const [high, low] = [luminanceOf(a), luminanceOf(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+function overColor([r, g, b, a], under) {
+  return [r * a + under[0] * (1 - a), g * a + under[1] * (1 - a), b * a + under[2] * (1 - a)];
+}
+
+function surfaceEnds(surface) {
+  const sorted = [...surface].sort((a, b) => luminanceOf(a) - luminanceOf(b));
+  return [sorted[0], sorted[sorted.length - 1]];
+}
+
+function gradientSamples(stops) {
+  if (stops.length === 1) {
+    return stops;
+  }
+  const samples = [];
+  for (let step = 0; step <= 51; step += 1) {
+    const position = (step / 51) * (stops.length - 1);
+    const segment = Math.min(Math.floor(position), stops.length - 2);
+    const t = position - segment;
+    samples.push([0, 1, 2, 3].map((index) => stops[segment][index] + (stops[segment + 1][index] - stops[segment][index]) * t));
+  }
+  return samples;
+}
+
+// Paints one element's computed background (its colour, then its image layers from the last to the first) over the
+// surface below. Returns the new surface, or a problem when it cannot be computed.
+function paintComputed(backgroundColor, backgroundImage, under, opacity = 1) {
+  let surface = under;
+  const fade = (stop) => [stop[0], stop[1], stop[2], stop[3] * opacity];
+  const parsed = parseCssColor(backgroundColor ?? "transparent");
+  if (!parsed) {
+    return { problem: `background colour ${backgroundColor} does not parse` };
+  }
+  const color = fade(parsed);
+  if (color[3] > 0) {
+    surface = surface.map((sample) => overColor(color, sample));
+  }
+  const image = String(backgroundImage ?? "none").trim();
+  const layers = image === "none" ? [] : splitTopLevel(image);
+  for (const layer of [...layers].reverse()) {
+    if (layer === "none") {
+      continue;
+    }
+    const gradient = layer.match(/^(linear|radial)-gradient\((.*)\)$/s);
+    if (!gradient) {
+      return { problem: `background layer ${layer.split("(")[0]} cannot be computed` };
+    }
+    const stops = splitTopLevel(gradient[2])
+      .map((stop) => stop.match(/^(rgba?\([^)]*\)|#[0-9a-f]{3,6}\b|transparent)/i))
+      .filter(Boolean)
+      .map((match) => parseCssColor(match[1]));
+    if (stops.length < 2 || stops.some((stop) => stop === null)) {
+      return { problem: `a ${gradient[1]} gradient without two parsable stops` };
+    }
+    stops.forEach((stop, index) => {
+      stops[index] = fade(stop);
+    });
+    if (gradient[1] === "radial") {
+      const tint = stops[0];
+      surface = [...surface, ...surfaceEnds(surface).map((sample) => overColor(tint, sample))];
+      continue;
+    }
+    const bases = surfaceEnds(surface);
+    surface = gradientSamples(stops).flatMap((sample) => bases.map((base) => overColor(sample, base)));
+  }
+  return { surface };
+}
+
+/**
+ * sample: { color, fontSize (px), fontWeight, opacity (the product up the chain), clippedText (background-clip: text),
+ * layers: [{ backgroundColor, backgroundImage, opacity?, pseudo? }] from the node to the root, or problem }.
+ * @returns {{ ok: boolean, ratio: number | null, need: number | null, darkest: number[] | null, lightest: number[] | null, problem: string | null }}
+ */
+export function judgeContrast(sample) {
+  const fail = (problem) => ({ ok: false, ratio: null, need: null, darkest: null, lightest: null, problem });
+  if (!sample || typeof sample !== "object") {
+    return fail("no computed sample");
+  }
+  if (sample.problem) {
+    return fail(String(sample.problem));
+  }
+  if (sample.clippedText) {
+    return fail("the text is clipped to its background");
+  }
+  if (!(sample.opacity === 1)) {
+    return fail(`an ancestor is translucent (opacity ${sample.opacity})`);
+  }
+  const foreground = parseCssColor(sample.color);
+  if (!foreground) {
+    return fail(`text colour ${sample.color} does not parse`);
+  }
+  let surface = [[255, 255, 255]];
+  for (const layer of [...(sample.layers ?? [])].reverse()) {
+    const opacity = layer.opacity === undefined ? 1 : Number(layer.opacity);
+    if (!(opacity >= 0 && opacity <= 1)) {
+      return fail(`a background layer has opacity ${layer.opacity}`);
+    }
+    const painted = paintComputed(layer.backgroundColor, layer.backgroundImage, surface, opacity);
+    if (painted.problem) {
+      return fail(painted.problem);
+    }
+    // A pseudo-element's layer may cover only part of its element: it is counted where it is and where it is not.
+    surface = layer.pseudo ? [...surface, ...painted.surface] : painted.surface;
+  }
+  const size = Number(sample.fontSize);
+  const weight = Number(sample.fontWeight);
+  const need = size >= 24 || (size >= 18.66 && weight >= 700) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
+  const ratio = Math.min(...surface.map((under) => contrastRatio(overColor(foreground, under), under)));
+  const [darkest, lightest] = surfaceEnds(surface).map((color) => color.map((channel) => Math.round(channel)));
+  return { ok: ratio >= need, ratio, need, darkest, lightest, problem: null };
+}
+
+const hexOf = (color) => `#${color.slice(0, 3).map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 
 // cells: [{ route, theme, viewport, state, rendered: { ok, problems }, violations: [axe result], incomplete: [axe result] }]
 // options: { expected: [cell keys' parts], dispositions: [{ rule, route, state }], contrastPairs: [{ name, selectors }] }
@@ -238,6 +457,8 @@ export function summarizeAxe(cells, options = {}) {
   const entries = [];
   const criticalIncompletes = [];
   const contrastIncompletes = [];
+  const contrast = { nodes: 0, computed: 0, named: 0, failed: 0 };
+  const computedPairs = new Map();
   for (const [key, cell] of audited) {
     for (const [kind, results] of [["violations", cell.violations ?? []], ["incomplete", cell.incomplete ?? []]]) {
       for (const result of results) {
@@ -258,13 +479,40 @@ export function summarizeAxe(cells, options = {}) {
           }
         }
         if (kind === "incomplete" && entry.rule === "color-contrast") {
-          for (const selector of entry.selectors) {
-            const pair = pairFor(selector, contrastPairs);
-            contrastIncompletes.push({ cell: key, selector, pair: pair?.name ?? null });
-            if (!pair) {
-              failures.push(`${key}: color-contrast incomplete at ${selector} maps to no token pair`);
+          // Plan C10: a node with a computed sample is judged on it; a computed failure fails whatever pair is named. A
+          // node that cannot be computed passes only when a named pair covers it.
+          (Array.isArray(result.nodes) ? result.nodes : []).forEach((node, index) => {
+            const selector = entry.selectors[index];
+            const judged = node?.contrast === undefined ? null : judgeContrast(node.contrast);
+            contrast.nodes += 1;
+            if (judged?.ok) {
+              contrast.computed += 1;
+              const pairKey = `${hexOf(parseCssColor(node.contrast.color))} on ${hexOf(judged.darkest)}..${hexOf(judged.lightest)} needs ${judged.need}`;
+              const found = computedPairs.get(pairKey);
+              if (found) {
+                found.nodes += 1;
+                found.ratio = Math.min(found.ratio, judged.ratio);
+              } else {
+                computedPairs.set(pairKey, { foreground: node.contrast.color, darkest: hexOf(judged.darkest), lightest: hexOf(judged.lightest),
+                  need: judged.need, ratio: judged.ratio, nodes: 1 });
+              }
+              return;
             }
-          }
+            const computedFailure = judged !== null && judged.problem === null;
+            const pair = computedFailure ? null : pairFor(selector, contrastPairs, judged?.problem ?? null);
+            contrastIncompletes.push({ cell: key, selector, pair: pair?.name ?? null, ratio: judged?.ratio ?? null, need: judged?.need ?? null,
+              problem: judged?.problem ?? (node?.contrast === undefined ? null : "no computed sample") });
+            if (pair) {
+              contrast.named += 1;
+            } else if (computedFailure) {
+              contrast.failed += 1;
+              failures.push(`${key}: color-contrast incomplete at ${selector} is ${Math.floor(judged.ratio * 100) / 100}:1 on its computed `
+                + `background (${hexOf(judged.darkest)} to ${hexOf(judged.lightest)}); it needs ${judged.need}:1`);
+            } else {
+              contrast.failed += 1;
+              failures.push(`${key}: color-contrast incomplete at ${selector} maps to no token pair${judged ? ` (${judged.problem})` : ""}`);
+            }
+          });
         }
       }
     }
@@ -278,8 +526,189 @@ export function summarizeAxe(cells, options = {}) {
     serious,
     criticalIncompletes,
     contrastIncompletes,
+    // Every computed pair the passing nodes showed: text colour, the darkest and lightest background sample, the bound
+    // and the lowest ratio, lowest first.
+    contrast: { ...contrast, pairs: [...computedPairs.values()].sort((left, right) => left.ratio - right.ratio) },
     entries,
   };
+}
+
+// The critical incompletes whose disposition is open (an "open: DI-n" entry): a disposition lets the gate pass, but it is
+// not a resolution, so the runner prints these and the record keeps them as open critical-severity items (plan C10).
+export function openCriticalItems(summary) {
+  const items = [];
+  for (const incomplete of summary?.criticalIncompletes ?? []) {
+    const reason = incomplete.disposition?.reason;
+    if (typeof reason !== "string" || !reason.startsWith("open: ")) {
+      continue;
+    }
+    const route = incomplete.cell.split(" | ")[0];
+    const state = incomplete.cell.split(" | ")[3];
+    const found = items.find((item) => item.rule === incomplete.rule && item.route === route && item.state === state && item.reason === reason);
+    if (found) {
+      found.cells += 1;
+    } else {
+      items.push({ rule: incomplete.rule, route, state, reason, cells: 1 });
+    }
+  }
+  return items;
+}
+
+// --- Dispositions of critical incompletes (plan C10; PD-108, DI-184, DI-187) --------------------------------------------
+
+export const DISPOSITIONS_PATH = "docs/accessibility/dispositions_v1.json";
+export const DISPOSITIONS_SCHEMA = "qcai.accessibility.dispositions.v1";
+export const DISPOSITION_MAX_AGE_DAYS = 90;
+export const MANUAL_RECORD_DIR = "docs/accessibility/manual/";
+export const MANUAL_TEMPLATE = `${MANUAL_RECORD_DIR}TEMPLATE.md`;
+// human_record is the one optional field: the committed human record a "not applicable" decision rests on.
+export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "reason", "reviewer_role", "date", "audited_commit", "files", "human_record"]);
+// A rule whose only allowed disposition is fixed: no caption track is a candidate critical gap (plan F10) that only the
+// owner can close (captions supplied, or a written severity ruling).
+export const FIXED_DISPOSITIONS = Object.freeze({ "video-caption": "open: DI-184" });
+// Contrast incompletes are never dispositioned: each maps to a token pair that contrast.integration computes, or fails.
+export const NEVER_DISPOSITIONED = Object.freeze(["color-contrast"]);
+const OPEN_REASON = /^open: DI-[1-9][0-9]*$/;
+const NOT_APPLICABLE_REASON = /^not applicable: \S/;
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const COMMIT_HEX = /^[0-9a-f]{40}$/;
+
+function dayNumber(value) {
+  const match = ISO_DAY.exec(String(value));
+  if (!match) {
+    return null;
+  }
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const time = Date.UTC(year, month - 1, day);
+  const back = new Date(time);
+  if (back.getUTCFullYear() !== year || back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day) {
+    return null;
+  }
+  return time / 86_400_000;
+}
+
+function validRecord(record, manualRecords) {
+  return typeof record === "string" && record.startsWith(MANUAL_RECORD_DIR) && record !== MANUAL_TEMPLATE
+    && Boolean(manualRecords?.has(record));
+}
+
+/**
+ * Checks the dispositions file against the checkout and the clock. Only live entries reach summarizeAxe; every problem
+ * fails the gate.
+ * - doc: the parsed file.
+ * - today: the UTC day of the run, YYYY-MM-DD.
+ * - digests: path -> fileSha256 of the checkout's file (absent when the file is gone).
+ * - manualRecords: the committed human records (plan C12).
+ * - cells: the expected axe cells; a disposition names one audited route and state.
+ * A disposition expires when one of its files changes or is gone, or more than DISPOSITION_MAX_AGE_DAYS after its date.
+ * An AI-written entry can only say "open: DI-n"; "not applicable: <why>" needs a committed human record.
+ * @returns {{ live: any[], problems: { kind: string, entry: number | null, message: string }[] }}
+ */
+export function checkDispositions(doc, { today, digests, manualRecords, cells }) {
+  const todayNumber = dayNumber(today);
+  if (todayNumber === null) {
+    throw new Error(`today must be YYYY-MM-DD; got ${today}`);
+  }
+  const problems = [];
+  const live = [];
+  if (!doc || typeof doc !== "object" || doc.schema !== DISPOSITIONS_SCHEMA || !Array.isArray(doc.dispositions)) {
+    problems.push({ kind: "schema", entry: null, message: `${DISPOSITIONS_PATH}: needs schema ${DISPOSITIONS_SCHEMA} and a dispositions list` });
+    return { live, problems };
+  }
+  const audited = new Set((cells ?? []).map((cell) => `${cell.route} | ${cell.state}`));
+  const seen = new Set();
+  doc.dispositions.forEach((item, index) => {
+    const label = `${DISPOSITIONS_PATH} entry ${index + 1} (${item?.rule} on ${item?.route} | ${item?.state})`;
+    const refuse = (kind, message) => problems.push({ kind, entry: index, message: `${label}: ${message}` });
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      refuse("field", "not an object");
+      return;
+    }
+    const unknown = Object.keys(item).filter((key) => !DISPOSITION_FIELDS.includes(key));
+    const missing = DISPOSITION_FIELDS.filter((key) => key !== "human_record" && !(key in item));
+    if (unknown.length || missing.length) {
+      refuse("field", [unknown.length ? `unknown ${unknown.join(", ")}` : "", missing.length ? `missing ${missing.join(", ")}` : ""].filter(Boolean).join("; "));
+      return;
+    }
+    const malformed = [];
+    for (const key of ["rule", "route", "state", "reason"]) {
+      if (typeof item[key] !== "string" || !item[key].trim()) {
+        malformed.push(`${key} must be a non-empty string`);
+      }
+    }
+    if (typeof item.reviewer_role !== "string" || !item.reviewer_role.trim() || item.reviewer_role.length > 80 || item.reviewer_role.includes("@")) {
+      malformed.push("reviewer_role must be a role of 1 to 80 characters, never a name or an address");
+    }
+    if (!COMMIT_HEX.test(String(item.audited_commit))) {
+      malformed.push("audited_commit must be a 40-hex commit");
+    }
+    const day = dayNumber(item.date);
+    if (day === null) {
+      malformed.push("date must be a real YYYY-MM-DD day");
+    } else if (day > todayNumber) {
+      malformed.push(`date ${item.date} is after the run's day ${today}`);
+    }
+    const files = Array.isArray(item.files) ? item.files : [];
+    if (!files.length || !files.every((listed) => listed && typeof listed === "object" && Object.keys(listed).length === 2
+        && typeof listed.path === "string" && listed.path.length > 0 && SHA256_HEX.test(String(listed.sha256)))) {
+      malformed.push("files must list each source file the decision rests on as { path, sha256 }");
+    }
+    if (malformed.length) {
+      refuse("field", malformed.join("; "));
+      return;
+    }
+    const key = `${item.rule} | ${item.route} | ${item.state}`;
+    if (seen.has(key)) {
+      refuse("duplicate", "a second decision for the same rule, route and state");
+      return;
+    }
+    seen.add(key);
+    if (!audited.has(`${item.route} | ${item.state}`)) {
+      refuse("cell", `${item.route} | ${item.state} is not an audited route and state`);
+      return;
+    }
+    if (NEVER_DISPOSITIONED.includes(item.rule)) {
+      refuse("rule", `${item.rule} incompletes are never dispositioned: each maps to a token pair or fails (PD-108)`);
+      return;
+    }
+    const fixed = FIXED_DISPOSITIONS[item.rule];
+    if (fixed !== undefined) {
+      if (item.reason !== fixed) {
+        refuse("reason", `${item.rule} can only be "${fixed}"`);
+        return;
+      }
+    } else if (NOT_APPLICABLE_REASON.test(item.reason)) {
+      if (!validRecord(item.human_record, manualRecords)) {
+        refuse("record", `"not applicable" needs a committed human record under ${MANUAL_RECORD_DIR}, not the template (DI-187)`);
+        return;
+      }
+    } else if (!OPEN_REASON.test(item.reason)) {
+      refuse("reason", 'the reason must be "open: DI-n", or "not applicable: <why>" with a human record');
+      return;
+    }
+    if ("human_record" in item && !validRecord(item.human_record, manualRecords)) {
+      refuse("record", `human_record ${item.human_record} is not a committed human record`);
+      return;
+    }
+    if (todayNumber - day > DISPOSITION_MAX_AGE_DAYS) {
+      refuse("expired-age", `decided ${item.date}, more than ${DISPOSITION_MAX_AGE_DAYS} days before ${today}`);
+      return;
+    }
+    const before = problems.length;
+    for (const listed of files) {
+      const current = digests?.get(listed.path);
+      if (typeof current !== "string") {
+        refuse("missing-file", `${listed.path} is not in the checkout`);
+      } else if (current !== listed.sha256) {
+        refuse("expired-file", `${listed.path} changed since the decision`);
+      }
+    }
+    if (problems.length === before) {
+      live.push({ ...item });
+    }
+  });
+  return { live, problems };
 }
 
 // The informational source digest (PD-111; plan 11C-CR-05): the paths the page and the audits rest on, read from
@@ -307,15 +736,18 @@ function isBinary(path, bytes) {
   return BINARY_SUFFIXES.test(path) || bytes.subarray(0, 8000).includes(0);
 }
 
+// The sha256 of one file as the digest and the dispositions see it: text with CRLF turned into LF, binary as it is.
+export function fileSha256(path, bytes) {
+  const buffer = Buffer.from(bytes);
+  const content = isBinary(path, buffer) ? buffer : Buffer.from(buffer.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
+  return createHash("sha256").update(content).digest("hex");
+}
+
 // entries: [{ path, bytes }]. Sorted by path; each line is the path and the sha256 of its (normalised) bytes.
 export function sourceDigest(entries) {
   const lines = [...entries]
     .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
-    .map(({ path, bytes }) => {
-      const buffer = Buffer.from(bytes);
-      const content = isBinary(path, buffer) ? buffer : Buffer.from(buffer.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
-      return `${path}\t${createHash("sha256").update(content).digest("hex")}\n`;
-    });
+    .map(({ path, bytes }) => `${path}\t${fileSha256(path, bytes)}\n`);
   return createHash("sha256").update(lines.join("")).digest("hex");
 }
 
@@ -326,6 +758,28 @@ export function sourceDigestOfCheckout(repoRoot) {
     .split("\0")
     .filter((path) => path && inDigestScope(path));
   return sourceDigest(listed.map((path) => ({ path, bytes: readFileSync(join(repoRoot, path)) })));
+}
+
+// The dispositions file checked against the checkout and the run's UTC day (runner side; reads files and calls git, no
+// network). Only tracked files count, so an untracked copy can neither keep a decision alive nor stand in for a human
+// record. A missing or unreadable file is a schema problem: the gate fails rather than run without it.
+export function dispositionsOfCheckout(repoRoot, { cells, today = new Date().toISOString().slice(0, 10) }) {
+  let doc = null;
+  try {
+    doc = JSON.parse(readFileSync(join(repoRoot, DISPOSITIONS_PATH), "utf8"));
+  } catch {
+    doc = null;
+  }
+  const tracked = (paths) => (paths.length
+    ? execFileSync("git", ["ls-files", "-z", "--", ...paths], { cwd: repoRoot }).toString("utf8").split("\0").filter(Boolean)
+    : []);
+  const listed = Array.isArray(doc?.dispositions)
+    ? [...new Set(doc.dispositions.flatMap((item) => (Array.isArray(item?.files) ? item.files.map((file) => file?.path) : []))
+      .filter((path) => typeof path === "string" && path.length > 0 && !path.startsWith("/") && !path.split("/").includes("..")))]
+    : [];
+  const digests = new Map(tracked(listed).map((path) => [path, fileSha256(path, readFileSync(join(repoRoot, path)))]));
+  const manualRecords = new Set(tracked([MANUAL_RECORD_DIR]).filter((path) => path !== MANUAL_TEMPLATE));
+  return { today, ...checkDispositions(doc, { today, digests, manualRecords, cells }) };
 }
 
 // --- Runner support (plan C2) ------------------------------------------------------------------------------------------
@@ -461,6 +915,18 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
     sourceDigestNote: "informational only; it never decides a page state",
     notAudited: [...(notAudited ?? [])],
   };
+}
+
+// Plan C10 (finding 9; risk K1): a Lighthouse run that ends in a runtime error alone (NO_NAVSTART, seen in 2 to 4 of 42
+// runs on CI runners and in none of 40 local runs) gives no measurement, so it is not a result of the page. One more run
+// replaces it, once per page and preset; the replaced run is printed and kept in the record. A run with a measurement is
+// never replaced, so no metric failure is retried; a second runtime error, or a runtime error beside any other problem,
+// is a failure.
+export const RUNTIME_ERROR_REPLACEMENTS = 1;
+
+export function replaceableRun(problems, replacedSoFar) {
+  return replacedSoFar < RUNTIME_ERROR_REPLACEMENTS && Array.isArray(problems) && problems.length === 1
+    && /^runtime error [A-Z_]+$/.test(String(problems[0]));
 }
 
 // The Lighthouse lab summary: every lab page on both presets with exactly three runs; per page and preset, the median

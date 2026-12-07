@@ -4,8 +4,11 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { CONTRAST_PAIRS } from "../scripts/audit-lib.mjs";
+
 // Phase 11 slice 11-C (plan C8; F5, F6, F7, F9; PD-108): the contrast of the tutor chat, the focus rings, the skip link
-// and the builder nodes, computed from globals.css. axe reports contrast on gradients and translucent layers as
+// and the builder nodes, computed from globals.css. Plan C10 adds the select field's text (the one pair CONTRAST_PAIRS
+// names for the axe gate) and the colours the computed contrast gate changed, on the surfaces it measured. axe reports contrast on gradients and translucent layers as
 // incomplete, never as a violation (F9), so this test is the gate for those pairs: text at least 4.5:1, a focus ring or
 // an icon at least 3:1. Every surface is composited from the CSS backgrounds down to the page: a gradient is sampled at
 // both stops and 50 points between, each sample composited on both ends of the surface below (its darkest and lightest
@@ -331,6 +334,67 @@ function evaluate(css: string, theme: Theme): Map<string, PairResult> {
   record("ring: page card", 3, pageRing, card, "no page ring");
   record("ring: builder slot", 3, ringOf(".builder-slot:focus-visible", []), background(".builder-slot", page), "no builder slot ring");
   record("skip link", 4.5, colorOf([".skip-link", "body"], []), skipLink, "no colour for the skip link");
+  // A select field's text (plan C10, SC-11C-25). Its chevron is an image layer, so neither axe nor the axe runner can
+  // compute the text's background in the page; the chevron sits in the field's right padding, never under the text.
+  // The field is the select rule's colour under its gradient (the light theme's field rule replaces both with its own
+  // background), over the page and over a card. CONTRAST_PAIRS names this pair for that one problem.
+  const lightField = theme === "light" ? declsOf(rules, `${LIGHT} select`, "dark").get("background") : undefined;
+  const select = declsOf(rules, "select", "dark");
+  let fieldLayers: string;
+  if (lightField) {
+    fieldLayers = lightField;
+  } else {
+    const shorthand = select.get("background");
+    const image = select.get("background-image");
+    assert.ok(shorthand && image, "the select field's background and image");
+    const layers = splitTopLevel(image);
+    const chevrons = layers.filter((layer) => layer.startsWith("url("));
+    assert.equal(chevrons.length, 1, "one chevron image");
+    const position = splitTopLevel(select.get("background-position") ?? "")[layers.indexOf(chevrons[0])] ?? "";
+    const size = splitTopLevel(select.get("background-size") ?? "")[layers.indexOf(chevrons[0])] ?? "";
+    const offset = position.match(/^right (\d+)px center$/);
+    const width = size.match(/^(\d+)px \d+px$/);
+    const padding = (select.get("padding-right") ?? "").match(/^(\d+)px$/);
+    assert.ok(offset && width && padding && Number(offset[1]) + Number(width[1]) <= Number(padding[1]), "the chevron sits in the right padding");
+    fieldLayers = [...layers.filter((layer) => !layer.startsWith("url(")), splitTopLevel(shorthand).at(-1)].join(", ");
+  }
+  const selectField = [...paint(fieldLayers, page), ...paint(fieldLayers, card)];
+  record("select text", 4.5, colorOf(theme === "light" ? [`${LIGHT} select`, "select"] : ["select"], []), selectField, "no colour for the select text");
+  // Plan C10 (the computed contrast gate): the colours it changed, on the surfaces where the gate measured them.
+  const resolved = (selector: string, under: Surface): Surface => {
+    const value = declsOf(rules, selector, theme).get("background");
+    assert.ok(value, `a background for ${selector} (${theme})`);
+    return paint(resolveVars(value, tokens(rules, theme)), under);
+  };
+  const hero = background(".hero", page);
+  record("primary button text", 4.5, colorOf([".primary-button"], []), resolved(".primary-button", page), "no colour for the primary button");
+  record("hero text on the hero", 4.5, colorOf([".hero-text", "body"], []), hero, "no colour for the hero text");
+  record("breadcrumb link on the hero", 4.5, colorOf([".breadcrumb-list a"], []), hero, "no colour for the breadcrumb link");
+  record("eyebrow on the hero", 4.5, colorOf([".eyebrow"], []), hero, "no colour for the eyebrow");
+  record("eyebrow on the emphasis card", 4.5, colorOf([".eyebrow"], []), background(".emphasis-card", hero), "no colour for the eyebrow");
+  record("muted text on the emphasis card", 4.5, colorOf([".muted"], []), background(".emphasis-card", hero), "no colour for muted text");
+  // A button does not inherit the page's text colour: the scenario card names its own.
+  record("builder scenario card text", 4.5, colorOf([".builder-scenario-card"], []), background(".builder-scenario-card", card), "the scenario card names no text colour");
+  // The arena's name field keeps the shared field background (its own white one held the dark theme's light text).
+  const fieldRule = 'input:not([type="range"])';
+  const arenaField = declsOf(rules, ".arena-name-field input", theme).get("background")
+    ?? (theme === "light" ? declsOf(rules, `${LIGHT} ${fieldRule}`, "dark").get("background") : undefined)
+    ?? declsOf(rules, fieldRule, "dark").get("background");
+  assert.ok(arenaField, "a background for the arena name field");
+  record("arena name field text", 4.5, colorOf(theme === "light" ? [`${LIGHT} ${fieldRule}`, fieldRule] : [fieldRule], []), paint(arenaField, card), "no colour for the field text");
+  // Surfaces that stayed dark in the light theme under its dark ink, with the page's text colour.
+  const ink = colorOf(["body"], []);
+  for (const selector of [".academy-subject-card", ".academy-simulation-card", ".simulation-sidebar-link", ".simulation-nav-link", ".activity-bar-card"]) {
+    record(`page text on ${selector}`, 4.5, ink, background(selector, page), "no page text colour");
+  }
+  // Pills, badges and labels whose text was set for the dark theme.
+  record("score pill", 4.5, colorOf([".score-pill"], []), background(".score-pill", card), "no colour for the score pill");
+  record("audit badge", 4.5, colorOf([".audit-badge"], []), background(".audit-badge", card), "no colour for the audit badge");
+  record("module card number", 4.5, colorOf([".module-card-number"], []), background(".module-card-number", card), "no colour for the module number");
+  record("account form label", 4.5, colorOf([".account-form label span"], []), card, "no colour for the form label");
+  record("lab status note", 4.5, colorOf([".simulation-status-copy"], []), background(".simulation-status-copy", card), "no colour for the status note");
+  record("muted text on the error banner", 4.5, colorOf([".panel p"], []), background(".error-banner", hero), "no colour for panel text");
+  record("muted text on the success banner", 4.5, colorOf([".panel p"], []), background(".success-banner", hero), "no colour for panel text");
   return results;
 }
 
@@ -339,7 +403,7 @@ function failures(results: Map<string, PairResult>, theme: Theme): string[] {
     .map(([name, result]) => `${theme} ${name}: ${result.ratio === null ? result.problem : result.ratio.toFixed(2)} (needs ${result.need})`);
 }
 
-test("every chat, ring and skip-link pair meets its contrast in both themes", () => {
+test("every computed pair (chat, rings, skip link, select field, the plan C10 colours) meets its contrast in both themes", () => {
   for (const theme of ["dark", "light"] as Theme[]) {
     const results = evaluate(CSS, theme);
     assert.ok(results.size >= 30, `${theme}: every pair is computed`);
@@ -412,6 +476,18 @@ test("the control: the same code on the base values fails on every pair the plan
     const failed = failures(evaluate(base, theme), theme);
     for (const name of BASE_FAILING[theme]) {
       assert.ok(failed.some((line) => line.startsWith(`${theme} ${name}: `)), `${theme} ${name} fails on the base values`);
+    }
+  }
+});
+
+test("every named pair the axe gate uses is computed here, for the one problem it covers", () => {
+  assert.ok(CONTRAST_PAIRS.length >= 1);
+  for (const theme of ["dark", "light"] as Theme[]) {
+    const results = evaluate(CSS, theme);
+    for (const pair of CONTRAST_PAIRS) {
+      const result = results.get(pair.name);
+      assert.ok(result && result.ratio !== null && result.ratio >= result.need, `${theme} ${pair.name}`);
+      assert.ok(Array.isArray(pair.problems) && pair.problems.length >= 1, `${pair.name} lists the problems it covers`);
     }
   }
 });

@@ -1,7 +1,9 @@
 :root {
   --canvas: #050915;
   --ink: #f2f7ff;
-  --muted: #95acd1;
+  /* Plan C10 (computed contrast): #95acd1 was 3.68:1 on the module cards' tinted corners and 4.11:1 on the heroes'
+     tints; #adc2e2 is at least 4.7:1 on both. The chat keeps #95acd1 (--chat-muted). */
+  --muted: #adc2e2;
   --surface: rgba(8, 17, 35, 0.78);
   --surface-strong: rgba(10, 21, 43, 0.94);
   --line: rgba(88, 137, 255, 0.24);
@@ -49,6 +51,11 @@
   --focus-ring: #1bd4ff;
   --success: #24b765;
   --danger: #ff6086;
+  /* Plan C10 (computed contrast): link text in the accent-deep hue. #7a6cff was 2.44:1 on the heroes' tints. */
+  --accent-deep-text: #bdb5ff;
+  /* Plan C10 (computed contrast): text on the accent gradient. White was 1.76:1 on #1bd4ff; the dark canvas colour is
+     at least 5.1:1 on both stops. The light theme's darker accents keep white (at least 5.7:1). */
+  --on-accent: #050915;
   /* The tutor chat stays dark in both themes, so it has its own theme-independent tokens (plan C8, F5). No light-theme
      block redefines them, and no light-theme block redefines --ink for the chat. */
   --chat-ink: #f2f7ff;
@@ -881,7 +888,7 @@ select option:focus {
 }
 
 .breadcrumb-list a {
-  color: var(--accent-deep);
+  color: var(--accent-deep-text);
 }
 
 .reference-item {
@@ -949,7 +956,7 @@ select option:focus {
 
 .primary-button {
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-deep) 100%);
-  color: #ffffff;
+  color: var(--on-accent);
   padding: 12px 18px;
   box-shadow: 0 14px 36px rgba(18, 111, 255, 0.28);
 }
@@ -1422,7 +1429,9 @@ select option:focus {
 }
 
 .emphasis-card {
-  background: linear-gradient(180deg, rgba(27, 212, 255, 0.12), rgba(10, 20, 40, 0.94));
+  /* Plan C10 (computed contrast): an opaque base, so the page's and the hero's tints no longer add up under the
+     card's own (its muted text was 2.39:1 on #1d6ea1). */
+  background: linear-gradient(180deg, rgba(27, 212, 255, 0.12), rgba(10, 20, 40, 0.94)), #0a1428;
   border-color: rgba(27, 212, 255, 0.26);
 }
 
@@ -1473,11 +1482,21 @@ select option:focus {
   grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
 }
 
+/* Plan C10 (keyboard walk, finding 2): a sticky sidebar taller than the viewport kept its last links below the window,
+   and Tab moved focus there without bringing them into view. The sidebar now scrolls inside its own height, so the
+   browser scrolls a focused link into view. The 6 px padding, taken back by the margin, keeps the focus ring (3 px with
+   a 3 px offset) inside the scrolling box, which would otherwise clip it. */
 .simulation-sidebar {
   position: sticky;
-  top: 108px;
+  top: 102px;
   display: grid;
+  align-content: start;
   gap: 16px;
+  max-height: calc(100dvh - 116px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  margin: -6px;
 }
 
 .simulation-sidebar-card,
@@ -1946,7 +1965,9 @@ select option:focus {
   height: 56px;
   border-radius: 18px;
   border: 1px solid var(--academy-accent-strong);
-  background: linear-gradient(135deg, var(--academy-accent), rgba(255, 255, 255, 0.18));
+  /* Plan C10: the accent is the base and the sheen lies over it (the sheen was translucent white over the dark card,
+     #31353f under this text, 1.54:1). */
+  background: linear-gradient(135deg, transparent, rgba(255, 255, 255, 0.18)), var(--academy-accent);
   color: #07111e;
   font-size: 0.9rem;
   font-weight: 700;
@@ -1979,8 +2000,10 @@ select option:focus {
   padding: 12px 18px;
   border-radius: 999px;
   border: 1px solid var(--academy-accent-strong);
-  background: linear-gradient(135deg, var(--academy-accent), rgba(255, 255, 255, 0.16));
-  color: #f7fbff;
+  /* Plan C10: as on the preview icon, the accent is the base under the sheen, and the text is dark (#f7fbff was
+     1.57:1 on #63d8ff). */
+  background: linear-gradient(135deg, transparent, rgba(255, 255, 255, 0.16)), var(--academy-accent);
+  color: #07111e;
   text-decoration: none;
   box-shadow: 0 14px 28px rgba(0, 0, 0, 0.24);
   transition:
@@ -2367,11 +2390,11 @@ button.transcript-segment {
   max-width: 360px;
 }
 
+/* Plan C10: the field keeps the shared field background; its white one held the dark theme's light text (1.10:1). */
 .arena-name-field input {
   border-radius: 14px;
   border: 1px solid var(--line);
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.92);
 }
 
 .arena-scoreboard {
@@ -2493,6 +2516,8 @@ button:disabled,
   border-radius: 18px;
   border: 1px solid rgba(88, 137, 255, 0.18);
   background: linear-gradient(180deg, rgba(10, 20, 40, 0.92), rgba(7, 13, 27, 0.96));
+  /* Plan C10: a button does not inherit the page's text colour; its text was black on the dark card (1.08:1). */
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -3378,6 +3403,8 @@ button:disabled,
 
   .simulation-sidebar {
     position: static;
+    max-height: none;
+    overflow: visible;
   }
 
   .audience-grid {
@@ -3673,7 +3700,8 @@ button:disabled,
   --accent: #0a6f8f;
   --accent-deep: #5a4fd6;
   --accent-soft: rgba(11, 143, 184, 0.12);
-  --warm: #0b6e8c;
+  /* Plan C10 (computed contrast): #0b6e8c was 4.32:1 on the heroes' tints (#c8e1fc); #095f78 is 5.36:1 there. */
+  --warm: #095f78;
   --shadow:
     0 1px 2px rgba(16, 42, 90, 0.08),
     0 18px 44px rgba(16, 42, 90, 0.12),
@@ -3683,6 +3711,9 @@ button:disabled,
   --text-muted: var(--muted);
   --border: var(--line);
   --focus-ring: #0a6f8f;
+  --on-accent: #ffffff;
+  /* #5a4fd6 was 4.44:1 on the heroes' tints; #4a3fc0 is 5.66:1. */
+  --accent-deep-text: #4a3fc0;
 }
 
 :root[data-theme="light"] body {
@@ -3765,7 +3796,8 @@ button:disabled,
 }
 
 :root[data-theme="light"] .emphasis-card {
-  background: linear-gradient(180deg, rgba(11, 143, 184, 0.12), #ffffff);
+  /* Plan C10: an opaque base, as in the dark theme (the eyebrow was 3.44:1 on the tints that added up under it). */
+  background: linear-gradient(180deg, rgba(11, 143, 184, 0.12), #ffffff), #ffffff;
   border-color: rgba(11, 143, 184, 0.28);
 }
 
@@ -3815,7 +3847,7 @@ button:disabled,
    rest of the chat changed in production. The values are the dark :root tokens. */
 :root[data-theme="light"] .assistant-panel .assistant-evidence-panel {
   --ink: #f2f7ff;
-  --muted: #95acd1;
+  --muted: #adc2e2;
   --line: rgba(88, 137, 255, 0.24);
   --accent: #1bd4ff;
   --accent-deep: #7a6cff;
@@ -3878,4 +3910,101 @@ button:disabled,
 :root[data-theme="light"] .simulation-lab-panel {
   background: #f5f8ff;
   border-color: var(--line);
+}
+
+/* Plan C10 (PD-108; the computed contrast gate, SC-11C-25): these surfaces kept their dark backgrounds in the light
+   theme under its dark ink (about 1:1), or kept text colours set for the dark theme on light surfaces. They take the
+   light surfaces of the studios above, and the pills, badges, banners and labels take light-theme colours. */
+:root[data-theme="light"] .project-hero,
+:root[data-theme="light"] .simulation-subject-hero,
+:root[data-theme="light"] .academy-subject-hero,
+:root[data-theme="light"] .onboarding-banner {
+  background:
+    radial-gradient(circle at top left, rgba(27, 212, 255, 0.12), transparent 30%),
+    radial-gradient(circle at 80% 6%, rgba(122, 108, 255, 0.12), transparent 26%),
+    linear-gradient(180deg, #ffffff, #eef3fb);
+}
+
+:root[data-theme="light"] .simulation-sidebar-button,
+:root[data-theme="light"] .simulation-sidebar-link,
+:root[data-theme="light"] .simulation-nav-link,
+:root[data-theme="light"] .activity-bar-card,
+:root[data-theme="light"] .simulation-table-row,
+:root[data-theme="light"] .site-subnav {
+  background: linear-gradient(180deg, #ffffff, #eef3fb);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .simulation-sidebar-button:hover,
+:root[data-theme="light"] .simulation-sidebar-link:hover,
+:root[data-theme="light"] .simulation-nav-link:hover,
+:root[data-theme="light"] .simulation-sidebar-button.is-active,
+:root[data-theme="light"] .simulation-sidebar-link.is-active,
+:root[data-theme="light"] .simulation-nav-link.is-active {
+  background: linear-gradient(135deg, #e4f6fd, #ecebff);
+  border-color: rgba(11, 143, 184, 0.4);
+}
+
+/* The academy cards keep their accent borders. */
+:root[data-theme="light"] .academy-subject-card,
+:root[data-theme="light"] .academy-simulation-card,
+:root[data-theme="light"] .academy-simulation-preview,
+:root[data-theme="light"] .academy-lab-shell {
+  background: linear-gradient(180deg, #ffffff, #eef3fb);
+}
+
+:root[data-theme="light"] .activity-bar-track,
+:root[data-theme="light"] .simulation-bar-track {
+  background: linear-gradient(180deg, rgba(11, 143, 184, 0.1), #e6edf9);
+}
+
+/* The banners have an opaque base, so the tints below do not add up under them (muted text was 4.39:1). */
+:root[data-theme="light"] .success-banner {
+  background: linear-gradient(135deg, rgba(18, 124, 133, 0.1), #ffffff), #ffffff;
+  color: #0b5a52;
+}
+
+:root[data-theme="light"] .error-banner {
+  background: linear-gradient(135deg, rgba(196, 34, 84, 0.1), #ffffff), #ffffff;
+  color: #8c1d40;
+}
+
+:root[data-theme="light"] .simulation-callout,
+:root[data-theme="light"] .simulation-warning {
+  color: #8c1d40;
+}
+
+:root[data-theme="light"] .simulation-emphasis {
+  color: #3f32a8;
+}
+
+:root[data-theme="light"] .audit-badge {
+  background: #eef3fb;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-theme="light"] .score-pill {
+  background: rgba(11, 143, 184, 0.12);
+  color: var(--ink);
+}
+
+:root[data-theme="light"] .module-level-pill {
+  color: var(--ink);
+}
+
+:root[data-theme="light"] .module-card-number {
+  background: linear-gradient(180deg, rgba(80, 84, 138, 0.12), rgba(54, 41, 88, 0.08));
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-theme="light"] .account-form label span {
+  color: var(--ink);
+}
+
+/* The lab's status and success notes kept their dark-theme text (#ddfbff) on the light tint (1.04:1). */
+:root[data-theme="light"] .simulation-status-copy,
+:root[data-theme="light"] .simulation-success {
+  color: var(--ink);
 }

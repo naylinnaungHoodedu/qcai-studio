@@ -2,8 +2,9 @@
 
 The job builds the frontend as the image ships it, starts it and a local API, and runs the six browser runners of
 apps/frontend/scripts (Lighthouse metrics, the user flow, the web-vitals check (plan C4) and the layout check (plan
-C7); axe and the scripted keyboard walk) in two matrix parts. It is not a required check. These tests read the workflow and the runner sources only: no workflow runs, no browser starts and
-no network is used.
+C7); axe and the scripted keyboard walk) in two matrix parts. Since plan C10 every audit gates its step; the job is
+not a required check (DI-188). These tests read the workflow and the runner sources only: no workflow runs, no
+browser starts and no network is used.
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ AUDIT_LIMITS = {
     "SUPPORT_REQUEST_RATE_LIMIT": "1000/minute",
 }
 RESOLVER_RULE = "--host-resolver-rules=MAP qantumlearn.academy ~NOTFOUND, MAP *.qantumlearn.academy ~NOTFOUND"
+# Plan C10: each audit step runs in its part unless the run was cancelled, so every audit writes its report even after an
+# earlier audit failed the job.
+AUDIT_IF = "${{{{ !cancelled() && matrix.part == '{part}' }}}}"
 
 
 def _jobs() -> dict:
@@ -130,7 +134,7 @@ def test_every_browser_command_carries_the_resolver_rule():
     for step in audits:
         script = re.match(r"npm run (test:\w+)", str(step["run"]))[1]
         part, runner = RUNNER_SCRIPTS[script]
-        assert step["if"] == f"matrix.part == '{part}'", step
+        assert step["if"] == AUDIT_IF.format(part=part), step
         assert package["scripts"][script] == f"node ./scripts/{runner}", script
         source = _source(runner)
         assert "launchAuditChrome()" in source and "chromeLauncher" not in source and "puppeteer.launch" not in source, runner
@@ -141,7 +145,7 @@ def test_every_browser_command_carries_the_resolver_rule():
     assert f"--host-resolver-rules={rule}" == RESOLVER_RULE
     assert re.search(r"export const CHROME_FLAGS = Object\.freeze\(\[[^\]]*`--host-resolver-rules=\$\{RESOLVER_RULE\}`\]\);", lib)
     # The lab part's Lighthouse metrics mode is the PD-107 measurement; the flow runs in the same part.
-    lab = [step for step in audits if step["if"] == "matrix.part == 'lab'"]
+    lab = [step for step in audits if step["if"] == AUDIT_IF.format(part="lab")]
     assert "--mode=metrics" in str(lab[0]["run"])
 
 
@@ -242,10 +246,17 @@ def test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock(
     assert setup_node["with"]["node-version"] == "24"
 
 
-def test_every_audit_is_report_only_until_the_gate_commit():
-    # Report-only (plan C3): a finding is recorded and the step passes; only a usage or start-up error (exit 2) fails it.
-    # The gate commit (plan C10) removes the flag and this test with it.
+def test_report_only_is_absent():
+    # Plan C10 (the gate): no audit step carries --report-only, so a finding fails its step and the job. Each runner
+    # still exits 1 on a failure and 0 only when its summary passes; --report-only stays a local option of the runners.
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert "--report-only" not in workflow
     audits = _audit_steps()
     assert len(audits) == 6
     for step in audits:
-        assert shlex.split(str(step["run"]).replace('"$RUNNER_TEMP/browser-audit"', "OUT").replace('"ci-$HEAD_SHA"', "ci-HEAD"))[-1] == "--report-only"
+        assert "--report-only" not in shlex.split(str(step["run"]).replace(OUT, "OUT").replace('"ci-$HEAD_SHA"', "ci-HEAD")), step
+        assert step["if"] in {AUDIT_IF.format(part="lab"), AUDIT_IF.format(part="a11y")}, step
+    for _, runner in RUNNER_SCRIPTS.values():
+        source = _source(runner)
+        assert source.count("options.reportOnly ? 0 : 1)") == 1, runner
+        assert re.search(r"process\.exit\((?:summary\.ok|ok) \|\| options\.reportOnly \? 0 : 1\);", source), runner

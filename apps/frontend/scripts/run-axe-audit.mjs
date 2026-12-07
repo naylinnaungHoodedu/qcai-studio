@@ -8,7 +8,19 @@
 
 import { fileURLToPath } from "node:url";
 
-import { AXE_TAGS, checkApiSlugs, parseAuditArgs, recordHeader, sourceDigestOfCheckout, summarizeAxe, writeReport } from "./audit-lib.mjs";
+import {
+  AXE_TAGS,
+  checkApiSlugs,
+  CONTRAST_PAIRS,
+  DISPOSITIONS_PATH,
+  dispositionsOfCheckout,
+  openCriticalItems,
+  parseAuditArgs,
+  recordHeader,
+  sourceDigestOfCheckout,
+  summarizeAxe,
+  writeReport,
+} from "./audit-lib.mjs";
 import { API_SLUGS, expectedAxeCells, NOT_AUDITED, routeFor, servedRoutes, STATES, THEMES, unservedRoutes, VIEWPORTS } from "./a11y-routes.mjs";
 import { applyState, AXE_VERSION, handlersForState, launchAuditChrome, openCell, renderedCheck, runAxe } from "./audit-browser.mjs";
 
@@ -82,15 +94,24 @@ async function main() {
   } finally {
     await launched.close();
   }
-  // Dispositions and contrast pairs are empty until the gate is turned on (plan C10): every critical incomplete and
-  // every color-contrast incomplete is then a listed failure, reported here.
-  const summary = summarizeAxe(cells, { expected: expectedAxeCells(), dispositions: [], contrastPairs: [] });
+  // Plan C10: the gate is on. A critical incomplete passes only with a live disposition from the checked-in file (a
+  // problem in the file fails the run); a color-contrast incomplete passes only on its computed contrast, or on a named
+  // pair when it cannot be computed.
+  const dispositions = dispositionsOfCheckout(REPO_ROOT, { cells: expectedAxeCells() });
+  const summary = summarizeAxe(cells, { expected: expectedAxeCells(), dispositions: dispositions.live, contrastPairs: CONTRAST_PAIRS });
+  for (const problem of dispositions.problems) {
+    summary.ok = false;
+    summary.failures.push(problem.message);
+  }
   for (const check of unserved) {
     if (!check.rendered.ok) {
       summary.ok = false;
       summary.failures.push(`${check.route}: ${check.rendered.problems.join("; ")}`);
     }
   }
+  const openCritical = openCriticalItems(summary);
+  const unused = dispositions.live.filter((item) => !summary.criticalIncompletes.some((incomplete) => incomplete.disposition === item))
+    .map((item) => `${item.rule} on ${item.route} | ${item.state}`);
   const record = {
     ...recordHeader({
       tool: "axe-core",
@@ -114,12 +135,28 @@ async function main() {
     counts: summary.counts,
     serious: summary.serious,
     criticalIncompletes: summary.criticalIncompletes,
+    // A disposition lets the gate pass; it does not resolve the item (plan C10).
+    openCritical,
+    dispositions: { path: DISPOSITIONS_PATH, day: dispositions.today, live: dispositions.live.length, problems: dispositions.problems, unused },
+    contrast: summary.contrast,
     contrastIncompletes: summary.contrastIncompletes,
     entries: summary.entries,
   };
   const written = writeReport(options.out, "axe.json", record);
   console.log(`\naxe ${AXE_VERSION} on ${launched.version}: ${summary.cells.audited} of ${summary.cells.expected} cells audited; ` +
     `violations ${JSON.stringify(summary.counts.violations)}; incomplete ${JSON.stringify(summary.counts.incomplete)}; record ${written}`);
+  console.log(`color-contrast incompletes: ${summary.contrast.nodes} nodes; ${summary.contrast.computed} pass on their computed contrast ` +
+    `(${summary.contrast.pairs.length} pairs, lowest ${summary.contrast.pairs.length ? Math.floor(summary.contrast.pairs[0].ratio * 100) / 100 : "-"}:1); ` +
+    `${summary.contrast.named} on a named pair; ${summary.contrast.failed} fail`);
+  if (openCritical.length) {
+    console.log("\nopen critical-severity items (dispositioned, not resolved):");
+    for (const item of openCritical) {
+      console.log(`- ${item.rule} on ${item.route} | ${item.state}: ${item.reason} (${item.cells} cells)`);
+    }
+  }
+  if (unused.length) {
+    console.log(`\ndispositions that matched no incomplete in this run: ${unused.join("; ")}`);
+  }
   if (!summary.ok) {
     console.error(`\naxe audit failures (${summary.failures.length}):`);
     for (const failure of summary.failures.slice(0, 200)) {
