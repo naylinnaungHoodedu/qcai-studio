@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-06T21:20:28+00:00",
- "commit": "6f221e044b1d7cb6f62a18a9ba039f348850a999",
+ "created_at": "2026-12-07T15:55:45+00:00",
+ "commit": "e0059aae1f0a1d13cab07d522d24e1f1980fba63",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -480,7 +480,7 @@
    "apps/api/app/api/__init__.py": "77b5cc12c7bac30b4b391aab4269e168a308f0a3379494b345513b1d5b24ab5c",
    "apps/api/app/api/routes/__init__.py": "1305f814e8f8be80ab66bc6eafe75c28bb5ebf87aca416fdedaa8f46886c49ce",
    "apps/api/app/api/routes/admin.py": "a06eb9e64281ba7094d97ccb6edcbb221ec12b766b28e8ff86ae28fb9bf5c27e",
-   "apps/api/app/api/routes/analytics.py": "4198bf45000ea7add00cb15f55b9d5d3d61354c26cfcce21bfc9314e657fcce1",
+   "apps/api/app/api/routes/analytics.py": "c37f6594700faccee874985629cab2e7bade74f8b158b9478516441c3359a682",
    "apps/api/app/api/routes/arena.py": "bba03fe1c827771ee49618089bc4d59b7c8cc805c589f2ee0ad0a79876bd9ee2",
    "apps/api/app/api/routes/assets.py": "cad5e2121c53ec3914288ed83876ec24f08465dec7e78877f90b1aa14904f9a8",
    "apps/api/app/api/routes/assistant.py": "5c0102c8cf7af837adda92c16df16f6cb660ae87f5dacbc182e0e9d3140682e4",
@@ -711,6 +711,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "08571b882c50221763b31e0855bc46c50e2641e481d313051a94a37f903a8e64"
+  "sha256": "e5b2c5a11e37770a46a0c7a8568769a75d9215937f81e97bc723512acb6ea2eb"
  }
 }
