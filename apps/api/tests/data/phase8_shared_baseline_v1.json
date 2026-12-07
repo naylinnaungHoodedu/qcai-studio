@@ -4609,10 +4609,12 @@
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72",
       "_phase11_map_problems": "fa6e398e3e16b9cdb4e949d013cdc4acc6108b15ff9182eeca24fdc0513c0145",
       "_new_tests_table": "bb606eadbb78aa437d337b10297023726e4ad9691ed72f59541500504381f91f",
-      "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "3c03711d8417b0a2761af93305511b14b1d2b654a4b3a49400f6ad81d391b350",
+      "test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test": "ccbd4e5a9cf5c928c7562c63625fbe03973d3d93c333c6ef698301db75207bc5",
       "test_the_deployment_runbook_s_slice_11a_section_names_the_settings_refusals_dedupe_and_rollback": "22e0015821890ed82f00bbb824d3c75d5467a01a4b5244021a9f2530d5fb192b",
       "test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields": "cd51ec1633ae749a18e038eb81b14073b40acc4e55286076e89836d4a32752c5",
-      "test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote": "220fc5b799ff3cead4f4383fba1bce11efcd079e9ae6d24f4f46107a1273d9ac"
+      "test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote": "220fc5b799ff3cead4f4383fba1bce11efcd079e9ae6d24f4f46107a1273d9ac",
+      "_later_slice_additions": "29c23ee80799f00a17f9fd2cd0ea71864443eea5fb320660a92af73e51d5de18",
+      "_slice_11a_module_problems": "6d9dfa568184888f4f5c080aa5768dd1f55c559f79bb1141e8a2639967b99361"
     },
     "test_slo_report.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

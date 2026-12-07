@@ -672,4 +672,14 @@ Every test below is mapped to its module and AC in the module list and AC table 
 | E6 | Seven, each alone, against the fix of the lead's addendum E6 (the record comparison required on 11-B's pull-request run in CI): the flag ignored (1 test fails); the event ignored (1 test fails); the head ignored (1 test fails); a required comparison skipped instead of failed (1 test fails; it survived the first run, where the test called the comparison inside `pytest.raises`, so its skip ended the test as a skip; the test now compares the outcome, and the rerun killed it); `ci.yml`'s `fetch-depth: 0` removed (1 test fails); its flag removed (1 test fails); its `-rs` removed (1 test fails) | `test_the_record_comparison_runs_only_where_the_base_is_fetched_and_says_why_not`, `test_a_required_comparison_fails_where_it_would_skip`, `test_ci_checks_out_the_whole_history_only_where_the_comparison_is_required` |
 | E7 | Six, each alone, against the fix of the lead's addendum E7 (in shared Markdown only 11-B's own sentences and `;`-clauses are read; in shared Python test modules 11-B's listed test names are scanned): (a) the whole block read (1 test fails); a block split into sentences only (1 test fails); split at `;` only (1 test fails); `R75-03` not read as an 11-B mark (1 test fails); (b) a shared module's 11-B test names not read (2 tests fail); a listed name the module does not declare accepted (1 test fails) | `test_a_later_slice_s_text_in_a_shared_file_is_not_read_as_11b_s`, `test_every_11b_record_leaves_ac_11_3_and_ac_11_4_pending`, `test_an_11b_test_renamed_to_a_claim_in_a_shared_module_is_found` |
 
+### Slice 11-C: new tests, changed existing tests and mutation checks
+
+No row says an AC passed: a test proves a mechanism in CI. AC-11-1 stays pending on the production field window (DI-157) and AC-11-2 on the human, caption and production items the spec's section 12 lists for slice 11-C.
+
+**Tests slice 11-C added to slice 11-A modules** (plan C5, F3, PD-110: a repeated strict metric id keeps the greatest value; SQLite here and both PostgreSQL drivers in CI; each declaration re-pinned in the baseline):
+
+| Tests | Module | Tests added |
+|---|---|---|
+| 6 | `apps/api/tests/test_phase11_web_vitals.py` (slice 11-A) | `test_a_repeated_strict_id_keeps_the_greatest_value`, `test_a_smaller_or_equal_repeat_changes_nothing`, `test_a_repeat_with_another_build_route_form_or_metric_changes_nothing`, `test_a_legacy_repeat_is_dropped`, `test_a_rotated_client_still_raises_the_value`, `test_two_concurrent_repeats_leave_the_greatest` |
+
 **Exit gate.** The Phase 11 exit needs every AC from AC-11-1 to AC-11-8 to pass and the SLOs, runbooks and RACI to be filed (plan Phase 11 P: "AC-11-1 to AC-11-8 passed; SLOs, runbooks, RACI filed."). Phase 11 entered with its preconditions and holds unmet (DI-149, P2-12-D-10). The exit is not passed.
