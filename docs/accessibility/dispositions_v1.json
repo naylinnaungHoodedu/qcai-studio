@@ -4,7 +4,7 @@
     "Plan C10 (PD-108): each critical axe incomplete of the browser audit needs a live disposition here, or the axe gate fails.",
     "A disposition lets the gate pass; it does not resolve the item. The audit prints every open one as an open critical-severity item.",
     "An entry expires when a listed file changes (sha256 of its LF text) or more than 90 days after its date.",
-    "An AI-written entry can only be 'open: DI-n'. 'not applicable: <why>' needs a committed human record under docs/accessibility/manual/ (DI-187).",
+    "reviewer_kind says who wrote an entry, 'human' or 'ai' (L81-4). An AI-written entry can only be 'open: DI-n'. 'not applicable: <why>' is a human's decision and needs a committed human record under docs/accessibility/manual/ whose Commit is the entry's audited_commit (DI-187).",
     "video-caption can only be 'open: DI-184'. color-contrast is never dispositioned: each incomplete passes on its computed contrast or fails.",
     "aria-valid-attr-value: the tutor launcher's aria-controls names the panel, which is mounted only while open, and the launcher also has aria-haspopup, so axe cannot tell whether the reference is valid. A person decides (DI-187).",
     "video-caption: no captions or transcript track exists for the served videos (plan F10). The owner supplies captions or a written severity ruling (DI-184)."
@@ -16,6 +16,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -31,6 +32,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -46,6 +48,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -61,6 +64,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -76,6 +80,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -91,6 +96,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -106,6 +112,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -121,6 +128,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -136,6 +144,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -151,6 +160,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -166,6 +176,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -181,6 +192,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -196,6 +208,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -211,6 +224,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -226,6 +240,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -241,6 +256,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -256,6 +272,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -271,6 +288,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -286,6 +304,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -301,6 +320,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -316,6 +336,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -331,6 +352,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -346,6 +368,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -361,6 +384,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -376,6 +400,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -391,6 +416,7 @@
       "state": "page",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -406,6 +432,7 @@
       "state": "builder node selected",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -421,6 +448,7 @@
       "state": "quiz answered",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -436,6 +464,7 @@
       "state": "support form with errors",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -451,6 +480,7 @@
       "state": "nav open on phone",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -466,6 +496,7 @@
       "state": "lesson video preparing",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -481,6 +512,7 @@
       "state": "lesson video ready",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -496,6 +528,7 @@
       "state": "lesson video error",
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -511,6 +544,7 @@
       "state": "page",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -526,6 +560,7 @@
       "state": "chat open, empty",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -541,6 +576,7 @@
       "state": "chat open, one answer",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -556,6 +592,7 @@
       "state": "lesson video preparing",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -571,6 +608,7 @@
       "state": "lesson video ready",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [
@@ -586,6 +624,7 @@
       "state": "lesson video error",
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
+      "reviewer_kind": "ai",
       "date": "2026-12-06",
       "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
       "files": [

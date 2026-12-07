@@ -47,6 +47,7 @@ function entry(extra: Entry = {}): Entry {
     state: "page",
     reason: "open: DI-187",
     reviewer_role: "build agent (AI); not a human review",
+    reviewer_kind: "ai",
     date: "2026-12-07",
     audited_commit: COMMIT,
     files: [{ path: CHAT, sha256: CHAT_SHA }],
@@ -156,21 +157,49 @@ test("a disposition expires when a listed file changes or is gone, and after 90 
 });
 
 test("'not applicable' needs a committed human record; an AI-written entry can only say 'open: DI-n'", () => {
-  const notApplicable = entry({ reason: "not applicable: the controlled panel is mounted only when expanded" });
+  // A human's decision (L81-4: reviewer_kind "human"), resting on a committed human record of the audited commit.
+  const notApplicable = entry({ reason: "not applicable: the controlled panel is mounted only when expanded",
+    reviewer_role: "accessibility reviewer", reviewer_kind: "human" });
+  const ofAudited = new Map([[RECORD, COMMIT]]);
   assert.deepEqual(kinds(checkDispositions(file(notApplicable), context())), ["record"]);
   assert.deepEqual(kinds(checkDispositions(file({ ...notApplicable, human_record: RECORD }), context())), ["record"]);
   assert.deepEqual(kinds(checkDispositions(file({ ...notApplicable, human_record: `${MANUAL_RECORD_DIR}TEMPLATE.md` }),
-    context({ manualRecords: new Set([`${MANUAL_RECORD_DIR}TEMPLATE.md`]) }))), ["record"]);
+    context({ manualRecords: new Map([[`${MANUAL_RECORD_DIR}TEMPLATE.md`, COMMIT]]) }))), ["record"]);
   assert.deepEqual(kinds(checkDispositions(file({ ...notApplicable, human_record: "docs/elsewhere/record.md" }),
-    context({ manualRecords: new Set(["docs/elsewhere/record.md"]) }))), ["record"]);
-  const recorded = checkDispositions(file({ ...notApplicable, human_record: RECORD }), context({ manualRecords: new Set([RECORD]) }));
+    context({ manualRecords: new Map([["docs/elsewhere/record.md", COMMIT]]) }))), ["record"]);
+  const recorded = checkDispositions(file({ ...notApplicable, human_record: RECORD }), context({ manualRecords: ofAudited }));
   assert.deepEqual(recorded.problems, []);
   assert.equal(recorded.live.length, 1);
+  // The record must be of the audited commit: a record of another commit, or one whose commit is unknown, is refused.
+  assert.deepEqual(kinds(checkDispositions(file({ ...notApplicable, human_record: RECORD }),
+    context({ manualRecords: new Map([[RECORD, "b".repeat(40)]]) }))), ["record"]);
+  assert.deepEqual(kinds(checkDispositions(file({ ...notApplicable, human_record: RECORD }), context({ manualRecords: new Set([RECORD]) }))), ["record"]);
+  // The same decision written by an AI is refused, whatever record it names: an AI-written entry is "open: DI-n" only.
+  const byAgent = { ...notApplicable, reviewer_role: "build agent (AI); not a human review", reviewer_kind: "ai", human_record: RECORD };
+  assert.deepEqual(kinds(checkDispositions(file(byAgent), context({ manualRecords: ofAudited }))), ["reason"]);
+  assert.deepEqual(kinds(checkDispositions(file(entry()), context())), []);
   // Any other reason is refused, with or without a record.
   for (const reason of ["resolved", "fixed in C10", "open: DI-", "open: DI-12a", "Open: DI-187", "not applicable:", "not applicable"]) {
     const checked = checkDispositions(file(entry({ reason, human_record: RECORD })), context({ manualRecords: new Set([RECORD]) }));
     assert.deepEqual(kinds(checked), ["reason"], reason);
   }
+});
+
+// Lead finding L81-4 (PR #81): who wrote a decision is a field of its own, never read from free text.
+test("every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human", () => {
+  assert.ok(DISPOSITION_FIELDS.includes("reviewer_kind"));
+  const missing = entry();
+  delete missing.reviewer_kind;
+  assert.deepEqual(kinds(checkDispositions(file(missing), context())), ["field"]);
+  for (const kind of ["", "robot", "AI", "Human", null, 1]) {
+    assert.deepEqual(kinds(checkDispositions(file(entry({ reviewer_kind: kind })), context())), ["field"], String(kind));
+  }
+  for (const role of ["build agent (AI); not a human review", "an AI reviewer", "review agent, plan C10"]) {
+    assert.deepEqual(kinds(checkDispositions(file(entry({ reviewer_role: role, reviewer_kind: "human" })), context())), ["field"], role);
+  }
+  const human = checkDispositions(file(entry({ reviewer_role: "accessibility reviewer", reviewer_kind: "human" })), context());
+  assert.deepEqual(human.problems, []);
+  assert.equal(human.live.length, 1);
 });
 
 test("video-caption can only be 'open: DI-184' and color-contrast is never dispositioned", () => {

@@ -640,7 +640,8 @@ test("only a valid, tracked human record can stand behind a not-applicable dispo
     { path: valid, text: filledRecord(template) },
     { path: "docs/accessibility/manual/2031-01-02_89abcde.md", text: template },
   ]);
-  assert.deepEqual([...records], [valid]);
+  // L81-4: each valid record with its Commit, which a not-applicable decision must equal.
+  assert.deepEqual([...records], [[valid, COMMIT]]);
   const lib = read("apps/frontend/scripts/audit-lib.mjs");
   assert.match(lib, /const manualRecords = manualRecordSet\(tracked\(\[MANUAL_RECORD_DIR\]\)\.map\(\(path\) => \(\{ path, text: readFileSync\(join\(repoRoot, path\), "utf8"\) \}\)\)\);/);
 });

@@ -6330,16 +6330,16 @@
       "the page lists what is not done and never says conformant, compliant or passed": "a3699db61bb4bc03fbdaf5ab9f22b85512e54a109903ee195afc6fec38fb33d0",
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
-      "only a valid, tracked human record can stand behind a not-applicable disposition": "86201526a8b95edf19c113b9e42255bd77a13042149f93d34b72ac844caff52f",
+      "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
       "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "f15c3e402313017d14bcaf337b655d32a3daa094a3d1d7c12dcd347dfd30817e",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad"
     },
     "apps/frontend/tests/accessibility-gate.integration.test.ts": {
-      "module setup": "01971410358550ff4bf8d1c3e6fae6d963721c16a110926d066ce64c887c165f",
+      "module setup": "412e789d1beff3ef73fd8069e64dd93dc306368b677d220610ff8ce98a367b9b",
       "a valid open disposition is live and covers its critical incomplete in every theme and viewport": "7adfff44e13041072aa9eaab4b8415304ac92f439f1cd2a933ee4136d4bc38b2",
       "the dispositions file has its schema, exactly the known fields and well-formed values": "67a660581ce729be4d3d698f9ce9d608d292dc832d025dceed927b07b3984214",
       "a disposition expires when a listed file changes or is gone, and after 90 days": "26fe5560b588a27639d8a5cd5fa743248a57c87f11e49754f70dce99ba7c9d06",
-      "'not applicable' needs a committed human record; an AI-written entry can only say 'open: DI-n'": "e81a45c5eab03fe91761d3145e5d0633279d4b783891320489cbe11d45e37314",
+      "'not applicable' needs a committed human record; an AI-written entry can only say 'open: DI-n'": "09250ba3a3546ea10544d4cacb7bec1cd047e6bc86cd50d01f13efd1788d82d2",
       "video-caption can only be 'open: DI-184' and color-contrast is never dispositioned": "b994442e4b23204c6309b1b827d61e3e32a1b86dcc3d1caba8d6d1c9779ec65f",
       "the committed dispositions file holds only well-formed entries on existing files, each an open DI": "63cd6380721d1ef2d13d74761f10180ade4c6f6f9733651df2cdad4ba444f214",
       "a color-contrast incomplete is judged on its computed contrast: 4.5:1, or 3:1 for large text": "6a608c72dfe75ea443a572b8593770b0cbc070a53ce609575ffb97f1c4085dad",
@@ -6350,7 +6350,8 @@
       "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
-      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4"
+      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4",
+      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "600565f16e5869ee4917bc15aa9238dbb45f36b66a88fa6d84064ca4eb56ce95"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
       "module setup": "0262f6b37e37969371c24fb92b98deaed5a0f5d9d022794a1770896362b70aca",

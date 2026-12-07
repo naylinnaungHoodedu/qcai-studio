@@ -569,7 +569,11 @@ export const DISPOSITION_MAX_AGE_DAYS = 90;
 export const MANUAL_RECORD_DIR = "docs/accessibility/manual/";
 export const MANUAL_TEMPLATE = `${MANUAL_RECORD_DIR}TEMPLATE.md`;
 // human_record is the one optional field: the committed human record a "not applicable" decision rests on.
-export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "reason", "reviewer_role", "date", "audited_commit", "files", "human_record"]);
+// reviewer_kind (lead finding L81-4) says who wrote the decision, "human" or "ai"; it is never read from reviewer_role.
+export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "reason", "reviewer_role", "reviewer_kind", "date", "audited_commit", "files", "human_record"]);
+export const REVIEWER_KINDS = Object.freeze(["human", "ai"]);
+// A role that names an AI writer can never be declared human.
+const AI_ROLE = /\bAI\b|\bagent\b/i;
 // A rule whose only allowed disposition is fixed: no caption track is a candidate critical gap (plan F10) that only the
 // owner can close (captions supplied, or a written severity ruling).
 export const FIXED_DISPOSITIONS = Object.freeze({ "video-caption": "open: DI-184" });
@@ -739,10 +743,12 @@ export function summarizeManualRecord(path, text) {
   };
 }
 
-// The human records a "not applicable" disposition may rest on: the paths of the valid records among entries
-// [{ path, text }] (checkManualRecord; the template is never one).
+// The human records a "not applicable" disposition may rest on: the valid records among entries [{ path, text }]
+// (checkManualRecord; the template is never one), each path with its Commit, which the decision's audited_commit must
+// equal (lead finding L81-4).
 export function manualRecordSet(entries) {
-  return new Set(entries.filter((entry) => checkManualRecord(entry.path, entry.text).length === 0).map((entry) => entry.path));
+  return new Map(entries.filter((entry) => checkManualRecord(entry.path, entry.text).length === 0)
+    .map((entry) => [entry.path, summarizeManualRecord(entry.path, entry.text).commit]));
 }
 
 /**
@@ -751,10 +757,11 @@ export function manualRecordSet(entries) {
  * - doc: the parsed file.
  * - today: the UTC day of the run, YYYY-MM-DD.
  * - digests: path -> fileSha256 of the checkout's file (absent when the file is gone).
- * - manualRecords: the committed human records (plan C12).
+ * - manualRecords: the committed human records (plan C12), each path with its Commit.
  * - cells: the expected axe cells; a disposition names one audited route and state.
  * A disposition expires when one of its files changes or is gone, or more than DISPOSITION_MAX_AGE_DAYS after its date.
- * An AI-written entry can only say "open: DI-n"; "not applicable: <why>" needs a committed human record.
+ * An AI-written entry (reviewer_kind "ai") can only say "open: DI-n"; "not applicable: <why>" is a human's decision
+ * (reviewer_kind "human") and needs a committed human record of the audited commit (lead finding L81-4).
  * @returns {{ live: any[], problems: { kind: string, entry: number | null, message: string }[] }}
  */
 export function checkDispositions(doc, { today, digests, manualRecords, cells }) {
@@ -791,6 +798,11 @@ export function checkDispositions(doc, { today, digests, manualRecords, cells })
     }
     if (typeof item.reviewer_role !== "string" || !item.reviewer_role.trim() || item.reviewer_role.length > 80 || item.reviewer_role.includes("@")) {
       malformed.push("reviewer_role must be a role of 1 to 80 characters, never a name or an address");
+    }
+    if (!REVIEWER_KINDS.includes(item.reviewer_kind)) {
+      malformed.push(`reviewer_kind must be ${REVIEWER_KINDS.map((kind) => `"${kind}"`).join(" or ")}`);
+    } else if (item.reviewer_kind === "human" && AI_ROLE.test(String(item.reviewer_role))) {
+      malformed.push(`reviewer_role names an AI writer, so reviewer_kind must be "ai"`);
     }
     if (!COMMIT_HEX.test(String(item.audited_commit))) {
       malformed.push("audited_commit must be a 40-hex commit");
@@ -831,8 +843,18 @@ export function checkDispositions(doc, { today, digests, manualRecords, cells })
         return;
       }
     } else if (NOT_APPLICABLE_REASON.test(item.reason)) {
+      if (item.reviewer_kind !== "human") {
+        refuse("reason", 'an AI-written entry (reviewer_kind "ai") can only be "open: DI-n"');
+        return;
+      }
       if (!validRecord(item.human_record, manualRecords)) {
         refuse("record", `"not applicable" needs a committed human record under ${MANUAL_RECORD_DIR}, not the template (DI-187)`);
+        return;
+      }
+      // L81-4: the human record must be of the audited commit.
+      const recordCommit = typeof manualRecords?.get === "function" ? manualRecords.get(item.human_record) : undefined;
+      if (recordCommit !== item.audited_commit) {
+        refuse("record", `human_record ${item.human_record} is of commit ${recordCommit ?? "unknown"}, not the audited commit ${item.audited_commit}`);
         return;
       }
     } else if (!OPEN_REASON.test(item.reason)) {
