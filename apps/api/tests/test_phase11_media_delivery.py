@@ -514,6 +514,10 @@ def test_check_asset_store_fails_each_case_and_names_no_member(media, capsys, ca
         _withdraw(media, ("A", "id"))
     code, out, err = _check(media, capsys, objects=objects, bindings=PASSING_BINDINGS + bindings)
     assert code == 1 and finding in err, err
+    if change == "withdraw-D":
+        # L79-7: the keep set the check reports is less the withdrawn: D, which only the previous release approves, is
+        # withdrawn, so the keep set is A, B and C (the callers' own subtraction keeps the finding either way).
+        assert "keep set 3 (current 3, previous release given)" in out, out
     # Counts, member kinds and predefined role names only: no member identifier, no custom role's name and no bucket
     # name is printed.
     for secret in ("placeholder-api-reader", "placeholder-media-stager", "placeholder-other", "placeholder-readers",
