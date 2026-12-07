@@ -6355,7 +6355,8 @@
       "the video box has its 16:9 ratio before the metadata loads": "e1b5720b52f56350f02ab6f5f115819dd103df96632b28a29b066a79c44af1d2",
       "the slot's messages share one grid cell, and its sizers and hidden buttons keep their space": "97aaa205a3d48cb01f60fc8390bc8c3277341a69f7da594768cf93e8b60a7bb1",
       "the lesson and modules pages have loading states whose first block is their page's first block": "da6544b8d580c6b371b5931d430e8ed302ee0418c902d988df62ce0b6d123152",
-      "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "829fd858b5e4a0b32258b4e13e8281eec6c6c77b2d5a4fc8a7b45494a3b26e93"
+      "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "811c60e033bfcfae5c86bf4ee34abba6ce2be53f865a16efbb2a9f43de1acc9a",
+      "no backdrop filter and no blended page overlay, and the sticky header is near-opaque in both themes": "a4d0729577ed2ca765fd005db515d124ee235e4ce9c4f4cc7779daf744588c23"
     },
     "apps/frontend/tests/citation-cards.integration.test.ts": {
       "module setup": "1111561021fa077bb38a15bf2a064d7a2e2e8bf90633856b38d7408080016f02",

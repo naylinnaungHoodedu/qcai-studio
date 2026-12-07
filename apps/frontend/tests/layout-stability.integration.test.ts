@@ -187,3 +187,19 @@ test("each client-filled list keeps a placeholder's space while its query has no
   assert.equal(renderToStaticMarkup(createElement(ListPlaceholder, { label: "Loading x..." })), '<div class="list-placeholder"><p class="muted">Loading x...</p></div>');
   assert.match(ruleFor(".list-placeholder"), /min-height:\s*160px;/);
 });
+
+// Plan C10, lab INP (PD-107): CI's Chrome runs with --disable-gpu, so the display compositor draws in software. On the
+// lesson page, each frame after the theme toggle or the tutor launcher re-filtered the sticky header's backdrop blur and
+// re-blended the fixed page overlay, which was most of each click's INP (measured with the CI flags). The stylesheet
+// declares neither; the header is near-opaque in both themes, so what scrolls under it no longer shows through unblurred.
+test("no backdrop filter and no blended page overlay, and the sticky header is near-opaque in both themes", () => {
+  const css = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(css, /backdrop-filter\s*:/);
+  assert.doesNotMatch(css, /mix-blend-mode\s*:/);
+  const alpha = (body: string) => Number(body.match(/background: rgba\(\d+, \d+, \d+, (\d*\.?\d+)\);/)?.[1]);
+  const dark = cssBlocks(CSS).find((block) => block.selector === ".site-header");
+  const light = cssBlocks(CSS).find((block) => block.selector === ':root[data-theme="light"] .site-header');
+  assert.ok(dark && light);
+  assert.ok(alpha(dark.body) >= 0.95, `dark header alpha ${alpha(dark.body)}`);
+  assert.ok(alpha(light.body) >= 0.95, `light header alpha ${alpha(light.body)}`);
+});
