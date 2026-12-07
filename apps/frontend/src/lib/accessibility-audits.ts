@@ -3,6 +3,1141 @@
 // apps/frontend. tests/accessibility-audits.integration.test.ts checks that this file is what the script writes.
 import type { AccessibilityAuditRecord, AccessibilityManualRecord } from "./accessibility-record";
 
-export const ACCESSIBILITY_AUDIT_RECORD: AccessibilityAuditRecord | null = null;
+export const ACCESSIBILITY_AUDIT_RECORD: AccessibilityAuditRecord | null = {
+  "file": "2026-12-07_47386da_ci.json",
+  "sha256": "eb82e03e49973214530cbc923a395e44dd1948642a8ed8fb570344379f08ac1c",
+  "schema": "qcai.accessibility.ci_record.v1",
+  "date": "2026-12-07",
+  "commit": "47386da21330557187b2782afa78cb69028412af",
+  "checkout": "47386da21330557187b2782afa78cb69028412af",
+  "run": {
+    "id": "47748301669",
+    "attempt": 1,
+    "job_result": "success"
+  },
+  "env": "ci",
+  "source_digest": "9049882836d5408f8de32504308ea67246f04f06975fd726e65cd14340c7d467",
+  "source_digest_note": "informational only; it never decides a page state",
+  "chrome": "Chrome/158.0.8127.88",
+  "axe_version": "4.14.0",
+  "lighthouse_version": "13.6.0",
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "viewports": {
+    "desktop": "1366x900",
+    "phone": "390x844"
+  },
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa"
+  ],
+  "routes": [
+    "/",
+    "/about",
+    "/accessibility",
+    "/account",
+    "/arena",
+    "/attribution",
+    "/audit-fixtures",
+    "/builder",
+    "/dashboard",
+    "/flashcards/[lessonSlug]",
+    "/lessons/[slug]",
+    "/modules",
+    "/modules/[slug]",
+    "/privacy",
+    "/projects",
+    "/quiz/[lessonSlug]",
+    "/search",
+    "/simulations",
+    "/simulations/[slug]",
+    "/simulations/subjects/[subjectSlug]",
+    "/simulations/subjects/[subjectSlug]/[simulationSlug]",
+    "/status",
+    "/support",
+    "/syllabus",
+    "/terms",
+    "/whats-new"
+  ],
+  "states": [
+    {
+      "name": "chat open, empty",
+      "route": "/lessons/[slug]",
+      "viewport": "desktop"
+    },
+    {
+      "name": "chat open, one answer",
+      "route": "/lessons/[slug]",
+      "viewport": "desktop"
+    },
+    {
+      "name": "chat open on phone",
+      "route": "/lessons/[slug]",
+      "viewport": "phone"
+    },
+    {
+      "name": "builder node selected",
+      "route": "/builder",
+      "viewport": "desktop"
+    },
+    {
+      "name": "quiz answered",
+      "route": "/quiz/[lessonSlug]",
+      "viewport": "desktop"
+    },
+    {
+      "name": "support form with errors",
+      "route": "/support",
+      "viewport": "desktop"
+    },
+    {
+      "name": "nav open on phone",
+      "route": "/",
+      "viewport": "phone"
+    },
+    {
+      "name": "lesson video preparing",
+      "route": "/lessons/[slug]",
+      "viewport": "desktop"
+    },
+    {
+      "name": "lesson video ready",
+      "route": "/lessons/[slug]",
+      "viewport": "desktop"
+    },
+    {
+      "name": "lesson video error",
+      "route": "/lessons/[slug]",
+      "viewport": "desktop"
+    }
+  ],
+  "not_audited": [
+    "/review: not served in a production build",
+    "signed-in views: every page is audited signed out (DI-192)",
+    "the documentary panel: the CI API serves no documentary, which needs the media store (plan F23, DI-192)",
+    "chapter seek: strict transcripts serve no chapters (plan F23, DI-192)",
+    "API content: the records cover the frontend build, not the course content the API serves",
+    "a real tab switch, back-forward-cache restore or browser-reported soft navigation: hide and show are a simulated visibilitychange",
+    "field data: a scripted check is never AC-11-1 evidence",
+    "a real video: the three states are forced by interception; playback and a decode error are not exercised",
+    "lab layout only: a scripted check is never AC-11-1 evidence",
+    "a person's keyboard, screen reader or zoom pass: a scripted walk is never a human record (DI-185)"
+  ],
+  "reports": [
+    {
+      "file": "lighthouse-metrics.json",
+      "tool": "lighthouse",
+      "sha256": "5d4daf5f80eea0ad1f05024b115ad78c1136aac8ce87bec3612b2777b0e01f3d",
+      "ok": true,
+      "failures": 0
+    },
+    {
+      "file": "lighthouse-flow.json",
+      "tool": "lighthouse-flow",
+      "sha256": "7111caeac9ee70508313589922e3e5f2964321d799e16f376ee0067598ff3009",
+      "ok": true,
+      "failures": 0
+    },
+    {
+      "file": "vitals-check.json",
+      "tool": "vitals-check",
+      "sha256": "579e8af2f9ccc1f62473e0e5f893285d7fcba4b5a296624a949995ba64d381d5",
+      "ok": true,
+      "failures": 0
+    },
+    {
+      "file": "layout-check.json",
+      "tool": "layout-check",
+      "sha256": "8c98abb575c66f024e27d7823c217c01da4a5613a8da27907a5ca37f21900944",
+      "ok": true,
+      "failures": 0
+    },
+    {
+      "file": "axe.json",
+      "tool": "axe-core",
+      "sha256": "8f2e866f7059195cef9e2b371ec451cc4475b9fb37acf5cbe205d8f687b7ea1a",
+      "ok": true,
+      "failures": 0
+    },
+    {
+      "file": "keyboard-walk.json",
+      "tool": "keyboard-walk",
+      "sha256": "7e54e09f374491b4733a2a178b195f47fb566c2e62fb6cece718f568f26f3efa",
+      "ok": true,
+      "failures": 0
+    }
+  ],
+  "ok": true,
+  "axe": {
+    "cells": {
+      "expected": 124,
+      "audited": 124
+    },
+    "violations": {
+      "critical": 0,
+      "serious": 2,
+      "moderate": 0,
+      "minor": 0
+    },
+    "incomplete": {
+      "critical": 132,
+      "serious": 300,
+      "moderate": 0,
+      "minor": 0
+    },
+    "serious": [
+      {
+        "cell": "/privacy | dark | phone | page",
+        "rule": "scrollable-region-focusable",
+        "nodes": 3
+      },
+      {
+        "cell": "/privacy | light | phone | page",
+        "rule": "scrollable-region-focusable",
+        "nodes": 3
+      }
+    ],
+    "open_critical": [
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/about",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/accessibility",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/account",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/arena",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/attribution",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/audit-fixtures",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/builder",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/dashboard",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/flashcards/[lessonSlug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/lessons/[slug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "page",
+        "reason": "open: DI-184",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/modules",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/modules/[slug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/privacy",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/projects",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/quiz/[lessonSlug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/search",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/simulations",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/simulations/[slug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/simulations/subjects/[subjectSlug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/simulations/subjects/[subjectSlug]/[simulationSlug]",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/status",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/support",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/syllabus",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/terms",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/whats-new",
+        "state": "page",
+        "reason": "open: DI-187",
+        "cells": 4
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "chat open, empty",
+        "reason": "open: DI-184",
+        "cells": 2
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "chat open, one answer",
+        "reason": "open: DI-184",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/builder",
+        "state": "builder node selected",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/quiz/[lessonSlug]",
+        "state": "quiz answered",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/support",
+        "state": "support form with errors",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/",
+        "state": "nav open on phone",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/lessons/[slug]",
+        "state": "lesson video preparing",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "lesson video preparing",
+        "reason": "open: DI-184",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/lessons/[slug]",
+        "state": "lesson video ready",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "lesson video ready",
+        "reason": "open: DI-184",
+        "cells": 2
+      },
+      {
+        "rule": "aria-valid-attr-value",
+        "route": "/lessons/[slug]",
+        "state": "lesson video error",
+        "reason": "open: DI-187",
+        "cells": 2
+      },
+      {
+        "rule": "video-caption",
+        "route": "/lessons/[slug]",
+        "state": "lesson video error",
+        "reason": "open: DI-184",
+        "cells": 2
+      }
+    ],
+    "dispositions": {
+      "live": 39,
+      "problems": 0,
+      "unused": 0
+    },
+    "contrast": {
+      "nodes": 16887,
+      "computed": 16876,
+      "named": 11,
+      "failed": 0,
+      "lowest": {
+        "ratio": 4.67,
+        "need": 4.5
+      }
+    }
+  },
+  "lighthouse": {
+    "runs": 3,
+    "presets": [
+      "mobile",
+      "desktop"
+    ],
+    "bounds": {
+      "cls": {
+        "below": 0.1,
+        "provisional": false
+      },
+      "lcp": {
+        "below": 2500,
+        "provisional": true
+      },
+      "tbt": {
+        "below": 200,
+        "provisional": true
+      }
+    },
+    "pages": [
+      {
+        "page": "/",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 913,
+        "tbt_ms": 133,
+        "performance": 0.98,
+        "accessibility": 1
+      },
+      {
+        "page": "/",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 262,
+        "tbt_ms": 0,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/account",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 765,
+        "tbt_ms": 122,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/account",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 225,
+        "tbt_ms": 1,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/builder",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 815,
+        "tbt_ms": 134,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/builder",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 214,
+        "tbt_ms": 6,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/lessons/nisq-reality-overview",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 959,
+        "tbt_ms": 54,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/lessons/nisq-reality-overview",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 263,
+        "tbt_ms": 2,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/modules",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 912,
+        "tbt_ms": 146,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/modules",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 266,
+        "tbt_ms": 1,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/status",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 914,
+        "tbt_ms": 141,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/status",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 259,
+        "tbt_ms": 2,
+        "performance": 1,
+        "accessibility": 1
+      },
+      {
+        "page": "/support",
+        "preset": "mobile",
+        "cls": 0,
+        "lcp_ms": 760,
+        "tbt_ms": 140,
+        "performance": 0.99,
+        "accessibility": 1
+      },
+      {
+        "page": "/support",
+        "preset": "desktop",
+        "cls": 0,
+        "lcp_ms": 216,
+        "tbt_ms": 4,
+        "performance": 1,
+        "accessibility": 1
+      }
+    ],
+    "replaced": 2
+  },
+  "flow": {
+    "route": "/lessons/[slug]",
+    "inp_below_ms": 200,
+    "steps": [
+      {
+        "name": "theme toggle",
+        "preset": "mobile",
+        "inp_ms": 114,
+        "skipped": null
+      },
+      {
+        "name": "theme toggle",
+        "preset": "desktop",
+        "inp_ms": 93,
+        "skipped": null
+      },
+      {
+        "name": "chapter seek",
+        "preset": "mobile",
+        "inp_ms": null,
+        "skipped": "strict serves no chapters (F23)"
+      },
+      {
+        "name": "chapter seek",
+        "preset": "desktop",
+        "inp_ms": null,
+        "skipped": "strict serves no chapters (F23)"
+      },
+      {
+        "name": "nav toggle",
+        "preset": "mobile",
+        "inp_ms": 33,
+        "skipped": null
+      },
+      {
+        "name": "tutor launcher",
+        "preset": "mobile",
+        "inp_ms": 105,
+        "skipped": null
+      },
+      {
+        "name": "tutor launcher",
+        "preset": "desktop",
+        "inp_ms": 93,
+        "skipped": null
+      }
+    ]
+  },
+  "keyboard": {
+    "theme": "dark",
+    "walks": [
+      {
+        "route": "/",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 57,
+        "ended": true
+      },
+      {
+        "route": "/",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 53,
+        "ended": true
+      },
+      {
+        "route": "/about",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 32,
+        "ended": true
+      },
+      {
+        "route": "/about",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 28,
+        "ended": true
+      },
+      {
+        "route": "/accessibility",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 26,
+        "ended": true
+      },
+      {
+        "route": "/accessibility",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 22,
+        "ended": true
+      },
+      {
+        "route": "/account",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 31,
+        "ended": true
+      },
+      {
+        "route": "/account",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 27,
+        "ended": true
+      },
+      {
+        "route": "/arena",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 30,
+        "ended": true
+      },
+      {
+        "route": "/arena",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 26,
+        "ended": true
+      },
+      {
+        "route": "/attribution",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 28,
+        "ended": true
+      },
+      {
+        "route": "/attribution",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 24,
+        "ended": true
+      },
+      {
+        "route": "/audit-fixtures",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 77,
+        "ended": true
+      },
+      {
+        "route": "/audit-fixtures",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 73,
+        "ended": true
+      },
+      {
+        "route": "/builder",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 41,
+        "ended": true
+      },
+      {
+        "route": "/builder",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 37,
+        "ended": true
+      },
+      {
+        "route": "/dashboard",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 69,
+        "ended": true
+      },
+      {
+        "route": "/dashboard",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 65,
+        "ended": true
+      },
+      {
+        "route": "/flashcards/[lessonSlug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 26,
+        "ended": true
+      },
+      {
+        "route": "/flashcards/[lessonSlug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 22,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 50,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 46,
+        "ended": true
+      },
+      {
+        "route": "/modules",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 55,
+        "ended": true
+      },
+      {
+        "route": "/modules",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 51,
+        "ended": true
+      },
+      {
+        "route": "/modules/[slug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 31,
+        "ended": true
+      },
+      {
+        "route": "/modules/[slug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 27,
+        "ended": true
+      },
+      {
+        "route": "/privacy",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 32,
+        "ended": true
+      },
+      {
+        "route": "/privacy",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 31,
+        "ended": true
+      },
+      {
+        "route": "/projects",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 35,
+        "ended": true
+      },
+      {
+        "route": "/projects",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 31,
+        "ended": true
+      },
+      {
+        "route": "/quiz/[lessonSlug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 25,
+        "ended": true
+      },
+      {
+        "route": "/quiz/[lessonSlug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 21,
+        "ended": true
+      },
+      {
+        "route": "/search",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 31,
+        "ended": true
+      },
+      {
+        "route": "/search",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 27,
+        "ended": true
+      },
+      {
+        "route": "/simulations",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 60,
+        "ended": true
+      },
+      {
+        "route": "/simulations",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 56,
+        "ended": true
+      },
+      {
+        "route": "/simulations/[slug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 44,
+        "ended": true
+      },
+      {
+        "route": "/simulations/[slug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 40,
+        "ended": true
+      },
+      {
+        "route": "/simulations/subjects/[subjectSlug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 39,
+        "ended": true
+      },
+      {
+        "route": "/simulations/subjects/[subjectSlug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 35,
+        "ended": true
+      },
+      {
+        "route": "/simulations/subjects/[subjectSlug]/[simulationSlug]",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 55,
+        "ended": true
+      },
+      {
+        "route": "/simulations/subjects/[subjectSlug]/[simulationSlug]",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 51,
+        "ended": true
+      },
+      {
+        "route": "/status",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 30,
+        "ended": true
+      },
+      {
+        "route": "/status",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 26,
+        "ended": true
+      },
+      {
+        "route": "/support",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 46,
+        "ended": true
+      },
+      {
+        "route": "/support",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 42,
+        "ended": true
+      },
+      {
+        "route": "/syllabus",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 37,
+        "ended": true
+      },
+      {
+        "route": "/syllabus",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 33,
+        "ended": true
+      },
+      {
+        "route": "/terms",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 32,
+        "ended": true
+      },
+      {
+        "route": "/terms",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 28,
+        "ended": true
+      },
+      {
+        "route": "/whats-new",
+        "viewport": "desktop",
+        "state": "page",
+        "stops": 28,
+        "ended": true
+      },
+      {
+        "route": "/whats-new",
+        "viewport": "phone",
+        "state": "page",
+        "stops": 24,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "chat open, empty",
+        "stops": 52,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "chat open, one answer",
+        "stops": 52,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "phone",
+        "state": "chat open on phone",
+        "stops": 3,
+        "ended": true
+      },
+      {
+        "route": "/builder",
+        "viewport": "desktop",
+        "state": "builder node selected",
+        "stops": 26,
+        "ended": true
+      },
+      {
+        "route": "/quiz/[lessonSlug]",
+        "viewport": "desktop",
+        "state": "quiz answered",
+        "stops": 17,
+        "ended": true
+      },
+      {
+        "route": "/support",
+        "viewport": "desktop",
+        "state": "support form with errors",
+        "stops": 24,
+        "ended": true
+      },
+      {
+        "route": "/",
+        "viewport": "phone",
+        "state": "nav open on phone",
+        "stops": 54,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "lesson video preparing",
+        "stops": 50,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "lesson video ready",
+        "stops": 48,
+        "ended": true
+      },
+      {
+        "route": "/lessons/[slug]",
+        "viewport": "desktop",
+        "state": "lesson video error",
+        "stops": 50,
+        "ended": true
+      }
+    ],
+    "failures": 0
+  },
+  "layout": {
+    "cells": 24,
+    "failures": 0
+  },
+  "vitals": {
+    "documents": 2,
+    "failures": 0
+  }
+};
 
 export const ACCESSIBILITY_MANUAL_RECORDS: AccessibilityManualRecord[] = [];
