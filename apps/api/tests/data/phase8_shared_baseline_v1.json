@@ -6440,7 +6440,7 @@
       "the lab thresholds and budgets on /status are the runners' own": "dbbe722b406043b0c6237f02e317f181fec5352add4bde8dcec41177a9172ebd"
     },
     "apps/frontend/tests/web-vitals.integration.test.ts": {
-      "module setup": "03dc9be09569393394d11f8753a5bfae7658fc7103e681e7fb6bca951fb28e75",
+      "module setup": "f8fdf5317b5cfe18058b7e010278c36d01b7a0f4cebcc5673de74a246ea3d4e1",
       "the route templates equal the server's list both ways, and the matching rule is the server's": "028d572d0ef9ae083f10e3fb913347e77569dcb7eedfa6b00589ba73c2648d2c",
       "the bounds, names and build pattern equal the API schema's": "b0cb82b5fa621768529576157223740d34c4eeaa49a866b5a2f964ad03a9b43c",
       "the payload carries exactly the strict fields, with the template as both route and path and no raw slug": "1e2d8346017cf93c26f84bbe57c1b4549a80b3eefbecdb220389adefa0555485",
@@ -6449,7 +6449,8 @@
       "a soft-navigation or back-forward-cache metric sends nothing (no browser support needed)": "515cdc1e38d1fec092649110492ca8a416651b744b066193e3c19a7dea665157",
       "the form factor is mobile below 768 px, and the route and form factor are the document's, captured once": "ad50082328ca1cde5d23dc8391994a7742884a5f2efb815fb0dc5a8c79b08e28",
       "the reporter registers one module-level callback, reads no pathname hook, rounds nothing and reads no User-Agent": "4de5aeac74074331e27c8730e50dd6bf9518ec081ddedbc3a87d540940c3cdbf",
-      "the privacy entry names each stored web-vitals field and neither a page path nor a user-agent": "6628c442f750b4fad42d1eeff1e700504995007e6dadee8cf8f461655e6d648f"
+      "the privacy entry names each stored web-vitals field and neither a page path nor a user-agent": "4ad9658f1292f32b837df0f3a7e97a663a66ead064fb151076e044c0693a008f",
+      "a sample is sent without cookies, so a guest session set while it is in flight cannot have it refused": "92c5b3c70920c6f98fa51f6107838b71ae3059d640d1d600425ca6ed27efa2c1"
     },
     "test_frontend_browser_job.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

@@ -1,13 +1,14 @@
-// Phase 11 slice 11-C (plan C4; design E6a; PD-109, PD-113): the strict web-vitals sample. The route list, the matching
-// rule, the bounds and the build pattern equal the API's; the payload carries the template, never the raw path; values
-// are sent unrounded; an unknown build, a soft navigation or a back-forward-cache restore sends nothing; the route and
-// form factor are those of the document, captured once.
+// Phase 11 slice 11-C (plan C4, C10; design E6a; PD-109, PD-113): the strict web-vitals sample. The route list, the
+// matching rule, the bounds and the build pattern equal the API's; the payload carries the template, never the raw path;
+// values are sent unrounded; an unknown build, a soft navigation or a back-forward-cache restore sends nothing; the route
+// and form factor are those of the document, captured once; a sample is sent without cookies.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { postPublicWebVital } from "../src/lib/api";
 import { RETENTION_SCHEDULE } from "../src/lib/privacy-disclosures";
 import {
   BUILD_SHA_PATTERN,
@@ -197,4 +198,41 @@ test("the privacy entry names each stored web-vitals field and neither a page pa
   }
   assert.doesNotMatch(text, /user-agent|user agent|Page path/i);
   assert.equal(entry.retention, "30 days.");
+});
+
+// Plan C10 (CI run 47744577494): a link prefetch to a guest-bootstrap page (/account) sets the guest cookies while a
+// sample is in flight. Sent with them, a sample whose CSRF header was read before they arrived is refused (403). The
+// route is anonymous (the origin check only), so the sample carries no cookies at all.
+test("a sample is sent without cookies, so a guest session set while it is in flight cannot have it refused", async () => {
+  const browserGlobals = globalThis as unknown as { window?: unknown; document?: { cookie: string } };
+  const originalWindow = browserGlobals.window;
+  const originalDocument = browserGlobals.document;
+  const originalFetch = global.fetch;
+  browserGlobals.window = {};
+  browserGlobals.document = { cookie: "qcai_guest_csrf=3b1f2f40-7132-4778-8df5-44c1c5cf6bb0" };
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  global.fetch = async (input, init) => {
+    calls.push({ url: String(input), init });
+    return Response.json({ status: "accepted" });
+  };
+  try {
+    await postPublicWebVital(buildVitalPayload(metric(), lessonContext(), null)!);
+  } finally {
+    global.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete browserGlobals.window;
+    } else {
+      browserGlobals.window = originalWindow;
+    }
+    if (originalDocument === undefined) {
+      delete browserGlobals.document;
+    } else {
+      browserGlobals.document = originalDocument;
+    }
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/backend/analytics/public-web-vitals");
+  assert.equal(calls[0].init?.method, "POST");
+  assert.equal(calls[0].init?.credentials, "omit");
+  assert.equal(calls[0].init?.keepalive, true);
 });
