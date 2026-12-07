@@ -6316,7 +6316,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "b1ae8fb9c8d6a3100b4fd87880937f49a9083596dd053af3a5f6ba690de4048d",
+      "module setup": "dd109e7b95e7cb0bffb849bea99ccd5fbcb7c68dc1adbbabd7137f6dfd7858c8",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6327,12 +6327,13 @@
       "a record older than 90 days is labelled so, from the time of the request": "29eaa5ae00e1118fa30ea91b96beaef19d30fe7b9c8f483977ffd86c9001f4fe",
       "the page renders the record it is given, never its own dates, commits or counts": "c570c8e256a822ebc446e57c9adb1f67e4d3c467d7c453c10c21bbb490963c16",
       "the page says CI runs the checks only because ci.yml runs them and keeps the dated record": "3f4008ab9082de81cdcd8d9863d69e4389ee51219ef8845ead1ba91085adcfac",
-      "the page lists what is not done and never says conformant, compliant or passed": "a3699db61bb4bc03fbdaf5ab9f22b85512e54a109903ee195afc6fec38fb33d0",
+      "the page lists what is not done and never says conformant, compliant or passed": "e650b06f9410ff0aeccaba9486cc4a74816309f72c5843f9578ffe456be2f46f",
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
       "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "f15c3e402313017d14bcaf337b655d32a3daa094a3d1d7c12dcd347dfd30817e",
-      "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad"
+      "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
+      "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
     "apps/frontend/tests/accessibility-gate.integration.test.ts": {
       "module setup": "412e789d1beff3ef73fd8069e64dd93dc306368b677d220610ff8ce98a367b9b",

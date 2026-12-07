@@ -45,6 +45,8 @@ import {
   sha256Hex,
   summarySource,
 } from "../scripts/audit-record.mjs";
+import AccessibilityPage from "../src/app/accessibility/page";
+import StatusPage from "../src/app/status/page";
 import { AccessibilityRecordView } from "../src/components/accessibility-record";
 import { ACCESSIBILITY_AUDIT_RECORD, ACCESSIBILITY_MANUAL_RECORDS } from "../src/lib/accessibility-audits";
 import {
@@ -56,6 +58,8 @@ import {
   type AccessibilityAuditRecord,
   type AccessibilityManualRecord,
 } from "../src/lib/accessibility-record";
+import * as OPERATIONS_GOVERNANCE from "../src/lib/operations-governance";
+import * as PRIVACY_DISCLOSURES from "../src/lib/privacy-disclosures";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../../..");
@@ -544,6 +548,118 @@ test("the page lists what is not done and never says conformant, compliant or pa
   }
   // The NVDA and VoiceOver follow-up sentence stays.
   assert.match(read("apps/frontend/src/lib/operations-governance.ts"), /full NVDA\/VoiceOver assistive-technology lab pass remains an explicit operational follow-up/);
+});
+
+// Lead finding L81-6 (fence 3): the docs guard reads what 11-C wrote in Markdown and ci.yml, not its edits to shared source
+// files, where the user-facing text is. Its claim rule, ported from test_phase11_web_quality_docs.py: a claim verb after a
+// Phase 11 AC id, before the sentence or cell ends and before the next AC id, unless a negation governs it, it sits in an
+// infinitive, after a modal or in an until-clause, or the AC id follows "neither" or "nor".
+const AC_ID = /\bAC-11-[1-8]\b/g;
+const CLAIM_VERB = /\b(?:passed|met|satisfied|achieved|fulfilled|done|complete|completed|closed|holds|passes)\b/gi;
+const SPAN_END = /[.\n|]/;
+const VERB_GROUP = String.raw`(?:\s+(?:yet|been|be|fully|ever|always))*\s*$`;
+const NOT_A_CLAIM = [
+  new RegExp(String.raw`(?:\b(?:not|never|no longer)\b|n't)` + VERB_GROUP, "i"),
+  new RegExp(String.raw`\bcannot` + VERB_GROUP, "i"),
+  /\bto\s+be\s*$/i,
+  /\b(?:will|must|shall|would|should|could|may|might|can)\s+(?:not\s+)?(?:yet\s+)?(?:be|have\s+been)\s*$/i,
+  /\buntil\b[^,;:]*$/i,
+];
+const NEITHER_NOR = /\b(?:neither|nor)\s+$/i;
+const CONFORMANCE_WORDS = /\b(?:conformant|compliant|WCAG[- ]conformance)\b/i;
+
+// The first claim that a Phase 11 AC is done, read over whitespace-folded text, or null.
+function acClaim(shown: string): string | null {
+  const folded = shown.split(/\s+/).filter(Boolean).join(" ");
+  const ids = [...folded.matchAll(AC_ID)];
+  for (const [index, found] of ids.entries()) {
+    const start = found.index ?? 0;
+    const after = start + found[0].length;
+    if (NEITHER_NOR.test(folded.slice(0, start))) {
+      continue;
+    }
+    const end = SPAN_END.exec(folded.slice(after));
+    const stop = Math.min(end ? after + end.index : folded.length, ids[index + 1]?.index ?? folded.length);
+    const span = folded.slice(after, stop);
+    for (const verb of span.matchAll(CLAIM_VERB)) {
+      if (!NOT_A_CLAIM.some((rule) => rule.test(span.slice(0, verb.index)))) {
+        return folded.slice(start, after + (verb.index ?? 0) + verb[0].length);
+      }
+    }
+  }
+  return null;
+}
+
+// What a reader sees of rendered markup, each paragraph, item, cell and heading closed by "|", so that a claim never
+// spans two of them (the docs guard ends a span at a table cell's "|").
+function shownBlocks(markup: string): string {
+  return text(markup.replace(/<\/(?:p|li|td|th|h[1-6]|dt|dd|caption|summary|figcaption)>/g, " | "));
+}
+
+// A source file without its comments: what its JSX and its strings can show, in every branch the render did not take.
+function withoutComments(source: string): string {
+  return source.replace(/\{\/\*[\s\S]*?\*\/\}|\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
+}
+
+// Every string a module exports, however deep in its arrays and objects.
+function exportedStrings(value: unknown): string[] {
+  if (typeof value === "string") {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap(exportedStrings);
+  }
+  return value !== null && typeof value === "object" ? Object.values(value).flatMap(exportedStrings) : [];
+}
+
+test("what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)", async () => {
+  // The ported rule reads the docs guard's cases as the guard does. The claim forms are built at run time: the docs guard
+  // reads this new 11-C file whole, and keeps its own forms as data the same way.
+  const ac = (n: number) => `AC-11-${n}`;
+  for (const claim of [`${ac(1)} is met`, `${ac(3)} passed on every page`, `The lab gate is green, so ${ac(1)} is met and every page is WCAG-conformant.`]) {
+    assert.notEqual(acClaim(claim), null, claim);
+  }
+  for (const statement of [
+    "AC-11-1 is not met",
+    "AC-11-2 has not yet been met",
+    "AC-11-1 cannot be met by a lab run",
+    "AC-11-1 is to be met in the field",
+    "AC-11-1 will be met only by field data",
+    "AC-11-5 stays open until a person's keyboard pass is complete",
+    "neither AC-11-1 nor AC-11-2 is met",
+    "a scripted check is never AC-11-1 evidence. The run passed.",
+  ]) {
+    assert.equal(acClaim(statement), null, statement);
+  }
+  assert.match("every page is WCAG-conformant", CONFORMANCE_WORDS);
+
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new Error("no network in tests");
+  }) as typeof fetch;
+  let status = "";
+  try {
+    status = shownBlocks(renderToStaticMarkup(await StatusPage()));
+  } finally {
+    globalThis.fetch = saved;
+  }
+  // The render reaches the lab paragraph, whose last sentence is the one the review planted a claim in.
+  assert.ok(status.includes("and the accessibility score against the table."));
+  const shown: Array<[string, string]> = [
+    ["/status as rendered", status],
+    ["/accessibility as rendered", shownBlocks(renderToStaticMarkup(createElement(AccessibilityPage)))],
+    ...["apps/frontend/src/app/status/page.tsx", "apps/frontend/src/app/accessibility/page.tsx", "apps/frontend/src/components/accessibility-record.tsx"]
+      .map((path): [string, string] => [path, withoutComments(read(path))]),
+    ...exportedStrings(OPERATIONS_GOVERNANCE).map((value): [string, string] => ["operations-governance", value]),
+    ...exportedStrings(PRIVACY_DISCLOSURES).map((value): [string, string] => ["privacy-disclosures", value]),
+    ...exportedStrings([ACCESSIBILITY_AUDIT_RECORD, ACCESSIBILITY_MANUAL_RECORDS, ACCESSIBILITY_NOT_DONE])
+      .map((value): [string, string] => ["accessibility record", value]),
+  ];
+  for (const [where, value] of shown) {
+    const claim = acClaim(value);
+    assert.equal(claim, null, `${where}: ${claim}`);
+    assert.doesNotMatch(value, CONFORMANCE_WORDS, where);
+  }
 });
 
 // Plan C12 (design E10; DI-185): the template's fields and checks, filled as a person would.
