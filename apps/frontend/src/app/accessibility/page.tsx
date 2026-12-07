@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { AccessibilityRecordView } from "@/components/accessibility-record";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
+import { ACCESSIBILITY_AUDIT_RECORD } from "@/lib/accessibility-audits";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
-import {
-  ACCESSIBILITY_FIX_LOG,
-  ACCESSIBILITY_TRACKED_FOLLOWUPS,
-  ACCESSIBILITY_VALIDATION_LOG,
-} from "@/lib/operations-governance";
+import { ACCESSIBILITY_FIX_LOG, ACCESSIBILITY_TRACKED_FOLLOWUPS } from "@/lib/operations-governance";
+
+// Phase 11 slice 11-C (plan C11; PD-111): the build this page was built from, inlined by `next build`. The page compares
+// it with the record's audited commit on each request (the root layout reads headers, so the page is dynamic).
+const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA;
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Accessibility Validation",
+  title: "Accessibility Records",
   description:
-    "Review the public keyboard, automation, and tracked assistive-technology validation notes for QC+AI Studio.",
+    "The newest dated record of the automated browser checks CI runs on QC+AI Studio, and the accessibility work that is not done.",
   path: "/accessibility",
 });
 
@@ -36,28 +38,21 @@ export default function AccessibilityPage() {
         <p className="eyebrow">Accessibility</p>
         <h1>Accessibility validation is tracked publicly instead of hidden behind release notes.</h1>
         <p className="hero-text">
-          This page summarizes the current WCAG-oriented validation work on QC+AI Studio: keyboard checks, browser
-          automation, live fixes, and the assistive-technology follow-ups that still require a dedicated lab
-          environment.
+          CI runs automated browser checks on each commit: axe-core rules, Lighthouse, a scripted keyboard walk and a
+          layout check. Below is the newest committed record of them, with its date and the commit it audited, and the
+          work that is not done. Automated checks find some problems; they cannot show that a page meets WCAG.
         </p>
       </section>
 
-      <section className="two-column-grid">
-        {ACCESSIBILITY_VALIDATION_LOG.map((item) => (
-          <article className="panel legal-copy" key={item.flow}>
-            <p className="eyebrow">{item.status}</p>
-            <h2>{item.flow}</h2>
-            <p>{item.detail}</p>
-          </article>
-        ))}
-      </section>
+      <AccessibilityRecordView record={ACCESSIBILITY_AUDIT_RECORD} buildSha={BUILD_SHA} now={new Date()} />
 
       <section className="panel legal-copy">
-        <h2>Fixes already in the live public deployment</h2>
+        <h2>Earlier fixes</h2>
+        <p>These notes describe earlier changes. They are history, not a check of the build you are using.</p>
         <div className="stack">
           {ACCESSIBILITY_FIX_LOG.map((item) => (
             <article className="metric-card" key={item.title}>
-              <span className="eyebrow">Live fix</span>
+              <span className="eyebrow">Earlier fix</span>
               <strong className="about-metric-value">{item.title}</strong>
               <p>{item.detail}</p>
             </article>

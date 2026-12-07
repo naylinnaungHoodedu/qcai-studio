@@ -24,6 +24,8 @@ SCRIPTS = FRONTEND / "scripts"
 CONFIG = REPO_ROOT / "apps" / "api" / "app" / "core" / "config.py"
 
 JOB = "frontend-browser"
+# Plan C11 (PD-111): the job that joins both parts' reports into the dated record.
+RECORD_JOB = "frontend-browser-record"
 API_BASE = "http://127.0.0.1:8000"
 SITE = "http://localhost:3000"
 OUT = '"$RUNNER_TEMP/browser-audit"'
@@ -173,18 +175,56 @@ def test_the_job_is_not_required_and_no_required_job_needs_it():
     assert job["strategy"] == {"fail-fast": False, "matrix": {"part": ["lab", "a11y"]}}
     assert job["timeout-minutes"] == 45 and job["name"] == "frontend-browser (${{ matrix.part }})"
     assert "needs" not in job and "continue-on-error" not in job
+    # Only the record job needs it (plan C11), and no job needs the record job.
     for name, other in jobs.items():
         needs = other.get("needs", [])
-        assert JOB not in ([needs] if isinstance(needs, str) else needs), name
+        needs = [needs] if isinstance(needs, str) else needs
+        assert JOB not in needs or name == RECORD_JOB, name
+        assert RECORD_JOB not in needs, name
     text = CI_WORKFLOW.read_text(encoding="utf-8")
     header = text.split(f"\n  {JOB}:\n", 1)[0].rsplit("\n\n", 1)[1]
     assert header.startswith("  # Phase 11 (web quality):")
     assert "not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend)" in " ".join(
         line.strip().lstrip("# ") for line in header.splitlines())
-    # It stands after the frontend job and before requirements-lock, outside every other job.
+    # It stands after the frontend job, followed by its record job and then requirements-lock, outside every other job.
     order = list(jobs)
-    assert order.index(JOB) == order.index("frontend") + 1 and order.index("requirements-lock") == order.index(JOB) + 1
-    assert set(REQUIRED) <= set(jobs)
+    assert order.index(JOB) == order.index("frontend") + 1 and order.index(RECORD_JOB) == order.index(JOB) + 1
+    assert order.index("requirements-lock") == order.index(RECORD_JOB) + 1
+    assert set(REQUIRED) <= set(jobs) and RECORD_JOB not in REQUIRED
+
+
+def test_the_record_job_joins_both_parts_into_one_dated_record():
+    # Plan C11 (PD-111): after both parts, also after a red run, one job joins their reports into
+    # YYYY-MM-DD_<sha7>_ci.json, prints its sha256 and keeps it 90 days. It installs nothing.
+    job = _jobs()[RECORD_JOB]
+    assert job["needs"] == JOB and job["if"] == "${{ !cancelled() }}" and job["timeout-minutes"] == 10
+    assert job["env"] == {"HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                          "JOB_RESULT": "${{ needs.frontend-browser.result }}"}
+    assert "strategy" not in job and "continue-on-error" not in job and "permissions" not in job
+    steps = job["steps"]
+    assert [str(step.get("uses", "")).split("@")[0] for step in steps] == [
+        "actions/checkout", "actions/setup-node", "actions/download-artifact", "actions/download-artifact", "", "",
+        "actions/upload-artifact"]
+    assert steps[1]["with"] == {"node-version": "24"}
+    assert [step["with"] for step in steps[2:4]] == [
+        {"name": f"browser-audit-{part}", "path": f"${{{{ runner.temp }}}}/browser-audit/{part}"} for part in ("lab", "a11y")]
+    build = steps[4]
+    assert build["working-directory"] == "apps/frontend" and "if" not in build
+    argv = shlex.split(str(build["run"]))
+    assert argv[:2] == ["node", "scripts/build-ci-record.mjs"]
+    assert dict(zip(argv[2::2], argv[3::2])) == {
+        "--reports": "$RUNNER_TEMP/browser-audit", "--commit": "$HEAD_SHA", "--checkout": "$(git rev-parse HEAD)",
+        "--run-id": "$GITHUB_RUN_ID", "--run-attempt": "$GITHUB_RUN_ATTEMPT", "--result": "$JOB_RESULT",
+        "--out": "$RUNNER_TEMP/browser-audit-record"}
+    assert steps[5] == {"if": "always()", "run": 'sha256sum "$RUNNER_TEMP"/browser-audit-record/*_ci.json || true'}
+    assert steps[6]["if"] == "always()" and steps[6]["with"] == {
+        "name": "browser-audit-record", "path": "${{ runner.temp }}/browser-audit-record", "if-no-files-found": "warn",
+        "retention-days": 90}
+    assert not any(re.search(r"\b(npm|pip|python)\b", str(step.get("run", ""))) for step in steps)
+    # The script reads node built-ins and the two audit modules only.
+    record = _source("build-ci-record.mjs") + _source("audit-record.mjs")
+    imports = set(re.findall(r'^import .* from "([^"]+)";$', record, re.M))
+    assert imports == {"node:crypto", "node:fs", "node:path", "./a11y-routes.mjs", "./audit-lib.mjs", "./audit-record.mjs"}
 
 
 def test_audit_limits_are_set_only_on_the_audit_api_step():

@@ -6259,12 +6259,14 @@
       "test_the_build_id_is_ci_and_the_head_commit": "f58ecaa95bc272dcca950a2d50b4c22d321e9d62e90c30cd5ca906c7e9fbcb3a",
       "test_every_browser_command_carries_the_resolver_rule": "5d6309cf6a74a903bde4e9e10cf3120c78c45aac81cb5f9438fd1cf2da053fbf",
       "test_the_job_uploads_every_report_with_if_always_and_90_days": "f7c3bd66d3c8f30bf072cee23272399f9428acd57823ee4b4923c2cb84096a7d",
-      "test_the_job_is_not_required_and_no_required_job_needs_it": "6ebde210629c5f561ea2acd96b54a447694cc3dcbafb43f604e86d106904aaeb",
+      "test_the_job_is_not_required_and_no_required_job_needs_it": "11c0ceeb5f213a43328254424a23c26554931db348e2f8a56b6521a644a9c236",
       "test_audit_limits_are_set_only_on_the_audit_api_step": "92eceb498030f6aa0f4fa5b98f943918326255a02d4c460e229d6ae5cb7a82dd",
       "test_the_guest_secret_is_generated_at_run_time": "f0df92e13f56cafbe861d77d6fd7d70652b4290559f656a7da21d408c490b05f",
       "test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock": "22c7342649b03fe075502b6188361dd13b8bffe78b887bab7884e0741ba6b793",
       "AUDIT_IF": "1f7f5f0f68811604b51b602243d589e194d6540fc3e6f803140e33b55df122c4",
-      "test_report_only_is_absent": "407c309f6d4e45c860d76748a0f30bf58021cc49ce3931a8f48afc2cfea04220"
+      "test_report_only_is_absent": "407c309f6d4e45c860d76748a0f30bf58021cc49ce3931a8f48afc2cfea04220",
+      "RECORD_JOB": "6f00d79bea5e6b6b73d5423dc2b53fa868e3f77e259ad9e11cb58f1d3773abe6",
+      "test_the_record_job_joins_both_parts_into_one_dated_record": "f7331366d85a1bb94eb07d818760ffd1b79e31edee371635a4f33ce7c315ea56"
     },
     "apps/frontend/tests/web-vitals.integration.test.ts": {
       "module setup": "03dc9be09569393394d11f8753a5bfae7658fc7103e681e7fb6bca951fb28e75",
@@ -6382,6 +6384,20 @@
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "6336e3bcc13a025b9b0b292e561a9928651f95cfc37d2271b680c82e0b1ff2ba",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
       "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4"
+    },
+    "apps/frontend/tests/accessibility-audits.integration.test.ts": {
+      "module setup": "92e63bbd019a0f5dc26e25268505950ee03ed80ad062f7a3a9d9dacab4ace6d4",
+      "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
+      "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
+      "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
+      "the CLI writes the dated file below --out, prints its sha256 and exits 1 on a red run": "f60ae4d93cdeea842888a868ad2b076f27346d809330411eca4377afe0e4a409",
+      "a committed record is a green run's, byte for byte what its sibling's sha256 says; an edit of one count is caught": "d473e6e6c1114b3655001e4250709a97653301b2f7dea8dc1d17414880b70edc",
+      "src/lib/accessibility-audits.ts is what the summary script writes from the newest committed record": "35b80bea08a7fc68307a91250a2449945bc773a32365c02bcc73cc7921432f48",
+      "the page says this build only when the build's id is the audited commit": "8cdeafb4d50e968bfe13e35ddfe6713144ab17450d7c53f37018f68100ad4a40",
+      "a record older than 90 days is labelled so, from the time of the request": "29eaa5ae00e1118fa30ea91b96beaef19d30fe7b9c8f483977ffd86c9001f4fe",
+      "the page renders the record it is given, never its own dates, commits or counts": "dace885c111accf91f470bd256b2591ec1e189c724a96aa81aed68ef10d7d8ac",
+      "the page says CI runs the checks only because ci.yml runs them and keeps the dated record": "3f4008ab9082de81cdcd8d9863d69e4389ee51219ef8845ead1ba91085adcfac",
+      "the page lists what is not done and never says conformant, compliant or passed": "0805904b29d95c1ddadc98705fa8fa198a8a407ab84846a2800f1cc6e6654ca8"
     }
   },
   "removed_on_main": [],

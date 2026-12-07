@@ -486,6 +486,48 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  # Phase 11 slice 11-C (plan C11; PD-111): the dated record of this commit. After both parts of frontend-browser, also
+  # after a red run, it joins their reports into one YYYY-MM-DD_<sha7>_ci.json, prints its sha256 and keeps it 90 days
+  # as the browser-audit-record artifact; when a report is missing or failed, or the job's result is not success, the
+  # record says so and this job fails. The record of the last green run before a pull request is committed byte for
+  # byte under docs/accessibility/audits/ with its run id and sha256 beside it, and the reviewer compares that sha256
+  # with this job's log. Like frontend-browser it installs nothing of the API and is not a required check.
+  frontend-browser-record:
+    needs: frontend-browser
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      JOB_RESULT: ${{ needs.frontend-browser.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      # Phase 11 slice 11-C (plan C11): each part's reports in a directory of its own.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-audit-lab
+          path: ${{ runner.temp }}/browser-audit/lab
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-audit-a11y
+          path: ${{ runner.temp }}/browser-audit/a11y
+      # Phase 11 slice 11-C (plan C11): node built-ins only, so nothing is installed. The record names the commit the
+      # job names (HEAD_SHA) and the tree it checked out.
+      - run: node scripts/build-ci-record.mjs --reports "$RUNNER_TEMP/browser-audit" --commit "$HEAD_SHA" --checkout "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --result "$JOB_RESULT" --out "$RUNNER_TEMP/browser-audit-record"
+        working-directory: apps/frontend
+      - if: always()
+        run: sha256sum "$RUNNER_TEMP"/browser-audit-record/*_ci.json || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-audit-record
+          path: ${{ runner.temp }}/browser-audit-record
+          if-no-files-found: warn
+          retention-days: 90
+
   # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
   # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
   # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then

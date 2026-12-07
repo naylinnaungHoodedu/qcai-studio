@@ -48,33 +48,7 @@ export const STATUS_CHANNELS = [
   },
 ] as const;
 
-export const ACCESSIBILITY_VALIDATION_LOG = [
-  {
-    flow: "Builder workbench",
-    status: "Validated",
-    detail:
-      "Keyboard traversal, slot activation, removal, focus visibility, and live-status messaging were rechecked on the public builder flow.",
-  },
-  {
-    flow: "Account lifecycle",
-    status: "Validated",
-    detail:
-      "Create, login, logout, and delete-account forms were rechecked for labels, visible focus, and clear submission messaging.",
-  },
-  {
-    flow: "Lesson playback and study controls",
-    status: "Validated",
-    detail:
-      "Lesson navigation, flashcard/quiz links, media framing, and public study actions were reviewed for structural semantics and keyboard reachability.",
-  },
-  {
-    flow: "Automated accessibility tooling",
-    status: "Live",
-    detail:
-      "A browser-based Lighthouse accessibility audit now runs against the public route set through npm test:a11y.",
-  },
-] as const;
-
+// Plan C11: earlier fixes, shown on /accessibility as history; the newest CI record is the check.
 export const ACCESSIBILITY_FIX_LOG = [
   {
     title: "Builder step targets remain keyboard reachable",
