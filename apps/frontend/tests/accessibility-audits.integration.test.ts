@@ -59,7 +59,8 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../../..");
-const read = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
+// Lead finding L81-7: a CRLF checkout (core.autocrlf) reads as LF, as fileSha256 and the other modules read.
+const read = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8").replace(/\r\n/g, "\n");
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const CHECKOUT = "89abcdef0123456789abcdef0123456789abcdef";

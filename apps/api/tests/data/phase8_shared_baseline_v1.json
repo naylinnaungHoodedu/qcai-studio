@@ -6316,7 +6316,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "2ffd5cf223ba80f445e3a772444a6a65798567d44e0d773aaa378b2073219ae8",
+      "module setup": "b1ae8fb9c8d6a3100b4fd87880937f49a9083596dd053af3a5f6ba690de4048d",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
