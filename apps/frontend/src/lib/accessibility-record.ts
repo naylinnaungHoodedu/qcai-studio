@@ -50,10 +50,25 @@ export type AccessibilityAuditRecord = {
       tbt_ms: number | null;
       performance: number | null;
       accessibility: number | null;
+      // Lead finding N81-2: the fresh set's medians, when a median at or over its bound was measured again.
+      confirmation?: { cls: number | null; lcp_ms: number | null; tbt_ms: number | null } | null;
     }[];
     replaced: number;
+    // N81-2: absent or null in a record from before it.
+    confirmed?: number;
+    calibration?: {
+      benchmark_index: number;
+      readings: number[];
+      cpu_slowdown_multiplier: number;
+      reference_index: number;
+      reference_multiplier: number;
+    } | null;
   };
-  flow: { route: string; inp_below_ms: number; steps: { name: string; preset: string; inp_ms: number | null; skipped: string | null }[] };
+  flow: {
+    route: string;
+    inp_below_ms: number;
+    steps: { name: string; preset: string; inp_ms: number | null; skipped: string | null; confirmation_inp_ms?: number | null }[];
+  };
   keyboard: { theme: string; walks: { route: string; viewport: string; state: string; stops: number; ended: boolean }[]; failures: number };
   layout: { cells: number; failures: number };
   vitals: { documents: number; failures: number };

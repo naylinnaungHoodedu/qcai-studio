@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NOT_AUDITED, STATES, THEMES, VIEWPORTS, LAB_PAGES, expectedAxeCells, expectedWalkCells, servedRoutes } from "./a11y-routes.mjs";
-import { MANUAL_RECORD_DIR, MANUAL_TEMPLATE, PRESETS, checkManualRecord, expectedFlowSteps, summarizeManualRecord } from "./audit-lib.mjs";
+import { CPU_CALIBRATION, MANUAL_RECORD_DIR, MANUAL_TEMPLATE, PRESETS, checkManualRecord, expectedFlowSteps, summarizeManualRecord } from "./audit-lib.mjs";
 
 export const RECORD_SCHEMA = "qcai.accessibility.ci_record.v1";
 export const SOURCE_SCHEMA = "qcai.accessibility.ci_record_source.v1";
@@ -78,6 +78,11 @@ export function isIsoDay(value) {
   }
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+// A lab time in whole milliseconds, or null.
+function wholeMs(value) {
+  return value === undefined || value === null ? null : Math.round(value);
 }
 
 function count(value) {
@@ -212,13 +217,34 @@ export function buildRecord(reports, { commit, checkout, run }) {
         tbt_ms: page.metrics?.tbt?.median === undefined || page.metrics?.tbt?.median === null ? null : Math.round(page.metrics.tbt.median),
         performance: page.categories?.performance?.median ?? null,
         accessibility: page.categories?.accessibility?.median ?? null,
+        // N81-2: the fresh set's medians beside the first set's, when one was measured.
+        confirmation: page.confirmation ? {
+          cls: page.confirmation.metrics?.cls?.median ?? null,
+          lcp_ms: wholeMs(page.confirmation.metrics?.lcp?.median),
+          tbt_ms: wholeMs(page.confirmation.metrics?.tbt?.median),
+        } : null,
       })),
       replaced: (lighthouse.results ?? []).reduce((total, result) => total + count(result.replaced), 0),
+      confirmed: (lighthouse.results ?? []).filter((result) => result.confirmation).length,
+      // N81-2: the runner's benchmark readings, their median and the mobile CPU multiplier; null before N81-2.
+      calibration: lighthouse.calibration ? {
+        benchmark_index: lighthouse.calibration.index,
+        readings: [...(lighthouse.calibration.readings ?? [])],
+        cpu_slowdown_multiplier: lighthouse.calibration.multiplier,
+        reference_index: CPU_CALIBRATION.referenceIndex,
+        reference_multiplier: CPU_CALIBRATION.referenceMultiplier,
+      } : null,
     } : null,
     flow: flow ? {
       route: flow.route,
       inp_below_ms: flow.inpBelow,
-      steps: (flow.steps ?? []).map((step) => ({ name: step.name, preset: step.preset, inp_ms: step.median === null || step.median === undefined ? null : Math.round(step.median), skipped: step.skipped ?? null })),
+      steps: (flow.steps ?? []).map((step) => ({
+        name: step.name,
+        preset: step.preset,
+        inp_ms: step.median === null || step.median === undefined ? null : Math.round(step.median),
+        skipped: step.skipped ?? null,
+        confirmation_inp_ms: wholeMs(step.confirmation?.median),
+      })),
     } : null,
     keyboard: walk ? {
       theme: walk.theme,

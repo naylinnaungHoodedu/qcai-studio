@@ -11,6 +11,10 @@
 // final URL and document status are compared. Exit 0 when every page passes (or with --report-only), 1 on a failure,
 // 2 on a usage or start-up error. --base-url defaults to --baseUrl, LIGHTHOUSE_BASE_URL or http://127.0.0.1:3000, and
 // must be local.
+// Runner noise (lead finding N81-2; audit-lib.mjs): before any page the runner's CPU is read and the mobile preset's
+// CPU multiplier calibrated to it (calibrateCpu); each run's applied multiplier is checked and kept with the index
+// Lighthouse measured for it. In metrics mode a clean first set with a median at or over a bound gets one fresh set
+// (needsConfirmation), kept beside the first in the record.
 
 import { createRequire } from "node:module";
 import { fileURLToPath, URL } from "node:url";
@@ -19,8 +23,11 @@ import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
 import {
+  calibrateCpu,
   checkApiSlugs,
+  CPU_CALIBRATION,
   LAB_BUDGET,
+  needsConfirmation,
   parseAuditArgs,
   takeFlag,
   PRESETS,
@@ -32,7 +39,7 @@ import {
   writeReport,
 } from "./audit-lib.mjs";
 import { API_SLUGS, LAB_PAGES, NOT_AUDITED, ROUTES } from "./a11y-routes.mjs";
-import { launchAuditChrome, openCell, renderedCheck } from "./audit-browser.mjs";
+import { launchAuditChrome, measureBenchmarkIndex, openCell, renderedCheck } from "./audit-browser.mjs";
 
 const require = createRequire(import.meta.url);
 const LIGHTHOUSE_VERSION = require("lighthouse/package.json").version;
@@ -84,13 +91,16 @@ function documentStatus(lhr) {
   return typeof document?.statusCode === "number" ? document.statusCode : null;
 }
 
-async function runOnce(port, targetUrl, preset, categories) {
+async function runOnce(port, targetUrl, preset, categories, multiplier) {
   const flags = {
     port,
     logLevel: "error",
     onlyCategories: categories,
     onlyAudits: ["network-requests"],
     output: "json",
+    // N81-2: the mobile preset's CPU multiplier is the calibrated one; Lighthouse merges it into its mobile throttling and
+    // keeps the network values. The desktop preset keeps its config's 1x.
+    ...(preset === "mobile" ? { throttling: { cpuSlowdownMultiplier: multiplier } } : {}),
   };
   const result = await lighthouse(targetUrl, flags, preset === "desktop" ? desktopConfig : undefined);
   if (!result) {
@@ -108,11 +118,38 @@ async function runOnce(port, targetUrl, preset, categories) {
   if (status !== 200) {
     problems.push(`document status ${status}`);
   }
+  const applied = lhr.configSettings?.throttling?.cpuSlowdownMultiplier ?? null;
+  const expected = preset === "mobile" ? multiplier : 1;
+  if (applied !== expected) {
+    problems.push(`CPU multiplier ${applied}, expected ${expected}`);
+  }
   const scores = Object.fromEntries(categories.map((category) => [category, lhr.categories[category]?.score ?? null]));
   const metrics = Object.fromEntries(
     Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr.audits[budget.audit]?.numericValue ?? null]),
   );
-  return { run: { ...metrics, scores, finalUrl: lhr.finalDisplayedUrl, status }, problems };
+  return {
+    run: { ...metrics, benchmarkIndex: lhr.environment?.benchmarkIndex ?? null, cpuSlowdownMultiplier: applied, scores, finalUrl: lhr.finalDisplayedUrl, status },
+    problems,
+  };
+}
+
+// One set of RUNS measured runs of a page and preset into `result` ({ runs, replaced, problems }): the first set, or the
+// confirmation set of N81-2's rule 2.
+async function measureSet(port, targetUrl, preset, categories, multiplier, result, label) {
+  // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced once per
+  // set; it stays in the record and the log. Every other run counts as it is.
+  for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
+    const once = await runOnce(port, targetUrl, preset, categories, multiplier);
+    if (replaceableRun(once.problems, result.replaced.length)) {
+      result.replaced.push({ run: attempt, problem: once.problems[0] });
+      console.log(`${new URL(targetUrl).pathname} (${preset}), ${label}: run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
+      continue;
+    }
+    result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));
+    if (once.run) {
+      result.runs.push(once.run);
+    }
+  }
 }
 
 async function main() {
@@ -139,7 +176,11 @@ async function main() {
   const launched = await launchAuditChrome();
   const port = Number(new URL(launched.browser.wsEndpoint()).port);
   const results = [];
+  let calibration = null;
   try {
+    // N81-2: the runner's CPU before any page; an index that cannot be read stops the runner (exit 2).
+    calibration = calibrateCpu(await measureBenchmarkIndex(launched.browser, CPU_CALIBRATION.readings));
+    console.log(`benchmarkIndex ${calibration.index} (readings ${calibration.readings.join(", ")}): mobile CPU multiplier ${calibration.multiplier}`);
     for (const page of DEFAULT_PAGES) {
       const entry = ROUTES.find((candidate) => candidate.path === page);
       const opened = await openCell(launched.browser, { base: options.base, path: page, theme: "dark", viewport: "desktop" });
@@ -150,27 +191,26 @@ async function main() {
         await opened.context.close().catch(() => undefined);
       }
       for (const preset of PRESETS) {
-        const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
+        const targetUrl = new URL(page, options.base).toString();
+        const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`), confirmation: null };
         if (rendered.ok) {
-          // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced
-          // once; it stays in the record and the log. Every other run counts as it is.
-          for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
-            const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories);
-            if (replaceableRun(once.problems, result.replaced.length)) {
-              result.replaced.push({ run: attempt, problem: once.problems[0] });
-              console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
-              continue;
-            }
-            result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));
-            if (once.run) {
-              result.runs.push(once.run);
-            }
+          await measureSet(port, targetUrl, preset, categories, calibration.multiplier, result, "first set");
+          // N81-2, rule 2: one fresh set when a clean, complete first set puts a median at or over its bound; the breach
+          // fails only when the fresh set repeats it (judgeLabResult). Both sets stay in the record.
+          if (mode === "metrics" && needsConfirmation(result)) {
+            result.confirmation = { runs: [], replaced: [], problems: [] };
+            console.log(`${page} (${preset}): a median is at or over its bound; one fresh set of ${RUNS} runs is measured`);
+            await measureSet(port, targetUrl, preset, categories, calibration.multiplier, result.confirmation, "confirmation set");
           }
         }
         results.push(result);
         const last = result.runs.at(-1);
         const summary = categories.map((category) => `${category} ${formatScore(last?.scores?.[category] ?? 0)}`).join(" | ");
         console.log(`${page} (${preset}): ${summary}${mode === "a11y" ? "" : ` | CLS ${last?.cls} LCP ${last?.lcp} TBT ${last?.tbt}`} (last of ${result.runs.length} runs)`);
+        if (result.confirmation) {
+          const values = (name) => result.confirmation.runs.map((run) => run[name]).join(", ");
+          console.log(`${page} (${preset}) confirmation set: CLS ${values("cls")} | LCP ${values("lcp")} | TBT ${values("tbt")}`);
+        }
       }
     }
   } finally {
@@ -203,6 +243,8 @@ async function main() {
     budgetNote: mode === "metrics"
       ? "PD-107 lab bounds; LCP and TBT provisional (D-06). A lab result is never AC-11-1 evidence."
       : "Category scores only; the PD-107 lab metrics are judged in metrics mode.",
+    // N81-2: the runner's benchmark readings, their median and the mobile CPU multiplier every mobile run applied.
+    calibration,
     reportOnly: options.reportOnly,
     ok: summary.ok,
     failures: summary.failures,

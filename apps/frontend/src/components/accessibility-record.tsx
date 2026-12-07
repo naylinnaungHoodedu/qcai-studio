@@ -194,19 +194,26 @@ export function AccessibilityRecordView({ record, manual, buildSha, now }: Acces
         <p>
           The median of {record.lighthouse.runs} runs per page on the {record.lighthouse.presets.join(" and ")} presets.
           Lab numbers come from a shared CI runner; they are not field data.
+          {record.lighthouse.calibration
+            ? ` The mobile preset's CPU slowdown was ${record.lighthouse.calibration.cpu_slowdown_multiplier}x, calibrated to the runner's benchmark index ${record.lighthouse.calibration.benchmark_index} (${record.lighthouse.calibration.reference_multiplier}x at an index of ${record.lighthouse.calibration.reference_index}).`
+            : ""}
         </p>
         <ul className="compact-list">
           {record.lighthouse.pages.map((page) => (
             <li key={`${page.page} ${page.preset}`}>
               {page.page} ({page.preset}): accessibility score {score(page.accessibility)}, CLS{" "}
               {page.cls === null ? "no value" : page.cls}, LCP {milliseconds(page.lcp_ms)}, TBT {milliseconds(page.tbt_ms)}
+              {page.confirmation
+                ? `; measured again: CLS ${page.confirmation.cls === null ? "no value" : page.confirmation.cls}, LCP ${milliseconds(page.confirmation.lcp_ms)}, TBT ${milliseconds(page.confirmation.tbt_ms)}`
+                : ""}
             </li>
           ))}
         </ul>
         <p>
           The user flow on {record.flow.route}:{" "}
           {record.flow.steps
-            .map((step) => `${step.name} (${step.preset}) ${step.skipped ? `not run: ${step.skipped}` : `INP ${milliseconds(step.inp_ms)}`}`)
+            .map((step) => `${step.name} (${step.preset}) ${step.skipped ? `not run: ${step.skipped}` : `INP ${milliseconds(step.inp_ms)}`}${
+              typeof step.confirmation_inp_ms === "number" ? `, measured again ${milliseconds(step.confirmation_inp_ms)}` : ""}`)
             .join("; ")}
           .
         </p>

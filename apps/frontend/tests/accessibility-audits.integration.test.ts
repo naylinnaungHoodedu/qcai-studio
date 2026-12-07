@@ -216,6 +216,29 @@ test("a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.j
   assert.equal(buildRecord(bytesOf(late), { commit: COMMIT, checkout: CHECKOUT, run: RUN }).record.date, "2031-01-01");
 });
 
+test("the record keeps the lab's CPU calibration and each fresh set's medians beside the first set's (N81-2)", () => {
+  const noisy = reports();
+  const lab = noisy["lighthouse-metrics.json"] as Loose;
+  lab.calibration = { readings: [1100, 1120, 1090, 1105, 1110], index: 1105, multiplier: 2.53 };
+  lab.pages[0].confirmation = { metrics: { cls: { median: 0 }, lcp: { median: 912.4 }, tbt: { median: 141.6 } } };
+  lab.results[0].confirmation = { runs: [{}, {}, {}], replaced: [], problems: [] };
+  const flow = noisy["lighthouse-flow.json"] as Loose;
+  flow.steps[0].confirmation = { median: 101.6, within: true };
+  const built = buildRecord(bytesOf(noisy), { commit: COMMIT, checkout: CHECKOUT, run: RUN });
+  assert.deepEqual(built.problems, []);
+  const record: Loose = built.record;
+  assert.deepEqual(record.lighthouse.calibration,
+    { benchmark_index: 1105, readings: [1100, 1120, 1090, 1105, 1110], cpu_slowdown_multiplier: 2.53, reference_index: 1750, reference_multiplier: 4 });
+  assert.deepEqual(record.lighthouse.pages[0].confirmation, { cls: 0, lcp_ms: 912, tbt_ms: 142 });
+  assert.equal(record.lighthouse.pages[1].confirmation, null);
+  assert.equal(record.lighthouse.confirmed, 1);
+  assert.equal(record.flow.steps[0].confirmation_inp_ms, 102);
+  assert.equal(record.flow.steps[1].confirmation_inp_ms, null);
+  // A report from before N81-2 has no calibration, and its record says so.
+  assert.equal(greenRecord().lighthouse.calibration, null);
+  assert.equal(greenRecord().lighthouse.confirmed, 0);
+});
+
 test("a malformed, undated or partial record fails", () => {
   const name = "2031-01-02_0123456_ci.json";
   const broken = (change: (record: Loose) => void) => {
@@ -387,6 +410,28 @@ test("a record older than 90 days is labelled so, from the time of the request",
   const old = text(render(pageRecord(), undefined, day91));
   assert.match(old, /Older than 90 days: the CI run's artifact is gone, so this record can no longer be checked against it\./);
   assert.match(old, /\(91 days ago\)/);
+});
+
+test("the page shows the lab's CPU calibration and a fresh set's medians only when the record has them (N81-2)", () => {
+  const now = new Date("2031-01-05T12:00:00Z");
+  const before = text(render(pageRecord(), undefined, now));
+  assert.ok(!before.includes("calibrated"), "a record from before N81-2 shows no calibration");
+  assert.ok(!before.includes("measured again"), "and no fresh set");
+  const noisy = text(render(pageRecord((record) => {
+    record.lighthouse.calibration = {
+      benchmark_index: 1105, readings: [1100, 1120, 1090, 1105, 1110], cpu_slowdown_multiplier: 2.53, reference_index: 1750, reference_multiplier: 4,
+    };
+    record.lighthouse.pages[0].confirmation = { cls: 0, lcp_ms: 912, tbt_ms: 142 };
+    record.flow.steps[0].confirmation_inp_ms = 102;
+  }), undefined, now));
+  for (const expected of [
+    "The mobile preset's CPU slowdown was 2.53x, calibrated to the runner's benchmark index 1105 (4x at an index of 1750).",
+    `${LAB_PAGES[0]} (mobile): accessibility score 1.00, CLS 0, LCP 1174 ms, TBT 56 ms; measured again: CLS 0, LCP 912 ms, TBT 142 ms`,
+    "theme toggle (mobile) INP 120 ms, measured again 102 ms",
+  ]) {
+    assert.ok(noisy.includes(expected), expected);
+  }
+  assert.ok(!noisy.includes(`${LAB_PAGES[0]} (desktop): accessibility score 1.00, CLS 0, LCP 1174 ms, TBT 56 ms; measured again`));
 });
 
 test("the page renders the record it is given, never its own dates, commits or counts", () => {

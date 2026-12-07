@@ -7,6 +7,8 @@
 // - judgeMetrics: the lab budget (PD-107): CLS < 0.1, LCP < 2500 ms, TBT < 200 ms (the INP proxy); a run without a value
 //   fails. LCP and TBT are provisional (D-06); CLS is the plan's value used as a lab bound. A lab result is never AC-11-1
 //   evidence (plan C7, fence 3).
+// - calibrateCpu, needsConfirmation, judgeLabResult, breachedFlowSteps: runner noise (lead finding N81-2, PD-107 as
+//   amended): the mobile CPU multiplier is calibrated to the runner, and a breach fails only when a fresh set repeats it.
 // - checkRendered: a cell counts only when its page rendered as expected: the status, the exact h1, no not-found page,
 //   no "Unavailable" page, no error boundary, and no failed API response it does not list. A 429 or a 5xx is never
 //   allowed, so no rate limit or server error can shape an audited page (plan C1, F22).
@@ -1065,9 +1067,9 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
 
 // Plan C10 (finding 9; risk K1): a Lighthouse run that ends in a runtime error alone (NO_NAVSTART, seen in 2 to 4 of 42
 // runs on CI runners and in none of 40 local runs) gives no measurement, so it is not a result of the page. One more run
-// replaces it, once per page and preset; the replaced run is printed and kept in the record. A run with a measurement is
-// never replaced, so no metric failure is retried; a second runtime error, or a runtime error beside any other problem,
-// is a failure.
+// replaces it, once per page and preset and set; the replaced run is printed and kept in the record. A run with a
+// measurement is never replaced: a metric breach gets at most the one fresh set of N81-2's rule 2 below, which replaces
+// no run. A second runtime error, or a runtime error beside any other problem, is a failure.
 export const RUNTIME_ERROR_REPLACEMENTS = 1;
 
 export function replaceableRun(problems, replacedSoFar) {
@@ -1075,8 +1077,87 @@ export function replaceableRun(problems, replacedSoFar) {
     && /^runtime error [A-Z_]+$/.test(String(problems[0]));
 }
 
+// Lead finding N81-2 (PR #81; PD-107 as amended): on one tree, one runner put two mobile TBT medians over their bound
+// (227 and 208 ms) and another put none, and every timing in the slower job was about 1.5 times the faster one's; a
+// lab LCP also jumps between about 0.9 s and 2.7 s from run to run (finding 17). Two rules keep an unchanged tree from
+// flipping; no bound moves and every measured run stays in the record.
+//
+// 1. CPU calibration (Lighthouse's throttling guide, "Calibrating multipliers"). The mobile preset simulates its phone
+//    by multiplying the CPU time Lighthouse observed by cpuSlowdownMultiplier (Lantern), so a slower runner simulated a
+//    slower phone. The guide pairs its default 4x with the high-end desktop bracket of benchmarkIndex (1500-2000) and
+//    says a host in the middle of its bracket takes the suggested multiplier, a higher index a higher one. So the
+//    multiplier is 4 x index / 1750, which keeps the simulated CPU time that of a 1750 host at 4x, held between 1 (the
+//    host is never sped up) and 10 (the guide's widest range), to two decimals. The index is Lighthouse's own
+//    computeBenchmarkIndex, read CPU_CALIBRATION.readings times in a blank page before any lab page; their median
+//    decides. Each run records the index Lighthouse measured for it and the multiplier it applied. The desktop preset
+//    keeps Lighthouse's 1x, and the flow's INP is observed, not simulated, so neither is calibrated. The reference index
+//    is provisional with the bounds (D-06).
+export const CPU_CALIBRATION = Object.freeze({ referenceIndex: 1750, referenceMultiplier: 4, min: 1, max: 10, readings: 5 });
+
+/** @param {number[]} readings */
+export function calibrateCpu(readings) {
+  if (!Array.isArray(readings) || readings.length !== CPU_CALIBRATION.readings) {
+    throw new Error(`The calibration needs exactly ${CPU_CALIBRATION.readings} readings; got ${Array.isArray(readings) ? readings.length : "none"}.`);
+  }
+  if (readings.some((value) => typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+    throw new Error("Every benchmark reading must be a positive finite number.");
+  }
+  const index = median(readings, CPU_CALIBRATION.readings);
+  const raw = (CPU_CALIBRATION.referenceMultiplier * index) / CPU_CALIBRATION.referenceIndex;
+  const multiplier = Math.round(Math.min(CPU_CALIBRATION.max, Math.max(CPU_CALIBRATION.min, raw)) * 100) / 100;
+  return { readings: [...readings], index, multiplier };
+}
+
+// 2. One confirmation set. A page and preset whose first set is complete and clean (RUNS runs, every value present, no
+//    problem) but puts a lab median at or over its bound is measured once more: a fresh set of RUNS runs, with its own
+//    runtime-error replacement. A metric over its bound in the first set fails only when its median in the fresh set is
+//    at or over the bound too; a metric within its bound in the first set is judged there. A fresh set that is
+//    incomplete, lacks a value or has a problem fails, and so does one the first set did not need. Both sets stay in the
+//    record. No third set is measured. The flow's steps take the same rule per preset (breachedFlowSteps, judgeFlow).
+export function needsConfirmation(result) {
+  if (!result || (result.problems ?? []).length > 0 || !Array.isArray(result.runs) || result.runs.length !== RUNS) {
+    return false;
+  }
+  const lab = judgeMetrics(result.runs);
+  return !lab.ok && Object.values(lab.metrics).every((metric) => metric.median !== null);
+}
+
+// The lab metrics of one page and preset: the first set's medians, the fresh set's when it was measured, and the
+// failures by rule 2.
+export function judgeLabResult(result) {
+  const first = judgeMetrics(Array.isArray(result?.runs) ? result.runs : []);
+  const confirmation = result?.confirmation ?? null;
+  if (!needsConfirmation(result)) {
+    const failures = [...first.failures];
+    if (confirmation) {
+      failures.push("a confirmation set was measured although the first set needs none");
+    }
+    return { metrics: first.metrics, confirmation: null, failures };
+  }
+  if (!confirmation) {
+    return { metrics: first.metrics, confirmation: null, failures: first.failures };
+  }
+  const runs = Array.isArray(confirmation.runs) ? confirmation.runs : [];
+  const fresh = judgeMetrics(runs);
+  const failures = (confirmation.problems ?? []).map((problem) => `confirmation set: ${problem}`);
+  if (runs.length !== RUNS) {
+    failures.push(`confirmation set: ${RUNS} runs are needed; got ${runs.length}`);
+  }
+  for (const [name, budget] of Object.entries(LAB_BUDGET)) {
+    const before = first.metrics[name];
+    const again = fresh.metrics[name];
+    if (again.median === null) {
+      failures.push(`confirmation set: ${fresh.failures.find((failure) => failure.startsWith(`${name}: `))}`);
+    } else if (!before.within && !again.within) {
+      failures.push(`${name}: median ${before.median}${budget.unit} is not below ${budget.below}${budget.unit}, nor is the confirmation set's median ${again.median}${budget.unit}`);
+    }
+  }
+  return { metrics: first.metrics, confirmation: { metrics: fresh.metrics }, failures };
+}
+
 // The Lighthouse lab summary: every lab page on both presets with exactly three runs; per page and preset, the median
-// metrics (PD-107) and the median category scores against THRESHOLDS. A page or preset that is missing fails.
+// metrics (PD-107, judged by judgeLabResult) and the median category scores against THRESHOLDS. A page or preset that
+// is missing fails.
 export const PRESETS = Object.freeze(["mobile", "desktop"]);
 
 /**
@@ -1098,7 +1179,7 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
         problems.push(`${RUNS} runs are needed; got ${Array.isArray(result.runs) ? result.runs.length : 0}`);
       }
       const runs = Array.isArray(result.runs) ? result.runs : [];
-      const lab = judgeLab ? judgeMetrics(runs) : null;
+      const lab = judgeLab ? judgeLabResult(result) : null;
       if (lab) {
         problems.push(...lab.failures);
       }
@@ -1120,7 +1201,7 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
           problems.push(`${category} ${Math.round(value * 100)} fell below ${Math.round(threshold * 100)}`);
         }
       }
-      summaries.push({ page, preset, metrics: lab?.metrics ?? null, categories, problems });
+      summaries.push({ page, preset, metrics: lab?.metrics ?? null, confirmation: lab?.confirmation ?? null, categories, problems });
       failures.push(...problems.map((problem) => `${page} (${preset}): ${problem}`));
     }
   }
@@ -1145,8 +1226,20 @@ export function expectedFlowSteps() {
   return FLOW_STEPS.flatMap((step) => step.presets.map((preset) => ({ name: step.name, preset })));
 }
 
-// steps: [{ name, preset, present, inp: [one value per run], skipped }]; skipped is the printed reason or null.
+// N81-2, rule 2 for the flow: the steps whose first set is complete (RUNS runs, each with an INP) and whose median is at
+// or over FLOW_INP_BELOW. The runner measures one fresh set of their preset's runs (when those runs had no problem) and
+// gives judgeFlow the fresh values as confirmInp.
 /** @param {{ name: string, preset: string, present: boolean, skipped: string | null, inp: (number | null)[] }[]} steps */
+export function breachedFlowSteps(steps) {
+  return (steps ?? [])
+    .filter((step) => !step.skipped && step.present !== false && Array.isArray(step.inp) && step.inp.length === RUNS
+      && step.inp.every((value) => typeof value === "number" && Number.isFinite(value)) && median(step.inp) >= FLOW_INP_BELOW)
+    .map((step) => ({ name: step.name, preset: step.preset }));
+}
+
+// steps: [{ name, preset, present, inp: [one value per run], skipped, confirmInp }]; skipped is the printed reason or
+// null; confirmInp is the fresh set's INP values of a breached step (N81-2), absent otherwise.
+/** @param {{ name: string, preset: string, present: boolean, skipped: string | null, inp: (number | null)[], confirmInp?: (number | null)[] | null }[]} steps */
 export function judgeFlow(steps) {
   const failures = [];
   const judged = [];
@@ -1164,7 +1257,7 @@ export function judgeFlow(steps) {
       } else if (step.present !== false) {
         failures.push(`${label}: skipped although its control is present; the step must run`);
       } else {
-        judged.push({ ...expected, skipped: step.skipped, median: null, within: null });
+        judged.push({ ...expected, skipped: step.skipped, median: null, within: null, confirmation: null });
       }
       continue;
     }
@@ -1178,10 +1271,24 @@ export function judgeFlow(steps) {
     } else {
       const value = median(values);
       const within = value < FLOW_INP_BELOW;
-      judged.push({ ...expected, skipped: null, median: value, within });
-      if (!within) {
+      const fresh = Array.isArray(step.confirmInp) ? step.confirmInp : null;
+      let confirmation = null;
+      if (within && fresh) {
+        failures.push(`${label}: a confirmation set was measured although the first set needs none`);
+      } else if (!within && !fresh) {
         failures.push(`${label}: median INP ${value} ms is not below ${FLOW_INP_BELOW} ms`);
+      } else if (!within && fresh.length !== RUNS) {
+        failures.push(`${label}: confirmation set: ${RUNS} runs are needed; got ${fresh.length}`);
+      } else if (!within && fresh.some((item) => typeof item !== "number" || !Number.isFinite(item))) {
+        failures.push(`${label}: confirmation set: a run has no INP value`);
+      } else if (!within) {
+        const again = median(fresh);
+        confirmation = { median: again, within: again < FLOW_INP_BELOW };
+        if (!confirmation.within) {
+          failures.push(`${label}: median INP ${value} ms is not below ${FLOW_INP_BELOW} ms, nor is the confirmation set's median INP ${again} ms`);
+        }
       }
+      judged.push({ ...expected, skipped: null, median: value, within, confirmation });
     }
   }
   for (const step of steps) {
