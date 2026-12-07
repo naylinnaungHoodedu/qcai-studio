@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-06T20:16:40+00:00",
- "commit": "8c96287beed9b717440e5011c32856d546083d68",
+ "created_at": "2026-12-07T00:07:07+00:00",
+ "commit": "d77a60296c7bb961a8b4e25a5a5cf8d8620b3e16",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.019,
-   "panel": 3.172
+   "gateway_call": 0.016,
+   "panel": 2.841
   }
  },
  "result": "pass",
@@ -238,7 +238,7 @@
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "a30fd2813a1a442d50675f261aeb78895998c9e9ac396942c6d02899d4cafc99",
    "apps/api/app/core/config_package.py": "9d704d326f9677dff11c7274454563dd011b2e648abcdcde9651dd412b0add69",
-   "apps/api/app/core/corpus_governance.py": "943995fe12950ef574b1661a56046e69993406239ee9366940f15852edfff39b",
+   "apps/api/app/core/corpus_governance.py": "f860cf06bcc3cbbdad537289bc794b7c93efb47626437047b1bf62a69f39913e",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
@@ -343,6 +343,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "ac37e2566d32b8f651c3a08f1f5097fe5edbc2f0850b36fb22624f1b00826920"
+  "sha256": "bc8c2b8162ca7434cb98d2aa542da52831fa37bf318e0fc5dad48bf0836b1eb2"
  }
 }

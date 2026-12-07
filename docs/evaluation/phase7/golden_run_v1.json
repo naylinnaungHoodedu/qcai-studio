@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-06T20:17:19+00:00",
- "commit": "8c96287beed9b717440e5011c32856d546083d68",
+ "created_at": "2026-12-07T00:07:44+00:00",
+ "commit": "d77a60296c7bb961a8b4e25a5a5cf8d8620b3e16",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -505,7 +505,7 @@
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "a30fd2813a1a442d50675f261aeb78895998c9e9ac396942c6d02899d4cafc99",
    "apps/api/app/core/config_package.py": "9d704d326f9677dff11c7274454563dd011b2e648abcdcde9651dd412b0add69",
-   "apps/api/app/core/corpus_governance.py": "943995fe12950ef574b1661a56046e69993406239ee9366940f15852edfff39b",
+   "apps/api/app/core/corpus_governance.py": "f860cf06bcc3cbbdad537289bc794b7c93efb47626437047b1bf62a69f39913e",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "6e2de9cbe8dd70ecb98e8adb7538565b22a6546dc1d2390761142c891213baf8",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
@@ -712,6 +712,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "6de01bb415f58cbdf34d2ee06d017cc84ea767936051c991184ab72a3c3c04cc"
+  "sha256": "bb43b46daf209a6221d631d058ae50cda8efb979cd4c8369e899014b68caf07e"
  }
 }
