@@ -145,7 +145,7 @@ In scope (L1754): performance, accessibility, content QA, media, supply chain, S
 | 11-E | Supply chain (task 5): SHA-pinned actions and digest-pinned images, SBOMs, provenance verification | Built on `phase11/11-E-supply-chain` from `47d9213` (commits C1-C13 with their verifier-fix commits, the C13 fix, the review fixes and the lock refresh, section 14); merged: PR #53 (squash) as `main` `c2643e0` on 2026-12-02; the merged tree is the reviewed head `72fb36b`; the Codex review's fixes follow on `fix/11e-codex-review` (SC-11E-49 to SC-11E-54, section 13) |
 | 11-B | Content QA (the gaps of task 3, and the transcript contract): register v2 over the Phase 7 register v1, the inventory gate, and the transcript-or-nothing policy | Built on `phase11/11-B-content-fidelity` from `1ca74df4` (commits C1-C8, C10 and C11; C9 withdrawn; the merges of `main` at `5880ed0`, `739bf96` and `850c59d`; section 14); not merged: its pull request is reviewed to convergence first (P2-12-D-02) |
 | 11-C | Product quality, frontend (tasks 1 and 2): CLS fixes, the lab gate, the accessibility audits | Not started |
-| 11-D | Media delivery and code-only releases (task 4), repository code only under the H9 deviation | Built on `phase11/11-D-media-releases` from `739bf96` (commits C1-C8 and C10-C11, DI-198, the review fixes and the merges of `main` at `850c59d`, `54d157b` and `68b9d54`; C9 deferred, K9; section 14); not merged: its pull request is reviewed to convergence first (P2-12-D-02) |
+| 11-D | Media delivery and code-only releases (task 4), repository code only under the H9 deviation | Built on `phase11/11-D-media-releases` from `739bf96` (commits C1-C8 and C10-C11, DI-198, the review fixes and the merges of `main` at `850c59d`, `54d157b`, `68b9d54` and `a6ba143`; C9 deferred, K9; section 14); not merged: its pull request is reviewed to convergence first (P2-12-D-02) |
 | 11-F | Production evidence, no code: each item only under an owner-approved D-05 action | Not started |
 
 From 11-E's merge on, every later slice (and Phase 12) SHA-pins each workflow step and digest-pins each image it adds (design E17h). Phase 12 (OpenAI Codex, P2-12-D-09) starts after 11-A and 11-E are on `main`.
@@ -455,7 +455,7 @@ The exit will not pass at merge: every AC below needs production, owner or calen
 - **`/ready` `slis.asset_store`** (PD-118): `mode`, `verify`, `approved`, `present`, `missing`, `verified`, `unverified`, `mismatched`, `withdrawn`, in that order, last in `slis`; two strings and seven counts, never an id, a path or a hash. `verify` is `size` or `sha256` under mount and `none` under checkout, where the media store is not used; `missing` is `approved - withdrawn - present`; under mount with `sha256`, `verified + unverified + mismatched == present`, otherwise all three are 0.
 - **Log events** (`core/log_events.py`, one block after `transcripts.*`): `asset_store.withdrawn_approved` {`item_id`}, `asset_store.hash_mismatch` {`item_id`}, `asset_store.verification_done` {`verified`, `mismatched`, `seconds`}.
 - **Release outputs** (PD-120): `qcai-studio-<tag>-code.zip`, `qcai-studio-<tag>-code.cdx.json` (CycloneDX 1.5, one file component per member with its SHA-256), `qcai-studio-<tag>-provenance.intoto.json` (in-toto Statement v1, SLSA provenance v1 predicate, unsigned), `RELEASE_NOTES_<tag>.md`, `SHA256SUMS.txt`.
-- **`docs/architecture/phase11d_changed_files.json`**: `slice`, `base` (the branch point `739bf96`), `merge_comparison_base` (the `main` commit last merged, `68b9d54`) and `files`, each a path and either `design list` or its SC-11D id (section 7).
+- **`docs/architecture/phase11d_changed_files.json`**: `slice`, `base` (the branch point `739bf96`), `merge_comparison_base` (the `main` commit last merged, `a6ba143`) and `files`, each a path and either `design list` or its SC-11D id (section 7).
 
 ## 5. Scripts
 
@@ -930,9 +930,9 @@ Slice 11-E adds DI-166..DI-173. Slice 11-B adds DI-174..DI-180 and updates DI-10
 
 CI run 47697593444 passed at `40696c5` (C4-C6), and runs 47712183844 (push) and 47712232594 (pull request) at `503044e`. The lead's review of C4-C6 is fixed in `d77a602`: six mutants, all caught, and the seven records regenerated on it with unchanged results. The full suite, `tools/package_release.py --check` and CI at this commit run after it. Their results are in the pull request and the checkpoint, because a commit cannot carry its own results. No result here is evidence that an AC passed.
 
-**Pre-PR file-list check (build plan C11).** `git diff --name-only origin/main...HEAD`, from the merge comparison base `68b9d54`, lists 55 paths after the records commit. They equal the 55 paths of `docs/architecture/phase11d_changed_files.json`, the record itself and this spec included. On 11-D's pull-request run, `test_the_11d_changed_file_record_equals_git_on_its_pull_request_run` compares the two again.
+**Pre-PR file-list check (build plan C11).** `git diff --name-only origin/main...HEAD`, from the merge comparison base `a6ba143`, lists 55 paths after the records commit. They equal the 55 paths of `docs/architecture/phase11d_changed_files.json`, the record itself and this spec included. On 11-D's pull-request run, `test_the_11d_changed_file_record_equals_git_on_its_pull_request_run` compares the two again.
 
-**Slice 11-D: C9 deferred (K9, a recorded QC-01 deviation).** QC-01 orders 11-C before 11-D. C9 needs 11-C's C4 on `main` (`NEXT_PUBLIC_BUILD_SHA` in the frontend `Dockerfile`), which is not there at the last merge of `main` (`68b9d54`). C9 covers:
+**Slice 11-D: C9 deferred (K9, a recorded QC-01 deviation).** QC-01 orders 11-C before 11-D. C9 needs 11-C's C4 on `main` (`NEXT_PUBLIC_BUILD_SHA` in the frontend `Dockerfile`), which is not there at the last merge of `main` (`a6ba143`). C9 covers:
 
 - both images' scans in CI;
 - `scripts/check_image_build_sha.py`;
