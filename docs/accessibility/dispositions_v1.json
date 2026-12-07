@@ -4,6 +4,7 @@
     "Plan C10 (PD-108): each critical axe incomplete of the browser audit needs a live disposition here, or the axe gate fails.",
     "A disposition lets the gate pass; it does not resolve the item. The audit prints every open one as an open critical-severity item.",
     "An entry expires when a listed file changes (sha256 of its LF text) or more than 90 days after its date.",
+    "selectors lists the exact axe targets an entry covers (L81-3): a node of the same rule, route and state whose target is not listed has no disposition, and the gate fails. The lists were read from the a11y log of CI run 47921817275 (commit fffb100); an entry's date and audited_commit are those of its decision.",
     "reviewer_kind says who wrote an entry, 'human' or 'ai' (L81-4). An AI-written entry can only be 'open: DI-n'. 'not applicable: <why>' is a human's decision and needs a committed human record under docs/accessibility/manual/ whose Commit is the entry's audited_commit (DI-187).",
     "video-caption can only be 'open: DI-184'. color-contrast is never dispositioned: each incomplete passes on its computed contrast or fails.",
     "aria-valid-attr-value: the tutor launcher's aria-controls names the panel, which is mounted only while open, and the launcher also has aria-haspopup, so axe cannot tell whether the reference is valid. A person decides (DI-187).",
@@ -14,6 +15,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -30,6 +34,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/about",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -46,6 +53,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/accessibility",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -62,6 +72,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/account",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -78,6 +91,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/arena",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -94,6 +110,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/attribution",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -110,6 +129,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/audit-fixtures",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -126,6 +148,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/builder",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -142,6 +167,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/dashboard",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -158,6 +186,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/flashcards/[lessonSlug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -174,6 +205,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/lessons/[slug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -190,6 +224,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/modules",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -206,6 +243,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/modules/[slug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -222,6 +262,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/privacy",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -238,6 +281,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/projects",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -254,6 +300,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/quiz/[lessonSlug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -270,6 +319,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/search",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -286,6 +338,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/simulations",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -302,6 +357,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/simulations/[slug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -318,6 +376,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/simulations/subjects/[subjectSlug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -334,6 +395,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/simulations/subjects/[subjectSlug]/[simulationSlug]",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -350,6 +414,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/status",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -366,6 +433,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/support",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -382,6 +452,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/syllabus",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -398,6 +471,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/terms",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -414,6 +490,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/whats-new",
       "state": "page",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -430,6 +509,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/builder",
       "state": "builder node selected",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -446,6 +528,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/quiz/[lessonSlug]",
       "state": "quiz answered",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -462,6 +547,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/support",
       "state": "support form with errors",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -478,6 +566,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/",
       "state": "nav open on phone",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -494,6 +585,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/lessons/[slug]",
       "state": "lesson video preparing",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -510,6 +604,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/lessons/[slug]",
       "state": "lesson video ready",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -526,6 +623,9 @@
       "rule": "aria-valid-attr-value",
       "route": "/lessons/[slug]",
       "state": "lesson video error",
+      "selectors": [
+        ".assistant-launcher"
+      ],
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -542,6 +642,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "page",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -558,6 +661,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "chat open, empty",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -574,6 +680,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "chat open, one answer",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -590,6 +699,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "lesson video preparing",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -606,6 +718,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "lesson video ready",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
@@ -622,6 +737,9 @@
       "rule": "video-caption",
       "route": "/lessons/[slug]",
       "state": "lesson video error",
+      "selectors": [
+        "video"
+      ],
       "reason": "open: DI-184",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",

@@ -6336,7 +6336,7 @@
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
     "apps/frontend/tests/accessibility-gate.integration.test.ts": {
-      "module setup": "412e789d1beff3ef73fd8069e64dd93dc306368b677d220610ff8ce98a367b9b",
+      "module setup": "28de15088120f5c6a013fe64f98e84338f580fa5be19f2463be7221403169e1f",
       "a valid open disposition is live and covers its critical incomplete in every theme and viewport": "7adfff44e13041072aa9eaab4b8415304ac92f439f1cd2a933ee4136d4bc38b2",
       "the dispositions file has its schema, exactly the known fields and well-formed values": "67a660581ce729be4d3d698f9ce9d608d292dc832d025dceed927b07b3984214",
       "a disposition expires when a listed file changes or is gone, and after 90 days": "26fe5560b588a27639d8a5cd5fa743248a57c87f11e49754f70dce99ba7c9d06",
@@ -6352,7 +6352,8 @@
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
       "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4",
-      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "600565f16e5869ee4917bc15aa9238dbb45f36b66a88fa6d84064ca4eb56ce95"
+      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "1f32951d0b6f795e7e0a9d985315fa01108342789b97b958d9f50730a228ff4b",
+      "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
       "module setup": "0262f6b37e37969371c24fb92b98deaed5a0f5d9d022794a1770896362b70aca",
@@ -6364,7 +6365,7 @@
       "base url other than localhost is refused": "7ce9be8fc451aefb6e45dd81005e2229e1d3cf02ec8d534605ff056384c65a43",
       "summarizeAxe fails on one critical violation": "e1c82efd5885aa1cd7aadc115e9c4e76ab93e679a4c196535a49ed31fc8034c7",
       "summarizeAxe fails on a missing route x theme x state cell": "04d68e9f3ad62a79341f8663a03bfa297da829cac46c3be9d8dfdbd6a7ed4bf1",
-      "summarizeAxe lists every critical incomplete and fails when one has no disposition": "a7704001d8c9da1ff4a2e79daa28864c83a94d783f8976489d724c92660fd874",
+      "summarizeAxe lists every critical incomplete and fails when one has no disposition": "c72edf4dc6230c8f50eadd47d0077f2a627fd7fdf7810f7d0f4a81489f706cc9",
       "summarizeAxe passes serious-only fixtures and reports them": "c1d1500f26581fc22f423d9450be343bfe4ef4765071b47f07812a011cfb6857",
       "records hold rule, impact, tags, node count and selector and no page text or html": "69727d7923114dd062c6e2fd5d1385d95d3c920b2c7fc4147ffeb1af6a85916d",
       "median of three, and two runs is refused": "92326e3f533541651ff90825219262f56ab61e3d1c270ab6cb9c12faa4e75035",

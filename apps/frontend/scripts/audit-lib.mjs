@@ -433,7 +433,7 @@ export function judgeContrast(sample) {
 const hexOf = (color) => `#${color.slice(0, 3).map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 
 // cells: [{ route, theme, viewport, state, rendered: { ok, problems }, violations: [axe result], incomplete: [axe result] }]
-// options: { expected: [cell keys' parts], dispositions: [{ rule, route, state }], contrastPairs: [{ name, selectors }] }
+// options: { expected: [cell keys' parts], dispositions: [{ rule, route, state, selectors }], contrastPairs: [{ name, selectors }] }
 export function summarizeAxe(cells, options = {}) {
   const expected = options.expected ?? [];
   const dispositions = options.dispositions ?? [];
@@ -478,6 +478,13 @@ export function summarizeAxe(cells, options = {}) {
           criticalIncompletes.push({ ...entry, disposition });
           if (!disposition) {
             failures.push(`${key}: critical incomplete ${entry.rule} has no disposition`);
+          } else {
+            // Lead finding L81-3: a disposition covers only the axe targets it lists; any other node of the same rule,
+            // route and state has no disposition of its own.
+            const listed = Array.isArray(disposition.selectors) ? disposition.selectors : [];
+            for (const selector of new Set(entry.selectors.filter((target) => !listed.includes(target)))) {
+              failures.push(`${key}: critical incomplete ${entry.rule}: node ${selector} has no disposition`);
+            }
           }
         }
         if (kind === "incomplete" && entry.rule === "color-contrast") {
@@ -569,8 +576,10 @@ export const DISPOSITION_MAX_AGE_DAYS = 90;
 export const MANUAL_RECORD_DIR = "docs/accessibility/manual/";
 export const MANUAL_TEMPLATE = `${MANUAL_RECORD_DIR}TEMPLATE.md`;
 // human_record is the one optional field: the committed human record a "not applicable" decision rests on.
-// reviewer_kind (lead finding L81-4) says who wrote the decision, "human" or "ai"; it is never read from reviewer_role.
-export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "reason", "reviewer_role", "reviewer_kind", "date", "audited_commit", "files", "human_record"]);
+// selectors (lead finding L81-3) are the exact axe targets the decision covers: a node of a matched incomplete whose target
+// is not listed has no disposition. reviewer_kind (lead finding L81-4) says who wrote the decision, "human" or "ai"; it is
+// never read from reviewer_role.
+export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "selectors", "reason", "reviewer_role", "reviewer_kind", "date", "audited_commit", "files", "human_record"]);
 export const REVIEWER_KINDS = Object.freeze(["human", "ai"]);
 // A role that names an AI writer can never be declared human.
 const AI_ROLE = /\bAI\b|\bagent\b/i;
@@ -760,6 +769,7 @@ export function manualRecordSet(entries) {
  * - manualRecords: the committed human records (plan C12), each path with its Commit.
  * - cells: the expected axe cells; a disposition names one audited route and state.
  * A disposition expires when one of its files changes or is gone, or more than DISPOSITION_MAX_AGE_DAYS after its date.
+ * It covers only the axe targets in its selectors (lead finding L81-3).
  * An AI-written entry (reviewer_kind "ai") can only say "open: DI-n"; "not applicable: <why>" is a human's decision
  * (reviewer_kind "human") and needs a committed human record of the audited commit (lead finding L81-4).
  * @returns {{ live: any[], problems: { kind: string, entry: number | null, message: string }[] }}
@@ -795,6 +805,11 @@ export function checkDispositions(doc, { today, digests, manualRecords, cells })
       if (typeof item[key] !== "string" || !item[key].trim()) {
         malformed.push(`${key} must be a non-empty string`);
       }
+    }
+    const selectors = Array.isArray(item.selectors) ? item.selectors : [];
+    if (!selectors.length || new Set(selectors).size !== selectors.length
+        || !selectors.every((selector) => typeof selector === "string" && selector.length > 0 && selector.trim() === selector)) {
+      malformed.push("selectors must list each axe target the decision covers once, as axe gives it");
     }
     if (typeof item.reviewer_role !== "string" || !item.reviewer_role.trim() || item.reviewer_role.length > 80 || item.reviewer_role.includes("@")) {
       malformed.push("reviewer_role must be a role of 1 to 80 characters, never a name or an address");

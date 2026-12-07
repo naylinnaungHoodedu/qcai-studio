@@ -286,7 +286,7 @@ test("summarizeAxe lists every critical incomplete and fails when one has no dis
   assert.equal(open.criticalIncompletes.length, 6);
   assert.ok(open.criticalIncompletes.every((item) => item.rule === "video-caption" && item.disposition === null));
   const dispositions = ["lesson video preparing", "lesson video ready", "lesson video error"].map((state) => ({
-    rule: "video-caption", route: "/lessons/[slug]", state, reason: "open: DI-184",
+    rule: "video-caption", route: "/lessons/[slug]", state, selectors: ["video.lesson-video"], reason: "open: DI-184",
   }));
   const dispositioned = summarizeAxe(cells, { expected: expectedAxeCells(), dispositions });
   assert.equal(dispositioned.ok, true, dispositioned.failures.join("\n"));

@@ -45,6 +45,7 @@ function entry(extra: Entry = {}): Entry {
     rule: "aria-valid-attr-value",
     route: "/",
     state: "page",
+    selectors: ["button.assistant-launcher"],
     reason: "open: DI-187",
     reviewer_role: "build agent (AI); not a human review",
     reviewer_kind: "ai",
@@ -200,6 +201,47 @@ test("every disposition declares reviewer_kind human or ai, and a role that name
   const human = checkDispositions(file(entry({ reviewer_role: "accessibility reviewer", reviewer_kind: "human" })), context());
   assert.deepEqual(human.problems, []);
   assert.equal(human.live.length, 1);
+});
+
+// Lead finding L81-3 (PR #81): a disposition names the exact axe targets it covers. The review's probe: two new nodes of the
+// same rule, route and state, which the rule, route and state alone let through.
+test("a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)", () => {
+  const support = checkDispositions(file(entry({ route: "/support" })), context());
+  assert.deepEqual(support.problems, []);
+  const probe = expectedAxeCells().map((expected) => ({
+    ...expected,
+    rendered: { ok: true, problems: [] },
+    violations: [],
+    incomplete: expected.route === "/support" && expected.state === "page"
+      ? [{ id: "aria-valid-attr-value", impact: "critical", tags: ["wcag2a"],
+        nodes: [{ target: ["button.assistant-launcher"] }, { target: ["#new-disclosure-toggle"] }, { target: [".site-footer button"] }] }]
+      : [],
+  }));
+  const gated = summarizeAxe(probe, { expected: expectedAxeCells(), dispositions: support.live });
+  assert.equal(gated.ok, false);
+  const supportCells = expectedAxeCells().filter((cell) => cell.route === "/support" && cell.state === "page").length;
+  assert.equal(supportCells, 4);
+  for (const selector of ["#new-disclosure-toggle", ".site-footer button"]) {
+    const named = gated.failures.filter((failure) => failure.endsWith(`: critical incomplete aria-valid-attr-value: node ${selector} has no disposition`));
+    assert.equal(named.length, supportCells, selector);
+  }
+  assert.equal(gated.failures.length, 2 * supportCells, gated.failures.join("\n"));
+  // Listing every target covers the cell; a disposition never covers its node on another route and state.
+  const all = checkDispositions(file(entry({ route: "/support", selectors: ["button.assistant-launcher", "#new-disclosure-toggle", ".site-footer button"] })), context());
+  assert.deepEqual(all.problems, []);
+  const covered = summarizeAxe(probe, { expected: expectedAxeCells(), dispositions: all.live });
+  assert.equal(covered.ok, true, covered.failures.join("\n"));
+  const elsewhere = summarizeAxe(incompleteCells("aria-valid-attr-value", "/", "page"), { expected: expectedAxeCells(), dispositions: all.live });
+  assert.equal(elsewhere.ok, false);
+  assert.ok(elsewhere.failures.every((failure) => failure.endsWith(": critical incomplete aria-valid-attr-value has no disposition")), elsewhere.failures.join("\n"));
+  // A disposition without its selectors, or with a malformed list, is refused.
+  assert.ok(DISPOSITION_FIELDS.includes("selectors"));
+  const missing = entry();
+  delete missing.selectors;
+  assert.deepEqual(kinds(checkDispositions(file(missing), context())), ["field"]);
+  for (const selectors of [[], [""], [" button.assistant-launcher"], ["button.assistant-launcher", "button.assistant-launcher"], [1], "button.assistant-launcher", null]) {
+    assert.deepEqual(kinds(checkDispositions(file(entry({ selectors })), context())), ["field"], JSON.stringify(selectors));
+  }
 });
 
 test("video-caption can only be 'open: DI-184' and color-contrast is never dispositioned", () => {
