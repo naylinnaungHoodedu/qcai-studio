@@ -2,7 +2,7 @@
   "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only origin/main...HEAD at the records commit, that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository. A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
   "slice": "11-C",
   "base": "739bf96",
-  "merge_comparison_base": "a6ba143",
+  "merge_comparison_base": "9cc00ec",
   "branch": "phase11/11-C-web-quality",
   "recorded": "2026-12-07",
   "files": [
