@@ -11,6 +11,7 @@ import {
   shareBuilderScenario,
   submitBuilderScenario,
 } from "@/lib/api";
+import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
 import {
   formatBuilderFeedAuthorLabel,
@@ -50,7 +51,7 @@ export function BuilderStudio({
   const [lastResult, setLastResult] = useState<BuilderSubmissionResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [interactionMessage, setInteractionMessage] = useState(
-    "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step and press Enter or Space to place it.",
+    "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step's Place here button and press Enter or Space to place it.",
   );
 
   const scenariosQuery = useQuery({
@@ -171,26 +172,23 @@ export function BuilderStudio({
     setInteractionMessage("Workbench reset. All concepts are back in the tray.");
   }
 
+  // Plan C9 (F11): Enter and Space act on the slot's own buttons ("Place here", the placed concept); Delete and
+  // Backspace, pressed anywhere in the slot, remove its concept.
   function handleSlotKeyDown(event: KeyboardEvent<HTMLDivElement>, slotId: string) {
-    const hasPlacement = Boolean(placements[slotId]);
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (hasPlacement) {
+      if (placements[slotId]) {
         event.preventDefault();
         removePlacement(slotId);
       }
-      return;
     }
-    if (event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-    event.preventDefault();
+  }
+
+  function placeSelectedNode(slotId: string) {
     if (selectedNodeId) {
       handlePlacement(slotId, selectedNodeId);
       return;
     }
-    if (!hasPlacement) {
-      setInteractionMessage("Select a concept from the tray before placing it into a circuit step.");
-    }
+    setInteractionMessage("Select a concept from the tray before placing it into a circuit step.");
   }
 
   function toggleSelectedNode(nodeId: string, label: string) {
@@ -198,7 +196,7 @@ export function BuilderStudio({
       const next = current === nodeId ? null : nodeId;
       setInteractionMessage(
         next
-          ? `${label} selected. Move to a circuit step and press Enter or Space to place it.`
+          ? `${label} selected. Move to a circuit step's Place here button and press Enter or Space to place it.`
           : "Placement selection cleared.",
       );
       return next;
@@ -260,6 +258,7 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-scenario-list">
+            {scenariosQuery.isLoading ? <ListPlaceholder label="Loading scenarios..." /> : null}
             {scenarios.map((scenario) => (
               <button
                 className={cx(
@@ -310,8 +309,8 @@ export function BuilderStudio({
             </div>
           </div>
           <p className="builder-keyboard-help muted" id="builder-workbench-help">
-            Keyboard: tab to a concept, press Enter to arm placement, then tab to a step and press Enter or Space to
-            place it. Use Delete or Backspace on a filled step to clear it.
+            Keyboard: tab to a concept, press Enter to arm placement, then tab to a step&apos;s Place here button and
+            press Enter or Space to place it. Use Delete or Backspace on a filled step to clear it.
           </p>
           <p className="sr-only" id="builder-workbench-status" role="status">
             {interactionMessage}
@@ -357,12 +356,13 @@ export function BuilderStudio({
                             : selectedNode
                               ? `Tap to place ${selectedNode.label}.`
                               : "Drop a concept here.";
+                          // Plan C9 (F11): the slot is a named group, not a button, so no control sits inside a button.
+                          // It holds one explicit "Place here" button (while it is empty or a concept is chosen) and,
+                          // once filled, the placed concept, which removes it. A tap or a drop on the slot still places.
                           return (
                             <div
                               aria-label={`${slot.label}. ${slot.description}. ${slotStatusText}`}
                               aria-describedby="builder-workbench-help builder-workbench-status"
-                              aria-disabled={!selectedNodeId && !node ? true : undefined}
-                              aria-keyshortcuts="Enter Space Delete Backspace"
                             className={cx(
                               "builder-slot",
                               selectedNode && "is-armed",
@@ -385,17 +385,17 @@ export function BuilderStudio({
                               }
                             }}
                             onKeyDown={(event) => handleSlotKeyDown(event, slot.id)}
-                            role="button"
+                            role="group"
                             style={{
                               left: slotPosition?.leftPercent,
                               top: slotPosition?.topPercent,
                             }}
-                            tabIndex={0}
                           >
                             <span className="eyebrow">{slot.label}</span>
                             <strong>{slot.description}</strong>
                             {node ? (
                               <button
+                                aria-keyshortcuts="Delete Backspace"
                                 className="builder-node placed"
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -405,12 +405,25 @@ export function BuilderStudio({
                                 type="button"
                               >
                                 {node.label}
+                                <span className="sr-only">{`: remove from ${slot.label}`}</span>
                               </button>
-                            ) : selectedNode ? (
-                              <p className="muted">Tap to place {selectedNode.label}</p>
-                            ) : (
-                              <p className="muted">Drop a concept here</p>
-                            )}
+                            ) : null}
+                            {!node || selectedNode ? (
+                              <button
+                                aria-disabled={selectedNode ? undefined : true}
+                                className="secondary-button builder-slot-place"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  placeSelectedNode(slot.id);
+                                }}
+                                type="button"
+                              >
+                                Place here
+                                <span className="sr-only">
+                                  {selectedNode ? `: ${selectedNode.label} in ${slot.label}` : `: ${slot.label}`}
+                                </span>
+                              </button>
+                            ) : null}
                           </div>
                         );
                       })}
@@ -537,12 +550,13 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-badge-row">
+            {profileQuery.isLoading ? <ListPlaceholder label="Loading badges..." /> : null}
             {(profileQuery.data?.badges ?? []).map((badge) => (
               <span className="status-pill completed" key={badge}>
                 {badge}
               </span>
             ))}
-            {!profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
+            {!profileQuery.isLoading && !profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
           </div>
         </section>
 
@@ -558,6 +572,7 @@ export function BuilderStudio({
             fictional personas used for seeded examples.
           </p>
           <div className="stack">
+            {feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}
             {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
               <article className="citation-card" key={item.id}>
                 <strong>{item.scenario_title}</strong>
@@ -568,7 +583,7 @@ export function BuilderStudio({
                 <p>{item.caption}</p>
               </article>
             ))}
-            {!feedQuery.data?.length ? (
+            {!feedQuery.isLoading && !feedQuery.data?.length ? (
               <article className="empty-state-card">
                 <strong>No shared maps yet</strong>
                 <p className="muted">

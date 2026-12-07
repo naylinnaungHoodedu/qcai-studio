@@ -1,17 +1,44 @@
-import { URL } from "node:url";
+// Lighthouse lab audit (Phase 11 slice 11-C, design E8, plan C2): the seven lab pages of scripts/a11y-routes.mjs, three
+// runs each on the mobile default and the desktop preset, judged on the median. Modes: "full" (all four categories
+// against THRESHOLDS), "a11y" (the accessibility category only) and "metrics" (the PD-107 lab metrics CLS < 0.1,
+// LCP < 2500 ms and TBT < 200 ms, and the accessibility score against THRESHOLDS; one run yields both; the performance
+// score is recorded, not judged). A lab result is supporting evidence only, never AC-11-1 (CT-10 is the field p75;
+// plan C7, fence 3).
+//
+// Usage: node ./scripts/run-lighthouse-audit.mjs [--mode=full|a11y|metrics] --base-url http://localhost:3000
+//          --api-url http://127.0.0.1:8000 --out <dir> --commit <ci-sha | sha> [--env ci|local] [--report-only]
+// Before the runs each page is visited once and must render as a11y-routes.mjs expects; after each run Lighthouse's
+// final URL and document status are compared. Exit 0 when every page passes (or with --report-only), 1 on a failure,
+// 2 on a usage or start-up error. --base-url defaults to --baseUrl, LIGHTHOUSE_BASE_URL or http://127.0.0.1:3000, and
+// must be local.
+
+import { createRequire } from "node:module";
+import { fileURLToPath, URL } from "node:url";
 
 import lighthouse from "lighthouse";
-import * as chromeLauncher from "chrome-launcher";
+import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
+import {
+  checkApiSlugs,
+  LAB_BUDGET,
+  parseAuditArgs,
+  takeFlag,
+  PRESETS,
+  recordHeader,
+  replaceableRun,
+  RUNS,
+  sourceDigestOfCheckout,
+  summarizeLighthouse,
+  writeReport,
+} from "./audit-lib.mjs";
+import { API_SLUGS, LAB_PAGES, NOT_AUDITED, ROUTES } from "./a11y-routes.mjs";
+import { launchAuditChrome, openCell, renderedCheck } from "./audit-browser.mjs";
+
+const require = createRequire(import.meta.url);
+const LIGHTHOUSE_VERSION = require("lighthouse/package.json").version;
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const DEFAULT_BASE_URL = process.env.LIGHTHOUSE_BASE_URL || "http://127.0.0.1:3000";
-const DEFAULT_PAGES = [
-  "/",
-  "/modules",
-  "/lessons/nisq-reality-overview",
-  "/builder",
-  "/account",
-  "/support",
-];
+const DEFAULT_PAGES = [...LAB_PAGES];
 
 const THRESHOLDS = {
   "/": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: 0.9 },
@@ -20,6 +47,8 @@ const THRESHOLDS = {
   "/builder": { performance: 0.7, accessibility: 0.95, "best-practices": 0.9, seo: null },
   "/account": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: null },
   "/support": { performance: 0.8, accessibility: 0.95, "best-practices": 0.9, seo: 0.9 },
+  // Added with the seventh lab page; only the repository accessibility threshold (test-strategy.md) is set for it.
+  "/status": { performance: null, accessibility: 0.95, "best-practices": null, seo: null },
 };
 
 function readArg(flag) {
@@ -38,75 +67,160 @@ function resolveMode() {
   return readArg("--mode") || "full";
 }
 
-function resolveBaseUrl() {
-  return readArg("--baseUrl") || DEFAULT_BASE_URL;
+function categoriesFor(mode) {
+  if (mode === "a11y") {
+    return ["accessibility"];
+  }
+  return mode === "metrics" ? ["performance", "accessibility"] : ["performance", "accessibility", "best-practices", "seo"];
 }
 
 function formatScore(value) {
   return Math.round(value * 100);
 }
 
+function documentStatus(lhr) {
+  const items = lhr.audits["network-requests"]?.details?.items ?? [];
+  const document = items.find((item) => item.resourceType === "Document" && item.url === lhr.finalDisplayedUrl) ?? items[0];
+  return typeof document?.statusCode === "number" ? document.statusCode : null;
+}
+
+async function runOnce(port, targetUrl, preset, categories) {
+  const flags = {
+    port,
+    logLevel: "error",
+    onlyCategories: categories,
+    onlyAudits: ["network-requests"],
+    output: "json",
+  };
+  const result = await lighthouse(targetUrl, flags, preset === "desktop" ? desktopConfig : undefined);
+  if (!result) {
+    return { problems: ["Lighthouse did not return a result"] };
+  }
+  const { lhr } = result;
+  const problems = [];
+  if (lhr.runtimeError) {
+    problems.push(`runtime error ${lhr.runtimeError.code}`);
+  }
+  if (lhr.finalDisplayedUrl !== targetUrl) {
+    problems.push(`final URL ${lhr.finalDisplayedUrl}`);
+  }
+  const status = documentStatus(lhr);
+  if (status !== 200) {
+    problems.push(`document status ${status}`);
+  }
+  const scores = Object.fromEntries(categories.map((category) => [category, lhr.categories[category]?.score ?? null]));
+  const metrics = Object.fromEntries(
+    Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr.audits[budget.audit]?.numericValue ?? null]),
+  );
+  return { run: { ...metrics, scores, finalUrl: lhr.finalDisplayedUrl, status }, problems };
+}
+
 async function main() {
   const mode = resolveMode();
-  const baseUrl = resolveBaseUrl();
-  const categories = mode === "a11y" ? ["accessibility"] : ["performance", "accessibility", "best-practices", "seo"];
-  const failures = [];
-  const chrome = await chromeLauncher.launch({
-    chromeFlags: ["--headless=new", "--disable-gpu", "--no-sandbox"],
-  });
-
+  if (!["full", "a11y", "metrics"].includes(mode)) {
+    console.error(`Unknown mode ${mode}.`);
+    process.exit(2);
+  }
+  let options;
+  try {
+    const withoutMode = takeFlag(process.argv.slice(2), "mode").rest;
+    const legacyBase = takeFlag(withoutMode, "baseUrl");
+    const argv = legacyBase.rest;
+    if (!argv.some((value) => value === "--base-url" || value.startsWith("--base-url="))) {
+      argv.push("--base-url", legacyBase.value || DEFAULT_BASE_URL);
+    }
+    options = parseAuditArgs(argv);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(2);
+  }
+  const categories = categoriesFor(mode);
+  await checkApiSlugs(options.api, API_SLUGS);
+  const launched = await launchAuditChrome();
+  const port = Number(new URL(launched.browser.wsEndpoint()).port);
+  const results = [];
   try {
     for (const page of DEFAULT_PAGES) {
-      const targetUrl = new URL(page, baseUrl).toString();
-      const runnerResult = await lighthouse(
-        targetUrl,
-        {
-          port: chrome.port,
-          logLevel: "error",
-          onlyCategories: categories,
-        },
-      );
-
-      if (!runnerResult) {
-        failures.push(`${page}: Lighthouse did not return a result.`);
-        continue;
+      const entry = ROUTES.find((candidate) => candidate.path === page);
+      const opened = await openCell(launched.browser, { base: options.base, path: page, theme: "dark", viewport: "desktop" });
+      let rendered;
+      try {
+        rendered = await renderedCheck(opened.page, { theme: "dark", ...opened }, entry.expect, { siteOrigin: options.base, apiOrigin: options.api });
+      } finally {
+        await opened.context.close().catch(() => undefined);
       }
-
-      const expected = THRESHOLDS[page];
-      const measured = runnerResult.lhr.categories;
-
-      for (const category of categories) {
-        const actualScore = measured[category]?.score ?? 0;
-        const expectedScore = expected?.[category];
-        if (typeof expectedScore !== "number") {
-          continue;
+      for (const preset of PRESETS) {
+        const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
+        if (rendered.ok) {
+          // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced
+          // once; it stays in the record and the log. Every other run counts as it is.
+          for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
+            const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories);
+            if (replaceableRun(once.problems, result.replaced.length)) {
+              result.replaced.push({ run: attempt, problem: once.problems[0] });
+              console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
+              continue;
+            }
+            result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));
+            if (once.run) {
+              result.runs.push(once.run);
+            }
+          }
         }
-        if (actualScore < expectedScore) {
-          failures.push(
-            `${page}: ${category} ${formatScore(actualScore)} fell below ${formatScore(expectedScore)}.`,
-          );
-        }
+        results.push(result);
+        const last = result.runs.at(-1);
+        const summary = categories.map((category) => `${category} ${formatScore(last?.scores?.[category] ?? 0)}`).join(" | ");
+        console.log(`${page} (${preset}): ${summary}${mode === "a11y" ? "" : ` | CLS ${last?.cls} LCP ${last?.lcp} TBT ${last?.tbt}`} (last of ${result.runs.length} runs)`);
       }
-
-      const summary = categories
-        .map((category) => `${category} ${formatScore(measured[category]?.score ?? 0)}`)
-        .join(" | ");
-      console.log(`${page}: ${summary}`);
     }
   } finally {
-    await chrome.kill();
+    await launched.close();
   }
-
-  if (failures.length) {
+  // In metrics mode only the accessibility score is judged beside the PD-107 metrics (plan C10's gate list); the
+  // performance score is recorded.
+  const thresholds = Object.fromEntries(DEFAULT_PAGES.map((page) => [
+    page,
+    Object.fromEntries(categories.map((category) => [
+      category,
+      mode === "metrics" && category !== "accessibility" ? null : THRESHOLDS[page]?.[category] ?? null,
+    ])),
+  ]));
+  const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics" });
+  const record = {
+    ...recordHeader({
+      tool: "lighthouse",
+      commit: options.commit,
+      env: options.env,
+      chrome: launched.version,
+      toolVersion: LIGHTHOUSE_VERSION,
+      digest: sourceDigestOfCheckout(REPO_ROOT),
+      notAudited: NOT_AUDITED,
+    }),
+    mode,
+    runs: RUNS,
+    presets: [...PRESETS],
+    budget: mode === "metrics" ? LAB_BUDGET : null,
+    budgetNote: mode === "metrics"
+      ? "PD-107 lab bounds; LCP and TBT provisional (D-06). A lab result is never AC-11-1 evidence."
+      : "Category scores only; the PD-107 lab metrics are judged in metrics mode.",
+    reportOnly: options.reportOnly,
+    ok: summary.ok,
+    failures: summary.failures,
+    pages: summary.pages,
+    results,
+  };
+  const written = writeReport(options.out, `lighthouse-${mode}.json`, record);
+  console.log(`\nLighthouse ${LIGHTHOUSE_VERSION} on ${launched.version}: record ${written}`);
+  if (summary.failures.length) {
     console.error("\nLighthouse audit failures:");
-    for (const failure of failures) {
+    for (const failure of summary.failures) {
       console.error(`- ${failure}`);
     }
-    process.exit(1);
   }
+  process.exit(summary.ok || options.reportOnly ? 0 : 1);
 }
 
 main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
+  process.exit(2);
 });

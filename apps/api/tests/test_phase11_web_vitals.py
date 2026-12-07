@@ -392,3 +392,118 @@ def test_route_templates_match_the_frontend_app_routes():
     assert template_for_path("/modules/hardware-first") == "/modules/[slug]"
     assert template_for_path("/") == "/" and template_for_path("/lessons/x/y") is None and template_for_path("lessons") is None
     assert all(len(template) <= 64 for template in ROUTE_TEMPLATES)   # public_web_vitals.route is VARCHAR(64)
+
+
+# --- Phase 11 slice 11-C (plan C5; PD-110): a repeated strict metric id keeps the greatest value -------------------------
+
+
+def _stored(metric_id: str) -> list[tuple]:
+    with SessionLocal() as db:
+        return [tuple(row) for row in db.execute(select(PublicWebVital.value, PublicWebVital.delta, PublicWebVital.rating)
+                                                 .where(PublicWebVital.metric_id == metric_id)).all()]
+
+
+def _duplicate_events(caplog) -> list[dict]:
+    return [record.json_fields for record in caplog.records
+            if getattr(record, "json_fields", {}).get("event") == "vitals.duplicate_metric_id"]
+
+
+def test_a_repeated_strict_id_keeps_the_greatest_value(client, caplog):
+    caplog.set_level("INFO", logger=analytics.LOGGER.name)
+    first = _strict(metric_name="CLS", value=0.05, delta=0.05, rating="good")
+    for value, delta, rating in ((0.05, 0.05, "good"), (0.21, 0.16, "needs-improvement"), (0.3, 0.09, "poor")):
+        response = client.post(VITALS, json={**first, "value": value, "delta": delta, "rating": rating}, headers=_source())
+        assert (response.status_code, response.json()) == (200, {"status": "accepted"})
+    assert _stored(first["metric_id"]) == [(0.3, 0.09, "poor")]
+    # The same log event as a dropped duplicate, once per repeat, with no value in it.
+    assert _duplicate_events(caplog) == [{"event": "vitals.duplicate_metric_id", "metric_name": "CLS"}] * 2
+
+
+def test_a_smaller_or_equal_repeat_changes_nothing(client, caplog):
+    caplog.set_level("INFO", logger=analytics.LOGGER.name)
+    first = _strict(metric_name="INP", value=240.0, delta=240.0, rating="needs-improvement")
+    assert client.post(VITALS, json=first, headers=_source()).status_code == 200
+    for value, delta, rating in ((240.0, 0.0, "good"), (120.0, 0.0, "good")):
+        response = client.post(VITALS, json={**first, "value": value, "delta": delta, "rating": rating}, headers=_source())
+        assert (response.status_code, response.json()) == (200, {"status": "accepted"})
+    assert _stored(first["metric_id"]) == [(240.0, 240.0, "needs-improvement")]
+    assert len(_duplicate_events(caplog)) == 2
+
+
+def test_a_repeat_with_another_build_route_form_or_metric_changes_nothing(client):
+    first = _strict(metric_name="LCP", value=1800.0, delta=1800.0, rating="good")
+    assert client.post(VITALS, json=first, headers=_source()).status_code == 200
+    for change in ({"build_sha": _build()}, {"route": "/support"}, {"form_factor": "mobile"}, {"metric_name": "FCP"}):
+        response = client.post(VITALS, json={**first, **change, "value": 3900.0, "delta": 2100.0, "rating": "poor"}, headers=_source())
+        assert (response.status_code, response.json()) == (200, {"status": "accepted"}), change
+        assert _stored(first["metric_id"]) == [(1800.0, 1800.0, "good")], change
+    # Control: the same cell with a greater value is raised.
+    assert client.post(VITALS, json={**first, "value": 3900.0, "delta": 2100.0, "rating": "poor"}, headers=_source()).status_code == 200
+    assert _stored(first["metric_id"]) == [(3900.0, 2100.0, "poor")]
+
+
+def test_a_legacy_repeat_is_dropped(client):
+    first = _legacy(metric_name="CLS", value=0.02, delta=0.02, rating="good")
+    assert client.post(VITALS, json=first, headers=_source()).status_code == 200
+    response = client.post(VITALS, json={**first, "value": 0.4, "delta": 0.38, "rating": "poor"}, headers=_source())
+    assert (response.status_code, response.json()) == (200, {"status": "accepted"})
+    assert _stored(first["metric_id"]) == [(0.02, 0.02, "good")]
+    # A strict sample that repeats a legacy row's id is not of its cell (its build is NULL): nothing changes either.
+    strict = _strict(metric_id=first["metric_id"], metric_name="CLS", route="/support", value=0.5, delta=0.5, rating="poor")
+    assert client.post(VITALS, json=strict, headers=_source()).status_code == 200
+    assert _stored(first["metric_id"]) == [(0.02, 0.02, "good")]
+
+
+def test_a_rotated_client_still_raises_the_value(client):
+    # A scripted client that rotates its address (C4 captures the form factor once per document) cannot lower a value:
+    # it can only raise one, and only with the random id of another page's sample in its own cell.
+    first = _strict(metric_name="CLS", form_factor="mobile", value=0.01, delta=0.01, rating="good")
+    assert client.post(VITALS, json=first, headers=_source()).status_code == 200
+    assert client.post(VITALS, json={**first, "value": 0.12, "delta": 0.11, "rating": "needs-improvement"}, headers=_source()).status_code == 200
+    assert client.post(VITALS, json={**first, "value": 0.0, "delta": 0.0, "rating": "good"}, headers=_source()).status_code == 200
+    assert _stored(first["metric_id"]) == [(0.12, 0.11, "needs-improvement")]
+
+
+def test_two_concurrent_repeats_leave_the_greatest(fresh_database_url, monkeypatch):
+    # As test_two_concurrent_posts_with_one_metric_id_store_one_row: a fresh database, the limiter off, every request in
+    # flight before any writes. The first sample is stored; three repeats then race, in either order the greatest stays.
+    monkeypatch.setattr(limiter, "enabled", False)
+    engine = create_engine(fresh_database_url)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    first = _strict(metric_name="INP", value=100.0, delta=100.0, rating="good")
+    repeats = [{**first, "value": value, "delta": value - 100.0, "rating": rating}
+               for value, rating in ((350.0, "needs-improvement"), (520.0, "poor"), (210.0, "needs-improvement"))]
+    in_flight = threading.Barrier(len(repeats), timeout=30)
+    waiting = {"barrier": False}
+
+    def database():
+        db = sessions()
+        if waiting["barrier"]:
+            in_flight.wait()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    results: list[int] = []
+
+    def post(payload: dict) -> None:
+        results.append(TestClient(app, raise_server_exceptions=False).post(VITALS, json=payload, headers=_source()).status_code)
+
+    app.dependency_overrides[get_db] = database
+    try:
+        post(first)
+        waiting["barrier"] = True
+        threads = [threading.Thread(target=post, args=(payload,)) for payload in repeats]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+    with sessions() as db:
+        stored = [tuple(row) for row in db.execute(select(PublicWebVital.value, PublicWebVital.delta, PublicWebVital.rating)
+                                                   .where(PublicWebVital.metric_id == first["metric_id"])).all()]
+    engine.dispose()
+    assert results == [200] * 4 and stored == [(520.0, 420.0, "poor")]

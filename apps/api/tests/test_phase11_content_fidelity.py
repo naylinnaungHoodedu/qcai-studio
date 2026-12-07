@@ -2205,8 +2205,11 @@ def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones()
     spec = _text(PHASE11_SPEC)
     pd_rows = re.findall(r"^\| (PD-\d+) \|", spec.split("### 12.1 Provisional defaults", 1)[1].split("### 12.2", 1)[0], re.MULTILINE)
     di_rows = re.findall(r"^\| (DI-\d+) \|", spec.split("### 12.2 Deferred items", 1)[1].split("\n## 13.", 1)[0], re.MULTILINE)
-    assert pd_rows[-8:] == [f"PD-{n}" for n in range(99, 107)] and pd_rows[-9] == "PD-98", pd_rows[-9:]
-    assert di_rows[-7:] == [f"DI-{n}" for n in range(174, 181)] and di_rows[-8] == "DI-173", di_rows[-8:]
+    # 11-B's rows follow PD-98 and DI-173 in one run; a later slice's rows follow them (SC-11C-30).
+    start = pd_rows.index("PD-98")
+    assert pd_rows[start:start + 9] == [f"PD-{n}" for n in range(98, 107)], pd_rows[start:]
+    start = di_rows.index("DI-173")
+    assert di_rows[start:start + 8] == [f"DI-{n}" for n in range(173, 181)], di_rows[start:]
     # Control: the joined forms are each prefix's unnumbered form, and each placeholder form is found.
     assert [re.fullmatch(r"(SC-11B|PD-11|DI-11)-(\w+)", form).groups() for form in UNNUMBERED_11B] == [
         ("SC-11B", "n"), ("PD-11", "n"), ("DI-11", "n")]

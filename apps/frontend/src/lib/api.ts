@@ -404,6 +404,10 @@ export async function postPublicWebVital(payload: {
   rating: string;
   navigation_type?: string | null;
   connection_type?: string | null;
+  // A strict sample (Phase 11 design E6b) carries all three; the reporter always sends them (lib/web-vitals.ts).
+  route?: string;
+  build_sha?: string;
+  form_factor?: "desktop" | "mobile";
 }): Promise<void> {
   const isRetryableTelemetryError = (error: unknown): boolean => {
     if (!(error instanceof Error)) {
@@ -423,9 +427,13 @@ export async function postPublicWebVital(payload: {
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
+      // Phase 11 slice 11-C (plan C10): the route is anonymous (the origin check only), so a sample carries no cookies. A
+      // guest session set while it is in flight (a link prefetch to a guest-bootstrap page) cannot then pair a guest
+      // cookie with a CSRF header read before it arrived, which the API refuses (403).
       await apiFetch("/analytics/public-web-vitals", {
         method: "POST",
         cacheMode: "public",
+        credentials: "omit",
         keepalive: true,
         body: JSON.stringify(payload),
       });

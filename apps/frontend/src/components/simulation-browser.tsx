@@ -65,7 +65,9 @@ export function SimulationBrowser({
           </p>
         </div>
 
-        <div className="simulation-sidebar-list" role="tablist" aria-label="Simulation modules">
+        {/* Plan C10 (axe aria-required-children, critical): toggle buttons with aria-pressed in a named group. A
+            tablist must own tabs, and these are not tabs: they choose which module's labs the page shows. */}
+        <div className="simulation-sidebar-list" role="group" aria-label="Simulation modules">
           {modules.map((module) => (
             <button
               aria-pressed={module.slug === activeModule.slug}

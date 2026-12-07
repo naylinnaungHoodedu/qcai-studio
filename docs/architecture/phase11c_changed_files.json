@@ -1,0 +1,420 @@
+{
+  "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only origin/main...HEAD at the records commit, that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository. A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
+  "slice": "11-C",
+  "base": "739bf96",
+  "merge_comparison_base": "9cc00ec",
+  "branch": "phase11/11-C-web-quality",
+  "recorded": "2026-12-07",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "source": "SC-11C-10",
+      "new": false
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/api/app/api/routes/analytics.py",
+      "source": "SC-11C-4",
+      "new": false
+    },
+    {
+      "path": "apps/api/tests/data/phase8_shared_baseline_v1.json",
+      "source": "SC-11C-10",
+      "new": false
+    },
+    {
+      "path": "apps/api/tests/test_frontend_browser_job.py",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/api/tests/test_phase11_content_fidelity.py",
+      "source": "SC-11C-30",
+      "new": false
+    },
+    {
+      "path": "apps/api/tests/test_phase11_operations_docs.py",
+      "source": "SC-11C-26",
+      "new": false
+    },
+    {
+      "path": "apps/api/tests/test_phase11_vitals_export_check.py",
+      "source": "SC-11C-19",
+      "new": true
+    },
+    {
+      "path": "apps/api/tests/test_phase11_web_quality_docs.py",
+      "source": "SC-11C-10",
+      "new": true
+    },
+    {
+      "path": "apps/api/tests/test_phase11_web_vitals.py",
+      "source": "SC-11C-4",
+      "new": false
+    },
+    {
+      "path": "apps/api/tests/test_supply_chain_pins.py",
+      "source": "SC-11C-17",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/Dockerfile",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/package-lock.json",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/package.json",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/scripts/a11y-routes.mjs",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/audit-browser.mjs",
+      "source": "SC-11C-27",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/audit-lib.mjs",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/audit-record.mjs",
+      "source": "SC-11C-28",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/build-accessibility-summary.mjs",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/build-ci-record.mjs",
+      "source": "SC-11C-28",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/run-axe-audit.mjs",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/run-keyboard-walk.mjs",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/run-layout-check.mjs",
+      "source": "SC-11C-22",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/run-lighthouse-audit.mjs",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/scripts/run-lighthouse-flow.mjs",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/scripts/run-vitals-check.mjs",
+      "source": "SC-11C-27",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/app/accessibility/page.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/globals.css",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/layout.tsx",
+      "source": "SC-11C-13",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/lessons/[slug]/loading.tsx",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/app/lessons/[slug]/page.tsx",
+      "source": "SC-11C-3",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/modules/loading.tsx",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/app/status/page.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/accessibility-record.tsx",
+      "source": "SC-11C-28",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/components/arena-panel.tsx",
+      "source": "SC-11C-21",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/builder-studio.tsx",
+      "source": "SC-11C-3",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/citation-lists.tsx",
+      "source": "SC-11C-24",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/components/notes-panel.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/page-state.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/projects-studio.tsx",
+      "source": "SC-11C-21",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/qa-panel.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/simulation-browser.tsx",
+      "source": "SC-11C-29",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
+      "source": "SC-11C-2",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/video-panel.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/video-status-slot.tsx",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/components/web-vitals-reporter.tsx",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/lib/accessibility-audits.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/lib/accessibility-record.ts",
+      "source": "SC-11C-28",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/lib/api.ts",
+      "source": "SC-11C-31",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/lib/inert-background.ts",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/lib/motion.ts",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/lib/operations-governance.ts",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/lib/privacy-disclosures.ts",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/lib/types.ts",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/lib/web-vitals-budget.ts",
+      "source": "SC-11C-12",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/src/lib/web-vitals.ts",
+      "source": "SC-11C-5",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/accessibility-audits.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/accessibility-gate.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/audit-tooling.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/build-commit.integration.test.ts",
+      "source": "design list",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/tests/builder-workbench.integration.test.ts",
+      "source": "SC-11C-14",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/tests/chat-panel.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/citation-cards.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/contrast.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/layout-stability.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/teaching-assistant.integration.test.ts",
+      "source": "SC-11C-14",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/tests/web-vitals-budget.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "apps/frontend/tests/web-vitals.integration.test.ts",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "docs/accessibility/audits/2026-12-07_47386da_ci.json",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "docs/accessibility/audits/2026-12-07_47386da_ci.json.source.json",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "docs/accessibility/dispositions_v1.json",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "docs/accessibility/manual/TEMPLATE.md",
+      "source": "design list",
+      "new": true
+    },
+    {
+      "path": "docs/architecture/phase11-implementation-spec.md",
+      "source": "SC-11C-10",
+      "new": false
+    },
+    {
+      "path": "docs/architecture/phase11c_changed_files.json",
+      "source": "SC-11C-10",
+      "new": true
+    },
+    {
+      "path": "docs/evaluation/phase3/three_plan_replay_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/evaluation/phase4/v1_fixture_report_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/evaluation/phase5/v2_fixture_report_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/evaluation/phase6/v3_residual_report_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/evaluation/phase7/golden_run_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/evaluation/phase9/ranking_replay_v1.json",
+      "source": "SC-11C-15",
+      "new": false
+    },
+    {
+      "path": "docs/testing/test-strategy.md",
+      "source": "SC-11C-10",
+      "new": false
+    },
+    {
+      "path": "infra/cloudrun/deployment.md",
+      "source": "SC-11C-10",
+      "new": false
+    }
+  ]
+}

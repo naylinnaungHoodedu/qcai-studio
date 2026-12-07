@@ -356,6 +356,178 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  # Phase 11 (web quality): the browser audits of slice 11-C (design E8-E10), each a gate since plan C10. This
+  # job is not a required check (P1-D-12 names api-and-evaluation, api-postgres and frontend) and no job needs it. Each
+  # part builds the frontend as the image ships it (the standalone server, with the public and static files copied as
+  # the Dockerfile copies them) against a local API on a temporary SQLite file with development settings, and audits it
+  # at http://localhost:3000 with the runner image's Chrome, whose version every report records (PD-112). Part lab runs
+  # the Lighthouse metrics mode (7 pages, 3 runs, 2 presets), the user flow and the web-vitals check (each sample reaches
+  # the API with the build id, the route template and the load's form factor); part a11y runs axe (26 routes, 2 themes,
+  # 2 viewports, and the states) and the scripted keyboard walk. Every browser starts with the resolver rule that sends
+  # the production hosts nowhere (E9). The build id is ci- and the head commit: the pull request head, or the pushed
+  # commit, never a merge ref. One guest-token secret is made at run time, masked, and given to the API and the server
+  # only. The audit-only rate limits are set on the API step alone, so no 429 shapes an audited page, and no settings
+  # code changes. Every report is uploaded if: always() and kept 90 days.
+  frontend-browser:
+    name: frontend-browser (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lab, a11y]
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Phase 11 (web quality): the API's runtime set as the other API jobs install it: one pip version, the hashed
+      # lock with --require-hashes --no-deps, then pip check. No test tool is installed; this job runs no pytest.
+      - run: python -m pip install pip==26.3
+      - run: python -m pip install --require-hashes --no-deps -r apps/api/requirements.lock
+      - run: python -m pip check
+      # Phase 11 (web quality): one guest-token secret, made here at run time and masked in the log. It is in the
+      # environment of the later steps of this job only; the API and the standalone server read it, and no report or
+      # artifact holds it.
+      - run: |
+          secret="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$secret"
+          echo "GUEST_TOKEN_SECRET=$secret" >> "$GITHUB_ENV"
+      # Phase 11 (web quality): the API on a temporary SQLite file with development settings and no env file. The
+      # audit-only limits below are set on this step alone.
+      - run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log > "$RUNNER_TEMP/audit-api.log" 2>&1 &
+          for attempt in $(seq 1 120); do
+            curl -fsS http://127.0.0.1:8000/health > /dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          tail -n 50 "$RUNNER_TEMP/audit-api.log"
+          exit 1
+        working-directory: apps/api
+        env:
+          ENVIRONMENT: development
+          DATABASE_URL: sqlite:///${{ runner.temp }}/audit-api.db
+          SEARCH_RATE_LIMIT: 1000/minute
+          QA_ASK_RATE_LIMIT: 1000/minute
+          ASSISTANT_CHAT_RATE_LIMIT: 1000/minute
+          PUBLIC_WEB_VITALS_RATE_LIMIT: 1000/minute
+          PUBLIC_WEB_VITALS_BUDGET_RATE_LIMIT: 1000/minute
+          SUPPORT_REQUEST_RATE_LIMIT: 1000/minute
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+        working-directory: apps/frontend
+      # Phase 11 (web quality): the production build with both API bases and the ci- build id; demo sign-in is off.
+      - run: npm run build
+        working-directory: apps/frontend
+        env:
+          NEXT_PUBLIC_BUILD_SHA: ci-${{ env.HEAD_SHA }}
+          API_BASE_URL: http://127.0.0.1:8000
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
+          ENABLE_DEMO_AUTH: "false"
+          NEXT_PUBLIC_ENABLE_DEMO_AUTH: "false"
+      # Phase 11 (web quality): the standalone server as the image runs it, with the same API bases.
+      - run: |
+          cp -r public .next/standalone/public
+          cp -r .next/static .next/standalone/.next/static
+          nohup node .next/standalone/server.js > "$RUNNER_TEMP/audit-web.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS http://localhost:3000/health > /dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          tail -n 50 "$RUNNER_TEMP/audit-web.log"
+          exit 1
+        working-directory: apps/frontend
+        env:
+          NODE_ENV: production
+          PORT: "3000"
+          HOSTNAME: 127.0.0.1
+          NEXT_TELEMETRY_DISABLED: "1"
+          API_BASE_URL: http://127.0.0.1:8000
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
+          ENABLE_DEMO_AUTH: "false"
+          NEXT_PUBLIC_ENABLE_DEMO_AUTH: "false"
+      # Phase 11 (web quality): the audits, each writing its JSON report into one directory. Each is a gate (plan C10):
+      # a finding fails its step and the job. Each audit runs unless the run was cancelled, so every report is written
+      # even after an earlier audit failed.
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:lighthouse -- --mode=metrics --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:flow -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:vitals -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      # Phase 11 (web quality): the video status slot keeps one height in its three states at four widths and two root
+      # font sizes, and no layout shift moves the video (plan C7).
+      - if: ${{ !cancelled() && matrix.part == 'lab' }}
+        run: npm run test:layout -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      - if: ${{ !cancelled() && matrix.part == 'a11y' }}
+        run: npm run test:axe -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      - if: ${{ !cancelled() && matrix.part == 'a11y' }}
+        run: npm run test:keyboard -- --base-url http://localhost:3000 --api-url http://127.0.0.1:8000 --out "$RUNNER_TEMP/browser-audit" --commit "ci-$HEAD_SHA" --env ci
+        working-directory: apps/frontend
+      # Phase 11 (web quality): each report's sha256 in the log, then every report uploaded even when a step failed.
+      - if: always()
+        run: sha256sum "$RUNNER_TEMP"/browser-audit/*.json || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-audit-${{ matrix.part }}
+          path: ${{ runner.temp }}/browser-audit
+          if-no-files-found: warn
+          retention-days: 90
+
+  # Phase 11 slice 11-C (plan C11; PD-111): the dated record of this commit. After both parts of frontend-browser, also
+  # after a red run, it joins their reports into one YYYY-MM-DD_<sha7>_ci.json, prints its sha256 and keeps it 90 days
+  # as the browser-audit-record artifact; when a report is missing or failed, or the job's result is not success, the
+  # record says so and this job fails. The record of the last green run before a pull request is committed byte for
+  # byte under docs/accessibility/audits/ with its run id and sha256 beside it, and the reviewer compares that sha256
+  # with this job's log. Like frontend-browser it installs nothing of the API and is not a required check.
+  frontend-browser-record:
+    needs: frontend-browser
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      JOB_RESULT: ${{ needs.frontend-browser.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      # Phase 11 slice 11-C (plan C11): each part's reports in a directory of its own.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-audit-lab
+          path: ${{ runner.temp }}/browser-audit/lab
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-audit-a11y
+          path: ${{ runner.temp }}/browser-audit/a11y
+      # Phase 11 slice 11-C (plan C11): node built-ins only, so nothing is installed. The record names the commit the
+      # job names (HEAD_SHA) and the tree it checked out.
+      - run: node scripts/build-ci-record.mjs --reports "$RUNNER_TEMP/browser-audit" --commit "$HEAD_SHA" --checkout "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --result "$JOB_RESULT" --out "$RUNNER_TEMP/browser-audit-record"
+        working-directory: apps/frontend
+      - if: always()
+        run: sha256sum "$RUNNER_TEMP"/browser-audit-record/*_ci.json || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-audit-record
+          path: ${{ runner.temp }}/browser-audit-record
+          if-no-files-found: warn
+          retention-days: 90
+
   # Phase 11 (supply chain): the hashed lock of apps/api/requirements.txt (design E17c; OD-5 option (a), pip only,
   # P2-12-D-11), made on linux/x86_64 CPython 3.13, the API image's platform. The lock is uploaded as the
   # requirements-lock artifact and installed into a fresh virtual environment with --require-hashes --no-deps, then

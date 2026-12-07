@@ -452,6 +452,18 @@ Owner decision P2-12-D-29: a rollout stage or a smoke may run with the tutor gro
 - Its `/analytics/public-web-vitals/summary` sorts the stored paths. Every row the 11-A ingest writes, strict and legacy alike, stores its route template in `path` (never NULL, never a raw path), so the earlier summary keeps working over 11-A rows and lists route templates where the earlier code listed raw paths. No downgrade is needed for it. Do not run the downgrade of `20261128_phase11_operations` with `-x allow_phase11_drop=true` for this: it drops the `build_sha`, `form_factor` and `route` columns (the AC-11-1 field-window data), `gateway_budget_days.exhausted` and the `gateway_budget_windows` table (the spend windows), and fixes nothing.
 - Its ingest checks for a repeated `metric_id` before inserting, so two concurrent posts of one id now meet the unique index: one of them answers 500 where the earlier schema stored a duplicate.
 
+### Web vitals: the field budget (slice 11-C)
+
+Slice 11-C (Phase 11 design E6a-d; PD-109, PD-113). From the first 11-C build the browser sends strict samples only: the page's route template, the build id `NEXT_PUBLIC_BUILD_SHA` (the frontend builder stage sets it from the `GIT_SHA` build argument that `infra/cloudbuild/frontend-image.yaml` already passes) and phone or desktop width, all captured once per document load. An in-app navigation or a return from the back-forward cache sends nothing, so the field p75 covers document loads only. A build without a commit id (`unknown`) sends nothing: after a deploy, check that the `/status` budget view, which names the build it reads, counts samples of the serving commit. `/status` reads `GET /analytics/public-web-vitals/budget?build=<serving commit>` on the server, cached 300 s, and shows each metric and form factor as within budget, not within budget or not enough samples. It is a view, not the evidence record.
+
+**The offline check (AC-11-1).** The evidence is an export of one build's samples, judged by the offline checker. It reads a local file only:
+
+```bash
+python scripts/check_web_vitals_budget.py EXPORT.json   # local; no cloud call
+```
+
+`EXPORT.json` is one object: `{"build": "<40 hex>", "evidence_date": "YYYY-MM-DD", "samples": [{"metric_name": "CLS", "form_factor": "mobile", "build_sha": "<40 hex>", "value": 0.05, "day": "YYYY-MM-DD"}, ...]}`. Exit 0: each of the 14 days ending at the evidence date holds a sample, every sample is of the one build, and CLS, LCP and INP on each form factor hold at least 200 samples each with an unrounded nearest-rank p75 strictly below the budget. Exit 1: not so, and the printed `problems` say why. Exit 2: the export or the package cannot be read. `--package PATH` judges against another package (default: the shipped one). Making the export reads production data: it is an owner-approved production read (slice 11-F), never run from this runbook or by CI. An exit 0 on a synthetic export (`apps/api/tests/test_phase11_vitals_export_check.py`) proves the mechanism only.
+
 ### Supply chain
 
 Slice 11-E (Phase 11 design E17, E25). Each `gcloud` line below is marked as a cloud read or as a cloud write that needs D-05 approval.
