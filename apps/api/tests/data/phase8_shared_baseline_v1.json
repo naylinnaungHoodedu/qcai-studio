@@ -4477,7 +4477,15 @@
       "test_route_templates_match_the_frontend_app_routes": "3b18b46910b206925b0736ca4057eb0b4c27bae088819a05e5ca7da33e138b88",
       "test_budget_reads_are_bounded_by_the_cells_and_days_that_hold_samples": "10b517fbfc9b62eb03d906dc261544d8e869ddf5c6ae9b859451e14d13efed1c",
       "test_budget_route_is_rate_limited_per_client_address": "2e3d630c3ca3045ae763f9bfd4e362bcc1a542e4c7243194cefcc280ee99977a",
-      "test_no_python_source_cites_an_unnumbered_phase11_row": "e6b101831a372c959e32a480f2cd27bc223139fb21cbd6f7bc8f48e830bcca2a"
+      "test_no_python_source_cites_an_unnumbered_phase11_row": "e6b101831a372c959e32a480f2cd27bc223139fb21cbd6f7bc8f48e830bcca2a",
+      "_stored": "6c8029e383f30ed6389587c50dbe3a7368b74a0a9fff6bee7ee1e82dc981ed26",
+      "_duplicate_events": "6229641aa7be761e18fca3ca753f7f9b4380ca913bfb1d9e7ddcc9c1739a469e",
+      "test_a_repeated_strict_id_keeps_the_greatest_value": "7e07c6ef1ab84b047b8ad1a164ae51626fb5a835162cc2e17d104ba05c984bec",
+      "test_a_smaller_or_equal_repeat_changes_nothing": "6520ee276deb3780b0d5b053fb04559fba7e87753d64f6d6aa5715bb87b6f791",
+      "test_a_repeat_with_another_build_route_form_or_metric_changes_nothing": "e9dbceb00e1a66ec2fcd8e75b3bb1a829d1d88be2644f6ce59556fb902bbadb0",
+      "test_a_legacy_repeat_is_dropped": "4feb0abe039110b8b3fc87243167d4468826c775ad714e31d14198a50eab160f",
+      "test_a_rotated_client_still_raises_the_value": "868aef003cf48cc78fc79609a463206e2097576bf39caf04829bfa14f6246b1b",
+      "test_two_concurrent_repeats_leave_the_greatest": "c69b2ff744a4bcd1f3efd7a6e02e9b6c49d3c0adf1a1e4dfc4ec7091f2c53379"
     },
     "test_check_web_vitals_budget.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
