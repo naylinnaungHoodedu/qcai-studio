@@ -3,10 +3,11 @@
 // green run's, dated, complete and byte for byte what its sibling's sha256 says (which catches an accidental edit
 // only); src/lib/accessibility-audits.ts is what the summary script writes; the page compares the audited commit with
 // the build's id and the record's date with the time of the request, renders the record and never its own literals,
-// and says what is not done.
+// and says what is not done. Plan C12: a human keyboard record counts only with every field and row filled, the
+// template never counts, the repository holds none yet, and the page says so.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -15,7 +16,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { LAB_PAGES, NOT_AUDITED, STATES, THEMES, expectedAxeCells, expectedWalkCells, servedRoutes } from "../scripts/a11y-routes.mjs";
-import { AXE_TAGS, PRESETS, expectedFlowSteps } from "../scripts/audit-lib.mjs";
+import {
+  AXE_TAGS,
+  MANUAL_CHECKS,
+  MANUAL_FIELDS,
+  MANUAL_RECORD_DIR,
+  MANUAL_TEMPLATE,
+  PRESETS,
+  checkManualRecord,
+  expectedFlowSteps,
+  manualRecordSet,
+  summarizeManualRecord,
+} from "../scripts/audit-lib.mjs";
 import {
   AXE_VERSION,
   RECORD_ARTIFACT,
@@ -34,7 +46,7 @@ import {
   summarySource,
 } from "../scripts/audit-record.mjs";
 import { AccessibilityRecordView } from "../src/components/accessibility-record";
-import { ACCESSIBILITY_AUDIT_RECORD } from "../src/lib/accessibility-audits";
+import { ACCESSIBILITY_AUDIT_RECORD, ACCESSIBILITY_MANUAL_RECORDS } from "../src/lib/accessibility-audits";
 import {
   ACCESSIBILITY_NOT_DONE,
   RECORD_MAX_AGE_DAYS,
@@ -42,6 +54,7 @@ import {
   recordAgeDays,
   recordIsOld,
   type AccessibilityAuditRecord,
+  type AccessibilityManualRecord,
 } from "../src/lib/accessibility-record";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -166,8 +179,8 @@ function pageRecord(change: (record: Loose) => void = () => undefined): Accessib
   return { file: recordName(record.date, record.commit), sha256: sha256Hex(text), ...record } as AccessibilityAuditRecord;
 }
 
-function render(record: AccessibilityAuditRecord | null, buildSha: string | undefined, now: Date): string {
-  return renderToStaticMarkup(createElement(AccessibilityRecordView, { record, buildSha, now }));
+function render(record: AccessibilityAuditRecord | null, buildSha: string | undefined, now: Date, manual: AccessibilityManualRecord[] = []): string {
+  return renderToStaticMarkup(createElement(AccessibilityRecordView, { record, manual, buildSha, now }));
 }
 
 function text(markup: string): string {
@@ -420,7 +433,7 @@ test("the page renders the record it is given, never its own dates, commits or c
   const page = read("apps/frontend/src/app/accessibility/page.tsx");
   const view = read("apps/frontend/src/components/accessibility-record.tsx");
   assert.match(page, /const BUILD_SHA = process\.env\.NEXT_PUBLIC_BUILD_SHA;/);
-  assert.match(page, /<AccessibilityRecordView record=\{ACCESSIBILITY_AUDIT_RECORD\} buildSha=\{BUILD_SHA\} now=\{new Date\(\)\} \/>/);
+  assert.match(page, /<AccessibilityRecordView\n\s+record=\{ACCESSIBILITY_AUDIT_RECORD\}\n\s+manual=\{ACCESSIBILITY_MANUAL_RECORDS\}\n\s+buildSha=\{BUILD_SHA\}\n\s+now=\{new Date\(\)\}\n\s+\/>/);
   for (const source of [page, view]) {
     assert.doesNotMatch(source, /\b\d{4}-\d{2}-\d{2}\b/);
     assert.doesNotMatch(source, /\b[0-9a-f]{7,40}\b/);
@@ -480,4 +493,104 @@ test("the page lists what is not done and never says conformant, compliant or pa
   }
   // The NVDA and VoiceOver follow-up sentence stays.
   assert.match(read("apps/frontend/src/lib/operations-governance.ts"), /full NVDA\/VoiceOver assistive-technology lab pass remains an explicit operational follow-up/);
+});
+
+// Plan C12 (design E10; DI-185): the template's fields and checks, filled as a person would.
+function filledRecord(template: string, change: (text: string) => string = (text) => text): string {
+  const filled = template
+    .replace(/^- Tester role:$/m, "- Tester role: keyboard-only tester")
+    .replace(/^- Device:$/m, "- Device: laptop, 14-inch screen")
+    .replace(/^- Browser:$/m, "- Browser: Chrome 158")
+    .replace(/^- Date:$/m, "- Date: 2031-01-02")
+    .replace(/^- Commit:$/m, `- Commit: ${COMMIT}`)
+    .replace(/^\| ([^|]+?) \| \| \| \|$/gm, (_line, check: string) => (check === "Quiz"
+      ? `| ${check} | fails | serious | The answer feedback is not announced. |`
+      : `| ${check} | works | - | Reached and used with the keyboard. |`));
+  return change(filled);
+}
+
+test("a human keyboard record counts only with its date, commit, role and every row; the template never counts", () => {
+  const template = read(MANUAL_TEMPLATE);
+  // The template lists exactly the fields and the checks the rule reads, every one empty.
+  assert.deepEqual([...template.matchAll(/^- ([A-Za-z ]+):$/gm)].map((match) => match[1]), [...MANUAL_FIELDS]);
+  assert.deepEqual([...template.matchAll(/^\| ([^|]+?) \| \| \| \|$/gm)].map((match) => match[1]), [...MANUAL_CHECKS]);
+  assert.ok(MANUAL_CHECKS.includes("NVDA") && MANUAL_CHECKS.includes("VoiceOver") && MANUAL_CHECKS.includes("TalkBack"));
+  const path = "docs/accessibility/manual/2031-01-02_0123456.md";
+  const filled = filledRecord(template);
+  assert.deepEqual(checkManualRecord(path, filled), []);
+  assert.deepEqual(summarizeManualRecord(path, filled), {
+    file: "2031-01-02_0123456.md",
+    date: "2031-01-02",
+    commit: COMMIT,
+    tester_role: "keyboard-only tester",
+    device: "laptop, 14-inch screen",
+    browser: "Chrome 158",
+    checks: MANUAL_CHECKS.length,
+    failing: { critical: 0, serious: 1, moderate: 0, minor: 0 },
+  });
+  // The template is never a record: not as it is, and not filled in at its own path.
+  assert.deepEqual(checkManualRecord(MANUAL_TEMPLATE, template), ["the template is never a record"]);
+  assert.deepEqual(checkManualRecord(MANUAL_TEMPLATE, filled), ["the template is never a record"]);
+  assert.ok(checkManualRecord(path, template).length >= MANUAL_FIELDS.length + MANUAL_CHECKS.length);
+  const refused = (change: (text: string) => string, at = path) => checkManualRecord(at, filledRecord(template, change)).join("\n");
+  for (const field of MANUAL_FIELDS) {
+    assert.match(refused((text) => text.replace(new RegExp(`^- ${field}: .*$`, "m"), `- ${field}:`)), new RegExp(`field ${field} is empty or missing`));
+  }
+  assert.match(refused((text) => text.replace(/^- Date: .*$/m, "- Date: 2031-02-30")), /is not a YYYY-MM-DD day/);
+  assert.match(refused((text) => text.replace(/^- Commit: .*$/m, "- Commit: 0123456")), /40-character commit id/);
+  assert.match(refused((text) => text, "docs/accessibility/manual/2031-01-03_0123456.md"), /the file name is not 2031-01-02_0123456\.md/);
+  assert.match(refused((text) => text, "docs/accessibility/manual/record.md"), /is not docs\/accessibility\/manual\/YYYY-MM-DD_<sha7>\.md/);
+  assert.match(refused((text) => text.replace(/^\| Builder \|.*\n/m, "")), /row Builder is missing/);
+  assert.match(refused((text) => text.replace(/^\| Builder \| works \|/m, "| Builder | |")), /row Builder: the result is not works or fails/);
+  assert.match(refused((text) => text.replace(/^\| Builder \| works \|/m, "| Builder | ok |")), /row Builder: the result is not works or fails/);
+  assert.match(refused((text) => text.replace("| fails | serious |", "| fails | - |")), /row Quiz: a failing row names its severity/);
+  assert.match(refused((text) => text.replace(/^\| Builder \| works \| - \|/m, "| Builder | works | minor |")), /row Builder: a working row has - as its severity/);
+  assert.match(refused((text) => text.replace(/^\| Builder \| works \| - \| [^|]+\|/m, "| Builder | works | - | |")), /row Builder: the notes are empty/);
+  assert.match(refused((text) => `${text}\n| Builder | works | - | Again. |\n`), /row Builder is given twice/);
+  assert.match(refused((text) => text.replace(/^- Device: .*$/m, "- Device: laptop\n- Device: phone")), /field Device is given twice/);
+  assert.match(refused((text) => text.replace("Reached and used with the keyboard.", "Ask tester@example.org.")), /e-mail address/);
+});
+
+test("the repository holds no filled human record, and the page says there is none for this version", () => {
+  const manual = readdirSync(resolve(REPO_ROOT, MANUAL_RECORD_DIR));
+  assert.deepEqual(manual, ["TEMPLATE.md"]);
+  assert.deepEqual(ACCESSIBILITY_MANUAL_RECORDS, []);
+  const now = new Date("2031-01-05T12:00:00Z");
+  const none = text(render(pageRecord(), COMMIT, now));
+  assert.match(none, /No human keyboard record for this version\./);
+  // A valid record of this build is shown in its place; one of another commit is shown beside the sentence.
+  const record = summarizeManualRecord("docs/accessibility/manual/2031-01-02_0123456.md", filledRecord(read(MANUAL_TEMPLATE))) as AccessibilityManualRecord;
+  const current = text(render(pageRecord(), COMMIT, now, [record]));
+  assert.doesNotMatch(current, /No human keyboard record for this version\./);
+  assert.match(current, new RegExp(`Human keyboard record of 2031-01-02 for commit ${COMMIT} \\(keyboard-only tester; laptop, 14-inch screen; Chrome 158\\): 1 of ${MANUAL_CHECKS.length} checks fail, 0 of them critical\\.`));
+  const other = text(render(pageRecord(), CHECKOUT, now, [record]));
+  assert.match(other, /No human keyboard record for this version\./);
+  assert.match(other, /Human keyboard record of 2031-01-02 for commit /);
+  // The summary lists a complete record, skips the template and refuses an incomplete record.
+  const root = mkdtempSync(join(tmpdir(), "qcai-manual-"));
+  try {
+    const directory = join(root, MANUAL_RECORD_DIR);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(root, MANUAL_TEMPLATE), read(MANUAL_TEMPLATE));
+    assert.match(summarySource(root), /export const ACCESSIBILITY_MANUAL_RECORDS: AccessibilityManualRecord\[\] = \[\];\n$/);
+    writeFileSync(join(directory, "2031-01-02_0123456.md"), filledRecord(read(MANUAL_TEMPLATE)));
+    assert.match(summarySource(root), /ACCESSIBILITY_MANUAL_RECORDS: AccessibilityManualRecord\[\] = \[\n {2}\{\n {4}"file": "2031-01-02_0123456\.md",/);
+    writeFileSync(join(directory, "2031-01-02_0123456.md"), filledRecord(read(MANUAL_TEMPLATE), (text) => text.replace(/^- Device: .*$/m, "- Device:")));
+    assert.throws(() => summarySource(root), /docs\/accessibility\/manual\/2031-01-02_0123456\.md: field Device is empty or missing/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("only a valid, tracked human record can stand behind a not-applicable disposition", () => {
+  const template = read(MANUAL_TEMPLATE);
+  const valid = "docs/accessibility/manual/2031-01-02_0123456.md";
+  const records = manualRecordSet([
+    { path: MANUAL_TEMPLATE, text: filledRecord(template) },
+    { path: valid, text: filledRecord(template) },
+    { path: "docs/accessibility/manual/2031-01-02_89abcde.md", text: template },
+  ]);
+  assert.deepEqual([...records], [valid]);
+  const lib = read("apps/frontend/scripts/audit-lib.mjs");
+  assert.match(lib, /const manualRecords = manualRecordSet\(tracked\(\[MANUAL_RECORD_DIR\]\)\.map\(\(path\) => \(\{ path, text: readFileSync\(join\(repoRoot, path\), "utf8"\) \}\)\)\);/);
 });

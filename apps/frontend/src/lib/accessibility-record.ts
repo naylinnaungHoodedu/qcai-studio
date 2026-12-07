@@ -59,6 +59,19 @@ export type AccessibilityAuditRecord = {
   vitals: { documents: number; failures: number };
 };
 
+// Plan C12 (design E10; DI-185): what the page shows of a committed human keyboard record (audit-lib.mjs's
+// summarizeManualRecord): its fields and how many of its checks fail, by severity.
+export type AccessibilityManualRecord = {
+  file: string;
+  date: string;
+  commit: string;
+  tester_role: string;
+  device: string;
+  browser: string;
+  checks: number;
+  failing: AuditImpactCounts;
+};
+
 export const RECORD_MAX_AGE_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -107,7 +120,7 @@ export function seriousGroups(record: AccessibilityAuditRecord): { rule: string;
 // What no record covers (plan C11), beside the record's own not-audited list.
 export const ACCESSIBILITY_NOT_DONE = [
   "Screen readers: no NVDA, VoiceOver or TalkBack pass is recorded (DI-185).",
-  "A person's keyboard pass: the walk above is a script, and no human keyboard record is committed (DI-185).",
+  "A person's keyboard pass on each version: the walk above is a script; a human record exists only where one is listed (DI-185).",
   "Captions: the lesson videos have no caption files, so each one is an open critical item (DI-184).",
   "Staging and production: every record is of a CI build served on the runner, not of the deployed site.",
   "Firefox and Safari: only Chrome runs in CI (DI-191).",

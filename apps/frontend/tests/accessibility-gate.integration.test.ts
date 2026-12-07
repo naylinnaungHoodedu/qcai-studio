@@ -388,7 +388,8 @@ test("the axe runner reads the dispositions file and judges every contrast node 
   assert.match(sampler, /layers\.push\(\{ backgroundColor: pseudo\.backgroundColor, backgroundImage: pseudo\.backgroundImage, opacity: Number\(pseudo\.opacity\), pseudo: true \}\);\n\s+\}\n\s+\}\n\s+if \(painted\(own\)\) \{/);
   const lib = read("scripts/audit-lib.mjs");
   assert.match(lib, /export function dispositionsOfCheckout\(repoRoot, \{ cells, today = new Date\(\)\.toISOString\(\)\.slice\(0, 10\) \}\)/);
-  assert.match(lib, /const manualRecords = new Set\(tracked\(\[MANUAL_RECORD_DIR\]\)\.filter\(\(path\) => path !== MANUAL_TEMPLATE\)\);/);
+  // Plan C12: only a complete human record counts (manualRecordSet; accessibility-audits.integration.test.ts).
+  assert.match(lib, /const manualRecords = manualRecordSet\(tracked\(\[MANUAL_RECORD_DIR\]\)\.map\(/);
 });
 
 // ---- The simulation sidebar (findings 2 and 4) ------------------------------------------------------------------------

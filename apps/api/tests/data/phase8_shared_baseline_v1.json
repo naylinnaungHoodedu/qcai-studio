@@ -6381,12 +6381,12 @@
       "a named pair covers a whole compound of the target, and only for the problems it lists": "673b5bf5523409a1711b8d85c0e9428778e9b4d86c85460388d055c79acbfe2c",
       "a node whose contrast cannot be computed fails unless a named pair covers it; a computed failure always fails": "ef093f79cc1b990cbc5948a5a05cd4ed2498177dc858fc79bd5133c4b9aeef49",
       "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
-      "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "6336e3bcc13a025b9b0b292e561a9928651f95cfc37d2271b680c82e0b1ff2ba",
+      "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
       "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "92e63bbd019a0f5dc26e25268505950ee03ed80ad062f7a3a9d9dacab4ace6d4",
+      "module setup": "827959b4ac24e2cd48a27f2824a7dded18549e0d1fdae187f8b85e9bb4f9ed04",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6395,9 +6395,12 @@
       "src/lib/accessibility-audits.ts is what the summary script writes from the newest committed record": "35b80bea08a7fc68307a91250a2449945bc773a32365c02bcc73cc7921432f48",
       "the page says this build only when the build's id is the audited commit": "8cdeafb4d50e968bfe13e35ddfe6713144ab17450d7c53f37018f68100ad4a40",
       "a record older than 90 days is labelled so, from the time of the request": "29eaa5ae00e1118fa30ea91b96beaef19d30fe7b9c8f483977ffd86c9001f4fe",
-      "the page renders the record it is given, never its own dates, commits or counts": "dace885c111accf91f470bd256b2591ec1e189c724a96aa81aed68ef10d7d8ac",
+      "the page renders the record it is given, never its own dates, commits or counts": "c570c8e256a822ebc446e57c9adb1f67e4d3c467d7c453c10c21bbb490963c16",
       "the page says CI runs the checks only because ci.yml runs them and keeps the dated record": "3f4008ab9082de81cdcd8d9863d69e4389ee51219ef8845ead1ba91085adcfac",
-      "the page lists what is not done and never says conformant, compliant or passed": "0805904b29d95c1ddadc98705fa8fa198a8a407ab84846a2800f1cc6e6654ca8"
+      "the page lists what is not done and never says conformant, compliant or passed": "a3699db61bb4bc03fbdaf5ab9f22b85512e54a109903ee195afc6fec38fb33d0",
+      "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
+      "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
+      "only a valid, tracked human record can stand behind a not-applicable disposition": "86201526a8b95edf19c113b9e42255bd77a13042149f93d34b72ac844caff52f"
     }
   },
   "removed_on_main": [],

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AccessibilityRecordView } from "@/components/accessibility-record";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
-import { ACCESSIBILITY_AUDIT_RECORD } from "@/lib/accessibility-audits";
+import { ACCESSIBILITY_AUDIT_RECORD, ACCESSIBILITY_MANUAL_RECORDS } from "@/lib/accessibility-audits";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
 import { ACCESSIBILITY_FIX_LOG, ACCESSIBILITY_TRACKED_FOLLOWUPS } from "@/lib/operations-governance";
 
@@ -44,7 +44,12 @@ export default function AccessibilityPage() {
         </p>
       </section>
 
-      <AccessibilityRecordView record={ACCESSIBILITY_AUDIT_RECORD} buildSha={BUILD_SHA} now={new Date()} />
+      <AccessibilityRecordView
+        record={ACCESSIBILITY_AUDIT_RECORD}
+        manual={ACCESSIBILITY_MANUAL_RECORDS}
+        buildSha={BUILD_SHA}
+        now={new Date()}
+      />
 
       <section className="panel legal-copy">
         <h2>Earlier fixes</h2>

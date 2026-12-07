@@ -10,6 +10,7 @@ import {
   recordIsOld,
   seriousGroups,
   type AccessibilityAuditRecord,
+  type AccessibilityManualRecord,
   type AuditImpact,
 } from "@/lib/accessibility-record";
 
@@ -17,6 +18,7 @@ const IMPACTS: AuditImpact[] = ["critical", "serious", "moderate", "minor"];
 
 type AccessibilityRecordViewProps = {
   record: AccessibilityAuditRecord | null;
+  manual: AccessibilityManualRecord[];
   buildSha: string | undefined;
   now: Date;
 };
@@ -27,6 +29,33 @@ function score(value: number | null): string {
 
 function milliseconds(value: number | null): string {
   return value === null ? "no value" : `${value} ms`;
+}
+
+// Plan C12 (design E10; DI-185): the human keyboard records. A person fills in docs/accessibility/manual/TEMPLATE.md;
+// until one does for the build in use, the page says there is none for this version.
+function ManualRecords({ manual, buildSha }: { manual: AccessibilityManualRecord[]; buildSha: string | undefined }) {
+  const current = manual.some((entry) => entry.commit === buildSha?.trim());
+  return (
+    <section className="panel legal-copy">
+      <h2>Human keyboard record</h2>
+      {current ? null : <p>No human keyboard record for this version.</p>}
+      {manual.length ? (
+        <ul className="compact-list">
+          {manual.map((entry) => (
+            <li key={entry.file}>
+              Human keyboard record of {entry.date} for commit {entry.commit} ({entry.tester_role}; {entry.device};{" "}
+              {entry.browser}): {Object.values(entry.failing).reduce((total, count) => total + count, 0)} of {entry.checks}{" "}
+              checks fail, {entry.failing.critical} of them critical.
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p>
+        A record is a person&apos;s pass through a fixed checklist (keyboard, zoom, reduced motion, NVDA, VoiceOver and
+        TalkBack), committed beside the template it is copied from. The template is never counted as a record.
+      </p>
+    </section>
+  );
 }
 
 function NotDone({ items }: { items: readonly string[] }) {
@@ -42,7 +71,7 @@ function NotDone({ items }: { items: readonly string[] }) {
   );
 }
 
-export function AccessibilityRecordView({ record, buildSha, now }: AccessibilityRecordViewProps) {
+export function AccessibilityRecordView({ record, manual, buildSha, now }: AccessibilityRecordViewProps) {
   if (!record) {
     return (
       <>
@@ -53,6 +82,7 @@ export function AccessibilityRecordView({ record, buildSha, now }: Accessibility
             keeps it as a run artifact for 90 days; none of them has been committed here yet.
           </p>
         </section>
+        <ManualRecords manual={manual} buildSha={buildSha} />
         <NotDone items={ACCESSIBILITY_NOT_DONE} />
       </>
     );
@@ -191,6 +221,8 @@ export function AccessibilityRecordView({ record, buildSha, now }: Accessibility
           script pressing keys is not a person&apos;s keyboard test.
         </p>
       </section>
+
+      <ManualRecords manual={manual} buildSha={buildSha} />
 
       <NotDone items={[...record.not_audited, ...ACCESSIBILITY_NOT_DONE]} />
     </>

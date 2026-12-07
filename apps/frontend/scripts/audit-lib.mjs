@@ -593,6 +593,151 @@ function validRecord(record, manualRecords) {
     && Boolean(manualRecords?.has(record));
 }
 
+// --- Human keyboard records (plan C12; design E10; DI-185) ------------------------------------------------------------
+
+// A committed human record is docs/accessibility/manual/YYYY-MM-DD_<sha7>.md, copied from TEMPLATE.md with every field
+// and every row filled. The template is never a record, filled or not. No record names a person: the tester is a role,
+// and an e-mail address anywhere in the file refuses it.
+export const MANUAL_RECORD_NAME = /^docs\/accessibility\/manual\/(\d{4}-\d{2}-\d{2})_([0-9a-f]{7})\.md$/;
+export const MANUAL_FIELDS = Object.freeze(["Tester role", "Device", "Browser", "Date", "Commit"]);
+export const MANUAL_CHECKS = Object.freeze([
+  "Skip link",
+  "Site navigation",
+  "Theme toggle",
+  "Lesson page",
+  "Video controls",
+  "Outline seek",
+  "Chat open, type and close on desktop",
+  "Chat open, type and close on phone",
+  "Quiz",
+  "Builder",
+  "Support form errors",
+  "Zoom 200% reflow",
+  "Zoom 400% reflow",
+  "Reduced motion",
+  "NVDA",
+  "VoiceOver",
+  "TalkBack",
+]);
+export const MANUAL_RESULTS = Object.freeze(["works", "fails"]);
+export const MANUAL_SEVERITIES = Object.freeze(["critical", "serious", "moderate", "minor"]);
+const EMAIL = /[^\s@<>()|]+@[^\s@<>()|]+\.[A-Za-z]{2,}/;
+
+/**
+ * Every problem of one human record; an empty list means it counts.
+ * @param {string} path the repository path, e.g. docs/accessibility/manual/2031-01-02_0123456.md
+ * @param {string} text the file's text
+ * @returns {string[]}
+ */
+export function checkManualRecord(path, text) {
+  if (path === MANUAL_TEMPLATE) {
+    return ["the template is never a record"];
+  }
+  const problems = [];
+  const name = MANUAL_RECORD_NAME.exec(String(path));
+  if (!name) {
+    problems.push(`${path} is not docs/accessibility/manual/YYYY-MM-DD_<sha7>.md`);
+  }
+  const lines = String(text).split(/\r?\n/);
+  const fields = new Map();
+  for (const line of lines) {
+    const match = /^- ([A-Za-z ]+):(.*)$/.exec(line);
+    if (match && MANUAL_FIELDS.includes(match[1])) {
+      if (fields.has(match[1])) {
+        problems.push(`field ${match[1]} is given twice`);
+      }
+      fields.set(match[1], match[2].trim());
+    }
+  }
+  for (const field of MANUAL_FIELDS) {
+    if (!fields.get(field)) {
+      problems.push(`field ${field} is empty or missing`);
+    }
+  }
+  const date = fields.get("Date");
+  const commit = fields.get("Commit");
+  if (date && dayNumber(date) === null) {
+    problems.push(`Date ${date} is not a YYYY-MM-DD day`);
+  }
+  if (commit && !COMMIT_HEX.test(commit)) {
+    problems.push("Commit is not a 40-character commit id");
+  }
+  if (name && date && commit && (name[1] !== date || name[2] !== commit.slice(0, 7))) {
+    problems.push(`the file name is not ${date}_${commit.slice(0, 7)}.md`);
+  }
+  const rows = new Map();
+  for (const line of lines) {
+    const match = /^\|(.*)\|\s*$/.exec(line);
+    const cells = match ? match[1].split("|").map((cell) => cell.trim()) : null;
+    if (!cells || !MANUAL_CHECKS.includes(cells[0])) {
+      continue;
+    }
+    if (rows.has(cells[0])) {
+      problems.push(`row ${cells[0]} is given twice`);
+    }
+    rows.set(cells[0], cells);
+  }
+  for (const check of MANUAL_CHECKS) {
+    const row = rows.get(check);
+    if (!row) {
+      problems.push(`row ${check} is missing`);
+      continue;
+    }
+    const [, result, severity, notes] = row;
+    if (row.length !== 4) {
+      problems.push(`row ${check} does not have four cells`);
+    } else if (!MANUAL_RESULTS.includes(result)) {
+      problems.push(`row ${check}: the result is not works or fails`);
+    } else if (result === "fails" && !MANUAL_SEVERITIES.includes(severity)) {
+      problems.push(`row ${check}: a failing row names its severity`);
+    } else if (result === "works" && severity !== "-") {
+      problems.push(`row ${check}: a working row has - as its severity`);
+    }
+    if (row.length === 4 && !notes) {
+      problems.push(`row ${check}: the notes are empty`);
+    }
+  }
+  if (EMAIL.test(String(text))) {
+    problems.push("the record holds an e-mail address");
+  }
+  return problems;
+}
+
+// What a valid record says, for the page: its fields and how many rows fail, by severity.
+export function summarizeManualRecord(path, text) {
+  const fields = new Map();
+  for (const line of String(text).split(/\r?\n/)) {
+    const match = /^- ([A-Za-z ]+):(.*)$/.exec(line);
+    if (match && MANUAL_FIELDS.includes(match[1])) {
+      fields.set(match[1], match[2].trim());
+    }
+  }
+  const failing = Object.fromEntries(MANUAL_SEVERITIES.map((severity) => [severity, 0]));
+  for (const line of String(text).split(/\r?\n/)) {
+    const match = /^\|(.*)\|\s*$/.exec(line);
+    const cells = match ? match[1].split("|").map((cell) => cell.trim()) : null;
+    if (cells && MANUAL_CHECKS.includes(cells[0]) && cells[1] === "fails") {
+      failing[cells[2]] += 1;
+    }
+  }
+  return {
+    file: path.slice(MANUAL_RECORD_DIR.length),
+    date: fields.get("Date"),
+    commit: fields.get("Commit"),
+    tester_role: fields.get("Tester role"),
+    device: fields.get("Device"),
+    browser: fields.get("Browser"),
+    checks: MANUAL_CHECKS.length,
+    failing,
+  };
+}
+
+// The human records a "not applicable" disposition may rest on: the paths of the valid records among entries
+// [{ path, text }] (checkManualRecord; the template is never one).
+export function manualRecordSet(entries) {
+  return new Set(entries.filter((entry) => checkManualRecord(entry.path, entry.text).length === 0).map((entry) => entry.path));
+}
+
 /**
  * Checks the dispositions file against the checkout and the clock. Only live entries reach summarizeAxe; every problem
  * fails the gate.
@@ -778,7 +923,8 @@ export function dispositionsOfCheckout(repoRoot, { cells, today = new Date().toI
       .filter((path) => typeof path === "string" && path.length > 0 && !path.startsWith("/") && !path.split("/").includes("..")))]
     : [];
   const digests = new Map(tracked(listed).map((path) => [path, fileSha256(path, readFileSync(join(repoRoot, path)))]));
-  const manualRecords = new Set(tracked([MANUAL_RECORD_DIR]).filter((path) => path !== MANUAL_TEMPLATE));
+  // Plan C12: a committed human record counts only when it is complete (checkManualRecord).
+  const manualRecords = manualRecordSet(tracked([MANUAL_RECORD_DIR]).map((path) => ({ path, text: readFileSync(join(repoRoot, path), "utf8") })));
   return { today, ...checkDispositions(doc, { today, digests, manualRecords, cells }) };
 }
 
