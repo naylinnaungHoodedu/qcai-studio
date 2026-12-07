@@ -132,6 +132,28 @@ async def arena_socket(websocket: WebSocket):
         return
 
     service = get_arena_service()
+    released = False
+    # The socket's close code, when the client or the server's shutdown ended it (1012: see ArenaService.disconnect).
+    close_code: int | None = None
+
+    async def release() -> None:
+        # Out of the queue and any match, once.
+        nonlocal released
+        if not released:
+            released = True
+            await service.disconnect(principal.user_id, websocket, close_code=close_code)
+
+    async def leave_then_close(code: int, reason: str, *, security_event: bool = False) -> None:
+        # The closing handshake takes a round trip, and a player already being closed must not be matched with a newcomer
+        # meanwhile; so leave first. The socket is closed even if leaving fails.
+        try:
+            await release()
+        finally:
+            if security_event:
+                await _reject(websocket, code, reason, subject=principal.user_id)
+            else:
+                await websocket.close(code=code, reason=reason)
+
     try:
         if principal.provider != "demo" and phase8_writes_enabled(settings):
             with SessionLocal() as db:
@@ -140,26 +162,27 @@ async def arena_socket(websocket: WebSocket):
         while True:
             message = await websocket.receive()
             if message["type"] == "websocket.disconnect":
+                close_code = message.get("code")
                 break
             text = message.get("text")
             if text is None:
-                await websocket.close(code=1003, reason="Arena messages must be text.")
+                await leave_then_close(1003, "Arena messages must be text.")
                 break
             if len(text.encode("utf-8")) > ARENA_MAX_MESSAGE_BYTES:
-                await websocket.close(code=1009, reason="Arena messages are limited to 2 KiB.")
+                await leave_then_close(1009, "Arena messages are limited to 2 KiB.")
                 break
             if not _messages.allow(principal.user_id):
-                await _reject(websocket, 4429, "Too many Arena messages.", subject=principal.user_id)
+                await leave_then_close(4429, "Too many Arena messages.", security_event=True)
                 break
             try:
                 payload = json.loads(text)
             except ValueError:
                 payload = None
             if not isinstance(payload, dict):
-                await websocket.close(code=1003, reason="Arena messages must be JSON objects.")
+                await leave_then_close(1003, "Arena messages must be JSON objects.")
                 break
             await service.handle_message(principal.user_id, payload)
     except HTTPException:
-        await _reject(websocket, 4403, "Arena principal is unavailable.", subject=principal.user_id)
+        await leave_then_close(4403, "Arena principal is unavailable.", security_event=True)
     finally:
-        await service.disconnect(principal.user_id, websocket)
+        await release()
