@@ -12,6 +12,10 @@ Run: python scripts/stage_assets.py --bucket NAME --staging DIR [--listing FILE]
          rollback_by_digest.release_pair, the planner's one selection, in which a split (canary) record is never a
          release (DI-198); each manifest must name the corpus_version its release's /ready recorded, the current manifest
          the serving release's and the previous manifest the previous release's (SC-11D-29, release_manifests).
+         Both manifests are read through corpus governance before either is bound to a release (bound_manifests; R79-01,
+         SC-11D-32): the corpus_version compared is the one governance computed from the items, so a copy whose generated
+         field its items no longer compute (an approval edit after the generator ran) is refused (exit 2), never matched
+         by that field, and the keep set holds the approved items governance read, never a manifest's own fields.
          Retention removals therefore follow a recorded release and never reach the serving release's objects.
      python scripts/stage_assets.py --bucket NAME --withdraw ITEM_ID --basis REF [--on YYYY-MM-DD]
          prints the rm for that item's object and the PD-116 entry to append to corpus/public/withdrawals.json, built and
@@ -26,13 +30,14 @@ apps/api/tests/test_cloud_write_gate.py, plan-only class). scripts/check_asset_s
 
 Exit: 0 a plan printed; 1 refused (a withdrawn item approved, a staging tree that fails its check, an unknown item, a
 withdrawals file that is missing or not the PD-116 shape, releases that cannot be read or manifests that are not
-theirs); 2 usage or an unreadable export.
+theirs); 2 usage, an unreadable export or a manifest that fails corpus governance (named: the current or the previous).
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -120,13 +125,39 @@ def load_manifest(path: Path) -> dict:
 
 
 @contextlib.contextmanager
-def governed(manifest_path: Path):
-    """stage_media reads the manifest through corpus governance (CorpusRegistry): a manifest that fails it is an
-    unreadable input (exit 2), never a finding or a refusal of the plan."""
+def governed(manifest_path: Path, label: str | None = None):
+    """stage_media and governed_manifest read the manifest through corpus governance (CorpusRegistry): a manifest that
+    fails it is an unreadable input (exit 2), never a finding or a refusal of the plan; a label names which manifest."""
+    name = manifest_path.name if label is None else f"the {label} manifest ({manifest_path.name})"
     try:
         yield
     except (CorpusGovernanceError, SystemExit) as error:
-        raise InputError(f"{manifest_path.name} fails corpus governance: {error}") from error
+        raise InputError(f"{name} fails corpus governance: {error}") from error
+
+
+@dataclass(frozen=True)
+class GovernedManifest:
+    """A manifest as corpus governance read it (R79-01, SC-11D-32): the corpus_version its items compute and the items
+    it approves (CorpusRegistry.approved_items), never the manifest's own fields. release_manifests binds only these."""
+
+    corpus_version: str
+    approved: tuple
+
+    @property
+    def videos(self) -> list:
+        """stage_media.approved_videos: the approved items of kind video that name a file."""
+        return [item for item in self.approved if item.kind == "video" and item.asset_filenames]
+
+
+def governed_manifest(path: Path, label: str) -> GovernedManifest:
+    """The manifest at `path` read through corpus governance (rollback_by_digest.governed_registry, as a governed
+    production start-up reads it), schema 2.0 only. A copy whose generated corpus_version its items no longer compute
+    fails here, named by `label`, before release_manifests can match it to a release (R79-01). Raises InputError."""
+    with governed(path, label):
+        registry = rollback_by_digest.governed_registry(path)
+        if registry.schema_version != "2.0":
+            raise CorpusGovernanceError("PD-123 needs a schema 2.0 manifest")
+    return GovernedManifest(registry.corpus_version, tuple(registry.approved_items))
 
 
 def load_entries(path: Path) -> list[dict[str, str]]:
@@ -145,13 +176,14 @@ def withdrawn_hashes(entries: list[dict[str, str]], *manifests: dict) -> set[str
     return hashes
 
 
-def keep_set(current: list, previous: dict | None, entries: list[dict[str, str]], withdrawn: set[str]) -> set[str]:
-    """PD-123: the objects approved by the current manifest (stage_media's approved videos) or by the previous release's
-    (the planner's wider rule, any kind: a wider set only keeps more), less the withdrawn."""
-    keep = {item.sha256 for item in current}
+def keep_set(current: GovernedManifest, previous: GovernedManifest | None, withdrawn: set[str]) -> set[str]:
+    """PD-123: the objects approved by the current manifest (its approved videos) or by the previous release's (any kind),
+    less the withdrawn. Both are corpus governance's approved items (R79-01, SC-11D-32): an item a manifest marks
+    approved that governance does not build (a Q-10 unbound item) is outside the corpus_version that names the release,
+    so the release never served it and it keeps nothing."""
+    keep = {item.sha256 for item in current.videos}
     if previous is not None:
-        keep |= {item["sha256"] for item in rollback_by_digest.approved_items(previous)
-                 if isinstance(item.get("sha256"), str) and SHA256.fullmatch(item["sha256"])}
+        keep |= {item.sha256 for item in previous.approved if SHA256.fullmatch(item.sha256)}
     return {sha for sha in keep if sha not in withdrawn}
 
 
@@ -161,14 +193,16 @@ def refuse_withdrawn_approvals(manifest: dict, entries: list[dict[str, str]]) ->
         raise Refused(f"the current manifest approves {len(listed)} withdrawn item(s): {', '.join(listed)}")
 
 
-def release_manifests(records_dir: Path, project: str, region: str, manifest: dict, previous: dict) -> list[str]:
+def release_manifests(records_dir: Path, project: str, region: str, manifest: GovernedManifest,
+                      previous: GovernedManifest) -> list[str]:
     """PD-123's two releases (DI-198, SC-11D-29): qcai-api's current and previous releases in project/region, chosen from
     the deployment records by rollback_by_digest.release_pair, the planner's one selection (a split, canary, record is
     never a release), and each manifest matched to its release by the corpus_version that release's /ready recorded. The
     current manifest must be the serving release's and the previous manifest the previous release's, so the keep set holds
     both and no removal reaches an object the serving release or its rollback target approves (after a rolled-back canary
-    the candidate's manifest is not the serving one). Returns the report lines; raises Refused, or InputError when the
-    records cannot be read."""
+    the candidate's manifest is not the serving one). Each manifest is a GovernedManifest, read through corpus governance
+    first (bound_manifests), and its corpus_version is the one governance computed from its items (R79-01, SC-11D-32).
+    Returns the report lines; raises Refused, or InputError when the records cannot be read."""
     try:
         history = rollback_by_digest.scoped_records(rollback_by_digest.load_records(records_dir), RELEASE_SERVICE, project, region)
         (current_name, current), (previous_name, previous_release) = rollback_by_digest.release_pair(history, RELEASE_SERVICE)
@@ -185,11 +219,25 @@ def release_manifests(records_dir: Path, project: str, region: str, manifest: di
         if recorded is None:
             raise Refused(f"{name}, the {label} release, names no corpus_version for {RELEASE_SERVICE} (a record before slice "
                           f"11-A), so the {label} manifest cannot be matched to it")
-        if given.get("corpus_version") != recorded:
-            raise Refused(f"the {label} manifest's corpus_version {given.get('corpus_version')!r} is not {recorded!r}, that "
+        if given.corpus_version != recorded:
+            raise Refused(f"the {label} manifest's corpus_version {given.corpus_version!r} is not {recorded!r}, that "
                           f"of {name}, the {label} release (SC-11D-29)")
         lines.append(f"{label} release: {name} (corpus_version {recorded})")
     return lines
+
+
+def bound_manifests(manifest_path: Path, previous_path: Path | None, releases: tuple[Path, str, str] | None
+                    ) -> tuple[GovernedManifest, GovernedManifest | None, list[str]]:
+    """R79-01 (SC-11D-32): the current and the previous manifest, each read through corpus governance (governed_manifest)
+    before either is bound to a release; with a previous manifest, release_manifests then binds both to qcai-api's
+    releases. Returns (current, previous or None, the report lines). Raises InputError or Refused."""
+    current = governed_manifest(manifest_path, "current")
+    previous = governed_manifest(previous_path, "previous") if previous_path is not None else None
+    if previous is None:
+        return current, None, []
+    if releases is None:
+        raise InputError("--previous-manifest needs the deployment records (--records)")
+    return current, previous, release_manifests(*releases, current, previous)
 
 
 def _object_url(bucket: str, sha256: str) -> str:
@@ -203,12 +251,7 @@ def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Pat
     entries = load_entries(withdrawals)
     refuse_withdrawn_approvals(manifest, entries)
     previous_manifest = load_manifest(previous) if previous else None
-    if previous_manifest is not None:
-        if releases is None:
-            raise InputError("--previous-manifest needs the deployment records (--records)")
-        release_lines = release_manifests(*releases, manifest, previous_manifest)
-    else:
-        release_lines = []
+    governed_current, governed_previous, release_lines = bound_manifests(manifest_path, previous, releases)
     present: set[str] | None = None
     if listing is not None:
         buckets, present = read_listing(listing)
@@ -218,7 +261,7 @@ def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Pat
         problems = stage_media.check(staging, manifest_path)
     if problems:
         raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
-    current = stage_media.approved_videos(manifest_path)  # check() read it through governance already
+    current = governed_current.videos
     withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
     lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed.",
              *release_lines]
@@ -235,7 +278,7 @@ def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Pat
             raise Refused(f"the listing holds {len(misnamed)} object(s) not named media/sha256/<64 hex>; "
                           "check_asset_store.py fails them: review them by hand")
         hashes = {OBJECT_NAME.fullmatch(name)["sha256"] for name in present}
-        keep = keep_set(current, previous_manifest, entries, withdrawn)
+        keep = keep_set(governed_current, governed_previous, withdrawn)
         removals = sorted(hashes & withdrawn)
         if previous_manifest is not None:
             removals = sorted((hashes - keep) | set(removals))

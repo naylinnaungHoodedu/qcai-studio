@@ -430,11 +430,12 @@ def test_stage_assets_refuses_bad_inputs(media, capsys):
     assert code == 2 and "another bucket" in err
     (media.tmp / "bad.txt").write_text("not a url\n", encoding="utf-8")
     assert _stage(media, capsys, "--staging", str(media.staging), "--listing", str(media.tmp / "bad.txt"))[0] == 2
-    # A manifest that fails corpus governance is an unreadable input (exit 2), not a refusal of the plan.
+    # A manifest that fails corpus governance is an unreadable input (exit 2), not a refusal of the plan; the message
+    # names which manifest (R79-01).
     for name, payload in _UNGOVERNED_MANIFESTS.items():
         (media.tmp / name).write_text(json.dumps(payload), encoding="utf-8")
         code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--manifest", str(media.tmp / name))
-        assert (code, out) == (2, "") and f"stage_assets: {name} fails corpus governance: " in err, err
+        assert (code, out) == (2, "") and f"stage_assets: the current manifest ({name}) fails corpus governance: " in err, err
     # The staging tree is checked first (stage_media.check): a damaged object refuses the plan.
     object_file = media.staging / "media" / "sha256" / media.sha["B"]
     object_file.write_bytes(bytes(object_file.stat().st_size))
@@ -549,12 +550,13 @@ def test_check_asset_store_refuses_bad_inputs(media, capsys):
     assert "spans 2 buckets" in capsys.readouterr().err
     policy.write_text(json.dumps({"etag": "CAE="}), encoding="utf-8")
     assert _script("check_asset_store").main(["--listing", str(_listing(media.tmp / "l.txt", objects)), *common]) == 2
-    # A manifest that fails corpus governance is an unreadable input (exit 2), not a finding.
+    # A manifest that fails corpus governance is an unreadable input (exit 2), not a finding; the message names which
+    # manifest (R79-01).
     for name, payload in _UNGOVERNED_MANIFESTS.items():
         bad = media.tmp / name
         bad.write_text(json.dumps(payload), encoding="utf-8")
         code, out, err = _check(media, capsys, objects=objects, previous=False, extra=("--manifest", str(bad)))
-        assert (code, out) == (2, "") and f"check_asset_store: {name} fails corpus governance: " in err, err
+        assert (code, out) == (2, "") and f"check_asset_store: the current manifest ({name}) fails corpus governance: " in err, err
     # A missing withdrawals list is refused, never read as empty.
     media.withdrawals.unlink()
     code, _, err = _check(media, capsys, objects=objects)
@@ -615,6 +617,185 @@ def test_pd123_manifests_must_be_the_releases(media, capsys, script):
     # No history, or none in the project and region: refused, never an empty keep set.
     code, out, err = _retention(media, capsys, script, _write_history(media.tmp / f"{script}-empty"))
     assert (code, out) == (1, "") and "no deployment record" in err
+
+
+def _stale_copy(source: Path, target: Path, item_id: str) -> Path:
+    """A copy of a release's manifest after an ordinary approval edit (item_id unapproved) that left the generated
+    corpus_version as it was: the field still names the release, and the items no longer compute it (R79-01)."""
+    manifest = json.loads(source.read_text(encoding="utf-8"))
+    (entry,) = [entry for entry in manifest["items"] if entry["id"] == item_id]
+    assert entry["public_service"] is True
+    entry["public_service"] = False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(manifest), encoding="utf-8")
+    return target
+
+
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_refuses_a_stale_manifest_by_name_before_any_plan_or_inventory_line(media, capsys, script):
+    # R79-01 (SC-11D-32): a copy of the previous release's manifest with an ordinary approval edit (D, which only that
+    # release approves, unapproved) and its generated corpus_version left stale still names the previous release by that
+    # field. Read by its shape only, it was bound to the release and its keep set dropped D: the check reported D outside
+    # the keep set and the plan printed D's removal. Both manifests are read through corpus governance before either is
+    # bound to a release, so the copy is refused, by name, and nothing is printed on stdout.
+    stale = _stale_copy(media.previous, media.tmp / "stale-previous" / "manifest.json", media.ids["D"])
+    code, out, err = _retention(media, capsys, script, media.records, previous=stale)
+    assert (code, out) == (2, ""), (out, err)
+    assert f"{script}: the previous manifest (manifest.json) fails corpus governance: " in err
+    assert f"corpus_version {media.corpus['previous']} does not match its items" in err
+    # Every manifest the current manifest's governance refuses is refused the same way as the previous one (L79-1).
+    for name, payload in _UNGOVERNED_MANIFESTS.items():
+        bad = media.tmp / "ungoverned-previous" / name
+        bad.parent.mkdir(exist_ok=True)
+        bad.write_text(json.dumps(payload), encoding="utf-8")
+        code, out, err = _retention(media, capsys, script, media.records, previous=bad)
+        assert (code, out) == (2, "") and f"{script}: the previous manifest ({name}) fails corpus governance: " in err, (name, err)
+    # The current manifest likewise (C, which only the current release approves), before either is bound.
+    stale = _stale_copy(media.current, media.tmp / "stale-current" / "manifest.json", media.ids["C"])
+    code, out, err = _retention(media, capsys, script, media.records, manifest=stale)
+    assert (code, out) == (2, ""), (out, err)
+    assert f"{script}: the current manifest (manifest.json) fails corpus governance: " in err
+    assert f"corpus_version {media.corpus['current']} does not match its items" in err
+    # Governance comes before the binding: that copy given as the previous manifest also names another release (the
+    # current one), and it is refused as ungoverned (exit 2), never matched or refused by its field (exit 1).
+    code, out, err = _retention(media, capsys, script, media.records, previous=stale)
+    assert (code, out) == (2, ""), (out, err)
+    assert f"{script}: the previous manifest (manifest.json) fails corpus governance: " in err
+    assert "is not" not in err
+
+
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_keeps_an_object_only_the_previous_releases_own_manifest_approves(media, capsys, script):
+    # The control of R79-01: the previous release's own manifest passes corpus governance and names that release, so D,
+    # approved by the previous release only, is kept. The check passes with no finding; the plan prints no removal.
+    if script == "check_asset_store":
+        code, out, err = _check(media, capsys, objects=_objects(media, "ABCD"))
+        assert (code, err) == (0, ""), err
+        assert "keep set 4 (current 3, previous release given)" in out
+        assert out.rstrip().endswith("media bucket matches PD-123 and its access policy")
+    else:
+        listing = _listing(media.tmp / "kept.txt", _objects(media, "ABCD"))
+        code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing),
+                                "--previous-manifest", str(media.previous))
+        assert code == 0, err
+        assert "gcloud storage" not in out and "No upload: every approved object is already in the listing." in out
+    assert "previous release: 2026-12-01T000000Z.json" in out
+
+
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_keeps_only_the_items_corpus_governance_approves(media, capsys, script):
+    # R79-01 (SC-11D-32): the keep set is built from the approved items corpus governance read, never from a manifest's
+    # own fields. This previous manifest marks approved and bound the video the configuration package keeps unbound
+    # (Q-10): governance does not build it, so the corpus_version leaves it out, as the previous release's /ready did,
+    # and that release never served it. The manifest passes governance and names the previous release, and the object
+    # is outside the keep set.
+    settings = Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+                        corpus_manifest_path=str(media.previous))
+    (unbound_id,) = sorted(CorpusRegistry(settings).package.q10_unbound_item_ids)
+    manifest = json.loads(media.previous.read_text(encoding="utf-8"))
+    (entry,) = [entry for entry in manifest["items"] if entry["id"] == unbound_id]
+    data = b"synthetic media object for the Q-10 unbound video\n"
+    sha = hashlib.sha256(data).hexdigest()
+    entry.update(public_service=True, bound=True, sha256=sha, size_bytes=len(data), version=f"sha256:{sha[:16]}")
+    entry.pop("unbound_reason", None)
+    previous = media.tmp / "q10-previous" / "manifest.json"
+    previous.parent.mkdir()
+    previous.write_text(json.dumps(manifest), encoding="utf-8")
+    assert CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+                                   corpus_manifest_path=str(previous))).corpus_version == media.corpus["previous"]
+    unbound_object = f"media/sha256/{sha}"
+    if script == "check_asset_store":
+        code, out, err = _check(media, capsys, objects=_objects(media, "ABCD") | {unbound_object}, previous=False,
+                                extra=("--previous-manifest", str(previous)))
+        assert code == 1 and err == "- 1 object(s) outside the keep set (PD-123)\n", err
+        assert "keep set 4 (current 3, previous release given)" in out
+    else:
+        listing = _listing(media.tmp / "q10.txt", _objects(media, "ABD") | {unbound_object})
+        code, out, err = _stage(media, capsys, "--staging", str(media.staging), "--listing", str(listing),
+                                "--previous-manifest", str(previous))
+        assert code == 0, err
+        assert [line for line in out.splitlines() if line.startswith("gcloud storage rm ")] == [
+            f"gcloud storage rm gs://{BUCKET}/{unbound_object}  # cloud write, D-05 approval"]
+
+
+def test_the_rollback_planner_reads_the_target_manifest_through_corpus_governance(media, capsys):
+    # R79-01's other binder (SC-11D-32): the rollback planner matches --manifest to the target release by its
+    # corpus_version, then refuses a target whose manifest approves a withdrawn item. A copy with that item unapproved and
+    # the field left stale named the target and hid the approval, so the plan printed. The planner reads the target
+    # manifest through corpus governance first: the copy is refused, by name, and no plan is printed.
+    rollback = _script("stage_assets").rollback_by_digest
+    common = ["--service", "qcai-api", "--records", str(media.records), "--withdrawals", str(media.withdrawals),
+              "--project", RECORD_PROJECT, "--region", RECORD_REGION]
+
+    def plan(manifest: Path):
+        code = rollback.main([*common, "--manifest", str(manifest)])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # Controls: the target's own manifest plans; once D, which only the target approves, is withdrawn by its id, that
+    # manifest is refused for the approval.
+    code, out, err = plan(media.previous)
+    assert (code, err) == (0, "") and f"  corpus_version: {media.corpus['previous']}" in out
+    _withdraw(media, ("D", "id"))
+    code, out, err = plan(media.previous)
+    assert (code, out) == (1, "") and f"the target's manifest approves withdrawn item(s): {media.ids['D']}" in err
+    stale = _stale_copy(media.previous, media.tmp / "stale-target" / "manifest.json", media.ids["D"])
+    code, out, err = plan(stale)
+    assert (code, out) == (1, ""), out
+    assert "Rollback refused: the target manifest (manifest.json) fails corpus governance: " in err
+    assert f"corpus_version {media.corpus['previous']} does not match its items" in err
+    # The corpus_version the plan compares is the one governance computes: a schema 2.0 manifest's own field, once
+    # governance has checked it, and for a schema 1.0 manifest, which records none, the value its release's /ready reports.
+    assert rollback.read_target_manifest(media.previous)["corpus_version"] == media.corpus["previous"]
+    old = media.tmp / "target-1.0" / "manifest.json"
+    old.parent.mkdir()
+    old.write_text(json.dumps({"schema_version": "1.0", "items": []}), encoding="utf-8")
+    assert rollback.read_target_manifest(old)["corpus_version"] == f"manifest:{hashlib.sha256(old.read_bytes()).hexdigest()[:16]}"
+
+
+def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans(tmp_path, capsys):
+    # R79-01 and L79-2 (SC-11D-32): the governed read refuses no committed release. Every committed deployment record that
+    # is a release of qcai-api (one route serving 100%) and names its corpus_version: that commit's manifest, read from git,
+    # passes corpus governance with the recorded corpus_version, as PD-123's tools and the planner read it. The planner
+    # still plans the committed rollback target with that target's own manifest. The commits need the history: a depth-1
+    # checkout (the Postgres jobs) skips, and with QCAI_REQUIRE_BASE_COMPARISON=1 (the api-and-evaluation job, which checks
+    # out the whole history) a missing commit fails.
+    stage = _script("stage_assets")
+    rollback = stage.rollback_by_digest
+    records = rollback.scoped_records(rollback.load_records(rollback.DEFAULT_RECORDS), "qcai-api", rollback.DEFAULT_PROJECT,
+                                      rollback.DEFAULT_REGION)
+
+    def committed_manifest(commit: str) -> Path:
+        target = tmp_path / commit / "manifest.json"
+        if not target.exists():
+            blob = subprocess.run(["git", "cat-file", "blob", f"{commit}:corpus/public/manifest.json"], cwd=REPO_ROOT,
+                                  capture_output=True, timeout=120)
+            if blob.returncode != 0:
+                message = f"commit {commit[:12]} is not in this checkout (a depth-1 clone)"
+                if os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
+                    pytest.fail(message)
+                pytest.skip(message)
+            target.parent.mkdir(parents=True)
+            target.write_bytes(blob.stdout)
+        return target
+
+    checked = {}
+    for name, record in records:
+        version = rollback.recorded_corpus_version(record, "qcai-api")
+        if (version is None or rollback.record_kind(name, record) != "deployment"
+                or rollback.serving_route(record, "qcai-api") is None):
+            continue
+        manifest = committed_manifest(rollback.service_commit(name, record, "qcai-api"))
+        assert rollback.read_target_manifest(manifest)["corpus_version"] == version, name
+        assert stage.governed_manifest(manifest, "previous").corpus_version == version, name
+        checked[name] = version
+    assert len(checked) >= 12, checked
+    _current, (target_name, target) = rollback.release_pair(records, "qcai-api")
+    manifest = committed_manifest(rollback.service_commit(target_name, target, "qcai-api"))
+    code = rollback.main(["--service", "qcai-api", "--manifest", str(manifest)])
+    out = capsys.readouterr().out
+    assert code == 0 and f"target {target_name}" in out
+    assert f"  corpus_version: {rollback.recorded_corpus_version(target, 'qcai-api')}" in out
 
 
 # --- C4: withdrawals in governance, the media store and the validator (PD-117; SC-11D-4, SC-11D-9, SC-11D-20, SC-11D-23) ---

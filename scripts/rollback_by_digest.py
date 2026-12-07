@@ -45,7 +45,11 @@ It refuses (exit 1, nothing printed as a plan) when:
     route traffic to a revision without the paid-dispatch interlock (a stock revision from before Slice A). That rollback
     is made by a revision name whose /health is checked live, with the stored cutover marker kept (deployment.md);
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
-    `git show <commit>:corpus/public/manifest.json`) has a corpus_version other than the one the target record names;
+    `git show <commit>:corpus/public/manifest.json`) fails corpus governance, read before it is matched to the target
+    (read_target_manifest; R79-01, SC-11D-32): a copy whose items no longer compute its corpus_version, as after an
+    approval edit that left the generated field, is refused, never matched to a release by that field;
+  - for qcai-api, that manifest's corpus_version, as corpus governance computes it from its items, is not the one the
+    target record names;
   - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
     corpus/public/withdrawals.json by its id or its sha256 (design E14e: a withdrawn item is never served again,
     whatever a manifest names). The list is read with app.core.withdrawals, the one parser every reader uses (slice
@@ -57,6 +61,8 @@ is a pre-V-1 image, which refuses ASSET_SOURCE=mount at start-up in every enviro
 keeps the service's environment, so the plan puts a step 0 first: set ASSET_SOURCE=checkout on the service and confirm
 /ready, before the digest deploy (V1-R3-01). A revision-name rollback to a pre-V-1 revision keeps that revision's own
 environment and needs no step 0.
+At load it imports the standard library and app.core.withdrawals only; a qcai-api plan also imports corpus governance (the
+app package) when it reads --manifest (governed_registry), so that plan runs where the API's packages are installed.
 
 Run: python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest.json> [--records deploy/records]
 """
@@ -389,6 +395,34 @@ def load_withdrawals(path: Path) -> list[dict]:
         raise RollbackRefused(f"{error}; a qcai-api rollback needs the withdrawals list") from error
 
 
+def governed_registry(path: Path):
+    """Corpus governance's reading of the manifest at `path`: CorpusRegistry as a governed production start-up builds it
+    (R79-01, SC-11D-32). Its corpus_version is the one its items compute, so a copy whose generated corpus_version its
+    items no longer compute (an approval edit after the generator ran) raises CorpusGovernanceError; its approved_items
+    are the items that build serves. The one governed reader of the planner and of PD-123's tools (scripts/stage_assets.py,
+    scripts/check_asset_store.py). The app package is imported here, at the call, not at load: scripts/synthetic_probe.py
+    imports this module, and the module stays standard library only at load."""
+    from app.core.config import Settings
+    from app.core.corpus_governance import CorpusRegistry
+
+    return CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+                                   corpus_manifest_path=str(path)))
+
+
+def read_target_manifest(path: Path) -> dict:
+    """The target's manifest of a qcai-api plan, read through corpus governance (governed_registry) before plan matches it
+    to the target record (R79-01, SC-11D-32): a manifest that fails governance is refused, so a copy whose generated
+    corpus_version its items no longer compute is never matched by that field. Returns its content with the corpus_version
+    governance computed, which plan compares with the record's. Raises RollbackRefused."""
+    from app.core.corpus_governance import CorpusGovernanceError
+
+    try:
+        registry = governed_registry(path)
+    except CorpusGovernanceError as error:
+        raise RollbackRefused(f"the target manifest ({path.name}) fails corpus governance: {error}") from error
+    return {**json.loads(path.read_text(encoding="utf-8")), "corpus_version": registry.corpus_version}
+
+
 def approved_items(manifest: dict) -> list[dict]:
     """The items a manifest approves for public service. Wider than the application's rule, which also applies the
     package's Q-10 unbound lists: a wider set can only refuse more."""
@@ -416,7 +450,8 @@ def withdrawn_approvals(manifest: dict, withdrawals: list[dict]) -> list[str]:
 def plan(
     records: list[tuple[str, dict]], service: str, manifest: dict | None, withdrawals: list[dict], project: str, region: str
 ) -> list[str]:
-    """The rollback plan's lines. Raises RollbackRefused."""
+    """The rollback plan's lines. A qcai-api manifest is read_target_manifest's: its corpus_version is the one corpus
+    governance computed from its items (R79-01). Raises RollbackRefused."""
     records = scoped_records(records, service, project, region)
     if not records:
         raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
@@ -535,7 +570,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--region", default=DEFAULT_REGION)
     args = parser.parse_args(argv)
     try:
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest else None
+        # A qcai-api plan reads its manifest through corpus governance (R79-01); a qcai-frontend plan uses none.
+        if args.manifest is None:
+            manifest = None
+        elif args.service == "qcai-api":
+            manifest = read_target_manifest(args.manifest)
+        else:
+            manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         # Only a qcai-api plan reads the list (its manifest check); a qcai-frontend plan never does.
         withdrawals = load_withdrawals(args.withdrawals) if args.service == "qcai-api" else []
         lines = plan(load_records(args.records), args.service, manifest, withdrawals, args.project, args.region)

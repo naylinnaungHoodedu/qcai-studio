@@ -14,7 +14,10 @@ Inputs, each an owner export or the operator's own value:
   --previous-manifest, the two releases are read from the deployment records (--records) as scripts/stage_assets.py
   reads them (release_manifests: the planner's one selection, in which a split, canary, record is never a release,
   DI-198), and each manifest must name its release's recorded corpus_version (SC-11D-29); otherwise the check is
-  refused (exit 1).
+  refused (exit 1). Both manifests are read through corpus governance before either is bound to a release (R79-01,
+  SC-11D-32): the corpus_version compared is the one governance computed from the items, and a manifest that fails
+  governance (a copy whose generated field its items no longer compute, after an approval edit) is refused by name
+  (exit 2) before any line of the inventory is printed. The keep set holds governance's approved items.
 
 It fails (exit 1) on:
 - an object outside PD-123's keep set (approved by the current or the previous release's manifest, less the withdrawn;
@@ -115,26 +118,21 @@ def policy_findings(pairs: list[tuple[str, str]], api_member: str, staging_membe
 def store_findings(names: set[str], manifest_path: Path, previous_path: Path | None, withdrawals: Path,
                    releases: tuple[Path, str, str] | None = None) -> tuple[list[str], list[str]]:
     """(findings, report lines) for the listed objects. `releases` is (records directory, project, region), read with a
-    previous manifest only (stage_assets.release_manifests)."""
+    previous manifest only. Both manifests are read through corpus governance before either is bound to a release
+    (stage_assets.bound_manifests; R79-01, SC-11D-32), after the withdrawal check, which reads any shape."""
     manifest = stage_assets.load_manifest(manifest_path)
     previous = stage_assets.load_manifest(previous_path) if previous_path else None
-    release_lines = []
-    if previous is not None:
-        if releases is None:
-            raise InputError("--previous-manifest needs the deployment records (--records)")
-        release_lines = stage_assets.release_manifests(*releases, manifest, previous)
     entries = stage_assets.load_entries(withdrawals)
     findings = []
     listed = stage_assets.rollback_by_digest.withdrawn_approvals(manifest, entries)
     if listed:
         findings.append(f"the current manifest approves {len(listed)} withdrawn item(s)")
-    with stage_assets.governed(manifest_path):
-        current = stage_assets.stage_media.approved_videos(manifest_path)
+    current, governed_previous, release_lines = stage_assets.bound_manifests(manifest_path, previous_path, releases)
     withdrawn = stage_assets.withdrawn_hashes(entries, manifest, *([previous] if previous else []))
-    keep = stage_assets.keep_set(current, previous, entries, withdrawn)
+    keep = stage_assets.keep_set(current, governed_previous, withdrawn)
     misnamed = [name for name in names if not stage_assets.OBJECT_NAME.fullmatch(name)]
     hashes = {stage_assets.OBJECT_NAME.fullmatch(name)["sha256"] for name in names if name not in misnamed}
-    expected = {item.sha256 for item in current} - withdrawn
+    expected = {item.sha256 for item in current.videos} - withdrawn
     if misnamed:
         findings.append(f"{len(misnamed)} object(s) not named media/sha256/<64 hex>")
     if hashes & withdrawn:

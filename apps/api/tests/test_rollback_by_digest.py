@@ -6,9 +6,12 @@ missing or not the PD-116 shape (slice 11-D: app.core.withdrawals), and prints i
 cloud write, without running any. A split (canary) record is never a release (DI-198): as the newest record it is
 refused, before it it is skipped, over the Phase 12 brief's three split sequences and the committed records. Records the
 real writer makes when what serves is not known (scripts/deployment_record.py with only its gcloud and HTTP reads
-stubbed) plan as the runbook states.
+stubbed) plan as the runbook states. The planner reads a qcai-api target manifest through corpus governance (R79-01,
+SC-11D-32), so every target manifest here is the committed manifest with some approvals taken away and the
+corpus_version its items compute; test_phase11_media_delivery.py holds the stale-copy regression.
 """
 
+import copy
 import importlib.util
 import io
 import json
@@ -19,6 +22,7 @@ import sys
 
 import pytest
 
+from app.core.manifest_v2 import compute_corpus_version
 from app.core.withdrawals import EMPTY_FILE_TEXT
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -31,7 +35,6 @@ IMAGE = "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api"
 FRONTEND_IMAGE = "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-frontend"
 COMMITS = ("1" * 40, "2" * 40, "3" * 40)
 DIGESTS = tuple(f"sha256:{digit * 64}" for digit in "abc")
-CORPUS = tuple(f"sha256:{digit * 64}" for digit in "def")
 CONFIG = tuple(digit * 64 for digit in "789")
 
 
@@ -55,11 +58,36 @@ def _write_records(directory: Path, records: list[dict]) -> Path:
     return directory
 
 
-def _manifest(corpus_version: str, items: list[dict] | None = None) -> dict:
-    return {"schema_version": "2.0", "corpus_version": corpus_version, "items": items or [
-        {"id": "lesson-one-document", "plane": "public", "bound": True, "public_service": True, "sha256": "4" * 64},
-        {"id": "lesson-two-video", "plane": "public", "bound": True, "public_service": False, "sha256": "5" * 64},
-    ]}
+def _governed_manifests() -> tuple[dict, ...]:
+    """Three target manifests that corpus governance reads (the planner reads --manifest through it: R79-01,
+    SC-11D-32): the committed manifest with none, one and two of its approved items unapproved, each with the
+    corpus_version its items compute."""
+    committed = json.loads((REPO_ROOT / "corpus" / "public" / "manifest.json").read_text(encoding="utf-8"))
+    approved = [item["id"] for item in committed["items"]
+                if item["public_service"] is True and item["kind"] == "video" and item["plane"] == "public" and item["bound"]]
+    manifests = []
+    for count in range(3):
+        manifest = copy.deepcopy(committed)
+        for item in manifest["items"]:
+            if item["id"] in approved[:count]:
+                item["public_service"] = False
+        manifest["corpus_version"] = compute_corpus_version(manifest["items"], manifest["span_scheme"])
+        manifests.append(manifest)
+    return tuple(manifests)
+
+
+MANIFESTS = _governed_manifests()
+CORPUS = tuple(manifest["corpus_version"] for manifest in MANIFESTS)
+# The middle release's manifest (CORPUS[1]), the target of most tests below, approves APPROVED and not UNAPPROVED, which
+# the manifest of CORPUS[0] approves.
+_APPROVED_IDS = [[item["id"] for item in manifest["items"] if item["public_service"] is True] for manifest in MANIFESTS]
+APPROVED = next(item for item in MANIFESTS[1]["items"] if item["kind"] == "video" and item["id"] in _APPROVED_IDS[1])
+UNAPPROVED = next(item for item in MANIFESTS[0]["items"] if item["id"] in set(_APPROVED_IDS[0]) - set(_APPROVED_IDS[1]))
+
+
+def _manifest(corpus_version: str) -> dict:
+    """The governed target manifest whose corpus_version is `corpus_version` (one of CORPUS)."""
+    return copy.deepcopy(MANIFESTS[CORPUS.index(corpus_version)])
 
 
 def _withdrawals(*entries: dict) -> dict:
@@ -131,14 +159,14 @@ def test_refuses_a_record_without_a_digest(tmp_path, run):
 def test_refuses_a_target_approving_a_withdrawn_item(tmp_path, run):
     records = [_record(0), _record(1), _record(2)]
     # PD-116 entries: one matched by its item id (another sha256), one by its sha256 (a re-ingest under another id).
-    by_id = _withdrawals({"item_id": "lesson-one-document", "sha256": "6" * 64})
-    by_sha256 = _withdrawals({"item_id": "re-ingested-document", "sha256": "4" * 64})
+    by_id = _withdrawals({"item_id": APPROVED["id"], "sha256": "6" * 64})
+    by_sha256 = _withdrawals({"item_id": "re-ingested-document", "sha256": APPROVED["sha256"]})
     for name, withdrawals in (("by-id", by_id), ("by-sha256", by_sha256)):
         code, out, err = run(tmp_path / name, records, _manifest(CORPUS[1]), withdrawals)
         assert (code, out) == (1, "")
-        assert "Rollback refused: the target's manifest approves withdrawn item(s): lesson-one-document" in err
+        assert f"Rollback refused: the target's manifest approves withdrawn item(s): {APPROVED['id']}" in err
     # A withdrawn item the target does not approve does not block it.
-    code, out, _ = run(tmp_path / "unapproved", records, _manifest(CORPUS[1]), _withdrawals({"item_id": "lesson-two-video"}))
+    code, out, _ = run(tmp_path / "unapproved", records, _manifest(CORPUS[1]), _withdrawals({"item_id": UNAPPROVED["id"]}))
     assert code == 0 and "none of the 1 listed is approved by the target manifest" in out
     # The manifest must be the target's: another corpus_version is refused, and qcai-api needs one at all.
     code, _, err = run(tmp_path / "other", records, _manifest(CORPUS[2]))

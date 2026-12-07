@@ -353,7 +353,7 @@ def test_every_11d_number_cited_has_its_spec_row_and_no_placeholder_stays():
     texts = {path: _text(REPO_ROOT / path) if path.endswith(".py") else text for path, text in _texts_11d().items()}
     assert _number_problems(texts, spec) == []
     rows = SPEC_ROW.findall(spec)
-    assert [row for row in rows if row.startswith("SC-11D-")] == [f"SC-11D-{number}" for number in range(1, 32)]
+    assert [row for row in rows if row.startswith("SC-11D-")] == [f"SC-11D-{number}" for number in range(1, 34)]
     assert [row for row in rows if re.fullmatch(r"PD-(?:11[4-9]|12[0-3])", row)] == [f"PD-{n}" for n in range(114, 124)]
     assert [row for row in rows if re.fullmatch(r"DI-19[3-8]", row)] == [f"DI-{n}" for n in range(193, 199)]
     # Control: a deleted row and a planted placeholder are each found.
