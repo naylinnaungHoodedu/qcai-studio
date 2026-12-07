@@ -2,7 +2,7 @@
   "description": "Slice 11-D's changed files (build plan C11): each path of git diff --name-only origin/main...HEAD at the records commit, that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list or the SC-11D row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-D; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
   "slice": "11-D",
   "base": "739bf96",
-  "merge_comparison_base": "54d157b",
+  "merge_comparison_base": "68b9d54",
   "branch": "phase11/11-D-media-releases",
   "recorded": "2026-12-06",
   "files": [
