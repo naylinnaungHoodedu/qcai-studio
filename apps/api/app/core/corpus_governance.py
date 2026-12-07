@@ -401,11 +401,11 @@ class CorpusRegistry:
         return withdrawals_module.is_listed(item.item_id, item.sha256 or None, list(self.withdrawals))
 
     def is_withdrawn(self, filename: str) -> bool:
-        """Is the manifest item naming this file listed in the withdrawals list, by its id or its sha256 (PD-117). Without
-        a manifest no file maps to an item, so the list cannot apply (such a build is development-only and approves
-        nothing)."""
-        item = self.item_for_filename(filename)
-        return item is not None and self._withdrawn(item)
+        """Is a manifest item naming this file listed in the withdrawals list, by its id or its sha256 (PD-117). Every item
+        naming the file is read, as is_public_asset and withdrawn_approved read them: a schema 1.0 manifest may name one
+        file in two items. Without a manifest no file maps to an item, so the list cannot apply (such a build is
+        development-only and approves nothing)."""
+        return any(self._withdrawn(item) for item in self.items if filename in item.asset_filenames)
 
     def withdrawn_approved(self) -> tuple[CorpusItem, ...]:
         """The approved items the withdrawals list names: never served; a governed start-up logs each (SC-11D-9)."""
@@ -561,6 +561,21 @@ def review_problems(registry: CorpusRegistry, register: list[dict[str, str]], kn
         # PD-117: the list wins at run time, but an approval of a listed item is a mistake to fix in the same pull request.
         problems.append(f"{item.item_id}: approved in the manifest but listed in corpus/public/withdrawals.json; withdraw the "
                         "approval in the manifest and the licence register in the same pull request")
+    approved = {(item.item_id, item.version) for item in registry.approved_items}
+    for row in register:
+        # PD-117, SC-11D-20: the register half of a withdrawal. A row that still approves public service is refused for an
+        # item the list names (by its id, or by the sha256 of a manifest item with that id) and for any item the manifest
+        # does not approve.
+        if row.get("public_service", "").lower() != "true":
+            continue
+        item_id, version = row.get("item_id", ""), row.get("version", "")
+        if withdrawals_module.is_listed(item_id, None, list(registry.withdrawals)) or any(
+                registry._withdrawn(item) for item in registry.items if item.item_id == item_id):
+            problems.append(f"{item_id}: listed in corpus/public/withdrawals.json but its register row still approves public "
+                            "service; withdraw the approval in the manifest and the licence register in the same pull request")
+        elif (item_id, version) not in approved:
+            problems.append(f"{item_id} {version}: the register row approves public service, but the manifest does not approve "
+                            "the item")
     for item in registry.approved_items:
         rows = [row for row in register if row.get("item_id") == item.item_id and row.get("version") == item.version]
         if len(rows) != 1:

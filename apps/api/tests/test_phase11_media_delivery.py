@@ -745,6 +745,33 @@ def test_a_listed_sha256_withdraws_an_item_under_another_id(monkeypatch, tmp_pat
     assert bare.manifest_path is None and not bare.is_withdrawn(V02)
 
 
+def _manifest_1_0(path: Path, *items: tuple[str, bool]) -> Path:
+    """A schema 1.0 manifest (still read, never written; its loader does not refuse a repeated file name) whose items each
+    name V05."""
+    rows = [{"id": item_id, "version": "1", "source": "synthetic", "license": "synthetic", "permitted_use": "public_service",
+             "public_service": approved, "asset_filenames": [V05]} for item_id, approved in items]
+    path.write_text(json.dumps({"schema_version": "1.0", "items": rows}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("governed", [True, False], ids=["enforced", "development"])
+@pytest.mark.parametrize("order", ["unapproved-first", "listed-first"])
+def test_a_file_two_items_of_a_1_0_manifest_name_is_withdrawn_when_either_item_is_listed(monkeypatch, tmp_path, governed, order):
+    # PD-117: a listed item is unservable in every mode. The withdrawal check reads every item naming the file, as
+    # is_public_asset and withdrawn_approved do, never only the first one.
+    items = [("unapproved-copy", False), ("listed-video", True)]
+    manifest = _manifest_1_0(tmp_path / "manifest.json", *(items if order == "unapproved-first" else items[::-1]))
+    extra = {"environment": "production", "enforce_corpus_governance": True,
+             "allowed_origins": ["https://qantumlearn.academy"]} if governed else {}
+    settings = _checkout_settings(tmp_path, manifest, **extra)
+    _cached(monkeypatch)
+    assert CorpusRegistry(settings).is_servable_asset(V05)
+    _cached(monkeypatch, _listing_entry("listed-video", "e" * 64))
+    registry = CorpusRegistry(settings)
+    assert registry.is_withdrawn(V05) and not registry.is_servable_asset(V05)
+    assert [item.item_id for item in registry.withdrawn_approved()] == ["listed-video"]
+
+
 # Start-up and /ready in a fresh process: the driver points the withdrawals list at a temporary file before the app is
 # imported (the path is code-relative and never a setting), then reads /ready and requests assets.
 D11_PROBE = """
@@ -901,7 +928,7 @@ def test_a_missing_or_malformed_list_refuses_start_up_in_every_mode(fresh_databa
 
 
 VALIDATE_DRIVER = """
-import os, sys
+import json, os, sys
 from pathlib import Path
 sys.path[:0] = [os.environ["D11_REPO"], os.environ["D11_API"]]
 import app.core.withdrawals as withdrawals
@@ -910,13 +937,14 @@ import importlib.util
 spec = importlib.util.spec_from_file_location("validate_corpus", Path(os.environ["D11_REPO"]) / "scripts" / "validate_corpus.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-sys.exit(module.main(["--check-public-assets"]))
+sys.exit(module.main(["--check-public-assets", *json.loads(os.environ.get("D11_ARGS", "[]"))]))
 """
 
 
-def _validate(withdrawals: Path) -> subprocess.CompletedProcess:
+def _validate(withdrawals: Path, *args: str, **extra: str) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key not in {"CORPUS_MANIFEST_PATH", "ENVIRONMENT", "ENFORCE_CORPUS_GOVERNANCE"}}
-    env.update({"D11_REPO": str(REPO_ROOT), "D11_API": str(API_ROOT), "D11_WITHDRAWALS": str(withdrawals), "PYTHONDONTWRITEBYTECODE": "1"})
+    env.update({"D11_REPO": str(REPO_ROOT), "D11_API": str(API_ROOT), "D11_WITHDRAWALS": str(withdrawals), "PYTHONDONTWRITEBYTECODE": "1",
+                "D11_ARGS": json.dumps(args), **extra})
     return subprocess.run([sys.executable, "-c", VALIDATE_DRIVER], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
 
 
@@ -938,6 +966,47 @@ def test_validate_corpus_refuses_a_manifest_approving_a_listed_item_and_a_missin
         completed = _validate(withdrawals)
         assert completed.returncode == 1, completed.stderr[-500:]
         assert "Cannot check the corpus without its withdrawals list (PD-117): withdrawals list: withdrawals.json" in completed.stderr
+
+
+def test_validate_corpus_refuses_a_register_row_still_approving_a_withdrawn_or_unapproved_item(tmp_path):
+    # SC-11D-20: a withdrawal withdraws the manifest approval and the licence-register row in one pull request. With the
+    # manifest half done and the register row still approving public service, the check fails; it passes once both are.
+    import csv
+
+    manifest = json.loads(REPO_MANIFEST.read_text(encoding="utf-8"))
+    item = next(entry for entry in manifest["items"] if entry["public_service"])
+    item["public_service"] = False
+    manifest["corpus_version"] = compute_corpus_version(manifest["items"], manifest["span_scheme"])
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with (REPO_ROOT / "corpus" / "license-register.csv").open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        header, rows = reader.fieldnames, list(reader)
+    assert [row["public_service"] for row in rows if row["item_id"] == item["id"]] == ["true"]
+
+    def register(public_service: str) -> Path:
+        path = tmp_path / f"register-{public_service}.csv"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=header)
+            writer.writeheader()
+            writer.writerows({**row, "public_service": public_service} if row["item_id"] == item["id"] else row for row in rows)
+        return path
+
+    withdrawals = tmp_path / "withdrawals.json"
+    listed = json.dumps({"schema_version": "1.0", "withdrawals": [_listing_entry(item["id"], "e" * 64)]})
+    # A re-ingest listed by the content sha256 under another id withdraws the item, so its register row too.
+    by_sha256 = json.dumps({"schema_version": "1.0", "withdrawals": [_listing_entry("re-ingested-video", item["sha256"])]})
+    still = (f"{item['id']}: listed in corpus/public/withdrawals.json but its register row still approves public service; "
+             "withdraw the approval in the manifest and the licence register in the same pull request")
+    cases = ((listed, "true", still), (by_sha256, "true", still),
+             (EMPTY_FILE_TEXT, "true", f"{item['id']} {item['version']}: the register row approves public service, but the "
+                                       "manifest does not approve the item"),
+             (listed, "false", None), (EMPTY_FILE_TEXT, "false", None))
+    for text, public_service, problem in cases:
+        withdrawals.write_text(text, encoding="utf-8")
+        completed = _validate(withdrawals, "--register", str(register(public_service)), CORPUS_MANIFEST_PATH=str(manifest_path))
+        assert completed.returncode == (1 if problem else 0), completed.stderr[-500:]
+        assert (problem in completed.stderr) if problem else "register row" not in completed.stderr
 
 
 def test_the_withdrawn_approved_event_is_registered_alerted_at_sev1_and_in_the_11d_observability_section():
@@ -984,12 +1053,14 @@ class _Hasher:
     def __init__(self, gated: bool = False):
         self.real = manifest_v2.file_sha256_and_size
         self.calls: list[str] = []
+        self.threads: list[int | None] = []
         self.gate = threading.Event()
         if not gated:
             self.gate.set()
 
     def __call__(self, path, **kwargs):
         self.calls.append(Path(path).name)
+        self.threads.append(threading.get_ident())
         assert self.gate.wait(30), "the test never opened the gate"
         return self.real(path, **kwargs)
 
@@ -1046,8 +1117,11 @@ def test_under_sha256_an_object_is_503_with_retry_after_until_verified_then_206(
     request = Request({"type": "http", "method": "GET", "path": "/", "headers": [(b"range", b"bytes=0-3")]})
     response = assets._serve_source_asset(assets._resolve_asset_path(V02), request)
     assert response.status_code == 206
-    # Each present object is hashed once, in manifest order, by one thread.
-    assert sorted(hasher.calls) == sorted(object_path(root, hashlib.sha256(_bytes(name)).hexdigest()).name for name in (V02, V05, V14))
+    # Each present object is hashed once, in manifest order, by one thread: the store's own, never the caller's.
+    items = json.loads(manifest.read_text(encoding="utf-8"))["items"]
+    in_order = [entry["sha256"] for entry in items if entry["public_service"]]
+    assert len(in_order) == 3 and hasher.calls == [object_path(root, sha).name for sha in in_order]
+    assert hasher.threads == [store.verification_thread.ident] * 3 and threading.get_ident() not in hasher.threads
 
 
 def test_a_missing_object_stays_v1_under_sha256_and_is_never_hashed(monkeypatch, tmp_path):
