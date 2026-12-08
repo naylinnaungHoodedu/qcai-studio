@@ -1124,11 +1124,17 @@ export function replaceableRun(problems, replacedSoFar) {
 //   so a slower host gives a higher TBT on an unchanged page. Before any page the runner reads the host's benchmark
 //   index (Lighthouse's own benchmark, lhr.environment.benchmarkIndex) from CPU_CALIBRATION.samples navigations of
 //   CPU_CALIBRATION.path; their median is the host's index. Each run keeps the index Lighthouse measured for it and
-//   the CPU multiplier it applied.
+//   the CPU multiplier it applied. The mobile multiplier is calibrated to the host (calibrateCpu): m = base x the host's
+//   index / reference, so a slower host is slowed less and a faster one more, and the simulated CPU is the same.
+//   reference (R) and the band [min, max] are provisional method values that D-06 owns (the PD-107 amendment row).
+//   R = 3490.5 is the median of the host indexes of the first three recording-only CI runs at throwaway commit
+//   fffb100 on three hosts (run 47921817275, attempts 1-3: 3490.5, 2487.5 and 3559), as it is, by the rule fixed before
+//   any of them was read. The band [2, 8] puts the host index in [1745.25, 6981]. A host whose m falls outside the band
+//   fails with "host outside the calibration band"; m is never clamped. Desktop stays Lighthouse's desktop preset (1x).
 // - L81-2: each run keeps its LCP element's selector (never its text), the LCP breakdown of Lighthouse 13's insight
 //   (time to first byte, resource load delay and duration, element render delay; observed, not simulated), the
 //   observed LCP and the server response time, so a lab LCP can be traced to the page or to the lab.
-export const CPU_CALIBRATION = Object.freeze({ base: 4, samples: 3, path: "/health" });
+export const CPU_CALIBRATION = Object.freeze({ base: 4, samples: 3, path: "/health", reference: 3490.5, min: 2, max: 8 });
 
 /** @param {number[]} indexes */
 export function hostBenchmark(indexes) {
@@ -1139,6 +1145,22 @@ export function hostBenchmark(indexes) {
     throw new Error("Every calibration benchmark index must be a positive finite number.");
   }
   return { indexes: [...indexes], median: median(indexes, CPU_CALIBRATION.samples) };
+}
+
+/**
+ * The mobile CPU multiplier for this host (lead finding L81-1): base x median(indexes) / reference. A multiplier outside
+ * [min, max] is refused, never clamped, so a failure the host causes stays apart from one the page causes.
+ * @param {number[]} indexes
+ */
+export function calibrateCpu(indexes) {
+  const host = hostBenchmark(indexes);
+  const { base, reference, min, max } = CPU_CALIBRATION;
+  const multiplier = (base * host.median) / reference;
+  if (!(multiplier >= min && multiplier <= max)) {
+    throw new Error(`host outside the calibration band: a benchmark index of ${host.median} gives a CPU multiplier of `
+      + `${Math.round(multiplier * 100) / 100}, outside [${min}, ${max}] (reference ${reference})`);
+  }
+  return { ...host, reference, multiplier, band: [min, max] };
 }
 
 // The audits each lab run needs beside its categories: the document status, the observed metrics, the LCP breakdown
@@ -1194,9 +1216,10 @@ export const PRESETS = Object.freeze(["mobile", "desktop"]);
 
 /**
  * @param {any[]} results
- * @param {{ pages: string[], thresholds: Record<string, Record<string, number | null>>, metrics?: boolean }} options
+ * @param {{ pages: string[], thresholds: Record<string, Record<string, number | null>>, metrics?: boolean,
+ *   cpu?: Record<string, number> | null }} options cpu: the multiplier each preset must have applied (L81-1).
  */
-export function summarizeLighthouse(results, { pages, thresholds, metrics: judgeLab = true }) {
+export function summarizeLighthouse(results, { pages, thresholds, metrics: judgeLab = true, cpu = null }) {
   const failures = [];
   const summaries = [];
   for (const page of pages) {
@@ -1216,6 +1239,15 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
         problems.push(...lab.failures);
         // L81-1, L81-2: a judged run carries its host index, CPU multiplier and LCP detail.
         runs.forEach((run, index) => problems.push(...labRunProblems(run).map((problem) => `run ${index + 1}: ${problem}`)));
+        // L81-1: each run applied the multiplier its preset was given, the calibrated one on mobile.
+        const applied = cpu?.[preset];
+        if (typeof applied === "number") {
+          runs.forEach((run, index) => {
+            if (run?.cpuSlowdownMultiplier !== applied) {
+              problems.push(`run ${index + 1}: CPU multiplier ${run?.cpuSlowdownMultiplier}, not the calibrated ${applied}`);
+            }
+          });
+        }
       }
       /** @type {Record<string, { median: number | null, threshold: number | null, within: boolean }>} */
       const categories = {};

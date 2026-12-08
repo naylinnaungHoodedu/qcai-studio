@@ -10,6 +10,7 @@ import {
   CHROME_FLAGS,
   checkRendered,
   CPU_CALIBRATION,
+  calibrateCpu,
   DROPPED_NAVIGATION_TYPES,
   expectedFlowSteps,
   expectedLayoutCells,
@@ -610,6 +611,49 @@ test("the host's benchmark index is the median of three calibration navigations;
   assert.throws(() => hostBenchmark(undefined as unknown as number[]), /calibration/);
 });
 
+// The review's tests (a)-(e) for L81-1: m = base x median(host index) / R, inside [min, max] or refused, never clamped.
+test("the mobile CPU multiplier is 4 x the host's median index / R, and a host outside the band [2, 8] fails, never clamped (L81-1)", () => {
+  const R = CPU_CALIBRATION.reference;
+  assert.equal(R, 3490.5);
+  assert.deepEqual([CPU_CALIBRATION.min, CPU_CALIBRATION.max], [2, 8]);
+  const same = (index: number) => [index, index, index];
+  // (a) At R the multiplier is Lighthouse's own 4.
+  assert.deepEqual(calibrateCpu(same(R)), { indexes: same(R), median: R, reference: R, multiplier: 4, band: [2, 8] });
+  // (b) It is linear in the host's index: 0.75R gives 3 and 1.5R gives 6.
+  assert.equal(calibrateCpu(same(0.75 * R)).multiplier, 3);
+  assert.equal(calibrateCpu(same(1.5 * R)).multiplier, 6);
+  // (c) It uses the median: one outlier, high or low, does not move it.
+  assert.equal(calibrateCpu([R, R, 1.9 * R]).multiplier, 4);
+  assert.equal(calibrateCpu([0.55 * R, R, R]).multiplier, 4);
+  // (d) Fewer than three indexes, NaN, zero or a negative index is refused before any multiplier.
+  for (const bad of [[R, R], [R, Number.NaN, R], [R, 0, R], [R, -R, R]]) {
+    assert.throws(() => calibrateCpu(bad), /needs exactly|must be a positive/, JSON.stringify(bad));
+  }
+  // (e) The band's edges are inside it; a host beyond either edge fails with the band message, never clamped.
+  assert.equal(calibrateCpu(same(R / 2)).multiplier, 2);
+  assert.equal(calibrateCpu(same(2 * R)).multiplier, 8);
+  for (const index of [R / 2 - 1, 2 * R + 1, 0.1 * R, 10 * R]) {
+    assert.throws(() => calibrateCpu(same(index)), /^Error: host outside the calibration band: /, String(index));
+  }
+});
+
+test("each lab run's applied CPU multiplier is the calibrated one on mobile and 1 on desktop (L81-1)", () => {
+  const pages = [...LAB_PAGES];
+  const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
+  const applied = (mobile: number, desktop: number) => labResults(pages).map((result) => ({
+    ...result, runs: result.runs.map((run: Record<string, unknown>) => ({ ...run, cpuSlowdownMultiplier: result.preset === "mobile" ? mobile : desktop })),
+  }));
+  const fine = summarizeLighthouse(applied(4.37, 1), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
+  assert.equal(fine.ok, true, fine.failures.join("\n"));
+  const defaultMobile = summarizeLighthouse(applied(4, 1), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
+  assert.deepEqual(defaultMobile.failures, pages.flatMap((page) => [1, 2, 3].map((run) => `${page} (mobile): run ${run}: CPU multiplier 4, not the calibrated 4.37`)));
+  const slowedDesktop = summarizeLighthouse(applied(4.37, 4), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
+  assert.equal(slowedDesktop.failures.length, 3 * pages.length);
+  assert.ok(slowedDesktop.failures.every((failure) => failure.includes("(desktop): run ") && failure.endsWith("CPU multiplier 4, not the calibrated 1")));
+  // The category-only modes judge no lab metric, so they check no multiplier.
+  assert.equal(summarizeLighthouse(applied(4, 1), { pages, thresholds, metrics: false, cpu: { mobile: 4.37, desktop: 1 } }).ok, true);
+});
+
 test("a lab run without its benchmark index, applied CPU multiplier, LCP element or LCP breakdown fails the summary, whose bounds stay at 0.1, 2500 ms and 200 ms", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(LAB_BUDGET).map(([name, budget]) => [name, (budget as { below: number }).below])),
     { cls: 0.1, lcp: 2500, tbt: 200 });
@@ -680,7 +724,7 @@ test("the LCP element, its breakdown, the observed LCP and the server response a
 
 test("the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail", () => {
   const source = scriptSource("run-lighthouse-audit.mjs");
-  const calibrated = source.indexOf("const host = hostBenchmark(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));");
+  const calibrated = source.indexOf("const host = calibrateCpu(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));");
   assert.ok(calibrated > 0 && calibrated < source.indexOf("for (const page of DEFAULT_PAGES)"), "the calibration comes before the page loop");
   assert.match(source, /for \(let sample = 0; sample < CPU_CALIBRATION\.samples; sample \+= 1\) \{\n\s+const result = await lighthouse\(url, \{ port, logLevel: "error", output: "json", onlyAudits: \["network-requests"\] \}\);\n\s+indexes\.push\(result\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null\);/);
   assert.match(source, /onlyAudits: \[\.\.\.LAB_DETAIL_AUDITS\],/);
@@ -688,6 +732,14 @@ test("the Lighthouse runner reads the host's benchmark index from three navigati
   assert.match(source, /cpuSlowdownMultiplier: lhr\.configSettings\?\.throttling\?\.cpuSlowdownMultiplier \?\? null,/);
   assert.match(source, /\.\.\.lcpDetail\(lhr\),/);
   assert.match(source, /calibration = \{ path: CPU_CALIBRATION\.path, \.\.\.host, host: HOST \};/);
+  // L81-1: the mobile preset is Lighthouse's mobileSlow4G with the calibrated multiplier; desktop is its desktop config.
+  assert.match(source, /^import \* as constants from "lighthouse\/core\/config\/constants\.js";$/m);
+  assert.match(source, /^import desktopConfig from "lighthouse\/core\/config\/desktop-config\.js";$/m);
+  assert.match(source, /function mobileConfig\(multiplier\) \{\n {2}return \{ extends: "lighthouse:default", settings: \{ throttling: \{ \.\.\.constants\.throttling\.mobileSlow4G, cpuSlowdownMultiplier: multiplier \} \} \};\n\}/);
+  assert.match(source, /const mobile = mobileConfig\(host\.multiplier\);/);
+  assert.match(source, /const result = await lighthouse\(targetUrl, flags, preset === "desktop" \? desktopConfig : mobile\);/);
+  assert.match(source, /await runOnce\(port, new URL\(page, options\.base\)\.toString\(\), preset, categories, mobile\)/);
+  assert.match(source, /summarizeLighthouse\(results, \{ pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: \{ mobile: calibration\.multiplier, desktop: 1 \} \}\)/);
   assert.match(source, /const HOST = \{ cpu: cpus\(\)\[0\]\?\.model \?\? null, cores: cpus\(\)\.length \};/);
   // Every run's host index, multiplier and LCP detail is printed, so the job's log alone shows them.
   assert.match(source, /console\.log\(`\$\{page\} \(\$\{preset\}\) run \$\{attempt\}: benchmarkIndex \$\{run\.benchmarkIndex\}, CPU \$\{run\.cpuSlowdownMultiplier\}x/);

@@ -107,7 +107,8 @@ function reports(): Record<string, Record<string, unknown>> {
         tbt: { audit: "total-blocking-time", below: 200, unit: "ms", provisional: true },
       },
       // L81-1: the host's benchmark index from the calibration navigations, before any page.
-      calibration: { path: "/health", indexes: [1580, 1620, 1600], median: 1600, host: { cpu: "Test CPU @ 2.00GHz", cores: 4 } },
+      calibration: { path: "/health", indexes: [1580, 1620, 1600], median: 1600, reference: 1600, multiplier: 4, band: [2, 8],
+        host: { cpu: "Test CPU @ 2.00GHz", cores: 4 } },
       pages: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
         page,
         preset,
@@ -289,7 +290,8 @@ test("the builder records each problem of a red or partial run", () => {
 test("the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)", () => {
   const record = greenRecord();
   assert.deepEqual(record.lighthouse.calibration, {
-    path: "/health", benchmark_indexes: [1580, 1620, 1600], benchmark_index: 1600, host_cpu: "Test CPU @ 2.00GHz", host_cores: 4,
+    path: "/health", benchmark_indexes: [1580, 1620, 1600], benchmark_index: 1600, reference: 1600, cpu_slowdown_multiplier: 4,
+    band: [2, 8], host_cpu: "Test CPU @ 2.00GHz", host_cores: 4,
   });
   const mobile = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "mobile");
   assert.deepEqual(mobile.runs, [1590, 1600, 1610].map((benchmarkIndex) => ({
@@ -311,9 +313,11 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
     ["two indexes", (values) => { lab(values).calibration.indexes = [1580, 1620]; }],
     ["a zero index", (values) => { lab(values).calibration.indexes = [1580, 0, 1600]; }],
     ["no median", (values) => { lab(values).calibration.median = null; }],
+    ["no CPU multiplier", (values) => { lab(values).calibration.multiplier = null; }],
+    ["no reference", (values) => { delete lab(values).calibration.reference; }],
   ] as [string, (values: Record<string, Record<string, unknown>>) => void][]) {
     const built = problems(change);
-    assert.match(built.problems, /lighthouse-metrics\.json: no host calibration of 3 benchmark indexes/, label);
+    assert.match(built.problems, /lighthouse-metrics\.json: no host calibration \(3 benchmark indexes, their median, the reference and the CPU multiplier\)/, label);
     assert.equal(built.ok, false, label);
   }
 });

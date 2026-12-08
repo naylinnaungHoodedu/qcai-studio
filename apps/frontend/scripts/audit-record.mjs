@@ -84,12 +84,13 @@ function wholeMs(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
 }
 
-// L81-1: a lab report's host calibration holds CPU_CALIBRATION.samples positive indexes and their finite median.
+// L81-1: a lab report's host calibration holds CPU_CALIBRATION.samples positive indexes, their median, the reference and
+// the mobile CPU multiplier it gave.
 function hostCalibrationOk(calibration) {
   const indexes = calibration?.indexes;
-  return Array.isArray(indexes) && indexes.length === CPU_CALIBRATION.samples
-    && indexes.every((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
-    && typeof calibration.median === "number" && Number.isFinite(calibration.median) && calibration.median > 0;
+  const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+  return Array.isArray(indexes) && indexes.length === CPU_CALIBRATION.samples && indexes.every(positive)
+    && positive(calibration.median) && positive(calibration.reference) && positive(calibration.multiplier);
 }
 
 function count(value) {
@@ -174,7 +175,7 @@ export function buildRecord(reports, { commit, checkout, run }) {
   const axe = parsed["axe.json"];
   const lighthouse = parsed["lighthouse-metrics.json"];
   if (lighthouse && !hostCalibrationOk(lighthouse.calibration)) {
-    problems.push(`lighthouse-metrics.json: no host calibration of ${CPU_CALIBRATION.samples} benchmark indexes`);
+    problems.push(`lighthouse-metrics.json: no host calibration (${CPU_CALIBRATION.samples} benchmark indexes, their median, the reference and the CPU multiplier)`);
   }
   const flow = parsed["lighthouse-flow.json"];
   const walk = parsed["keyboard-walk.json"];
@@ -248,11 +249,15 @@ export function buildRecord(reports, { commit, checkout, run }) {
         })),
       })),
       replaced: (lighthouse.results ?? []).reduce((total, result) => total + count(result.replaced), 0),
-      // L81-1: the host's benchmark indexes from the calibration navigations and their median.
+      // L81-1: the host's benchmark indexes from the calibration navigations, their median, the reference, the mobile
+      // CPU multiplier they gave and the band it had to lie in.
       calibration: lighthouse.calibration ? {
         path: lighthouse.calibration.path ?? null,
         benchmark_indexes: [...(lighthouse.calibration.indexes ?? [])],
         benchmark_index: lighthouse.calibration.median ?? null,
+        reference: lighthouse.calibration.reference ?? null,
+        cpu_slowdown_multiplier: lighthouse.calibration.multiplier ?? null,
+        band: Array.isArray(lighthouse.calibration.band) ? [...lighthouse.calibration.band] : null,
         host_cpu: lighthouse.calibration.host?.cpu ?? null,
         host_cores: lighthouse.calibration.host?.cores ?? null,
       } : null,

@@ -300,3 +300,21 @@ def test_report_only_is_absent():
         source = _source(runner)
         assert source.count("options.reportOnly ? 0 : 1)") == 1, runner
         assert re.search(r"process\.exit\((?:summary\.ok|ok) \|\| options\.reportOnly \? 0 : 1\);", source), runner
+
+
+def test_no_audit_step_is_retried_or_continues_on_error():
+    # Lead finding L81-1 (PR #81): the lab gate's answer to a slower host is the calibrated multiplier, never a retry.
+    # No step of the browser job or its record job continues on error, each runner script runs in exactly one step,
+    # once, with no shell loop or second attempt around it; the PD-107 bounds live in audit-lib.mjs (LAB_BUDGET,
+    # audit-tooling.integration.test.ts) and no step overrides them.
+    jobs = _jobs()
+    for name in (JOB, RECORD_JOB):
+        for step in jobs[name]["steps"]:
+            assert "continue-on-error" not in step, (name, step.get("name") or step.get("run"))
+    audits = _audit_steps()
+    for script in RUNNER_SCRIPTS:
+        steps = [step for step in audits if str(step["run"]).startswith(f"npm run {script} ")]
+        assert len(steps) == 1, script
+        run = str(steps[0]["run"])
+        assert run.count("npm run ") == 1 and "\n" not in run.strip(), run
+        assert not re.search(r"\|\||&&|;|\b(?:for|while|until|retry|rerun|attempt)\b|--(?:runs|budget|lcp|tbt|cls)\b", run), run

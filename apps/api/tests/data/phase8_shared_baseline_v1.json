@@ -6316,7 +6316,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "dd109e7b95e7cb0bffb849bea99ccd5fbcb7c68dc1adbbabd7137f6dfd7858c8",
+      "module setup": "5c1a6a53ebe0b406de598a85d0ebde9b42534bd192b3c97253694b34a325bad2",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6331,7 +6331,7 @@
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
-      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "f15c3e402313017d14bcaf337b655d32a3daa094a3d1d7c12dcd347dfd30817e",
+      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "51de01eee7ea22e0c0b5f0a2ba170fd600c40550fd585c336c67b2a8977605a1",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
@@ -6356,7 +6356,7 @@
       "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "0262f6b37e37969371c24fb92b98deaed5a0f5d9d022794a1770896362b70aca",
+      "module setup": "d984cd481319585f5f63fcc03a638969aab16b6e6c3a9c2d2a9b4b1be89cfcfd",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6385,12 +6385,14 @@
       "the vitals runner opens both documents at phone width, simulates hide and show, and records what it does not cover": "64347a61ed48c12975ab75c7ede3cd95881d0b29eb2cc48621599e0f512e6539",
       "the layout check needs every video state at four widths and two root fonts, one slot height each, and no shift of the video": "8a9d7cda40cad72e8af879b9f8515e5bf7d76f3ddc0318972b73be6aa98548d6",
       "the layout runner forces the video's states, opens each width on its preset at each root font, and records what it does not cover": "e0e6203762e74e28d0e73d94b3a43dbb898f735c7ce32390c0449ffcf4558b94",
-      "the host's benchmark index is the median of three calibration navigations; fewer, NaN, zero or a negative index is refused": "e63bb2235b516f9245bba3711a3d68768a3f8820012c0586d49bc10a10b843be",
+      "the host's benchmark index is the median of three calibration navigations; fewer, NaN, zero or a negative index is refused": "738f7f53c10be940c7180950beb860375ed36add2808ab9f1e839ab483663c19",
       "a lab run without its benchmark index, applied CPU multiplier, LCP element or LCP breakdown fails the summary, whose bounds stay at 0.1, 2500 ms and 200 ms": "fe795d03e4efb08b47a982028b55a7dda7489677441c5970237582dfe63c394f",
       "the LCP element, its breakdown, the observed LCP and the server response are read from Lighthouse 13's result, never its page text": "b71679c4629bc87d08afb80aea10e5863609d050ba903678b61191b580f9a5db",
-      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "b856a1e9efdbaea4f5c34af1c5dd62ad385a5c762017c88541e5a1733a610ba5",
+      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "aee3f056105a88baa5380d449f9b1dfb612ac067c206e484237ff77d779209cb",
       "the flow runner keeps each run's benchmark index and records that its timespans run unthrottled": "c671744c4c6f56c3c2961aab337ecae6c8cec2ae40f4997c1fb39a96a90cb884",
-      "an open critical item carries every selector and the node count of the cells it covers": "01d2164715c7dfbbf225abcbb53f0b864c4907f67bcc697bcca0e8a38f536e67"
+      "an open critical item carries every selector and the node count of the cells it covers": "01d2164715c7dfbbf225abcbb53f0b864c4907f67bcc697bcca0e8a38f536e67",
+      "the mobile CPU multiplier is 4 x the host's median index / R, and a host outside the band [2, 8] fails, never clamped (L81-1)": "26cb9a75de0ea9f39bc976b3dfc8ff08f932b5baa4730f28e00e5986435f2cec",
+      "each lab run's applied CPU multiplier is the calibrated one on mobile and 1 on desktop (L81-1)": "f3d1aebcb5509e79a45ac254b3c3d16e549cd44722135a3de345e6e34e56785c"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
@@ -6497,7 +6499,8 @@
       "test_audit_limits_are_set_only_on_the_audit_api_step": "92eceb498030f6aa0f4fa5b98f943918326255a02d4c460e229d6ae5cb7a82dd",
       "test_the_guest_secret_is_generated_at_run_time": "f0df92e13f56cafbe861d77d6fd7d70652b4290559f656a7da21d408c490b05f",
       "test_the_job_installs_no_browser_and_no_package_outside_npm_ci_and_the_lock": "22c7342649b03fe075502b6188361dd13b8bffe78b887bab7884e0741ba6b793",
-      "test_report_only_is_absent": "407c309f6d4e45c860d76748a0f30bf58021cc49ce3931a8f48afc2cfea04220"
+      "test_report_only_is_absent": "407c309f6d4e45c860d76748a0f30bf58021cc49ce3931a8f48afc2cfea04220",
+      "test_no_audit_step_is_retried_or_continues_on_error": "c93eba7131a81eb28fe021a15241383cef0a770520af81409e2f9f3aa15e9826"
     },
     "test_phase11_vitals_export_check.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

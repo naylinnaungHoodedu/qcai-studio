@@ -85,6 +85,9 @@ export type AccessibilityLabCalibration = {
   path: string | null;
   benchmark_indexes: number[];
   benchmark_index: number | null;
+  reference?: number | null;
+  cpu_slowdown_multiplier?: number | null;
+  band?: number[] | null;
   host_cpu: string | null;
   host_cores: number | null;
 };

@@ -12,20 +12,22 @@
 // 2 on a usage or start-up error. --base-url defaults to --baseUrl, LIGHTHOUSE_BASE_URL or http://127.0.0.1:3000, and
 // must be local.
 // Lead findings L81-1 and L81-2 (audit-lib.mjs): before any page the host's benchmark index is read from three
-// navigations of /health (hostBenchmark); each run keeps the index Lighthouse measured for it, the CPU multiplier it
-// applied and its LCP detail (lcpDetail), and the log prints them run by run.
+// navigations of /health; the mobile preset's CPU multiplier is calibrated from it (calibrateCpu), and a host outside
+// the calibration band stops the runner (exit 2). Each run keeps the index Lighthouse measured for it, the CPU
+// multiplier it applied and its LCP detail (lcpDetail), and the log prints them run by run.
 
 import { createRequire } from "node:module";
 import { cpus } from "node:os";
 import { fileURLToPath, URL } from "node:url";
 
 import lighthouse from "lighthouse";
+import * as constants from "lighthouse/core/config/constants.js";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
 import {
+  calibrateCpu,
   checkApiSlugs,
   CPU_CALIBRATION,
-  hostBenchmark,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
   lcpDetail,
@@ -105,9 +107,14 @@ async function calibrationIndexes(port, url) {
   return indexes;
 }
 
+// L81-1: Lighthouse's mobile preset (mobileSlow4G) with the host's calibrated CPU multiplier.
+function mobileConfig(multiplier) {
+  return { extends: "lighthouse:default", settings: { throttling: { ...constants.throttling.mobileSlow4G, cpuSlowdownMultiplier: multiplier } } };
+}
+
 const wholeMs = (value) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : "-");
 
-async function runOnce(port, targetUrl, preset, categories) {
+async function runOnce(port, targetUrl, preset, categories, mobile) {
   const flags = {
     port,
     logLevel: "error",
@@ -115,7 +122,7 @@ async function runOnce(port, targetUrl, preset, categories) {
     onlyAudits: [...LAB_DETAIL_AUDITS],
     output: "json",
   };
-  const result = await lighthouse(targetUrl, flags, preset === "desktop" ? desktopConfig : undefined);
+  const result = await lighthouse(targetUrl, flags, preset === "desktop" ? desktopConfig : mobile);
   if (!result) {
     return { problems: ["Lighthouse did not return a result"] };
   }
@@ -175,10 +182,12 @@ async function main() {
   const results = [];
   let calibration = null;
   try {
-    // L81-1: an index that cannot be read stops the runner (exit 2).
-    const host = hostBenchmark(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));
+    // L81-1: an index that cannot be read, or a host outside the calibration band, stops the runner (exit 2).
+    const host = calibrateCpu(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));
     calibration = { path: CPU_CALIBRATION.path, ...host, host: HOST };
-    console.log(`host ${HOST.cpu} (${HOST.cores} cores): benchmarkIndex ${host.indexes.join(", ")} from ${CPU_CALIBRATION.samples} navigations of ${CPU_CALIBRATION.path}; median ${host.median}`);
+    const mobile = mobileConfig(host.multiplier);
+    console.log(`host ${HOST.cpu} (${HOST.cores} cores): benchmarkIndex ${host.indexes.join(", ")} from ${CPU_CALIBRATION.samples} navigations of ${CPU_CALIBRATION.path}; median ${host.median}; `
+      + `mobile CPU multiplier ${host.multiplier} (reference ${host.reference}, band [${host.band.join(", ")}])`);
     for (const page of DEFAULT_PAGES) {
       const entry = ROUTES.find((candidate) => candidate.path === page);
       const opened = await openCell(launched.browser, { base: options.base, path: page, theme: "dark", viewport: "desktop" });
@@ -194,7 +203,7 @@ async function main() {
           // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced
           // once; it stays in the record and the log. Every other run counts as it is.
           for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
-            const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories);
+            const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories, mobile);
             if (replaceableRun(once.problems, result.replaced.length)) {
               result.replaced.push({ run: attempt, problem: once.problems[0] });
               console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
@@ -230,7 +239,7 @@ async function main() {
       mode === "metrics" && category !== "accessibility" ? null : THRESHOLDS[page]?.[category] ?? null,
     ])),
   ]));
-  const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics" });
+  const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: { mobile: calibration.multiplier, desktop: 1 } });
   const record = {
     ...recordHeader({
       tool: "lighthouse",
