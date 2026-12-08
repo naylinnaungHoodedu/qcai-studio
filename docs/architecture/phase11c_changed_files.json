@@ -142,6 +142,16 @@
       "new": false
     },
     {
+      "path": "apps/frontend/src/app/account/page.tsx",
+      "source": "SC-11C-32",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/builder/page.tsx",
+      "source": "SC-11C-32",
+      "new": false
+    },
+    {
       "path": "apps/frontend/src/app/globals.css",
       "source": "design list",
       "new": false
@@ -165,6 +175,16 @@
       "path": "apps/frontend/src/app/modules/loading.tsx",
       "source": "design list",
       "new": true
+    },
+    {
+      "path": "apps/frontend/src/app/modules/page.tsx",
+      "source": "SC-11C-32",
+      "new": false
+    },
+    {
+      "path": "apps/frontend/src/app/page.tsx",
+      "source": "SC-11C-32",
+      "new": false
     },
     {
       "path": "apps/frontend/src/app/status/page.tsx",

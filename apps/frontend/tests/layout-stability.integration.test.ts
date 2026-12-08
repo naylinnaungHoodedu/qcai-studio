@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 
-import { ListPlaceholder, PAGE_LOADING_VARIANTS, PageLoadingState } from "../src/components/page-state";
+import { BuilderMetricGrid } from "../src/components/builder-studio";
+import { ListPlaceholder, PAGE_LOADING_VARIANTS, PageErrorState, PageLoadingState } from "../src/components/page-state";
 import { VIDEO_STREAM_MESSAGES, VideoStatusSlot, type VideoStreamMessage, type VideoStreamState } from "../src/components/video-status-slot";
 
 // Phase 11 slice 11-C (plan C7; design E7; F12, F13): layout stability. The video's status is one persistent slot sized
@@ -202,4 +204,211 @@ test("no backdrop filter and no blended page overlay, and the sticky header is n
   assert.ok(dark && light);
   assert.ok(alpha(dark.body) >= 0.95, `dark header alpha ${alpha(dark.body)}`);
   assert.ok(alpha(light.body) >= 0.95, `light header alpha ${alpha(light.body)}`);
+});
+
+// Lead finding L81-2 (the lead's decision, option b): a hard load of /, /account, /builder and /modules paints the page's
+// LCP element from the shell. The page component does not suspend: its static part, the LCP element among it, renders
+// at once. Each part that waits for the API is an async component of its own inside a Suspense boundary, so it streams
+// in later without holding the page back; its fallback keeps its place. An API failure shows the page's error inside
+// that boundary. The root loading state stays for soft navigations (the loading-state test above). The lesson page is
+// not listed: its LCP element is the lesson's own text from the API.
+const SHELL_PAGES: Array<[string, string]> = [
+  ["app/page.tsx", "Learn QC+AI through the realities of superconducting hardware and hybrid system design."],
+  ["app/modules/page.tsx", "Study the QC+AI path before you commit to the full platform."],
+  ["app/account/page.tsx", "Local account actions continue to use server-side sessions, same-origin CSRF protections"],
+  ["app/builder/page.tsx", "Construct dependency graphs as puzzle circuits."],
+];
+
+type Jsx = ts.JsxElement | ts.JsxSelfClosingElement;
+
+function nodesOf(root: ts.Node): ts.Node[] {
+  const found: ts.Node[] = [];
+  const visit = (node: ts.Node) => {
+    found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(root, visit);
+  return found;
+}
+
+const hasModifier = (node: ts.Node, kind: ts.SyntaxKind) =>
+  ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === kind);
+
+function jsxTag(node: ts.Node): string | null {
+  if (ts.isJsxElement(node)) {
+    return node.openingElement.tagName.getText();
+  }
+  return ts.isJsxSelfClosingElement(node) ? node.tagName.getText() : null;
+}
+
+function jsxAttribute(node: Jsx, name: string): ts.JsxAttribute | undefined {
+  const attributes = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
+  return attributes.properties.find((property): property is ts.JsxAttribute => ts.isJsxAttribute(property) && property.name.getText() === name);
+}
+
+// A page file's parts: its default export (the page component), its other function declarations and its data components
+// (the async function components it declares).
+function pageParts(path: string) {
+  const file = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const functions = file.statements.filter(ts.isFunctionDeclaration);
+  const page = functions.find((fn) => hasModifier(fn, ts.SyntaxKind.DefaultKeyword));
+  assert.ok(page, `${path}: a default export function`);
+  const data = new Set(
+    functions
+      .filter((fn) => fn !== page && fn.name && /^[A-Z]/.test(fn.name.text) && hasModifier(fn, ts.SyntaxKind.AsyncKeyword))
+      .map((fn) => fn.name!.text),
+  );
+  return { file, page, functions, data };
+}
+
+// The Suspense boundaries around a node, nearest first: "content" when the node is among a boundary's children, "fallback"
+// when it is in the boundary's fallback.
+function boundariesAround(node: ts.Node): Array<{ boundary: ts.JsxElement; role: "content" | "fallback" }> {
+  const found: Array<{ boundary: ts.JsxElement; role: "content" | "fallback" }> = [];
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (ts.isJsxElement(parent) && jsxTag(parent) === "Suspense") {
+      const opening = parent.openingElement;
+      found.push({ boundary: parent, role: node.getStart() >= opening.getStart() && node.getEnd() <= opening.getEnd() ? "fallback" : "content" });
+    }
+  }
+  return found;
+}
+
+function suspenseBoundaries(root: ts.Node): ts.JsxElement[] {
+  return nodesOf(root).filter((node): node is ts.JsxElement => ts.isJsxElement(node) && jsxTag(node) === "Suspense");
+}
+
+// The root tag of a fallback ({<Frame ... />}) or of a returned element.
+function rootTag(expression: ts.Node | undefined): string | null {
+  let node = expression;
+  while (node && (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node))) {
+    node = node.expression;
+  }
+  return node ? jsxTag(node) : null;
+}
+
+test("a hard load paints the LCP element from the shell: the page does not suspend, and each API part waits in its own Suspense boundary (L81-2)", () => {
+  for (const [path, lcpText] of SHELL_PAGES) {
+    const { file, page, data } = pageParts(path);
+    // The page component is not async and awaits nothing: its static part renders at once.
+    assert.ok(!hasModifier(page, ts.SyntaxKind.AsyncKeyword), `${path}: the page component is async`);
+    assert.ok(!nodesOf(page).some(ts.isAwaitExpression), `${path}: the page component awaits`);
+    assert.match(read(path), /import \{[^}]*\bSuspense\b[^}]*\} from "react";/, path);
+    // The LCP element is the page component's own markup, in no boundary.
+    const texts = nodesOf(file).filter((node) => ts.isJsxText(node) && node.getText().replace(/\s+/g, " ").includes(lcpText));
+    assert.equal(texts.length, 1, `${path}: the LCP element's text`);
+    assert.ok(nodesOf(page).includes(texts[0]), `${path}: the LCP element is not the page component's own markup`);
+    assert.deepEqual(boundariesAround(texts[0]).map((entry) => entry.role), [], `${path}: the LCP element waits in a boundary`);
+    // Each data component is rendered, and only as a boundary's content, never in a fallback.
+    assert.ok(data.size > 0, `${path}: no API part of its own`);
+    for (const name of data) {
+      const uses = nodesOf(file).filter((node) => jsxTag(node) === name);
+      assert.ok(uses.length > 0, `${path}: ${name} is not rendered`);
+      for (const use of uses) {
+        const around = boundariesAround(use);
+        assert.ok(around.length > 0, `${path}: ${name} waits in no Suspense boundary`);
+        assert.ok(around.every((entry) => entry.role === "content"), `${path}: ${name} is in a fallback`);
+        const own = around[0].boundary.children.map((child) => jsxTag(child)).filter((tag): tag is string => Boolean(tag));
+        assert.deepEqual(own, [name], `${path}: ${name} does not wait in a boundary of its own`);
+      }
+    }
+    // Every boundary has a fallback that renders something.
+    for (const boundary of suspenseBoundaries(file)) {
+      const fallback = jsxAttribute(boundary, "fallback")?.initializer;
+      assert.ok(fallback && !/^\{\s*(?:null|undefined)\s*\}$/.test(fallback.getText()), `${path}: a boundary without a fallback`);
+    }
+  }
+});
+
+test("an API part in the page's first block keeps its frame while it waits: its fallback is the frame its data component fills (L81-2)", () => {
+  // The first block is the hero: the home page's start link and course footprint, and the modules hub's figures and
+  // metrics (the builder's metric cards are a client component's: the next test). A part further down, or the last part
+  // of its page, replaces a placeholder with nothing in the first view below it.
+  const counted: Record<string, number> = {};
+  for (const path of ["app/page.tsx", "app/modules/page.tsx"]) {
+    const { page, functions, data } = pageParts(path);
+    const firstBlock = nodesOf(page).find((node) => jsxTag(node) === "section");
+    assert.ok(firstBlock, `${path}: a first section`);
+    counted[path] = 0;
+    for (const boundary of suspenseBoundaries(firstBlock)) {
+      const frame = rootTag(jsxAttribute(boundary, "fallback")?.initializer);
+      const [part] = boundary.children.map((child) => jsxTag(child)).filter((tag): tag is string => Boolean(tag));
+      assert.ok(part && data.has(part), `${path}: a first-block boundary around ${part}`);
+      const component = functions.find((fn) => fn.name?.text === part);
+      const returned = nodesOf(component!).filter(ts.isReturnStatement).map((statement) => statement.expression);
+      const tags = returned.filter((expression) => expression && expression.kind !== ts.SyntaxKind.NullKeyword).map(rootTag);
+      assert.ok(tags.length > 0, `${path}: ${part} renders nothing`);
+      for (const tag of tags) {
+        assert.equal(tag, frame, `${path}: ${part} renders ${tag}, its fallback ${frame}`);
+      }
+      counted[path] += 1;
+    }
+  }
+  assert.deepEqual(counted, { "app/page.tsx": 2, "app/modules/page.tsx": 2 });
+});
+
+// React writes a finished boundary into the shell only while the shell stays under 12,800 bytes (progressiveChunkSize);
+// a larger one is sent after the shell and shown by a script, which is how the old pages' content arrived. The home page
+// and the modules hub are larger than that, so the sections after their hero are a boundary of their own: the route's
+// loading boundary then holds only the hero and is written into the shell. (Account and builder pages are small enough.)
+test("on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)", () => {
+  for (const path of ["app/page.tsx", "app/modules/page.tsx"]) {
+    const { page } = pageParts(path);
+    const returned = nodesOf(page).find(ts.isReturnStatement)?.expression;
+    let root: ts.Node | undefined = returned;
+    while (root && ts.isParenthesizedExpression(root)) {
+      root = root.expression;
+    }
+    assert.ok(root && ts.isJsxElement(root) && jsxTag(root) === "div", `${path}: the page renders one div`);
+    const blocks = (root as ts.JsxElement).children.filter((child) => jsxTag(child) !== null) as Jsx[];
+    assert.deepEqual(blocks.map((block) => jsxTag(block)), ["section", "Suspense"], path);
+    assert.equal(jsxAttribute(blocks[1], "fallback")?.initializer?.getText(), "{<PageLoadingState />}", path);
+  }
+});
+
+test("an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)", () => {
+  const ERRORS: Array<[string, string]> = [
+    ["app/page.tsx", "Course overview is temporarily unavailable"],
+    ["app/modules/page.tsx", "The curriculum hub could not be loaded"],
+  ];
+  for (const [path, title] of ERRORS) {
+    const { file, data } = pageParts(path);
+    const errors = nodesOf(file).filter((node): node is Jsx => jsxTag(node) === "PageErrorState");
+    assert.equal(errors.length, 1, path);
+    assert.equal(jsxAttribute(errors[0], "title")?.initializer?.getText(), `"${title}"`, path);
+    assert.equal(jsxAttribute(errors[0], "level")?.initializer?.getText(), '"section"', path);
+    let owner: ts.Node | undefined = errors[0].parent;
+    while (owner && !ts.isFunctionDeclaration(owner)) {
+      owner = owner.parent;
+    }
+    assert.ok(owner && ts.isFunctionDeclaration(owner) && data.has(owner.name?.text ?? ""), `${path}: the error is not a data component's`);
+  }
+  // Inside a page the error is a section with an h2, announced when it streams in; as the page itself it keeps its h1.
+  assert.equal(
+    renderToStaticMarkup(createElement(PageErrorState, { title: "T", detail: "D", level: "section" })),
+    '<section class="section-block" role="alert"><p class="eyebrow">Unavailable</p><h2>T</h2><p class="hero-text">D</p></section>',
+  );
+  assert.equal(
+    renderToStaticMarkup(createElement(PageErrorState, { title: "T", detail: "D" })),
+    '<section class="section-block"><p class="eyebrow">Unavailable</p><h1>T</h1><p class="hero-text">D</p></section>',
+  );
+});
+
+test("the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)", () => {
+  const studio = read("components/builder-studio.tsx");
+  // One card grid. BuilderMetrics fills it from the queries the studio invalidates when a map is scored or shared.
+  assert.equal(studio.split('className="builder-metric-grid"').length - 1, 1);
+  const metrics = studio.match(/export function BuilderMetrics\([\s\S]*?\n\}\n/)?.[0] ?? "";
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-profile"\],\s*queryFn: fetchBuilderProfile,\s*initialData: initialProfile \?\? undefined,\s*\}\)/);
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-scenarios"\],\s*queryFn: fetchBuilderScenarios,\s*initialData: initialScenarios,\s*\}\)/);
+  assert.match(metrics, /return \(\s*<BuilderMetricGrid\b/);
+  const skeleton = (markup: string) => markup.replace(/>[^<]+</g, "><");
+  const pending = renderToStaticMarkup(createElement(BuilderMetricGrid, {}));
+  const filled = renderToStaticMarkup(createElement(BuilderMetricGrid, { points: 120, streak: 3, percent: 50, solved: 2, total: 4 }));
+  assert.equal(skeleton(pending), skeleton(filled));
+  assert.equal((pending.match(/<strong>–/g) ?? []).length, 3);
+  assert.match(filled, /<strong>120<\/strong>/);
+  assert.match(filled, /<strong>50%<\/strong><p>2 of 4 scenarios fully solved\.<\/p>/);
+  assert.match(pending, /<strong>–%<\/strong><p>– of – scenarios fully solved\.<\/p>/);
+  assert.match(read("app/builder/page.tsx"), /<Suspense fallback=\{<BuilderMetricGrid \/>\}>\s*<BuilderMetricsData \/>/);
 });

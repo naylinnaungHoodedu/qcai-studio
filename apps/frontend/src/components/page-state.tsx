@@ -1,9 +1,21 @@
 type PageErrorStateProps = {
   title: string;
   detail: string;
+  // L81-2: "section" when the error stands for one part of a page that keeps its own h1 (inside the part's Suspense
+  // boundary): a section heading, announced when it streams in. The default is the error as the page itself.
+  level?: "page" | "section";
 };
 
-export function PageErrorState({ title, detail }: PageErrorStateProps) {
+export function PageErrorState({ title, detail, level = "page" }: PageErrorStateProps) {
+  if (level === "section") {
+    return (
+      <section className="section-block" role="alert">
+        <p className="eyebrow">Unavailable</p>
+        <h2>{title}</h2>
+        <p className="hero-text">{detail}</p>
+      </section>
+    );
+  }
   return (
     <section className="section-block">
       <p className="eyebrow">Unavailable</p>

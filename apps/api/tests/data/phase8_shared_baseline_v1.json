@@ -6432,7 +6432,7 @@
       "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0"
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
-      "module setup": "f572cfef48f6888acb5977d40f68a0359dbf346044611a41bc63e1b45d0ddee2",
+      "module setup": "0045be9c1ca67b1bef441a61144739cdef45af4d2894e7f7bdd2a7d04f7e614e",
       "the video slot renders the same sizers in every state, one per message, beside one visible status line": "097736dcf736352358aefb5ce7976711490522c52606840bf9946c08eb5c40a0",
       "the slot's buttons keep their space in every state, hidden and inert only while the video is ready": "20da3db12746ecf8a0596f37aed29ed9c2e42cca9990790a8c7a21cfd184a867",
       "the panel sets only keys of the message map, never a message text, and renders the slot once": "8a46e2c78a2f99b0425aa4b31f13983bc8f3c620c8d3cd372e690dfa2b1d3358",
@@ -6440,7 +6440,12 @@
       "the slot's messages share one grid cell, and its sizers and hidden buttons keep their space": "97aaa205a3d48cb01f60fc8390bc8c3277341a69f7da594768cf93e8b60a7bb1",
       "the lesson and modules pages have loading states whose first block is their page's first block": "da6544b8d580c6b371b5931d430e8ed302ee0418c902d988df62ce0b6d123152",
       "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "811c60e033bfcfae5c86bf4ee34abba6ce2be53f865a16efbb2a9f43de1acc9a",
-      "no backdrop filter and no blended page overlay, and the sticky header is near-opaque in both themes": "a4d0729577ed2ca765fd005db515d124ee235e4ce9c4f4cc7779daf744588c23"
+      "no backdrop filter and no blended page overlay, and the sticky header is near-opaque in both themes": "61a069ab5db0ec1f701752f6d245c9ca2e66e567aa28e0491653b34564b6f00a",
+      "a hard load paints the LCP element from the shell: the page does not suspend, and each API part waits in its own Suspense boundary (L81-2)": "1a9741c42f632d157c0cba3724dc2a9c102994db79985960e4661aa32fe7bc9f",
+      "an API part in the page's first block keeps its frame while it waits: its fallback is the frame its data component fills (L81-2)": "67786b7b11aad9b0bd92671837742606e199397b471e919209d5adb15e9bc6db",
+      "on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)": "7ced2aa565d27778378ecb1b9853b450c05181e8a797583d099e93202d67fd9e",
+      "an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)": "032078a4293cb96a5bdbc740376b2e1cd22cedd446410c954503d188854f7689",
+      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29"
     },
     "apps/frontend/tests/web-vitals-budget.integration.test.ts": {
       "module setup": "d04a93867ad0dac60c27b988c7802be61ec95ddb45b0ccc7877c5e3428dcbe5a",

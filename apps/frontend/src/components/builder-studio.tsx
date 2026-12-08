@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CSSProperties, KeyboardEvent, useMemo, useState } from "react";
+import { CSSProperties, KeyboardEvent, ReactNode, useMemo, useState } from "react";
 
 import {
   fetchBuilderFeed,
@@ -217,38 +217,9 @@ export function BuilderStudio({
     shareMutation.mutate({ slug: selectedScenario.slug, caption: shareCaption.trim(), map: placements });
   }
 
+  // L81-2: the page renders the hero (its heading and BuilderMetrics) from its shell; the studio is the rest of the page.
   return (
-    <div className="page-stack">
-      <section className="section-block builder-hero">
-        <div className="section-heading">
-          <p className="eyebrow">Game 2</p>
-          <h1>Microlearning Drag-and-Drop Builder</h1>
-          <p>
-            Construct dependency graphs as puzzle circuits. Each completed map unlocks the next engineering challenge,
-            updates your streak, and can be published into the shared feed.
-          </p>
-        </div>
-        <div className="builder-metric-grid">
-          <article className="metric-card">
-            <span className="eyebrow">Total points</span>
-            <strong>{profileQuery.data?.total_points ?? 0}</strong>
-            <p>myCred-style progression without leaving the learning flow.</p>
-          </article>
-          <article className="metric-card">
-            <span className="eyebrow">Current streak</span>
-            <strong>{profileQuery.data?.current_streak ?? 0}</strong>
-            <p>Consecutive completed circuits before the first miss.</p>
-          </article>
-          <article className="metric-card">
-            <span className="eyebrow">Course builder progress</span>
-            <strong>{profileQuery.data?.completion_percent ?? 0}%</strong>
-            <p>
-              {profileQuery.data?.completed_scenarios ?? 0} of {scenarios.length || 0} scenarios fully solved.
-            </p>
-          </article>
-        </div>
-      </section>
-
+    <>
       <div className="builder-stage-stack">
         <section className="panel builder-scenario-panel">
           <div className="panel-header">
@@ -603,6 +574,69 @@ export function BuilderStudio({
           </div>
         </section>
       </div>
+    </>
+  );
+}
+
+type BuilderMetricsProps = {
+  initialScenarios?: BuilderScenario[];
+  initialProfile?: BuilderProfile | null;
+};
+
+// L81-2: the hero's cards. They stream in apart from the studio, inside the page's own Suspense boundary, and read the
+// studio's own queries, so a scored or shared map updates them as it did when the studio rendered them.
+export function BuilderMetrics({ initialScenarios = [], initialProfile = null }: BuilderMetricsProps) {
+  const profileQuery = useQuery({
+    queryKey: ["builder-profile"],
+    queryFn: fetchBuilderProfile,
+    initialData: initialProfile ?? undefined,
+  });
+  const scenariosQuery = useQuery({
+    queryKey: ["builder-scenarios"],
+    queryFn: fetchBuilderScenarios,
+    initialData: initialScenarios,
+  });
+  const profile = profileQuery.data;
+  return (
+    <BuilderMetricGrid
+      percent={profile?.completion_percent ?? 0}
+      points={profile?.total_points ?? 0}
+      solved={profile?.completed_scenarios ?? 0}
+      streak={profile?.current_streak ?? 0}
+      total={scenariosQuery.data?.length || 0}
+    />
+  );
+}
+
+type BuilderMetricGridProps = {
+  points?: ReactNode;
+  streak?: ReactNode;
+  percent?: ReactNode;
+  solved?: ReactNode;
+  total?: ReactNode;
+};
+
+// The hero's three cards. Without values they are the page's placeholder: the same cards, "–" for each figure.
+export function BuilderMetricGrid({ points = "–", streak = "–", percent = "–", solved = "–", total = "–" }: BuilderMetricGridProps) {
+  return (
+    <div className="builder-metric-grid">
+      <article className="metric-card">
+        <span className="eyebrow">Total points</span>
+        <strong>{points}</strong>
+        <p>myCred-style progression without leaving the learning flow.</p>
+      </article>
+      <article className="metric-card">
+        <span className="eyebrow">Current streak</span>
+        <strong>{streak}</strong>
+        <p>Consecutive completed circuits before the first miss.</p>
+      </article>
+      <article className="metric-card">
+        <span className="eyebrow">Course builder progress</span>
+        <strong>{percent}%</strong>
+        <p>
+          {solved} of {total} scenarios fully solved.
+        </p>
+      </article>
     </div>
   );
 }
