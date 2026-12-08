@@ -36,7 +36,10 @@ SC_ROW_11C = re.compile(r"^\| (SC-11C-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$"
 # The numbers the lead reserved for 11-C (DECISIONS.md, "Slice 11-C lead confirmations"); DI-190 was taken before.
 RESERVED_PD_11C = tuple(f"PD-{n}" for n in range(107, 114))
 RESERVED_DI_11C = (*(f"DI-{n}" for n in range(181, 190)), "DI-191", "DI-192")
-MARK_11C = re.compile(r"\b11-C\b|\bSC-11C-\d+|\bPD-(?:10[7-9]|11[0-3])\b|\bDI-(?:18[1-9]|19[12])\b")
+# DI-199 is 11-C's too: the lead closed L81-2 with it on 2026-12-08, the next free number by the register (DI-193..DI-197
+# are 11-D's, DI-198 is P2-12-D-44's). Its row follows 11-C's block in section 12.2, after any later slice's rows.
+LATER_DI_11C = ("DI-199",)
+MARK_11C = re.compile(r"\b11-C\b|\bSC-11C-\d+|\bPD-(?:10[7-9]|11[0-3])\b|\bDI-(?:18[1-9]|19[129])\b")
 CLAUSE_11C = re.compile(r"(?<=[.!?])\s+|;\s*")
 # A sentence or cell that says a Phase 11 AC is done (fence 3; 11-B's rule, D6-01 and addendum E5): one of the claim verbs
 # after an AC id, before the sentence or cell ends and before the next AC id, unless a negation governs it, it sits in
@@ -62,7 +65,7 @@ CONFORMANCE_SCOPE = ("apps/frontend/src/", "docs/accessibility/")
 # The spec sections that hold a part headed "**Slice 11-C" (the spec's status line; section 11 names the numbers instead).
 SECTIONS_WITH_11C_PART = ("### 0.3 ", "## 1. ", "## 2. ", "## 3. ", "## 4. ", "## 5. ", "## 6. ", "## 7. ", "## 8. ",
                           "## 9. ", "## 10. ", "## 13. ")
-NUMBERS_11C = "Slice 11-C adds PD-107..PD-113, DI-181..DI-189, DI-191 and DI-192"
+NUMBERS_11C = "Slice 11-C adds PD-107..PD-113, DI-181..DI-189, DI-191, DI-192 and DI-199"
 # The unnumbered forms are joined at import, so this module never holds one itself (a shipped Python source must cite a
 # real row or none, test_phase11_web_vitals.py).
 UNNUMBERED_11C = tuple(prefix + "n" for prefix in ("SC-11C-", "PD-11-", "DI-11-"))
@@ -73,7 +76,7 @@ OPEN_ITEMS = {
     "AC-11-1": ("DI-157", "DI-158", "DI-181", "DI-182", "DI-183"),
     "AC-11-2": ("DI-184", "DI-185", "DI-186", "DI-187"),
 }
-OTHER_OPEN_11C = ("DI-188", "DI-189", "DI-191", "DI-192")
+OTHER_OPEN_11C = ("DI-188", "DI-189", "DI-191", "DI-192", "DI-199")
 DI_158_STATE = "payload built; needs the build serving"
 
 
@@ -121,7 +124,7 @@ def _sections_without_11c_part(spec: str) -> list[str]:
 def _slice_11c_text(spec: str) -> str:
     """Slice 11-C's parts of the spec and its rows of sections 1, 7, 12 and 14."""
     rows = [line for line in spec.splitlines()
-            if re.match(r"\| (?:11-C\b|SC-11C-\d+ |PD-(?:10[7-9]|11[0-3]) |DI-(?:18[1-9]|19[12]) )", line)]
+            if re.match(r"\| (?:11-C\b|SC-11C-\d+ |PD-(?:10[7-9]|11[0-3]) |DI-(?:18[1-9]|19[129]) )", line)]
     return "\n".join(_slice_11c_parts(spec) + rows)
 
 
@@ -308,10 +311,12 @@ def test_no_11c_file_keeps_a_placeholder():
     assert tuple(pd_rows[start:start + len(RESERVED_PD_11C)]) == RESERVED_PD_11C, pd_rows[start - 1:]
     start = di_rows.index("DI-180") + 1
     assert tuple(di_rows[start:start + len(RESERVED_DI_11C)]) == RESERVED_DI_11C, di_rows[start - 1:]
-    # Every PD or DI number 11-C's text cites from its block onward is a reserved one.
+    # 11-C's later number follows its block (a later slice's rows may come between).
+    assert all(item in di_rows and di_rows.index(item) > di_rows.index("DI-192") for item in LATER_DI_11C), di_rows[start - 1:]
+    # Every PD or DI number 11-C's text cites from its block onward is one of its own.
     cited = set(re.findall(r"\b(PD-1(?:0[7-9]|[1-9]\d)|DI-1(?:8[1-9]|9\d))\b", _slice_11c_text(spec)))
-    assert cited - set(RESERVED_PD_11C) - set(RESERVED_DI_11C) - {"DI-190"} == set(), sorted(cited)
-    assert set(RESERVED_PD_11C) | set(RESERVED_DI_11C) <= cited
+    assert cited - set(RESERVED_PD_11C) - set(RESERVED_DI_11C) - set(LATER_DI_11C) - {"DI-190"} == set(), sorted(cited)
+    assert set(RESERVED_PD_11C) | set(RESERVED_DI_11C) | set(LATER_DI_11C) <= cited
     # Controls: the joined forms are each prefix's unnumbered form, and each placeholder form is found.
     assert [re.fullmatch(r"(SC-11C|PD-11|DI-11)-(\w+)", form).groups() for form in UNNUMBERED_11C] == [
         ("SC-11C", "n"), ("PD-11", "n"), ("DI-11", "n")]
