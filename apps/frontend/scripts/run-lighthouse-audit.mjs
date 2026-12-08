@@ -23,6 +23,8 @@ import { fileURLToPath, URL } from "node:url";
 import lighthouse from "lighthouse";
 import * as constants from "lighthouse/core/config/constants.js";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
+import { Audit } from "lighthouse/core/audits/audit.js";
+import { LanternLargestContentfulPaint } from "lighthouse/core/computed/metrics/lantern-largest-contentful-paint.js";
 
 import {
   calibrateCpu,
@@ -30,6 +32,7 @@ import {
   CPU_CALIBRATION,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
+  lanternScriptEvaluations,
   lcpDetail,
   parseAuditArgs,
   takeFlag,
@@ -112,6 +115,20 @@ function mobileConfig(multiplier) {
   return { extends: "lighthouse:default", settings: { throttling: { ...constants.throttling.mobileSlow4G, cpuSlowdownMultiplier: multiplier } } };
 }
 
+// L81-2: how many script evaluations Lantern's own LCP estimate counted in this run: its optimistic and pessimistic
+// graphs, computed from the run's trace and devtools log as Lighthouse's metrics audit computes them. A count that
+// cannot be read is null, and a judged run without it fails (labRunProblems).
+async function lanternLcpScripts(artifacts) {
+  try {
+    const context = { computedCache: new Map(), settings: artifacts.settings };
+    const lantern = await LanternLargestContentfulPaint.request(Audit.makeMetricComputationDataInput(artifacts, context), context);
+    return lanternScriptEvaluations([lantern.optimisticGraph, lantern.pessimisticGraph])?.length ?? null;
+  } catch (error) {
+    console.log(`Lantern's LCP graphs could not be read: ${error instanceof Error ? error.message : error}`);
+    return null;
+  }
+}
+
 const wholeMs = (value) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : "-");
 
 async function runOnce(port, targetUrl, preset, categories, mobile) {
@@ -148,6 +165,7 @@ async function runOnce(port, targetUrl, preset, categories, mobile) {
       benchmarkIndex: lhr.environment?.benchmarkIndex ?? null,
       cpuSlowdownMultiplier: lhr.configSettings?.throttling?.cpuSlowdownMultiplier ?? null,
       ...lcpDetail(lhr),
+      lanternLcpScripts: await lanternLcpScripts(result.artifacts),
       scores,
       finalUrl: lhr.finalDisplayedUrl,
       status,
@@ -215,7 +233,8 @@ async function main() {
               const { run } = once;
               const parts = run.lcpBreakdown;
               console.log(`${page} (${preset}) run ${attempt}: benchmarkIndex ${run.benchmarkIndex}, CPU ${run.cpuSlowdownMultiplier}x | CLS ${run.cls} `
-                + `LCP ${wholeMs(run.lcp)} (observed ${wholeMs(run.observedLcp)}) TBT ${wholeMs(run.tbt)} | LCP element ${run.lcpElement} | TTFB `
+                + `FCP ${wholeMs(run.fcp)} (observed ${wholeMs(run.observedFcp)}) LCP ${wholeMs(run.lcp)} (observed ${wholeMs(run.observedLcp)}) TBT ${wholeMs(run.tbt)} `
+                + `| Lantern LCP script evaluations ${run.lanternLcpScripts} | LCP element ${run.lcpElement} | TTFB `
                 + `${wholeMs(parts?.ttfb)}, load delay ${wholeMs(parts?.loadDelay)}, load ${wholeMs(parts?.loadDuration)}, render delay `
                 + `${wholeMs(parts?.renderDelay)} | server response ${wholeMs(run.serverResponseTime)}`);
             }

@@ -99,7 +99,7 @@ function reports(): Record<string, Record<string, unknown>> {
     "lighthouse-metrics.json": {
       ...header("lighthouse", "13.6.0"),
       mode: "metrics",
-      runs: 3,
+      runs: 5,
       presets: [...PRESETS],
       budget: {
         cls: { audit: "cumulative-layout-shift", below: 0.1, unit: "", provisional: false },
@@ -116,9 +116,10 @@ function reports(): Record<string, Record<string, unknown>> {
         categories: { performance: { median: 0.97 }, accessibility: { median: 1 } },
         problems: [],
         // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail.
-        runs: [1590, 1600, 1610].map((benchmarkIndex) => ({
+        runs: [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
           benchmarkIndex, cpuSlowdownMultiplier: preset === "mobile" ? 4 : 1, lcp: 1173.8397, observedLcp: 660.2, lcpElement: "main > h1",
           lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, serverResponseTime: 38.4,
+          fcp: 901.6, observedFcp: 640.4, lanternLcpScripts: index === 1 ? 3 : 0,
         })),
       }))),
       results: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
@@ -294,10 +295,12 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
     band: [2, 8], host_cpu: "Test CPU @ 2.00GHz", host_cores: 4,
   });
   const mobile = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "mobile");
-  assert.deepEqual(mobile.runs, [1590, 1600, 1610].map((benchmarkIndex) => ({
+  assert.deepEqual(mobile.runs, [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
     benchmark_index: benchmarkIndex, cpu_slowdown_multiplier: 4, lcp_ms: 1174, observed_lcp_ms: 660, lcp_element: "main > h1",
     lcp_breakdown_ms: { ttfb: 41, load_delay: null, load_duration: null, render_delay: 619 }, server_response_ms: 38,
+    fcp_ms: 902, observed_fcp_ms: 640, lantern_lcp_scripts: index === 1 ? 3 : 0,
   })));
+  assert.equal(record.lighthouse.runs, 5);
   assert.equal(record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop").runs[0].cpu_slowdown_multiplier, 1);
   assert.equal(record.flow.timespans_throttled, false);
   assert.deepEqual(record.flow.benchmark_indexes, PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmark_index: 1600 + run }))));

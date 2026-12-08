@@ -246,6 +246,10 @@ export function buildRecord(reports, { commit, checkout, run }) {
             render_delay: wholeMs(run.lcpBreakdown.renderDelay),
           } : null,
           server_response_ms: wholeMs(run.serverResponseTime),
+          // L81-2: the simulated and observed FCP, and how many script evaluations Lantern's LCP counted.
+          fcp_ms: wholeMs(run.fcp),
+          observed_fcp_ms: wholeMs(run.observedFcp),
+          lantern_lcp_scripts: run.lanternLcpScripts ?? null,
         })),
       })),
       replaced: (lighthouse.results ?? []).reduce((total, result) => total + count(result.replaced), 0),

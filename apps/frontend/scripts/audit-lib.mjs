@@ -49,7 +49,13 @@ export function requireLocalBase(value) {
   return url.origin;
 }
 
-export const RUNS = 3;
+// PD-107 amendment (lead finding L81-2; the lead's decision, provisional, D-06): the navigation audits (CLS, LCP and TBT
+// on mobile and desktop) judge the median of five runs. Five of the 27 second-mode runs that L81-2 recorded came from
+// Lantern's ordering alone (a script evaluation that began before the observed LCP), which no page fix removes; with
+// five runs a cell needs three such runs, not two, to move its median. The bounds and the runtime-error replacement
+// (replaceableRun) are unchanged. The flow keeps three runs (FLOW_RUNS): Lantern does not simulate its INP.
+export const RUNS = 5;
+export const FLOW_RUNS = 3;
 
 export function median(values, runs = RUNS) {
   if (!Array.isArray(values) || values.length !== runs) {
@@ -1187,7 +1193,45 @@ export function lcpDetail(lhr) {
     } : null,
     observedLcp: finiteOrNull(observed?.observedLargestContentfulPaint),
     serverResponseTime: finiteOrNull(audits["server-response-time"]?.numericValue),
+    // L81-2: the simulated and the observed FCP, so a run's LCP can be read against its first paint.
+    fcp: finiteOrNull(observed?.firstContentfulPaint),
+    observedFcp: finiteOrNull(observed?.observedFirstContentfulPaint),
   };
+}
+
+/**
+ * L81-2: the script requests whose evaluation Lantern's LCP graphs (optimistic and pessimistic) count. Lantern keeps a
+ * script's evaluation only when the script finished loading and its first evaluation started before the observed LCP
+ * (FirstContentfulPaint.getRenderBlockingNodeData), so a script counted here puts its simulated download and evaluation
+ * into the simulated LCP. The document's inline scripts are no script request and are not counted. Without both graphs
+ * there is no list (null), never an empty one.
+ * @param {any[] | null | undefined} graphs
+ * @returns {string[] | null}
+ */
+export function lanternScriptEvaluations(graphs) {
+  if (!Array.isArray(graphs) || !graphs.length || graphs.some((graph) => typeof graph?.traverse !== "function")) {
+    return null;
+  }
+  const counted = new Set();
+  for (const graph of graphs) {
+    const requested = new Set();
+    const evaluated = new Set();
+    graph.traverse((node) => {
+      if (node?.type === "network" && node.request?.resourceType === "Script") {
+        requested.add(node.request.url);
+      } else if (node?.type === "cpu") {
+        for (const url of node.getEvaluateScriptURLs()) {
+          evaluated.add(url);
+        }
+      }
+    });
+    for (const url of evaluated) {
+      if (requested.has(url)) {
+        counted.add(url);
+      }
+    }
+  }
+  return [...counted].sort();
 }
 
 // What a judged lab run must carry (metrics mode): its host index, its CPU multiplier, its LCP element and the
@@ -1207,10 +1251,27 @@ export function labRunProblems(run) {
   if (finiteOrNull(run?.lcpBreakdown?.ttfb) === null || finiteOrNull(run?.lcpBreakdown?.renderDelay) === null) {
     problems.push("no LCP breakdown");
   }
+  // L81-2: the simulated and observed FCP and LCP, and how many script evaluations Lantern's LCP counted.
+  if ([run?.fcp, run?.observedFcp, run?.lcp, run?.observedLcp].some((value) => finiteOrNull(value) === null)) {
+    problems.push("no FCP or LCP (simulated and observed)");
+  }
+  if (!Number.isInteger(run?.lanternLcpScripts) || run.lanternLcpScripts < 0) {
+    problems.push("no count of the script evaluations Lantern's LCP counted");
+  }
   return problems;
 }
 
-// The Lighthouse lab summary: every lab page on both presets with exactly three runs; per page and preset, the median
+// L81-2: what an LCP breach says of Lantern, run by run. It names the cause; the gate never drops or discounts a run.
+function lanternCause(runs) {
+  const counted = runs.flatMap((run, index) => (run?.lanternLcpScripts > 0 ? [index + 1] : []));
+  if (!counted.length) {
+    return `Lantern's LCP counted no script evaluation before the observed LCP in any of the ${runs.length} runs`;
+  }
+  const listed = counted.length === 1 ? `run ${counted[0]}` : `runs ${counted.slice(0, -1).join(", ")} and ${counted.at(-1)}`;
+  return `Lantern's LCP counted a script evaluation that started before the observed LCP in ${listed} of ${runs.length}`;
+}
+
+// The Lighthouse lab summary: every lab page on both presets with exactly RUNS runs; per page and preset, the median
 // metrics (PD-107) and the median category scores against THRESHOLDS. A page or preset that is missing fails.
 export const PRESETS = Object.freeze(["mobile", "desktop"]);
 
@@ -1236,7 +1297,7 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
       const runs = Array.isArray(result.runs) ? result.runs : [];
       const lab = judgeLab ? judgeMetrics(runs) : null;
       if (lab) {
-        problems.push(...lab.failures);
+        problems.push(...lab.failures.map((failure) => (failure.startsWith("lcp: median ") ? `${failure}; ${lanternCause(runs)}` : failure)));
         // L81-1, L81-2: a judged run carries its host index, CPU multiplier and LCP detail.
         runs.forEach((run, index) => problems.push(...labRunProblems(run).map((problem) => `run ${index + 1}: ${problem}`)));
         // L81-1: each run applied the multiplier its preset was given, the calibrated one on mobile.
@@ -1281,6 +1342,9 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
           lcpElement: run?.lcpElement ?? null,
           lcpBreakdown: run?.lcpBreakdown ?? null,
           serverResponseTime: run?.serverResponseTime ?? null,
+          fcp: run?.fcp ?? null,
+          observedFcp: run?.observedFcp ?? null,
+          lanternLcpScripts: run?.lanternLcpScripts ?? null,
         })),
       });
       failures.push(...problems.map((problem) => `${page} (${preset}): ${problem}`));
@@ -1333,12 +1397,12 @@ export function judgeFlow(steps) {
     const values = Array.isArray(step.inp) ? step.inp : [];
     if (!step.present) {
       failures.push(`${label}: its control is missing`);
-    } else if (values.length !== RUNS) {
-      failures.push(`${label}: ${RUNS} runs are needed; got ${values.length}`);
+    } else if (values.length !== FLOW_RUNS) {
+      failures.push(`${label}: ${FLOW_RUNS} runs are needed; got ${values.length}`);
     } else if (values.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
       failures.push(`${label}: a run has no INP value`);
     } else {
-      const value = median(values);
+      const value = median(values, FLOW_RUNS);
       const within = value < FLOW_INP_BELOW;
       judged.push({ ...expected, skipped: null, median: value, within });
       if (!within) {

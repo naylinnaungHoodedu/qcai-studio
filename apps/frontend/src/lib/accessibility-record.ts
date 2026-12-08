@@ -78,6 +78,9 @@ export type AccessibilityLabRun = {
   lcp_element: string | null;
   lcp_breakdown_ms: { ttfb: number | null; load_delay: number | null; load_duration: number | null; render_delay: number | null } | null;
   server_response_ms: number | null;
+  fcp_ms?: number | null;
+  observed_fcp_ms?: number | null;
+  lantern_lcp_scripts?: number | null;
 };
 
 // Lead finding L81-1: the host's benchmark indexes from the calibration navigations and their median.

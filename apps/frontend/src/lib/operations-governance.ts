@@ -101,7 +101,7 @@ export const BROWSER_CHECKS_IN_CI = {
   ],
 } as const;
 
-export const LAB_RUNS = 3;
+export const LAB_RUNS = 5;
 export const LAB_PRESETS = ["mobile", "desktop"] as const;
 export const LAB_METRIC_BUDGETS = [
   { metric: "CLS", below: 0.1, unit: "", provisional: false },

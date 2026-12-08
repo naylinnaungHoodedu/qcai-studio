@@ -11,6 +11,8 @@ import {
   checkRendered,
   CPU_CALIBRATION,
   calibrateCpu,
+  FLOW_RUNS,
+  lanternScriptEvaluations,
   DROPPED_NAVIGATION_TYPES,
   expectedFlowSteps,
   expectedLayoutCells,
@@ -38,6 +40,7 @@ import {
   recordHeader,
   requireLocalBase,
   routeListProblems,
+  RUNS,
   SLOT_HEIGHT_TOLERANCE,
   sourceDigest,
   STRICT_VITAL_FIELDS,
@@ -330,22 +333,40 @@ test("records hold rule, impact, tags, node count and selector and no page text 
   assert.deepEqual(recordEntry({ id: "x", impact: null, tags: [], nodes: [{ target: [["host", "inner"]] }] }).selectors, ["host >>> inner"]);
 });
 
-test("median of three, and two runs is refused", () => {
-  assert.equal(median([0.12, 0.02, 0.05]), 0.05);
-  assert.equal(median([2400, 2600, 2500]), 2500);
-  assert.throws(() => median([0.02, 0.05]), /exactly 3 runs/);
-  assert.throws(() => median([0.02, 0.05, 0.01, 0.03]), /exactly 3 runs/);
-  assert.throws(() => median([0.02, Number.NaN, 0.01]), /finite/);
-  const within = judgeMetrics([{ cls: 0.01, lcp: 1800, tbt: 50 }, { cls: 0.2, lcp: 2600, tbt: 400 }, { cls: 0.02, lcp: 1900, tbt: 60 }]);
+// PD-107 amendment (L81-2, the lead's decision): the navigation audits judge the median of five runs; the flow keeps three.
+test("the navigation audits judge the median of five runs, four or six is refused, and the flow keeps three (PD-107 amendment, L81-2)", () => {
+  assert.equal(RUNS, 5);
+  assert.equal(FLOW_RUNS, 3);
+  assert.equal(median([0.12, 0.02, 0.05, 0.03, 0.2]), 0.05);
+  assert.equal(median([2400, 2600, 2500, 2700, 2300]), 2500);
+  assert.throws(() => median([0.02, 0.05, 0.01, 0.03]), /exactly 5 runs/);
+  assert.throws(() => median([0.02, 0.05, 0.01, 0.03, 0.04, 0.06]), /exactly 5 runs/);
+  assert.throws(() => median([0.02, Number.NaN, 0.01, 0.03, 0.04]), /finite/);
+  const five = (values: Record<string, number>[]) => values.map((value) => ({ cls: 0.01, lcp: 1800, tbt: 50, ...value }));
+  const within = judgeMetrics(five([{ cls: 0.2, lcp: 2600, tbt: 400 }, { cls: 0.02, lcp: 1900, tbt: 60 }, {}, { cls: 0.3 }, { cls: 0.02 }]));
   assert.equal(within.ok, true, within.failures.join("\n"));
   assert.deepEqual(within.metrics.cls, { median: 0.02, below: 0.1, provisional: false, within: true });
   assert.equal(within.metrics.lcp.provisional, true);
+  // Two runs of five above the bound do not set the median; three do. No run is dropped either way.
+  assert.equal(judgeMetrics(five([{ lcp: 760 }, { lcp: 2600 }, { lcp: 2700 }, { lcp: 770 }, { lcp: 765 }])).ok, true);
+  assert.deepEqual(judgeMetrics(five([{ lcp: 760 }, { lcp: 2600 }, { lcp: 2700 }, { lcp: 2510 }, { lcp: 765 }])).failures,
+    ["lcp: median 2510ms is not below 2500ms"]);
   // A median equal to the bound is not below it, and a run without a value fails the metric.
-  const atBound = judgeMetrics([{ cls: 0.1, lcp: 1, tbt: 1 }, { cls: 0.1, lcp: 1, tbt: 1 }, { cls: 0.1, lcp: 1, tbt: 1 }]);
+  const atBound = judgeMetrics(five([{ cls: 0.1 }, { cls: 0.1 }, { cls: 0.1 }, { cls: 0.1 }, { cls: 0.1 }]));
   assert.deepEqual(atBound.failures, ["cls: median 0.1 is not below 0.1"]);
-  const missing = judgeMetrics([{ cls: 0.01, lcp: 1, tbt: 1 }, { cls: 0.01, lcp: 1 }, { cls: 0.01, lcp: 1, tbt: 1 }]);
-  assert.deepEqual(missing.failures, ["tbt: 3 runs with a value are needed; got 2"]);
-  assert.equal(judgeMetrics([{ cls: 0.01, lcp: 1, tbt: 1 }, { cls: 0.01, lcp: 1, tbt: 1 }]).ok, false);
+  const missing = judgeMetrics([...five([{}, {}, {}, {}]), { cls: 0.01, lcp: 1 }]);
+  assert.deepEqual(missing.failures, ["tbt: 5 runs with a value are needed; got 4"]);
+  assert.equal(judgeMetrics(five([{}, {}, {}])).ok, false);
+  // The flow's INP keeps the median of three per preset, in its judge and in its runner.
+  assert.equal(judgeFlow(expectedFlowSteps().map((step: { name: string; preset: string }) => (step.name === "chapter seek"
+    ? { ...step, present: false, skipped: "strict serves no chapters (F23)", inp: [] }
+    : { ...step, present: true, skipped: null, inp: [120, 130, 140] }))).ok, true);
+  const flow = scriptSource("run-lighthouse-flow.mjs");
+  assert.match(flow, /for \(let run = 0; run < FLOW_RUNS; run \+= 1\) \{/);
+  assert.match(flow, /^ {4}runs: FLOW_RUNS,$/m);
+  assert.ok(!/\bRUNS\b/.test(flow.replace(/\bFLOW_RUNS\b/g, "")), "the flow runner uses FLOW_RUNS only");
+  const runner = scriptSource("run-lighthouse-audit.mjs");
+  assert.match(runner, /^ {4}runs: RUNS,$/m);
 });
 
 test("declared versions equal the lock and are exact", () => {
@@ -475,15 +496,16 @@ const LCP_BREAKDOWN = { ttfb: 40, loadDelay: null, loadDuration: null, renderDel
 function labRun(overrides: Record<string, unknown> = {}) {
   return {
     cls: 0.01, lcp: 1800, tbt: 40, benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcpElement: "main > h1",
-    lcpBreakdown: { ...LCP_BREAKDOWN }, observedLcp: 660, serverResponseTime: 38, scores: { performance: 0.9, accessibility: 0.97 }, ...overrides,
+    lcpBreakdown: { ...LCP_BREAKDOWN }, observedLcp: 660, serverResponseTime: 38, fcp: 900, observedFcp: 640, lanternLcpScripts: 0,
+    scores: { performance: 0.9, accessibility: 0.97 }, ...overrides,
   };
 }
 
 function labResults(pages: string[]) {
-  return pages.flatMap((page) => PRESETS.map((preset: string) => ({ page, preset, runs: [labRun(), labRun(), labRun()], problems: [] })));
+  return pages.flatMap((page) => PRESETS.map((preset: string) => ({ page, preset, runs: Array.from({ length: RUNS }, () => labRun()), problems: [] })));
 }
 
-test("the Lighthouse summary needs every lab page on mobile and desktop with three runs each", () => {
+test("the Lighthouse summary needs every lab page on mobile and desktop with RUNS runs each", () => {
   const pages = [...LAB_PAGES];
   const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
   assert.deepEqual([...PRESETS], ["mobile", "desktop"]);
@@ -501,17 +523,20 @@ test("the Lighthouse summary needs every lab page on mobile and desktop with thr
     const without = labResults(pages).filter((result) => !(result.page === "/status" && result.preset === preset));
     assert.deepEqual(summarizeLighthouse(without, { pages, thresholds, metrics: true }).failures, [`/status (${preset}): no result`]);
   }
-  // One run, or two, is refused; it is never judged as if it were the median.
+  // One run, or four, is refused; it is never judged as if it were the median.
   const single = labResults(pages).map((result) => (result.page === "/" && result.preset === "desktop" ? { ...result, runs: [labRun()] } : result));
   const verdict = summarizeLighthouse(single, { pages, thresholds, metrics: true });
   assert.equal(verdict.ok, false);
-  assert.ok(verdict.failures.includes("/ (desktop): 3 runs are needed; got 1"), verdict.failures.join("\n"));
+  assert.ok(verdict.failures.includes("/ (desktop): 5 runs are needed; got 1"), verdict.failures.join("\n"));
+  const four = labResults(pages).map((result) => (result.page === "/" && result.preset === "mobile" ? { ...result, runs: result.runs.slice(1) } : result));
+  assert.ok(summarizeLighthouse(four, { pages, thresholds, metrics: true }).failures.includes("/ (mobile): 5 runs are needed; got 4"));
   // Category scores only (full and a11y modes): the lab metrics are not judged.
   const highCls = labResults(pages).map((result) => ({ ...result, runs: result.runs.map(() => labRun({ cls: 0.3 })) }));
   assert.equal(summarizeLighthouse(highCls, { pages, thresholds, metrics: false }).ok, true);
   assert.equal(summarizeLighthouse(highCls, { pages, thresholds, metrics: true }).ok, false);
   // A score below its threshold fails on the median.
-  const low = labResults(pages).map((result) => ({ ...result, runs: [labRun(), labRun({ scores: { accessibility: 0.9 } }), labRun({ scores: { accessibility: 0.9 } })] }));
+  const lowScore = () => labRun({ scores: { accessibility: 0.9 } });
+  const low = labResults(pages).map((result) => ({ ...result, runs: [labRun(), lowScore(), lowScore(), labRun(), lowScore()] }));
   assert.ok(summarizeLighthouse(low, { pages, thresholds, metrics: false }).failures.includes("/ (mobile): accessibility 90 fell below 95"));
 });
 
@@ -646,9 +671,9 @@ test("each lab run's applied CPU multiplier is the calibrated one on mobile and 
   const fine = summarizeLighthouse(applied(4.37, 1), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
   assert.equal(fine.ok, true, fine.failures.join("\n"));
   const defaultMobile = summarizeLighthouse(applied(4, 1), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
-  assert.deepEqual(defaultMobile.failures, pages.flatMap((page) => [1, 2, 3].map((run) => `${page} (mobile): run ${run}: CPU multiplier 4, not the calibrated 4.37`)));
+  assert.deepEqual(defaultMobile.failures, pages.flatMap((page) => Array.from({ length: RUNS }, (_, index) => `${page} (mobile): run ${index + 1}: CPU multiplier 4, not the calibrated 4.37`)));
   const slowedDesktop = summarizeLighthouse(applied(4.37, 4), { pages, thresholds, metrics: true, cpu: { mobile: 4.37, desktop: 1 } });
-  assert.equal(slowedDesktop.failures.length, 3 * pages.length);
+  assert.equal(slowedDesktop.failures.length, RUNS * pages.length);
   assert.ok(slowedDesktop.failures.every((failure) => failure.includes("(desktop): run ") && failure.endsWith("CPU multiplier 4, not the calibrated 1")));
   // The category-only modes judge no lab metric, so they check no multiplier.
   assert.equal(summarizeLighthouse(applied(4, 1), { pages, thresholds, metrics: false, cpu: { mobile: 4.37, desktop: 1 } }).ok, true);
@@ -664,6 +689,7 @@ test("a lab run without its benchmark index, applied CPU multiplier, LCP element
   assert.deepEqual(fine.pages[0].runs[1], {
     benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcp: 1800, observedLcp: 660, lcpElement: "main > h1",
     lcpBreakdown: { ttfb: 40, loadDelay: null, loadDuration: null, renderDelay: 620 }, serverResponseTime: 38,
+    fcp: 900, observedFcp: 640, lanternLcpScripts: 0,
   });
   const cases: [string, Record<string, unknown>, string][] = [
     ["no benchmark index", { benchmarkIndex: null }, "no benchmark index"],
@@ -678,7 +704,7 @@ test("a lab run without its benchmark index, applied CPU multiplier, LCP element
   ];
   for (const [label, change, problem] of cases) {
     const results = labResults(pages).map((result) => (result.page === "/builder" && result.preset === "mobile"
-      ? { ...result, runs: [labRun(), labRun(change), labRun()] } : result));
+      ? { ...result, runs: [labRun(), labRun(change), labRun(), labRun(), labRun()] } : result));
     assert.deepEqual(summarizeLighthouse(results, { pages, thresholds, metrics: true }).failures, [`/builder (mobile): run 2: ${problem}`], label);
     // The category-only modes judge no lab metric, so they ask for none of it.
     assert.equal(summarizeLighthouse(results, { pages, thresholds, metrics: false }).ok, true, label);
@@ -698,7 +724,8 @@ function lighthouseResult({ node = "main > h1" as string | null, rows = [["timeT
           ],
         },
       },
-      metrics: { details: { type: "debugdata", items: [{ observedLargestContentfulPaint: observed, largestContentfulPaint: 1800 }] } },
+      metrics: { details: { type: "debugdata", items: [{ observedLargestContentfulPaint: observed, largestContentfulPaint: 1800,
+        observedFirstContentfulPaint: observed === null ? null : 640.4, firstContentfulPaint: 901.6 }] } },
       "server-response-time": { numericValue: serverResponse },
     },
   };
@@ -709,17 +736,19 @@ test("the LCP element, its breakdown, the observed LCP and the server response a
   const text = lcpDetail(lighthouseResult());
   assert.deepEqual(text, {
     lcpElement: "main > h1", lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, observedLcp: 660.1, serverResponseTime: 38.4,
+    fcp: 901.6, observedFcp: 640.4,
   });
   assert.ok(!JSON.stringify(text).includes("Secret page text"));
   const image = lcpDetail(lighthouseResult({ node: "img.hero", rows: [["timeToFirstByte", 40], ["resourceLoadDelay", 300], ["resourceLoadDuration", 900], ["elementRenderDelay", 60]] }));
   assert.deepEqual(image.lcpBreakdown, { ttfb: 40, loadDelay: 300, loadDuration: 900, renderDelay: 60 });
   assert.equal(image.lcpElement, "img.hero");
   // No insight, an insight without its table or node, or no metrics: each value it lacks is null, never invented.
-  assert.deepEqual(lcpDetail({ audits: {} }), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null });
+  assert.deepEqual(lcpDetail({ audits: {} }), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null, fcp: null, observedFcp: null });
   assert.deepEqual(lcpDetail(lighthouseResult({ node: null })).lcpElement, null);
   assert.deepEqual(lcpDetail(lighthouseResult({ rows: [] })).lcpBreakdown, { ttfb: null, loadDelay: null, loadDuration: null, renderDelay: null });
   assert.deepEqual(lcpDetail(lighthouseResult({ observed: null, serverResponse: null })).observedLcp, null);
-  assert.deepEqual(lcpDetail(undefined), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null });
+  assert.deepEqual(lcpDetail(lighthouseResult({ observed: null })).observedFcp, null);
+  assert.deepEqual(lcpDetail(undefined), { lcpElement: null, lcpBreakdown: null, observedLcp: null, serverResponseTime: null, fcp: null, observedFcp: null });
 });
 
 test("the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail", () => {
@@ -745,6 +774,80 @@ test("the Lighthouse runner reads the host's benchmark index from three navigati
   assert.match(source, /console\.log\(`\$\{page\} \(\$\{preset\}\) run \$\{attempt\}: benchmarkIndex \$\{run\.benchmarkIndex\}, CPU \$\{run\.cpuSlowdownMultiplier\}x/);
   // No run is measured again: the runtime-error replacement is the only extra run (plan C10).
   assert.ok(!/confirm/i.test(source), "no fresh set");
+});
+
+// L81-2 (the lead's decision): every run records its simulated and observed FCP and LCP, its LCP element and how many
+// script evaluations Lantern's LCP estimate counted; a breach names that cause and never drops or discounts a run.
+test("a lab run without its simulated and observed FCP and LCP or Lantern's script count fails the summary (L81-2)", () => {
+  const pages = [...LAB_PAGES];
+  const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
+  const cases: [string, Record<string, unknown>, string][] = [
+    ["no simulated FCP", { fcp: null }, "no FCP or LCP (simulated and observed)"],
+    ["no observed FCP", { observedFcp: undefined }, "no FCP or LCP (simulated and observed)"],
+    ["no observed LCP", { observedLcp: Number.NaN }, "no FCP or LCP (simulated and observed)"],
+    ["no Lantern script count", { lanternLcpScripts: null }, "no count of the script evaluations Lantern's LCP counted"],
+    ["a negative count", { lanternLcpScripts: -1 }, "no count of the script evaluations Lantern's LCP counted"],
+    ["a fractional count", { lanternLcpScripts: 1.5 }, "no count of the script evaluations Lantern's LCP counted"],
+  ];
+  for (const [label, change, problem] of cases) {
+    const results = labResults(pages).map((result) => (result.page === "/modules" && result.preset === "desktop"
+      ? { ...result, runs: [labRun(), labRun(), labRun(change), labRun(), labRun()] } : result));
+    assert.deepEqual(summarizeLighthouse(results, { pages, thresholds, metrics: true }).failures, [`/modules (desktop): run 3: ${problem}`], label);
+    assert.equal(summarizeLighthouse(results, { pages, thresholds, metrics: false }).ok, true, label);
+  }
+  // A count of zero is a count.
+  const none = labResults(pages).map((result) => ({ ...result, runs: result.runs.map(() => labRun({ lanternLcpScripts: 0 })) }));
+  assert.equal(summarizeLighthouse(none, { pages, thresholds, metrics: true }).ok, true);
+});
+
+test("an LCP breach names the runs whose Lantern LCP counted a script evaluation before the observed LCP, and the median keeps every run (L81-2)", () => {
+  const pages = [...LAB_PAGES];
+  const thresholds = Object.fromEntries(pages.map((page) => [page, { performance: null, accessibility: 0.95 }]));
+  const cell = (runs: Record<string, unknown>[]) => labResults(pages).map((result) => (result.page === "/account" && result.preset === "mobile"
+    ? { ...result, runs: runs.map((run) => labRun(run)) } : result));
+  const counted = summarizeLighthouse(cell([{ lcp: 2510, lanternLcpScripts: 3 }, { lcp: 2600, lanternLcpScripts: 4 }, { lcp: 760, lanternLcpScripts: 0 },
+    { lcp: 2700, lanternLcpScripts: 2 }, { lcp: 770, lanternLcpScripts: 0 }]), { pages, thresholds, metrics: true });
+  assert.deepEqual(counted.failures, ["/account (mobile): lcp: median 2510ms is not below 2500ms; Lantern's LCP counted a script "
+    + "evaluation that started before the observed LCP in runs 1, 2 and 4 of 5"]);
+  const summary = counted.pages.find((page: { page: string; preset: string }) => page.page === "/account" && page.preset === "mobile");
+  assert.equal(summary?.metrics?.lcp?.median, 2510);
+  assert.deepEqual(summary?.runs.map((run: { lanternLcpScripts: number }) => run.lanternLcpScripts), [3, 4, 0, 2, 0]);
+  const plain = summarizeLighthouse(cell([{ lcp: 2510 }, { lcp: 2600 }, { lcp: 760 }, { lcp: 2700 }, { lcp: 770 }]), { pages, thresholds, metrics: true });
+  assert.deepEqual(plain.failures, ["/account (mobile): lcp: median 2510ms is not below 2500ms; Lantern's LCP counted no script evaluation "
+    + "before the observed LCP in any of the 5 runs"]);
+  const one = summarizeLighthouse(cell([{ lcp: 2510, lanternLcpScripts: 1 }, { lcp: 2600 }, { lcp: 760 }, { lcp: 2700 }, { lcp: 770 }]), { pages, thresholds, metrics: true });
+  assert.match(one.failures[0], /in run 1 of 5$/);
+  // Within the bound, nothing is said about Lantern, however many runs counted scripts.
+  assert.equal(summarizeLighthouse(cell([{ lcp: 2600, lanternLcpScripts: 5 }, { lcp: 2700, lanternLcpScripts: 5 }, {}, {}, {}]),
+    { pages, thresholds, metrics: true }).ok, true);
+});
+
+test("Lantern's LCP graphs are read for the script requests whose evaluation they count, by Lantern's own node types (L81-2)", () => {
+  const network = (url: string, resourceType = "Script") => ({ type: "network", request: { url, resourceType } });
+  const cpu = (...urls: string[]) => ({ type: "cpu", getEvaluateScriptURLs: () => new Set(urls) });
+  const graph = (...nodes: unknown[]) => ({ traverse: (visit: (node: unknown) => void) => nodes.forEach(visit) });
+  const page = "http://localhost:3000/account";
+  const [a, b] = ["http://localhost:3000/_next/static/chunks/a.js", "http://localhost:3000/_next/static/chunks/b.js"];
+  // The document's inline scripts are no script request, so a graph with only them counts none.
+  assert.deepEqual(lanternScriptEvaluations([graph(network(page, "Document"), cpu(page))]), []);
+  // A script request whose evaluation is not in the graph is not counted, nor an evaluation without its request.
+  assert.deepEqual(lanternScriptEvaluations([graph(network(a), cpu(page))]), []);
+  assert.deepEqual(lanternScriptEvaluations([graph(cpu(a)), graph(network(a))]), []);
+  // Each script once across the optimistic and the pessimistic graph.
+  assert.deepEqual(lanternScriptEvaluations([graph(network(a), network(b), cpu(a, page)), graph(network(a), cpu(a), network(b), cpu(b))]), [a, b]);
+  // Without the graphs there is no count, never a zero.
+  assert.equal(lanternScriptEvaluations(null), null);
+  assert.equal(lanternScriptEvaluations([graph(network(a), cpu(a)), null]), null);
+});
+
+test("the Lighthouse runner counts each run's script evaluations in Lantern's own LCP graphs and prints its FCP and LCP (L81-2)", () => {
+  const source = scriptSource("run-lighthouse-audit.mjs");
+  assert.match(source, /^import \{ Audit \} from "lighthouse\/core\/audits\/audit\.js";$/m);
+  assert.match(source, /^import \{ LanternLargestContentfulPaint \} from "lighthouse\/core\/computed\/metrics\/lantern-largest-contentful-paint\.js";$/m);
+  assert.match(source, /const context = \{ computedCache: new Map\(\), settings: artifacts\.settings \};\n {4}const lantern = await LanternLargestContentfulPaint\.request\(Audit\.makeMetricComputationDataInput\(artifacts, context\), context\);\n {4}return lanternScriptEvaluations\(\[lantern\.optimisticGraph, lantern\.pessimisticGraph\]\)\?\.length \?\? null;/);
+  assert.match(source, /lanternLcpScripts: await lanternLcpScripts\(result\.artifacts\),/);
+  assert.match(source, /FCP \$\{wholeMs\(run\.fcp\)\} \(observed \$\{wholeMs\(run\.observedFcp\)\}\) LCP \$\{wholeMs\(run\.lcp\)\} \(observed \$\{wholeMs\(run\.observedLcp\)\}\)/);
+  assert.match(source, /Lantern LCP script evaluations \$\{run\.lanternLcpScripts\}/);
 });
 
 test("the flow runner keeps each run's benchmark index and records that its timespans run unthrottled", () => {

@@ -28,8 +28,8 @@ import {
   judgeFlow,
   parseAuditArgs,
   PRESETS,
+  FLOW_RUNS,
   recordHeader,
-  RUNS,
   sourceDigestOfCheckout,
   writeReport,
 } from "./audit-lib.mjs";
@@ -123,7 +123,7 @@ async function main() {
   const runs = [];
   try {
     for (const preset of PRESETS) {
-      for (let run = 0; run < RUNS; run += 1) {
+      for (let run = 0; run < FLOW_RUNS; run += 1) {
         const once = await runFlowOnce(launched.browser, options, preset, run);
         runs.push({ preset, run: run + 1, ...once });
         console.log(`${preset} run ${run + 1}: benchmarkIndex ${once.benchmarkIndex}; INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
@@ -158,7 +158,7 @@ async function main() {
       notAudited: NOT_AUDITED,
     }),
     route: FLOW_ROUTE,
-    runs: RUNS,
+    runs: FLOW_RUNS,
     presets: [...PRESETS],
     inpBelow: FLOW_INP_BELOW,
     budgetNote: "PD-107 lab bound, provisional (D-06). A lab INP is never AC-11-1 evidence.",
