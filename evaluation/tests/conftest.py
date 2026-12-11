@@ -18,11 +18,14 @@ for path in (REPO_ROOT, REPO_ROOT / "apps" / "api", REPO_ROOT / "apps" / "api" /
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("ENVIRONMENT", "development")
 
+import advisory_guard  # noqa: E402
 import network_guard  # noqa: E402
 import scan_guard  # noqa: E402
 
 # No test touches the network (Phase 5 spec 13.2); install() is idempotent when apps/api/tests' conftest ran first.
 network_guard.install()
+# No test reaches orjson.dumps or orjson.loads (P2-12-D-46); idempotent too.
+advisory_guard.install()
 # No test repeats CI's whole-tree research-log scan (spec 8.3); idempotent too.
 scan_guard.install(REPO_ROOT)
 
@@ -34,6 +37,17 @@ def _no_network_attempt_in_evaluation_tests():
     blocked = network_guard.take_blocked()
     if blocked:
         pytest.fail(f"a test tried to touch the network: {blocked[:3]}")
+
+
+@pytest.fixture(autouse=True)
+def _no_excepted_advisory_reached_in_evaluation_tests():
+    """Fails the test that reached orjson.dumps or orjson.loads (P2-12-D-46), even when the code under test caught the
+    refusal; apps/api/tests' fixture of the same purpose does not reach this directory."""
+    advisory_guard.take_reached()
+    yield
+    reached = advisory_guard.take_reached()
+    if reached:
+        pytest.fail(f"a test reached the code of an excepted advisory: {reached[:3]}")
 
 
 @pytest.fixture(autouse=True)

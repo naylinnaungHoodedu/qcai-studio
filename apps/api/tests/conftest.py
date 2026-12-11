@@ -9,11 +9,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 
 
+import advisory_guard
 import network_guard
 import scan_guard
 
 # No test touches the network (Phase 5 spec 13.2): installed before the application is imported.
 network_guard.install()
+# No test reaches orjson.dumps or orjson.loads (P2-12-D-46): installed before the application is imported.
+advisory_guard.install()
 # No test repeats CI's whole-tree research-log scan (Phase 10 spec 8.3).
 scan_guard.install(Path(__file__).resolve().parents[3])
 
@@ -55,6 +58,17 @@ def _no_network_attempt():
     blocked = network_guard.take_blocked()
     if blocked:
         pytest.fail(f"a test tried to touch the network: {blocked[:3]}")
+
+
+@pytest.fixture(autouse=True)
+def _no_excepted_advisory_reached():
+    """Fails the test that reached orjson.dumps or orjson.loads (P2-12-D-46), even when the code under test caught the
+    refusal: the pip-audit exception for orjson 3.13.0 holds only while no tested path calls it."""
+    advisory_guard.take_reached()
+    yield
+    reached = advisory_guard.take_reached()
+    if reached:
+        pytest.fail(f"a test reached the code of an excepted advisory: {reached[:3]}")
 
 
 @pytest.fixture(autouse=True)

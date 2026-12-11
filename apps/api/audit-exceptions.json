@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "about": "Advisories the pip-audit steps of api-and-evaluation ignore (P2-12-D-46). Each entry names one advisory of one pinned package version with no fixed release, why no API path reaches the affected code, and the guard that keeps that true. scripts/check_audit_exceptions.py --check fails when an entry expires, when its package is no longer pinned at its version in apps/api/requirements.lock, when an entry outlives its maximum window, when the reachability record stops forbidding the package itself, when a forbidden import appears, or when the --ignore-vuln flags in .github/workflows/ci.yml differ from the entries. An exception is renewed only by a new dated record, never by editing the expiry alone.",
+  "max_window_days": 14,
+  "exceptions": [
+    {
+      "id": "PYSEC-2026-4403",
+      "aliases": ["CVE-2026-111182", "GHSA-8w9h-qcf8-jg86"],
+      "package": "orjson",
+      "version": "3.13.0",
+      "affects": "orjson.loads: key-cache hash collision assigns a value to the wrong field",
+      "recorded": "2026-12-10",
+      "expires": "2026-12-24"
+    },
+    {
+      "id": "PYSEC-2026-4404",
+      "aliases": ["CVE-2026-111186", "GHSA-gxwc-9pfr-x84p"],
+      "package": "orjson",
+      "version": "3.13.0",
+      "affects": "orjson.dumps: compact list or tuple serialization overflows the output buffer",
+      "recorded": "2026-12-10",
+      "expires": "2026-12-24"
+    },
+    {
+      "id": "PYSEC-2026-4405",
+      "aliases": ["CVE-2026-111189", "GHSA-xx49-6mph-j9xm"],
+      "package": "orjson",
+      "version": "3.13.0",
+      "affects": "orjson.loads: a released memoryview is read after free",
+      "recorded": "2026-12-10",
+      "expires": "2026-12-24"
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "aliases": ["CVE-2026-120506", "GHSA-x24x-6cph-g679"],
+      "package": "orjson",
+      "version": "3.13.0",
+      "affects": "orjson.dumps: nested arrays write a closing bracket past the output buffer",
+      "recorded": "2026-12-10",
+      "expires": "2026-12-24"
+    }
+  ],
+  "reachability": {
+    "orjson": {
+      "why_installed": "A hard requirement of langgraph-sdk (pinned in requirements.txt, never imported) and of langsmith on CPython (a dependency of langchain-core, which langchain-text-splitters needs). Every orjson release from 2.0.10 to 3.13.0 is affected by PYSEC-2026-4403, so no pin avoids the advisories.",
+      "why_unreached": "The API imports only langchain_text_splitters from the LangChain family. fastapi.responses imports orjson optionally and calls it only inside ORJSONResponse, which the API never uses. langsmith calls orjson only in its tracing client; the API never imports langsmith and no Cloud Run service or job sets a LangSmith or LangChain tracing variable (read by name on 2026-12-10). langgraph-sdk is never imported.",
+      "forbidden_imports": ["orjson"],
+      "forbidden_prefixes": ["langchain", "langgraph", "langsmith"],
+      "allowed_imports": ["langchain_text_splitters"],
+      "forbidden_names": ["ORJSONResponse"],
+      "runtime_guard": "apps/api/tests/advisory_guard.py makes orjson.dumps and orjson.loads raise, rebinding any copy a module or pytest plugin took before it was installed, and the autouse fixtures of apps/api/tests and evaluation/tests fail any test that reaches them. test_audit_exceptions.py also imports the application and every worker module in a clean interpreter and requires that no langsmith, langgraph or LangChain module other than langchain_text_splitters and its langchain_core dependency is loaded."
+    }
+  }
+}
