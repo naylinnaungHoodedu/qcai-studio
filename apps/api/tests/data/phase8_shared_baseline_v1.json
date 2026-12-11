@@ -2816,7 +2816,8 @@
       "_fresh_v3_stop_and_no_backdated_shared_items": "0711e0d44ca40c4c65590ec1776464e488e8711363a4596e34969dcb2f687538",
       "fresh_database_url": "48f0a4bbc8a7ad61d17f53a11f6ed48aa749124ca1708a3c22b6cfb1b22d64a0",
       "pytest_configure": "a2be5edcb22ecc34ab4d49934879dc1e6516367c5a9931bc5115c1b210761e7f",
-      "_no_excepted_advisory_reached": "9d890b624960e7bc64c1b0e0b91594f592cd4971cebd8d546c4bb8e642f27e12"
+      "_no_excepted_advisory_reached": "00e9a308ade07fd5107f24abfdb025c2f7b2793e9b7a46b0960a78e40519763d",
+      "pytest_sessionfinish": "d8ca0e0c91b432234df5bb5c3ece065071da2c5a0b4298e18956d0f434bed671"
     },
     "ranking_fakes.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -3532,7 +3533,8 @@
       "REPO_ROOT": "1040065b1ae3274d3319311f9f2704f4a6d6fba3441d46ffe50248e82808a99c",
       "_no_network_attempt_in_evaluation_tests": "eb5143b86bd3a7ac506fb1e51ecc0da7063614218556f8bff1965eda0bcd4335",
       "_the_run_day_is_the_synthetic_specs_day": "c1e5e74df7943bee5874b4898dbe0eb49f936821c769a524a2a8fd55018702d4",
-      "_no_excepted_advisory_reached_in_evaluation_tests": "90dc1493c99f912dcf5ce51185fbec8bc2fee2ed528490c05767e28e66a9ad98"
+      "_no_excepted_advisory_reached_in_evaluation_tests": "ce537f25105d17380e211deea59c7ae44f0d153eff9e86d3535dfba72642636b",
+      "pytest_sessionfinish": "0f9fdc22f74f4edad2f7657659684c924d4a37d5d560f6affcb5376a64457168"
     },
     "evaluation/tests/test_ablation_arms.py": {
       "raw": "c2976c843e3f623660be3f6b57cdf99383405dab7a10d448df363f303a6da2d5",
@@ -6296,7 +6298,8 @@
       "_guard": "3cdc94894c8998d827bb7ff3e7fc03941ece7a144f68e4cff83835bae0e55f0c",
       "install": "d3687d751bd15b13bcc64ceeb4511fded32b0d2439b17fd6d5d6314b8e808dd3",
       "original": "fad631f2fd03b300dd9154190b954155d0ede52fb95ae592ea3491c1cc377014",
-      "rebind_loaded": "f68df7414d245ecd00ba090895ab89cb7e2e39165ef4d6859b7751f5f14d9463"
+      "rebind_loaded": "f68df7414d245ecd00ba090895ab89cb7e2e39165ef4d6859b7751f5f14d9463",
+      "pending_failure": "5ba6617e02b9e3a0e7c10ece2681eaaa1325318a0b8fcee373b8f85155d629ba"
     },
     "test_audit_exceptions.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6309,8 +6312,7 @@
       "RECORDED": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
       "EXPIRES": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
       "test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks": "f98c4a455281eb47cf5d3e3c5215a97a875a32175f095feb6571c3fe601e6598",
-      "test_the_repository_passes_inside_the_window": "ce88ba099d1424c1c3e9a3b68679124d1fe6f4aa15d9fd84b81d65eb1afcfe48",
-      "test_the_repository_fails_the_day_after_expiry": "21f69c6fdbe5a31e2c3c91f639ff76db62a7e08d848b671a2d4dde231e9d567a",
+      "test_the_repository_passes_inside_the_window": "9a6edbbc0220801321620dd7f068dbbe5f763aebcbf0859a04af1c2d74f09dd3",
       "_entries": "c498469eab598671ebc77431d7a14c8465fbfa04c39b5be43a5a53edc96f06a4",
       "test_entry_controls": "f2eb6e5303b800794203d17893aa3c621bc145c0c4956db687c145f16f426945",
       "_tree": "defa5059cca992fa0d5631a10b751614b7f32367797d15ea582a8c80c82697e5",
@@ -6324,7 +6326,16 @@
       "test_a_late_from_import_gets_the_guard": "c7fba0b18a4bd49a10bf992bc7815f1ed5234cbc4aaa23952a3ef16eb3375cee",
       "test_fastapi_orjson_response_is_guarded_and_the_app_does_not_use_it": "c7457316976efecf4cdc15bc597d5d4caa478c2d3119134095d827b631ac0aa0",
       "test_copies_taken_before_install_are_rebound": "fe8b173d0c7df04440b611319f04b3339df620d2f66e291ce17293d9917d14ae",
-      "test_the_application_and_its_workers_load_no_langsmith_or_langgraph": "56c82b9aa13dd6d0b36cf5b07711c248bd7c3c5d497da454dae33f39ebd31639"
+      "LAST_DAY": "d46bfb937ae45e08e3d36b845d865f7673b5b40d9e7592b46e6970f0113cf107",
+      "test_the_window_holds_exactly_fourteen_utc_dates": "6e12b24ffe9ddc89f5bc25424d7cd132ddb858b6d808f2eceb2831d72727b988",
+      "test_the_repository_fails_from_the_expiry_date": "9ca11fab886a7f2cd3989f1ae6782a5ac6315b3ce4632aacf4ea75fd3e87cd9b",
+      "test_pending_failure_reports_what_was_recorded_and_clears_it": "a7cf8b391ba021dd9cd9bc71fb499bee22b32974d894966c7b4acda2993cb46f",
+      "ENTRY_POINT_PROBE": "6a84e02d891ce04fb1c0c21a88095694b1ea82e7dad6fc2000ec9a63c0224215",
+      "_run_entry_point_probe": "68f7996f45a26c6117931981b39166e036fe5e591681792bab6e2cae58c2683a",
+      "test_the_application_and_its_jobs_reach_no_orjson_from_start_up": "47d0b021f560bb103b7e72ab1a9387dab76d736c142d4644f2bdbb192fef23ba",
+      "test_the_entry_point_probe_counts_a_start_up_call": "cd6ef705bedf99ac950f02eec1afcd1278174629359fd6e05af2bfd20e32e9f4",
+      "PLANTING_PLUGIN": "2f15ce06bb69972bd85f37d3411798e506b461da478d82bb24ab6c3cf9e8d3f0",
+      "test_a_call_outside_any_test_fails_the_run": "a0ec9ea949bdea1719dabbcf15ff5b0894a582d63db731d68861eb099e38564b"
     }
   },
   "removed_on_main": [],

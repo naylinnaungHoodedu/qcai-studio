@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Advisories the pip-audit steps of api-and-evaluation ignore (P2-12-D-46). Each entry names one advisory of one pinned package version with no fixed release, why no API path reaches the affected code, and the guard that keeps that true. scripts/check_audit_exceptions.py --check fails when an entry expires, when its package is no longer pinned at its version in apps/api/requirements.lock, when an entry outlives its maximum window, when the reachability record stops forbidding the package itself, when a forbidden import appears, or when the --ignore-vuln flags in .github/workflows/ci.yml differ from the entries. An exception is renewed only by a new dated record, never by editing the expiry alone.",
+  "about": "Advisories the pip-audit steps of api-and-evaluation ignore (P2-12-D-46). Each entry names one advisory of one pinned package version with no fixed release, why no API path reaches the affected code, and the guard that keeps that true. scripts/check_audit_exceptions.py --check fails when an entry expires (\"expires\" is exclusive: the grant ends at 00:00 UTC on that date), when its package is no longer pinned at its version in apps/api/requirements.lock, when an entry outlives its maximum window, when the reachability record stops forbidding the package itself, when a forbidden import appears, or when the --ignore-vuln flags in .github/workflows/ci.yml differ from the entries. An exception is renewed only by a new dated record, never by editing the expiry alone.",
   "max_window_days": 14,
   "exceptions": [
     {
@@ -43,7 +43,7 @@
   "reachability": {
     "orjson": {
       "why_installed": "A hard requirement of langgraph-sdk (pinned in requirements.txt, never imported) and of langsmith on CPython (a dependency of langchain-core, which langchain-text-splitters needs). Every orjson release from 2.0.10 to 3.13.0 is affected by PYSEC-2026-4403, so no pin avoids the advisories.",
-      "why_unreached": "The API imports only langchain_text_splitters from the LangChain family. fastapi.responses imports orjson optionally and calls it only inside ORJSONResponse, which the API never uses. langsmith calls orjson only in its tracing client; the API never imports langsmith and no Cloud Run service or job sets a LangSmith or LangChain tracing variable (read by name on 2026-12-10). langgraph-sdk is never imported.",
+      "why_unreached": "The API imports only langchain_text_splitters from the LangChain family. fastapi.responses imports orjson optionally and calls it only inside ORJSONResponse, which the API never uses. langsmith calls orjson from its client through its shared JSON encoder: in tracing, and also in dataset and example operations. The API and its jobs never import langsmith (the import scan; a clean-interpreter run of the application, /health, the text splitter and the retention and ledger jobs loads no langsmith module and records no orjson call), so none of those paths is reached. That no Cloud Run service or job sets a LangSmith or LangChain tracing variable (read by name on 2026-12-10) is one further piece of evidence, not the argument. langgraph-sdk is never imported.",
       "forbidden_imports": ["orjson"],
       "forbidden_prefixes": ["langchain", "langgraph", "langsmith"],
       "allowed_imports": ["langchain_text_splitters"],

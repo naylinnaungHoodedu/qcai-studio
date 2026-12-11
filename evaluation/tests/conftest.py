@@ -42,12 +42,23 @@ def _no_network_attempt_in_evaluation_tests():
 @pytest.fixture(autouse=True)
 def _no_excepted_advisory_reached_in_evaluation_tests():
     """Fails the test that reached orjson.dumps or orjson.loads (P2-12-D-46), even when the code under test caught the
-    refusal; apps/api/tests' fixture of the same purpose does not reach this directory."""
-    advisory_guard.take_reached()
+    refusal; apps/api/tests' fixture of the same purpose does not reach this directory. A call recorded before the test
+    (collection, start-up, an earlier teardown) fails its setup (R82-01)."""
+    failure = advisory_guard.pending_failure("before this test (collection, start-up or an earlier teardown)")
+    if failure:
+        pytest.fail(failure)
     yield
-    reached = advisory_guard.take_reached()
-    if reached:
-        pytest.fail(f"a test reached the code of an excepted advisory: {reached[:3]}")
+    failure = advisory_guard.pending_failure("by this test")
+    if failure:
+        pytest.fail(failure)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A call recorded after the last test's fixture fails the run (R82-01); apps/api/tests has the same hook."""
+    failure = advisory_guard.pending_failure("after the last test")
+    if failure:
+        session.config.get_terminal_writer().line(failure, red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)

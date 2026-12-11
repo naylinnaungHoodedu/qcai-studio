@@ -4,13 +4,16 @@ The pip-audit steps ignore four orjson 3.13.0 advisories (PYSEC-2026-4403 to PYS
 orjson.dumps) because no API path calls orjson. That argument has two halves: scripts/check_audit_exceptions.py shows
 that no module of the API image or the scripts imports orjson, langsmith, langgraph_sdk, langgraph, langchain or
 langchain_openai, or names ORJSONResponse; this guard shows that nothing the suite exercises calls orjson indirectly
-(fastapi.responses imports it optionally, langsmith's tracing client and langgraph-sdk call it).
+(fastapi.responses imports it optionally; langsmith's client, through its shared JSON encoder, and langgraph-sdk call
+it).
 
 Both conftest.py files (apps/api/tests and evaluation/tests) install this before the application is imported, so every
 later `from orjson import dumps` and every `orjson.dumps(...)` attribute call gets the guard, and install() rebinds the
 copies that modules loaded earlier (pytest plugins included) already hold. A call is recorded and raises
 AdvisoryReached, and each conftest's autouse fixture fails the test that made it, even when the code under test caught
-the exception. With orjson not installed the guard does nothing.
+the exception. A call recorded outside a test (collection, application start-up in a conftest, a teardown, the end of
+the session) fails the next test's setup or the session itself; nothing recorded is ever discarded unreported. With
+orjson not installed the guard does nothing.
 """
 
 from __future__ import annotations
@@ -35,6 +38,18 @@ def take_reached() -> list[str]:
         taken = list(_reached)
         _reached.clear()
     return taken
+
+
+def pending_failure(when: str) -> str | None:
+    """Take the recorded calls and return the failure message for them, or None when there were none.
+
+    The fixtures call this on entry as well as at teardown, and the session hook at its end, so a call recorded during
+    collection, while a conftest imports and initializes the application, in a fixture's teardown or after the last
+    test is reported instead of discarded (R82-01)."""
+    reached = take_reached()
+    if not reached:
+        return None
+    return f"the code of an excepted advisory (P2-12-D-46) was reached {when}: {reached[:3]}"
 
 
 def _guard(name: str):

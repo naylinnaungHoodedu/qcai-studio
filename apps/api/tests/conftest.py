@@ -63,12 +63,24 @@ def _no_network_attempt():
 @pytest.fixture(autouse=True)
 def _no_excepted_advisory_reached():
     """Fails the test that reached orjson.dumps or orjson.loads (P2-12-D-46), even when the code under test caught the
-    refusal: the pip-audit exception for orjson 3.13.0 holds only while no tested path calls it."""
-    advisory_guard.take_reached()
+    refusal: the pip-audit exception for orjson 3.13.0 holds only while no tested path calls it. A call recorded before
+    the test (collection, this conftest's application start-up, an earlier teardown) fails its setup (R82-01)."""
+    failure = advisory_guard.pending_failure("before this test (collection, start-up or an earlier teardown)")
+    if failure:
+        pytest.fail(failure)
     yield
-    reached = advisory_guard.take_reached()
-    if reached:
-        pytest.fail(f"a test reached the code of an excepted advisory: {reached[:3]}")
+    failure = advisory_guard.pending_failure("by this test")
+    if failure:
+        pytest.fail(failure)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A call recorded after the last test's fixture (a session fixture's teardown, a later plugin hook) fails the run
+    (R82-01)."""
+    failure = advisory_guard.pending_failure("after the last test")
+    if failure:
+        session.config.get_terminal_writer().line(failure, red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)

@@ -45,14 +45,23 @@ def test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks():
     assert record["forbidden_names"] == ["ORJSONResponse"]
 
 
-@pytest.mark.parametrize("today", [RECORDED, date(2026, 12, 17), EXPIRES])
+LAST_DAY = date(2026, 12, 23)  # "expires" is exclusive: the grant ends at 00:00 UTC on December 24 (R82-02)
+
+
+@pytest.mark.parametrize("today", [RECORDED, date(2026, 12, 17), LAST_DAY])
 def test_the_repository_passes_inside_the_window(today):
     assert checker.check(today) == []
 
 
-def test_the_repository_fails_the_day_after_expiry():
-    problems = checker.check(date(2026, 12, 25))
-    assert problems == [f"{name}: expired on {EXPIRES} (today 2026-12-25); re-record it or remove it" for name in IDS]
+def test_the_window_holds_exactly_fourteen_utc_dates():
+    accepted = [day for day in (date(2026, 12, 9 + offset) for offset in range(17)) if checker.check(day) == []]
+    assert accepted[0] == RECORDED and accepted[-1] == LAST_DAY and len(accepted) == 14
+
+
+@pytest.mark.parametrize("today", [EXPIRES, date(2026, 12, 25)])
+def test_the_repository_fails_from_the_expiry_date(today):
+    problems = checker.check(today)
+    assert problems == [f"{name}: expired on {EXPIRES} (today {today}); re-record it or remove it" for name in IDS]
 
 
 def _entries(change) -> list[str]:
@@ -317,29 +326,124 @@ def test_fastapi_orjson_response_is_guarded_and_the_app_does_not_use_it():
     assert ORJSONResponse not in classes and len(classes) > 10
 
 
-def test_the_application_and_its_workers_load_no_langsmith_or_langgraph():
-    # The runtime half of the import scan: a clean interpreter (no pytest plugin, no conftest) imports the application
-    # and every worker module, including the lazily resolved names the static scan cannot follow, and reports what it
-    # loaded. orjson itself is loaded (fastapi.responses imports it optionally); langsmith, which would call it from its
-    # tracing client, and every LangGraph or LangChain module other than the text splitter and its langchain_core
-    # dependency must not be.
+def test_pending_failure_reports_what_was_recorded_and_clears_it():
+    assert advisory_guard.pending_failure("anywhere") is None
+    with pytest.raises(advisory_guard.AdvisoryReached):
+        orjson.dumps([1])
+    assert advisory_guard.pending_failure("at start-up") == (
+        "the code of an excepted advisory (P2-12-D-46) was reached at start-up: ['orjson.dumps']")
+    assert advisory_guard.pending_failure("again") is None
+
+
+# A clean interpreter (no pytest plugin, no conftest) installs the network guard and the advisory guard before the first
+# application import, imports the application and every worker module (including the lazily resolved names the static
+# scan cannot follow), starts the application, serves /health, splits text with the only LangChain package the
+# application uses, and runs the retention job and the ledger verification job on a scratch SQLite database. It reports
+# the calls the guard recorded over all of that and the top-level modules loaded. QCAI_PROBE_PLANT=1 makes one call
+# during start-up, the control that a start-up call is counted (R82-01).
+ENTRY_POINT_PROBE = """
+import importlib, json, os, pkgutil, sys
+sys.path.insert(0, os.environ["QCAI_PROBE_GUARDS"])
+import network_guard, advisory_guard
+network_guard.install()
+advisory_guard.install()
+import app.main, app.workers
+if os.environ.get("QCAI_PROBE_PLANT") == "1":
+    import orjson
+    try:
+        orjson.dumps({"planted": True})
+    except advisory_guard.AdvisoryReached:
+        pass
+for info in pkgutil.iter_modules(app.workers.__path__):
+    importlib.import_module("app.workers." + info.name)
+app.main._initialize_database()
+from fastapi.testclient import TestClient
+with TestClient(app.main.app) as client:
+    health = client.get("/health").status_code
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+chunks = RecursiveCharacterTextSplitter(chunk_size=60, chunk_overlap=0).split_text("Synthetic probe text. " * 12)
+from app.workers import response_ledger, retention
+statuses = [retention.main(), response_ledger.main(["--coverage-since", "2026-01-01T00:00:00+00:00",
+                                                    "--coverage-horizon-s", "0"])]
+print(json.dumps({"health": health, "chunks": len(chunks), "statuses": statuses,
+                  "reached": advisory_guard.take_reached(), "blocked": network_guard.take_blocked(),
+                  "modules": sorted({name.split(".")[0] for name in sys.modules})}))
+"""
+
+
+def _run_entry_point_probe(tmp_path: Path, plant: bool) -> dict:
     import os
     import subprocess
 
-    probe = (
-        "import importlib, pkgutil, sys\n"
-        "import app.main, app.workers\n"
-        "for info in pkgutil.iter_modules(app.workers.__path__):\n"
-        "    importlib.import_module('app.workers.' + info.name)\n"
-        "print(' '.join(sorted({name.split('.')[0] for name in sys.modules})))\n"
-    )
     environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("LANGSMITH", "LANGCHAIN", "OPENAI", "ANTHROPIC", "PINECONE"))}
-    environment.update(DATABASE_URL="sqlite:///:memory:", ENVIRONMENT="development", PYTHONDONTWRITEBYTECODE="1")
-    result = subprocess.run([sys.executable, "-B", "-c", probe], cwd=REPO_ROOT / "apps" / "api", env=environment,
-                            capture_output=True, text=True, timeout=300)
+                   if not key.startswith(("LANGSMITH", "LANGCHAIN", "OPENAI", "ANTHROPIC", "PINECONE", "TEST_DATABASE"))}
+    environment.update(DATABASE_URL=f"sqlite:///{(tmp_path / 'probe.db').as_posix()}", ENVIRONMENT="development",
+                       PYTHONDONTWRITEBYTECODE="1", QCAI_PROBE_GUARDS=str(Path(__file__).resolve().parent),
+                       QCAI_PROBE_PLANT="1" if plant else "0")
+    result = subprocess.run([sys.executable, "-B", "-c", ENTRY_POINT_PROBE], cwd=REPO_ROOT / "apps" / "api",
+                            env=environment, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr[-2000:]
-    loaded = set(result.stdout.split())
-    assert "app" in loaded and "langchain_text_splitters" in loaded
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def test_the_application_and_its_jobs_reach_no_orjson_from_start_up(tmp_path):
+    report = _run_entry_point_probe(tmp_path, plant=False)
+    assert (report["health"], report["statuses"], report["blocked"]) == (200, [0, 0], [])
+    assert report["chunks"] > 1
+    assert report["reached"] == []  # nothing from the first application import to the last job
+    loaded = set(report["modules"])
+    assert "app" in loaded and "langchain_text_splitters" in loaded and "orjson" in loaded
     family = {name for name in loaded if name.startswith(("langchain", "langgraph", "langsmith"))}
     assert family <= {"langchain_text_splitters", "langchain_core"}, family
+
+
+def test_the_entry_point_probe_counts_a_start_up_call(tmp_path):
+    report = _run_entry_point_probe(tmp_path, plant=True)
+    assert report["reached"] == ["orjson.dumps"] and report["statuses"] == [0, 0]
+
+
+# Nested pytest runs of one cheap test of this module, under the real conftest, with a plugin that makes one orjson
+# call at a point no test fixture covers: after collection (the next test's setup must fail) or after the last test's
+# teardown (the session must fail). The control that the fixtures and the session hook no longer discard a call
+# recorded outside a test (R82-01).
+PLANTING_PLUGIN = """
+import sys
+
+def _plant():
+    import orjson
+    try:
+        orjson.dumps({"planted": True})
+    except sys.modules["advisory_guard"].AdvisoryReached:
+        pass
+
+def pytest_collection_finish(session):
+    if "{when}" == "collection":
+        _plant()
+
+def pytest_runtest_logfinish(nodeid, location):
+    if "{when}" == "end":
+        _plant()
+"""
+
+
+@pytest.mark.parametrize(("when", "message"), [
+    ("collection", "was reached before this test (collection, start-up or an earlier teardown)"),
+    ("end", "was reached after the last test"),
+])
+def test_a_call_outside_any_test_fails_the_run(tmp_path, when, message):
+    import os
+    import subprocess
+
+    (tmp_path / "qcai_planting_plugin.py").write_text(PLANTING_PLUGIN.replace("{when}", when), encoding="utf-8")
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("LANGSMITH", "LANGCHAIN", "TEST_DATABASE", "PYTEST_ADDOPTS"))}
+    environment.update(PYTHONPATH=os.pathsep.join(filter(None, [str(tmp_path), environment.get("PYTHONPATH")])),
+                       PYTHONDONTWRITEBYTECODE="1")
+    target = (f"{Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()}"
+              "::test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks")
+    result = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                             "-p", "qcai_planting_plugin", target], cwd=REPO_ROOT, env=environment,
+                            capture_output=True, text=True, timeout=600)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output[-3000:]
+    assert message in output and "['orjson.dumps']" in output, output[-3000:]

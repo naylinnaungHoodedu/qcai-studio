@@ -3,8 +3,10 @@
 apps/api/audit-exceptions.json lists each advisory that CI's pip-audit steps pass with --ignore-vuln: one advisory of one
 package version with no fixed release, the date it was recorded and the date it expires. This check fails (exit 1) when:
 
-- an entry has expired (the run's UTC date is after its "expires"), or its window from "recorded" to "expires" is longer
-  than "max_window_days" (an exception is renewed only by a new dated record, never by moving the expiry alone);
+- an entry has expired (the run's UTC date is on or after its "expires": the grant runs from 00:00 UTC on "recorded"
+  to 00:00 UTC on "expires", exclusive, so a 14-day window passes on 14 UTC dates), or its window from "recorded" to
+  "expires" is longer than "max_window_days" (an exception is renewed only by a new dated record, never by moving the
+  expiry alone);
 - its package is no longer pinned at its version in apps/api/requirements.lock (the lock moved, so the entry is stale
   and must be removed, or re-recorded against the new version);
 - the package's reachability record does not forbid importing the package itself, or a module of the API image or of
@@ -97,7 +99,7 @@ def entry_problems(document: dict, lock_text: str, today: date) -> list[str]:
                 problems.append(f"{name}: a window of {(expires - recorded).days} days is longer than {window}")
             if recorded > today:
                 problems.append(f"{name}: recorded {recorded}, after today {today}")
-            if today > expires:
+            if today >= expires:  # "expires" is the exclusive end: the grant ends at its 00:00 UTC
                 problems.append(f"{name}: expired on {expires} (today {today}); re-record it or remove it")
         package = re.sub(r"[-_.]+", "-", str(entry["package"])).lower()
         locked = pins.get(package)
