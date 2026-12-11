@@ -109,6 +109,12 @@ class RollbackRefused(Exception):
     """The target cannot be rolled back to; the message says why."""
 
 
+class SnapshotUnavailable(Exception):
+    """manifest_snapshot could not create or write its private copy (R79-04). The message is the error's type only: the
+    OS text names the absolute temporary path, so each caller words its own refusal from the input's file name and this
+    type, and the OS error is not chained."""
+
+
 def load_records(directory: Path) -> list[tuple[str, dict]]:
     """The committed deployment records, oldest first: file names are the recorded UTC time, `<second>Z.json` or, since
     SC-11E-53, `<second>Z_<microseconds>_<sequence>.json`, and sort in recorded order."""
@@ -422,10 +428,21 @@ def manifest_snapshot(source: bytes, name: str):
     tempfile.TemporaryDirectory (prefix SNAPSHOT_PREFIX) that is removed when the block ends, whatever it raises. Every
     later read (corpus governance, a raw read, stage_media.check) reads the copy, never the source path again, so they
     all see the same bytes whatever happens to that path meanwhile. The one snapshot of the planner (read_target_manifest)
-    and of PD-123's tools (stage_assets.read_once)."""
-    with tempfile.TemporaryDirectory(prefix=SNAPSHOT_PREFIX) as folder:
-        snapshot = Path(folder) / (name or "manifest.json")
-        snapshot.write_bytes(source)
+    and of PD-123's tools (stage_assets.read_once).
+
+    A failure to create the folder or to write the copy (an unwritable or full temporary folder) raises
+    SnapshotUnavailable, naming the error's type only, never the OS text with the temporary path (R79-04); the folder,
+    once created, is still removed. Only the setup is guarded: an OSError raised by the caller's block passes unchanged."""
+    try:
+        folder = tempfile.TemporaryDirectory(prefix=SNAPSHOT_PREFIX)
+    except OSError as error:
+        raise SnapshotUnavailable(type(error).__name__) from None
+    with folder as directory:
+        snapshot = Path(directory) / (name or "manifest.json")
+        try:
+            snapshot.write_bytes(source)
+        except OSError as error:
+            raise SnapshotUnavailable(type(error).__name__) from None
         yield snapshot
 
 
@@ -448,7 +465,11 @@ def read_target_manifest(path: Path) -> dict:
         source = path.read_bytes()
     except OSError as error:  # the type only: the OS text names the absolute local path (L79-9)
         raise RollbackRefused(f"the target manifest ({path.name}) cannot be read ({type(error).__name__})") from error
-    with manifest_snapshot(source, "manifest.json") as snapshot:
+    with contextlib.ExitStack() as snapshots:
+        try:
+            snapshot = snapshots.enter_context(manifest_snapshot(source, "manifest.json"))
+        except SnapshotUnavailable as error:  # R79-04: the file name and the error's type only, never the temporary path
+            raise RollbackRefused(f"the target manifest ({path.name}) cannot be copied to a private snapshot ({error})") from None
         try:
             registry = governed_registry(snapshot)
             corpus_version, approved = registry.corpus_version, registry.approved_items

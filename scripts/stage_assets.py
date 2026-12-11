@@ -119,12 +119,16 @@ def read_once(snapshots: contextlib.ExitStack, path: Path) -> Path:
     (rollback_by_digest.manifest_snapshot, the planner's own, R79-03) that lives until `snapshots` closes. The caller then
     reads only the snapshot, so the withdrawal check, the governed approvals and corpus_version, the withdrawn hashes and
     stage_media.check all see the same bytes, whatever happens to the path meanwhile. Raises InputError, naming the file
-    name and the error's type only."""
+    name and the error's type only, when the path cannot be read (L79-9) or the snapshot cannot be created or written
+    (R79-04: the OS text names the absolute temporary path, so it is never printed)."""
     try:
         source = path.read_bytes()
     except OSError as error:
         raise InputError(f"{path.name} cannot be read ({type(error).__name__})") from error
-    return snapshots.enter_context(rollback_by_digest.manifest_snapshot(source, path.name))
+    try:
+        return snapshots.enter_context(rollback_by_digest.manifest_snapshot(source, path.name))
+    except rollback_by_digest.SnapshotUnavailable as error:
+        raise InputError(f"{path.name} cannot be copied to a private snapshot ({error})") from None
 
 
 def load_manifest(path: Path) -> dict:

@@ -859,6 +859,62 @@ def test_the_rollback_planner_refuses_an_unreadable_target_by_its_name_and_leave
     assert list(snapshots.iterdir()) == []
 
 
+@pytest.mark.parametrize("failure", ["setup", "write"])
+@pytest.mark.parametrize("script", ["rollback_by_digest", "stage_assets", "check_asset_store"])
+def test_a_snapshot_that_cannot_be_made_is_refused_by_the_inputs_name_and_leaves_no_snapshot(media, capsys, monkeypatch,
+                                                                                               script, failure):
+    # R79-04 (Codex's review of c35a565): a valid --manifest is read, then its private snapshot (manifest_snapshot) cannot
+    # be made: the temporary folder cannot be created ("setup": the temporary directory is absent) or the copy cannot be
+    # written ("write": the disk is full). That OSError escaped all three tools as a traceback naming the absolute
+    # temporary path. Each tool now gives its own result for an input it cannot read (L79-9): the planner's refusal (exit
+    # 1), PD-123's tools' input error (exit 2), naming the input's file name and the error's type only; nothing is
+    # printed on stdout, and no snapshot is left behind.
+    rollback = _script("stage_assets").rollback_by_digest
+    snapshots = media.tmp / f"unavailable-snapshots-{script}-{failure}"
+    snapshots.mkdir()
+    attempts = []
+    if failure == "setup":
+        absent = snapshots / "absent"
+        monkeypatch.setattr(tempfile, "tempdir", str(absent))
+        original_mkdtemp = tempfile.mkdtemp
+
+        def counted_mkdtemp(*args, **kwargs):
+            attempts.append("mkdtemp")
+            return original_mkdtemp(*args, **kwargs)
+
+        monkeypatch.setattr(tempfile, "mkdtemp", counted_mkdtemp)
+        hidden = (str(absent), str(snapshots), rollback.SNAPSHOT_PREFIX)
+    else:
+        monkeypatch.setattr(tempfile, "tempdir", str(snapshots))
+        original_write = Path.write_bytes
+
+        def full_disk(self, data):
+            if self.parent.name.startswith(rollback.SNAPSHOT_PREFIX):
+                attempts.append(self.parent)
+                raise OSError(28, "No space left on device", str(self))
+            return original_write(self, data)
+
+        monkeypatch.setattr(Path, "write_bytes", full_disk)
+        hidden = (str(snapshots), rollback.SNAPSHOT_PREFIX, "No space left", "Errno")
+    if script == "rollback_by_digest":
+        code = rollback.main(["--service", "qcai-api", "--records", str(media.records), "--withdrawals", str(media.withdrawals),
+                              "--manifest", str(media.previous), "--project", RECORD_PROJECT, "--region", RECORD_REGION])
+        captured = capsys.readouterr()
+        out, err = captured.out, captured.err
+        expected_code = 1
+        prefix = "Rollback refused: the target manifest (manifest.json) cannot be copied to a private snapshot ("
+    else:
+        code, out, err = _retention(media, capsys, script, media.records)
+        expected_code = 2
+        prefix = f"{script}: manifest.json cannot be copied to a private snapshot ("
+    assert attempts, "the snapshot was never attempted"
+    assert (code, out) == (expected_code, ""), (code, out, err)
+    assert err.startswith(prefix) and err.endswith("Error)\n") and err.count("\n") == 1, err
+    assert err == prefix + ("FileNotFoundError" if failure == "setup" else "OSError") + ")\n", err
+    assert all(text not in err for text in hidden) and str(media.tmp) not in err and "Traceback" not in err, err
+    assert list(snapshots.iterdir()) == []
+
+
 @pytest.mark.parametrize("which", ["current", "previous"])
 @pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
 def test_pd123_tools_read_each_manifest_once(media, capsys, monkeypatch, script, which):
