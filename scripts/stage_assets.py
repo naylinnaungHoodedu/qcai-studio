@@ -114,6 +114,19 @@ def read_listing(path: Path) -> tuple[set[str], set[str]]:
     return buckets, names
 
 
+def read_once(snapshots: contextlib.ExitStack, path: Path) -> Path:
+    """L79-8 (SC-11D-32): the manifest at `path` read once, its bytes copied to a private snapshot of the same file name
+    (rollback_by_digest.manifest_snapshot, the planner's own, R79-03) that lives until `snapshots` closes. The caller then
+    reads only the snapshot, so the withdrawal check, the governed approvals and corpus_version, the withdrawn hashes and
+    stage_media.check all see the same bytes, whatever happens to the path meanwhile. Raises InputError, naming the file
+    name and the error's type only."""
+    try:
+        source = path.read_bytes()
+    except OSError as error:
+        raise InputError(f"{path.name} cannot be read ({type(error).__name__})") from error
+    return snapshots.enter_context(rollback_by_digest.manifest_snapshot(source, path.name))
+
+
 def load_manifest(path: Path) -> dict:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -246,47 +259,52 @@ def _object_url(bucket: str, sha256: str) -> str:
 
 def stage_plan(bucket: str, staging: Path, manifest_path: Path, withdrawals: Path, listing: Path | None,
                previous: Path | None, releases: tuple[Path, str, str] | None = None) -> list[str]:
-    """The plan's lines. `releases` is (records directory, project, region), read with --previous-manifest only."""
-    manifest = load_manifest(manifest_path)
-    entries = load_entries(withdrawals)
-    refuse_withdrawn_approvals(manifest, entries)
-    previous_manifest = load_manifest(previous) if previous else None
-    governed_current, governed_previous, release_lines = bound_manifests(manifest_path, previous, releases)
-    present: set[str] | None = None
-    if listing is not None:
-        buckets, present = read_listing(listing)
-        if buckets - {bucket}:
-            raise InputError("the listing names another bucket than --bucket")
-    with contextlib.redirect_stdout(sys.stderr), governed(manifest_path):  # check prints a line per object: stdout is the plan
-        problems = stage_media.check(staging, manifest_path)
-    if problems:
-        raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
-    current = governed_current.videos
-    withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
-    lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed.",
-             *release_lines]
-    uploads = [item for item in current if not is_listed(item.item_id, item.sha256, entries)
-               and (present is None or f"media/sha256/{item.sha256}" not in present)]
-    for item in uploads:
-        source = shlex.quote(str(stage_media.object_path(staging.resolve(), item.sha256)))
-        lines.append(f"gcloud storage cp {source} {_object_url(bucket, item.sha256)}  {WRITE_MARK}")
-    if not uploads:
-        lines.append("No upload: every approved object is already in the listing.")
-    if present is not None:
-        misnamed = sorted(name for name in present if not OBJECT_NAME.fullmatch(name))
-        if misnamed:
-            raise Refused(f"the listing holds {len(misnamed)} object(s) not named media/sha256/<64 hex>; "
-                          "check_asset_store.py fails them: review them by hand")
-        hashes = {OBJECT_NAME.fullmatch(name)["sha256"] for name in present}
-        keep = keep_set(governed_current, governed_previous, withdrawn)
-        removals = sorted(hashes & withdrawn)
-        if previous_manifest is not None:
-            removals = sorted((hashes - keep) | set(removals))
-        else:
-            lines.append("No retention removal: --previous-manifest not given (PD-123 keeps the previous release's objects).")
-        lines += [f"gcloud storage rm {_object_url(bucket, sha)}  {WRITE_MARK}" for sha in removals]
-    lines.append("Run each marked line by hand after its D-05 approval, then check the bucket with scripts/check_asset_store.py.")
-    return lines
+    """The plan's lines. `releases` is (records directory, project, region), read with --previous-manifest only. Each
+    manifest is read once (read_once, L79-8): the withdrawal check, the governed reads and stage_media.check read its
+    snapshot."""
+    with contextlib.ExitStack() as snapshots:
+        manifest_path = read_once(snapshots, manifest_path)  # L79-8: every later read is of the snapshot
+        manifest = load_manifest(manifest_path)
+        entries = load_entries(withdrawals)
+        refuse_withdrawn_approvals(manifest, entries)
+        previous = read_once(snapshots, previous) if previous else None
+        previous_manifest = load_manifest(previous) if previous else None
+        governed_current, governed_previous, release_lines = bound_manifests(manifest_path, previous, releases)
+        present: set[str] | None = None
+        if listing is not None:
+            buckets, present = read_listing(listing)
+            if buckets - {bucket}:
+                raise InputError("the listing names another bucket than --bucket")
+        with contextlib.redirect_stdout(sys.stderr), governed(manifest_path):  # check prints a line per object: stdout is the plan
+            problems = stage_media.check(staging, manifest_path)
+        if problems:
+            raise Refused(f"the staging tree fails stage_media.check ({len(problems)} problem(s)): " + "; ".join(problems))
+        current = governed_current.videos
+        withdrawn = withdrawn_hashes(entries, manifest, *([previous_manifest] if previous_manifest else []))
+        lines = [f"Media bucket plan (plan only; nothing was run): {len(current)} approved video(s), {len(entries)} withdrawn listed.",
+                 *release_lines]
+        uploads = [item for item in current if not is_listed(item.item_id, item.sha256, entries)
+                   and (present is None or f"media/sha256/{item.sha256}" not in present)]
+        for item in uploads:
+            source = shlex.quote(str(stage_media.object_path(staging.resolve(), item.sha256)))
+            lines.append(f"gcloud storage cp {source} {_object_url(bucket, item.sha256)}  {WRITE_MARK}")
+        if not uploads:
+            lines.append("No upload: every approved object is already in the listing.")
+        if present is not None:
+            misnamed = sorted(name for name in present if not OBJECT_NAME.fullmatch(name))
+            if misnamed:
+                raise Refused(f"the listing holds {len(misnamed)} object(s) not named media/sha256/<64 hex>; "
+                              "check_asset_store.py fails them: review them by hand")
+            hashes = {OBJECT_NAME.fullmatch(name)["sha256"] for name in present}
+            keep = keep_set(governed_current, governed_previous, withdrawn)
+            removals = sorted(hashes & withdrawn)
+            if previous_manifest is not None:
+                removals = sorted((hashes - keep) | set(removals))
+            else:
+                lines.append("No retention removal: --previous-manifest not given (PD-123 keeps the previous release's objects).")
+            lines += [f"gcloud storage rm {_object_url(bucket, sha)}  {WRITE_MARK}" for sha in removals]
+        lines.append("Run each marked line by hand after its D-05 approval, then check the bucket with scripts/check_asset_store.py.")
+        return lines
 
 
 def withdraw_plan(bucket: str, manifest_path: Path, withdrawals: Path, item_id: str, basis: str, on: str) -> list[str]:

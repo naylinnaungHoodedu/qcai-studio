@@ -71,6 +71,7 @@ Run: python scripts/rollback_by_digest.py --service qcai-api --manifest <target 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -411,6 +412,23 @@ def governed_registry(path: Path):
                                    corpus_manifest_path=str(path)))
 
 
+SNAPSHOT_PREFIX = "qcai-rollback-manifest-"
+
+
+@contextlib.contextmanager
+def manifest_snapshot(source: bytes, name: str):
+    """A private copy of a manifest's bytes, read once by the caller (R79-03, L79-8; SC-11D-32): yields the path of that
+    copy, named `name` (the source's file name, so every message names the file the operator gave), in a fresh
+    tempfile.TemporaryDirectory (prefix SNAPSHOT_PREFIX) that is removed when the block ends, whatever it raises. Every
+    later read (corpus governance, a raw read, stage_media.check) reads the copy, never the source path again, so they
+    all see the same bytes whatever happens to that path meanwhile. The one snapshot of the planner (read_target_manifest)
+    and of PD-123's tools (stage_assets.read_once)."""
+    with tempfile.TemporaryDirectory(prefix=SNAPSHOT_PREFIX) as folder:
+        snapshot = Path(folder) / (name or "manifest.json")
+        snapshot.write_bytes(source)
+        yield snapshot
+
+
 def read_target_manifest(path: Path) -> dict:
     """The target's manifest of a qcai-api plan, read through corpus governance (governed_registry) before plan matches it
     to the target record (R79-01, SC-11D-32): a manifest that fails governance is refused, so a copy whose generated
@@ -418,7 +436,8 @@ def read_target_manifest(path: Path) -> dict:
 
     The file is read once (R79-03): its bytes are copied to a private snapshot, and governance reads only that copy, so
     the validation, the corpus_version (for schema 1.0, the hash of those bytes) and the approvals all come from the same
-    bytes, whatever happens to the path meanwhile. Returns the corpus_version governance computed, which plan compares
+    bytes, whatever happens to the path meanwhile (manifest_snapshot). A path that cannot be read is refused, naming its
+    file name and the error's type only. Returns the corpus_version governance computed, which plan compares
     with the record's, and as "items" governance's approved_items (CorpusRegistry.approved_items, the application's own
     rule, schema 1.0 defaults included: a 1.0 item is on the public plane and bound), each with its plane, binding and
     public_service stated, which plan checks against the withdrawals list (R79-02). The raw items are never returned:
@@ -427,11 +446,9 @@ def read_target_manifest(path: Path) -> dict:
 
     try:
         source = path.read_bytes()
-    except OSError as error:
-        raise RollbackRefused(f"the target manifest ({path.name}) cannot be read: {error}") from error
-    with tempfile.TemporaryDirectory(prefix="qcai-rollback-manifest-") as folder:
-        snapshot = Path(folder) / "manifest.json"
-        snapshot.write_bytes(source)
+    except OSError as error:  # the type only: the OS text names the absolute local path (L79-9)
+        raise RollbackRefused(f"the target manifest ({path.name}) cannot be read ({type(error).__name__})") from error
+    with manifest_snapshot(source, "manifest.json") as snapshot:
         try:
             registry = governed_registry(snapshot)
             corpus_version, approved = registry.corpus_version, registry.approved_items

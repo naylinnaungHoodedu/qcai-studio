@@ -32,6 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -823,6 +824,85 @@ def test_the_rollback_planner_reads_the_target_manifest_once(media, monkeypatch,
     assert len(swaps) == 1 and target.read_bytes() == second.read_bytes()
     assert read == expected, (read["corpus_version"], [item["id"] for item in read["items"]])
 
+
+def test_the_rollback_planner_refuses_an_unreadable_target_by_its_name_and_leaves_no_snapshot(media, capsys, monkeypatch):
+    # L79-9 (the lead's recheck of c320822): a --manifest that cannot be read (a missing path, a directory) is refused,
+    # exit 1 and no plan, never an uncaught traceback; the refusal names the file name and the error's type only, never
+    # the OS text, which holds the absolute local path. The private snapshot (R79-03) is removed after a plan and after a
+    # refusal alike.
+    rollback = _script("stage_assets").rollback_by_digest
+    snapshots = media.tmp / "rollback-snapshots"
+    snapshots.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(snapshots))
+    common = ["--service", "qcai-api", "--records", str(media.records), "--withdrawals", str(media.withdrawals),
+              "--project", RECORD_PROJECT, "--region", RECORD_REGION]
+
+    def plan(manifest: Path):
+        code = rollback.main([*common, "--manifest", str(manifest)])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    code, out, err = plan(media.previous)
+    assert (code, err) == (0, "") and f"  corpus_version: {media.corpus['previous']}" in out
+    assert list(snapshots.iterdir()) == []
+    stale = _stale_copy(media.previous, media.tmp / "stale-snapshot" / "manifest.json", media.ids["D"])
+    code, out, err = plan(stale)
+    assert (code, out) == (1, "") and "Rollback refused: the target manifest (manifest.json) fails corpus governance: " in err
+    assert list(snapshots.iterdir()) == []
+    folder = media.tmp / "a-directory.json"
+    folder.mkdir()
+    for path in (media.tmp / "absent" / "missing-manifest.json", folder):
+        code, out, err = plan(path)
+        assert (code, out) == (1, ""), path.name
+        assert err.startswith(f"Rollback refused: the target manifest ({path.name}) cannot be read (") and err.endswith("Error)\n"), err
+        assert str(media.tmp) not in err and str(path) not in err and "Errno" not in err, err
+    assert list(snapshots.iterdir()) == []
+
+
+@pytest.mark.parametrize("which", ["current", "previous"])
+@pytest.mark.parametrize("script", ["stage_assets", "check_asset_store"])
+def test_pd123_tools_read_each_manifest_once(media, capsys, monkeypatch, script, which):
+    # L79-8 (the lead's recheck of c320822), R79-03's class in PD-123's tools: stage_assets read --manifest three times
+    # (raw for the withdrawal check and the withdrawn hashes, governed for the approvals, the version and the upload list,
+    # and again in stage_media.check) and --previous-manifest twice, and check_asset_store read each twice, so a
+    # replacement between reads mixed two versions. Each manifest is now read once into a private snapshot (the planner's
+    # manifest_snapshot), and every later read is of that copy. Here the given path holds its release's own manifest A and
+    # is replaced, right after its first read, with B, the other release's manifest, which alone is refused as not that
+    # release's. The path is read once, the run is A's, whole, and no snapshot is left behind.
+    first, second = (media.current, media.previous) if which == "current" else (media.previous, media.current)
+    keyword = "manifest" if which == "current" else "previous"
+    snapshots = media.tmp / "pd123-snapshots"
+    snapshots.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(snapshots))
+
+    def run(path: Path):
+        return _retention(media, capsys, script, media.records, **{keyword: path})
+
+    expected, other = run(first), run(second)
+    assert expected[0] == 0 and "release: " in expected[1], expected  # stage_assets prints stage_media.check's lines on stderr
+    assert other[:2] == (1, "") and f"the {which} manifest's corpus_version" in other[2], other
+    assert list(snapshots.iterdir()) == []
+    target = media.tmp / f"swapped-{script}-{which}" / "manifest.json"
+    target.parent.mkdir()
+    target.write_bytes(first.read_bytes())
+    reads, original_bytes, original_text = [], Path.read_bytes, Path.read_text
+
+    def replaced_after_the_first_read(read):
+        def reader(self, *args, **kwargs):
+            data = read(self, *args, **kwargs)
+            if self == target:
+                reads.append(read.__name__)
+                if len(reads) == 1:
+                    target.write_bytes(original_bytes(second))
+            return data
+        return reader
+
+    monkeypatch.setattr(Path, "read_bytes", replaced_after_the_first_read(original_bytes))
+    monkeypatch.setattr(Path, "read_text", replaced_after_the_first_read(original_text))
+    swapped = run(target)
+    assert reads == ["read_bytes"] and original_bytes(target) == original_bytes(second), reads
+    assert swapped == expected, swapped
+    assert list(snapshots.iterdir()) == []
 
 def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans(tmp_path, capsys):
     # R79-01 and L79-2 (SC-11D-32): the governed read refuses no committed release. Every committed deployment record that

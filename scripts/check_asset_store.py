@@ -43,6 +43,7 @@ Exit: 0 pass; 1 a finding; 2 usage or an unreadable input (a manifest that fails
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -119,31 +120,36 @@ def store_findings(names: set[str], manifest_path: Path, previous_path: Path | N
                    releases: tuple[Path, str, str] | None = None) -> tuple[list[str], list[str]]:
     """(findings, report lines) for the listed objects. `releases` is (records directory, project, region), read with a
     previous manifest only. Both manifests are read through corpus governance before either is bound to a release
-    (stage_assets.bound_manifests; R79-01, SC-11D-32), after the withdrawal check, which reads any shape."""
-    manifest = stage_assets.load_manifest(manifest_path)
-    previous = stage_assets.load_manifest(previous_path) if previous_path else None
-    entries = stage_assets.load_entries(withdrawals)
-    findings = []
-    listed = stage_assets.rollback_by_digest.withdrawn_approvals(manifest, entries)
-    if listed:
-        findings.append(f"the current manifest approves {len(listed)} withdrawn item(s)")
-    current, governed_previous, release_lines = stage_assets.bound_manifests(manifest_path, previous_path, releases)
-    withdrawn = stage_assets.withdrawn_hashes(entries, manifest, *([previous] if previous else []))
-    keep = stage_assets.keep_set(current, governed_previous, withdrawn)
-    misnamed = [name for name in names if not stage_assets.OBJECT_NAME.fullmatch(name)]
-    hashes = {stage_assets.OBJECT_NAME.fullmatch(name)["sha256"] for name in names if name not in misnamed}
-    expected = {item.sha256 for item in current.videos} - withdrawn
-    if misnamed:
-        findings.append(f"{len(misnamed)} object(s) not named media/sha256/<64 hex>")
-    if hashes & withdrawn:
-        findings.append(f"{len(hashes & withdrawn)} withdrawn object(s) present")
-    if hashes - keep - withdrawn:
-        findings.append(f"{len(hashes - keep - withdrawn)} object(s) outside the keep set (PD-123)")
-    if expected - hashes:
-        findings.append(f"{len(expected - hashes)} current approved object(s) missing")
-    report = [f"objects: {len(names)} listed; keep set {len(keep)} (current {len(expected)}, previous release "
-              f"{'given' if previous else 'not given'}); withdrawn listed {len(entries)}", *release_lines]
-    return findings, report
+    (stage_assets.bound_manifests; R79-01, SC-11D-32), after the withdrawal check, which reads any shape. Each manifest is
+    read once (stage_assets.read_once, L79-8): the withdrawal finding, the withdrawn hashes and the governed reads all
+    read its snapshot."""
+    with contextlib.ExitStack() as snapshots:
+        manifest_path = stage_assets.read_once(snapshots, manifest_path)  # L79-8: every later read is of the snapshot
+        manifest = stage_assets.load_manifest(manifest_path)
+        previous_path = stage_assets.read_once(snapshots, previous_path) if previous_path else None
+        previous = stage_assets.load_manifest(previous_path) if previous_path else None
+        entries = stage_assets.load_entries(withdrawals)
+        findings = []
+        listed = stage_assets.rollback_by_digest.withdrawn_approvals(manifest, entries)
+        if listed:
+            findings.append(f"the current manifest approves {len(listed)} withdrawn item(s)")
+        current, governed_previous, release_lines = stage_assets.bound_manifests(manifest_path, previous_path, releases)
+        withdrawn = stage_assets.withdrawn_hashes(entries, manifest, *([previous] if previous else []))
+        keep = stage_assets.keep_set(current, governed_previous, withdrawn)
+        misnamed = [name for name in names if not stage_assets.OBJECT_NAME.fullmatch(name)]
+        hashes = {stage_assets.OBJECT_NAME.fullmatch(name)["sha256"] for name in names if name not in misnamed}
+        expected = {item.sha256 for item in current.videos} - withdrawn
+        if misnamed:
+            findings.append(f"{len(misnamed)} object(s) not named media/sha256/<64 hex>")
+        if hashes & withdrawn:
+            findings.append(f"{len(hashes & withdrawn)} withdrawn object(s) present")
+        if hashes - keep - withdrawn:
+            findings.append(f"{len(hashes - keep - withdrawn)} object(s) outside the keep set (PD-123)")
+        if expected - hashes:
+            findings.append(f"{len(expected - hashes)} current approved object(s) missing")
+        report = [f"objects: {len(names)} listed; keep set {len(keep)} (current {len(expected)}, previous release "
+                  f"{'given' if previous else 'not given'}); withdrawn listed {len(entries)}", *release_lines]
+        return findings, report
 
 
 def main(argv: list[str] | None = None) -> int:
