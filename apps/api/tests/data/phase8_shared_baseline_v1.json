@@ -6512,7 +6512,9 @@
       "test_pd123_keeps_an_object_only_the_previous_releases_own_manifest_approves": "100e5db8220ace860cf1c922c81315cf4cb1c3741b6caf2f5386d42daa5d0897",
       "test_pd123_keeps_only_the_items_corpus_governance_approves": "89012a7474a5759d47fdf03a83e7491c90ffeefdebf84bb9bc19591371eae98f",
       "test_the_rollback_planner_reads_the_target_manifest_through_corpus_governance": "a7136949878a41c31826408b16df3cce5378d0901829fdd0c223df37db37e8a0",
-      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0"
+      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0",
+      "test_the_rollback_planner_refuses_a_1_0_target_whose_governed_approval_is_withdrawn": "83136fb4f6ab4629d97762623053ab6e81770a533000b2672413a44e81f3d31a",
+      "test_the_rollback_planner_reads_the_target_manifest_once": "2aaa36cb14d4f748ef7739c997a82da2eedabff2273a5e0f42820b0d7f20be24"
     },
     "test_phase11_media_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

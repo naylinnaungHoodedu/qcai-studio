@@ -757,6 +757,73 @@ def test_the_rollback_planner_reads_the_target_manifest_through_corpus_governanc
     assert rollback.read_target_manifest(old)["corpus_version"] == f"manifest:{hashlib.sha256(old.read_bytes()).hexdigest()[:16]}"
 
 
+def test_the_rollback_planner_refuses_a_1_0_target_whose_governed_approval_is_withdrawn(media, capsys):
+    # R79-02 (Codex's review of 516c943): a schema 1.0 item names no plane and no binding; the application reads it on the
+    # public plane and bound (CorpusItem's defaults), so the governed registry approves it. The planner checked the raw
+    # items, whose filter needs an explicit public plane, so a 1.0 target that approves a listed item planned. The planner
+    # now checks governance's approved items: the same target plans while the item is approved and nothing lists it, and
+    # is refused once its id is listed.
+    rollback = _script("stage_assets").rollback_by_digest
+    target = _manifest_1_0(media.tmp / "legacy-target.json", ("legacy-approved-video", True),
+                           ("legacy-unapproved-video", False))
+    governed = rollback.governed_registry(target)
+    assert [item.item_id for item in governed.approved_items] == ["legacy-approved-video"]
+    version = f"manifest:{hashlib.sha256(target.read_bytes()).hexdigest()[:16]}"
+    records = _write_history(media.tmp / "records-1.0", _api_record(version, ("a", 100)), _api_record(media.corpus["current"], ("b", 100)))
+    common = ["--service", "qcai-api", "--records", str(records), "--manifest", str(target), "--project", RECORD_PROJECT,
+              "--region", RECORD_REGION]
+
+    def plan(*entries: dict):
+        media.withdrawals.write_text(json.dumps({"schema_version": "1.0", "withdrawals": list(entries)}), encoding="utf-8")
+        code = rollback.main([*common, "--withdrawals", str(media.withdrawals)])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # Approved and listed by nobody (an unrelated item and the unapproved one listed): the target plans.
+    code, out, err = plan(_listing_entry("another-item", "e" * 64), _listing_entry("legacy-unapproved-video", "d" * 64))
+    assert (code, err) == (0, ""), err
+    assert f"  corpus_version: {version}" in out and "  withdrawals: none of the 2 listed is approved by the target manifest" in out
+    # The approved item's id listed: the same target is refused, and no plan is printed.
+    code, out, err = plan(_listing_entry("legacy-approved-video", "e" * 64))
+    assert (code, out) == (1, "")
+    assert err == "Rollback refused: the target's manifest approves withdrawn item(s): legacy-approved-video\n", err
+    # What plan checks is governance's approval set, each item's plane and binding stated (never the raw 1.0 item).
+    assert rollback.read_target_manifest(target)["items"] == [
+        {"id": "legacy-approved-video", "sha256": None, "plane": "public", "bound": True, "public_service": True}]
+
+
+@pytest.mark.parametrize("schema", ["2.0", "1.0"])
+def test_the_rollback_planner_reads_the_target_manifest_once(media, monkeypatch, schema):
+    # R79-03 (Codex's review of 516c943): the reader validated the file, then opened the path again for the items, so a
+    # replacement in between returned the corpus_version of manifest A with the items of manifest B. The file is now
+    # read once: governance, the corpus_version (for 1.0 the hash of the bytes) and the approvals all come from that one
+    # snapshot. Here the path is replaced with B right after governance has read it; the result is A's, whole.
+    rollback = _script("stage_assets").rollback_by_digest
+    if schema == "2.0":
+        first, second = media.previous, media.current
+    else:
+        first = _manifest_1_0(media.tmp / "first-1.0.json", ("legacy-first-video", True))
+        second = _manifest_1_0(media.tmp / "second-1.0.json", ("legacy-second-video", True))
+    target = media.tmp / f"swapped-{schema}" / "manifest.json"
+    target.parent.mkdir()
+    target.write_bytes(first.read_bytes())
+    expected = rollback.read_target_manifest(first)
+    other = rollback.read_target_manifest(second)
+    assert expected["corpus_version"] != other["corpus_version"] and expected["items"] != other["items"]
+    original, swaps = rollback.governed_registry, []
+
+    def replaced_after_validation(path: Path):
+        registry = original(path)
+        target.write_bytes(second.read_bytes())
+        swaps.append(path)
+        return registry
+
+    monkeypatch.setattr(rollback, "governed_registry", replaced_after_validation)
+    read = rollback.read_target_manifest(target)
+    assert len(swaps) == 1 and target.read_bytes() == second.read_bytes()
+    assert read == expected, (read["corpus_version"], [item["id"] for item in read["items"]])
+
+
 def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans(tmp_path, capsys):
     # R79-01 and L79-2 (SC-11D-32): the governed read refuses no committed release. Every committed deployment record that
     # is a release of qcai-api (one route serving 100%) and names its corpus_version: that commit's manifest, read from git,

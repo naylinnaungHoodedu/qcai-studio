@@ -46,11 +46,12 @@ It refuses (exit 1, nothing printed as a plan) when:
     is made by a revision name whose /health is checked live, with the stored cutover marker kept (deployment.md);
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
     `git show <commit>:corpus/public/manifest.json`) fails corpus governance, read before it is matched to the target
-    (read_target_manifest; R79-01, SC-11D-32): a copy whose items no longer compute its corpus_version, as after an
+    (read_target_manifest; R79-01, SC-11D-32; the file is read once, R79-03): a copy whose items no longer compute its corpus_version, as after an
     approval edit that left the generated field, is refused, never matched to a release by that field;
   - for qcai-api, that manifest's corpus_version, as corpus governance computes it from its items, is not the one the
     target record names;
-  - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
+  - for qcai-api, that manifest approves (as corpus governance reads it, CorpusRegistry.approved_items: a schema 1.0
+    item, which names no plane or binding, is on the public plane and bound; R79-02) an item listed in
     corpus/public/withdrawals.json by its id or its sha256 (design E14e: a withdrawn item is never served again,
     whatever a manifest names). The list is read with app.core.withdrawals, the one parser every reader uses (slice
     11-D, PD-116): a missing, unreadable or malformed file refuses a qcai-api plan, never reads as empty, and the older
@@ -74,6 +75,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_ROOT = REPO_ROOT / "apps" / "api"
@@ -412,15 +414,35 @@ def governed_registry(path: Path):
 def read_target_manifest(path: Path) -> dict:
     """The target's manifest of a qcai-api plan, read through corpus governance (governed_registry) before plan matches it
     to the target record (R79-01, SC-11D-32): a manifest that fails governance is refused, so a copy whose generated
-    corpus_version its items no longer compute is never matched by that field. Returns its content with the corpus_version
-    governance computed, which plan compares with the record's. Raises RollbackRefused."""
+    corpus_version its items no longer compute is never matched by that field. Raises RollbackRefused.
+
+    The file is read once (R79-03): its bytes are copied to a private snapshot, and governance reads only that copy, so
+    the validation, the corpus_version (for schema 1.0, the hash of those bytes) and the approvals all come from the same
+    bytes, whatever happens to the path meanwhile. Returns the corpus_version governance computed, which plan compares
+    with the record's, and as "items" governance's approved_items (CorpusRegistry.approved_items, the application's own
+    rule, schema 1.0 defaults included: a 1.0 item is on the public plane and bound), each with its plane, binding and
+    public_service stated, which plan checks against the withdrawals list (R79-02). The raw items are never returned:
+    a 1.0 item names no plane, and the raw filter would not see it approved."""
     from app.core.corpus_governance import CorpusGovernanceError
 
     try:
-        registry = governed_registry(path)
-    except CorpusGovernanceError as error:
-        raise RollbackRefused(f"the target manifest ({path.name}) fails corpus governance: {error}") from error
-    return {**json.loads(path.read_text(encoding="utf-8")), "corpus_version": registry.corpus_version}
+        source = path.read_bytes()
+    except OSError as error:
+        raise RollbackRefused(f"the target manifest ({path.name}) cannot be read: {error}") from error
+    with tempfile.TemporaryDirectory(prefix="qcai-rollback-manifest-") as folder:
+        snapshot = Path(folder) / "manifest.json"
+        snapshot.write_bytes(source)
+        try:
+            registry = governed_registry(snapshot)
+            corpus_version, approved = registry.corpus_version, registry.approved_items
+        except CorpusGovernanceError as error:
+            raise RollbackRefused(f"the target manifest ({path.name}) fails corpus governance: {error}") from error
+    return {
+        "schema_version": registry.schema_version,
+        "corpus_version": corpus_version,
+        "items": [{"id": item.item_id, "sha256": item.sha256 or None, "plane": item.plane, "bound": True,
+                   "public_service": True} for item in approved],
+    }
 
 
 def approved_items(manifest: dict) -> list[dict]:
@@ -451,7 +473,8 @@ def plan(
     records: list[tuple[str, dict]], service: str, manifest: dict | None, withdrawals: list[dict], project: str, region: str
 ) -> list[str]:
     """The rollback plan's lines. A qcai-api manifest is read_target_manifest's: its corpus_version is the one corpus
-    governance computed from its items (R79-01). Raises RollbackRefused."""
+    governance computed from its items (R79-01), and its items are governance's approved items (R79-02). Raises
+    RollbackRefused."""
     records = scoped_records(records, service, project, region)
     if not records:
         raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
