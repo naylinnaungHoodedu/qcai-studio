@@ -570,3 +570,16 @@ def test_ranking_projection_reports_originals_outside_creation_window(package, o
     else:
         assert result["decision"] == "rollback" and result["verified_outcomes"] == 4
         assert not result["problems"]
+
+
+def test_replayed_identified_receipt_counts_once_in_earlier_history(package, monkeypatch, capsys):
+    evidence, lines = _evidence(package, [1, 1])
+    earlier = lines.pop(0)
+    earlier["time"] = (START - timedelta(seconds=1)).isoformat()
+    receipt = {"jsonPayload": earlier, "timestamp": earlier["time"], "logName": "fixture", "insertId": "first"}
+    evidence["earlier_lines"] = [receipt, receipt.copy()]
+    packet = {"log_window": {"since": START.isoformat(), "until": END.isoformat()},
+              "lines": lines, "canary_chart": evidence}
+    result = _cli(packet, monkeypatch, capsys)
+    assert result["decision"] == "pass" and not result["problems"]
+    assert result["verified_outcomes"] == 1 and result["observations_since_reset"] == 2

@@ -6231,7 +6231,8 @@
       "test_phase12_combined_result_exposes_the_confirmed_stop_even_if_sli_measurement_fails": "9f4c25aab83ba108544c81472bb2fa278de47159a03f5b17c4492c86bc8ab32e",
       "test_bad_export_line_does_not_revoke_a_sustained_alarm": "5f89db7c328779e4188cf0f8992811fb5769ea53be0747c17dcb3166fe41d97c",
       "test_bound_original_appends_separate_cross_revision_conflicts_and_retries": "b316b6875c4b68fbb4876ebc3b9002949ec837fc4a5ecd621cc03661d3561a56",
-      "test_ranking_projection_reports_originals_outside_creation_window": "88ff9d586c9f4522b0401536c864b2dc8252a812f69f6cdd813e5220789e128e"
+      "test_ranking_projection_reports_originals_outside_creation_window": "88ff9d586c9f4522b0401536c864b2dc8252a812f69f6cdd813e5220789e128e",
+      "test_replayed_identified_receipt_counts_once_in_earlier_history": "9e8c22b5cf5cbb4b853d7a9851bf9646b490728fb4caa017383acfd7db96c2c6"
     },
     "test_phase12_canary_metrics.py": {
       "END": "eabdf2fbe9946a6ff5d85413bffda38e3f56abd9a77b13bd67b7077752296295",
@@ -6282,7 +6283,8 @@
       "test_a_confirmed_stop_survives_report_failure_and_malformed_second_event": "d2c653a562611a53c50bc2f5b60f08ccbf2363d214d77350e0b8ac1c89e9a3c9",
       "test_repeated_cloud_log_delivery_counts_one_stop_event": "bb2d58bc99dd88e941ba3953e8983dccf19582100703a238b00cf8e34e96bc6e",
       "test_bad_http_lines_cannot_erase_a_confirmed_citation_stop": "0fd8000f1eba6ea15c574e0d0cff3419785f35d1eaa48caabe18275df79f7538",
-      "test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line": "d75f64cdd55a378b60ea89e2e250ed3b6f41e47a6107da708d97e4497cae1db4"
+      "test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line": "36dd799485bc00f663ab3fcf16da2a068c78d4748027e4d9643403c695c2617d",
+      "test_conflicting_export_identity_never_confirms_a_citation_stop": "51997c50e9bc613e1648074238b314dc7497e76405b3a9eca57d564720ac0bf8"
     },
     "test_phase12_cohort.py": {
       "test_phase12_only_the_enabled_development_opt_in_fixture_is_eligible": "797b13b9cffaa642078aad72a945b15a70cee89c1db6575aba7f8b43a60c55d1",
@@ -6316,7 +6318,7 @@
       "test_phase12_event_fields_are_documented_in_spec_section_10": "84e7005d3d271a96418a0adde3495ae046db36c92ab76ea62b4e451a86da000c",
       "test_phase12_documentation_guard_catches_a_new_name_without_a_phase_prefix": "91b6936289082a578523ab12464160eb7e0e673163a3bda7bd790382aef612a7",
       "_inherited_test_changes": "916f7d366818f200902c72874f08a483bdf3576dba86d522d43f746b4c0bd0be",
-      "test_phase12_inherited_test_edits_equal_both_trace_tables": "ab03d4d1e90f9bc5cede225f6670d0a329376421aa9539e59ec1a84d05953b56",
+      "test_phase12_inherited_test_edits_equal_both_trace_tables": "936b886f2e93471e2fe81105f0aa2b765888c5391fd17c4c3f99b34ab447f050",
       "test_phase12_inherited_guard_detects_an_edit_outside_the_override_module": "3ea0e53c50395798aaefc7f7e9dc47a73eb73b84a158100a7e249fa4dce7e608",
       "test_phase12_authoritative_text_states_current_behavior": "fab84bdc956b5b6a187cbd54af6f21f27314bdeb569a28a0e34c58cff8a65998",
       "test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records": "44996c6e440fe4c50b73e1bac596d454f4f918302b4731abac81e09990e54772",
@@ -6324,7 +6326,11 @@
       "test_phase12_protective_override_runbook_keeps_containment_on": "30801539bda689fe4674bb91da6abda33055fc0ea97b26426c43ea626fe359d6",
       "test_phase12_retrieval_responses_and_ledger_keep_the_inherited_reason": "47df6ce1f542970fcf1b4d4cd29208308e36595efb0d02979569aeffeb3f7465",
       "test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits": "c4af0c14c67ae06313e4f3d60cca4fe69c2c14848a95992fb74aa5abf2cdc9c9",
-      "test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies": "f15391cddd9d24ee14e98ecc5173c28a142aaae49354ee4e28ab2cc62673e39e"
+      "test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies": "f15391cddd9d24ee14e98ecc5173c28a142aaae49354ee4e28ab2cc62673e39e",
+      "_base_blobs": "71b30f2f8430b1c9d215ac809092856fa2f4021630b545219adf841e7639e1d8",
+      "_contract_from_base": "c3da070b3bc2cec4aec224b19244bde96741fc11e6bad272934f90d4c2bf87fe",
+      "test_inherited_contract_cannot_add_an_event_to_the_integration_base": "74aefb9d1208852f7e54063731a3c9322f0366508274fb07a4abcd52aeb1dee9",
+      "test_slice_12_1_records_recheck_totals_and_merge_procedure": "d970d336337d1841b8e169a887cfb6de698ee6c028795dc6db0a678ce74a5e3f"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",

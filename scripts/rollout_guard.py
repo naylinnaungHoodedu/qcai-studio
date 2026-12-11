@@ -117,9 +117,15 @@ def _signal_lines(raw_lines, since, until, *, candidate_revision=None):
             entry, fingerprint, identity = parsed
             if candidate_revision is not None and entry["revision"] not in (candidate_revision, "unknown"):
                 continue
-            if identity is not None and identities.setdefault(identity, fingerprint) != fingerprint:
-                conflicts.add(identity)
-                problems.add("conflicting event export identity")
+            if identity is not None:
+                previous = identities.get(identity)
+                if previous == fingerprint:
+                    continue  # The same identified Cloud Logging delivery may be replayed.
+                if previous is not None:
+                    conflicts.add(identity)
+                    problems.add("conflicting event export identity")
+                else:
+                    identities[identity] = fingerprint
             retained.append(parsed)
         except EXPORT_ERRORS:
             problems.add("malformed event export entry")

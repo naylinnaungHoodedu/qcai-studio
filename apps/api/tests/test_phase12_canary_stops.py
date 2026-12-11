@@ -116,3 +116,21 @@ def test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line(packa
     result = _assess(_packet(*lines), monkeypatch, capsys)
     assert result["decision"] == "rollback" and result["stop_the_line"] is True
     assert result["stop_events"]["counts"]["unresolvable_citation"] == 1
+    if fault in ("future-incumbent", "repeat-incumbent"):
+        assert result["stop_events"]["problems"] == []
+
+
+@pytest.mark.parametrize("independent", [False, True])
+def test_conflicting_export_identity_never_confirms_a_citation_stop(package, independent, monkeypatch, capsys):
+    citation = _line(package, {"event": "citations.unresolved_on_read"})
+    override = _line(package, {"event_type": "config.override", "details": {"rollout_smoke_on": True}})
+    delivery = {"insertId": "conflict", "logName": "fixture", "timestamp": citation["time"]}
+    lines = [{**delivery, "jsonPayload": payload} for payload in (citation, override, citation)]
+    if independent:
+        lines.append(_line(package, {"event": "citations.unresolved_on_read"}, at=START + timedelta(seconds=1)))
+    result = _assess(_packet(*lines), monkeypatch, capsys)
+    stops = result["stop_events"]
+    assert stops["counts"]["unresolvable_citation"] == int(independent)
+    assert stops["stop_the_line"] is independent
+    assert stops["decision"] == ("rollback" if independent else "hold")
+    assert stops["problems"] == ["conflicting event export identity"]

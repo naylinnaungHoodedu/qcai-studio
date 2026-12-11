@@ -214,21 +214,65 @@ def _inherited_test_changes(contract):
     return changed
 
 
+def _base_blobs(base, paths):
+    queries = "".join(f"{base}:{path}\n" for path in paths)
+    raw = subprocess.check_output(["git", "cat-file", "--batch"], input=queries.encode(), cwd=ROOT)
+    result = {}
+    offset = 0
+    for path in paths:
+        end = raw.index(b"\n", offset)
+        oid, kind, size = raw[offset:end].split()
+        assert kind == b"blob", path
+        offset = end + 1
+        result[path] = (oid.decode(), raw[offset:offset + int(size)])
+        offset += int(size) + 1
+    assert offset == len(raw)
+    return result
+
+
+def _contract_from_base(base, trace):
+    from scripts.refresh_test_baseline import module_path
+    from test_phase8_docs import _test_source_symbols
+
+    baseline_path = "apps/api/tests/data/phase8_shared_baseline_v1.json"
+    baseline_blob, baseline_data = _base_blobs(base, [baseline_path])[baseline_path]
+    pinned = json.loads(baseline_data)
+    modules = sorted((pinned["test_symbols"].keys() | pinned["main_test_symbols"].keys()) - set(pinned["removed_on_main"]))
+    paths = [module_path(ROOT, key).relative_to(ROOT).as_posix() for key in modules]
+    event_path = "apps/api/app/core/log_events.py"
+    sources = _base_blobs(base, [*paths, event_path])
+    digests, originals = {}, {}
+    traced = {(path.strip("`"), name.strip("`")) for path, name, _ in trace}
+    for key, path in zip(modules, paths, strict=True):
+        source = sources[path][1].decode("utf-8").replace("\r\n", "\n")
+        symbols = _test_source_symbols(key, source)
+        digests[key] = hashlib.sha256(json.dumps(symbols, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        prior = {name: symbols[name] for row_path, name in traced if row_path == path and name in symbols}
+        if prior:
+            originals[key] = prior
+
+    tables = {node.target.id: node.value for node in ast.parse(sources[event_path][1]).body
+              if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)}
+    event_names = sorted({key.value for table in ("EVENTS", "SECURITY_EVENT_TYPES") for key in tables[table].keys})
+    security = tables["SECURITY_EVENT_TYPES"]
+    override = next(value for key, value in zip(security.keys, security.values, strict=True) if key.value == "config.override")
+    return {"base": base, "baseline_blob": baseline_blob, "module_digests": digests, "traced_originals": originals,
+            "event_names": event_names, "override_keys": sorted(ast.literal_eval(override.args[0]))}
+
+
 def test_phase12_inherited_test_edits_equal_both_trace_tables():
     contract = json.loads(INHERITED.read_bytes())
     assert contract["base"] == INTEGRATION_BASE
-    baseline = subprocess.run(["git", "cat-file", "blob", contract["baseline_blob"]],
-                              cwd=ROOT, capture_output=True, check=False)
-    if baseline.returncode == 0:
-        # A full checkout can also verify the module inventory against the actual base baseline.
-        pinned = json.loads(baseline.stdout)
-        modules = (pinned["test_symbols"].keys() | pinned["main_test_symbols"].keys()) - set(pinned["removed_on_main"])
-        assert contract["module_digests"].keys() == modules
     spec = SPEC.read_text(encoding="utf-8")
     strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
     trace = _table(spec, TRACE_HEADER)
     assert trace == _table(strategy, TRACE_HEADER)
     assert {(path.strip("`"), name.strip("`")) for path, name, _ in trace} == _inherited_test_changes(contract)
+    base = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
+    if base.returncode == 0:
+        assert _contract_from_base(INTEGRATION_BASE, trace) == contract
+    else:
+        assert subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip() == b"true"
 
 
 def test_phase12_inherited_guard_detects_an_edit_outside_the_override_module(monkeypatch):
@@ -321,3 +365,30 @@ def test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies():
     assert rows["DI-422"][3] == "Deferred" and "P2-12-D-44" in rows["DI-422"][1]
     assert rows["DI-424"][3] == "Handed over"
     assert all(term in rows["DI-424"][1] for term in ("DI-198", "stage-record PR"))
+
+
+def test_inherited_contract_cannot_add_an_event_to_the_integration_base(monkeypatch):
+    readable = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
+    if readable.returncode:
+        pytest.skip("integration base absent in shallow checkout")
+    read_bytes = Path.read_bytes
+    contract = json.loads(read_bytes(INHERITED))
+    contract["event_names"].append("example.base_registration")
+
+    def modified(path):
+        return json.dumps(contract).encode() if path == INHERITED else read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", modified)
+    with pytest.raises(AssertionError):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
+def test_slice_12_1_records_recheck_totals_and_merge_procedure():
+    text = SPEC.read_text(encoding="utf-8")
+    verification = text.split("### 17.1 ", 1)[1].split("### 17.2 ", 1)[0]
+    assert all(term in verification for term in ("6867", "6228", "47696484289", "7cc3a1b"))
+    history = _table(text.split("## 18. Review history", 1)[1],
+                     "| Round | Commit | Findings fixed (one line each, with their tests) |")
+    recheck = next(row for row in history if row[0] == "Slice 12-1 lead recheck")
+    assert all(term in recheck[1] for term in ("3cefe22", "7cc3a1b"))
+    assert "INTEGRATION_BASE" in text and "each main merge" in text
