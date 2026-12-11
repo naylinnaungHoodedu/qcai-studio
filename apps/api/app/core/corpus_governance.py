@@ -14,6 +14,12 @@ sha256, plane and binding; schema 1.0 stays readable for one release (dual-read)
 served or indexed whatever its public_service, and an unbound item (Q-10) is never bound to a lesson, and never
 served by a governed build, even if it is approved. Span item ids are always source_asset_id(filename, kind) or
 "authored-curriculum", never a free-form manifest id.
+
+Phase 11 slice 11-D (PD-117; SC-11D-4, SC-11D-9, SC-11D-20): corpus/public/withdrawals.json is read once per process
+(current_withdrawals) and every registry carries that list, so no request reads the file. A manifest item listed by its
+id or its sha256 is withdrawn: is_servable_asset refuses it in every mode, so the asset routes give the "not approved"
+404 and the catalogue drops it. approved_items, is_public_asset, served() and is_indexable keep their meaning: they feed
+retrieval, citation, transcripts and the AC-2-5 baseline.
 """
 
 from __future__ import annotations
@@ -25,10 +31,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from fastapi import HTTPException, status
 
+from app.core import withdrawals as withdrawals_module
 from app.core.config import Settings
 from app.core.config_package import ConfigPackage, canonical_sha256, get_config_package
 from app.core.source_assets import source_asset_id, source_asset_kind
@@ -43,6 +51,28 @@ AUTHORED_ITEM_ID = "authored-curriculum"
 
 class CorpusGovernanceError(RuntimeError):
     """Raised when a production corpus has not passed the public-serving gate."""
+
+
+# The process's withdrawals list (PD-117): read once, at start-up (app.main calls current_withdrawals before the registry
+# check), so a request never reads the file and a list removed or broken after start-up cannot make a route answer 500.
+_WITHDRAWALS: tuple[dict[str, str], ...] | None = None
+_WITHDRAWALS_LOCK = Lock()
+
+
+def current_withdrawals() -> tuple[dict[str, str], ...]:
+    """The entries of corpus/public/withdrawals.json (app.core.withdrawals, PD-116), read once per process and cached.
+
+    A missing, unreadable or malformed file raises CorpusGovernanceError in every mode and is not cached: it is never read
+    as an empty list."""
+    global _WITHDRAWALS
+    with _WITHDRAWALS_LOCK:
+        if _WITHDRAWALS is None:
+            try:
+                entries = withdrawals_module.load_withdrawals_file(withdrawals_module.withdrawals_path())
+            except withdrawals_module.WithdrawalsError as error:
+                raise CorpusGovernanceError(f"withdrawals list: {error}") from error
+            _WITHDRAWALS = tuple(entries)
+        return _WITHDRAWALS
 
 
 @dataclass(frozen=True)
@@ -125,6 +155,8 @@ class CorpusRegistry:
         self.schema_version: str | None = None
         self.recorded_corpus_version: str | None = None
         self.span_scheme = "span-v2"
+        # PD-117: the list as start-up read it; never the file again.
+        self.withdrawals = current_withdrawals()
         self.manifest_path = next((path for path in _candidate_manifest_paths(settings) if path.exists()), None)
         self.items = self._load_items()
 
@@ -361,8 +393,23 @@ class CorpusRegistry:
     def is_servable_asset(self, filename: str) -> bool:
         """May the asset routes serve or list this file (Phase 11 design E13, AC-11-4; PD-105): public as is_public_asset
         says AND bound, in every mode. An unbound item (Q-10: the 2026 video) is unservable with enforcement on or off.
-        is_public_asset and served() keep their meaning: they feed the AC-2-5 baseline and the calibration record."""
-        return self.is_bound(filename) and self.is_public_asset(filename)
+        is_public_asset and served() keep their meaning: they feed the AC-2-5 baseline and the calibration record.
+        Slice 11-D (PD-117): AND not withdrawn, in every mode."""
+        return self.is_bound(filename) and self.is_public_asset(filename) and not self.is_withdrawn(filename)
+
+    def _withdrawn(self, item: CorpusItem) -> bool:
+        return withdrawals_module.is_listed(item.item_id, item.sha256 or None, list(self.withdrawals))
+
+    def is_withdrawn(self, filename: str) -> bool:
+        """Is a manifest item naming this file listed in the withdrawals list, by its id or its sha256 (PD-117). Every item
+        naming the file is read, as is_public_asset and withdrawn_approved read them: a schema 1.0 manifest may name one
+        file in two items. Without a manifest no file maps to an item, so the list cannot apply (such a build is
+        development-only and approves nothing)."""
+        return any(self._withdrawn(item) for item in self.items if filename in item.asset_filenames)
+
+    def withdrawn_approved(self) -> tuple[CorpusItem, ...]:
+        """The approved items the withdrawals list names: never served; a governed start-up logs each (SC-11D-9)."""
+        return tuple(item for item in self.approved_items if self._withdrawn(item))
 
     def is_indexable(self, filename: str) -> bool:
         """May this file feed lessons, the index and quotations: public, bound and on the public plane."""
@@ -406,7 +453,8 @@ class CorpusRegistry:
                     drifted.append((item.item_id, "the authored curriculum differs from the manifest (regenerate it)"))
                 continue
             if media_store is not None and item.kind == "video":
-                if item.item_id not in approved_ids:
+                # A withdrawn item is never served, so it is neither checked nor absent (PD-117).
+                if item.item_id not in approved_ids or self._withdrawn(item):
                     continue
                 media = media_store.lookup(item.asset_filenames[0]) if item.asset_filenames else None
                 if media is None:
@@ -509,6 +557,25 @@ def review_problems(registry: CorpusRegistry, register: list[dict[str, str]], kn
             problems.append(f"{item.item_id}: private-plane item must not be approved for public service")
         elif item.public_service and not registry._item_bound(item):
             problems.append(f"{item.item_id}: unbound item must not be approved for public service (Q-10)")
+    for item in registry.withdrawn_approved():
+        # PD-117: the list wins at run time, but an approval of a listed item is a mistake to fix in the same pull request.
+        problems.append(f"{item.item_id}: approved in the manifest but listed in corpus/public/withdrawals.json; withdraw the "
+                        "approval in the manifest and the licence register in the same pull request")
+    approved = {(item.item_id, item.version) for item in registry.approved_items}
+    for row in register:
+        # PD-117, SC-11D-20: the register half of a withdrawal. A row that still approves public service is refused for an
+        # item the list names (by its id, or by the sha256 of a manifest item with that id) and for any item the manifest
+        # does not approve.
+        if row.get("public_service", "").lower() != "true":
+            continue
+        item_id, version = row.get("item_id", ""), row.get("version", "")
+        if withdrawals_module.is_listed(item_id, None, list(registry.withdrawals)) or any(
+                registry._withdrawn(item) for item in registry.items if item.item_id == item_id):
+            problems.append(f"{item_id}: listed in corpus/public/withdrawals.json but its register row still approves public "
+                            "service; withdraw the approval in the manifest and the licence register in the same pull request")
+        elif (item_id, version) not in approved:
+            problems.append(f"{item_id} {version}: the register row approves public service, but the manifest does not approve "
+                            "the item")
     for item in registry.approved_items:
         rows = [row for row in register if row.get("item_id") == item.item_id and row.get("version") == item.version]
         if len(rows) != 1:

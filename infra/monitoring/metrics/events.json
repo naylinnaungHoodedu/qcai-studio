@@ -425,6 +425,22 @@
       "labels": [
         "metric_name"
       ]
+    },
+    {
+      "id": "asset-store-withdrawn-approved",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 11 media (slice 11-D): withdrawn items still approved",
+      "filter": "jsonPayload.event=\"asset_store.withdrawn_approved\"",
+      "labels": []
+    },
+    {
+      "id": "asset-store-hash-mismatch",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Phase 11 media (slice 11-D): media objects whose hash differs",
+      "filter": "jsonPayload.event=\"asset_store.hash_mismatch\"",
+      "labels": []
     }
   ]
 }

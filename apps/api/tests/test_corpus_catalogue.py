@@ -7,7 +7,6 @@ and every approved item needs a reviewed license-register row.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -146,18 +145,6 @@ def test_an_approved_asset_without_a_complete_review_fails_the_check(tmp_path, f
 
     assert completed.returncode != 0
     assert problem in completed.stderr
-
-
-def test_release_packaging_still_refuses_unapproved_curated_assets():
-    # The served catalogue may be empty; a release bundle that ships the curated media may not hold one unapproved.
-    spec = importlib.util.spec_from_file_location("package_release", REPO_ROOT / "tools" / "package_release.py")
-    package_release = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(package_release)
-
-    # V-1 (P2-12-D-14) approves 11 of the 12 repository videos; the 12 DOCX and V06 (the 2026 lecture) stay unapproved.
-    assert package_release._unapproved_curated_assets() == sorted([*SOURCE_DOCUMENT_NAMES, "Quantum Computing and Artificial Intelligence 2026.mp4"])
-    with pytest.raises(RuntimeError, match="not approved for public release"):
-        package_release._assert_public_release_assets_are_approved()
 
 
 def test_no_source_asset_goes_in_the_image_or_the_build_context():

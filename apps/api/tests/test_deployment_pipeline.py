@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app.core.config import Settings
+from app.core.withdrawals import EMPTY_FILE_TEXT
 from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -2240,7 +2241,11 @@ def test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover(monk
     directory.mkdir()
     for name, entry in history:
         (directory / name).write_text(json.dumps(entry), encoding="utf-8")
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    # Slice 11-D (R79-01, SC-11D-32): the planner reads --manifest through corpus governance, so it is given a governed
+    # manifest, the committed one; the paid-request refusal comes before any corpus_version comparison.
+    (tmp_path / "manifest.json").write_bytes((REPO_ROOT / "corpus" / "public" / "manifest.json").read_bytes())
+    # Slice 11-D: a qcai-api plan needs the withdrawals list (an empty one here), never a missing file.
+    (tmp_path / "withdrawals.json").write_text(EMPTY_FILE_TEXT, encoding="utf-8")
     common = ["--records", str(directory), "--withdrawals", str(tmp_path / "withdrawals.json")]
     code = rollback.main(["--service", "qcai-api", "--manifest", str(tmp_path / "manifest.json"), *common])
     out, err = capsys.readouterr()

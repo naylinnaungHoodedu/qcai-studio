@@ -1,8 +1,11 @@
 """The external synthetic probe, offline (Phase 11 design E20; plan Phase 11 I and exit P). Real runs: the workflow.
 
 Per-host checks (M 5.10): the API host's /health and /ready (status, commit, governance_enforced, source_assets equal to
-source_assets_approved) and the frontend host's /health and /ready (status, api_status), each commit against the latest
-committed deployment record. A field a host does not report fails as "not yet reported". Read-only GETs only.
+source_assets_approved) and the frontend host's /health and /ready (status, api_status), each against the commit its own
+service reported in the newest committed deployment record in which that service has one route serving 100% (DI-198:
+never a split, canary, record; a release of one service leaves the other at its own earlier release), among the records of
+the planner's project and region only (L79-5, SC-11D-33).
+A field a host does not report fails as "not yet reported". Read-only GETs only.
 Synthetic responses only; nothing here reaches a network.
 """
 
@@ -10,6 +13,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import urllib.error
 
@@ -31,6 +35,8 @@ API_READY = {"status": "ready", "database": "ok", "commit": COMMIT, "governance_
              "source_assets_approved": 3, "corpus_version": "sha256:" + "a" * 64}
 FRONTEND_HEALTH = {"status": "ok", "app": "QC+AI Studio Frontend", "environment": "production", "commit": COMMIT}
 FRONTEND_READY = {"status": "ready", "api_origin": API, "api_status": "ready"}
+# Every synthetic record names the planner's default project and region, which the probe reads by default (SC-11D-33).
+SCOPE = {"project": probe.rollback_by_digest.DEFAULT_PROJECT, "region": probe.rollback_by_digest.DEFAULT_REGION}
 
 
 def _ok(body: dict) -> dict:
@@ -130,7 +136,7 @@ def _records(tmp_path: Path) -> Path:
     directory = tmp_path / "records"
     directory.mkdir(parents=True)
     for name, commit in (("2026-11-17T124046Z.json", OTHER_COMMIT), ("2026-11-18T063307Z.json", COMMIT)):
-        (directory / name).write_text(json.dumps({"commit": commit, "ok": True, "services": []}), encoding="utf-8")
+        (directory / name).write_text(json.dumps(_released(commit)), encoding="utf-8")
     return directory
 
 
@@ -150,8 +156,10 @@ def test_probe_makes_only_get_requests(monkeypatch, tmp_path, capsys):
     ]
     assert all("Cookie" not in request.headers and "Authorization" not in request.headers for request in requests)
     report = json.loads(record.read_text(encoding="utf-8"))
-    # The commit comes from the newest record by name, not from any host.
-    assert (report["ok"], report["commit"], report["record"]) == (True, COMMIT, "2026-11-18T063307Z.json")
+    # Each host's commit comes from its own service's newest release record by name, not from any host.
+    assert report["ok"] is True
+    assert report["commits"] == {"qcai-api": COMMIT, "qcai-frontend": COMMIT}
+    assert report["records"] == {"qcai-api": "2026-11-18T063307Z.json", "qcai-frontend": "2026-11-18T063307Z.json"}
     assert "Every check passed." in summary.read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         probe.fetch(API, "/api/tutor/turns")
@@ -163,6 +171,17 @@ def test_probe_makes_only_get_requests(monkeypatch, tmp_path, capsys):
     errors = capsys.readouterr().err
     assert f"::error title=Synthetic probe::{API} /ready status: reports 'degraded', expected 'ready'" in errors
     assert f"::error title=Synthetic probe::{API} /ready commit: not yet reported" in errors
+
+    # A release of the frontend alone (as deploy/records holds today): the frontend host is checked against its new
+    # commit and the API host against its own earlier release, never against the frontend's (DI-198, SC-11D-31).
+    history = _records(tmp_path / "frontend-only")
+    (history / "2026-11-19T000000Z.json").write_text(
+        json.dumps({**SCOPE, "commit": OTHER_COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}), encoding="utf-8")
+    _fake_hosts(monkeypatch, {**bodies, f"{FRONTEND}/health": {**FRONTEND_HEALTH, "commit": OTHER_COMMIT}})
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(history), "--json", str(record)]) == 0
+    report = json.loads(record.read_text(encoding="utf-8"))
+    assert report["commits"] == {"qcai-api": COMMIT, "qcai-frontend": OTHER_COMMIT}
+    assert report["records"] == {"qcai-api": "2026-11-18T063307Z.json", "qcai-frontend": "2026-11-19T000000Z.json"}
 
 
 def test_the_workflow_is_dispatch_only_read_only_and_tag_pinned_like_main():
@@ -179,3 +198,163 @@ def test_the_workflow_is_dispatch_only_read_only_and_tag_pinned_like_main():
     # The actions are pinned exactly as the rest of main pins them (design E17h: 11-E pins every step present at its merge).
     pinned = {step["uses"] for job in monitor["jobs"].values() for step in job["steps"] if "uses" in step}
     assert {step["uses"] for step in steps if "uses" in step} <= pinned
+
+
+def _entry(service: str, *percents: int) -> dict:
+    """A record's service entry whose routes serve the given percents (a split when there are two)."""
+    return {"service": service, "traffic": [{"revision": f"{service}-{index}", "percent": percent,
+                                             "image_digest": f"registry.example.test/p/{service}@sha256:{str(index) * 64}"}
+                                            for index, percent in enumerate(percents)]}
+
+
+def _released(commit: str, api=(100,), frontend=(100,)) -> dict:
+    return {**SCOPE, "commit": commit, "ok": True, "services": [_entry("qcai-api", *api), _entry("qcai-frontend", *frontend)]}
+
+
+def _history(directory: Path, *records: dict) -> Path:
+    directory.mkdir(parents=True)
+    for number, record in enumerate(records, 1):
+        (directory / f"2026-12-0{number}T000000Z.json").write_text(json.dumps(record), encoding="utf-8")
+    return directory
+
+
+def test_each_host_is_checked_against_its_own_services_newest_full_route(tmp_path):
+    # DI-198 (P2-12-D-44; SC-11D-31), per service: each host's commit is the one its own service reported in the newest
+    # record in which that service has one route serving 100%. A split (canary) record's top-level commit is the
+    # incumbent's while the candidate also serves, so it is never read for the split service. The Phase 12 brief's three
+    # split sequences (incumbent OTHER_COMMIT, candidate COMMIT, the API split, the frontend at 100% throughout):
+    split = _released(OTHER_COMMIT, api=(90, 10))
+    for name, records, api, frontend in (
+        ("two-splits", (_released(OTHER_COMMIT), split, split), ("2026-12-01T000000Z.json", OTHER_COMMIT),
+         ("2026-12-03T000000Z.json", OTHER_COMMIT)),
+        ("promoted", (_released(OTHER_COMMIT), split, _released(COMMIT)), ("2026-12-03T000000Z.json", COMMIT),
+         ("2026-12-03T000000Z.json", COMMIT)),
+        ("rolled-back", (_released(OTHER_COMMIT), split, _released(OTHER_COMMIT)), ("2026-12-03T000000Z.json", OTHER_COMMIT),
+         ("2026-12-03T000000Z.json", OTHER_COMMIT)),
+    ):
+        assert probe.release_commits(_history(tmp_path / name, *records)) == {"qcai-api": api, "qcai-frontend": frontend}, name
+    # A release of the frontend alone names the frontend's commit; the API stays at its own earlier release.
+    frontend_only = {**SCOPE, "commit": COMMIT, "ok": True, "services": [_entry("qcai-frontend", 100)]}
+    assert probe.release_commits(_history(tmp_path / "frontend-only", _released(OTHER_COMMIT), frontend_only)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-02T000000Z.json", COMMIT)}
+    # A service's own /health, /ready or provenance commit is read before the record's top-level commit.
+    own = _released(COMMIT)
+    own["services"][0]["health"] = {"status": "ok", "commit": OTHER_COMMIT}
+    assert probe.release_commits(_history(tmp_path / "own", own)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", COMMIT)}
+    # A split of the frontend alone is skipped for the frontend only; a record that lists no service, or a service whose
+    # traffic was not read, shows that service nothing serving.
+    frontend_split = _released(COMMIT, frontend=(50, 50))
+    assert probe.release_commits(_history(tmp_path / "frontend", _released(OTHER_COMMIT), frontend_split)) == {
+        "qcai-api": ("2026-12-02T000000Z.json", COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", OTHER_COMMIT)}
+    empty, unread = {**SCOPE, "commit": COMMIT, "ok": True, "services": []}, _released(COMMIT, api=())
+    assert probe.release_commits(_history(tmp_path / "unread", _released(OTHER_COMMIT), empty, unread)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-03T000000Z.json", COMMIT)}
+    # A refused attempt records a refusal, not a release: never read, even with every service at 100%.
+    attempt = {**_released(COMMIT), "kind": "refused_attempt"}
+    assert probe.release_commits(_history(tmp_path / "attempt", _released(OTHER_COMMIT), attempt)) == {
+        "qcai-api": ("2026-12-01T000000Z.json", OTHER_COMMIT), "qcai-frontend": ("2026-12-01T000000Z.json", OTHER_COMMIT)}
+    # latest_record without a service keeps its reading: the newest record in which every service it lists has one route
+    # serving 100% (a one-service record among them); with a service, that service's own newest release.
+    assert probe.latest_record(_history(tmp_path / "every", _released(OTHER_COMMIT), frontend_only))[0].name == "2026-12-02T000000Z.json"
+    assert probe.latest_record(_history(tmp_path / "split-last", _released(OTHER_COMMIT), split))[0].name == "2026-12-01T000000Z.json"
+    assert probe.latest_record(_history(tmp_path / "api", _released(OTHER_COMMIT), frontend_only), "qcai-api")[0].name == (
+        "2026-12-01T000000Z.json")
+    # A service with no such record, or whose record cannot show one commit: the probe stops (exit 2), never falling back
+    # to the newest file.
+    short = _released(COMMIT)
+    short["services"][0]["health"] = {"status": "ok", "commit": COMMIT[:12]}  # a /health that reports a short commit
+    for name, records, message in (
+        ("none", (split, split), "in which qcai-api has one route serving 100%"),
+        ("failed", ({**_released(COMMIT), "ok": False},), "its checks failed"),
+        ("short", (short,), "names no full commit for qcai-api"),
+    ):
+        directory = _history(tmp_path / name, *records)
+        with pytest.raises(LookupError, match=message):
+            probe.release_commits(directory)
+        with pytest.raises(SystemExit) as stopped:
+            probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory)])
+        assert stopped.value.code == 2, name
+
+
+def test_the_probe_reads_only_the_releases_of_its_project_and_region(monkeypatch, tmp_path):
+    # L79-5 (SC-11D-33): each service's history is scoped to one project and region before its release is chosen, as the
+    # planner and PD-123 scope theirs (rollback_by_digest.scoped_records). A newer release record of another project, of
+    # another region, or naming neither, was read as the release, so a host was checked against another deployment's
+    # commit. The probe reads the planner's default project and region unless --project and --region name others.
+    rollback = probe.rollback_by_digest
+    other_project = {**_released(COMMIT), "project": "other-placeholder-project"}
+    other_region = {**_released(COMMIT), "region": "other-placeholder-region"}
+    unscoped = {key: value for key, value in _released(COMMIT).items() if key not in SCOPE}
+    older = {service: ("2026-12-01T000000Z.json", OTHER_COMMIT) for service in rollback.SERVICES}
+    for name, newer in (("project", other_project), ("region", other_region), ("unscoped", unscoped)):
+        directory = _history(tmp_path / name, _released(OTHER_COMMIT), newer)
+        assert probe.release_commits(directory) == older, name
+        assert probe.latest_record(directory)[0].name == "2026-12-01T000000Z.json", name
+        assert probe.latest_record(directory, "qcai-api")[0].name == "2026-12-01T000000Z.json", name
+    newer = {service: ("2026-12-02T000000Z.json", COMMIT) for service in rollback.SERVICES}
+    assert probe.release_commits(tmp_path / "project", "other-placeholder-project", rollback.DEFAULT_REGION) == newer
+    assert probe.release_commits(tmp_path / "region", rollback.DEFAULT_PROJECT, "other-placeholder-region") == newer
+    # main takes the scope from --project and --region; with no release in it the probe stops (exit 2), never reading
+    # another project's newer record.
+    bodies = {f"{API}/health": API_HEALTH, f"{API}/ready": API_READY, f"{FRONTEND}/health": FRONTEND_HEALTH,
+              f"{FRONTEND}/ready": FRONTEND_READY}
+    _fake_hosts(monkeypatch, bodies)
+    record = tmp_path / "probe.json"
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(tmp_path / "project"),
+                       "--project", "other-placeholder-project", "--json", str(record)]) == 0
+    assert json.loads(record.read_text(encoding="utf-8"))["records"] == {service: name for service, (name, _) in newer.items()}
+    only_other = _history(tmp_path / "only-other", other_project)
+    with pytest.raises(LookupError, match="in which qcai-api has one route serving 100%"):
+        probe.release_commits(only_other)
+    with pytest.raises(SystemExit) as stopped:
+        probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(only_other)])
+    assert stopped.value.code == 2
+
+
+def test_the_probe_loads_and_reads_the_committed_releases_with_the_standard_library_only(tmp_path):
+    # L79-2 (R79-01, SC-11D-32): .github/workflows/synthetic-probe.yml installs no package, and the planner the probe
+    # imports reads a qcai-api manifest through corpus governance (the app package, with pydantic and fastapi) at the call,
+    # never at load. Without site-packages (-I -S) the probe loads and reads the committed records' releases, and none of
+    # those modules is loaded.
+    code = "\n".join((
+        "import json, sys",
+        f"sys.path.insert(0, {str(REPO_ROOT / 'scripts')!r})",
+        "import synthetic_probe",
+        "releases = synthetic_probe.release_commits(synthetic_probe.DEFAULT_RECORDS)",
+        "heavy = ('pydantic', 'fastapi', 'sqlalchemy', 'app.core.config', 'app.core.corpus_governance', 'app.core.manifest_v2')",
+        "loaded = sorted(name for name in sys.modules if name in heavy or name.split('.')[0] in heavy)",
+        "try:",
+        "    import pydantic",
+        "except ImportError:",
+        "    installed = False",
+        "else:",
+        "    installed = True",
+        "print(json.dumps({'loaded': loaded, 'pydantic_importable': installed, 'services': sorted(releases)}))",
+    ))
+    completed = subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=tmp_path, capture_output=True, text=True,
+                               timeout=120)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == {"loaded": [], "pydantic_importable": False,
+                                            "services": sorted(probe.rollback_by_digest.SERVICES)}
+
+
+def test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_stops():
+    # SC-11D-31 per service (P2-12-D-44 amendment (5)): the record's top-level commit stands in only for a passing record
+    # whose entry names none, and a failing one stops the probe, as release_commits does above.
+    runbook = " ".join((REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split())
+    assert ("the commit that service reported (its `/health`, `/ready` or provenance commit; the record's top-level commit "
+            "only for a passing record whose entry names none)") in runbook
+    assert ("With no such record for a service, one whose commits disagree, one whose commit is not a full 40-character "
+            "commit (a short `/health` commit, for one), or a failing one whose entry names no commit, the probe stops "
+            "(exit 2).") in runbook
+    doc = " ".join((probe.__doc__ or "").split())
+    assert ("With no such record for a service, or no one full commit for it (commits that disagree, or a short one), the "
+            "probe stops (exit 2).") in doc
+    assert "else the record's)" not in runbook
+    strategy = " ".join((REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8").split())
+    assert ("slice 11-D (DI-198, SC-11D-31, P2-12-D-44 amendment (5)): per service, the record is the newest in which that "
+            "host's own service has one route serving 100%, never a split (canary) record of that service, and the commit "
+            "is the one that service reported there (the record's top-level commit only for a passing record whose entry "
+            "names none), and with no such record, or no commit, for a service the probe stops)") in strategy
+    assert "the record is the newest in which every service it lists has one route serving 100%" not in strategy

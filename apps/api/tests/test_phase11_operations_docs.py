@@ -513,7 +513,8 @@ def test_the_observability_runbook_lists_the_phase11_log_line_and_ready_fields()
     assert "if deleted and deleted > 0" in schema_upgrades
     assert "`K_REVISION`" in rows["`/ready` `revision`"] and "`source_assets`" in rows["`/ready` `source_assets_approved`"]
     main = (REPO_ROOT / "apps" / "api" / "app" / "main.py").read_text(encoding="utf-8")
-    assert '"revision": settings.k_revision' in main and '"source_assets_approved": _approved_source_assets()' in main
+    # Since slice 11-D (PD-118) the count reads the one registry readiness_check builds per call, as slis.asset_store does.
+    assert '"revision": settings.k_revision' in main and '"source_assets_approved": _approved_source_assets(registry)' in main
 
 
 def test_the_pd79_and_pd80_rows_state_the_package_s_values_and_the_plan_section_they_quote():

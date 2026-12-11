@@ -69,33 +69,35 @@ def test_release_support_scripts_are_present():
     assert "git lfs install" in hydrate_script
     assert "git lfs pull" in hydrate_script
     assert "git lfs ls-files" in hydrate_script
-    assert "part1-app-docs-media.zip" in package_release
-    assert "part2-hydrated-media.zip" in package_release
-    assert 'RELEASE_TAG = "v1.0.0"' in package_release
+    # Slice 11-D (PD-120): the packager builds one code-only zip of the tracked allow-listed files, its tag from --tag
+    # or the tag ref; the hydration script stays for clones, and releases carry no media and no Git LFS payloads.
+    assert '"ls-files", "-z"' in package_release and "-code.zip" in package_release
+    assert "part1-app-docs-media.zip" not in package_release and 'RELEASE_TAG = "v1.0.0"' not in package_release
+    assert '"lfs"' not in package_release
 
 
 @pytest.mark.release_artifacts
 def test_release_artifacts_exist_and_describe_seeded_demo_transparency():
+    # Slice 11-D (PD-120): one code-only zip, its CycloneDX SBOM, its unsigned in-toto statement, the notes and
+    # SHA256SUMS.txt, read by name pattern (the tag comes from the ref).
     dist_release = REPO_ROOT / "dist" / "release"
-    part1_zip = dist_release / "qcai-studio-v1.0.0-part1-app-docs-media.zip"
-    part2_zip = dist_release / "qcai-studio-v1.0.0-part2-hydrated-media.zip"
-    release_notes = dist_release / "RELEASE_NOTES_v1.0.0.md"
+    (code_zip,) = sorted(dist_release.glob("qcai-studio-*-code.zip"))
+    tag = code_zip.name[len("qcai-studio-"):-len("-code.zip")]
+    sbom = dist_release / f"qcai-studio-{tag}-code.cdx.json"
+    provenance = dist_release / f"qcai-studio-{tag}-provenance.intoto.json"
+    release_notes = dist_release / f"RELEASE_NOTES_{tag}.md"
     checksums = dist_release / "SHA256SUMS.txt"
 
-    assert part1_zip.exists()
-    assert part2_zip.exists()
-    assert release_notes.exists()
-    assert checksums.exists()
+    assert sbom.exists() and provenance.exists() and release_notes.exists() and checksums.exists()
 
     release_notes_text = release_notes.read_text(encoding="utf-8")
     checksums_text = checksums.read_text(encoding="utf-8")
 
     assert "Seeded demo activity" in release_notes_text
     assert "fictional audit personas" in release_notes_text
-    assert "hydrate-assets.sh" in release_notes_text
-    assert part1_zip.name in checksums_text
-    assert part2_zip.name in checksums_text
-    assert release_notes.name in checksums_text
+    assert "Code only; media are not released." in release_notes_text
+    assert "hydrate-assets.sh" not in release_notes_text
+    assert all(path.name in checksums_text for path in (code_zip, sbom, provenance, release_notes))
 
 
 def test_readme_documents_demo_seed_files_ethics_and_release_paths():
@@ -108,10 +110,15 @@ def test_readme_documents_demo_seed_files_ethics_and_release_paths():
     assert "seeds/demo/builder-map-hybrid-loop.json" in readme
     assert "seeds/demo/arena-match-log.json" in readme
     assert "Roadmap to Full Academy (v2-Q3 2026)" in readme
-    assert "dist/release/qcai-studio-v1.0.0-part1-app-docs-media.zip" in readme
-    assert "dist/release/qcai-studio-v1.0.0-part2-hydrated-media.zip" in readme
-    assert "dist/release/RELEASE_NOTES_v1.0.0.md" in readme
+    assert "dist/release/qcai-studio-<tag>-code.zip" in readme
+    assert "dist/release/qcai-studio-<tag>-code.cdx.json" in readme
+    assert "dist/release/qcai-studio-<tag>-provenance.intoto.json" in readme
+    assert "dist/release/RELEASE_NOTES_<tag>.md" in readme
     assert "dist/release/SHA256SUMS.txt" in readme
+    assert "part1-app-docs-media" not in readme and "media are not released" in readme
+    # The packager has no media approval gate (PD-120): the register check is its precondition.
+    assert "refuses to package while any curated asset is unapproved" not in readme
+    assert "a code-only release ships no media, so it needs no media approval" in readme
 
 
 def test_k8s_manifests_use_artifact_registry_images():

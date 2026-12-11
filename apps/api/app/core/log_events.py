@@ -90,6 +90,13 @@ EVENTS: dict[str, frozenset[str]] = {
     # contract rule id, never file text), and a refused media-text state file (once per process; no chapter is served).
     "transcripts.rejected": frozenset({"item_id", "rule"}),
     "transcripts.state_rejected": frozenset({"rule"}),
+    # Media and withdrawals (Phase 11 slice 11-D, PD-117, SC-11D-9): an approved item the withdrawals list names, logged
+    # once per item by a governed start-up (the item id only, never a path or a hash); it is never served.
+    "asset_store.withdrawn_approved": frozenset({"item_id"}),
+    # MEDIA_VERIFY=sha256 (PD-114, SC-11D-11): an object whose hash differs from the manifest's (or that cannot be read),
+    # logged once by item id and never served; the background verification's end (counts and seconds).
+    "asset_store.hash_mismatch": frozenset({"item_id"}),
+    "asset_store.verification_done": frozenset({"verified", "mismatched", "seconds"}),
     # Analytics.
     "analytics.consent_withheld": frozenset({"reason"}),
     # Guest sessions: the event and the reason only, never a reference to the guest (design E18).
