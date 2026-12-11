@@ -2815,7 +2815,9 @@
       "_backdated_items": "817b705df12f632818669b8d120b76f0d681f83872d35033f8071aca21626735",
       "_fresh_v3_stop_and_no_backdated_shared_items": "0711e0d44ca40c4c65590ec1776464e488e8711363a4596e34969dcb2f687538",
       "fresh_database_url": "48f0a4bbc8a7ad61d17f53a11f6ed48aa749124ca1708a3c22b6cfb1b22d64a0",
-      "pytest_configure": "a2be5edcb22ecc34ab4d49934879dc1e6516367c5a9931bc5115c1b210761e7f"
+      "pytest_configure": "a2be5edcb22ecc34ab4d49934879dc1e6516367c5a9931bc5115c1b210761e7f",
+      "_no_excepted_advisory_reached": "00e9a308ade07fd5107f24abfdb025c2f7b2793e9b7a46b0960a78e40519763d",
+      "pytest_sessionfinish": "d8ca0e0c91b432234df5bb5c3ece065071da2c5a0b4298e18956d0f434bed671"
     },
     "ranking_fakes.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -3530,7 +3532,9 @@
     "evaluation/tests/conftest.py": {
       "REPO_ROOT": "1040065b1ae3274d3319311f9f2704f4a6d6fba3441d46ffe50248e82808a99c",
       "_no_network_attempt_in_evaluation_tests": "eb5143b86bd3a7ac506fb1e51ecc0da7063614218556f8bff1965eda0bcd4335",
-      "_the_run_day_is_the_synthetic_specs_day": "c1e5e74df7943bee5874b4898dbe0eb49f936821c769a524a2a8fd55018702d4"
+      "_the_run_day_is_the_synthetic_specs_day": "c1e5e74df7943bee5874b4898dbe0eb49f936821c769a524a2a8fd55018702d4",
+      "_no_excepted_advisory_reached_in_evaluation_tests": "ce537f25105d17380e211deea59c7ae44f0d153eff9e86d3535dfba72642636b",
+      "pytest_sessionfinish": "0f9fdc22f74f4edad2f7657659684c924d4a37d5d560f6affcb5376a64457168"
     },
     "evaluation/tests/test_ablation_arms.py": {
       "raw": "c2976c843e3f623660be3f6b57cdf99383405dab7a10d448df363f303a6da2d5",
@@ -5626,7 +5630,7 @@
       "_workflow_jobs": "dbcc159dbe63453799060d9f89d7cd082e6c9aa08f4d0e18e9cb7dfb6b394c8e",
       "_install_problems": "46053d3e5332ec6074b253f48106fd23b53e00ba9204c3238a67e55e9bbf57a2",
       "test_every_ci_job_that_runs_pytest_installs_the_dev_file": "e10a03c6ab8f560a9f959134c3c0c293ea41bf58ed81e84ad98e837f749bc80c",
-      "test_pip_audit_gate_audits_both_requirement_files": "564d724efdf33e28a2b770c51e86c1398a9b9661666e9f278d68c96878547db4",
+      "test_pip_audit_gate_audits_both_requirement_files": "1d3d10dc893faae308813481f1417061f6e907590f80fe5cdf8797844504603b",
       "_pytest_imports": "20801204573491ab8117b8c9c0403fee29dcabdd3a159bb7c795accb9a5acbde",
       "test_no_app_script_or_tool_module_imports_pytest": "46561ad0912e121931c9e2fa5fd7b3f1757a90ccd9fa546b7aea2daff6de5d69",
       "_lock_spec": "08fe2976fe6d8349ff00530b06806c6b5f6b27590b05cb1cc1b9525258fd87d1",
@@ -5659,11 +5663,11 @@
       "test_lock_agrees_with_requirements_txt_pins": "695666d37db8a389d1295c04408415e6e6f306b2547c6f2bce475302de0a7356",
       "_image_install_problems": "88d8b1fd0f4dd8984b7353ba879c3c624e79965d9c750dffcb7c127b338417c0",
       "test_image_installs_only_from_the_lock_with_require_hashes": "5d533c383a52464a3caf70494064484ee4bf57a19cdabf501d55e557e617b532",
-      "PYTHON_SBOM": "d8859f33698279ac9839fc07776e9f9821de2b13f6315ab71a0b7df361803dcf",
+      "PYTHON_SBOM": "9bdf9376e4b1ee558133c6e4667609b75cf20eef71c7be69bfd0841aef076008",
       "NPM_SBOM": "93442d3df155ab882598fbcb9af2a228a42a9371af4a0706ace8f0f4eff4ab24",
       "SBOM_TOOLS": "f098c963b49ebed568949c0e5531d6c2a2171647a77cb744d57c4ce3abdc4c60",
       "_sbom_wiring_problems": "df8d0bb94da5ea836028bab78e5458442f1aac7134fc4192c56b3a62577d58e1",
-      "test_ci_generates_checks_and_uploads_both_sboms": "380586bda4844fb4f6b51970fcf08c933cb698d6f554a6ef72fa56f98acf9a3e",
+      "test_ci_generates_checks_and_uploads_both_sboms": "5f7f6e3753978e4bee55cd6e0a28823ac490f36d06ea2d83964e8173837e2513",
       "test_a_flow_style_workflow_reference_fails_closed": "ab011408a9f75a17096e2aa4df933f0d646fcd87eec62c52763d2bce0746a601",
       "test_a_flow_style_cloud_build_step_fails_closed": "26d2a5d274f0d30826f5eb8db35299d79288eee1ecc3fbc4172f91a11c04870e",
       "test_a_dockerfile_copy_from_an_external_image_needs_a_digest": "18ee38726c7708d66b803d3576cd1e4635546930597a00fee2bb72f1cc810ddc",
@@ -5688,7 +5692,10 @@
       "_tools_install_problems": "120591553b57394bd74c04b99fe72270aad51370987a0d6f744ec3e507b9a8c5",
       "test_every_tools_install_is_constrained_by_the_lock_and_checked": "6625acb872b24bccec3353fd365ebf5321c897d92b50cb26d34fec2596b4310b",
       "test_every_workflow_installs_one_pinned_pip": "ff30c750f96622ff391dd5bae41b9474d895b820b1585091b9e2a66b8571111e",
-      "test_the_lock_runs_this_interpreter_with_the_pip_ci_installs": "a89e5bfb6bbdda3230b0b0a2ca62b8e3ce32ba1b978432dbd9433007d0e9bdb5"
+      "test_the_lock_runs_this_interpreter_with_the_pip_ci_installs": "a89e5bfb6bbdda3230b0b0a2ca62b8e3ce32ba1b978432dbd9433007d0e9bdb5",
+      "AUDIT_IGNORES": "148414ea2b13420b12d00c9dec64f64347f6375213f13d82e71b65f0fd7b61cc",
+      "IGNORE_FLAGS": "ffe31ba19d2c37727c82e7c15eae0eaf0f0f94bb3e3961af09f0a2bbcec2bc9e",
+      "AUDIT_GATE": "185eea7cd2fbc74ca818e7846343879cd06dfe6eb87f8d71bf442a07c30263b3"
     },
     "test_tutor_warmup.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
@@ -6576,6 +6583,56 @@
       "test_every_11d_changed_file_is_in_the_design_list_or_has_an_sc_row": "228a6a14d3ed3a15a61f40bff15e7449b4e184fafa11aebbfa0380c6aa16f969",
       "test_the_11d_changed_file_record_equals_git_on_its_pull_request_run": "5b15c9d28190e84abf25505d56efac023637c58114ddbadc61d9fbe710999955",
       "test_a_required_11d_comparison_fails_where_it_would_skip": "1957abd73bc9050d296adc7f4cc19c283fc5face50e9666572a8bdc67c3f875d"
+    },
+    "advisory_guard.py": {
+      "GUARDED": "4d31ef484dbd36b491f4eff67b83c7b0cb0cd7da1797e3078a3288e5998e1e6c",
+      "_reached": "238fafa75343bf813249bf7208d8e0a1df1123893fade64b80e2e2e315ac92b0",
+      "_lock": "38cabcc76f91bab8317789f820ca9035821bec3fefcf714ea3b61d21b6f9ec4a",
+      "_installed": "4e6b46d163e797766eeb5926d132a323d340c50c0a5427eea7d845a1a1d1c5e1",
+      "_original": "ba6070ab9374963d655cbb9794088ae811e7718e334b55bdd1b8f8a24ae2b516",
+      "AdvisoryReached": "9f7e2b094d1c307d67fe70071e1374fa714c4bbd10481957bb9711f285e81d8d",
+      "take_reached": "8873ceacaa43825fcb11f829e3c39ee9a34d2f8b54bbf8bb105015049b9b1ece",
+      "_guard": "3cdc94894c8998d827bb7ff3e7fc03941ece7a144f68e4cff83835bae0e55f0c",
+      "install": "d3687d751bd15b13bcc64ceeb4511fded32b0d2439b17fd6d5d6314b8e808dd3",
+      "original": "fad631f2fd03b300dd9154190b954155d0ede52fb95ae592ea3491c1cc377014",
+      "rebind_loaded": "f68df7414d245ecd00ba090895ab89cb7e2e39165ef4d6859b7751f5f14d9463",
+      "pending_failure": "5ba6617e02b9e3a0e7c10ece2681eaaa1325318a0b8fcee373b8f85155d629ba"
+    },
+    "test_audit_exceptions.py": {
+      "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
+      "_spec": "b6eb25ecfea9778aafbbd5202f14692669f097fe96b9097b198067a59155be17",
+      "checker": "c92f741d5917f2b97fb5b5b9320d629aecbc473b92724db9fd6f8ddd4173427d",
+      "DOCUMENT": "d0726a70089133aba252f79f4515e613b4f62c8da02176ae51cc6347c2fd9836",
+      "LOCK_TEXT": "ccbe31c85a0edbc646a9b43261326f6130aabd307591df13a40e771bd689645b",
+      "WORKFLOW": "3c16953feb46b3732c7f5f815daa80a99097de4dd9929199595f6457b9850be9",
+      "IDS": "ca9cd5723de072a6a013d6ae832888cd3334ce7a4601f46bb1152f053a4964a0",
+      "RECORDED": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
+      "EXPIRES": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
+      "test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks": "f98c4a455281eb47cf5d3e3c5215a97a875a32175f095feb6571c3fe601e6598",
+      "test_the_repository_passes_inside_the_window": "9a6edbbc0220801321620dd7f068dbbe5f763aebcbf0859a04af1c2d74f09dd3",
+      "_entries": "c498469eab598671ebc77431d7a14c8465fbfa04c39b5be43a5a53edc96f06a4",
+      "test_entry_controls": "f2eb6e5303b800794203d17893aa3c621bc145c0c4956db687c145f16f426945",
+      "_tree": "defa5059cca992fa0d5631a10b751614b7f32367797d15ea582a8c80c82697e5",
+      "test_the_repository_imports_nothing_the_record_forbids": "21c1028ad6d8a4cee18cc65b34685147cc189279d53dc5b48e1896c4cf44a111",
+      "test_import_controls": "02828635f645647b67c0837f07e7612ccd81d4b14c21f34a2287c40db7479637",
+      "test_workflow_controls": "c60d2fccc511c748b5178a11489abdcea79c74d0dccfd76d42f4b68d3ac98171",
+      "test_ci_runs_the_check_once_before_both_audits": "0cc004af013e9a8f109a89501e9d31f2ecde153a33c75d55385fcc5fcdccedb4",
+      "test_main_exits_one_on_a_problem_and_zero_inside_the_window": "1213fd6bf03d9d10d2e2a70f0ff95e3d4e1a98a34fd7566a1250b621c2a6d8aa",
+      "orjson": "b2780d6b41b5779898307bb2e7eb3b56300f13fcb7915c9389720be0882e9a90",
+      "test_the_guard_is_installed_and_refuses_both_functions": "25d687ec2ae076ead405902470eae7db2b87a8d00e95ba8c0f21bffb1da3b302",
+      "test_a_late_from_import_gets_the_guard": "c7fba0b18a4bd49a10bf992bc7815f1ed5234cbc4aaa23952a3ef16eb3375cee",
+      "test_fastapi_orjson_response_is_guarded_and_the_app_does_not_use_it": "c7457316976efecf4cdc15bc597d5d4caa478c2d3119134095d827b631ac0aa0",
+      "test_copies_taken_before_install_are_rebound": "fe8b173d0c7df04440b611319f04b3339df620d2f66e291ce17293d9917d14ae",
+      "LAST_DAY": "d46bfb937ae45e08e3d36b845d865f7673b5b40d9e7592b46e6970f0113cf107",
+      "test_the_window_holds_exactly_fourteen_utc_dates": "6e12b24ffe9ddc89f5bc25424d7cd132ddb858b6d808f2eceb2831d72727b988",
+      "test_the_repository_fails_from_the_expiry_date": "9ca11fab886a7f2cd3989f1ae6782a5ac6315b3ce4632aacf4ea75fd3e87cd9b",
+      "test_pending_failure_reports_what_was_recorded_and_clears_it": "a7cf8b391ba021dd9cd9bc71fb499bee22b32974d894966c7b4acda2993cb46f",
+      "ENTRY_POINT_PROBE": "6a84e02d891ce04fb1c0c21a88095694b1ea82e7dad6fc2000ec9a63c0224215",
+      "_run_entry_point_probe": "68f7996f45a26c6117931981b39166e036fe5e591681792bab6e2cae58c2683a",
+      "test_the_application_and_its_jobs_reach_no_orjson_from_start_up": "47d0b021f560bb103b7e72ab1a9387dab76d736c142d4644f2bdbb192fef23ba",
+      "test_the_entry_point_probe_counts_a_start_up_call": "cd6ef705bedf99ac950f02eec1afcd1278174629359fd6e05af2bfd20e32e9f4",
+      "PLANTING_PLUGIN": "2f15ce06bb69972bd85f37d3411798e506b461da478d82bb24ab6c3cf9e8d3f0",
+      "test_a_call_outside_any_test_fails_the_run": "a0ec9ea949bdea1719dabbcf15ff5b0894a582d63db731d68861eb099e38564b"
     }
   },
   "removed_on_main": [],
