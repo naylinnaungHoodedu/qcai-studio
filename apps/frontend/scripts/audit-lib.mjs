@@ -1125,6 +1125,38 @@ export function replaceableRun(problems, replacedSoFar) {
     && /^runtime error [A-Z_]+$/.test(String(problems[0]));
 }
 
+// Codex finding R81-01 (PR #81): a run's document status is its measured navigation's own document response: the
+// network entry whose resource type is Document and whose URL is the run's final URL. No other request (a stylesheet,
+// a redirect hop, a frame's document) stands in for it; a run without that entry has no document status (null), and
+// lighthouseRunProblems names it as NO_DOCUMENT_PROBLEM.
+export const NO_DOCUMENT_PROBLEM = "no document response for the final URL";
+
+export function documentStatus(lhr) {
+  const items = lhr?.audits?.["network-requests"]?.details?.items;
+  const document = (Array.isArray(items) ? items : [])
+    .find((item) => item?.resourceType === "Document" && item?.url === lhr?.finalDisplayedUrl);
+  return typeof document?.statusCode === "number" ? document.statusCode : null;
+}
+
+// The problems of one Lighthouse result against the URL it was asked to measure: a runtime error, another final URL,
+// and a document response that is missing (R81-01) or is not 200.
+export function lighthouseRunProblems(lhr, targetUrl) {
+  const problems = [];
+  if (lhr?.runtimeError) {
+    problems.push(`runtime error ${lhr.runtimeError.code}`);
+  }
+  if (lhr?.finalDisplayedUrl !== targetUrl) {
+    problems.push(`final URL ${lhr?.finalDisplayedUrl}`);
+  }
+  const status = documentStatus(lhr);
+  if (status === null) {
+    problems.push(NO_DOCUMENT_PROBLEM);
+  } else if (status !== 200) {
+    problems.push(`document status ${status}`);
+  }
+  return problems;
+}
+
 // Lead findings L81-1 and L81-2 (PR #81): what the lab records of its host and of each run.
 // - L81-1: Lighthouse's simulated throttling multiplies the CPU time it observed on the host by cpuSlowdownMultiplier,
 //   so a slower host gives a higher TBT on an unchanged page. Before any page the runner reads the host's benchmark

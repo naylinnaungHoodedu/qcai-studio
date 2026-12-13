@@ -30,10 +30,12 @@ import {
   calibrateCpu,
   checkApiSlugs,
   CPU_CALIBRATION,
+  documentStatus,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
   lanternScriptEvaluations,
   lcpDetail,
+  lighthouseRunProblems,
   parseAuditArgs,
   takeFlag,
   PRESETS,
@@ -93,12 +95,6 @@ function formatScore(value) {
   return Math.round(value * 100);
 }
 
-function documentStatus(lhr) {
-  const items = lhr.audits["network-requests"]?.details?.items ?? [];
-  const document = items.find((item) => item.resourceType === "Document" && item.url === lhr.finalDisplayedUrl) ?? items[0];
-  return typeof document?.statusCode === "number" ? document.statusCode : null;
-}
-
 // L81-1: the host's benchmark index as Lighthouse measures it at the start of a navigation, CPU_CALIBRATION.samples
 // times, before any lab page. /health is no lab page, so no lab page is warmed by it.
 async function calibrationIndexes(port, url) {
@@ -144,17 +140,9 @@ async function runOnce(port, targetUrl, preset, categories, mobile) {
     return { problems: ["Lighthouse did not return a result"] };
   }
   const { lhr } = result;
-  const problems = [];
-  if (lhr.runtimeError) {
-    problems.push(`runtime error ${lhr.runtimeError.code}`);
-  }
-  if (lhr.finalDisplayedUrl !== targetUrl) {
-    problems.push(`final URL ${lhr.finalDisplayedUrl}`);
-  }
+  // R81-01 (audit-lib.mjs): the document status is the final URL's own Document response, and a run without one fails.
+  const problems = lighthouseRunProblems(lhr, targetUrl);
   const status = documentStatus(lhr);
-  if (status !== 200) {
-    problems.push(`document status ${status}`);
-  }
   const scores = Object.fromEntries(categories.map((category) => [category, lhr.categories[category]?.score ?? null]));
   const metrics = Object.fromEntries(
     Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr.audits[budget.audit]?.numericValue ?? null]),

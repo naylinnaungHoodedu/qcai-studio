@@ -11,6 +11,7 @@ import {
   checkRendered,
   CPU_CALIBRATION,
   calibrateCpu,
+  documentStatus,
   FLOW_RUNS,
   lanternScriptEvaluations,
   DROPPED_NAVIGATION_TYPES,
@@ -31,8 +32,10 @@ import {
   LAYOUT_WIDTHS,
   judgeVitalsCheck,
   lcpDetail,
+  lighthouseRunProblems,
   median,
   MODAL_STEPS,
+  NO_DOCUMENT_PROBLEM,
   openCriticalItems,
   parseAuditArgs,
   PRESETS,
@@ -561,9 +564,53 @@ test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mod
   assert.match(source, /for \(let attempt = 1; attempt <= RUNS \+ result\.replaced\.length; attempt \+= 1\)/);
   assert.match(source, /for \(const preset of PRESETS\)/);
   assert.match(source, /metrics: mode === "metrics"/);
-  // Lighthouse's final URL and document status are compared after each run.
-  assert.match(source, /lhr\.finalDisplayedUrl !== targetUrl/);
-  assert.match(source, /if \(status !== 200\)/);
+  // Lighthouse's final URL and document status are compared after each run, by lighthouseRunProblems (R81-01).
+  assert.match(source, /const problems = lighthouseRunProblems\(lhr, targetUrl\);\n\s+const status = documentStatus\(lhr\);/);
+  assert.doesNotMatch(source, /items\[0\]/, "no network entry stands in for the document");
+  assert.doesNotMatch(source, /function documentStatus/, "the runner keeps no document reader of its own");
+});
+
+// Codex finding R81-01 (PR #81): a synthetic Lighthouse result, as the runner receives it.
+const LAB_URL = "http://127.0.0.1:3000/modules";
+function labResult(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
+  return { finalDisplayedUrl: LAB_URL, audits: { "network-requests": { details: { items } } }, ...overrides };
+}
+
+test("a run's document status is the final URL's own Document response; a stylesheet alone is no document and fails the run (R81-01)", () => {
+  // Codex's case: one successful stylesheet response and no document response.
+  const stylesheetOnly = labResult([{ url: `${LAB_URL}.css`, resourceType: "Stylesheet", statusCode: 200 }]);
+  assert.equal(documentStatus(stylesheetOnly), null);
+  assert.deepEqual(lighthouseRunProblems(stylesheetOnly, LAB_URL), [NO_DOCUMENT_PROBLEM]);
+  assert.equal(NO_DOCUMENT_PROBLEM, "no document response for the final URL");
+  // The control: the final URL's Document response, 200, after a stylesheet listed first.
+  const control = labResult([
+    { url: `${LAB_URL}.css`, resourceType: "Stylesheet", statusCode: 200 },
+    { url: LAB_URL, resourceType: "Document", statusCode: 200 },
+  ]);
+  assert.equal(documentStatus(control), 200);
+  assert.deepEqual(lighthouseRunProblems(control, LAB_URL), []);
+  // A redirect hop listed first (as Lighthouse 13 lists a 307: no resource type) never gives the status.
+  const redirected = labResult([
+    { url: "http://127.0.0.1:3000/old", statusCode: 307 },
+    { url: LAB_URL, resourceType: "Document", statusCode: 200 },
+  ]);
+  assert.equal(documentStatus(redirected), 200);
+  // Another URL's Document (a frame) is not this navigation's document; with no other entry the run fails.
+  const frameOnly = labResult([{ url: "http://127.0.0.1:3000/embed", resourceType: "Document", statusCode: 200 }]);
+  assert.equal(documentStatus(frameOnly), null);
+  assert.deepEqual(lighthouseRunProblems(frameOnly, LAB_URL), [NO_DOCUMENT_PROBLEM]);
+  // A request of the final URL that is no Document (a prefetch) is not the document either.
+  assert.equal(documentStatus(labResult([{ url: LAB_URL, resourceType: "Fetch", statusCode: 200 }])), null);
+  // The final URL's own document with another status fails with that status; no network audit is a missing document.
+  assert.deepEqual(lighthouseRunProblems(labResult([{ url: LAB_URL, resourceType: "Document", statusCode: 500 }]), LAB_URL), ["document status 500"]);
+  assert.deepEqual(lighthouseRunProblems({ finalDisplayedUrl: LAB_URL, audits: {} }, LAB_URL), [NO_DOCUMENT_PROBLEM]);
+  // A runtime error and another final URL are named beside the document's problem, in that order.
+  const elsewhere = labResult([], { finalDisplayedUrl: "http://127.0.0.1:3000/elsewhere", runtimeError: { code: "NO_NAVSTART" } });
+  assert.deepEqual(lighthouseRunProblems(elsewhere, LAB_URL), [
+    "runtime error NO_NAVSTART",
+    "final URL http://127.0.0.1:3000/elsewhere",
+    NO_DOCUMENT_PROBLEM,
+  ]);
 });
 
 type FlowStep = { name: string; preset: string; present: boolean; skipped: string | null; inp: (number | null)[] };
