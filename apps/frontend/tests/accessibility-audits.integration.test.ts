@@ -94,6 +94,12 @@ function header(tool: string, toolVersion: string) {
 // Six reports as a green run of the job writes them, with the fields the record reads.
 // The mobile runs' simulated LCP: one at 2499.6 ms, below the bound though it rounds to 2500, and one at or over it.
 const MOBILE_LCP = [1173.8397, 2499.6, 1173.8397, 2642.59, 1173.8397];
+// The writer's second-round review (code-3, sweep-03): the fixture is one the runner can write. A cell with a replaced
+// run counts the attempts after it (run 2 replaced: 1, 3, 4, 5, 6), and the LCP in the first paint is the count of runs
+// whose observed LCP is their observed FCP (on mobile, all but the run over the LCP bound).
+const attemptsOf = (page: string, preset: string) => (page === LAB_PAGES[0] && preset === "mobile" ? [1, 3, 4, 5, 6]
+  : page === LAB_PAGES[2] && preset === "desktop" ? [1, 2, 4, 5, 6] : [1, 2, 3, 4, 5]);
+const OUTSIDE_FIRST_PAINT = 3;
 
 function reports(): Record<string, Record<string, unknown>> {
   const viewports = { desktop: "1366x900", phone: "390x844" };
@@ -122,11 +128,11 @@ function reports(): Record<string, Record<string, unknown>> {
         // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail; the pre-push review: its attempt
         // and its CLS, LCP and TBT (on mobile one run just below the LCP bound and one over it, the one counted).
         runs: [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
-          attempt: index + 1, cls: 0, tbt: 56.4,
+          attempt: attemptsOf(page, preset)[index], cls: 0, tbt: 56.4,
           benchmarkIndex, cpuSlowdownMultiplier: preset === "mobile" ? 4 : 1, lcp: preset === "mobile" ? MOBILE_LCP[index] : 1173.8397,
           observedLcp: 660.2, lcpElement: "main > h1",
           lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, serverResponseTime: 38.4,
-          fcp: 901.6, observedFcp: 640.4, lanternLcpScripts: index === 1 ? 3 : 0,
+          fcp: 901.6, observedFcp: preset === "mobile" && index === OUTSIDE_FIRST_PAINT ? 640.4 : 660.2, lanternLcpScripts: index === 1 ? 3 : 0,
         })),
       }))),
       results: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
@@ -311,11 +317,25 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
   });
   const mobile = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "mobile");
   assert.deepEqual(mobile.runs, [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
-    run: index + 1, cls: 0, lcp_ms: MOBILE_LCP[index], tbt_ms: 56.4,
+    run: [1, 3, 4, 5, 6][index], cls: 0, lcp_ms: MOBILE_LCP[index], tbt_ms: 56.4,
     benchmark_index: benchmarkIndex, cpu_slowdown_multiplier: 4, observed_lcp_ms: 660, lcp_element: "main > h1",
     lcp_breakdown_ms: { ttfb: 41, load_delay: null, load_duration: null, render_delay: 619 }, server_response_ms: 38,
-    fcp_ms: 902, observed_fcp_ms: 640, lantern_lcp_scripts: index === 1 ? 3 : 0,
+    fcp_ms: 902, observed_fcp_ms: index === OUTSIDE_FIRST_PAINT ? 640 : 660, lantern_lcp_scripts: index === 1 ? 3 : 0,
   })));
+  // The writer's second-round review (code-3): each counted run keeps its attempt, so no attempt is both counted and
+  // replaced in a cell, and the record never numbers its runs by position.
+  type RecordRun = { run: number; observed_lcp_ms: number | null; observed_fcp_ms: number | null };
+  type RecordCell = { page: string; preset: string; runs: RecordRun[]; lcp_in_first_paint: number };
+  for (const cell of record.lighthouse.pages as RecordCell[]) {
+    const replaced = record.lighthouse.replaced_runs
+      .filter((entry: { page: string; preset: string }) => entry.page === cell.page && entry.preset === cell.preset)
+      .map((entry: { run: number }) => entry.run);
+    assert.deepEqual(cell.runs.map((run) => run.run), attemptsOf(cell.page, cell.preset), `${cell.page} (${cell.preset})`);
+    assert.equal(cell.runs.some((run) => replaced.includes(run.run)), false, `${cell.page} (${cell.preset})`);
+    // The writer's second-round review (sweep-03): the LCP in the first paint is the record's own runs' count.
+    assert.equal(cell.runs.filter((run) => run.observed_lcp_ms !== null && run.observed_lcp_ms === run.observed_fcp_ms).length,
+      cell.lcp_in_first_paint, `${cell.page} (${cell.preset})`);
+  }
   assert.equal(record.lighthouse.runs, 5);
   assert.equal(record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop").runs[0].cpu_slowdown_multiplier, 1);
   // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint.

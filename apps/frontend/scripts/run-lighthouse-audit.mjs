@@ -204,7 +204,8 @@ async function main() {
         const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
         if (rendered.ok) {
           // Plan C10 (replaceableRun): a run that ends in a runtime error alone and holds no load measurement (R81-02)
-          // is replaced once; it stays in the record with its own values, and in the log. Every other run counts as it is.
+          // is replaced, up to RUNTIME_ERROR_REPLACEMENTS times (one per three runs; the second-round review, sweep-01);
+          // it stays in the record with its own values, and in the log. Every other run counts as it is.
           for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
             const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories, mobile);
             if (replaceableRun(once, result.replaced.length)) {

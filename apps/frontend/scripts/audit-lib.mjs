@@ -53,8 +53,9 @@ export function requireLocalBase(value) {
 // PD-107 amendment (lead finding L81-2; the lead's decision, provisional, D-06): the navigation audits (CLS, LCP and TBT
 // on mobile and desktop) judge the median of five runs. Five of the 27 second-mode runs that L81-2 recorded came from
 // Lantern's ordering alone (a script evaluation that began before the observed LCP), which no page fix removes; with
-// five runs a cell needs three such runs, not two, to move its median. The bounds and the runtime-error replacement
-// (replaceableRun) are unchanged. The flow keeps three runs (FLOW_RUNS): Lantern does not simulate its INP.
+// five runs a cell needs three such runs, not two, to move its median. The bounds are unchanged; the runtime-error
+// replacement scales with the runs (RUNTIME_ERROR_REPLACEMENTS, one per three runs: the writer's second-round review,
+// sweep-01). The flow keeps three runs (FLOW_RUNS): Lantern does not simulate its INP.
 export const RUNS = 5;
 export const FLOW_RUNS = 3;
 
@@ -598,7 +599,9 @@ export const REVIEWER_KINDS = Object.freeze(["human", "ai"]);
 // A role that names an AI writer: the words AI, agent, LLM or language model, or an AI writer this repository's reviews
 // name (Claude, Codex, GPT). The product's own name (QC+AI) names no writer and is taken out first (the writer's pre-push
 // review, l81-2). The rule catches a mislabelled entry; reviewer_kind itself is declared by the entry, not proven.
-const AI_ROLE = /\b(?:AI|agents?|LLMs?|language models?|Claude|Codex|GPT)\b/i;
+// The writer's second-round review (code-2): each word in its plural, "language model" with a hyphen too, and GPT in any
+// spelling (ChatGPT, GPT4, GPT-4o), so it is matched inside a word.
+const AI_ROLE = /\b(?:AIs?|agents?|LLMs?|language[\s-]+models?|Claude|Codex)\b|GPT/i;
 const PRODUCT_NAME = /QC\s*\+\s*AI/gi;
 export function namesAiWriter(role) {
   return AI_ROLE.test(String(role).replace(PRODUCT_NAME, ""));
@@ -1129,9 +1132,14 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
 
 // Plan C10 (finding 9; risk K1): a Lighthouse run that ends in a runtime error alone (NO_NAVSTART, seen in 2 to 4 of 42
 // runs on CI runners and in none of 40 local runs) gives no measurement, so it is not a result of the page. One more run
-// replaces it, once per page and preset; the replaced run is printed and kept in the record. A run with a measurement is
-// never replaced, so no metric failure is retried; a second runtime error, or a runtime error beside any other problem,
-// is a failure.
+// replaces it, up to RUNTIME_ERROR_REPLACEMENTS times per page and preset; each replaced run is printed and kept in the
+// record. A run with a measurement is never replaced, so no metric failure is retried; one runtime error more than the
+// allowance, or a runtime error beside any other problem, is a failure.
+//
+// The writer's second-round review of PR #81 (sweep-01): the allowance is one replacement per three runs, as PD-107 set
+// it for three runs, so five runs have two. At the rate Codex's lab evidence of 2026-12-13 recorded (17 runtime errors
+// in 380 attempts), one replacement for five runs would fail about 31% of healthy 14-cell jobs (15% at three runs);
+// two fail about 4%. A cell whose runs all end in a runtime error still fails, after RUNS + 2 attempts.
 //
 // Codex finding R81-02 (PR #81): "no measurement" is checked on the run's values, not read from its problems. A run is
 // replaceable only when none of its load measurements (LOAD_MEASUREMENTS and the performance score, the values a
@@ -1139,7 +1147,7 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
 // and TBT 214 ms) is never replaced: it counts as it is, with its measurements in the record and its runtime error a
 // failure. A replaced run's own values stay in the record beside it (the runner's replaced entry), so a value a
 // runtime error leaves (an accessibility score) is kept, though no median reads it.
-export const RUNTIME_ERROR_REPLACEMENTS = 1;
+export const RUNTIME_ERROR_REPLACEMENTS = Math.ceil(RUNS / 3);
 export const LOAD_MEASUREMENTS = Object.freeze(["cls", "lcp", "tbt", "fcp", "observedFcp", "observedLcp"]);
 
 // The load measurements a run holds, by name; the performance score is "performance score".
@@ -1191,7 +1199,14 @@ export function documentStatus(lhr) {
 }
 
 // The problems of one Lighthouse result against the URL it was asked to measure: a runtime error, another final URL,
-// and a document response that is missing (R81-01) or is not 200.
+// another main document, and a document response that is missing (R81-01) or is not 200.
+//
+// The writer's second-round review of PR #81 (code-1): the measured document must be the target's own. A redirect that
+// page script hides (a 307 to another page whose script calls history.replaceState back to the requested URL) leaves
+// the final URL equal to the target while the document Lighthouse measured is the other page's; its main document URL
+// names that page, so the run fails. The target is compared without its fragment, as no document URL has one. A report
+// without a main document URL has only its final URL, which the final-URL check already reads.
+export const OTHER_DOCUMENT_PROBLEM = "main document URL";
 export function lighthouseRunProblems(lhr, targetUrl) {
   const problems = [];
   if (lhr?.runtimeError) {
@@ -1199,6 +1214,10 @@ export function lighthouseRunProblems(lhr, targetUrl) {
   }
   if (lhr?.finalDisplayedUrl !== targetUrl) {
     problems.push(`final URL ${lhr?.finalDisplayedUrl}`);
+  }
+  const main = typeof lhr?.mainDocumentUrl === "string" && lhr.mainDocumentUrl ? lhr.mainDocumentUrl : null;
+  if (main !== null && main !== String(targetUrl).split("#")[0]) {
+    problems.push(`${OTHER_DOCUMENT_PROBLEM} ${main}`);
   }
   const status = documentStatus(lhr);
   if (status === null) {

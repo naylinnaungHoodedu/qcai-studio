@@ -41,6 +41,7 @@ import {
   MODAL_STEPS,
   NO_DOCUMENT_PROBLEM,
   openCriticalItems,
+  OTHER_DOCUMENT_PROBLEM,
   parseAuditArgs,
   PRESETS,
   recordEntry,
@@ -564,7 +565,8 @@ test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mod
   assert.match(source, /function resolveMode\(\)/);
   assert.match(source, /\["full", "a11y", "metrics"\]/);
   assert.match(source, /if \(mode === "a11y"\) \{\n\s+return \["accessibility"\];/);
-  // RUNS measured runs; a run that ended in a runtime error alone is replaced once (plan C10, replaceableRun).
+  // RUNS measured runs; a run that ended in a runtime error alone is replaced, up to RUNTIME_ERROR_REPLACEMENTS times
+  // (plan C10, replaceableRun; the second-round review, sweep-01).
   assert.match(source, /for \(let attempt = 1; attempt <= RUNS \+ result\.replaced\.length; attempt \+= 1\)/);
   assert.match(source, /for \(const preset of PRESETS\)/);
   assert.match(source, /metrics: mode === "metrics"/);
@@ -713,7 +715,23 @@ test("the document is the main document URL's last Document response, so a final
   assert.deepEqual(lighthouseRunProblems(moved, LAB_URL), ["final URL http://127.0.0.1:3000/elsewhere"]);
   const other = labResult(document200, { mainDocumentUrl: "http://127.0.0.1:3000/other" });
   assert.equal(documentStatus(other), null);
-  assert.deepEqual(lighthouseRunProblems(other, LAB_URL), [NO_DOCUMENT_PROBLEM]);
+  assert.deepEqual(lighthouseRunProblems(other, LAB_URL), [`${OTHER_DOCUMENT_PROBLEM} http://127.0.0.1:3000/other`, NO_DOCUMENT_PROBLEM]);
+  // The writer's second-round review (code-1), Lighthouse 13.6's shape for a redirect that page script hides: the target
+  // 307s to another page, whose script calls history.replaceState back to the target. The final URL is the target, and
+  // the other page's document is the main document, 200: the run fails on its main document URL.
+  const hidden = labResult([
+    { url: LAB_URL, statusCode: 307 },
+    { url: "http://127.0.0.1:3000/other", resourceType: "Document", statusCode: 200 },
+  ], { mainDocumentUrl: "http://127.0.0.1:3000/other" });
+  assert.equal(documentStatus(hidden), 200);
+  assert.deepEqual(lighthouseRunProblems(hidden, LAB_URL), ["main document URL http://127.0.0.1:3000/other"]);
+  assert.equal(OTHER_DOCUMENT_PROBLEM, "main document URL");
+  // A plain redirect fails on both URLs; the target's own main document with a fragment on the target passes (above).
+  assert.deepEqual(lighthouseRunProblems(labResult([{ url: "http://127.0.0.1:3000/other", resourceType: "Document", statusCode: 200 }],
+    { finalDisplayedUrl: "http://127.0.0.1:3000/other", mainDocumentUrl: "http://127.0.0.1:3000/other" }), LAB_URL), [
+    "final URL http://127.0.0.1:3000/other",
+    "main document URL http://127.0.0.1:3000/other",
+  ]);
   // Of two Document responses of the URL (a reload), the last is the navigation's, as Lighthouse's main resource is.
   assert.equal(documentStatus(labResult([{ url: LAB_URL, resourceType: "Document", statusCode: 503 }, ...document200])), 200);
   assert.equal(documentStatus(labResult([...document200, { url: LAB_URL, resourceType: "Document", statusCode: 503 }])), 503);

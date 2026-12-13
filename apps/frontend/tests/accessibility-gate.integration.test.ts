@@ -24,6 +24,7 @@ import {
   openCriticalItems,
   replaceableRun,
   replacedRun,
+  RUNS,
   RUNTIME_ERROR_REPLACEMENTS,
   summarizeAxe,
 } from "../scripts/audit-lib.mjs";
@@ -217,6 +218,13 @@ test("every disposition declares reviewer_kind human or ai, and a role that name
   assert.equal(namesAiWriter("QC+AI Studio owner"), false);
   assert.equal(namesAiWriter("Claimant"), false);
   assert.equal(namesAiWriter("Codexes"), false);
+  // The writer's second-round review (code-2): the listed names in their other spellings and plurals.
+  for (const role of ["ChatGPT reviewer", "GPT4 reviewer", "GPT-4o reviewer", "language-model reviewer", "a large-language-model", "two AIs"]) {
+    assert.equal(namesAiWriter(role), true, role);
+  }
+  for (const role of ["accessibility lead", "the owner's second reader", "curriculum reviewer"]) {
+    assert.equal(namesAiWriter(role), false, role);
+  }
 });
 
 // Lead finding L81-3 (PR #81): a disposition names the exact axe targets it covers. The review's probe: two new nodes of the
@@ -508,11 +516,14 @@ test("the simulation module list is a named group of toggle buttons, and the wid
 
 // ---- Lighthouse runtime errors (finding 9; risk K1) -------------------------------------------------------------------
 
-test("a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is", () => {
-  assert.equal(RUNTIME_ERROR_REPLACEMENTS, 1);
+test("a Lighthouse run that ends in a runtime error alone is replaced, one per three runs, and kept; a measured run never is", () => {
+  // The writer's second-round review of PR #81 (sweep-01): PD-107's one replacement per three runs, so two for five.
+  assert.equal(RUNTIME_ERROR_REPLACEMENTS, 2);
+  assert.equal(RUNTIME_ERROR_REPLACEMENTS, Math.ceil(RUNS / 3));
   const unmeasured = (problems: string[]) => ({ problems, run: { cls: null, lcp: null, tbt: null, scores: { performance: null } } });
   assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 0), true);
-  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 1), false, "a second runtime error is a failure");
+  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 1), true, "a second runtime error is replaced too");
+  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 2), false, "a third runtime error is a failure");
   assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART", "document status 500"]), 0), false);
   assert.equal(replaceableRun(unmeasured(["final URL http://localhost:3000/elsewhere"]), 0), false);
   assert.equal(replaceableRun(unmeasured([]), 0), false, "a run with no problem, whatever its metrics, is never replaced");
@@ -597,7 +608,7 @@ test("a runtime-error run is replaced only when it holds no load measurement; a 
   assert.equal(replaceableRun(mixed, 0), true);
   assert.deepEqual(replacedRun(3, mixed), { run: 3, problem: "runtime error NO_NAVSTART", values: mixed.run });
   assert.equal(replacedRun(3, mixed).values?.scores.accessibility, 1, "the gate's score survives in the record");
-  assert.equal(replaceableRun(mixed, 1), false, "with the allowance used the attempt counts as it is");
+  assert.equal(replaceableRun(mixed, RUNTIME_ERROR_REPLACEMENTS), false, "with the allowance used the attempt counts as it is");
   assert.deepEqual(replacedRun(2, { problems: ["runtime error NO_NAVSTART"] }), { run: 2, problem: "runtime error NO_NAVSTART", values: null });
   // A value that is not a finite number is no measurement.
   assert.deepEqual(loadMeasurements({ cls: Number.NaN, lcp: Number.POSITIVE_INFINITY, tbt: "214", scores: { performance: null } }), []);
