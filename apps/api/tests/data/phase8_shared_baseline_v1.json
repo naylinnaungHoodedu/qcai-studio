@@ -6670,7 +6670,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "e15ef54c4f865773c5fc17e480e233be9dbdff88d84357051537c74d1bb0494f",
+      "module setup": "6f1c9d83f404999467dc2bce109c72430ab8b673158a9b32070cde49b27358eb",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "f4111d45b877fb8b94526301977ae3a1c1fd38b6881a35f3270e5008b7ebeb59",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6685,12 +6685,12 @@
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
-      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "c3c6919de9959912fe808ff4ad5f774656b1577750321fe9ed0fca8a62098ce0",
+      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "8974fc39cccbee88b22fe4efee8c8531e200d63efe48380f193109ecb71bf686",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
     "apps/frontend/tests/accessibility-gate.integration.test.ts": {
-      "module setup": "5e7cd97ded3ab63da63a50d5fa49d0e2a3adc11127d8bdf8678baccfb294bcc9",
+      "module setup": "985e2fd102a72ae714faa4ea5f868a56e069eccd7c7f0550755a99887205bb39",
       "a valid open disposition is live and covers its critical incomplete in every theme and viewport": "7adfff44e13041072aa9eaab4b8415304ac92f439f1cd2a933ee4136d4bc38b2",
       "the dispositions file has its schema, exactly the known fields and well-formed values": "67a660581ce729be4d3d698f9ce9d608d292dc832d025dceed927b07b3984214",
       "a disposition expires when a listed file changes or is gone, and after 90 days": "26fe5560b588a27639d8a5cd5fa743248a57c87f11e49754f70dce99ba7c9d06",
@@ -6705,13 +6705,13 @@
       "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
-      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "409f8a94e5e0617dbcbaebec10faeb9805581bc62c61ac87ebcd89b300b8834b",
-      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "42de8dcfa3e763bb8d4f714a7a30b47e916addcf7465a492c1b01d3eeab70d96",
+      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "9eb8ca57feb533cfd2de476444db3f24b732ebf6922d8ae3243da6cfa101de73",
       "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6",
-      "a runtime-error run is replaced only when it holds no load measurement; a partial one counts with its values (R81-02)": "d77f1626b083927f0eda4ac9f5c32b83803ff4a770ed8afdfec1e74608216f35"
+      "a runtime-error run is replaced only when it holds no load measurement; a partial one counts with its values (R81-02)": "177a46b4b6ff80eb328fd6a1837bc5be60690fa46275af50456d541ca41e4874",
+      "a Lighthouse run that ends in a runtime error alone is replaced, one per three runs, and kept; a measured run never is": "4b33e60fd882975aabbc041aaf578fef2c805c3bce7c4e4bf2adb0e4c12c9f4c"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "0f55c214730d8c8ef9077c16359d7ab0416f4ba2d5b4640bed9e74dbf64b5f9d",
+      "module setup": "619e338cf730a586e88e6b36703f0c2a0316e361b6fc671657ff4f4364b41a9e",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6727,7 +6727,7 @@
       "no runner relaxes the site's CSP, and every browser is launched in one place with the resolver rule": "c9fcb173a005a8815b573cc723114244e79d6d78b65ccceb81c326652a28778e",
       "no runner writes outside --out": "d4d7455493f82ee268c74be67c25d1d2387c9360b3a0c5944682484c4b05a8b8",
       "the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags": "214ad9a2ce181924baacb8e8ac4b865887bfc148f78f6076b16f0f6b62fe42d9",
-      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "6bd58c644ec256a15235763bcfeb1fc6b3a9daebc4d99e82a92dc4e11fc3cd91",
+      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "4a9dfd58dd741d013fb53f8b3b58414be49dda77c57cdd28518c2d69fdd7ad6a",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "73afda2c6545ad600d575f5dcc403cdbd5aaf4bde5b416e6b57a8dd660729390",
       "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "7f5e7c57bdfe3acef224f8d33a6ec08794e4c10344e109aac6b4773f2012cc5b",
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
@@ -6756,7 +6756,7 @@
       "a run's document status is the final URL's own Document response; a stylesheet alone is no document and fails the run (R81-01)": "e211f7ed1b58d753c6bbcc7237a80ded37968e0d4a332f3409d4c5bf65ab7792",
       "the assessment line counts each bound of the runs with a value and the first paint of the runs counted (the pre-push review, assess-2)": "786d88905a1402349227bed90ec07d10361f836804676f543e0f5e0ba81f0dc3",
       "the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)": "6742ee0d50ec382745b51cb79a15f624f078152223ff91ca3b91f5cb5ab7cd51",
-      "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "c3f58bb914015ccd85a9a935579de257927ad74f96e92494491f39cd8a3fa23c"
+      "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
