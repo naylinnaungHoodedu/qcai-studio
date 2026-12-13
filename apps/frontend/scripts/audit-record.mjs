@@ -80,6 +80,11 @@ export function isIsoDay(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+// A value as measured, or null.
+function measured(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 function wholeMs(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
 }
@@ -233,14 +238,19 @@ export function buildRecord(reports, { commit, checkout, run }) {
         performance: page.categories?.performance?.median ?? null,
         accessibility: page.categories?.accessibility?.median ?? null,
         // Codex's assessment (PR #81): per route and preset on this record's host, the runs at or over each bound and
-        // the runs whose LCP element painted in the first paint; every run is still below.
+        // the runs whose LCP element painted in the first paint; each counted run is listed below with its values.
         runs_at_or_over: page.metrics ? Object.fromEntries(["cls", "lcp", "tbt"].map((metric) => [metric, page.metrics?.[metric]?.atOrOver ?? null])) : null,
         lcp_in_first_paint: page.lcpInFirstPaint ?? null,
-        // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail.
+        // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail. The writer's pre-push review: each run by
+        // its attempt (l81-1, as replaced_runs numbers its runs), and its CLS, LCP and TBT as measured, unrounded
+        // (assess-1, assess-4), so runs_at_or_over is the count of these values at or over each bound.
         runs: (page.runs ?? []).map((run) => ({
+          run: Number.isInteger(run.attempt) ? run.attempt : null,
+          cls: measured(run.cls),
+          lcp_ms: measured(run.lcp),
+          tbt_ms: measured(run.tbt),
           benchmark_index: run.benchmarkIndex ?? null,
           cpu_slowdown_multiplier: run.cpuSlowdownMultiplier ?? null,
-          lcp_ms: wholeMs(run.lcp),
           observed_lcp_ms: wholeMs(run.observedLcp),
           lcp_element: run.lcpElement ?? null,
           lcp_breakdown_ms: run.lcpBreakdown ? {

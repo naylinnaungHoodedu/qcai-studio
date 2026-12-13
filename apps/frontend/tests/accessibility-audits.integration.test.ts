@@ -92,6 +92,9 @@ function header(tool: string, toolVersion: string) {
 }
 
 // Six reports as a green run of the job writes them, with the fields the record reads.
+// The mobile runs' simulated LCP: one at 2499.6 ms, below the bound though it rounds to 2500, and one at or over it.
+const MOBILE_LCP = [1173.8397, 2499.6, 1173.8397, 2642.59, 1173.8397];
+
 function reports(): Record<string, Record<string, unknown>> {
   const viewports = { desktop: "1366x900", phone: "390x844" };
   const cells = expectedAxeCells().length;
@@ -116,9 +119,12 @@ function reports(): Record<string, Record<string, unknown>> {
         lcpInFirstPaint: preset === "mobile" ? 4 : 5,
         categories: { performance: { median: 0.97 }, accessibility: { median: 1 } },
         problems: [],
-        // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail.
+        // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail; the pre-push review: its attempt
+        // and its CLS, LCP and TBT (on mobile one run just below the LCP bound and one over it, the one counted).
         runs: [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
-          benchmarkIndex, cpuSlowdownMultiplier: preset === "mobile" ? 4 : 1, lcp: 1173.8397, observedLcp: 660.2, lcpElement: "main > h1",
+          attempt: index + 1, cls: 0, tbt: 56.4,
+          benchmarkIndex, cpuSlowdownMultiplier: preset === "mobile" ? 4 : 1, lcp: preset === "mobile" ? MOBILE_LCP[index] : 1173.8397,
+          observedLcp: 660.2, lcpElement: "main > h1",
           lcpBreakdown: { ttfb: 41.2, loadDelay: null, loadDuration: null, renderDelay: 618.9 }, serverResponseTime: 38.4,
           fcp: 901.6, observedFcp: 640.4, lanternLcpScripts: index === 1 ? 3 : 0,
         })),
@@ -305,7 +311,8 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
   });
   const mobile = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "mobile");
   assert.deepEqual(mobile.runs, [1590, 1600, 1610, 1620, 1630].map((benchmarkIndex, index) => ({
-    benchmark_index: benchmarkIndex, cpu_slowdown_multiplier: 4, lcp_ms: 1174, observed_lcp_ms: 660, lcp_element: "main > h1",
+    run: index + 1, cls: 0, lcp_ms: MOBILE_LCP[index], tbt_ms: 56.4,
+    benchmark_index: benchmarkIndex, cpu_slowdown_multiplier: 4, observed_lcp_ms: 660, lcp_element: "main > h1",
     lcp_breakdown_ms: { ttfb: 41, load_delay: null, load_duration: null, render_delay: 619 }, server_response_ms: 38,
     fcp_ms: 902, observed_fcp_ms: 640, lantern_lcp_scripts: index === 1 ? 3 : 0,
   })));
@@ -313,6 +320,16 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
   assert.equal(record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop").runs[0].cpu_slowdown_multiplier, 1);
   // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint.
   assert.deepEqual(mobile.runs_at_or_over, { cls: 0, lcp: 1, tbt: 0 });
+  // The writer's pre-push review (assess-1, assess-4): the record's own run values give its counts; 2499.6 ms is kept as
+  // measured, below the bound, not rounded to 2500.
+  const atOrOver = (runs: { cls: number; lcp_ms: number; tbt_ms: number }[], bound: Record<string, number>) => ({
+    cls: runs.filter((run) => run.cls >= bound.cls).length,
+    lcp: runs.filter((run) => run.lcp_ms >= bound.lcp).length,
+    tbt: runs.filter((run) => run.tbt_ms >= bound.tbt).length,
+  });
+  const bounds = { cls: record.lighthouse.bounds.cls.below, lcp: record.lighthouse.bounds.lcp.below, tbt: record.lighthouse.bounds.tbt.below };
+  assert.deepEqual(atOrOver(mobile.runs, bounds), mobile.runs_at_or_over);
+  assert.equal(mobile.runs[1].lcp_ms, 2499.6);
   assert.equal(mobile.lcp_in_first_paint, 4);
   const desktop = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop");
   assert.deepEqual(desktop.runs_at_or_over, { cls: 0, lcp: 0, tbt: 0 });

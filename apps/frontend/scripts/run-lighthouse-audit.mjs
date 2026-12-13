@@ -1,5 +1,5 @@
-// Lighthouse lab audit (Phase 11 slice 11-C, design E8, plan C2): the seven lab pages of scripts/a11y-routes.mjs, three
-// runs each on the mobile default and the desktop preset, judged on the median. Modes: "full" (all four categories
+// Lighthouse lab audit (Phase 11 slice 11-C, design E8, plan C2): the seven lab pages of scripts/a11y-routes.mjs, RUNS
+// (five) runs each on the mobile preset and the desktop preset, judged on the median. Modes: "full" (all four categories
 // against THRESHOLDS), "a11y" (the accessibility category only) and "metrics" (the PD-107 lab metrics CLS < 0.1,
 // LCP < 2500 ms and TBT < 200 ms, and the accessibility score against THRESHOLDS; one run yields both; the performance
 // score is recorded, not judged). A lab result is supporting evidence only, never AC-11-1 (CT-10 is the field p75;
@@ -11,10 +11,12 @@
 // final URL and document status are compared. Exit 0 when every page passes (or with --report-only), 1 on a failure,
 // 2 on a usage or start-up error. --base-url defaults to --baseUrl, LIGHTHOUSE_BASE_URL or http://127.0.0.1:3000, and
 // must be local.
-// Lead findings L81-1 and L81-2 (audit-lib.mjs): before any page the host's benchmark index is read from three
-// navigations of /health; the mobile preset's CPU multiplier is calibrated from it (calibrateCpu), and a host outside
-// the calibration band stops the runner (exit 2). Each run keeps the index Lighthouse measured for it, the CPU
-// multiplier it applied and its LCP detail (lcpDetail), and the log prints them run by run.
+// Lead findings L81-1 and L81-2 (audit-lib.mjs): in the full and metrics modes (calibratesCpu), before any page the
+// host's benchmark index is read from three navigations of /health; the mobile preset's CPU multiplier is calibrated
+// from it (calibrateCpu), and a host outside the calibration band stops the runner (exit 2). The a11y mode scores the
+// accessibility category alone on Lighthouse's own mobile preset and calibrates nothing. Each run keeps the index
+// Lighthouse measured for it, the CPU multiplier it applied and its LCP detail (lcpDetail), and the log prints them run
+// by run.
 
 import { createRequire } from "node:module";
 import { cpus } from "node:os";
@@ -27,7 +29,9 @@ import { Audit } from "lighthouse/core/audits/audit.js";
 import { LanternLargestContentfulPaint } from "lighthouse/core/computed/metrics/lantern-largest-contentful-paint.js";
 
 import {
+  assessmentLines,
   calibrateCpu,
+  calibratesCpu,
   checkApiSlugs,
   CPU_CALIBRATION,
   LAB_BUDGET,
@@ -174,13 +178,19 @@ async function main() {
   const port = Number(new URL(launched.browser.wsEndpoint()).port);
   const results = [];
   let calibration = null;
+  // The a11y mode's mobile preset is Lighthouse's own (no config); the full and metrics modes calibrate it.
+  let mobile;
   try {
-    // L81-1: an index that cannot be read, or a host outside the calibration band, stops the runner (exit 2).
-    const host = calibrateCpu(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));
-    calibration = { path: CPU_CALIBRATION.path, ...host, host: HOST };
-    const mobile = mobileConfig(host.multiplier);
-    console.log(`host ${HOST.cpu} (${HOST.cores} cores): benchmarkIndex ${host.indexes.join(", ")} from ${CPU_CALIBRATION.samples} navigations of ${CPU_CALIBRATION.path}; median ${host.median}; `
-      + `mobile CPU multiplier ${host.multiplier} (reference ${host.reference}, band [${host.band.join(", ")}])`);
+    if (calibratesCpu(mode)) {
+      // L81-1: an index that cannot be read, or a host outside the calibration band, stops the runner (exit 2).
+      const host = calibrateCpu(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));
+      calibration = { path: CPU_CALIBRATION.path, ...host, host: HOST };
+      mobile = mobileConfig(host.multiplier);
+      console.log(`host ${HOST.cpu} (${HOST.cores} cores): benchmarkIndex ${host.indexes.join(", ")} from ${CPU_CALIBRATION.samples} navigations of ${CPU_CALIBRATION.path}; median ${host.median}; `
+        + `mobile CPU multiplier ${host.multiplier} (reference ${host.reference}, band [${host.band.join(", ")}])`);
+    } else {
+      console.log(`${mode} mode: the accessibility score does not depend on the CPU multiplier, so the host is not calibrated and the mobile preset is Lighthouse's own`);
+    }
     for (const page of DEFAULT_PAGES) {
       const entry = ROUTES.find((candidate) => candidate.path === page);
       const opened = await openCell(launched.browser, { base: options.base, path: page, theme: "dark", viewport: "desktop" });
@@ -204,7 +214,8 @@ async function main() {
             }
             result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));
             if (once.run) {
-              result.runs.push(once.run);
+              // A counted run keeps its attempt, so the summary numbers it as this log does (the pre-push review, l81-1).
+              result.runs.push({ ...once.run, attempt });
               const { run } = once;
               const parts = run.lcpBreakdown;
               console.log(`${page} (${preset}) run ${attempt}: benchmarkIndex ${run.benchmarkIndex}, CPU ${run.cpuSlowdownMultiplier}x | CLS ${run.cls} `
@@ -233,12 +244,12 @@ async function main() {
       mode === "metrics" && category !== "accessibility" ? null : THRESHOLDS[page]?.[category] ?? null,
     ])),
   ]));
-  const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: { mobile: calibration.multiplier, desktop: 1 } });
-  // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint.
+  const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: calibration ? { mobile: calibration.multiplier, desktop: 1 } : null });
+  // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint,
+  // each of the runs that have the value (the writer's pre-push review, assess-2: a missing value is no run below).
   if (mode === "metrics") {
-    for (const cell of summary.pages) {
-      const over = Object.entries(cell.metrics ?? {}).map(([name, metric]) => `${name} ${metric.atOrOver}/${RUNS} at or over ${metric.below}`).join(", ");
-      console.log(`${cell.page} (${cell.preset}): ${over}; LCP in the first paint in ${cell.lcpInFirstPaint}/${RUNS} runs`);
+    for (const line of assessmentLines(summary.pages)) {
+      console.log(line);
     }
   }
   const record = {

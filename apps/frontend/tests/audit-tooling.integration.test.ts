@@ -7,11 +7,14 @@ import { fileURLToPath } from "node:url";
 
 import {
   ALLOWED_FLOW_SKIPS,
+  assessmentLines,
   CHROME_FLAGS,
   checkRendered,
   CPU_CALIBRATION,
   calibrateCpu,
+  calibratesCpu,
   documentStatus,
+  documentUrl,
   FLOW_RUNS,
   lanternScriptEvaluations,
   DROPPED_NAVIGATION_TYPES,
@@ -349,7 +352,7 @@ test("the navigation audits judge the median of five runs, four or six is refuse
   const five = (values: Record<string, number>[]) => values.map((value) => ({ cls: 0.01, lcp: 1800, tbt: 50, ...value }));
   const within = judgeMetrics(five([{ cls: 0.2, lcp: 2600, tbt: 400 }, { cls: 0.02, lcp: 1900, tbt: 60 }, {}, { cls: 0.3 }, { cls: 0.02 }]));
   assert.equal(within.ok, true, within.failures.join("\n"));
-  assert.deepEqual(within.metrics.cls, { median: 0.02, below: 0.1, provisional: false, within: true, atOrOver: 2 });
+  assert.deepEqual(within.metrics.cls, { median: 0.02, below: 0.1, provisional: false, within: true, atOrOver: 2, measured: 5 });
   assert.equal(within.metrics.lcp.provisional, true);
   // Two runs of five above the bound do not set the median; three do. No run is dropped either way.
   assert.equal(judgeMetrics(five([{ lcp: 760 }, { lcp: 2600 }, { lcp: 2700 }, { lcp: 770 }, { lcp: 765 }])).ok, true);
@@ -519,7 +522,7 @@ test("the Lighthouse summary needs every lab page on mobile and desktop with RUN
   // what each run recorded of its host and its LCP (L81-1, L81-2).
   assert.equal(fine.pages.length, pages.length * 2);
   assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "lcpInFirstPaint", "metrics", "page", "preset", "problems", "runs"]);
-  assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true, atOrOver: 0 });
+  assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true, atOrOver: 0, measured: 5 });
   assert.deepEqual(fine.pages[0].categories.accessibility, { median: 0.97, threshold: 0.95, within: true });
   assert.deepEqual(fine.pages[0].categories.performance, { median: 0.9, threshold: null, within: true });
   // A missing preset fails, whichever it is.
@@ -587,6 +590,8 @@ test("each lab cell counts its runs at or over each bound and its runs whose LCP
   const missing = judgeMetrics([...five([{ tbt: 250 }, {}, {}, {}]), { cls: 0.01, lcp: 1 }]);
   assert.equal(missing.metrics.tbt.median, null);
   assert.equal(missing.metrics.tbt.atOrOver, 1);
+  assert.equal(missing.metrics.tbt.measured, 4, "the runs with a value");
+  assert.equal(missing.metrics.cls.measured, 5);
   // The summary keeps all five runs of a cell, its counts, and how many runs had the observed LCP at the observed FCP.
   const pages = ["/modules"];
   const runs = [labRun(), labRun({ lcp: 2640, observedLcp: 1210, observedFcp: 640 }), labRun({ lcp: 2700 }), labRun(), labRun()];
@@ -603,10 +608,22 @@ test("each lab cell counts its runs at or over each bound and its runs whose LCP
   const unread = summarizeLighthouse(PRESETS.map((preset: string) => ({ page: "/modules", preset, runs: runs.map((run) => ({ ...run, observedLcp: null, observedFcp: null })), problems: [] })),
     { pages, thresholds: { "/modules": { performance: null, accessibility: 0.95 } }, metrics: true });
   assert.equal(unread.pages[0].lcpInFirstPaint, 0);
-  // The runner prints both, per route and preset, in metrics mode.
+  // The runner prints both, per route and preset, in metrics mode (assessmentLines).
   const source = scriptSource("run-lighthouse-audit.mjs");
-  assert.match(source, /`\$\{name\} \$\{metric\.atOrOver\}\/\$\{RUNS\} at or over \$\{metric\.below\}`/);
-  assert.match(source, /LCP in the first paint in \$\{cell\.lcpInFirstPaint\}\/\$\{RUNS\} runs/);
+  assert.match(source, /if \(mode === "metrics"\) \{\n\s+for \(const line of assessmentLines\(summary\.pages\)\) \{\n\s+console\.log\(line\);/);
+  assert.deepEqual(assessmentLines(summary.pages.slice(0, 1)),
+    ["/modules (mobile): cls 0/5 at or over 0.1, lcp 2/5 at or over 2500, tbt 0/5 at or over 200; LCP in the first paint in 0/5 runs"]);
+});
+
+// The writer's pre-push review of PR #81 (assess-2): each count is of the runs that have the value, so a missing value or
+// a missing run never reads as a run below the bound.
+test("the assessment line counts each bound of the runs with a value and the first paint of the runs counted (the pre-push review, assess-2)", () => {
+  const runs = [labRun({ tbt: 250 }), labRun({ tbt: null }), labRun({ observedLcp: 640 }), labRun()];
+  const summary = summarizeLighthouse([{ page: "/modules", preset: "mobile", runs, problems: [] }],
+    { pages: ["/modules"], thresholds: { "/modules": { performance: null, accessibility: 0.95 } }, metrics: true });
+  assert.deepEqual(assessmentLines(summary.pages),
+    ["/modules (mobile): cls 0/4 at or over 0.1, lcp 0/4 at or over 2500, tbt 1/3 at or over 200; LCP in the first paint in 1/4 runs"]);
+  assert.deepEqual(assessmentLines([]), []);
 });
 
 // Codex finding R81-01 (PR #81): a synthetic Lighthouse result, as the runner receives it.
@@ -628,12 +645,17 @@ test("a run's document status is the final URL's own Document response; a styles
   ]);
   assert.equal(documentStatus(control), 200);
   assert.deepEqual(lighthouseRunProblems(control, LAB_URL), []);
-  // A redirect hop listed first (as Lighthouse 13 lists a 307: no resource type) never gives the status.
+  // A redirect hop listed first (as Lighthouse 13 lists a 307: no resource type) never gives the status, at another
+  // URL or at the final URL itself (a same-URL hop that sets a cookie; the writer's pre-push review, r8101-2).
   const redirected = labResult([
     { url: "http://127.0.0.1:3000/old", statusCode: 307 },
+    { url: LAB_URL, statusCode: 307 },
     { url: LAB_URL, resourceType: "Document", statusCode: 200 },
   ]);
   assert.equal(documentStatus(redirected), 200);
+  assert.deepEqual(lighthouseRunProblems(redirected, LAB_URL), []);
+  // An entry of the final URL without a resource type is no document wherever it is listed, after the document too.
+  assert.equal(documentStatus(labResult([{ url: LAB_URL, resourceType: "Document", statusCode: 200 }, { url: LAB_URL, statusCode: 307 }])), 200);
   // Another URL's Document (a frame) is not this navigation's document; with no other entry the run fails.
   const frameOnly = labResult([{ url: "http://127.0.0.1:3000/embed", resourceType: "Document", statusCode: 200 }]);
   assert.equal(documentStatus(frameOnly), null);
@@ -650,6 +672,51 @@ test("a run's document status is the final URL's own Document response; a styles
     "final URL http://127.0.0.1:3000/elsewhere",
     NO_DOCUMENT_PROBLEM,
   ]);
+});
+
+// The writer's pre-push review of PR #81 (l81-4): only the modes whose scores or metrics depend on the mobile CPU
+// multiplier calibrate the host, so the accessibility-only mode runs on any host.
+test("the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)", () => {
+  assert.equal(calibratesCpu("full"), true);
+  assert.equal(calibratesCpu("metrics"), true);
+  assert.equal(calibratesCpu("a11y"), false);
+  assert.equal(calibratesCpu("unknown"), false);
+  const source = scriptSource("run-lighthouse-audit.mjs");
+  const gate = source.indexOf("    if (calibratesCpu(mode)) {\n");
+  const calibrated = source.indexOf("calibrateCpu(await calibrationIndexes(");
+  assert.ok(gate > 0 && gate < calibrated && calibrated < source.indexOf("    } else {\n", gate), "the calibration runs only in a calibrating mode");
+  assert.match(source, /\n {2}let mobile;\n/);
+  assert.match(JSON.parse(readFileSync(resolve(FRONTEND, "package.json"), "utf8")).scripts["test:a11y"], /--mode=a11y$/);
+});
+
+// The writer's pre-push review of PR #81 (r8101-1): Lighthouse's final URL keeps a fragment and its network requests have
+// none, so the document is looked up by Lighthouse's own main document URL; the last Document of that URL counts.
+test("the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)", () => {
+  const fragment = `${LAB_URL}#section`;
+  const document200 = [{ url: LAB_URL, resourceType: "Document", statusCode: 200 }];
+  // Lighthouse 13's shape for a URL with a fragment: the final URL keeps it, the main document URL and the request do not.
+  const withMain = labResult(document200, { finalDisplayedUrl: fragment, mainDocumentUrl: LAB_URL });
+  assert.equal(documentUrl(withMain), LAB_URL);
+  assert.equal(documentStatus(withMain), 200);
+  assert.deepEqual(lighthouseRunProblems(withMain, fragment), []);
+  // A report without a main document URL gives its final URL without the fragment.
+  const withoutMain = labResult(document200, { finalDisplayedUrl: fragment });
+  assert.equal(documentUrl(withoutMain), LAB_URL);
+  assert.equal(documentStatus(withoutMain), 200);
+  assert.equal(documentUrl({ finalDisplayedUrl: LAB_URL }), LAB_URL);
+  assert.equal(documentUrl(undefined), null);
+  assert.equal(documentStatus({ audits: { "network-requests": { details: { items: [{ url: null, resourceType: "Document", statusCode: 200 }] } } } }), null);
+  // The main document URL decides: a page that moved its URL after the load (history) keeps its document's 200 and
+  // fails on its final URL alone; a main document URL with no Document entry has no status.
+  const moved = labResult(document200, { finalDisplayedUrl: "http://127.0.0.1:3000/elsewhere", mainDocumentUrl: LAB_URL });
+  assert.equal(documentStatus(moved), 200);
+  assert.deepEqual(lighthouseRunProblems(moved, LAB_URL), ["final URL http://127.0.0.1:3000/elsewhere"]);
+  const other = labResult(document200, { mainDocumentUrl: "http://127.0.0.1:3000/other" });
+  assert.equal(documentStatus(other), null);
+  assert.deepEqual(lighthouseRunProblems(other, LAB_URL), [NO_DOCUMENT_PROBLEM]);
+  // Of two Document responses of the URL (a reload), the last is the navigation's, as Lighthouse's main resource is.
+  assert.equal(documentStatus(labResult([{ url: LAB_URL, resourceType: "Document", statusCode: 503 }, ...document200])), 200);
+  assert.equal(documentStatus(labResult([...document200, { url: LAB_URL, resourceType: "Document", statusCode: 503 }])), 503);
 });
 
 type FlowStep = { name: string; preset: string; present: boolean; skipped: string | null; inp: (number | null)[] };
@@ -773,7 +840,7 @@ test("a lab run without its benchmark index, applied CPU multiplier, LCP element
   const fine = summarizeLighthouse(labResults(pages), { pages, thresholds, metrics: true });
   assert.equal(fine.ok, true, fine.failures.join("\n"));
   assert.deepEqual(fine.pages[0].runs[1], {
-    benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcp: 1800, observedLcp: 660, lcpElement: "main > h1",
+    attempt: 2, cls: 0.01, tbt: 40, benchmarkIndex: 1600, cpuSlowdownMultiplier: 4, lcp: 1800, observedLcp: 660, lcpElement: "main > h1",
     lcpBreakdown: { ttfb: 40, loadDelay: null, loadDuration: null, renderDelay: 620 }, serverResponseTime: 38,
     fcp: 900, observedFcp: 640, lanternLcpScripts: 0,
   });
@@ -866,10 +933,10 @@ test("the Lighthouse runner reads the host's benchmark index from three navigati
   assert.match(source, /^import \* as constants from "lighthouse\/core\/config\/constants\.js";$/m);
   assert.match(source, /^import desktopConfig from "lighthouse\/core\/config\/desktop-config\.js";$/m);
   assert.match(source, /function mobileConfig\(multiplier\) \{\n {2}return \{ extends: "lighthouse:default", settings: \{ throttling: \{ \.\.\.constants\.throttling\.mobileSlow4G, cpuSlowdownMultiplier: multiplier \} \} \};\n\}/);
-  assert.match(source, /const mobile = mobileConfig\(host\.multiplier\);/);
+  assert.match(source, /\n\s+mobile = mobileConfig\(host\.multiplier\);/);
   assert.match(source, /const result = await lighthouse\(targetUrl, flags, preset === "desktop" \? desktopConfig : mobile\);/);
   assert.match(source, /await runOnce\(port, new URL\(page, options\.base\)\.toString\(\), preset, categories, mobile\)/);
-  assert.match(source, /summarizeLighthouse\(results, \{ pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: \{ mobile: calibration\.multiplier, desktop: 1 \} \}\)/);
+  assert.match(source, /summarizeLighthouse\(results, \{ pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: calibration \? \{ mobile: calibration\.multiplier, desktop: 1 \} : null \}\)/);
   assert.match(source, /const HOST = \{ cpu: cpus\(\)\[0\]\?\.model \?\? null, cores: cpus\(\)\.length \};/);
   // Every run's host index, multiplier and LCP detail is printed, so the job's log alone shows them.
   assert.match(source, /console\.log\(`\$\{page\} \(\$\{preset\}\) run \$\{attempt\}: benchmarkIndex \$\{run\.benchmarkIndex\}, CPU \$\{run\.cpuSlowdownMultiplier\}x/);
@@ -909,7 +976,7 @@ test("an LCP breach names the runs whose Lantern LCP counted a script evaluation
   const counted = summarizeLighthouse(cell([{ lcp: 2510, lanternLcpScripts: 3 }, { lcp: 2600, lanternLcpScripts: 4 }, { lcp: 760, lanternLcpScripts: 0 },
     { lcp: 2700, lanternLcpScripts: 2 }, { lcp: 770, lanternLcpScripts: 0 }]), { pages, thresholds, metrics: true });
   assert.deepEqual(counted.failures, ["/account (mobile): lcp: median 2510ms is not below 2500ms; Lantern's LCP counted a script "
-    + "evaluation that started before the observed LCP in runs 1, 2 and 4 of 5"]);
+    + "evaluation that started before the observed LCP in runs 1, 2 and 4 of the 5 counted"]);
   const summary = counted.pages.find((page: { page: string; preset: string }) => page.page === "/account" && page.preset === "mobile");
   assert.equal(summary?.metrics?.lcp?.median, 2510);
   assert.deepEqual(summary?.runs.map((run: { lanternLcpScripts: number }) => run.lanternLcpScripts), [3, 4, 0, 2, 0]);
@@ -917,7 +984,28 @@ test("an LCP breach names the runs whose Lantern LCP counted a script evaluation
   assert.deepEqual(plain.failures, ["/account (mobile): lcp: median 2510ms is not below 2500ms; Lantern's LCP counted no script evaluation "
     + "before the observed LCP in any of the 5 runs"]);
   const one = summarizeLighthouse(cell([{ lcp: 2510, lanternLcpScripts: 1 }, { lcp: 2600 }, { lcp: 760 }, { lcp: 2700 }, { lcp: 770 }]), { pages, thresholds, metrics: true });
-  assert.match(one.failures[0], /in run 1 of 5$/);
+  assert.match(one.failures[0], /in run 1 of the 5 counted$/);
+  // The writer's pre-push review (l81-1): after a replaced run each counted run is named by its attempt, as the log names
+  // it; the Lantern cause, a run's own problem and its CPU multiplier all use that number.
+  const attempts = labResults(pages).map((result) => (result.page === "/account" && result.preset === "mobile"
+    ? { ...result, runs: [
+      labRun({ attempt: 2, lcp: 2600 }),
+      labRun({ attempt: 3, lcp: 2610, lanternLcpScripts: 2, lcpElement: null }),
+      labRun({ attempt: 4, lcp: 2620, lanternLcpScripts: 1 }),
+      labRun({ attempt: 5, lcp: 760 }),
+      labRun({ attempt: 6, lcp: 770, cpuSlowdownMultiplier: 3 }),
+    ] } : result));
+  const numbered = summarizeLighthouse(attempts, { pages, thresholds, metrics: true, cpu: { mobile: 4, desktop: 4 } });
+  assert.deepEqual(numbered.failures, [
+    "/account (mobile): lcp: median 2600ms is not below 2500ms; Lantern's LCP counted a script evaluation that started before "
+      + "the observed LCP in runs 3 and 4 of the 5 counted",
+    "/account (mobile): run 3: no LCP element",
+    "/account (mobile): run 6: CPU multiplier 3, not the calibrated 4",
+  ]);
+  const cellRuns = numbered.pages.find((page: { page: string; preset: string }) => page.page === "/account" && page.preset === "mobile")?.runs;
+  assert.deepEqual(cellRuns?.map((run: { attempt: number }) => run.attempt), [2, 3, 4, 5, 6]);
+  // The runner gives each counted run its attempt.
+  assert.match(scriptSource("run-lighthouse-audit.mjs"), /result\.runs\.push\(\{ \.\.\.once\.run, attempt \}\);/);
   // Within the bound, nothing is said about Lantern, however many runs counted scripts.
   assert.equal(summarizeLighthouse(cell([{ lcp: 2600, lanternLcpScripts: 5 }, { lcp: 2700, lanternLcpScripts: 5 }, {}, {}, {}]),
     { pages, thresholds, metrics: true }).ok, true);

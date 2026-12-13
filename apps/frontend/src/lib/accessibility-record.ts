@@ -74,8 +74,13 @@ export type AccessibilityAuditRecord = {
   vitals: { documents: number; failures: number };
 };
 
-// Lead findings L81-1 and L81-2: one lab run's host index, applied CPU multiplier and LCP detail.
+// Lead findings L81-1 and L81-2: one lab run's host index, applied CPU multiplier and LCP detail. The writer's pre-push
+// review of PR #81: its attempt, and its CLS, LCP and TBT as measured (unrounded); older records have no attempt, CLS or
+// TBT, and a rounded LCP.
 export type AccessibilityLabRun = {
+  run?: number | null;
+  cls?: number | null;
+  tbt_ms?: number | null;
   benchmark_index: number | null;
   cpu_slowdown_multiplier: number | null;
   lcp_ms: number | null;

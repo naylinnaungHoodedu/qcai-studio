@@ -3,7 +3,8 @@
 //
 // What it decides:
 // - requireLocalBase: the audits run against localhost or 127.0.0.1 only, never a deployed host (plan fence 2).
-// - median: the lab metrics are the median of exactly three runs; fewer is refused, never averaged.
+// - median: the lab metrics are the median of exactly RUNS (five) runs, the flow's INP of FLOW_RUNS (three); fewer is
+//   refused, never averaged.
 // - judgeMetrics: the lab budget (PD-107): CLS < 0.1, LCP < 2500 ms, TBT < 200 ms (the INP proxy); a run without a value
 //   fails. LCP and TBT are provisional (D-06); CLS is the plan's value used as a lab bound. A lab result is never AC-11-1
 //   evidence (plan C7, fence 3).
@@ -76,22 +77,25 @@ export const LAB_BUDGET = Object.freeze({
 
 // runs: one object per Lighthouse run, { cls, lcp, tbt } numeric values. A run that lacks a value fails the metric.
 // Codex's assessment of the median of five (PR #81 review of be39203): a median can pass with two runs over the bound,
-// so each metric also counts its runs at or over the bound (atOrOver, of the runs with a value); no run is dropped.
+// so each metric also counts its runs at or over the bound (atOrOver) of the runs with a value (measured); no run is
+// dropped.
 export function judgeMetrics(runs) {
-  /** @type {Record<string, { median: number | null, below: number, provisional: boolean, within: boolean, atOrOver: number }>} */
+  /** @type {Record<string, { median: number | null, below: number, provisional: boolean, within: boolean, atOrOver: number, measured: number }>} */
   const metrics = {};
   const failures = [];
   for (const [name, budget] of Object.entries(LAB_BUDGET)) {
     const values = (runs ?? []).map((run) => run?.[name]);
-    const atOrOver = values.filter((value) => typeof value === "number" && Number.isFinite(value) && !(value < budget.below)).length;
+    const finite = values.filter((value) => typeof value === "number" && Number.isFinite(value));
+    const atOrOver = finite.filter((value) => !(value < budget.below)).length;
+    const measured = finite.length;
     if (values.length !== RUNS || values.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
-      metrics[name] = { median: null, below: budget.below, provisional: budget.provisional, within: false, atOrOver };
+      metrics[name] = { median: null, below: budget.below, provisional: budget.provisional, within: false, atOrOver, measured };
       failures.push(`${name}: ${RUNS} runs with a value are needed; got ${values.filter(Number.isFinite).length}`);
       continue;
     }
     const value = median(values);
     const within = value < budget.below;
-    metrics[name] = { median: value, below: budget.below, provisional: budget.provisional, within, atOrOver };
+    metrics[name] = { median: value, below: budget.below, provisional: budget.provisional, within, atOrOver, measured };
     if (!within) {
       failures.push(`${name}: median ${value}${budget.unit} is not below ${budget.below}${budget.unit}`);
     }
@@ -591,7 +595,14 @@ export const MANUAL_TEMPLATE = `${MANUAL_RECORD_DIR}TEMPLATE.md`;
 export const DISPOSITION_FIELDS = Object.freeze(["rule", "route", "state", "selectors", "reason", "reviewer_role", "reviewer_kind", "date", "audited_commit", "files", "human_record"]);
 export const REVIEWER_KINDS = Object.freeze(["human", "ai"]);
 // A role that names an AI writer can never be declared human.
-const AI_ROLE = /\bAI\b|\bagent\b/i;
+// A role that names an AI writer: the words AI, agent, LLM or language model, or an AI writer this repository's reviews
+// name (Claude, Codex, GPT). The product's own name (QC+AI) names no writer and is taken out first (the writer's pre-push
+// review, l81-2). The rule catches a mislabelled entry; reviewer_kind itself is declared by the entry, not proven.
+const AI_ROLE = /\b(?:AI|agents?|LLMs?|language models?|Claude|Codex|GPT)\b/i;
+const PRODUCT_NAME = /QC\s*\+\s*AI/gi;
+export function namesAiWriter(role) {
+  return AI_ROLE.test(String(role).replace(PRODUCT_NAME, ""));
+}
 // A rule whose only allowed disposition is fixed: no caption track is a candidate critical gap (plan F10) that only the
 // owner can close (captions supplied, or a written severity ruling).
 export const FIXED_DISPOSITIONS = Object.freeze({ "video-caption": "open: DI-184" });
@@ -825,7 +836,7 @@ export function checkDispositions(doc, { today, digests, manualRecords, cells })
     }
     if (!REVIEWER_KINDS.includes(item.reviewer_kind)) {
       malformed.push(`reviewer_kind must be ${REVIEWER_KINDS.map((kind) => `"${kind}"`).join(" or ")}`);
-    } else if (item.reviewer_kind === "human" && AI_ROLE.test(String(item.reviewer_role))) {
+    } else if (item.reviewer_kind === "human" && namesAiWriter(item.reviewer_role)) {
       malformed.push(`reviewer_role names an AI writer, so reviewer_kind must be "ai"`);
     }
     if (!COMMIT_HEX.test(String(item.audited_commit))) {
@@ -1154,15 +1165,28 @@ export function replaceableRun(once, replacedSoFar) {
 }
 
 // Codex finding R81-01 (PR #81): a run's document status is its measured navigation's own document response: the
-// network entry whose resource type is Document and whose URL is the run's final URL. No other request (a stylesheet,
-// a redirect hop, a frame's document) stands in for it; a run without that entry has no document status (null), and
-// lighthouseRunProblems names it as NO_DOCUMENT_PROBLEM.
+// network entry whose resource type is Document and whose URL is the navigation's document URL (documentUrl). No other
+// request (a stylesheet, a redirect hop, a frame's document) stands in for it; a run without that entry has no
+// document status (null), and lighthouseRunProblems names it as NO_DOCUMENT_PROBLEM.
 export const NO_DOCUMENT_PROBLEM = "no document response for the final URL";
+
+// The URL of the measured navigation's document: Lighthouse's own mainDocumentUrl, which is the URL after any redirect
+// and has no fragment, as no network request has one; a report without it gives its final URL without the fragment.
+// The writer's pre-push review (r8101-1): the final URL keeps a fragment, so a healthy run of a URL with one matched
+// no document. Of several Document entries of that URL the last counts, as Lighthouse's own main resource is the last.
+export function documentUrl(lhr) {
+  if (typeof lhr?.mainDocumentUrl === "string" && lhr.mainDocumentUrl) {
+    return lhr.mainDocumentUrl;
+  }
+  return typeof lhr?.finalDisplayedUrl === "string" ? lhr.finalDisplayedUrl.split("#")[0] : null;
+}
 
 export function documentStatus(lhr) {
   const items = lhr?.audits?.["network-requests"]?.details?.items;
+  const url = documentUrl(lhr);
   const document = (Array.isArray(items) ? items : [])
-    .find((item) => item?.resourceType === "Document" && item?.url === lhr?.finalDisplayedUrl);
+    .filter((item) => item?.resourceType === "Document" && url !== null && item?.url === url)
+    .at(-1);
   return typeof document?.statusCode === "number" ? document.statusCode : null;
 }
 
@@ -1249,6 +1273,14 @@ export function calibrateCpu(indexes) {
       + `${Math.round(multiplier * 100) / 100}, outside [${min}, ${max}] (reference ${reference})`);
   }
   return { ...host, reference, multiplier, band: [min, max] };
+}
+
+// Whether a Lighthouse mode calibrates the host (the writer's pre-push review, l81-4): the full mode scores the
+// performance category and the metrics mode judges the PD-107 metrics, both of which depend on the mobile CPU
+// multiplier, so both calibrate and refuse a host outside the band. The a11y mode scores the accessibility category
+// alone, which does not, so it runs on Lighthouse's own mobile preset on any host and records no calibration.
+export function calibratesCpu(mode) {
+  return mode === "full" || mode === "metrics";
 }
 
 // The audits each lab run needs beside its categories: the document status, the observed metrics, the LCP breakdown
@@ -1345,12 +1377,29 @@ export function labRunProblems(run) {
 
 // L81-2: what an LCP breach says of Lantern, run by run. It names the cause; the gate never drops or discounts a run.
 function lanternCause(runs) {
-  const counted = runs.flatMap((run, index) => (run?.lanternLcpScripts > 0 ? [index + 1] : []));
+  const counted = runs.flatMap((run, index) => (run?.lanternLcpScripts > 0 ? [runNumber(run, index)] : []));
   if (!counted.length) {
     return `Lantern's LCP counted no script evaluation before the observed LCP in any of the ${runs.length} runs`;
   }
   const listed = counted.length === 1 ? `run ${counted[0]}` : `runs ${counted.slice(0, -1).join(", ")} and ${counted.at(-1)}`;
-  return `Lantern's LCP counted a script evaluation that started before the observed LCP in ${listed} of ${runs.length}`;
+  return `Lantern's LCP counted a script evaluation that started before the observed LCP in ${listed} of the ${runs.length} counted`;
+}
+
+// A counted run's number is its attempt, as the runner's log and its problems number it (the writer's pre-push review,
+// l81-1: after a replaced run the position in the list is not the attempt). A run without one (a fixture) is numbered by
+// its position.
+function runNumber(run, index) {
+  return Number.isInteger(run?.attempt) && run.attempt > 0 ? run.attempt : index + 1;
+}
+
+// Codex's assessment (PR #81): one log line per lab cell with its runs at or over each bound, of the runs that have the
+// value, and its runs whose LCP was in the first paint, of the runs counted (the writer's pre-push review, assess-2: a
+// run without a value is no run below the bound).
+export function assessmentLines(pages) {
+  return (pages ?? []).map((cell) => {
+    const over = Object.entries(cell.metrics ?? {}).map(([name, metric]) => `${name} ${metric.atOrOver}/${metric.measured} at or over ${metric.below}`).join(", ");
+    return `${cell.page} (${cell.preset}): ${over}; LCP in the first paint in ${cell.lcpInFirstPaint}/${(cell.runs ?? []).length} runs`;
+  });
 }
 
 // The Lighthouse lab summary: every lab page on both presets with exactly RUNS runs; per page and preset, the median
@@ -1381,13 +1430,13 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
       if (lab) {
         problems.push(...lab.failures.map((failure) => (failure.startsWith("lcp: median ") ? `${failure}; ${lanternCause(runs)}` : failure)));
         // L81-1, L81-2: a judged run carries its host index, CPU multiplier and LCP detail.
-        runs.forEach((run, index) => problems.push(...labRunProblems(run).map((problem) => `run ${index + 1}: ${problem}`)));
+        runs.forEach((run, index) => problems.push(...labRunProblems(run).map((problem) => `run ${runNumber(run, index)}: ${problem}`)));
         // L81-1: each run applied the multiplier its preset was given, the calibrated one on mobile.
         const applied = cpu?.[preset];
         if (typeof applied === "number") {
           runs.forEach((run, index) => {
             if (run?.cpuSlowdownMultiplier !== applied) {
-              problems.push(`run ${index + 1}: CPU multiplier ${run?.cpuSlowdownMultiplier}, not the calibrated ${applied}`);
+              problems.push(`run ${runNumber(run, index)}: CPU multiplier ${run?.cpuSlowdownMultiplier}, not the calibrated ${applied}`);
             }
           });
         }
@@ -1419,7 +1468,12 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
         lcpInFirstPaint: runs.filter((run) => finiteOrNull(run?.observedLcp) !== null && run.observedLcp === run?.observedFcp).length,
         categories,
         problems,
-        runs: runs.map((run) => ({
+        // Each counted run by its attempt, with its three PD-107 values as measured (the writer's pre-push review:
+        // assess-1, l81-1), so a count above is checked against the runs it counts.
+        runs: runs.map((run, index) => ({
+          attempt: runNumber(run, index),
+          cls: run?.cls ?? null,
+          tbt: run?.tbt ?? null,
           benchmarkIndex: run?.benchmarkIndex ?? null,
           cpuSlowdownMultiplier: run?.cpuSlowdownMultiplier ?? null,
           lcp: run?.lcp ?? null,

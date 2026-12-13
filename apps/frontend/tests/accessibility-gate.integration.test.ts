@@ -19,6 +19,7 @@ import {
   LOAD_MEASUREMENTS,
   loadMeasurements,
   MANUAL_RECORD_DIR,
+  namesAiWriter,
   NEVER_DISPOSITIONED,
   openCriticalItems,
   replaceableRun,
@@ -200,12 +201,22 @@ test("every disposition declares reviewer_kind human or ai, and a role that name
   for (const kind of ["", "robot", "AI", "Human", null, 1]) {
     assert.deepEqual(kinds(checkDispositions(file(entry({ reviewer_kind: kind })), context())), ["field"], String(kind));
   }
-  for (const role of ["build agent (AI); not a human review", "an AI reviewer", "review agent, plan C10"]) {
+  for (const role of ["build agent (AI); not a human review", "an AI reviewer", "review agent, plan C10",
+    // The writer's pre-push review (l81-2): the AI writers this repository's reviews name, and an LLM.
+    "Codex reviewer", "Claude, the lead's second reader", "GPT reviewer", "LLM reviewer", "a large language model", "review agents"]) {
     assert.deepEqual(kinds(checkDispositions(file(entry({ reviewer_role: role, reviewer_kind: "human" })), context())), ["field"], role);
   }
-  const human = checkDispositions(file(entry({ reviewer_role: "accessibility reviewer", reviewer_kind: "human" })), context());
-  assert.deepEqual(human.problems, []);
-  assert.equal(human.live.length, 1);
+  for (const role of ["accessibility reviewer", "QC+AI Studio owner", "QC + AI accessibility lead"]) {
+    // The product's own name names no AI writer (l81-2): its owner may declare a human review.
+    const human = checkDispositions(file(entry({ reviewer_role: role, reviewer_kind: "human" })), context());
+    assert.deepEqual(human.problems, [], role);
+    assert.equal(human.live.length, 1, role);
+  }
+  // With the product's name taken out, an AI writer is still named.
+  assert.deepEqual(kinds(checkDispositions(file(entry({ reviewer_role: "QC+AI build agent", reviewer_kind: "human" })), context())), ["field"]);
+  assert.equal(namesAiWriter("QC+AI Studio owner"), false);
+  assert.equal(namesAiWriter("Claimant"), false);
+  assert.equal(namesAiWriter("Codexes"), false);
 });
 
 // Lead finding L81-3 (PR #81): a disposition names the exact axe targets it covers. The review's probe: two new nodes of the
