@@ -6670,8 +6670,8 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "1e40ace909f273afd0209281dff71a33dbd41fbd553bf093fce72cd34216e60e",
-      "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "5dff9b7d8610631b5149ab27fd19bc1b661fcb290b42a3555b7fbf28d1d0b659",
+      "module setup": "159c9c761abda868271136ae37233f2eea3c1da744bacf8aa6bcc2160858af3a",
+      "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "f4111d45b877fb8b94526301977ae3a1c1fd38b6881a35f3270e5008b7ebeb59",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
       "the CLI writes the dated file below --out, prints its sha256 and exits 1 on a red run": "f60ae4d93cdeea842888a868ad2b076f27346d809330411eca4377afe0e4a409",
@@ -6685,12 +6685,12 @@
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
-      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "95d7ad174acfede173fca500151287a4573b0a3f6842ab6021cd988cedce563e",
+      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "755e2c38417ded468af838a975627baceef9ff4958e7fb8af16681de35a8ae34",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
     "apps/frontend/tests/accessibility-gate.integration.test.ts": {
-      "module setup": "28de15088120f5c6a013fe64f98e84338f580fa5be19f2463be7221403169e1f",
+      "module setup": "265495331b9d8c627ee6e9ad9f152da91c9cf83316476ac30eadab93f9a66a85",
       "a valid open disposition is live and covers its critical incomplete in every theme and viewport": "7adfff44e13041072aa9eaab4b8415304ac92f439f1cd2a933ee4136d4bc38b2",
       "the dispositions file has its schema, exactly the known fields and well-formed values": "67a660581ce729be4d3d698f9ce9d608d292dc832d025dceed927b07b3984214",
       "a disposition expires when a listed file changes or is gone, and after 90 days": "26fe5560b588a27639d8a5cd5fa743248a57c87f11e49754f70dce99ba7c9d06",
@@ -6705,12 +6705,13 @@
       "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
-      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "8cf94bd81c15fa55ac055d69e0c7f60178426274332ab03f2465a878ef094ce4",
+      "a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is": "409f8a94e5e0617dbcbaebec10faeb9805581bc62c61ac87ebcd89b300b8834b",
       "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "1f32951d0b6f795e7e0a9d985315fa01108342789b97b958d9f50730a228ff4b",
-      "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6"
+      "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6",
+      "a runtime-error run is replaced only when it holds no load measurement; a partial one counts with its values (R81-02)": "d77f1626b083927f0eda4ac9f5c32b83803ff4a770ed8afdfec1e74608216f35"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "a42b3e20b8dd743ee904099c3292d6a06e2d376496f0f1d3c74f5cfd12c432c8",
+      "module setup": "1c7200a6392e3e84bede513511f3b5487c20d3821ac333d23f848229c7b93748",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6726,7 +6727,7 @@
       "no runner relaxes the site's CSP, and every browser is launched in one place with the resolver rule": "c9fcb173a005a8815b573cc723114244e79d6d78b65ccceb81c326652a28778e",
       "no runner writes outside --out": "d4d7455493f82ee268c74be67c25d1d2387c9360b3a0c5944682484c4b05a8b8",
       "the runners take a local base, an api origin, an out directory and the audited commit, and refuse unknown flags": "214ad9a2ce181924baacb8e8ac4b865887bfc148f78f6076b16f0f6b62fe42d9",
-      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "fa4b55f685a0ed05805a044581c0705b95a2bc15c0146060f6e7d1a48d587b85",
+      "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "6bd58c644ec256a15235763bcfeb1fc6b3a9daebc4d99e82a92dc4e11fc3cd91",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "73afda2c6545ad600d575f5dcc403cdbd5aaf4bde5b416e6b57a8dd660729390",
       "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "7f5e7c57bdfe3acef224f8d33a6ec08794e4c10344e109aac6b4773f2012cc5b",
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
@@ -6740,17 +6741,19 @@
       "the host's benchmark index is the median of three calibration navigations; fewer, NaN, zero or a negative index is refused": "738f7f53c10be940c7180950beb860375ed36add2808ab9f1e839ab483663c19",
       "a lab run without its benchmark index, applied CPU multiplier, LCP element or LCP breakdown fails the summary, whose bounds stay at 0.1, 2500 ms and 200 ms": "7f22fa540997e1bcd9243890c99e70cb819e22f4df57ac32fa18ea043bbd12e6",
       "the LCP element, its breakdown, the observed LCP and the server response are read from Lighthouse 13's result, never its page text": "20f32fd09938e66d27221163b80c0f25e1ca01024d114b229005f6214d47a54e",
-      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "4edc2c6f899f4592d40bc312a67eccc0d8530ab74a4225f2d833516e7863c6c2",
+      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "fda6cea4481ccfb871a6797967f9eae7a9e501324b75d6021a4779e1045a8888",
       "the flow runner keeps each run's benchmark index and records that its timespans run unthrottled": "c671744c4c6f56c3c2961aab337ecae6c8cec2ae40f4997c1fb39a96a90cb884",
       "an open critical item carries every selector and the node count of the cells it covers": "01d2164715c7dfbbf225abcbb53f0b864c4907f67bcc697bcca0e8a38f536e67",
       "the mobile CPU multiplier is 4 x the host's median index / R, and a host outside the band [2, 8] fails, never clamped (L81-1)": "26cb9a75de0ea9f39bc976b3dfc8ff08f932b5baa4730f28e00e5986435f2cec",
       "each lab run's applied CPU multiplier is the calibrated one on mobile and 1 on desktop (L81-1)": "49dccc8759ca4ba4d5a9555b9c94558c8e27b598efca81e72c0654f2538b744a",
-      "the navigation audits judge the median of five runs, four or six is refused, and the flow keeps three (PD-107 amendment, L81-2)": "3933f7ab2a3a88fbab7ac72fb5ded45a0855848d9f2877598f57487390c4f912",
-      "the Lighthouse summary needs every lab page on mobile and desktop with RUNS runs each": "0e8d66ca33d66eb8844c2601fa0df642269d2093ee7bc541f23c83dea856c187",
+      "the navigation audits judge the median of five runs, four or six is refused, and the flow keeps three (PD-107 amendment, L81-2)": "71d444c146d45e3386ba6c8e8f4d86901c2d32759e8c6a171743f93711f84f83",
+      "the Lighthouse summary needs every lab page on mobile and desktop with RUNS runs each": "af6cf89417dcb7926dd2e3195ef37697864d13998a66962a2f409b2e142274e6",
       "a lab run without its simulated and observed FCP and LCP or Lantern's script count fails the summary (L81-2)": "fef57928afa1a2b0bed5b7e764d7c12c7a73eee0d718c59c2bffd278a42e05e3",
       "an LCP breach names the runs whose Lantern LCP counted a script evaluation before the observed LCP, and the median keeps every run (L81-2)": "bcdcc70e44b1d83ce15c4fa4739b7c56740886debadd1148b70da7facedc9d7f",
       "Lantern's LCP graphs are read for the script requests whose evaluation they count, by Lantern's own node types (L81-2)": "4b6520b5ea81c26e516e131aac0c6be54cdd24d2fbb7296e98b042fac0e8f18c",
-      "the Lighthouse runner counts each run's script evaluations in Lantern's own LCP graphs and prints its FCP and LCP (L81-2)": "678aed9298ecd627d5162ecf04ce3d2cd8cefc26aaea2b487dc403a9a072cd33"
+      "the Lighthouse runner counts each run's script evaluations in Lantern's own LCP graphs and prints its FCP and LCP (L81-2)": "7de423ff04178aa12cf56de0a5fe13db2d1a7f745bdba45c81d720f81e8be251",
+      "each lab cell counts its runs at or over each bound and its runs whose LCP was the first paint, and keeps every run (Codex's assessment)": "a080b7f51aeeabf93ba6e5c4c44421cc1e849dddb201c5dd0d322d9cf21ff9ee",
+      "a run's document status is the final URL's own Document response; a stylesheet alone is no document and fails the run (R81-01)": "f9a48f66eac9fa6aca0910ca09bc29656dc73dc50c5097425ce81b05bac12d6f"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
