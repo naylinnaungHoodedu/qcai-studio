@@ -37,7 +37,8 @@ SC_ROW_11C = re.compile(r"^\| (SC-11C-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$"
 RESERVED_PD_11C = tuple(f"PD-{n}" for n in range(107, 114))
 RESERVED_DI_11C = (*(f"DI-{n}" for n in range(181, 190)), "DI-191", "DI-192")
 # DI-199 is 11-C's too: the lead closed L81-2 with it on 2026-12-08, the next free number by the register (DI-193..DI-197
-# are 11-D's, DI-198 is P2-12-D-44's). Its row follows 11-C's block in section 12.2, after any later slice's rows.
+# are 11-D's, DI-198 is P2-12-D-44's). Its row follows 11-C's block in section 12.2 and every lower number, after any
+# later slice's rows (the writer's pre-push review of PR #81, merge-01).
 LATER_DI_11C = ("DI-199",)
 MARK_11C = re.compile(r"\b11-C\b|\bSC-11C-\d+|\bPD-(?:10[7-9]|11[0-3])\b|\bDI-(?:18[1-9]|19[129])\b")
 CLAUSE_11C = re.compile(r"(?<=[.!?])\s+|;\s*")
@@ -311,8 +312,12 @@ def test_no_11c_file_keeps_a_placeholder():
     assert tuple(pd_rows[start:start + len(RESERVED_PD_11C)]) == RESERVED_PD_11C, pd_rows[start - 1:]
     start = di_rows.index("DI-180") + 1
     assert tuple(di_rows[start:start + len(RESERVED_DI_11C)]) == RESERVED_DI_11C, di_rows[start - 1:]
-    # 11-C's later number follows its block (a later slice's rows may come between).
-    assert all(item in di_rows and di_rows.index(item) > di_rows.index("DI-192") for item in LATER_DI_11C), di_rows[start - 1:]
+    # 11-C's later number follows its block and every lower number (a later slice's rows may come between).
+    number = lambda row: int(row.split("-")[1])  # noqa: E731
+    for item in LATER_DI_11C:
+        assert item in di_rows, di_rows[start - 1:]
+        lower = [position for position, row in enumerate(di_rows) if number(row) < number(item)]
+        assert di_rows.index(item) > max(lower), di_rows[start - 1:]
     # Every PD or DI number 11-C's text cites from its block onward is one of its own.
     cited = set(re.findall(r"\b(PD-1(?:0[7-9]|[1-9]\d)|DI-1(?:8[1-9]|9\d))\b", _slice_11c_text(spec)))
     assert cited - set(RESERVED_PD_11C) - set(RESERVED_DI_11C) - set(LATER_DI_11C) - {"DI-190"} == set(), sorted(cited)
