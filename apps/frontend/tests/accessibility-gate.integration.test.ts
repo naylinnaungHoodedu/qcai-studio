@@ -219,7 +219,9 @@ test("every disposition declares reviewer_kind human or ai, and a role that name
   assert.equal(namesAiWriter("Claimant"), false);
   assert.equal(namesAiWriter("Codexes"), false);
   // The writer's second-round review (code-2): the listed names in their other spellings and plurals.
-  for (const role of ["ChatGPT reviewer", "GPT4 reviewer", "GPT-4o reviewer", "language-model reviewer", "a large-language-model", "two AIs"]) {
+  for (const role of ["ChatGPT reviewer", "GPT4 reviewer", "GPT-4o reviewer", "language-model reviewer", "a large-language-model", "two AIs",
+    // The writer's third-round review (code3-01): the plurals of LLM and "language model" too.
+    "two LLMs", "language models reviewer"]) {
     assert.equal(namesAiWriter(role), true, role);
   }
   for (const role of ["accessibility lead", "the owner's second reader", "curriculum reviewer"]) {
