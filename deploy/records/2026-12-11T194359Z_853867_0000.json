@@ -1,0 +1,113 @@
+{
+  "attempts": [],
+  "backup_id": "1797014029242",
+  "commit": "37bbffcd5c20045c40090a12f400500ed724e51b",
+  "kind": "deployment",
+  "ok": true,
+  "problems": [],
+  "project": "naylinnaung",
+  "record_version": 3,
+  "recorded_utc": "2026-12-11T19:43:59Z",
+  "region": "us-central1",
+  "sbom_ci_run": "48848083315",
+  "services": [
+    {
+      "binding": "bound",
+      "binding_note": null,
+      "health": {
+        "app": "QC+AI Learning API",
+        "claude_tutor": "grounded",
+        "commit": "37bbffcd5c20045c40090a12f400500ed724e51b",
+        "environment": "production",
+        "status": "ok",
+        "tutor_submission_keys": "uuidv7"
+      },
+      "owner_exception": null,
+      "problems": [],
+      "provenance": {
+        "binding": "bound",
+        "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+        "commit": "37bbffcd5c20045c40090a12f400500ed724e51b",
+        "digest": "sha256:be505a09c720645ba656e7f4118aac89c42dd8a270b4051d6d5358fd5c175d3f",
+        "owner_exception": null,
+        "refusal_reason": null,
+        "signature": "not_verified_od3",
+        "source": {
+          "branch": "main",
+          "commit": "37bbffcd5c20045c40090a12f400500ed724e51b",
+          "kind": "git",
+          "uri": "git+https://github.com/naylinnaungHoodedu/qcai-studio.git"
+        },
+        "verification": "fields_verified"
+      },
+      "public_url": "https://api.qantumlearn.academy",
+      "ready": {
+        "asset_source": "mount",
+        "commit": "37bbffcd5c20045c40090a12f400500ed724e51b",
+        "config_package_sha256": "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b",
+        "config_package_version": "11.0.0",
+        "corpus_version": "corpus-a27c9b047c7a9938",
+        "governance_enforced": true,
+        "revision": "qcai-api-00086-giv",
+        "source_assets": 14,
+        "source_assets_approved": 14,
+        "status": "ready"
+      },
+      "run_url": "https://qcai-api-55f6mkphiq-uc.a.run.app",
+      "sbom_digest": "sha256:7f84751b672de4811a32c059950881984aba5c8ae8e10a6897600c4975aaea20",
+      "service": "qcai-api",
+      "signature": "not_verified_od3",
+      "traffic": [
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00071-tag",
+          "tag": "c-77953a98ad71"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00075-yer",
+          "tag": "c-77953a98ad71-pa"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00077-noj",
+          "tag": "c-850c59dc4c0e"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00080-cek",
+          "tag": "c-54d157bf521c"
+        },
+        {
+          "created_utc": null,
+          "image_digest": null,
+          "latest_revision": false,
+          "percent": 0,
+          "revision": "qcai-api-00083-hal",
+          "tag": "c-52c6467db8a7"
+        },
+        {
+          "created_utc": "2026-12-11T19:01:13.928389Z",
+          "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:be505a09c720645ba656e7f4118aac89c42dd8a270b4051d6d5358fd5c175d3f",
+          "latest_revision": false,
+          "percent": 100,
+          "revision": "qcai-api-00086-giv",
+          "tag": "c-37bbffcd5c20"
+        }
+      ],
+      "verification": "fields_verified"
+    }
+  ]
+}

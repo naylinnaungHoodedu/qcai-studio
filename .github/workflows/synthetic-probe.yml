@@ -1,8 +1,8 @@
 name: Synthetic probe
 
 # Phase 11 design E20 (plan Phase 11 I and exit P): read-only GETs of /health and /ready on the public API and frontend
-# hosts, checked per host against the latest committed deployment record (scripts/synthetic_probe.py). A field a host
-# does not report fails the run. It runs from outside Google Cloud, so a red run is not hidden inside the platform
+# hosts, each checked against its own service's newest committed release record (one route serving 100%; DI-198;
+# scripts/synthetic_probe.py). A field a host does not report fails the run. It runs from outside Google Cloud, so a red run is not hidden inside the platform
 # (incident INC-2026-11-03). Run by hand only: a schedule needs the owner's go-ahead (DI-156).
 
 on:

@@ -361,6 +361,36 @@
           "filter": "jsonPayload.event=\"v3.x5_event\""
         }
       ]
+    },
+    {
+      "id": "asset-store-withdrawn-approved",
+      "title": "A withdrawn item is still approved by the deployed manifest",
+      "origin": "infra/cloudrun/observability.md, Phase 11 media (slice 11-D)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/asset-store-withdrawn-approved.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"asset_store.withdrawn_approved\""
+        }
+      ]
+    },
+    {
+      "id": "asset-store-hash-mismatch",
+      "title": "A mounted media object's sha256 differs from the manifest",
+      "origin": "infra/cloudrun/observability.md, Phase 11 media (slice 11-D)",
+      "severity": "SEV-1",
+      "notification": "sev1-page",
+      "runbook": "infra/cloudrun/runbooks/asset-store-hash-mismatch.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"asset_store.hash_mismatch\""
+        }
+      ]
     }
   ],
   "search_only": [

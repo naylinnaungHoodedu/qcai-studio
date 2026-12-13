@@ -18,7 +18,7 @@ from sqlalchemy.exc import DataError, DBAPIError, OperationalError
 
 from app.api.routes import admin, analytics, arena, assets, assistant, auth, builder, content, insights, learner_record, ledger, projects, qa, search, spans, support, tutor, v3
 from app.core.config_package import ConfigPackageError, get_config_package
-from app.core.corpus_governance import CorpusGovernanceError, DriftReport, get_corpus_registry, p1_floor_recall_stop
+from app.core.corpus_governance import CorpusGovernanceError, DriftReport, current_withdrawals, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
 from app.gateway import claude_tutor, tutor_warmup
@@ -157,11 +157,18 @@ def _check_corpus_before_any_table() -> None:
     # The configuration package: a structural error always stops start-up, a hash mismatch in a governed build.
     package = get_config_package(settings)
     _check_tutor_pipeline_package(package)
+    # Slice 11-D (PD-117): the withdrawals list is read here, once per process, in every mode; a missing or malformed file
+    # stops start-up instead of failing a request. Every registry carries the cached list.
+    current_withdrawals()
     # The served catalogue is the manifest (Decision P1-D-07, D-31): an empty one starts and serves no asset.
     registry = get_corpus_registry(settings)
     # Every later log line carries these versions (design E18; plan 13.8).
     set_log_versions(_log_versions(package, registry))
     registry.assert_ready_to_serve()
+    if settings.enforce_corpus_governance:
+        # SC-11D-9: an approval of a listed item is never served; start-up continues and says so once per item (SEV-1).
+        for item in registry.withdrawn_approved():
+            LOGGER.error("Withdrawn item still approved", extra={FIELDS: {"event": "asset_store.withdrawn_approved", "item_id": item.item_id}})
     media_store = None
     if settings.asset_source == "mount":
         # V-1 (P2-12-D-15): the root is a directory, the manifest is 2.0, no document is approved, and every present
@@ -988,7 +995,7 @@ def _budget_fields(package) -> dict:
     return {"shadow_ms": stamp.shadow_ms, "ledger_append_ms": stamp.ledger_append_ms, "overridden": list(stamp.overridden)}
 
 
-def _slis() -> dict:
+def _slis(registry=None) -> dict:
     drift = STARTUP_DRIFT
     params = get_config_package(settings).tutor_pipeline
     return {
@@ -1001,6 +1008,8 @@ def _slis() -> dict:
         },
         # Plan Phase 3 I: "Ledger writes 100% of deliveries; bound-claim ratio; abstention by reason".
         **tutor_slis(params.phase2_bound_claim_ratio if params else None),
+        # Phase 11 slice 11-D (design E15; PD-118): the media counts, after every earlier SLI; no other key moves.
+        "asset_store": _asset_store_sli(registry if registry is not None else get_corpus_registry(settings)),
     }
 
 
@@ -1022,7 +1031,13 @@ def _ledger_head() -> dict:
         return {"chain": CHAIN, "status": "unavailable"}
 
 
-def _approved_source_assets() -> int:
+def _approved_names(registry) -> set[str]:
+    from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES
+
+    return {name for item in registry.approved_items for name in item.asset_filenames} & {*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES}
+
+
+def _approved_source_assets(registry=None) -> int:
     """How many of the application's source assets the corpus manifest approves (Phase 11 design E15, AC-11-5).
 
     "Approved" is CorpusRegistry.approved_items' rule, which is how the manifest records review: public_service on a
@@ -1031,11 +1046,38 @@ def _approved_source_assets() -> int:
     approved file lowers source_assets only. The media-store videos (MEDIA_STORE_VIDEO_NAMES, V-1) count like the
     others: under ASSET_SOURCE=mount with every object present the two counts agree (14 == 14 with the owner's
     approval P2-12-D-14); under checkout the three media-store videos are never served, so the counts differ.
+    A withdrawn item stays approved here (PD-117, SC-11D-20). readiness_check passes the one registry it builds per call,
+    which slis.asset_store also reads (PD-118).
     """
-    from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES
+    return len(_approved_names(registry if registry is not None else get_corpus_registry(settings)))
 
-    approved = {name for item in get_corpus_registry(settings).approved_items for name in item.asset_filenames}
-    return len(approved & {*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES})
+
+def _asset_store_sli(registry) -> dict:
+    """/ready slis.asset_store (Phase 11 slice 11-D; PD-118): two strings and seven counts, never an id, a path or a hash.
+
+    approved is source_assets_approved's count; withdrawn, the approved names the withdrawals list names (PD-117);
+    present, the approved, unlisted names servable now (mount: the media store's present, size-checked objects, read live;
+    checkout: the files on disk the catalogue may serve); missing = approved - withdrawn - present. verified, unverified
+    and mismatched partition present under ASSET_SOURCE=mount with MEDIA_VERIFY=sha256 (a mismatched object is present
+    but never served, SC-11D-11). Elsewhere they are 0 and verify says why: "size" hashes nothing, and under checkout
+    ("none") the media store is not used.
+    """
+    names = _approved_names(registry)
+    withdrawn = {name for name in names if registry.is_withdrawn(name)}
+    hashes = {"verified": 0, "unverified": 0, "mismatched": 0}
+    if settings.asset_source == "mount":
+        from app.core.media_store import get_media_store
+
+        counts = get_media_store(settings).counts()
+        present = counts["present"]
+        verify = settings.media_verify
+        hashes = {key: counts[key] for key in hashes}
+    else:
+        on_disk = {path.name for path in (*settings.source_documents, *settings.source_videos)}
+        present = len({name for name in names - withdrawn if name in on_disk and registry.is_servable_asset(name)})
+        verify = "none"
+    return {"mode": settings.asset_source, "verify": verify, "approved": len(names), "present": present,
+            "missing": len(names) - len(withdrawn) - present, **hashes, "withdrawn": len(withdrawn)}
 
 
 @app.get("/ready")
@@ -1050,6 +1092,8 @@ def readiness_check():
     store = get_course_store()
     if not store.lessons:
         return JSONResponse(status_code=503, content={"status": "building", "database": "ok", **_build_fields()})
+    # One registry per call (PD-118): source_assets_approved and slis.asset_store read the same manifest and list.
+    registry = get_corpus_registry(settings)
     return {
         "status": "ready",
         "database": "ok",
@@ -1057,11 +1101,11 @@ def readiness_check():
         "source_assets": len(store.overview.source_assets) if store.overview else 0,
         # Phase 11 (design E15): the approved count beside the served one; AC-11-5's in-repo half is their equality in a
         # governed build.
-        "source_assets_approved": _approved_source_assets(),
+        "source_assets_approved": _approved_source_assets(registry),
         # V-1: under ASSET_SOURCE=mount, the media store's start-up counts (counts only: no path and no hash).
         **({"media_store": {"approved": MEDIA_REPORT.approved, "present": MEDIA_REPORT.present, "missing": len(MEDIA_REPORT.missing)}}
            if settings.asset_source == "mount" and MEDIA_REPORT is not None else {}),
         **_build_fields(),
         "ledger": _ledger_head(),
-        "slis": _slis(),
+        "slis": _slis(registry),
     }

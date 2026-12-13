@@ -34,15 +34,16 @@ PRODUCTION = {"environment": "production", "allowed_origins": ["https://qantumle
 NOT_DEVELOPMENT = ("production", "staging")
 # The environment variables of the settings this module sets; the subprocesses never inherit them.
 PHASE11_ENV = ("RATE_LIMIT_STORAGE", "RATE_LIMIT_STORAGE_OVERRIDE", "VITALS_LEGACY_INGEST", "TRANSCRIPT_POLICY", "ASSET_SOURCE",
-               "SOURCE_MEDIA_ROOT", "K_REVISION")
+               "SOURCE_MEDIA_ROOT", "K_REVISION", "MEDIA_VERIFY")
 MEMORY_REFUSAL = "RATE_LIMIT_STORAGE=memory is refused outside development"
 MOUNT_NEEDS_ROOT = "ASSET_SOURCE=mount needs SOURCE_MEDIA_ROOT, an absolute path"
 MOUNT_NEEDS_GOVERNANCE = "ASSET_SOURCE=mount needs a governed build"
 # What each new setting is when nothing sets it, in every environment: today's behaviour (design E2). Since V-1,
 # TRANSCRIPT_POLICY strict serves no curated chapter outline (test_video_serving.py).
 DEFAULTS = {"vitals_legacy_ingest": "accept", "transcript_policy": "strict", "asset_source": "checkout", "source_media_root": None,
-            "rate_limit_storage_override": False, "k_revision": None, "rate_limit_storage": "database"}
-CHOICES = {"vitals_legacy_ingest": ("accept", "reject"), "transcript_policy": ("strict", "legacy"), "asset_source": ("checkout", "mount")}
+            "rate_limit_storage_override": False, "k_revision": None, "rate_limit_storage": "database", "media_verify": "size"}
+CHOICES = {"vitals_legacy_ingest": ("accept", "reject"), "transcript_policy": ("strict", "legacy"), "asset_source": ("checkout", "mount"),
+           "media_verify": ("size", "sha256")}
 
 
 def _settings(**values) -> Settings:

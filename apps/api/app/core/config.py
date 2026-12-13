@@ -142,9 +142,15 @@ class Settings(BaseSettings):
     # "mount" serves the approved videos from the read-only media mount, each at
     # SOURCE_MEDIA_ROOT/media/sha256/<lowercase sha256> (app.core.media_store), never from SOURCE_ASSETS_ROOT. "mount"
     # needs an absolute SOURCE_MEDIA_ROOT and a governed build; start-up refuses a root that is not a directory, an
-    # approved document and an object whose size differs from the manifest. Slice 11-D generalises it.
+    # approved document (PD-115, SC-11D-19: documents stay refused until a slice approves one) and an object whose size
+    # differs from the manifest.
     asset_source: Literal["checkout", "mount"] = "checkout"
     source_media_root: str | None = None
+    # Design E14c (PD-114, SC-11D-10): how a mounted object is checked before it is served. "size" (V-1's behaviour)
+    # checks its size at start-up and at each request; "sha256" also hashes each present object once per instance in a
+    # background thread and serves it only once its hash matches the manifest's (503 with Retry-After until then; a
+    # mismatch is never served). Read only under ASSET_SOURCE=mount.
+    media_verify: Literal["size", "sha256"] = "size"
     # Design E22e: lets RATE_LIMIT_STORAGE=memory start outside development (per-process limits); it logs
     # config.override at start-up.
     rate_limit_storage_override: bool = False

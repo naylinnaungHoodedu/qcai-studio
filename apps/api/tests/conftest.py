@@ -9,11 +9,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 
 
+import advisory_guard
 import network_guard
 import scan_guard
 
 # No test touches the network (Phase 5 spec 13.2): installed before the application is imported.
 network_guard.install()
+# No test reaches orjson.dumps or orjson.loads (P2-12-D-46): installed before the application is imported.
+advisory_guard.install()
 # No test repeats CI's whole-tree research-log scan (Phase 10 spec 8.3).
 scan_guard.install(Path(__file__).resolve().parents[3])
 
@@ -55,6 +58,29 @@ def _no_network_attempt():
     blocked = network_guard.take_blocked()
     if blocked:
         pytest.fail(f"a test tried to touch the network: {blocked[:3]}")
+
+
+@pytest.fixture(autouse=True)
+def _no_excepted_advisory_reached():
+    """Fails the test that reached orjson.dumps or orjson.loads (P2-12-D-46), even when the code under test caught the
+    refusal: the pip-audit exception for orjson 3.13.0 holds only while no tested path calls it. A call recorded before
+    the test (collection, this conftest's application start-up, an earlier teardown) fails its setup (R82-01)."""
+    failure = advisory_guard.pending_failure("before this test (collection, start-up or an earlier teardown)")
+    if failure:
+        pytest.fail(failure)
+    yield
+    failure = advisory_guard.pending_failure("by this test")
+    if failure:
+        pytest.fail(failure)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A call recorded after the last test's fixture (a session fixture's teardown, a later plugin hook) fails the run
+    (R82-01)."""
+    failure = advisory_guard.pending_failure("after the last test")
+    if failure:
+        session.config.get_terminal_writer().line(failure, red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)

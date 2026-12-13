@@ -952,7 +952,8 @@ def test_plan_i_ready_reports_package_v3_and_the_v1_fields_and_no_shadow_outcome
                   "stop": {"answer_rate_floor": {"bm25f-v1": "166/174", "p1-floor": "146/174"}, "v1_p95_latency_ms": 250},
                   "quiz_feedback": {"rule": "keys-after-saved-attempt-answered-only-v1", "provisional": True},
                   "provisional": True, "available": True, "legacy_guard": "on"}
-    assert set(body["slis"]) == set(retrieval_slis()) | {"manifest_drift", "tutor_ledger", "two_pass_shadow"}
+    # Phase 11 (11-D) adds exactly asset_store (design E15; SC-11D-7).
+    assert set(body["slis"]) == set(retrieval_slis()) | {"manifest_drift", "tutor_ledger", "two_pass_shadow", "asset_store"}
     before = main_module._build_fields()
     client.post("/assistant/chat", json={"message": "Why does routing depth matter?"}, headers=demo("p4-ready"))
     after_body = client.get("/ready").json()

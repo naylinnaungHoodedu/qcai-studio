@@ -1186,6 +1186,12 @@ def test_every_ci_node_version_equals_the_frontend_image_node_major():
 
 API_DIR = REPO_ROOT / "apps" / "api"
 RUNTIME_FILE, DEV_FILE = "apps/api/requirements.txt", "apps/api/requirements-dev.txt"
+# P2-12-D-46: both pip-audit runs ignore exactly the advisories of apps/api/audit-exceptions.json, which
+# scripts/check_audit_exceptions.py dates, binds to the lock and checks against these runs (test_audit_exceptions.py).
+AUDIT_IGNORES = tuple(entry["id"] for entry in json.loads(
+    (Path(__file__).resolve().parents[1] / "audit-exceptions.json").read_text(encoding="utf-8"))["exceptions"])
+IGNORE_FLAGS = " ".join(f"--ignore-vuln {name}" for name in AUDIT_IGNORES)
+AUDIT_GATE = f"pip-audit -r {RUNTIME_FILE} -r {DEV_FILE} {IGNORE_FLAGS}".strip()
 LOCK_FILE = "apps/api/requirements.lock"
 # pip applies --require-hashes to every requirement of one command, so the lock is installed by a command of its own.
 LOCK_INSTALL = f"python -m pip install --require-hashes --no-deps -r {LOCK_FILE}"
@@ -1277,7 +1283,8 @@ def test_every_ci_job_that_runs_pytest_installs_the_dev_file():
 
 def test_pip_audit_gate_audits_both_requirement_files():
     # SC-11E-3: the "any known vulnerability" gate audits the dev file too, so pytest stays audited after the move. The
-    # gate is the pip-audit run that writes no report (a later SBOM run with -f/-o is a separate invocation).
+    # gate is the pip-audit run that writes no report (a later SBOM run with -f/-o is a separate invocation). It ignores
+    # exactly the dated advisories of apps/api/audit-exceptions.json (P2-12-D-46) and nothing else.
     gates = []
     for name, job in _ci_jobs().items():
         for step in job.get("steps", []):
@@ -1287,7 +1294,9 @@ def test_pip_audit_gate_audits_both_requirement_files():
     assert [name for name, _ in gates] == ["api-and-evaluation"], gates
     argv = gates[0][1]
     files = [argv[index + 1] for index, arg in enumerate(argv) if arg in {"-r", "--requirement"}]
-    assert sorted(files) == sorted([RUNTIME_FILE, DEV_FILE]) and len(argv) == 1 + 2 * len(files), argv
+    ignored = [argv[index + 1] for index, arg in enumerate(argv) if arg == "--ignore-vuln"]
+    assert sorted(files) == sorted([RUNTIME_FILE, DEV_FILE]) and ignored == list(AUDIT_IGNORES), argv
+    assert len(argv) == 1 + 2 * len(files) + 2 * len(ignored), argv
 
 
 def _pytest_imports(source: str, name: str) -> list[str]:
@@ -1731,8 +1740,8 @@ def test_image_installs_only_from_the_lock_with_require_hashes():
 # --- The dependency SBOMs (E17d; AC-11-6 "SBOMs checked in CI") ------------------------------------------------------
 # pip-audit and cyclonedx-python-lib are pinned to the versions CI resolved in run 46641387439 (SC-11E-4).
 
-PYTHON_SBOM = ('pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip -f cyclonedx-json '
-               '-o "$RUNNER_TEMP/sbom-python.cdx.json"')
+PYTHON_SBOM = ('pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip ' + (IGNORE_FLAGS + ' ' if IGNORE_FLAGS else '')
+               + '-f cyclonedx-json -o "$RUNNER_TEMP/sbom-python.cdx.json"')
 NPM_SBOM = 'npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/sbom-npm.cdx.json"'
 SBOM_TOOLS = ("pip-audit==2.10.1", "cyclonedx-python-lib==11.14.0")
 
@@ -1793,7 +1802,7 @@ def test_ci_generates_checks_and_uploads_both_sboms():
         assert re.search(r"(?m)^      # Phase 11 \(supply chain\):[^\n]*\n(?:      #[^\n]*\n)*      - run: " + re.escape(generator) + "$", text)
     # The SBOM run is not the vulnerability gate: the gate stays the report-free pip-audit run before it.
     runs = [str(step.get("run", "")).strip() for step in jobs["api-and-evaluation"]["steps"]]
-    assert runs.index(f"pip-audit -r {RUNTIME_FILE} -r {DEV_FILE}") < runs.index(PYTHON_SBOM)
+    assert runs.index(AUDIT_GATE) < runs.index(PYTHON_SBOM)
 
     # Controls: each break of the wiring is found.
     def broken(change) -> list[str]:

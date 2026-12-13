@@ -173,7 +173,12 @@ jobs:
       - run: python scripts/scan_boundary.py --repo --docker-context apps/api/Dockerfile:. --docker-context apps/frontend/Dockerfile:apps/frontend --report boundary-scan.json
       - if: always()
         run: cat boundary-scan.json || true
-      - run: pip-audit -r apps/api/requirements.txt -r apps/api/requirements-dev.txt
+      # P2-12-D-46 (owner-approved, two weeks): both pip-audit runs ignore exactly the advisories of
+      # apps/api/audit-exceptions.json (orjson 3.13.0, no fixed release, no API path reaches it). The check first fails on
+      # an expired or stale entry, a forbidden import or an --ignore-vuln list that differs from the entries, and the
+      # test suite's advisory guard (apps/api/tests/advisory_guard.py) fails any test that reaches orjson.
+      - run: python scripts/check_audit_exceptions.py --check
+      - run: pip-audit -r apps/api/requirements.txt -r apps/api/requirements-dev.txt --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       # Phase 11 (supply chain): every workflow action is pinned to a commit SHA with its version comment, every
       # Dockerfile FROM, service image and Cloud Build step image to an @sha256 digest, and no image reference under
       # infra/ is :latest outside the quarantined infra/k8s/. The script's exemption list is empty: any floating
@@ -188,7 +193,7 @@ jobs:
       # image installs: --disable-pip reads the lock's pinned, hashed lines without resolving anything. check_sbom.py
       # fails on a dropped, wrong or extra component against requirements.txt, requirements-dev.txt and the lock, and
       # prints the file's sha256; the SBOM is uploaded even when a step fails and kept for 90 days.
-      - run: pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip -f cyclonedx-json -o "$RUNNER_TEMP/sbom-python.cdx.json"
+      - run: pip-audit -r apps/api/requirements.lock --require-hashes --disable-pip --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 -f cyclonedx-json -o "$RUNNER_TEMP/sbom-python.cdx.json"
       - run: python scripts/check_sbom.py python "$RUNNER_TEMP/sbom-python.cdx.json"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
