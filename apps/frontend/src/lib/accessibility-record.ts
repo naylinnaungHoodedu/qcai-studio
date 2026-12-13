@@ -53,8 +53,13 @@ export type AccessibilityAuditRecord = {
       accessibility: number | null;
       // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail; a record from before L81-1 has none.
       runs?: AccessibilityLabRun[];
+      // Codex's assessment (PR #81): the runs at or over each bound and the LCP in the first paint; older records have none.
+      runs_at_or_over?: { cls: number | null; lcp: number | null; tbt: number | null } | null;
+      lcp_in_first_paint?: number | null;
     }[];
     replaced: number;
+    // R81-02: each replaced run and the category scores it kept; older records have none.
+    replaced_runs?: { page: string; preset: string; run: number | null; problem: string | null; scores: Record<string, number | null> | null }[];
     calibration?: AccessibilityLabCalibration | null;
   };
   flow: {

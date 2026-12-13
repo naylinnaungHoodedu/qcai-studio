@@ -40,6 +40,7 @@ import {
   PRESETS,
   recordHeader,
   replaceableRun,
+  replacedRun,
   RUNS,
   sourceDigestOfCheckout,
   summarizeLighthouse,
@@ -197,7 +198,7 @@ async function main() {
           for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
             const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories, mobile);
             if (replaceableRun(once, result.replaced.length)) {
-              result.replaced.push({ run: attempt, problem: once.problems[0], values: once.run ?? null });
+              result.replaced.push(replacedRun(attempt, once));
               console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no load measurement; one more run replaces it`);
               continue;
             }

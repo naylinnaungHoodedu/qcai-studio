@@ -257,6 +257,15 @@ export function buildRecord(reports, { commit, checkout, run }) {
         })),
       })),
       replaced: (lighthouse.results ?? []).reduce((total, result) => total + count(result.replaced), 0),
+      // R81-02 (Codex's lab evidence of 2026-12-13): each replaced run, with the category scores it kept; a run replaced
+      // before R81-02 kept none (null).
+      replaced_runs: (lighthouse.results ?? []).flatMap((result) => (result.replaced ?? []).map((entry) => ({
+        page: result.page,
+        preset: result.preset,
+        run: entry.run ?? null,
+        problem: entry.problem ?? null,
+        scores: entry.values?.scores ? { ...entry.values.scores } : null,
+      }))),
       // L81-1: the host's benchmark indexes from the calibration navigations, their median, the reference, the mobile
       // CPU multiplier they gave and the band it had to lie in.
       calibration: lighthouse.calibration ? {

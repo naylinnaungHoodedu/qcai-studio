@@ -126,7 +126,10 @@ function reports(): Record<string, Record<string, unknown>> {
       results: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
         page,
         preset,
-        replaced: page === LAB_PAGES[0] && preset === "mobile" ? [{ run: 2, problem: "runtime error NO_NAVSTART" }] : [],
+        replaced: page === LAB_PAGES[0] && preset === "mobile" ? [{ run: 2, problem: "runtime error NO_NAVSTART" }]
+          : page === LAB_PAGES[2] && preset === "desktop"
+            ? [{ run: 3, problem: "runtime error NO_NAVSTART", values: { cls: null, lcp: null, tbt: null, scores: { performance: null, accessibility: 1 } } }]
+            : [],
       }))),
     },
     "lighthouse-flow.json": {
@@ -225,7 +228,12 @@ test("a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.j
   assert.equal(record.keyboard.walks.length, expectedWalkCells().length);
   assert.deepEqual(record.reports.map((entry: { file: string }) => entry.file), RECORD_REPORTS.map((entry) => entry.file));
   assert.equal(record.reports[4].sha256, sha256Hex(bytesOf(reports())["axe.json"]));
-  assert.equal(record.lighthouse.replaced, 1);
+  assert.equal(record.lighthouse.replaced, 2);
+  // R81-02: each replaced run is in the record with the category scores it kept (none for a run before R81-02).
+  assert.deepEqual(record.lighthouse.replaced_runs, [
+    { page: LAB_PAGES[0], preset: "mobile", run: 2, problem: "runtime error NO_NAVSTART", scores: null },
+    { page: LAB_PAGES[2], preset: "desktop", run: 3, problem: "runtime error NO_NAVSTART", scores: { performance: null, accessibility: 1 } },
+  ]);
   assert.deepEqual(record.axe.contrast.lowest, { ratio: 4.67, need: 4.5 });
   assert.equal(record.source_digest, DIGEST);
   // The day is the earliest report's, in UTC.

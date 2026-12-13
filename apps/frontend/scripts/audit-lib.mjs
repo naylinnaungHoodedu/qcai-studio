@@ -1140,6 +1140,12 @@ export function loadMeasurements(run) {
   return present;
 }
 
+// The entry a replaced run leaves in the record: its attempt, its runtime error and its own values, so a finite value
+// that a configured gate reads (Codex's lab evidence of 2026-12-13: a NO_NAVSTART run with accessibility 1.0) survives.
+export function replacedRun(attempt, once) {
+  return { run: attempt, problem: once.problems[0], values: once.run ?? null };
+}
+
 // once: runOnce's result, { problems, run }.
 export function replaceableRun(once, replacedSoFar) {
   const problems = once?.problems;
@@ -1184,11 +1190,13 @@ export function lighthouseRunProblems(lhr, targetUrl) {
 // (it needs the run's artifacts) and is null here.
 export function lighthouseRunValues(lhr, categories) {
   const scores = Object.fromEntries(categories.map((category) => [category, lhr?.categories?.[category]?.score ?? null]));
-  const metrics = Object.fromEntries(
-    Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr?.audits?.[budget.audit]?.numericValue ?? null]),
-  );
+  // The three PD-107 metrics by name (LAB_BUDGET's keys), so the run's type names them.
+  /** @param {"cls" | "lcp" | "tbt"} name @returns {number | null} */
+  const metric = (name) => lhr?.audits?.[LAB_BUDGET[name].audit]?.numericValue ?? null;
   return {
-    ...metrics,
+    cls: metric("cls"),
+    lcp: metric("lcp"),
+    tbt: metric("tbt"),
     benchmarkIndex: lhr?.environment?.benchmarkIndex ?? null,
     cpuSlowdownMultiplier: lhr?.configSettings?.throttling?.cpuSlowdownMultiplier ?? null,
     ...lcpDetail(lhr),

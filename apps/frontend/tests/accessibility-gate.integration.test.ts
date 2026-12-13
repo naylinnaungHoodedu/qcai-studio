@@ -22,6 +22,7 @@ import {
   NEVER_DISPOSITIONED,
   openCriticalItems,
   replaceableRun,
+  replacedRun,
   RUNTIME_ERROR_REPLACEMENTS,
   summarizeAxe,
 } from "../scripts/audit-lib.mjs";
@@ -508,7 +509,7 @@ test("a Lighthouse run that ends in a runtime error alone is replaced once and k
   const runner = read("scripts/run-lighthouse-audit.mjs");
   assert.match(runner, /for \(let attempt = 1; attempt <= RUNS \+ result\.replaced\.length; attempt \+= 1\) \{/);
   // R81-02: the rule reads the whole run, and the replaced run's own values stay in the record.
-  assert.match(runner, /if \(replaceableRun\(once, result\.replaced\.length\)\) \{\n\s+result\.replaced\.push\(\{ run: attempt, problem: once\.problems\[0\], values: once\.run \?\? null \}\);\n\s+console\.log\(/);
+  assert.match(runner, /if \(replaceableRun\(once, result\.replaced\.length\)\) \{\n\s+result\.replaced\.push\(replacedRun\(attempt, once\)\);\n\s+console\.log\(/);
   // The replaced runs are in the record with the results.
   assert.match(runner, /const result = \{ page, preset, rendered, runs: \[\], replaced: \[\],/);
   assert.match(runner, /\n\s+results,\n\s+\};\n\s+const written = writeReport\(options\.out, `lighthouse-\$\{mode\}\.json`, record\);/);
@@ -568,6 +569,25 @@ test("a runtime-error run is replaced only when it holds no load measurement; a 
   const scored = parse(navResult({}, 0.42));
   assert.deepEqual(loadMeasurements(scored.run), ["performance score"]);
   assert.equal(replaceableRun(scored, 0), false, "the performance score is a load measurement");
+  // Codex's lab evidence of 2026-12-13 (diagnostic run 47927060058): a desktop lesson attempt with NO_NAVSTART, a 200
+  // document, no CLS, LCP or TBT, a null performance score and accessibility 1.0. With its allowance unused it is
+  // replaced, and the accessibility score the metrics mode's gate reads survives in its replaced entry; with the
+  // allowance used it counts as it is, a failure, its score kept in the runs.
+  const lesson = "http://127.0.0.1:3000/lessons/nisq-reality-overview";
+  const recorded = {
+    finalDisplayedUrl: lesson,
+    runtimeError: { code: "NO_NAVSTART" },
+    categories: { performance: { score: null }, accessibility: { score: 1 } },
+    audits: { "network-requests": { details: { items: [{ url: lesson, resourceType: "Document", statusCode: 200 }] } } },
+  };
+  const mixed = { problems: lighthouseRunProblems(recorded, lesson), run: lighthouseRunValues(recorded, ["performance", "accessibility"]) };
+  assert.deepEqual(mixed.problems, ["runtime error NO_NAVSTART"]);
+  assert.deepEqual([mixed.run.cls, mixed.run.lcp, mixed.run.tbt, mixed.run.scores.performance], [null, null, null, null]);
+  assert.equal(replaceableRun(mixed, 0), true);
+  assert.deepEqual(replacedRun(3, mixed), { run: 3, problem: "runtime error NO_NAVSTART", values: mixed.run });
+  assert.equal(replacedRun(3, mixed).values?.scores.accessibility, 1, "the gate's score survives in the record");
+  assert.equal(replaceableRun(mixed, 1), false, "with the allowance used the attempt counts as it is");
+  assert.deepEqual(replacedRun(2, { problems: ["runtime error NO_NAVSTART"] }), { run: 2, problem: "runtime error NO_NAVSTART", values: null });
   // A value that is not a finite number is no measurement.
   assert.deepEqual(loadMeasurements({ cls: Number.NaN, lcp: Number.POSITIVE_INFINITY, tbt: "214", scores: { performance: null } }), []);
 });
