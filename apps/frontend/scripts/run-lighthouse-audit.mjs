@@ -30,12 +30,11 @@ import {
   calibrateCpu,
   checkApiSlugs,
   CPU_CALIBRATION,
-  documentStatus,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
   lanternScriptEvaluations,
-  lcpDetail,
   lighthouseRunProblems,
+  lighthouseRunValues,
   parseAuditArgs,
   takeFlag,
   PRESETS,
@@ -141,23 +140,10 @@ async function runOnce(port, targetUrl, preset, categories, mobile) {
   }
   const { lhr } = result;
   // R81-01 (audit-lib.mjs): the document status is the final URL's own Document response, and a run without one fails.
+  // R81-02: the run's values come from the same parser the replacement rule's test replays.
   const problems = lighthouseRunProblems(lhr, targetUrl);
-  const status = documentStatus(lhr);
-  const scores = Object.fromEntries(categories.map((category) => [category, lhr.categories[category]?.score ?? null]));
-  const metrics = Object.fromEntries(
-    Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr.audits[budget.audit]?.numericValue ?? null]),
-  );
   return {
-    run: {
-      ...metrics,
-      benchmarkIndex: lhr.environment?.benchmarkIndex ?? null,
-      cpuSlowdownMultiplier: lhr.configSettings?.throttling?.cpuSlowdownMultiplier ?? null,
-      ...lcpDetail(lhr),
-      lanternLcpScripts: await lanternLcpScripts(result.artifacts),
-      scores,
-      finalUrl: lhr.finalDisplayedUrl,
-      status,
-    },
+    run: { ...lighthouseRunValues(lhr, categories), lanternLcpScripts: await lanternLcpScripts(result.artifacts) },
     problems,
   };
 }
@@ -206,13 +192,13 @@ async function main() {
       for (const preset of PRESETS) {
         const result = { page, preset, rendered, runs: [], replaced: [], problems: rendered.ok ? [] : rendered.problems.map((problem) => `did not render: ${problem}`) };
         if (rendered.ok) {
-          // Plan C10 (replaceableRun): a run that ends in a runtime error alone has no measurement and is replaced
-          // once; it stays in the record and the log. Every other run counts as it is.
+          // Plan C10 (replaceableRun): a run that ends in a runtime error alone and holds no load measurement (R81-02)
+          // is replaced once; it stays in the record with its own values, and in the log. Every other run counts as it is.
           for (let attempt = 1; attempt <= RUNS + result.replaced.length; attempt += 1) {
             const once = await runOnce(port, new URL(page, options.base).toString(), preset, categories, mobile);
-            if (replaceableRun(once.problems, result.replaced.length)) {
-              result.replaced.push({ run: attempt, problem: once.problems[0] });
-              console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no measurement; one more run replaces it`);
+            if (replaceableRun(once, result.replaced.length)) {
+              result.replaced.push({ run: attempt, problem: once.problems[0], values: once.run ?? null });
+              console.log(`${page} (${preset}): run ${attempt} ended in ${once.problems[0]} with no load measurement; one more run replaces it`);
               continue;
             }
             result.problems.push(...once.problems.map((problem) => `run ${attempt}: ${problem}`));

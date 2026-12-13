@@ -1118,11 +1118,30 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
 // replaces it, once per page and preset; the replaced run is printed and kept in the record. A run with a measurement is
 // never replaced, so no metric failure is retried; a second runtime error, or a runtime error beside any other problem,
 // is a failure.
+//
+// Codex finding R81-02 (PR #81): "no measurement" is checked on the run's values, not read from its problems. A run is
+// replaceable only when none of its load measurements (LOAD_MEASUREMENTS and the performance score, the values a
+// runtime error takes away) is a finite number. A runtime-error run with any of them (say a 200 document, LCP 2750 ms
+// and TBT 214 ms) is never replaced: it counts as it is, with its measurements in the record and its runtime error a
+// failure. A replaced run's own values stay in the record beside it (the runner's replaced entry), so a value a
+// runtime error leaves (an accessibility score) is kept, though no median reads it.
 export const RUNTIME_ERROR_REPLACEMENTS = 1;
+export const LOAD_MEASUREMENTS = Object.freeze(["cls", "lcp", "tbt", "fcp", "observedFcp", "observedLcp"]);
 
-export function replaceableRun(problems, replacedSoFar) {
+// The load measurements a run holds, by name; the performance score is "performance score".
+export function loadMeasurements(run) {
+  const present = LOAD_MEASUREMENTS.filter((name) => finiteOrNull(run?.[name]) !== null);
+  if (finiteOrNull(run?.scores?.performance) !== null) {
+    present.push("performance score");
+  }
+  return present;
+}
+
+// once: runOnce's result, { problems, run }.
+export function replaceableRun(once, replacedSoFar) {
+  const problems = once?.problems;
   return replacedSoFar < RUNTIME_ERROR_REPLACEMENTS && Array.isArray(problems) && problems.length === 1
-    && /^runtime error [A-Z_]+$/.test(String(problems[0]));
+    && /^runtime error [A-Z_]+$/.test(String(problems[0])) && loadMeasurements(once?.run).length === 0;
 }
 
 // Codex finding R81-01 (PR #81): a run's document status is its measured navigation's own document response: the
@@ -1155,6 +1174,26 @@ export function lighthouseRunProblems(lhr, targetUrl) {
     problems.push(`document status ${status}`);
   }
   return problems;
+}
+
+// One Lighthouse result's values as a lab run records them (R81-02: the replacement rule reads these, so the test
+// replays the parser the runner uses). A value Lighthouse did not give is null. lanternLcpScripts is the runner's
+// (it needs the run's artifacts) and is null here.
+export function lighthouseRunValues(lhr, categories) {
+  const scores = Object.fromEntries(categories.map((category) => [category, lhr?.categories?.[category]?.score ?? null]));
+  const metrics = Object.fromEntries(
+    Object.entries(LAB_BUDGET).map(([name, budget]) => [name, lhr?.audits?.[budget.audit]?.numericValue ?? null]),
+  );
+  return {
+    ...metrics,
+    benchmarkIndex: lhr?.environment?.benchmarkIndex ?? null,
+    cpuSlowdownMultiplier: lhr?.configSettings?.throttling?.cpuSlowdownMultiplier ?? null,
+    ...lcpDetail(lhr),
+    lanternLcpScripts: null,
+    scores,
+    finalUrl: lhr?.finalDisplayedUrl ?? null,
+    status: documentStatus(lhr),
+  };
 }
 
 // Lead findings L81-1 and L81-2 (PR #81): what the lab records of its host and of each run.

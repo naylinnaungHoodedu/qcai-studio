@@ -14,6 +14,10 @@ import {
   fileSha256,
   FIXED_DISPOSITIONS,
   judgeContrast,
+  lighthouseRunProblems,
+  lighthouseRunValues,
+  LOAD_MEASUREMENTS,
+  loadMeasurements,
   MANUAL_RECORD_DIR,
   NEVER_DISPOSITIONED,
   openCriticalItems,
@@ -494,15 +498,76 @@ test("the simulation module list is a named group of toggle buttons, and the wid
 
 test("a Lighthouse run that ends in a runtime error alone is replaced once and kept; a measured run never is", () => {
   assert.equal(RUNTIME_ERROR_REPLACEMENTS, 1);
-  assert.equal(replaceableRun(["runtime error NO_NAVSTART"], 0), true);
-  assert.equal(replaceableRun(["runtime error NO_NAVSTART"], 1), false, "a second runtime error is a failure");
-  assert.equal(replaceableRun(["runtime error NO_NAVSTART", "document status 500"], 0), false);
-  assert.equal(replaceableRun(["final URL http://localhost:3000/elsewhere"], 0), false);
-  assert.equal(replaceableRun([], 0), false, "a measured run, whatever its metrics, is never replaced");
+  const unmeasured = (problems: string[]) => ({ problems, run: { cls: null, lcp: null, tbt: null, scores: { performance: null } } });
+  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 0), true);
+  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART"]), 1), false, "a second runtime error is a failure");
+  assert.equal(replaceableRun(unmeasured(["runtime error NO_NAVSTART", "document status 500"]), 0), false);
+  assert.equal(replaceableRun(unmeasured(["final URL http://localhost:3000/elsewhere"]), 0), false);
+  assert.equal(replaceableRun(unmeasured([]), 0), false, "a run with no problem, whatever its metrics, is never replaced");
+  assert.equal(replaceableRun({ problems: ["runtime error NO_NAVSTART"] }, 0), true, "a run with no values at all");
   const runner = read("scripts/run-lighthouse-audit.mjs");
   assert.match(runner, /for \(let attempt = 1; attempt <= RUNS \+ result\.replaced\.length; attempt \+= 1\) \{/);
-  assert.match(runner, /if \(replaceableRun\(once\.problems, result\.replaced\.length\)\) \{\n\s+result\.replaced\.push\(\{ run: attempt, problem: once\.problems\[0\] \}\);\n\s+console\.log\(/);
+  // R81-02: the rule reads the whole run, and the replaced run's own values stay in the record.
+  assert.match(runner, /if \(replaceableRun\(once, result\.replaced\.length\)\) \{\n\s+result\.replaced\.push\(\{ run: attempt, problem: once\.problems\[0\], values: once\.run \?\? null \}\);\n\s+console\.log\(/);
   // The replaced runs are in the record with the results.
   assert.match(runner, /const result = \{ page, preset, rendered, runs: \[\], replaced: \[\],/);
   assert.match(runner, /\n\s+results,\n\s+\};\n\s+const written = writeReport\(options\.out, `lighthouse-\$\{mode\}\.json`, record\);/);
+});
+
+// Codex finding R81-02 (PR #81): a synthetic Lighthouse result, replayed through the runner's parser and the rule.
+const NAV_URL = "http://127.0.0.1:3000/account";
+function navResult(audits: Record<string, unknown>, performance: number | null = null) {
+  return {
+    finalDisplayedUrl: NAV_URL,
+    runtimeError: { code: "NO_NAVSTART" },
+    categories: { performance: { score: performance }, accessibility: { score: 0.97 } },
+    audits: {
+      "network-requests": { details: { items: [{ url: NAV_URL, resourceType: "Document", statusCode: 200 }] } },
+      ...audits,
+    },
+  };
+}
+const parse = (lhr: ReturnType<typeof navResult>) => ({
+  problems: lighthouseRunProblems(lhr, NAV_URL),
+  run: lighthouseRunValues(lhr, ["performance", "accessibility"]),
+});
+
+test("a runtime-error run is replaced only when it holds no load measurement; a partial one counts with its values (R81-02)", () => {
+  assert.deepEqual([...LOAD_MEASUREMENTS], ["cls", "lcp", "tbt", "fcp", "observedFcp", "observedLcp"]);
+  // Codex's case: a runtime error, a matching 200 document, LCP 2750 ms and TBT 214 ms.
+  const partial = parse(navResult({
+    "largest-contentful-paint": { numericValue: 2750 },
+    "total-blocking-time": { numericValue: 214 },
+  }));
+  assert.deepEqual(partial.problems, ["runtime error NO_NAVSTART"]);
+  assert.equal(partial.run.status, 200);
+  assert.equal(partial.run.lcp, 2750);
+  assert.equal(partial.run.tbt, 214);
+  assert.deepEqual(loadMeasurements(partial.run), ["lcp", "tbt"]);
+  assert.equal(replaceableRun(partial, 0), false, "a runtime-error run with a measurement is never replaced");
+  // The control: the empty NO_NAVSTART run (only the trace-free accessibility score) is replaced.
+  const empty = parse(navResult({}));
+  assert.deepEqual(empty.problems, ["runtime error NO_NAVSTART"]);
+  assert.deepEqual(loadMeasurements(empty.run), []);
+  assert.equal(empty.run.scores.accessibility, 0.97, "the replaced run keeps the value a runtime error leaves");
+  assert.equal(replaceableRun(empty, 0), true);
+  // Each load measurement alone, and the performance score alone, keeps the run from being replaced.
+  const alone: [string, Record<string, unknown>, string][] = [
+    ["cls", { "cumulative-layout-shift": { numericValue: 0 } }, "cls"],
+    ["lcp", { "largest-contentful-paint": { numericValue: 900 } }, "lcp"],
+    ["tbt", { "total-blocking-time": { numericValue: 0 } }, "tbt"],
+    ["fcp", { metrics: { details: { items: [{ firstContentfulPaint: 800 }] } } }, "fcp"],
+    ["observed FCP", { metrics: { details: { items: [{ observedFirstContentfulPaint: 400 }] } } }, "observedFcp"],
+    ["observed LCP", { metrics: { details: { items: [{ observedLargestContentfulPaint: 450 }] } } }, "observedLcp"],
+  ];
+  for (const [label, audits, name] of alone) {
+    const once = parse(navResult(audits));
+    assert.deepEqual(loadMeasurements(once.run), [name], label);
+    assert.equal(replaceableRun(once, 0), false, label);
+  }
+  const scored = parse(navResult({}, 0.42));
+  assert.deepEqual(loadMeasurements(scored.run), ["performance score"]);
+  assert.equal(replaceableRun(scored, 0), false, "the performance score is a load measurement");
+  // A value that is not a finite number is no measurement.
+  assert.deepEqual(loadMeasurements({ cls: Number.NaN, lcp: Number.POSITIVE_INFINITY, tbt: "214", scores: { performance: null } }), []);
 });

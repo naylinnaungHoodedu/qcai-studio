@@ -33,6 +33,7 @@ import {
   judgeVitalsCheck,
   lcpDetail,
   lighthouseRunProblems,
+  lighthouseRunValues,
   median,
   MODAL_STEPS,
   NO_DOCUMENT_PROBLEM,
@@ -565,7 +566,9 @@ test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mod
   assert.match(source, /for \(const preset of PRESETS\)/);
   assert.match(source, /metrics: mode === "metrics"/);
   // Lighthouse's final URL and document status are compared after each run, by lighthouseRunProblems (R81-01).
-  assert.match(source, /const problems = lighthouseRunProblems\(lhr, targetUrl\);\n\s+const status = documentStatus\(lhr\);/);
+  assert.match(source, /const problems = lighthouseRunProblems\(lhr, targetUrl\);/);
+  // R81-02: the run's values are lighthouseRunValues', the parser the replacement rule's test replays.
+  assert.match(source, /run: \{ \.\.\.lighthouseRunValues\(lhr, categories\), lanternLcpScripts: await lanternLcpScripts\(result\.artifacts\) \},/);
   assert.doesNotMatch(source, /items\[0\]/, "no network entry stands in for the document");
   assert.doesNotMatch(source, /function documentStatus/, "the runner keeps no document reader of its own");
 });
@@ -804,9 +807,24 @@ test("the Lighthouse runner reads the host's benchmark index from three navigati
   assert.ok(calibrated > 0 && calibrated < source.indexOf("for (const page of DEFAULT_PAGES)"), "the calibration comes before the page loop");
   assert.match(source, /for \(let sample = 0; sample < CPU_CALIBRATION\.samples; sample \+= 1\) \{\n\s+const result = await lighthouse\(url, \{ port, logLevel: "error", output: "json", onlyAudits: \["network-requests"\] \}\);\n\s+indexes\.push\(result\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null\);/);
   assert.match(source, /onlyAudits: \[\.\.\.LAB_DETAIL_AUDITS\],/);
-  assert.match(source, /benchmarkIndex: lhr\.environment\?\.benchmarkIndex \?\? null,/);
-  assert.match(source, /cpuSlowdownMultiplier: lhr\.configSettings\?\.throttling\?\.cpuSlowdownMultiplier \?\? null,/);
-  assert.match(source, /\.\.\.lcpDetail\(lhr\),/);
+  // Each run's values are lighthouseRunValues' (audit-lib.mjs, R81-02): its index, applied multiplier and LCP detail.
+  assert.match(source, /run: \{ \.\.\.lighthouseRunValues\(lhr, categories\),/);
+  const values = lighthouseRunValues({
+    finalDisplayedUrl: "http://127.0.0.1:3000/",
+    environment: { benchmarkIndex: 2489.5 },
+    configSettings: { throttling: { cpuSlowdownMultiplier: 2.852886 } },
+    audits: {
+      "network-requests": { details: { items: [{ url: "http://127.0.0.1:3000/", resourceType: "Document", statusCode: 200 }] } },
+      "lcp-breakdown-insight": { details: { items: [{ type: "node", selector: "main > h1" }] } },
+    },
+    categories: { performance: { score: 0.9 } },
+  }, ["performance"]);
+  assert.equal(values.benchmarkIndex, 2489.5);
+  assert.equal(values.cpuSlowdownMultiplier, 2.852886);
+  assert.equal(values.lcpElement, "main > h1");
+  assert.equal(values.status, 200);
+  assert.deepEqual(values.scores, { performance: 0.9 });
+  assert.equal(values.lanternLcpScripts, null, "the runner adds Lantern's count");
   assert.match(source, /calibration = \{ path: CPU_CALIBRATION\.path, \.\.\.host, host: HOST \};/);
   // L81-1: the mobile preset is Lighthouse's mobileSlow4G with the calibrated multiplier; desktop is its desktop config.
   assert.match(source, /^import \* as constants from "lighthouse\/core\/config\/constants\.js";$/m);
@@ -892,7 +910,7 @@ test("the Lighthouse runner counts each run's script evaluations in Lantern's ow
   assert.match(source, /^import \{ Audit \} from "lighthouse\/core\/audits\/audit\.js";$/m);
   assert.match(source, /^import \{ LanternLargestContentfulPaint \} from "lighthouse\/core\/computed\/metrics\/lantern-largest-contentful-paint\.js";$/m);
   assert.match(source, /const context = \{ computedCache: new Map\(\), settings: artifacts\.settings \};\n {4}const lantern = await LanternLargestContentfulPaint\.request\(Audit\.makeMetricComputationDataInput\(artifacts, context\), context\);\n {4}return lanternScriptEvaluations\(\[lantern\.optimisticGraph, lantern\.pessimisticGraph\]\)\?\.length \?\? null;/);
-  assert.match(source, /lanternLcpScripts: await lanternLcpScripts\(result\.artifacts\),/);
+  assert.match(source, /lanternLcpScripts: await lanternLcpScripts\(result\.artifacts\) \},/);
   assert.match(source, /FCP \$\{wholeMs\(run\.fcp\)\} \(observed \$\{wholeMs\(run\.observedFcp\)\}\) LCP \$\{wholeMs\(run\.lcp\)\} \(observed \$\{wholeMs\(run\.observedLcp\)\}\)/);
   assert.match(source, /Lantern LCP script evaluations \$\{run\.lanternLcpScripts\}/);
 });
