@@ -75,20 +75,23 @@ export const LAB_BUDGET = Object.freeze({
 });
 
 // runs: one object per Lighthouse run, { cls, lcp, tbt } numeric values. A run that lacks a value fails the metric.
+// Codex's assessment of the median of five (PR #81 review of be39203): a median can pass with two runs over the bound,
+// so each metric also counts its runs at or over the bound (atOrOver, of the runs with a value); no run is dropped.
 export function judgeMetrics(runs) {
-  /** @type {Record<string, { median: number | null, below: number, provisional: boolean, within: boolean }>} */
+  /** @type {Record<string, { median: number | null, below: number, provisional: boolean, within: boolean, atOrOver: number }>} */
   const metrics = {};
   const failures = [];
   for (const [name, budget] of Object.entries(LAB_BUDGET)) {
     const values = (runs ?? []).map((run) => run?.[name]);
+    const atOrOver = values.filter((value) => typeof value === "number" && Number.isFinite(value) && !(value < budget.below)).length;
     if (values.length !== RUNS || values.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
-      metrics[name] = { median: null, below: budget.below, provisional: budget.provisional, within: false };
+      metrics[name] = { median: null, below: budget.below, provisional: budget.provisional, within: false, atOrOver };
       failures.push(`${name}: ${RUNS} runs with a value are needed; got ${values.filter(Number.isFinite).length}`);
       continue;
     }
     const value = median(values);
     const within = value < budget.below;
-    metrics[name] = { median: value, below: budget.below, provisional: budget.provisional, within };
+    metrics[name] = { median: value, below: budget.below, provisional: budget.provisional, within, atOrOver };
     if (!within) {
       failures.push(`${name}: median ${value}${budget.unit} is not below ${budget.below}${budget.unit}`);
     }
@@ -1403,6 +1406,9 @@ export function summarizeLighthouse(results, { pages, thresholds, metrics: judge
         page,
         preset,
         metrics: lab?.metrics ?? null,
+        // Codex's assessment: how many runs painted their LCP element in the first paint (observed LCP equal to the
+        // observed FCP), beside the simulated and observed LCP and the LCP element each run keeps below.
+        lcpInFirstPaint: runs.filter((run) => finiteOrNull(run?.observedLcp) !== null && run.observedLcp === run?.observedFcp).length,
         categories,
         problems,
         runs: runs.map((run) => ({

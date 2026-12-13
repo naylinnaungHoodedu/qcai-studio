@@ -233,6 +233,13 @@ async function main() {
     ])),
   ]));
   const summary = summarizeLighthouse(results, { pages: DEFAULT_PAGES, thresholds, metrics: mode === "metrics", cpu: { mobile: calibration.multiplier, desktop: 1 } });
+  // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint.
+  if (mode === "metrics") {
+    for (const cell of summary.pages) {
+      const over = Object.entries(cell.metrics ?? {}).map(([name, metric]) => `${name} ${metric.atOrOver}/${RUNS} at or over ${metric.below}`).join(", ");
+      console.log(`${cell.page} (${cell.preset}): ${over}; LCP in the first paint in ${cell.lcpInFirstPaint}/${RUNS} runs`);
+    }
+  }
   const record = {
     ...recordHeader({
       tool: "lighthouse",

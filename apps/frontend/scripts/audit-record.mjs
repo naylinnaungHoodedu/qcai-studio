@@ -232,6 +232,10 @@ export function buildRecord(reports, { commit, checkout, run }) {
         tbt_ms: page.metrics?.tbt?.median === undefined || page.metrics?.tbt?.median === null ? null : Math.round(page.metrics.tbt.median),
         performance: page.categories?.performance?.median ?? null,
         accessibility: page.categories?.accessibility?.median ?? null,
+        // Codex's assessment (PR #81): per route and preset on this record's host, the runs at or over each bound and
+        // the runs whose LCP element painted in the first paint; every run is still below.
+        runs_at_or_over: page.metrics ? Object.fromEntries(["cls", "lcp", "tbt"].map((metric) => [metric, page.metrics?.[metric]?.atOrOver ?? null])) : null,
+        lcp_in_first_paint: page.lcpInFirstPaint ?? null,
         // L81-1, L81-2: each run's host index, CPU multiplier and LCP detail.
         runs: (page.runs ?? []).map((run) => ({
           benchmark_index: run.benchmarkIndex ?? null,

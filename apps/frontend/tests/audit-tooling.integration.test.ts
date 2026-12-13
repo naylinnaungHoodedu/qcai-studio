@@ -349,7 +349,7 @@ test("the navigation audits judge the median of five runs, four or six is refuse
   const five = (values: Record<string, number>[]) => values.map((value) => ({ cls: 0.01, lcp: 1800, tbt: 50, ...value }));
   const within = judgeMetrics(five([{ cls: 0.2, lcp: 2600, tbt: 400 }, { cls: 0.02, lcp: 1900, tbt: 60 }, {}, { cls: 0.3 }, { cls: 0.02 }]));
   assert.equal(within.ok, true, within.failures.join("\n"));
-  assert.deepEqual(within.metrics.cls, { median: 0.02, below: 0.1, provisional: false, within: true });
+  assert.deepEqual(within.metrics.cls, { median: 0.02, below: 0.1, provisional: false, within: true, atOrOver: 2 });
   assert.equal(within.metrics.lcp.provisional, true);
   // Two runs of five above the bound do not set the median; three do. No run is dropped either way.
   assert.equal(judgeMetrics(five([{ lcp: 760 }, { lcp: 2600 }, { lcp: 2700 }, { lcp: 770 }, { lcp: 765 }])).ok, true);
@@ -518,8 +518,8 @@ test("the Lighthouse summary needs every lab page on mobile and desktop with RUN
   // The JSON shape a record keeps: one entry per page and preset with the median metrics, the judged categories and
   // what each run recorded of its host and its LCP (L81-1, L81-2).
   assert.equal(fine.pages.length, pages.length * 2);
-  assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "metrics", "page", "preset", "problems", "runs"]);
-  assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true });
+  assert.deepEqual(Object.keys(fine.pages[0]).sort(), ["categories", "lcpInFirstPaint", "metrics", "page", "preset", "problems", "runs"]);
+  assert.deepEqual(fine.pages[0].metrics?.cls, { median: 0.01, below: 0.1, provisional: false, within: true, atOrOver: 0 });
   assert.deepEqual(fine.pages[0].categories.accessibility, { median: 0.97, threshold: 0.95, within: true });
   assert.deepEqual(fine.pages[0].categories.performance, { median: 0.9, threshold: null, within: true });
   // A missing preset fails, whichever it is.
@@ -571,6 +571,42 @@ test("the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mod
   assert.match(source, /run: \{ \.\.\.lighthouseRunValues\(lhr, categories\), lanternLcpScripts: await lanternLcpScripts\(result\.artifacts\) \},/);
   assert.doesNotMatch(source, /items\[0\]/, "no network entry stands in for the document");
   assert.doesNotMatch(source, /function documentStatus/, "the runner keeps no document reader of its own");
+});
+
+// Codex's assessment of the median of five (PR #81): every run is kept, and each cell says how many runs cross each
+// bound and how many painted their LCP element in the first paint.
+test("each lab cell counts its runs at or over each bound and its runs whose LCP was the first paint, and keeps every run (Codex's assessment)", () => {
+  const five = (values: Record<string, number>[]) => values.map((value) => ({ cls: 0.01, lcp: 1800, tbt: 50, ...value }));
+  // Two runs over the LCP bound pass the median, and both are counted.
+  const two = judgeMetrics(five([{ lcp: 760 }, { lcp: 2600 }, { lcp: 2700 }, { lcp: 770 }, { lcp: 765 }]));
+  assert.equal(two.ok, true);
+  assert.equal(two.metrics.lcp.atOrOver, 2);
+  assert.equal(two.metrics.cls.atOrOver, 0);
+  // A value equal to the bound is at it, so it counts; a missing value is not counted, and the metric still fails.
+  assert.equal(judgeMetrics(five([{ tbt: 200 }, { tbt: 199.99 }, {}, {}, {}])).metrics.tbt.atOrOver, 1);
+  const missing = judgeMetrics([...five([{ tbt: 250 }, {}, {}, {}]), { cls: 0.01, lcp: 1 }]);
+  assert.equal(missing.metrics.tbt.median, null);
+  assert.equal(missing.metrics.tbt.atOrOver, 1);
+  // The summary keeps all five runs of a cell, its counts, and how many runs had the observed LCP at the observed FCP.
+  const pages = ["/modules"];
+  const runs = [labRun(), labRun({ lcp: 2640, observedLcp: 1210, observedFcp: 640 }), labRun({ lcp: 2700 }), labRun(), labRun()];
+  const summary = summarizeLighthouse(PRESETS.map((preset: string) => ({ page: "/modules", preset, runs, problems: [] })),
+    { pages, thresholds: { "/modules": { performance: null, accessibility: 0.95 } }, metrics: true });
+  assert.equal(summary.ok, true, summary.failures.join("\n"));
+  assert.equal(summary.pages[0].runs.length, RUNS);
+  assert.equal(summary.pages[0].metrics?.lcp?.atOrOver, 2);
+  assert.equal(summary.pages[0].lcpInFirstPaint, 0, "labRun's observed LCP (660) is not its observed FCP (640)");
+  const firstPaint = summarizeLighthouse(PRESETS.map((preset: string) => ({ page: "/modules", preset, runs: runs.map((run, index) => (index < 3 ? { ...run, observedLcp: run.observedFcp } : run)), problems: [] })),
+    { pages, thresholds: { "/modules": { performance: null, accessibility: 0.95 } }, metrics: true });
+  assert.equal(firstPaint.pages[0].lcpInFirstPaint, 3);
+  // Without an observed LCP a run is not counted as painting it first.
+  const unread = summarizeLighthouse(PRESETS.map((preset: string) => ({ page: "/modules", preset, runs: runs.map((run) => ({ ...run, observedLcp: null, observedFcp: null })), problems: [] })),
+    { pages, thresholds: { "/modules": { performance: null, accessibility: 0.95 } }, metrics: true });
+  assert.equal(unread.pages[0].lcpInFirstPaint, 0);
+  // The runner prints both, per route and preset, in metrics mode.
+  const source = scriptSource("run-lighthouse-audit.mjs");
+  assert.match(source, /`\$\{name\} \$\{metric\.atOrOver\}\/\$\{RUNS\} at or over \$\{metric\.below\}`/);
+  assert.match(source, /LCP in the first paint in \$\{cell\.lcpInFirstPaint\}\/\$\{RUNS\} runs/);
 });
 
 // Codex finding R81-01 (PR #81): a synthetic Lighthouse result, as the runner receives it.

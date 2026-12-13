@@ -112,7 +112,8 @@ function reports(): Record<string, Record<string, unknown>> {
       pages: LAB_PAGES.flatMap((page) => PRESETS.map((preset) => ({
         page,
         preset,
-        metrics: { cls: { median: 0 }, lcp: { median: 1173.8397 }, tbt: { median: 56 } },
+        metrics: { cls: { median: 0, atOrOver: 0 }, lcp: { median: 1173.8397, atOrOver: preset === "mobile" ? 1 : 0 }, tbt: { median: 56, atOrOver: 0 } },
+        lcpInFirstPaint: preset === "mobile" ? 4 : 5,
         categories: { performance: { median: 0.97 }, accessibility: { median: 1 } },
         problems: [],
         // L81-1 and L81-2: each run's host index, applied CPU multiplier and LCP detail.
@@ -302,6 +303,12 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
   })));
   assert.equal(record.lighthouse.runs, 5);
   assert.equal(record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop").runs[0].cpu_slowdown_multiplier, 1);
+  // Codex's assessment (PR #81): per route and preset, the runs at or over each bound and the LCP in the first paint.
+  assert.deepEqual(mobile.runs_at_or_over, { cls: 0, lcp: 1, tbt: 0 });
+  assert.equal(mobile.lcp_in_first_paint, 4);
+  const desktop = record.lighthouse.pages.find((page: { preset: string }) => page.preset === "desktop");
+  assert.deepEqual(desktop.runs_at_or_over, { cls: 0, lcp: 0, tbt: 0 });
+  assert.equal(desktop.lcp_in_first_paint, 5);
   assert.equal(record.flow.timespans_throttled, false);
   assert.deepEqual(record.flow.benchmark_indexes, PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmark_index: 1600 + run }))));
   const problems = (change: (values: Record<string, Record<string, unknown>>) => void) => {
