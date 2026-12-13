@@ -6705,7 +6705,7 @@
       "passing nodes are tallied as computed pairs, lowest ratio first": "17ae2b69fd889b7df362f2fc761016470c13611af6c254275040678095807379",
       "the axe runner reads the dispositions file and judges every contrast node it samples in the page": "42f97170ceac81a1d364e13a00d31af6da63d91bb726f71aa9b60307896d0e58",
       "the simulation module list is a named group of toggle buttons, and the wide sidebar scrolls inside the viewport": "cd001c63c50f32d4021a3697fba011ca4b6c837b0f6e54449118fe1097dfbd48",
-      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "9eb8ca57feb533cfd2de476444db3f24b732ebf6922d8ae3243da6cfa101de73",
+      "every disposition declares reviewer_kind human or ai, and a role that names an AI writer is never declared human": "643286e2d7f737f8dbe431eabe1cd8830d5575a6753a9eb73be237647b68c69d",
       "a disposition covers only the axe targets it lists: any other node of a matched incomplete fails, and every disposition lists them (L81-3)": "471a3d013f310b59ff7664d4b97b9c6f1ca3877861151333942fc8a94defd6c6",
       "a runtime-error run is replaced only when it holds no load measurement; a partial one counts with its values (R81-02)": "177a46b4b6ff80eb328fd6a1837bc5be60690fa46275af50456d541ca41e4874",
       "a Lighthouse run that ends in a runtime error alone is replaced, one per three runs, and kept; a measured run never is": "4b33e60fd882975aabbc041aaf578fef2c805c3bce7c4e4bf2adb0e4c12c9f4c"
