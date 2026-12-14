@@ -13,6 +13,7 @@ import {
   requestRealtimeFeedback,
   submitPeerReview,
 } from "@/lib/api";
+import { ListPlaceholder } from "@/components/page-state";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
 
@@ -220,6 +221,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             </div>
           </div>
           <div className="stack">
+            {catalogQuery.isLoading ? <ListPlaceholder label="Loading the project catalog..." /> : null}
             {(catalogQuery.data ?? []).map((project) => (
               <button
                 className={`builder-scenario-card ${project.slug === selectedProjectSlug ? "is-selected" : ""}`}
@@ -359,6 +361,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             </div>
           </div>
           <div className="stack">
+            {submissionsQuery.isLoading ? <ListPlaceholder label="Loading your submissions..." /> : null}
             {(submissionsQuery.data ?? []).map((item) => (
               <article className="project-submission-card" key={item.id}>
                 <div className="panel-header">
@@ -410,6 +413,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             </div>
           </div>
           <div className="stack">
+            {queueQuery.isLoading ? <ListPlaceholder label="Loading the review queue..." /> : null}
             {(queueQuery.data ?? []).map((item) => {
               const reviewDraft = reviewDraftFor(item);
               return (

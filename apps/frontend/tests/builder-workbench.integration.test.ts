@@ -124,8 +124,14 @@ test("builder slots stay keyboard reachable and advertise keyboard placement hel
   assert.match(BUILDER_COMPONENT_SOURCE, /id="builder-workbench-help"/);
   assert.match(BUILDER_COMPONENT_SOURCE, /id="builder-workbench-status"/);
   assert.match(BUILDER_COMPONENT_SOURCE, /aria-describedby="builder-workbench-help builder-workbench-status"/);
-  assert.match(BUILDER_COMPONENT_SOURCE, /tabIndex=\{0\}/);
+  // Phase 11 slice 11-C (plan C9; F11): the slot is a named group reached through its own buttons, not a focusable
+  // role="button" that holds another button; "Place here" places the chosen concept with Enter or Space.
+  assert.match(BUILDER_COMPONENT_SOURCE, /role="group"/);
+  assert.doesNotMatch(BUILDER_COMPONENT_SOURCE, /role="button"/);
+  assert.match(BUILDER_COMPONENT_SOURCE, /placeSelectedNode\(slot\.id\);/);
+  assert.match(BUILDER_COMPONENT_SOURCE, />\s*Place here\s*</);
   assert.match(BUILDER_COMPONENT_SOURCE, /event\.key === "Delete" \|\| event\.key === "Backspace"/);
+  assert.match(BUILDER_COMPONENT_SOURCE, /aria-keyshortcuts="Delete Backspace"/);
 });
 
 test("builder slot focus styles are defined for keyboard and assistive-technology navigation", () => {

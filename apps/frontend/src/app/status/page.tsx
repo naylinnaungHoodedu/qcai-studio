@@ -6,12 +6,21 @@ import { StructuredData } from "@/components/structured-data";
 import { fetchPublicWebVitalsSummary, fetchServiceHealth } from "@/lib/api";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
 import {
+  BROWSER_CHECKS_IN_CI,
+  LAB_METRIC_BUDGETS,
+  LAB_PRESETS,
+  LAB_RUNS,
   PERFORMANCE_THRESHOLDS,
   SECURITY_HARDENING_DECISIONS,
   STATUS_CHANNELS,
   SUPPORT_RESPONSE_TARGETS,
 } from "@/lib/operations-governance";
 import { FEATURE_AVAILABILITY, RECENT_UPDATES } from "@/lib/public-status";
+import { budgetView, fetchPublicWebVitalsBudget, fieldBuild } from "@/lib/web-vitals-budget";
+
+// Phase 11 slice 11-C (plan C6; PD-109): the build this page was built from, inlined by `next build`; the field budget
+// is read for it only.
+const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA;
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Public Status and Operations",
@@ -26,13 +35,16 @@ export default async function StatusPage() {
     { name: "Status", path: "/status" },
   ]);
 
-  const [healthResult, vitalsResult] = await Promise.allSettled([
+  const build = fieldBuild(BUILD_SHA);
+  const [healthResult, vitalsResult, budgetResult] = await Promise.allSettled([
     fetchServiceHealth(),
     fetchPublicWebVitalsSummary(),
+    build === null ? Promise.resolve(null) : fetchPublicWebVitalsBudget(build),
   ]);
 
   const health = healthResult.status === "fulfilled" ? healthResult.value : null;
   const vitals = vitalsResult.status === "fulfilled" ? vitalsResult.value : null;
+  const budget = budgetView(BUILD_SHA, budgetResult.status === "fulfilled" ? budgetResult.value : null);
 
   return (
     <div className="page-stack">
@@ -72,11 +84,11 @@ export default async function StatusPage() {
             <p>{health ? `${health.app} responded successfully during the current status render.` : "Health check could not be confirmed during this render."}</p>
           </article>
           <article className="metric-card">
-            <span className="eyebrow">Vitals samples</span>
+            <span className="eyebrow">Vitals samples, all builds</span>
             <strong className="about-metric-value">{vitals?.total_samples ?? 0}</strong>
             <p>
               {vitals?.last_sample_at
-                ? `Latest browser sample recorded at ${new Date(vitals.last_sample_at).toLocaleString()}.`
+                ? `Latest browser sample of any build recorded at ${new Date(vitals.last_sample_at).toLocaleString()}.`
                 : "Browser telemetry endpoint is live; no recent samples were available during this render."}
             </p>
           </article>
@@ -119,17 +131,32 @@ export default async function StatusPage() {
       <section className="panel legal-copy">
         <h2>Browser performance governance</h2>
         <p>
-          Lighthouse-based browser checks now cover the public route set named below, and browser-originated Core Web
-          Vitals are posted to a first-party endpoint so the public deployment can be monitored without introducing ad
-          trackers.
+          {`The ${BROWSER_CHECKS_IN_CI.job} job in CI builds the frontend as the image ships it and runs these browser ` +
+            "checks on it at every push and pull request, at http://localhost:3000 against a local API on a temporary " +
+            "database. "}
+          {BROWSER_CHECKS_IN_CI.reportOnly
+            ? "For now they report only: a finding is recorded in the job's reports and does not fail the job. The job is not a required check."
+            : "A finding fails the job. The job is not a required check."}
         </p>
-        <div className="panel-table-wrap">
+        <ul>
+          {BROWSER_CHECKS_IN_CI.checks.map((check) => (
+            <li key={check.script}>
+              <code>{`npm run ${check.script}${check.mode ? ` -- --mode=${check.mode}` : ""}`}</code> {check.detail}
+            </li>
+          ))}
+        </ul>
+        <p>
+          {`Each lab page runs ${LAB_RUNS} times on each of the ${LAB_PRESETS.join(" and ")} presets and is judged on the ` +
+            `median: ${LAB_METRIC_BUDGETS.map((item) => `${item.metric} below ${item.below}${item.unit ? ` ${item.unit}` : ""}${item.provisional ? " (provisional)" : ""}`).join(", ")}, ` +
+            "and the accessibility score against the table. A lab result supports the field budget below and never replaces it."}
+        </p>
+        <div className="panel-table-wrap" role="region" aria-label="Lighthouse thresholds per lab page" tabIndex={0}>
           <table className="governance-table">
             <thead>
               <tr>
-                <th scope="col">Route</th>
+                <th scope="col">Lab page</th>
+                <th scope="col">Accessibility (judged in CI)</th>
                 <th scope="col">Performance</th>
-                <th scope="col">Accessibility</th>
                 <th scope="col">Best practices</th>
                 <th scope="col">SEO</th>
               </tr>
@@ -138,19 +165,68 @@ export default async function StatusPage() {
               {PERFORMANCE_THRESHOLDS.map((item) => (
                 <tr key={item.page}>
                   <th scope="row">{item.page}</th>
-                  <td>{item.performance}</td>
                   <td>{item.accessibility}</td>
-                  <td>{item.bestPractices}</td>
-                  <td>{typeof item.seo === "number" ? item.seo : "Not enforced"}</td>
+                  <td>{typeof item.performance === "number" ? item.performance : "Not set"}</td>
+                  <td>{typeof item.bestPractices === "number" ? item.bestPractices : "Not set"}</td>
+                  <td>{typeof item.seo === "number" ? item.seo : "Not set"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p>
+          CI records the performance score without judging it. The performance, best-practices and SEO thresholds are
+          judged only by Lighthouse&apos;s full mode, run by hand with <code>npm run test:lighthouse</code>.
+        </p>
+
+        <h2>{budget.heading}</h2>
+        <p>{budget.summary}</p>
+        <ul>
+          {budget.rules.map((rule) => (
+            <li key={rule}>{rule}</li>
+          ))}
+        </ul>
+        {budget.rows.length ? (
+          <div className="panel-table-wrap" role="region" aria-label="Field budget per metric and form factor" tabIndex={0}>
+            <table className="governance-table">
+              <thead>
+                <tr>
+                  <th scope="col">Metric</th>
+                  <th scope="col">Form factor</th>
+                  <th scope="col">Samples</th>
+                  <th scope="col">p75</th>
+                  <th scope="col">Budget (p75)</th>
+                  <th scope="col">Provisional</th>
+                  <th scope="col">Window complete</th>
+                  <th scope="col">Verdict</th>
+                </tr>
+              </thead>
+              <tbody>
+                {budget.rows.map((row) => (
+                  <tr key={row.key}>
+                    <th scope="row">{row.metric}</th>
+                    <td>{row.formFactor}</td>
+                    <td>{row.samples}</td>
+                    <td>{row.p75}</td>
+                    <td>{row.budget}</td>
+                    <td>{row.provisional}</td>
+                    <td>{row.windowComplete}</td>
+                    <td>{row.verdict}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
         {vitals?.metrics?.length ? (
           <>
-            <h2>Recent public web-vitals summary</h2>
-            <div className="panel-table-wrap">
+            <h2>All samples: a mixed summary, not judged</h2>
+            <p>
+              This summary mixes every build, CI builds, older samples without a build, and phone and desktop, and
+              rounds its p75. It is not judged against the budget.
+            </p>
+            <div className="panel-table-wrap" role="region" aria-label="All samples, a mixed summary" tabIndex={0}>
               <table className="governance-table">
                 <thead>
                   <tr>
