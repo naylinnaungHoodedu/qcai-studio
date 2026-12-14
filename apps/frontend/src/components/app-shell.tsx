@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ReactNode } from "react";
 
+import { LessonNavigationStatus } from "@/components/lesson-navigation-status";
 import { PrimaryNav } from "@/components/primary-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { TeachingAssistantChat } from "@/components/teaching-assistant-chat";
@@ -26,7 +27,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <PrimaryNav />
         </div>
       </header>
-      <main id="main-content">{children}</main>
+      <main id="main-content">
+        <LessonNavigationStatus />
+        {children}
+      </main>
       <SiteFooter />
       <TeachingAssistantChat />
     </div>

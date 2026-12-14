@@ -14,8 +14,9 @@ import { VIDEO_STREAM_MESSAGES, VideoStatusSlot, type VideoStreamMessage, type V
 
 // Phase 11 slice 11-C (plan C7; design E7; F12, F13): layout stability. The video's status is one persistent slot sized
 // by every message; the video box has its ratio before the metadata loads; the page keeps the footer out of the first
-// view while it streams; the lesson and modules pages have loading states shaped like their first block; and each
-// client-filled list keeps a placeholder's space while its query has no data. The layout check (run-layout-check.mjs)
+// view while it streams; the modules page has a loading state shaped like its first block, and every other top-level
+// route but the lessons the generic one (a lesson renders in one go: R81-03, P2-12-D-47); and each client-filled list
+// keeps a placeholder's space while its query has no data. The layout check (run-layout-check.mjs)
 // measures the slot in a browser; audit-tooling.integration.test.ts holds its judge.
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
@@ -126,25 +127,22 @@ test("the slot's messages share one grid cell, and its sizers and hidden buttons
   assert.match(ruleFor("#main-content"), /min-height:\s*100svh;/);
 });
 
-test("the lesson and modules pages have loading states whose first block is their page's first block", () => {
-  assert.deepEqual([...PAGE_LOADING_VARIANTS], ["page", "lesson", "modules"]);
-  const files = { lesson: "app/lessons/[slug]/loading.tsx", modules: "app/modules/loading.tsx", page: "app/loading.tsx" } as const;
-  for (const [variant, path] of Object.entries(files)) {
-    assert.ok(existsSync(resolve(SRC, path)), path);
-    const source = read(path);
-    assert.match(source, /import \{ PageLoadingState \} from "@\/components\/page-state";/);
-    assert.ok(source.includes(variant === "page" ? "<PageLoadingState />" : `<PageLoadingState variant="${variant}" />`), path);
-  }
+test("the modules page has its own loading state and every other route but the lessons the generic one, each first block its page's", () => {
+  assert.deepEqual([...PAGE_LOADING_VARIANTS], ["page", "modules"]);
+  // R81-03 (P2-12-D-47): the root and lesson loading files are gone. Each other top-level route folder has its own
+  // loading.tsx with the page variant (lesson-first-response.integration.test.ts lists them); the modules hub keeps its own.
+  assert.equal(existsSync(resolve(SRC, "app/loading.tsx")), false);
+  assert.equal(existsSync(resolve(SRC, "app/lessons/[slug]/loading.tsx")), false);
+  const modulesLoading = read("app/modules/loading.tsx");
+  assert.match(modulesLoading, /import \{ PageLoadingState \} from "@\/components\/page-state";/);
+  assert.ok(modulesLoading.includes('<PageLoadingState variant="modules" />'));
+  assert.ok(read("app/status/loading.tsx").includes("<PageLoadingState />"));
   const firstBlock = (markup: string) => markup.match(/^<div[^>]*role="status"[^>]*><span class="sr-only">[^<]*<\/span><(\w+) class="([^"]*)"/)?.slice(1);
-  const lessonPage = read("app/lessons/[slug]/page.tsx");
   const modulesPage = read("app/modules/page.tsx");
-  assert.ok(lessonPage.indexOf('<section className="section-block">') < lessonPage.indexOf("<VideoPanel"));
   assert.ok(modulesPage.indexOf('<section className="hero about-hero">') > 0);
-  assert.deepEqual(firstBlock(renderToStaticMarkup(createElement(PageLoadingState, { variant: "lesson" }))), ["section", "section-block loading-shell"]);
   assert.deepEqual(firstBlock(renderToStaticMarkup(createElement(PageLoadingState, { variant: "modules" }))), ["section", "hero about-hero loading-shell"]);
-  const lesson = renderToStaticMarkup(createElement(PageLoadingState, { variant: "lesson" }));
-  assert.match(lesson, /<div class="lesson-layout-grid"><section class="panel loading-shell"><div class="loading-line loading-line-short"><\/div><div class="loading-card loading-card-video"><\/div>/);
-  assert.match(ruleFor(".loading-card-video"), /aspect-ratio:\s*16\s*\/\s*9;/);
+  assert.deepEqual(firstBlock(renderToStaticMarkup(createElement(PageLoadingState))), ["section", "section-block loading-shell"]);
+  assert.doesNotMatch(CSS, /loading-card-video|loading-line-pill|loading-line-button/);
   // Every variant is one live, busy region with its text alternative, as the root loading state always was.
   for (const variant of PAGE_LOADING_VARIANTS) {
     const markup = renderToStaticMarkup(createElement(PageLoadingState, { variant }));

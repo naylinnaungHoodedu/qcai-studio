@@ -7,7 +7,14 @@ import { NotesPanel } from "@/components/notes-panel";
 import { QAPanel } from "@/components/qa-panel";
 import { StructuredData } from "@/components/structured-data";
 import { VideoPanel } from "@/components/video-panel";
-import { fetchCourseOverview, fetchLesson, getClientApiBaseUrl } from "@/lib/api";
+import {
+  LESSON_COURSE_OVERVIEW_GRACE_MS,
+  fetchCourseOverview,
+  fetchLesson,
+  getClientApiBaseUrl,
+  nullIfNotFound,
+  settleWithin,
+} from "@/lib/api";
 import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib/course-media";
 import { mediaDisclosure, primarySourceReferences, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
@@ -41,14 +48,19 @@ export async function generateMetadata({ params }: LessonPageProps): Promise<Met
 
 export default async function LessonPage({ params }: LessonPageProps) {
   const { slug } = await params;
-  const [lesson, course] = await Promise.all([
-    fetchLesson(slug).catch(() => null),
-    fetchCourseOverview().catch(() => null),
-  ]);
+  // R81-03 (P2-12-D-47; DI-199): the lesson renders in one go, with no loading boundary above it, so its first response
+  // carries its heading and a missing lesson answers 404 (nullIfNotFound: only the API's 404 is a missing lesson; any
+  // other failure is thrown, and answers 500). The course overview (the module context and the course path) is read
+  // beside the lesson and waited for at most LESSON_COURSE_OVERVIEW_GRACE_MS after it; past that, the page renders as
+  // it does when that read fails.
+  const coursePromise = fetchCourseOverview().catch(() => null);
+  const lesson = await fetchLesson(slug).catch(nullIfNotFound);
 
   if (!lesson) {
     notFound();
   }
+
+  const course = await settleWithin(coursePromise, LESSON_COURSE_OVERVIEW_GRACE_MS);
 
   const assetBaseUrl = getClientApiBaseUrl();
   const lessonMedia = groupLessonMedia(lesson.source_assets);

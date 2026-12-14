@@ -2325,15 +2325,39 @@ button.transcript-segment {
   width: min(640px, 100%);
 }
 
-.loading-line-pill,
-.loading-line-button {
-  height: 40px;
-  width: min(320px, 80%);
+/* R81-03 (P2-12-D-47): the bar a click to a lesson shows while the current page stays (a lesson has no loading state).
+   Fixed and out of the flow, so nothing moves; it never takes a pointer. */
+.navigation-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 40;
+  height: 3px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: var(--accent);
 }
 
-.loading-card-video {
-  min-height: 0;
-  aspect-ratio: 16 / 9;
+.navigation-progress.is-active {
+  opacity: 1;
+  animation: navigation-progress 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes navigation-progress {
+  from {
+    transform: scaleX(0.08);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-progress.is-active {
+    animation: none;
+    transform: scaleX(1);
+  }
 }
 
 /* Plan C7 (F13): the space a client-filled list keeps while its query has no data (ListPlaceholder). */
