@@ -4901,7 +4901,7 @@
       "SCOPE": "59a37105e12aa6014b67b93c0a1cafe05ea71e713ca0772308c805fe20dbe1f6",
       "test_the_probe_reads_only_the_releases_of_its_project_and_region": "06f8f675368e0c3dcdd149ec5fa3c00f5691742867d0912f4db46aad6638184c",
       "test_the_probe_loads_and_reads_the_committed_releases_with_the_standard_library_only": "5d2d5836a95697d12598a7800692242b46e68f4cc417715cfb6321330e1c9df4",
-      "test_the_frontend_ready_commit_is_checked_once_its_release_record_shows_one": "472acecb852ed33528eb49744629a9248e332e6854bc1cc1a01a3c51eab9c491"
+      "test_the_frontend_ready_commit_is_checked_once_its_release_record_shows_one": "454cb401d2761dbc32be1ea8392514acc56516cc2b5a20a7434b470037ea517f"
     },
     "test_rollback_by_digest.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

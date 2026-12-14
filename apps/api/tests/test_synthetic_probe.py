@@ -441,3 +441,45 @@ def test_the_frontend_ready_commit_is_checked_once_its_release_record_shows_one(
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert [check["name"] for check in report["checks"] if check["host"] == FRONTEND] == [
         "/health commit", "/ready status", "/ready api_status"]
+
+    # A region other than the default, through main (Codex's R86-01 and R86-02): one project, two regions whose releases
+    # and gates differ. In the selected region a release of both services at COMMIT is followed by a release of the
+    # frontend alone at OTHER_COMMIT whose /ready shows it, so the API is checked against COMMIT and the frontend against
+    # OTHER_COMMIT, its /ready commit included; the default region (another commit, the opposite gate) is never read for
+    # it. A newer release there of the frontend alone to an image built before DI-421 turns the check off again.
+    region, third = "other-placeholder-region", "c" * 40
+
+    def in_region(record: dict) -> dict:
+        return {**record, "region": region}
+
+    def frontend_release(commit: str, ready_commit: bool) -> dict:
+        ready = {"status": "ready", "api_status": "ready", **({"commit": commit} if ready_commit else {})}
+        return in_region({**SCOPE, "commit": commit, "ok": True,
+                          "services": [{**_entry("qcai-frontend", 100), "ready": ready}]})
+
+    def probe_region(directory: Path, frontend_health: dict, frontend_ready: dict) -> tuple[int, dict, list, list]:
+        _fake_hosts(monkeypatch, {**bodies, f"{FRONTEND}/health": frontend_health, f"{FRONTEND}/ready": frontend_ready})
+        code = probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(directory), "--region", region,
+                           "--json", str(report_path)])
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        failed = [(check["host"], check["name"], check["detail"]) for check in report["checks"] if not check["ok"]]
+        return code, report, failed, [check["name"] for check in report["checks"] if check["host"] == FRONTEND]
+
+    on = _history(tmp_path / "region-on", in_region(_released(COMMIT)), frontend_release(OTHER_COMMIT, True),
+                  _released(third))
+    moved = {**FRONTEND_HEALTH, "commit": OTHER_COMMIT}
+    code, report, failed, names = probe_region(on, moved, {**FRONTEND_READY, "commit": OTHER_COMMIT})
+    assert (code, failed) == (0, []) and names == ["/health commit", "/ready status", "/ready commit", "/ready api_status"]
+    assert report["records"] == {"qcai-api": "2026-12-01T000000Z.json", "qcai-frontend": "2026-12-02T000000Z.json"}
+    assert report["commits"] == {"qcai-api": COMMIT, "qcai-frontend": OTHER_COMMIT}
+    for live, detail in (({**FRONTEND_READY, "commit": COMMIT}, f"reports {COMMIT!r}, expected {OTHER_COMMIT!r}"),
+                         (FRONTEND_READY, "not yet reported")):
+        code, _report, failed, _names = probe_region(on, moved, live)
+        assert (code, failed) == (1, [(FRONTEND, "/ready commit", detail)]), detail
+    default_on = _released(third)
+    default_on["services"][1]["ready"] = {"status": "ready", "commit": third, "api_status": "ready"}
+    off = _history(tmp_path / "region-off", in_region(_released(COMMIT)), frontend_release(OTHER_COMMIT, True),
+                   frontend_release(COMMIT, False), default_on)
+    code, report, failed, names = probe_region(off, FRONTEND_HEALTH, FRONTEND_READY)
+    assert (code, failed) == (0, []) and names == ["/health commit", "/ready status", "/ready api_status"]
+    assert report["records"] == {"qcai-api": "2026-12-01T000000Z.json", "qcai-frontend": "2026-12-03T000000Z.json"}
