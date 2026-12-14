@@ -7,8 +7,9 @@ package version with no fixed release, the date it was recorded and the date it 
   to 00:00 UTC on "expires", exclusive, so a 14-day window passes on 14 UTC dates), or its window from "recorded" to
   "expires" is longer than "max_window_days" (an exception is renewed only by a new dated record, never by moving the
   expiry alone);
-- its package is no longer pinned at its version in apps/api/requirements.lock (the lock moved, so the entry is stale
-  and must be removed, or re-recorded against the new version);
+- its version is not a nonempty string, or its package is not pinned at that version in apps/api/requirements.lock
+  (the lock pins no such package, or the lock moved: the entry is stale and must be removed, or re-recorded against
+  the new version);
 - the package's reachability record does not forbid importing the package itself, or a module of the API image or of
   the repository's scripts imports a module, or names an attribute, that the record forbids (forbidden_imports,
   forbidden_prefixes less allowed_imports, forbidden_names; the record's argument is that no API path reaches the
@@ -107,9 +108,15 @@ def entry_problems(document: dict, lock_text: str, today: date) -> list[str]:
             if today >= expires:  # "expires" is the exclusive end: the grant ends at its 00:00 UTC
                 problems.append(f"{name}: expired on {expires} (today {today}); re-record it or remove it")
         package = re.sub(r"[-_.]+", "-", str(entry["package"])).lower()
-        locked = pins.get(package)
-        if locked != entry["version"]:
-            problems.append(f"{name}: {package}=={entry['version']} is not the lock's pin ({package}=={locked}); "
+        version = entry["version"]
+        # A pin is a present lock line and a nonempty version string equal to it: a null version must not equal the
+        # missing line of a package the lock does not pin (None == None) (ORJ-03).
+        if not isinstance(version, str) or not version:
+            problems.append(f"{name}: version {version!r} is not a nonempty string")
+        if package not in pins:
+            problems.append(f"{name}: the lock pins no {package}; the entry is stale")
+        elif pins[package] != version:
+            problems.append(f"{name}: {package}=={version} is not the lock's pin ({package}=={pins[package]}); "
                             "the entry is stale")
         record = reachability.get(entry["package"])
         if not isinstance(record, dict) or not record.get("why_unreached") or not record.get("runtime_guard"):

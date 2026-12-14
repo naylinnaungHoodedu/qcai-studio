@@ -6603,7 +6603,7 @@
       "RECORDED": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
       "EXPIRES": "35406fbaa88247cf8d8e53378e4ab21bac72e59b347c970ae361947057837b26",
       "_entries": "a891c03af343646d6ef3126fd8629981350a9f49d52e3454d6f387079aa39f14",
-      "test_entry_controls": "d5201d9dd65b0e9a1287fb55ebe08690b377608ec80adb50d60f3ac964c53d28",
+      "test_entry_controls": "7d4d3f80d7e9be30683bf44c3e938e2b2a30136dd705649c69889cc7d3ccd0be",
       "_tree": "defa5059cca992fa0d5631a10b751614b7f32367797d15ea582a8c80c82697e5",
       "test_import_controls": "341db0e17edeb02f0a08e1eb25c7d109e3768db46ef5fcd22ef3067b433e2ce9",
       "test_workflow_controls": "b6002b598102f96d149f1cdb7dc65f0feac42c1372e244a0ac7d005c5b8cc3de",
@@ -6959,13 +6959,13 @@
       "_installed_release": "d5cdaeecc32e1fcce526124902c4756fb85e80251d2007deb34e88af6eaa293e",
       "test_the_vendored_splitter_equals_the_installed_release_chunk_for_chunk": "ad8c391661af9846aec596c4db6c72dfc4ec59a1cccd35276e315f3fabfce92d",
       "test_a_changed_splitter_is_found": "e64a121af807862ffc7e73835bc45ac74202cb87384312c51dc0726eb0eaa41b",
-      "test_a_changed_record_input_or_source_is_found": "b0bab75b63451f71d7513146c41d6ce9485d1bf32de9da218b8e51609a8de381",
+      "test_a_changed_record_input_or_source_is_found": "817b379c68dd8432eb1d557abe7947c8037a5a2a4a2e799bcbbc4f579c38fcef",
       "_OneChunk": "214a0672207e6ab14ca09d7c2ee0201e608307edf7d9c1e4b363890034b7e675",
       "test_record_needs_the_release_and_writes_only_identical_chunks": "b7405d06d0fba0ec5821834585a0f4f13f5b7d347b7e6dffaa65703495cbd9ca",
       "test_the_constructor_refuses_what_the_release_refuses": "5ab6d9f68cb9463708dfe6dbd55789ea2719386ed9f73b11cfbce12875f8cfd5",
       "test_the_vendored_module_keeps_the_mit_notice_and_imports_only_the_standard_library": "bcc36e697f2fe1e2c891863c972bc44f03da0f894396e5b42b4f2efd3c347d90",
       "test_an_incomplete_record_fails_the_check": "0f40f938d4f31071c7fdb8457eefccda2afea1959c6bfcf539e41d86e466182a",
-      "test_a_document_absent_from_disk_fails_the_check_and_refuses_the_record": "7592c85feb22dba0387beba07c2c266f5935edba94330c5e224f42bde8ef1b48"
+      "test_a_document_absent_from_disk_fails_the_check_and_refuses_the_record": "677c89f4531147827c8173608a68efcbf9f1437c768db51442c83a58932c77ad"
     }
   },
   "removed_on_main": [],

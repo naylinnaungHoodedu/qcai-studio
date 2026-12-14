@@ -21,9 +21,11 @@ chunk list. Each source (a configured source document, the authored item) carrie
 record must be whole and must name the same sources as the corpus: its source map and the sources of its cases agree,
 the synthetic group is there, no recorded source is absent from the corpus (absent is not changed) and no source of the
 corpus is unrecorded. While a source is unchanged its inputs must be exactly the recorded ones and every one is
-compared; a source whose content has since changed is compared on the inputs it still shares with the record. The
-synthetic inputs are always compared in full. --record refuses (exit 2, nothing written, an existing file untouched)
-unless every configured source document is on disk.
+compared; a source whose content has since changed is compared on the inputs it still shares with the record, and the
+summary counts the changed sources that share none (their new content is not verified). The synthetic inputs are always
+compared in full. Every configured source document must be on disk: --record refuses (exit 2, nothing written, an
+existing file untouched) and --check fails (exit 1) while one is not, whatever the fixture records, since a fixture that
+lacks the same document would otherwise agree with the incomplete corpus.
 
 Run: python scripts/record_text_splitter_fixture.py --record     (writes apps/api/tests/data/text_splitter_langchain_1_1_2.json)
      python scripts/record_text_splitter_fixture.py --check
@@ -211,7 +213,8 @@ def compare(fixture: dict, sources: dict[str, str], cases: list[Case]) -> tuple[
     The record must be whole (its source map equals the sources of its cases, the synthetic group included) and name
     the corpus's sources (a recorded source absent from the corpus, or a corpus source not recorded, is a problem). An
     unchanged source (and the synthetic set, always) must split exactly the recorded inputs, every one compared; a
-    changed source is compared on the inputs it still shares with the record (by digest and sizes)."""
+    changed source is compared on the inputs it still shares with the record (by digest and sizes), and counted apart
+    when it shares none. A configured document not on disk is check()'s problem: the corpus here holds what is on disk."""
     problems: list[str] = []
     if tuple(fixture["upstream"][key] for key in ("library", "version", "class")) != UPSTREAM:
         problems.append(f"the fixture records {fixture['upstream']}, the vendored copy reproduces {UPSTREAM}")
@@ -232,7 +235,7 @@ def compare(fixture: dict, sources: dict[str, str], cases: list[Case]) -> tuple[
     current_by_source: dict[str, list[Case]] = {}
     for case in cases:
         current_by_source.setdefault(case.source, []).append(case)
-    counts = {"compared": 0, "unchanged_sources": 0, "changed_sources": 0}
+    counts = {"compared": 0, "unchanged_sources": 0, "changed_sources": 0, "changed_sources_sharing_no_input": 0}
     for source, recorded in recorded_by_source.items():
         if source not in current_sources or source not in recorded_sources:
             continue  # reported above
@@ -252,6 +255,7 @@ def compare(fixture: dict, sources: dict[str, str], cases: list[Case]) -> tuple[
             by_key = {case.key(): case for case in current}
             pairs = [(entry, by_key[key]) for entry in recorded
                      if (key := (entry["input_sha256"], entry["chunk_size"], entry["chunk_overlap"])) in by_key]
+            counts["changed_sources_sharing_no_input"] += not pairs  # nothing of it compared: not a verification
         for entry, case in pairs:
             counts["compared"] += 1
             actual = chunk_record(vendored_split(case))
@@ -291,12 +295,17 @@ def record(output: Path, settings: Settings, upstream_class=None) -> int:
 
 def check(fixture_path: Path, settings: Settings) -> int:
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    sources, cases, _ = all_cases(settings)  # a configured document not on disk is a recorded source now absent
-    problems, counts = compare(fixture, sources, cases)
+    sources, cases, missing = all_cases(settings)
+    # A configured document not on disk fails whatever the fixture records: a fixture that lacks the same document (its
+    # source entry and its cases) would otherwise agree with the incomplete corpus (ORJ-01).
+    problems = [f"{name}: a configured source document, not on disk; the corpus is not whole" for name in missing]
+    found, counts = compare(fixture, sources, cases)
+    problems += found
     for problem in problems:
         print(problem)
     print(f"text splitter fixture: {counts['compared']} inputs compared, {counts['unchanged_sources']} unchanged and "
-          f"{counts['changed_sources']} changed sources, {len(problems)} problem(s)")
+          f"{counts['changed_sources']} changed sources ({counts['changed_sources_sharing_no_input']} of them sharing no "
+          f"input with the record, so not verified), {len(problems)} problem(s)")
     return 1 if problems else 0
 
 

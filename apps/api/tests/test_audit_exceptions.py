@@ -101,9 +101,27 @@ def test_entry_controls():
 
     # The real lock pins no orjson any more: every planted entry is stale against it.
     stale = _entries(lambda document: None, lock_text=LOCK_TEXT)
-    assert stale == [f"{name}: orjson==3.13.0 is not the lock's pin (orjson==None); the entry is stale" for name in IDS]
+    assert stale == [f"{name}: the lock pins no orjson; the entry is stale" for name in IDS]
     assert checker.entry_problems(PLANTED, PLANTED_LOCK.replace("orjson==3.13.0", "orjson==3.13.1"), RECORDED)[0].endswith(
         "is not the lock's pin (orjson==3.13.1); the entry is stale")
+
+    # One entry: a version string equal to the pin passes; a null version is no pin, and must not equal the missing
+    # lock line of a package the lock does not pin (None == None) (ORJ-03).
+    def only_the_first(version):
+        def change(document):
+            document["exceptions"] = [dict(document["exceptions"][0], version=version)]
+        return change
+
+    assert _entries(only_the_first("3.13.0")) == []
+    assert _entries(only_the_first(None), lock_text=LOCK_TEXT) == [
+        "PYSEC-2026-4403: version None is not a nonempty string",
+        "PYSEC-2026-4403: the lock pins no orjson; the entry is stale"]
+    assert _entries(only_the_first(None)) == [
+        "PYSEC-2026-4403: version None is not a nonempty string",
+        "PYSEC-2026-4403: orjson==None is not the lock's pin (orjson==3.13.0); the entry is stale"]
+    assert _entries(only_the_first(""), lock_text=LOCK_TEXT) == [
+        "PYSEC-2026-4403: version '' is not a nonempty string",
+        "PYSEC-2026-4403: the lock pins no orjson; the entry is stale"]
 
     def duplicate(document):
         document["exceptions"].append(copy.deepcopy(document["exceptions"][0]))

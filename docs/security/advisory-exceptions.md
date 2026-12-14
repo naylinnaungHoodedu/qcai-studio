@@ -36,7 +36,8 @@ import scan of the API image and scripts plus a test-suite guard that made `orjs
   chunk of all 626 agreed (on CPython 3.13 with the lock's packages, and again on 3.14). `test_text_splitter.py`
   compares the copy with that fixture, and the check fails on a record that is not whole (no cases, no synthetic group,
   a source without its cases) or that names other sources than the corpus (a document absent from disk, a source never
-  recorded); `--record` refuses while a configured document is missing. The config packages are unchanged: their `span_identity.splitter` block names
+  recorded); while a configured document is missing from disk `--record` refuses and the check fails, whatever the
+  record names. The config packages are unchanged: their `span_identity.splitter` block names
   the algorithm (langchain-text-splitters 1.1.2, `RecursiveCharacterTextSplitter`), and `spans.check_library_versions`
   compares it with what the vendored module declares it reproduces, so span ids do not move.
 - `apps/api/requirements.txt` drops `langchain`, `langchain-openai`, `langchain-core` (pinned directly: it alone would
@@ -71,8 +72,9 @@ text and runs the retention and ledger jobs loads no `langsmith`, `langgraph` or
 - A reachability record for the package: why it is installed, why no API path reaches the affected code, the imports
   and names that would reach it, and a runtime guard of its own that fails any test reaching that code.
 - `scripts/check_audit_exceptions.py --check`, which runs in `api-and-evaluation` before both pip-audit runs. It fails
-  when an entry has expired, when its window exceeds `max_window_days`, when its package is no longer the lock's pin at
-  its version, when the reachability record stops forbidding the package itself, when a module under `apps/api/app`,
+  when an entry has expired, when its window exceeds `max_window_days`, when its version is not a nonempty string or
+  its package is not the lock's pin at that version (a package the lock does not pin included), when the reachability
+  record stops forbidding the package itself, when a module under `apps/api/app`,
   `apps/api/alembic`, `scripts` or `evaluation` (tests excluded) imports a module or names an attribute the record
   forbids (relative imports and `import_module`/`__import__` calls with a literal name included), or when a pip-audit
   invocation (`pip-audit` or `python -m pip_audit`, anywhere in a command, across backslash continuations) ignores

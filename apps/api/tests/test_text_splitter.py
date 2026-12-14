@@ -91,7 +91,7 @@ def test_a_changed_splitter_is_found(monkeypatch):
     assert any(".docx section " in problem for problem in problems)
 
 
-def test_a_changed_record_input_or_source_is_found():
+def test_a_changed_record_input_or_source_is_found(tmp_path, capsys):
     def planted(change) -> tuple[list[str], dict[str, int]]:
         fixture = copy.deepcopy(FIXTURE)
         change(fixture)
@@ -118,6 +118,26 @@ def test_a_changed_record_input_or_source_is_found():
     _, baseline = _compare()
     assert problems == [] and counts["changed_sources"] == baseline["changed_sources"] + 1
     assert counts["compared"] == baseline["compared"]
+    assert counts["changed_sources_sharing_no_input"] == baseline["changed_sources_sharing_no_input"]
+
+    def changed_source_sharing_no_input(fixture):  # every recorded input rewritten too: nothing of it is compared
+        changed_source(fixture)
+        for entry in fixture["cases"]:
+            if entry["source"] == first["source"]:
+                entry["input_sha256"] = "0" * 64
+
+    problems, counts = planted(changed_source_sharing_no_input)
+    shared = sum(entry["source"] == first["source"] for entry in FIXTURE["cases"])
+    assert problems == [] and counts["compared"] == baseline["compared"] - shared
+    assert counts["changed_sources_sharing_no_input"] == baseline["changed_sources_sharing_no_input"] + 1
+    # The check says so, so that no compared input is mistaken for a verification of the new content.
+    path = tmp_path / "changed.json"
+    fixture = copy.deepcopy(FIXTURE)
+    changed_source_sharing_no_input(fixture)
+    path.write_text(json.dumps(fixture), encoding="utf-8")
+    capsys.readouterr()
+    assert recorder.main(["--check", "--fixture", str(path)]) == 0
+    assert "1 changed sources (1 of them sharing no input with the record, so not verified)" in capsys.readouterr().out
 
     def generator(fixture):
         fixture["sources"][recorder.SYNTHETIC] = "0" * 64
@@ -211,6 +231,19 @@ def test_a_document_absent_from_disk_fails_the_check_and_refuses_the_record(tmp_
     assert missing == [dropped] and dropped not in sources and not any(case.source == dropped for case in cases)
     problems, counts = recorder.compare(FIXTURE, sources, cases)
     assert problems == [f"{dropped}: recorded, but not in the corpus now (absent, not changed); its inputs are not compared"]
+    # A record that lacks the same document (its source entry and its cases) agrees with the incomplete corpus, so the
+    # comparison alone accepts it; the check fails on the missing document whatever the record names (ORJ-01).
+    truncated = copy.deepcopy(FIXTURE)
+    del truncated["sources"][dropped]
+    truncated["cases"] = [entry for entry in truncated["cases"] if entry["source"] != dropped]
+    assert recorder.compare(truncated, sources, cases)[0] == []
+    absent = f"{dropped}: a configured source document, not on disk; the corpus is not whole"
+    capsys.readouterr()
+    for name, fixture in (("complete.json", FIXTURE), ("truncated.json", truncated)):
+        path = tmp_path / name
+        path.write_text(json.dumps(fixture), encoding="utf-8")
+        assert recorder.main(["--check", "--fixture", str(path)]) == 1, name
+        assert absent in capsys.readouterr().out.splitlines(), name
     output = tmp_path / "fixture.json"
     output.write_text("existing", encoding="utf-8")
     assert recorder.record(output, Settings(), upstream_class=RecursiveCharacterTextSplitter) == 2
