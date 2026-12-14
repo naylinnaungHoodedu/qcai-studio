@@ -669,10 +669,13 @@ def test_media_store_videos_are_not_in_the_repository():
     assert set(ALL_VIDEO_NAMES) - set(SOURCE_VIDEO_NAMES) == set(MEDIA_STORE_VIDEO_NAMES) and len(SOURCE_VIDEO_NAMES) == 12
     assert (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()[0] == "*.mp4 filter=lfs diff=lfs merge=lfs -text"
     assert "Expected 12 Git LFS MP4 entries" in (REPO_ROOT / "hydrate-assets.sh").read_text(encoding="utf-8")
+    # Slice 11-D (PD-120): releases are code only; the packager keeps no media list and its allow-list holds no video.
     spec = importlib.util.spec_from_file_location("package_release", REPO_ROOT / "tools" / "package_release.py")
     package_release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package_release)
-    assert {path.name for path in package_release.CURATED_VIDEOS} == set(SOURCE_VIDEO_NAMES)
+    assert not hasattr(package_release, "CURATED_VIDEOS")
+    videos = [path for path in tracked if path.lower().endswith(".mp4")]
+    assert len(videos) == len(SOURCE_VIDEO_NAMES) and not any(package_release.is_allowed(path) for path in videos)
 
 
 def test_approved_video_without_generation_fails_review(tmp_path):

@@ -1532,8 +1532,10 @@ def test_d9_ready_reports_the_configuration_package_corpus_gate_and_slis():
                                            "margin": package.abstention.margin, "provisional": True, "provisional_until": "Q-22 (DI-52)"}
     assert (body["semantic_enabled"], body["semantic_setting"]) == (False, False)
     slis = body["slis"]
-    # Still an exact set: Phase 3 adds exactly the ledger and the two-pass shadow SLIs (plan Phase 3 I).
-    assert set(slis) == {"citation_resolution", "abstention", "search_latency_ms", "manifest_drift"} | {"tutor_ledger", "two_pass_shadow"}
+    # Still an exact set: Phase 3 adds exactly the ledger and the two-pass shadow SLIs (plan Phase 3 I), and Phase 11 (11-D)
+    # adds exactly asset_store (design E15; SC-11D-7).
+    assert set(slis) == ({"citation_resolution", "abstention", "search_latency_ms", "manifest_drift"} | {"tutor_ledger", "two_pass_shadow"}
+                         | {"asset_store"})
     assert slis["manifest_drift"]["drifted"] == 0 and slis["manifest_drift"]["checked"] >= 13
 
 

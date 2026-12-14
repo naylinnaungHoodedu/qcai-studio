@@ -9,6 +9,13 @@ release approval, and an operator runs it (infra/cloudrun/deployment.md "Rollbac
 History is scoped to --project, --region and --service. A snapshot omitting the selected service supplies no history for
 it. The current release is the newest matching record of kind "deployment", which must have a known serving digest. The
 target is the previous release: the newest deployment record before it whose serving image digest for that service differs.
+A release shows one route serving 100% of the service (full_route), so a split (canary) record is never one (DI-198): as
+the newest deployment record it leaves the current release ambiguous (refused), and before it it is skipped and named, so
+after a completed or rolled-back canary the target is the newest single-100% release with another digest. Only a true
+split is skipped (is_split: some route serving and none at 100%); an entry whose traffic was not read, or with nothing
+serving, is no canary: it stays a candidate target and is refused for its missing digest. A refused attempt whose
+snapshot shows exactly the digests of a skipped split is explained by that split. release_pair is this one selection;
+PD-123's retention reads it too (scripts/stage_assets.py, scripts/check_asset_store.py).
 A record of kind "refused_attempt" (slice 11-E: it records a refused deploy, written with the commit the services were
 serving) is never the current release nor a target, whatever its traffic snapshot holds, and the plan names each one it
 skipped; a record without kind is a deployment. The plan names the target's digest, revision, commit, corpus_version and configuration package sha256
@@ -16,7 +23,8 @@ skipped; a record without kind is a deployment. The plan names the target's dige
 verification and binding (a record before slice 11-E has none: "not recorded"). The commit is the service's own, from its
 entry's /health, /ready and provenance (service_commit), never the record's release commit alone: a release of one
 service records the other service at its earlier commit. Every printed command uses it. Every record version from 1 (no
-record_version) on is read; a record whose record_version or kind is not one this reader knows the meaning of is refused.
+record_version) on is read, and a later version as version 3 (it keeps version 3's fields); a record_version that is not
+a whole number from 1 up is refused (record_version), and so is a kind not in RECORD_KINDS (record_kind).
 The redeploy step carries `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target
 record states that the digest passed the provenance gate as bound (version 3 or later: fields_verified, binding bound, no
 owner exception), as an image from the repository-connected triggers does (P2-12-D-37); that target needs no exception.
@@ -37,17 +45,25 @@ It refuses (exit 1, nothing printed as a plan) when:
     route traffic to a revision without the paid-dispatch interlock (a stock revision from before Slice A). That rollback
     is made by a revision name whose /health is checked live, with the stored cutover marker kept (deployment.md);
   - for qcai-api, the --manifest given (the target commit's corpus/public/manifest.json, for example from
-    `git show <commit>:corpus/public/manifest.json`) has a corpus_version other than the one the target record names;
-  - for qcai-api, that manifest approves (public_service on a public-plane item not marked unbound) an item listed in
-    corpus/public/withdrawals.json (design E14e: a withdrawn item is never served again, whatever a manifest names). The
-    list arrives with slice 11-D; until then a missing file is an empty list. A file that cannot be read as a list of
-    withdrawals is refused, never treated as empty.
+    `git show <commit>:corpus/public/manifest.json`) fails corpus governance, read before it is matched to the target
+    (read_target_manifest; R79-01, SC-11D-32; the file is read once, R79-03): a copy whose items no longer compute its corpus_version, as after an
+    approval edit that left the generated field, is refused, never matched to a release by that field;
+  - for qcai-api, that manifest's corpus_version, as corpus governance computes it from its items, is not the one the
+    target record names;
+  - for qcai-api, that manifest approves (as corpus governance reads it, CorpusRegistry.approved_items: a schema 1.0
+    item, which names no plane or binding, is on the public plane and bound; R79-02) an item listed in
+    corpus/public/withdrawals.json by its id or its sha256 (design E14e: a withdrawn item is never served again,
+    whatever a manifest names). The list is read with app.core.withdrawals, the one parser every reader uses (slice
+    11-D, PD-116): a missing, unreadable or malformed file refuses a qcai-api plan, never reads as empty, and the older
+    bare-list and one-key forms are refused. A qcai-frontend plan never reads the list (its plan needs no manifest).
 Rollback order: the API first, then the frontend (deployment.md, Phase 4).
 For qcai-api, a target whose record names no asset_source (every record before V-1, and a V-1 image always reports it)
 is a pre-V-1 image, which refuses ASSET_SOURCE=mount at start-up in every environment. Step 1 (`gcloud run deploy --image`)
 keeps the service's environment, so the plan puts a step 0 first: set ASSET_SOURCE=checkout on the service and confirm
 /ready, before the digest deploy (V1-R3-01). A revision-name rollback to a pre-V-1 revision keeps that revision's own
 environment and needs no step 0.
+At load it imports the standard library and app.core.withdrawals only; a qcai-api plan also imports corpus governance (the
+app package) when it reads --manifest (governed_registry), so that plan runs where the API's packages are installed.
 
 Run: python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest.json> [--records deploy/records]
 """
@@ -55,12 +71,20 @@ Run: python scripts/rollback_by_digest.py --service qcai-api --manifest <target 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+API_ROOT = REPO_ROOT / "apps" / "api"
+if str(API_ROOT) not in sys.path:
+    sys.path.insert(0, str(API_ROOT))
+
+from app.core.withdrawals import WithdrawalsError, load_withdrawals_file  # noqa: E402  (standard library only)
+
 DEFAULT_RECORDS = REPO_ROOT / "deploy" / "records"
 DEFAULT_WITHDRAWALS = REPO_ROOT / "corpus" / "public" / "withdrawals.json"
 DEFAULT_PROJECT = "naylinnaung"
@@ -85,6 +109,12 @@ class RollbackRefused(Exception):
     """The target cannot be rolled back to; the message says why."""
 
 
+class SnapshotUnavailable(Exception):
+    """manifest_snapshot could not create or write its private copy (R79-04). The message is the error's type only: the
+    OS text names the absolute temporary path, so each caller words its own refusal from the input's file name and this
+    type, and the OS error is not chained."""
+
+
 def load_records(directory: Path) -> list[tuple[str, dict]]:
     """The committed deployment records, oldest first: file names are the recorded UTC time, `<second>Z.json` or, since
     SC-11E-53, `<second>Z_<microseconds>_<sequence>.json`, and sort in recorded order."""
@@ -102,11 +132,32 @@ def _entry(record: dict, service: str) -> dict | None:
     return matches[0] if matches else None
 
 
-def serving_route(record: dict, service: str) -> dict | None:
-    """The one route serving 100% of the service's traffic, if the record has exactly that."""
-    entry = _entry(record, service) or {}
+def full_route(entry: dict) -> dict | None:
+    """The one route serving 100% of a service entry's traffic, or None: a split (canary) snapshot, a snapshot with no
+    route serving, or traffic that was not read. Only a record with this route for a service is a release of it (DI-198)."""
     serving = [route for route in entry.get("traffic", []) if int(route.get("percent") or 0) > 0]
     return serving[0] if len(serving) == 1 and int(serving[0].get("percent") or 0) == 100 else None
+
+
+def serving_route(record: dict, service: str) -> dict | None:
+    """The one route serving 100% of the service's traffic, if the record has exactly that (full_route)."""
+    return full_route(_entry(record, service) or {})
+
+
+def every_service_released(record: dict) -> bool:
+    """True when the record lists a service and every service it lists has one route serving 100% (full_route):
+    scripts/synthetic_probe.py's latest_record without a service (DI-198). A split (canary) record's top-level commit is
+    the incumbent's while the candidate also serves, so it never names what every host serves."""
+    entries = record.get("services")
+    return (isinstance(entries, list) and bool(entries)
+            and all(isinstance(entry, dict) and full_route(entry) is not None for entry in entries))
+
+
+def is_split(record: dict, service: str) -> bool:
+    """A true split (canary) snapshot of the service: some route serving above 0% and no single route serving 100%
+    (DI-198). Traffic that was not read, or a snapshot with nothing serving, is no split."""
+    entry = _entry(record, service) or {}
+    return full_route(entry) is None and any(int(route.get("percent") or 0) > 0 for route in entry.get("traffic", []))
 
 
 def serving_digest(record: dict, service: str) -> str | None:
@@ -183,18 +234,25 @@ def current_record(records: list[tuple[str, dict]], service: str) -> tuple[int, 
 
 def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
     """The newest deployment record before the current release (current_record) whose serving digest for `service` differs
-    from it, skipping each refused_attempt record (it records a refusal, not a release)."""
+    from it, skipping each refused_attempt record (it records a refusal, not a release) and each deployment record that is
+    a true split of the service (is_split: a canary is not a release, DI-198). A skipped split's candidate served beside
+    the incumbent and was never released, so a refused attempt whose snapshot shows exactly a skipped split's digests is
+    explained by that split; any other digest an attempt shows besides the current and the target needs a record of its
+    own. A record whose traffic was not read, or with nothing serving, is no split: it stays a candidate target."""
     current, current_digest = current_record(records, service)
-    snapshots: dict[str, str] = {}
+    attempts: list[tuple[str, frozenset[str]]] = []
+    splits: set[frozenset[str]] = set()
     for name, record in reversed(records[:current]):
         record_version(name, record)
         if record_kind(name, record) == "refused_attempt":
-            for seen in snapshot_digests(record, service) - {current_digest}:
-                snapshots.setdefault(seen, name)
+            attempts.append((name, frozenset(snapshot_digests(record, service))))
+            continue
+        if is_split(record, service):
+            splits.add(frozenset(snapshot_digests(record, service)))
             continue
         digest = serving_digest(record, service)
         if digest != current_digest:
-            unexplained = [attempt for seen, attempt in snapshots.items() if seen != digest]
+            unexplained = [attempt for attempt, seen in attempts if seen - {current_digest, digest} and seen not in splits]
             if unexplained:
                 raise RollbackRefused(f"the previous release is ambiguous: {unexplained[0]} (a refused attempt) shows a digest of "
                                       f"{service} serving that no deployment record after {name} records")
@@ -206,6 +264,35 @@ def skipped_attempts(records: list[tuple[str, dict]], target_name: str) -> list[
     """The refused_attempt records after the target, which previous_record skipped: the plan names them."""
     names = [name for name, _record in records]
     return [name for name, record in records[names.index(target_name) + 1:] if record_kind(name, record) == "refused_attempt"]
+
+
+def skipped_splits(records: list[tuple[str, dict]], target_name: str, service: str) -> list[str]:
+    """The deployment records after the target that are true splits of `service` (is_split), which previous_record skipped
+    (DI-198): the plan names them."""
+    names = [name for name, _record in records]
+    return [name for name, record in records[names.index(target_name) + 1:]
+            if record_kind(name, record) == "deployment" and is_split(record, service)]
+
+
+def scoped_records(records: list[tuple[str, dict]], service: str, project: str, region: str) -> list[tuple[str, dict]]:
+    """The history of `service` in project/region: a snapshot omitting the service supplies none."""
+    return [(name, record) for name, record in records
+            if record.get("project") == project and record.get("region") == region and _entry(record, service) is not None]
+
+
+def release_pair(records: list[tuple[str, dict]], service: str) -> tuple[tuple[str, dict], tuple[str, dict]]:
+    """((name, record) of the current release, (name, record) of the previous release) of `service` over scoped records:
+    current_record and previous_record, so a split (canary) record is never either (DI-198). The one selection that the
+    plan and PD-123's retention (scripts/stage_assets.py, scripts/check_asset_store.py) read. Raises RollbackRefused."""
+    previous = previous_record(records, service)
+    return records[current_record(records, service)[0]], previous
+
+
+def recorded_corpus_version(record: dict, service: str) -> str | None:
+    """The corpus_version the service's /ready named when the record was taken, or None (a record before slice 11-A)."""
+    ready = (_entry(record, service) or {}).get("ready")
+    version = ready.get("corpus_version") if isinstance(ready, dict) else None
+    return version if isinstance(version, str) and version else None
 
 
 def service_commit(name: str, record: dict, service: str) -> str:
@@ -308,20 +395,92 @@ def paid_dispatch_problems(records: list[tuple[str, dict]], target_name: str) ->
 
 
 def load_withdrawals(path: Path) -> list[dict]:
-    """corpus/public/withdrawals.json: a list of {"item_id": ..., "sha256": ...} entries (at least one of the two), or an
-    object holding that list under "withdrawals". Missing: an empty list until slice 11-D adds the file."""
-    if not path.exists():
-        return []
+    """The entries of corpus/public/withdrawals.json, read with app.core.withdrawals (PD-116: {"schema_version": "1.x",
+    "withdrawals": [...]}, each entry exactly item_id, sha256, basis and withdrawn_on). A missing, unreadable or
+    malformed file is refused: a qcai-api rollback needs the withdrawals list (slice 11-D; never an empty list)."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise RollbackRefused(f"{path.name} cannot be read ({type(error).__name__}); a rollback needs the withdrawals list") from error
-    entries = payload.get("withdrawals") if isinstance(payload, dict) else payload
-    if not isinstance(entries, list) or not all(
-        isinstance(entry, dict) and any(isinstance(entry.get(key), str) and entry[key] for key in ("item_id", "sha256")) for entry in entries
-    ):
-        raise RollbackRefused(f"{path.name} is not a list of withdrawals (each with an item_id or a sha256)")
-    return entries
+        return load_withdrawals_file(path)
+    except WithdrawalsError as error:
+        raise RollbackRefused(f"{error}; a qcai-api rollback needs the withdrawals list") from error
+
+
+def governed_registry(path: Path):
+    """Corpus governance's reading of the manifest at `path`: CorpusRegistry as a governed production start-up builds it
+    (R79-01, SC-11D-32). Its corpus_version is the one its items compute, so a copy whose generated corpus_version its
+    items no longer compute (an approval edit after the generator ran) raises CorpusGovernanceError; its approved_items
+    are the items that build serves. The one governed reader of the planner and of PD-123's tools (scripts/stage_assets.py,
+    scripts/check_asset_store.py). The app package is imported here, at the call, not at load: scripts/synthetic_probe.py
+    imports this module, and the module stays standard library only at load."""
+    from app.core.config import Settings
+    from app.core.corpus_governance import CorpusRegistry
+
+    return CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+                                   corpus_manifest_path=str(path)))
+
+
+SNAPSHOT_PREFIX = "qcai-rollback-manifest-"
+
+
+@contextlib.contextmanager
+def manifest_snapshot(source: bytes, name: str):
+    """A private copy of a manifest's bytes, read once by the caller (R79-03, L79-8; SC-11D-32): yields the path of that
+    copy, named `name` (the source's file name, so every message names the file the operator gave), in a fresh
+    tempfile.TemporaryDirectory (prefix SNAPSHOT_PREFIX) that is removed when the block ends, whatever it raises. Every
+    later read (corpus governance, a raw read, stage_media.check) reads the copy, never the source path again, so they
+    all see the same bytes whatever happens to that path meanwhile. The one snapshot of the planner (read_target_manifest)
+    and of PD-123's tools (stage_assets.read_once).
+
+    A failure to create the folder or to write the copy (an unwritable or full temporary folder) raises
+    SnapshotUnavailable, naming the error's type only, never the OS text with the temporary path (R79-04); the folder,
+    once created, is still removed. Only the setup is guarded: an OSError raised by the caller's block passes unchanged."""
+    try:
+        folder = tempfile.TemporaryDirectory(prefix=SNAPSHOT_PREFIX)
+    except OSError as error:
+        raise SnapshotUnavailable(type(error).__name__) from None
+    with folder as directory:
+        snapshot = Path(directory) / (name or "manifest.json")
+        try:
+            snapshot.write_bytes(source)
+        except OSError as error:
+            raise SnapshotUnavailable(type(error).__name__) from None
+        yield snapshot
+
+
+def read_target_manifest(path: Path) -> dict:
+    """The target's manifest of a qcai-api plan, read through corpus governance (governed_registry) before plan matches it
+    to the target record (R79-01, SC-11D-32): a manifest that fails governance is refused, so a copy whose generated
+    corpus_version its items no longer compute is never matched by that field. Raises RollbackRefused.
+
+    The file is read once (R79-03): its bytes are copied to a private snapshot, and governance reads only that copy, so
+    the validation, the corpus_version (for schema 1.0, the hash of those bytes) and the approvals all come from the same
+    bytes, whatever happens to the path meanwhile (manifest_snapshot). A path that cannot be read is refused, naming its
+    file name and the error's type only. Returns the corpus_version governance computed, which plan compares
+    with the record's, and as "items" governance's approved_items (CorpusRegistry.approved_items, the application's own
+    rule, schema 1.0 defaults included: a 1.0 item is on the public plane and bound), each with its plane, binding and
+    public_service stated, which plan checks against the withdrawals list (R79-02). The raw items are never returned:
+    a 1.0 item names no plane, and the raw filter would not see it approved."""
+    from app.core.corpus_governance import CorpusGovernanceError
+
+    try:
+        source = path.read_bytes()
+    except OSError as error:  # the type only: the OS text names the absolute local path (L79-9)
+        raise RollbackRefused(f"the target manifest ({path.name}) cannot be read ({type(error).__name__})") from error
+    with contextlib.ExitStack() as snapshots:
+        try:
+            snapshot = snapshots.enter_context(manifest_snapshot(source, "manifest.json"))
+        except SnapshotUnavailable as error:  # R79-04: the file name and the error's type only, never the temporary path
+            raise RollbackRefused(f"the target manifest ({path.name}) cannot be copied to a private snapshot ({error})") from None
+        try:
+            registry = governed_registry(snapshot)
+            corpus_version, approved = registry.corpus_version, registry.approved_items
+        except CorpusGovernanceError as error:
+            raise RollbackRefused(f"the target manifest ({path.name}) fails corpus governance: {error}") from error
+    return {
+        "schema_version": registry.schema_version,
+        "corpus_version": corpus_version,
+        "items": [{"id": item.item_id, "sha256": item.sha256 or None, "plane": item.plane, "bound": True,
+                   "public_service": True} for item in approved],
+    }
 
 
 def approved_items(manifest: dict) -> list[dict]:
@@ -334,20 +493,30 @@ def approved_items(manifest: dict) -> list[dict]:
 
 
 def withdrawn_approvals(manifest: dict, withdrawals: list[dict]) -> list[str]:
-    ids = {entry["item_id"] for entry in withdrawals if entry.get("item_id")}
-    hashes = {entry["sha256"] for entry in withdrawals if entry.get("sha256")}
-    return sorted(item.get("id", "?") for item in approved_items(manifest) if item.get("id") in ids or item.get("sha256") in hashes)
+    """The ids of the approved items (approved_items) that a withdrawal names by item_id or by sha256 ("?" for an item whose
+    id is no string), sorted (PD-123). Only string ids and hashes are compared: one that is a list or a dict matches
+    nothing and never raises, so stage_assets and check_asset_store, which call this first, still reach corpus governance
+    and refuse that manifest as an unreadable input (exit 2)."""
+    ids = {entry["item_id"] for entry in withdrawals if isinstance(entry.get("item_id"), str) and entry["item_id"]}
+    hashes = {entry["sha256"] for entry in withdrawals if isinstance(entry.get("sha256"), str) and entry["sha256"]}
+    listed = []
+    for item in approved_items(manifest):
+        item_id, digest = item.get("id"), item.get("sha256")
+        if (isinstance(item_id, str) and item_id in ids) or (isinstance(digest, str) and digest in hashes):
+            listed.append(item_id if isinstance(item_id, str) else "?")
+    return sorted(listed)
 
 
 def plan(
     records: list[tuple[str, dict]], service: str, manifest: dict | None, withdrawals: list[dict], project: str, region: str
 ) -> list[str]:
-    """The rollback plan's lines. Raises RollbackRefused."""
-    records = [(name, record) for name, record in records
-               if record.get("project") == project and record.get("region") == region and _entry(record, service) is not None]
+    """The rollback plan's lines. A qcai-api manifest is read_target_manifest's: its corpus_version is the one corpus
+    governance computed from its items (R79-01), and its items are governance's approved items (R79-02). Raises
+    RollbackRefused."""
+    records = scoped_records(records, service, project, region)
     if not records:
         raise RollbackRefused(f"no deployment records for {service} in {project}/{region}")
-    target_name, target = previous_record(records, service)
+    (current_name, _current), (target_name, target) = release_pair(records, service)
     problems = paid_dispatch_problems(records, target_name) if service == "qcai-api" else []
     if problems:
         raise RollbackRefused(
@@ -356,7 +525,6 @@ def plan(
             "protected. Roll back by a revision name whose /health is checked live, keeping the stored cutover marker "
             f"({PAID_DISPATCH_RUNBOOK})"
         )
-    current_name = records[current_record(records, service)[0]][0]
     digest_ref = serving_digest(target, service)
     if digest_ref is None:
         raise RollbackRefused(f"{target_name} records no serving image digest for {service}; a rollback deploys a digest only")
@@ -386,6 +554,10 @@ def plan(
     skipped = skipped_attempts(records, target_name)
     if skipped:
         lines.append(f"  skipped refused_attempt record(s): {', '.join(skipped)} (each records a refusal, not a release)")
+    splits = skipped_splits(records, target_name, service)
+    if splits:
+        lines.append(f"  skipped split record(s): {', '.join(splits)} (no single route serving 100% of {service}: a canary, "
+                     "never a release; DI-198)")
     if service == "qcai-api":
         if manifest is None:
             raise RollbackRefused(f"qcai-api needs --manifest: the target commit's corpus/public/manifest.json "
@@ -459,8 +631,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--region", default=DEFAULT_REGION)
     args = parser.parse_args(argv)
     try:
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest else None
-        lines = plan(load_records(args.records), args.service, manifest, load_withdrawals(args.withdrawals), args.project, args.region)
+        # A qcai-api plan reads its manifest through corpus governance (R79-01); a qcai-frontend plan uses none.
+        if args.manifest is None:
+            manifest = None
+        elif args.service == "qcai-api":
+            manifest = read_target_manifest(args.manifest)
+        else:
+            manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        # Only a qcai-api plan reads the list (its manifest check); a qcai-frontend plan never does.
+        withdrawals = load_withdrawals(args.withdrawals) if args.service == "qcai-api" else []
+        lines = plan(load_records(args.records), args.service, manifest, withdrawals, args.project, args.region)
     except RollbackRefused as refusal:
         print(f"Rollback refused: {refusal}", file=sys.stderr)
         return 1

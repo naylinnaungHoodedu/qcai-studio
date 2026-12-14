@@ -22,3 +22,25 @@ test("the arena panel deletes the old browser-chosen player id and reads its own
   assert.match(ARENA_PANEL_SOURCE, /queryFn: fetchOwnArenaProfile/);
   assert.doesNotMatch(ARENA_PANEL_SOURCE, /player_id/);
 });
+
+// PR #76: the server voids a ranked match that ended before it reached both players and queues the learner again,
+// so a queue status can follow a challenge. The panel then drops the abandoned match, its round and band included.
+test("a queue status clears the abandoned match's challenge and clock", () => {
+  const handler = ARENA_PANEL_SOURCE.match(/if \(message\.type === "queue_status"\) \{([\s\S]*?)\r?\n {6}\}/)?.[1] ?? "";
+  // The round and the band go back to the values the panel starts with.
+  const initialRound = ARENA_PANEL_SOURCE.match(/const \[roundNumber, setRoundNumber\] = useState\((\d+)\);/)?.[1];
+  const initialBand = ARENA_PANEL_SOURCE.match(/const \[difficultyBand, setDifficultyBand\] = useState\((\d+)\);/)?.[1];
+  assert.ok(initialRound !== undefined && initialBand !== undefined, "the round and band start values");
+  for (const reset of [
+    "setChallenge(null);",
+    "setRoundResult(null);",
+    "setPlayers([]);",
+    "setRoundStartedAt(null);",
+    "setRoundDurationSeconds(0);",
+    'setPendingAnswer("");',
+    `setRoundNumber(${initialRound});`,
+    `setDifficultyBand(${initialBand});`,
+  ]) {
+    assert.ok(handler.includes(reset), reset);
+  }
+});

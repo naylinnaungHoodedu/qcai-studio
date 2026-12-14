@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { ReactNode } from "react";
 import { headers } from "next/headers";
 import { Space_Grotesk } from "next/font/google";
@@ -47,6 +47,14 @@ export const metadata: Metadata = {
       "Interactive learning environment for quantum computing and artificial intelligence under hardware constraints.",
     images: ["/twitter-image"],
   },
+};
+
+// Phase 11 slice 11-C (plan C8, SC-11C-13): the page may be zoomed (no maximum scale), and the on-screen keyboard
+// resizes the layout, so the tutor's message field stays above it on phones.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  interactiveWidget: "resizes-content",
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

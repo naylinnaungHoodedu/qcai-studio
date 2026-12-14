@@ -28,6 +28,11 @@ ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# Phase 11 (web quality): the build id each web-vitals sample carries (design E6a). Next.js inlines NEXT_PUBLIC_* values
+# when it builds, so the id is set in this stage, before `npm run build`; Cloud Build passes GIT_SHA.
+ARG GIT_SHA=unknown
+ENV NEXT_PUBLIC_BUILD_SHA=$GIT_SHA
+
 RUN npm run build
 
 

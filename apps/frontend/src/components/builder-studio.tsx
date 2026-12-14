@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CSSProperties, KeyboardEvent, useMemo, useState } from "react";
+import { CSSProperties, KeyboardEvent, ReactNode, useMemo, useState } from "react";
 
 import {
   fetchBuilderFeed,
@@ -11,6 +11,7 @@ import {
   shareBuilderScenario,
   submitBuilderScenario,
 } from "@/lib/api";
+import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
 import {
   formatBuilderFeedAuthorLabel,
@@ -50,7 +51,7 @@ export function BuilderStudio({
   const [lastResult, setLastResult] = useState<BuilderSubmissionResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [interactionMessage, setInteractionMessage] = useState(
-    "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step and press Enter or Space to place it.",
+    "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step's Place here button and press Enter or Space to place it.",
   );
 
   const scenariosQuery = useQuery({
@@ -171,26 +172,23 @@ export function BuilderStudio({
     setInteractionMessage("Workbench reset. All concepts are back in the tray.");
   }
 
+  // Plan C9 (F11): Enter and Space act on the slot's own buttons ("Place here", the placed concept); Delete and
+  // Backspace, pressed anywhere in the slot, remove its concept.
   function handleSlotKeyDown(event: KeyboardEvent<HTMLDivElement>, slotId: string) {
-    const hasPlacement = Boolean(placements[slotId]);
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (hasPlacement) {
+      if (placements[slotId]) {
         event.preventDefault();
         removePlacement(slotId);
       }
-      return;
     }
-    if (event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-    event.preventDefault();
+  }
+
+  function placeSelectedNode(slotId: string) {
     if (selectedNodeId) {
       handlePlacement(slotId, selectedNodeId);
       return;
     }
-    if (!hasPlacement) {
-      setInteractionMessage("Select a concept from the tray before placing it into a circuit step.");
-    }
+    setInteractionMessage("Select a concept from the tray before placing it into a circuit step.");
   }
 
   function toggleSelectedNode(nodeId: string, label: string) {
@@ -198,7 +196,7 @@ export function BuilderStudio({
       const next = current === nodeId ? null : nodeId;
       setInteractionMessage(
         next
-          ? `${label} selected. Move to a circuit step and press Enter or Space to place it.`
+          ? `${label} selected. Move to a circuit step's Place here button and press Enter or Space to place it.`
           : "Placement selection cleared.",
       );
       return next;
@@ -219,38 +217,9 @@ export function BuilderStudio({
     shareMutation.mutate({ slug: selectedScenario.slug, caption: shareCaption.trim(), map: placements });
   }
 
+  // L81-2: the page renders the hero (its heading and BuilderMetrics) from its shell; the studio is the rest of the page.
   return (
-    <div className="page-stack">
-      <section className="section-block builder-hero">
-        <div className="section-heading">
-          <p className="eyebrow">Game 2</p>
-          <h1>Microlearning Drag-and-Drop Builder</h1>
-          <p>
-            Construct dependency graphs as puzzle circuits. Each completed map unlocks the next engineering challenge,
-            updates your streak, and can be published into the shared feed.
-          </p>
-        </div>
-        <div className="builder-metric-grid">
-          <article className="metric-card">
-            <span className="eyebrow">Total points</span>
-            <strong>{profileQuery.data?.total_points ?? 0}</strong>
-            <p>myCred-style progression without leaving the learning flow.</p>
-          </article>
-          <article className="metric-card">
-            <span className="eyebrow">Current streak</span>
-            <strong>{profileQuery.data?.current_streak ?? 0}</strong>
-            <p>Consecutive completed circuits before the first miss.</p>
-          </article>
-          <article className="metric-card">
-            <span className="eyebrow">Course builder progress</span>
-            <strong>{profileQuery.data?.completion_percent ?? 0}%</strong>
-            <p>
-              {profileQuery.data?.completed_scenarios ?? 0} of {scenarios.length || 0} scenarios fully solved.
-            </p>
-          </article>
-        </div>
-      </section>
-
+    <>
       <div className="builder-stage-stack">
         <section className="panel builder-scenario-panel">
           <div className="panel-header">
@@ -260,6 +229,7 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-scenario-list">
+            {scenariosQuery.isLoading ? <ListPlaceholder label="Loading scenarios..." /> : null}
             {scenarios.map((scenario) => (
               <button
                 className={cx(
@@ -310,8 +280,8 @@ export function BuilderStudio({
             </div>
           </div>
           <p className="builder-keyboard-help muted" id="builder-workbench-help">
-            Keyboard: tab to a concept, press Enter to arm placement, then tab to a step and press Enter or Space to
-            place it. Use Delete or Backspace on a filled step to clear it.
+            Keyboard: tab to a concept, press Enter to arm placement, then tab to a step&apos;s Place here button and
+            press Enter or Space to place it. Use Delete or Backspace on a filled step to clear it.
           </p>
           <p className="sr-only" id="builder-workbench-status" role="status">
             {interactionMessage}
@@ -357,12 +327,13 @@ export function BuilderStudio({
                             : selectedNode
                               ? `Tap to place ${selectedNode.label}.`
                               : "Drop a concept here.";
+                          // Plan C9 (F11): the slot is a named group, not a button, so no control sits inside a button.
+                          // It holds one explicit "Place here" button (while it is empty or a concept is chosen) and,
+                          // once filled, the placed concept, which removes it. A tap or a drop on the slot still places.
                           return (
                             <div
                               aria-label={`${slot.label}. ${slot.description}. ${slotStatusText}`}
                               aria-describedby="builder-workbench-help builder-workbench-status"
-                              aria-disabled={!selectedNodeId && !node ? true : undefined}
-                              aria-keyshortcuts="Enter Space Delete Backspace"
                             className={cx(
                               "builder-slot",
                               selectedNode && "is-armed",
@@ -385,17 +356,17 @@ export function BuilderStudio({
                               }
                             }}
                             onKeyDown={(event) => handleSlotKeyDown(event, slot.id)}
-                            role="button"
+                            role="group"
                             style={{
                               left: slotPosition?.leftPercent,
                               top: slotPosition?.topPercent,
                             }}
-                            tabIndex={0}
                           >
                             <span className="eyebrow">{slot.label}</span>
                             <strong>{slot.description}</strong>
                             {node ? (
                               <button
+                                aria-keyshortcuts="Delete Backspace"
                                 className="builder-node placed"
                                 onClick={(event) => {
                                   event.stopPropagation();
@@ -405,12 +376,25 @@ export function BuilderStudio({
                                 type="button"
                               >
                                 {node.label}
+                                <span className="sr-only">{`: remove from ${slot.label}`}</span>
                               </button>
-                            ) : selectedNode ? (
-                              <p className="muted">Tap to place {selectedNode.label}</p>
-                            ) : (
-                              <p className="muted">Drop a concept here</p>
-                            )}
+                            ) : null}
+                            {!node || selectedNode ? (
+                              <button
+                                aria-disabled={selectedNode ? undefined : true}
+                                className="secondary-button builder-slot-place"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  placeSelectedNode(slot.id);
+                                }}
+                                type="button"
+                              >
+                                Place here
+                                <span className="sr-only">
+                                  {selectedNode ? `: ${selectedNode.label} in ${slot.label}` : `: ${slot.label}`}
+                                </span>
+                              </button>
+                            ) : null}
                           </div>
                         );
                       })}
@@ -537,12 +521,13 @@ export function BuilderStudio({
             </div>
           </div>
           <div className="builder-badge-row">
+            {profileQuery.isLoading ? <ListPlaceholder label="Loading badges..." /> : null}
             {(profileQuery.data?.badges ?? []).map((badge) => (
               <span className="status-pill completed" key={badge}>
                 {badge}
               </span>
             ))}
-            {!profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
+            {!profileQuery.isLoading && !profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
           </div>
         </section>
 
@@ -558,6 +543,7 @@ export function BuilderStudio({
             fictional personas used for seeded examples.
           </p>
           <div className="stack">
+            {feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}
             {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
               <article className="citation-card" key={item.id}>
                 <strong>{item.scenario_title}</strong>
@@ -568,7 +554,7 @@ export function BuilderStudio({
                 <p>{item.caption}</p>
               </article>
             ))}
-            {!feedQuery.data?.length ? (
+            {!feedQuery.isLoading && !feedQuery.data?.length ? (
               <article className="empty-state-card">
                 <strong>No shared maps yet</strong>
                 <p className="muted">
@@ -588,6 +574,69 @@ export function BuilderStudio({
           </div>
         </section>
       </div>
+    </>
+  );
+}
+
+type BuilderMetricsProps = {
+  initialScenarios?: BuilderScenario[];
+  initialProfile?: BuilderProfile | null;
+};
+
+// L81-2: the hero's cards. They stream in apart from the studio, inside the page's own Suspense boundary, and read the
+// studio's own queries, so a scored or shared map updates them as it did when the studio rendered them.
+export function BuilderMetrics({ initialScenarios = [], initialProfile = null }: BuilderMetricsProps) {
+  const profileQuery = useQuery({
+    queryKey: ["builder-profile"],
+    queryFn: fetchBuilderProfile,
+    initialData: initialProfile ?? undefined,
+  });
+  const scenariosQuery = useQuery({
+    queryKey: ["builder-scenarios"],
+    queryFn: fetchBuilderScenarios,
+    initialData: initialScenarios,
+  });
+  const profile = profileQuery.data;
+  return (
+    <BuilderMetricGrid
+      percent={profile?.completion_percent ?? 0}
+      points={profile?.total_points ?? 0}
+      solved={profile?.completed_scenarios ?? 0}
+      streak={profile?.current_streak ?? 0}
+      total={scenariosQuery.data?.length || 0}
+    />
+  );
+}
+
+type BuilderMetricGridProps = {
+  points?: ReactNode;
+  streak?: ReactNode;
+  percent?: ReactNode;
+  solved?: ReactNode;
+  total?: ReactNode;
+};
+
+// The hero's three cards. Without values they are the page's placeholder: the same cards, "–" for each figure.
+export function BuilderMetricGrid({ points = "–", streak = "–", percent = "–", solved = "–", total = "–" }: BuilderMetricGridProps) {
+  return (
+    <div className="builder-metric-grid">
+      <article className="metric-card">
+        <span className="eyebrow">Total points</span>
+        <strong>{points}</strong>
+        <p>myCred-style progression without leaving the learning flow.</p>
+      </article>
+      <article className="metric-card">
+        <span className="eyebrow">Current streak</span>
+        <strong>{streak}</strong>
+        <p>Consecutive completed circuits before the first miss.</p>
+      </article>
+      <article className="metric-card">
+        <span className="eyebrow">Course builder progress</span>
+        <strong>{percent}%</strong>
+        <p>
+          {solved} of {total} scenarios fully solved.
+        </p>
+      </article>
     </div>
   );
 }

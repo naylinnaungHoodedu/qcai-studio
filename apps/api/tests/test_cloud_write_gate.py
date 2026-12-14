@@ -17,8 +17,8 @@ at all. The rule reads each script's syntax tree (never runs it) and sorts every
   restore_drill.run_pg_tool. A script that makes one is execute-capable even with no process API of its own, and the
   argv is followed into the helper, so a write it passes outside --execute fails (unless the helper itself holds the
   guard). A reference to such a helper that is not a call (passed or bound as a value) is an unreadable argv: a write.
-- Plan-only, named here: rollback_by_digest.py, monitoring_config.py, synthetic_probe.py, and stage_assets.py (owned by
-  slice 11-D; absent allowed until then). Write verbs may appear as printed text (the --plan output E2, E19 and E21
+- Plan-only, named here: rollback_by_digest.py, monitoring_config.py, synthetic_probe.py, and stage_assets.py (slice
+  11-D). Write verbs may appear as printed text (the --plan output E2, E19 and E21
   require), but the script, and every module of this repository it imports (scripts/ siblings and the app package,
   followed transitively), imports no process module and uses no os process call.
 - The restore drill: restore_drill.py may start a process only with an argv[0] that resolves to the literal "pg_dump" or
@@ -44,7 +44,6 @@ SCRIPTS_ROOT = REPO_ROOT / "scripts"
 APP_PARENT = REPO_ROOT / "apps" / "api"
 
 PLAN_ONLY = ("rollback_by_digest.py", "monitoring_config.py", "synthetic_probe.py", "stage_assets.py")
-ABSENT_ALLOWED = {"stage_assets.py": "slice 11-D"}
 RESTORE_DRILL = "restore_drill.py"
 PG_TOOLS = frozenset({"pg_dump", "pg_restore"})
 CLOUD_CLIS = frozenset({"gcloud", "gsutil"})
@@ -676,13 +675,12 @@ def test_every_cloud_write_verb_sits_behind_execute():
 def test_plan_only_scripts_call_no_process_api():
     scripts = _real_scripts()
     for name in PLAN_ONLY:
-        if name in ABSENT_ALLOWED and name not in scripts:
-            continue  # owned by slice 11-D: absent allowed until then
         assert name in scripts, name
         assert imported_process_uses(name, scripts[name], path=SCRIPTS_ROOT / name) == [], name
     # Printed write verbs are allowed in this class, and the plans really print them.
     assert any(command.startswith("gcloud alpha monitoring policies create") for command in text_write_commands(scripts["monitoring_config.py"]))
     assert any(command.startswith("gcloud run services update-traffic") for command in text_write_commands(scripts["rollback_by_digest.py"]))
+    assert {"gcloud storage cp", "gcloud storage rm"} <= set(text_write_commands(scripts["stage_assets.py"]))
     # The import walk reaches the app package monitoring_config imports, and through it more modules.
     walked = imported_process_uses("monitoring_config.py", scripts["monitoring_config.py"], {"app.core.log_events": "import subprocess\n"})
     assert walked == ["app.core.log_events:1: imports subprocess"]

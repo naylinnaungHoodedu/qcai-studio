@@ -10,7 +10,8 @@ Canonical text "sections-v1":
 - a document is parse_docx_sections joined as heading + "\\n\\n" + body, sections separated by "\\n\\n\\n";
 - the authored item is the lessons of MODULE_BLUEPRINTS in order, each heading the lesson title and each body the
   authored lesson text exactly as Phase 1 indexed it.
-Spans are the RecursiveCharacterTextSplitter chunks of each body, located with LangChain's add_start_index rule.
+Spans are the RecursiveCharacterTextSplitter chunks of each body, located with LangChain's add_start_index rule; the
+splitter is app.services.text_splitter, langchain-text-splitters 1.1.2's code vendored (P2-12-D-46).
 Span text lives in memory only; the database holds identity and hashes, never text.
 """
 
@@ -24,11 +25,11 @@ from pathlib import Path
 import threading
 from typing import Any, Literal
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
 from app.core.config import Settings
 from app.core.config_package import ConfigPackage, canonical_json, canonical_sha256, get_config_package
+from app.services import text_splitter
 from app.services.docx_parser import SectionRecord, parse_docx_sections
+from app.services.text_splitter import RecursiveCharacterTextSplitter
 from app.services.text_utils import truncate_display_excerpt
 
 SPAN_SCHEME = "span-v2"
@@ -43,29 +44,32 @@ class SpanBuildError(RuntimeError):
     """The canonical text or its spans cannot be built deterministically (a new span scheme would be needed)."""
 
 
-_CHECKED_VERSIONS: set[tuple[str, str]] = set()
+_CHECKED_VERSIONS: set[tuple[str, ...]] = set()
 _CHECK_LOCK = threading.Lock()
 
 
 def check_library_versions(package: ConfigPackage, *, force: bool = False) -> None:
-    """The splitter and parser must be the versions the span scheme was defined with (spec 3.2, [R7]).
+    """The splitter and parser must be the ones the span scheme was defined with (spec 3.2, [R7]).
 
-    Read through importlib.metadata: langchain_text_splitters.__version__ is None in 1.1.2. Checked lazily, on
-    the first build in a process, never at import.
+    The splitter is the vendored copy of langchain-text-splitters 1.1.2's RecursiveCharacterTextSplitter
+    (app.services.text_splitter, P2-12-D-46): the package's (library, version, class) must be the release it reproduces.
+    The parser's version is read through importlib.metadata. Checked lazily, on the first build in a process, never at
+    import.
     """
-    key = (str(package.splitter.get("version")), str(package.parser.get("version")))
+    splitter = tuple(str(package.splitter.get(key)) for key in ("library", "version", "class"))
+    parser_version = str(package.parser.get("version"))
+    key = (*splitter, parser_version)
     with _CHECK_LOCK:
         if key in _CHECKED_VERSIONS and not force:
             return
-        installed = {
-            "langchain-text-splitters": importlib.metadata.version("langchain-text-splitters"),
-            "python-docx": importlib.metadata.version("python-docx"),
-        }
-        expected = {"langchain-text-splitters": key[0], "python-docx": key[1]}
-        mismatched = {name: (installed[name], expected[name]) for name in expected if installed[name] != expected[name]}
-        if mismatched:
-            details = ", ".join(f"{name} {have} installed, package pins {want}" for name, (have, want) in mismatched.items())
-            raise SpanBuildError(f"Span scheme {SPAN_SCHEME} needs its pinned libraries: {details}")
+        problems = []
+        if splitter != text_splitter.UPSTREAM:
+            problems.append(f"the splitter reproduces {' '.join(text_splitter.UPSTREAM)}, package pins {' '.join(splitter)}")
+        installed = importlib.metadata.version("python-docx")
+        if installed != parser_version:
+            problems.append(f"python-docx {installed} installed, package pins {parser_version}")
+        if problems:
+            raise SpanBuildError(f"Span scheme {SPAN_SCHEME} needs its pinned libraries: {', '.join(problems)}")
         _CHECKED_VERSIONS.add(key)
 
 

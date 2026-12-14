@@ -1,0 +1,230 @@
+{
+  "description": "Slice 11-D's changed files (build plan C11): each path of git diff --name-only origin/main...HEAD at the records commit, that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list or the SC-11D row of docs/architecture/phase11-implementation-spec.md section 7 that admits it. A dated record of slice 11-D; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
+  "slice": "11-D",
+  "base": "739bf96",
+  "merge_comparison_base": "8c5ffa9",
+  "branch": "phase11/11-D-media-releases",
+  "recorded": "2026-12-06",
+  "files": [
+    {
+      "path": ".dockerignore",
+      "source": "design list"
+    },
+    {
+      "path": ".gcloudignore",
+      "source": "design list"
+    },
+    {
+      "path": ".github/workflows/synthetic-probe.yml",
+      "source": "SC-11D-31"
+    },
+    {
+      "path": "README.md",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/app/api/routes/assets.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/config.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/corpus_governance.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/app/core/log_events.py",
+      "source": "SC-11D-16"
+    },
+    {
+      "path": "apps/api/app/core/media_store.py",
+      "source": "SC-11D-11"
+    },
+    {
+      "path": "apps/api/app/core/withdrawals.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/app/main.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/data/phase8_shared_baseline_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/data/scan_boundary_corpus_v1.tsv",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_boundary_scan.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_cloud_write_gate.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_corpus_catalogue.py",
+      "source": "SC-11D-26"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_artifacts.py",
+      "source": "design list"
+    },
+    {
+      "path": "apps/api/tests/test_deployment_pipeline.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_content_fidelity.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_media_delivery.py",
+      "source": "SC-11D-17"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_media_docs.py",
+      "source": "SC-11D-17"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_operations_docs.py",
+      "source": "SC-11D-7"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_releases.py",
+      "source": "SC-11D-17"
+    },
+    {
+      "path": "apps/api/tests/test_phase11_settings.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_phase2_acceptance.py",
+      "source": "SC-11D-7"
+    },
+    {
+      "path": "apps/api/tests/test_phase4_acceptance.py",
+      "source": "SC-11D-7"
+    },
+    {
+      "path": "apps/api/tests/test_rollback_by_digest.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "apps/api/tests/test_synthetic_probe.py",
+      "source": "SC-11D-31"
+    },
+    {
+      "path": "apps/api/tests/test_video_serving.py",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "corpus/public/withdrawals.json",
+      "source": "design list"
+    },
+    {
+      "path": "docs/adr/ADR-013-media-delivery.md",
+      "source": "design list"
+    },
+    {
+      "path": "docs/architecture/phase11-implementation-spec.md",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/architecture/phase11d_changed_files.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase3/three_plan_replay_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase4/v1_fixture_report_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase5/v2_fixture_report_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase6/v3_residual_report_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase7/golden_run_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase8/invariance_harness_report_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/evaluation/phase9/ranking_replay_v1.json",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "docs/operations/video-serving.md",
+      "source": "SC-11D-3"
+    },
+    {
+      "path": "docs/testing/test-strategy.md",
+      "source": "SC-11D-18"
+    },
+    {
+      "path": "infra/cloudrun/deployment.md",
+      "source": "SC-11D-3"
+    },
+    {
+      "path": "infra/cloudrun/observability.md",
+      "source": "SC-11D-23"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/asset-store-hash-mismatch.md",
+      "source": "SC-11D-16"
+    },
+    {
+      "path": "infra/cloudrun/runbooks/asset-store-withdrawn-approved.md",
+      "source": "SC-11D-16"
+    },
+    {
+      "path": "infra/monitoring/alerts/events.json",
+      "source": "SC-11D-16"
+    },
+    {
+      "path": "infra/monitoring/metrics/events.json",
+      "source": "SC-11D-16"
+    },
+    {
+      "path": "scripts/check_asset_store.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/rollback_by_digest.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/scan_boundary.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/stage_assets.py",
+      "source": "design list"
+    },
+    {
+      "path": "scripts/synthetic_probe.py",
+      "source": "SC-11D-31"
+    },
+    {
+      "path": "scripts/validate_corpus.py",
+      "source": "SC-11D-28"
+    },
+    {
+      "path": "tools/package_release.py",
+      "source": "design list"
+    }
+  ]
+}

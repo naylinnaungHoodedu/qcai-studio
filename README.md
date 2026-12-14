@@ -8,7 +8,7 @@ The CS595 implementation plan is maintained in [`docs/CS595_REPOSITORY_TRANSFORM
 
 - `corpus/public/manifest.json` is the public-service allowlist, and the served catalogue is exactly what it approves (Decision P1-D-07, D-31): a non-development deployment serves no file, excerpt, chapter or listing from an unapproved asset, and an empty manifest serves none. A missing or invalid manifest stops start-up. Restricted evaluation material belongs outside this repository under the `corpus/private/README.md` policy.
 - `lqs/` and `evaluation/` contain the public schema/rubric/harness only. `python scripts/validate_lqs.py --allow-draft` validates the pre-freeze instrument; removing that flag is the 120-200 item freeze gate.
-- `python scripts/validate_corpus.py --check-public-assets` runs in CI: every approved item needs exactly one reviewed row in `corpus/license-register.csv` (library confirmation, reviewer and date; `asset_filenames` separated by `;`). `tools/package_release.py` also runs it, and refuses to package while any curated asset is unapproved.
+- `python scripts/validate_corpus.py --check-public-assets` runs in CI: every approved item needs exactly one reviewed row in `corpus/license-register.csv` (library confirmation, reviewer and date; `asset_filenames` separated by `;`). `tools/package_release.py` runs it as a precondition before it packages anything; a code-only release ships no media, so it needs no media approval.
 - The persistent Tutor records thread, resolved query, retrieval mode, claim/span bindings, abstention decision, corpus version, and policy version. The Learner Record uses idempotent logical-clock operations rather than last-write-wins for learning progress.
 
 ## Challenge Submission
@@ -129,16 +129,15 @@ Important LFS note:
 - ZIP downloads from GitHub do not hydrate LFS-managed MP4 payloads.
 - If a clone was created before Git LFS was installed, run `git lfs install` and then `git lfs pull` from the repository root.
 - Use `git lfs ls-files` to confirm the curated MP4 assets were actually hydrated.
-- Run `python tools/package_release.py` to regenerate the hydrated split release bundle and checksums from a fully hydrated clone.
-- Local hydrated release artifacts are expected under `dist/release/`:
-  - `dist/release/qcai-studio-v1.0.0-part1-app-docs-media.zip`
-  - `dist/release/qcai-studio-v1.0.0-part2-hydrated-media.zip`
-  - `dist/release/RELEASE_NOTES_v1.0.0.md`
+- Releases are code only: media are not released. Approved videos are served from the private media store, and a clone hydrates its own MP4 payloads with Git LFS as above.
+- Run `python tools/package_release.py --tag vX.Y.Z` (or build from a tag ref in CI) to package the committed tree: the tracked files under the release allow-list (`apps/`, `scripts/`, `tools/`, `docs/`, `infra/`, `evaluation/`, `seeds/`, `corpus/public/`, `transcripts/`, `corpus/license-register.csv`, `README.md`, `LICENSE`, `.dockerignore`, `.gcloudignore`, `docker-compose.yml`). `--check --commit <sha>` builds the same bundle as `ci-<sha>` for pull-request CI, never a release.
+- Release outputs under `dist/release/` (`<tag>` is the release tag):
+  - `dist/release/qcai-studio-<tag>-code.zip`
+  - `dist/release/qcai-studio-<tag>-code.cdx.json` (CycloneDX 1.5 SBOM, one file component per member with its SHA-256)
+  - `dist/release/qcai-studio-<tag>-provenance.intoto.json` (in-toto statement with SLSA provenance; unsigned)
+  - `dist/release/RELEASE_NOTES_<tag>.md`
   - `dist/release/SHA256SUMS.txt`
-- Release `v1.0.0` publishes split hydrated bundles because the curated source set is about `3.10 GB`: `qcai-studio-v1.0.0-part1-app-docs-media.zip` and `qcai-studio-v1.0.0-part2-hydrated-media.zip`.
-- Extract part 1 first, then extract part 2 into the same folder so the six remaining MP4 payloads merge into the runnable tree.
 - Verify the release assets with `SHA256SUMS.txt` before distributing or mirroring them.
-- Release notes and split-bundle assets are intended to live at `https://github.com/naylinnaungHoodedu/qcai-studio/releases/tag/v1.0.0`.
 
 ### Docker Compose
 
@@ -177,7 +176,7 @@ docker build -t qcai-frontend apps/frontend
 - Learner progress is now aggregated through `/content/progress` and surfaced on the homepage and dashboard.
 - Auth defaults to demo learner headers for local development, while the API surface is prepared for Auth0-backed JWT validation in deployed environments.
 - The current production-oriented container and infrastructure scaffolding now includes non-root runtime containers, SHA-tagged Cloud Build outputs, Kubernetes startup/readiness/liveness probes, resource requests and limits, and PodDisruptionBudgets for the API and frontend.
-- `python tools/package_release.py` validates hydrated media, creates the split `v1.0.0` ZIP bundles under `dist/release/`, emits `SHA256SUMS.txt`, and writes release notes that describe extraction order and seeded-demo labeling.
+- `python tools/package_release.py` checks the corpus register, builds the code-only bundle (no media) of the committed tree under `dist/release/` with its CycloneDX SBOM and unsigned in-toto provenance statement, refuses any media file, unresolved import or boundary-scan finding, emits `SHA256SUMS.txt`, and writes release notes that describe the assets and the seeded-demo labeling.
 
 ## Public operations still owned outside the repo
 

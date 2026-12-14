@@ -37,7 +37,8 @@ export const RETENTION_SCHEDULE = [
   },
   {
     dataClass: "Public web-vitals telemetry",
-    personalData: "Page path, metric name, metric value, connection type, and browser user-agent string.",
+    personalData:
+      "The page's route template (such as /lessons/[slug], never the address you visited), the metric's name, value, change and rating, the site build it was measured on, whether the screen was phone or desktop width, how the page was opened, the connection type, and a random id for the measurement.",
     retention: "30 days.",
     trigger: "Automatic retention cleanup removes older browser-performance samples.",
   },

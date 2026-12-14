@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app.core.config import Settings
+from app.core.withdrawals import EMPTY_FILE_TEXT
 from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -243,9 +244,49 @@ def test_the_record_reads_ready_and_names_each_failed_check(ready, problem):
     entry = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, ready)
 
     assert entry["problems"] == [problem]
-    # The frontend's /ready has no commit: status alone is checked, and its versions are what it reports.
+    # A frontend image built before DI-421 has no /ready commit: status alone is checked, and its versions are what it
+    # reports.
     frontend = _entry(_service(latest=False), _revision(), {"commit": COMMIT}, {"status": "ready", "api_origin": "https://api.qantumlearn.academy", "api_status": "ready"})
     assert frontend["problems"] == [] and frontend["ready"] == {"status": "ready", "api_status": "ready"}
+
+
+def test_a_frontend_ready_commit_is_kept_and_compared_since_di_421(monkeypatch, tmp_path):
+    # DI-421 (PD-252): the frontend's /ready reports the image's own commit (GIT_SHA). The record keeps it with the
+    # frontend's status and api_status, and compares it with the release's commit as it compares the API's, so a frontend
+    # /ready that names another commit (the API's, in a mixed release) is a failed check. The entry is the frontend's own
+    # (service qcai-frontend, its public host), never an API entry carrying a frontend body (the DI-421 review's T1).
+    body = {"status": "ready", "commit": COMMIT, "api_origin": "https://api.qantumlearn.academy", "api_status": "ready"}
+    revisions = {"qcai-api-00037-abc": _revision()}
+    frontend = record.service_entry("qcai-frontend", "https://qantumlearn.academy", _service(latest=False), revisions,
+                                    {"commit": COMMIT}, COMMIT, body)
+    assert frontend["problems"] == [] and frontend["ready"] == {"status": "ready", "commit": COMMIT, "api_status": "ready"}
+    mixed = record.service_entry("qcai-frontend", "https://qantumlearn.academy", _service(latest=False), revisions,
+                                 {"commit": COMMIT}, COMMIT, {**body, "commit": OTHER_COMMIT})
+    assert mixed["problems"] == [f"/ready reports commit '{OTHER_COMMIT}', expected {COMMIT}"]
+    # End to end: deployment_record.main writes the frontend's record with its /ready commit, and the synthetic probe,
+    # reading that record, checks the frontend's /ready commit from then on (synthetic_probe.ready_commit_recorded).
+    spec = importlib.util.spec_from_file_location("di421_synthetic_probe", REPO_ROOT / "scripts" / "synthetic_probe.py")
+    probe = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "di421_synthetic_probe", probe)
+    spec.loader.exec_module(probe)
+    monkeypatch.setattr(record, "describe_service", lambda name, project, region: _service(latest=False))
+    monkeypatch.setattr(record, "describe_revision", lambda name, project, region: _revision())
+    monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok", "commit": COMMIT})
+    supply_chain = [*_supply_chain_arguments(tmp_path / "inputs", [_bound_result()], sbom=False),
+                    "--sbom-digest", f"qcai-frontend={SBOM_DIGEST}", "--sbom-ci-run", SBOM_CI_RUN]
+    for name, ready, problems in (("kept", body, []),
+                                  ("mixed", {**body, "commit": OTHER_COMMIT}, mixed["problems"])):
+        monkeypatch.setattr(record, "fetch_ready", lambda url, ready=ready: ready)
+        written = tmp_path / name
+        written.mkdir()
+        code = record.main(["--commit", COMMIT, "--service", "qcai-frontend=https://qantumlearn.academy",
+                            "--backup-id", "1764000000000", *supply_chain, "--write", str(written)])
+        (path,) = written.glob("*.json")
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        (entry,) = saved["services"]
+        assert (entry["service"], entry["ready"]["commit"], entry["problems"]) == ("qcai-frontend", ready["commit"], problems)
+        assert code == (0 if not problems else 1) and saved["ok"] is (not problems), name
+        assert probe.ready_commit_recorded(written, "qcai-frontend") is True, name
 
 
 def test_fetch_ready_keeps_a_503_body(monkeypatch):
@@ -2240,7 +2281,11 @@ def test_rollback_refuses_the_stock_api_revision_across_the_slice_a_cutover(monk
     directory.mkdir()
     for name, entry in history:
         (directory / name).write_text(json.dumps(entry), encoding="utf-8")
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    # Slice 11-D (R79-01, SC-11D-32): the planner reads --manifest through corpus governance, so it is given a governed
+    # manifest, the committed one; the paid-request refusal comes before any corpus_version comparison.
+    (tmp_path / "manifest.json").write_bytes((REPO_ROOT / "corpus" / "public" / "manifest.json").read_bytes())
+    # Slice 11-D: a qcai-api plan needs the withdrawals list (an empty one here), never a missing file.
+    (tmp_path / "withdrawals.json").write_text(EMPTY_FILE_TEXT, encoding="utf-8")
     common = ["--records", str(directory), "--withdrawals", str(tmp_path / "withdrawals.json")]
     code = rollback.main(["--service", "qcai-api", "--manifest", str(tmp_path / "manifest.json"), *common])
     out, err = capsys.readouterr()

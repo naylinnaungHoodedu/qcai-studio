@@ -9,6 +9,12 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
 };
 
+// The commit this frontend image was built from (Dockerfile ARG GIT_SHA), read as /health reads it, never taken from
+// the API's /ready payload: in a mixed release the frontend and the API serve different commits (DI-421, PD-252).
+function frontendCommit(): string {
+  return process.env.GIT_SHA ?? "unknown";
+}
+
 function resolveApiBaseUrl(): string | null {
   return process.env.API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL || null;
 }
@@ -99,6 +105,7 @@ async function buildReadinessResponse() {
     return NextResponse.json(
       {
         status: "degraded",
+        commit: frontendCommit(),
         detail: "API base URL is not configured.",
       },
       {
@@ -114,6 +121,7 @@ async function buildReadinessResponse() {
       return NextResponse.json(
         {
           status: "degraded",
+          commit: frontendCommit(),
           detail,
           api_origin: apiOrigin,
           api_status: payload?.status ?? "unavailable",
@@ -128,6 +136,7 @@ async function buildReadinessResponse() {
     return NextResponse.json(
       {
         status: "ready",
+        commit: frontendCommit(),
         api_origin: apiOrigin,
         api_status: payload?.status ?? "ready",
       },
@@ -139,6 +148,7 @@ async function buildReadinessResponse() {
     return NextResponse.json(
       {
         status: "degraded",
+        commit: frontendCommit(),
         detail: "API base URL is invalid.",
       },
       {

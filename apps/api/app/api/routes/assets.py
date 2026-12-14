@@ -78,14 +78,18 @@ ResolvedAsset = tuple[Path, str, int | None]
 
 def _resolve_from_media_store(name: str, settings: Settings) -> ResolvedAsset:
     """ASSET_SOURCE=mount (V-1, P2-12-D-15): an approved, present video from the media store; SOURCE_ASSETS_ROOT is never
-    consulted. An unapproved item (V06 included) is the same 404 as under checkout; a missing object is "not found"."""
-    from app.core.media_store import get_media_store
+    consulted. An unapproved item (V06 included) is the same 404 as under checkout; a missing object is "not found".
+    MEDIA_VERIFY=sha256 (PD-114): an object not yet hashed is 503 with Retry-After, and a mismatched one is "not found"
+    (SC-11D-11); under size the store answers "present" and this is V-1's path."""
+    from app.core.media_store import MISMATCHED, UNVERIFIED, get_media_store
 
     get_corpus_registry(settings).require_public_asset(name)
     store = get_media_store(settings)
-    media = store.lookup(name)
-    if media is None:
+    media, state = store.serve_state(name)
+    if media is None or state == MISMATCHED:
         raise HTTPException(status_code=404, detail="Source asset not found.")
+    if state == UNVERIFIED:
+        raise HTTPException(status_code=503, detail="Source asset is being verified.", headers={"Retry-After": "30"})
     try:
         assert_public_plane_path(media.path, store.root)
     except PrivatePlaneAccessError:

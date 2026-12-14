@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { AccountConsole } from "@/components/account-console";
+import { ListPlaceholder } from "@/components/page-state";
 import { isAuth0Configured } from "@/lib/auth";
 import { fetchMe } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
@@ -34,11 +36,41 @@ function describeAuthState(status: string | null): string | null {
   return null;
 }
 
-export default async function AccountPage({ searchParams }: AccountPageProps) {
+// L81-2: the page component does not wait for the API, so a hard load paints the safety section, its LCP element, from
+// the shell. The console needs the session (the API) and the sign-in status (the query string): it streams in inside its
+// own Suspense boundary, in place of a placeholder of its two panels. Nothing of the page follows it.
+async function AccountConsoleData({ searchParams }: AccountPageProps) {
   const { auth } = await searchParams;
   const statusMessage = describeAuthState(auth ?? null);
   const user = await fetchMe().catch(() => null);
+  return <AccountConsole auth0Configured={isAuth0Configured()} initialUser={user} statusMessage={statusMessage} />;
+}
 
+function AccountConsoleFallback() {
+  return (
+    <div className="two-column-grid account-grid">
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">Current session</p>
+            <h2>Identity and controls</h2>
+          </div>
+        </div>
+        <ListPlaceholder label="Loading the current session..." />
+      </section>
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">Account system</p>
+          </div>
+        </div>
+        <ListPlaceholder label="Loading the account options..." />
+      </section>
+    </div>
+  );
+}
+
+export default function AccountPage({ searchParams }: AccountPageProps) {
   return (
     <div className="page-stack">
       <section className="section-block">
@@ -78,7 +110,9 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
         </div>
       </section>
 
-      <AccountConsole auth0Configured={isAuth0Configured()} initialUser={user} statusMessage={statusMessage} />
+      <Suspense fallback={<AccountConsoleFallback />}>
+        <AccountConsoleData searchParams={searchParams} />
+      </Suspense>
     </div>
   );
 }

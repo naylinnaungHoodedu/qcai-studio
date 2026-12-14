@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "about": "Advisories the pip-audit steps of api-and-evaluation ignore. Each entry names one advisory of one pinned package version with no fixed release, why no API path reaches the affected code, and the guard that keeps that true. scripts/check_audit_exceptions.py --check fails when an entry expires (\"expires\" is exclusive: the grant ends at 00:00 UTC on that date), when its package is no longer pinned at its version in apps/api/requirements.lock, when an entry outlives its maximum window, when the reachability record stops forbidding the package itself, when a forbidden import appears, or when the --ignore-vuln flags in .github/workflows/ci.yml differ from the entries. An exception is recorded only by a dated, owner-approved decision, and renewed only by a new one, never by editing the expiry alone. The list is empty: P2-12-D-46's exception for four orjson 3.13.0 advisories (PYSEC-2026-4403 to PYSEC-2026-4406, recorded 2026-12-10, expiring 2026-12-24) ended before its expiry, when orjson left the API's runtime tree (docs/security/advisory-exceptions.md).",
+  "max_window_days": 14,
+  "exceptions": [],
+  "reachability": {}
+}

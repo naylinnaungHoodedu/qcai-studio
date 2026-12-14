@@ -19,6 +19,9 @@ size and a hydrated video by size only, for quick in-suite runs; CI runs the ful
 storage "media-store": never in the repository) is checked against corpus/public/media_provenance.json, the
 committed record of its sha256, size and duration, and every repository entry of that file must name its item's
 sha256.
+
+Every run reads corpus/public/withdrawals.json first (PD-117): a missing or malformed list fails the run, and
+--check-public-assets fails while the manifest approves an item the list names by its id or its sha256.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from app.core.config_package import get_config_package  # noqa: E402
 from app.core.corpus_governance import (  # noqa: E402
     CorpusGovernanceError,
     CorpusRegistry,
+    current_withdrawals,
     load_license_register,
     p1_floor_recall_stop,
     review_problems,
@@ -252,6 +256,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--register", type=Path, default=DEFAULT_REGISTER, help="the license register CSV")
     args = parser.parse_args(argv)
     settings = Settings(environment="production", enforce_corpus_governance=True)
+    try:
+        current_withdrawals()
+    except CorpusGovernanceError as exc:
+        print(f"Cannot check the corpus without its withdrawals list (PD-117): {exc}", file=sys.stderr)
+        return 1
     try:
         registry = CorpusRegistry(settings)
     except CorpusGovernanceError as exc:

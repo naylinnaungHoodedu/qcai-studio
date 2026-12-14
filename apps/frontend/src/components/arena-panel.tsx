@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { ListPlaceholder } from "@/components/page-state";
 import { fetchArenaLeaderboard, fetchArenaStatus, fetchOwnArenaProfile, requestArenaTicket } from "@/lib/api";
 import { isSeededAuditFixtureUserId, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ArenaLeaderboardEntry, ArenaProfile, ArenaStatus } from "@/lib/types";
@@ -248,6 +249,16 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
         return;
       }
       if (message.type === "queue_status") {
+        // Also after a ranked match that ended before it reached both players: the server voids it and queues the
+        // learner again, so the abandoned match's challenge, clock, round and band go too.
+        setChallenge(null);
+        setRoundResult(null);
+        setPlayers([]);
+        setRoundStartedAt(null);
+        setRoundDurationSeconds(0);
+        setPendingAnswer("");
+        setRoundNumber(0);
+        setDifficultyBand(1);
         setConnectionState("queued");
         const position = message.position ? ` Queue position ${message.position as number}.` : "";
         setStatusMessage(`${(message.message as string) ?? "Waiting for the next challenger."}${position}`);
@@ -543,6 +554,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
               labeled seeded leaderboard entries.
             </p>
             <div className="stack">
+              {leaderboardQuery.isLoading ? <ListPlaceholder label="Loading the leaderboard..." /> : null}
               {sortedLeaderboard.map((entry: ArenaLeaderboardEntry, index) => (
                 <article className="arena-leaderboard-row" key={entry.public_handle}>
                   <strong>
@@ -554,7 +566,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
                   </p>
                 </article>
               ))}
-              {!sortedLeaderboard.length ? (
+              {!leaderboardQuery.isLoading && !sortedLeaderboard.length ? (
                 <article className="empty-state-card">
                   <strong>No ranked results yet</strong>
                   <p className="muted">

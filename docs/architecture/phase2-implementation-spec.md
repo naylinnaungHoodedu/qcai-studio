@@ -81,7 +81,7 @@ The calibration script (4.21) is authoritative over all figures below.
 **Spans**
 - The 12 DOCX files give 265 sections and 1030 splitter chunks.
 - Every chunk is found at a deterministic offset with the LangChain `add_start_index` algorithm (1030/1030).
-- The working tree pins `langchain-text-splitters==1.1.2` and `python-docx==1.2.0`.
+- The working tree pins `langchain-text-splitters==1.1.2` and `python-docx==1.2.0`. (P2-12-D-46 later vendored the splitter as `services/text_splitter.py`, that release's code, and dropped the pin; `test_text_splitter.py` proves the chunks equal.)
 - **[R8]** The legacy build (requirements at `62239c5`) pinned `langchain-text-splitters==1.1.1`. Equality between legacy chunk text and new span text has therefore not been proven for the 2026-04-05 build. Any mismatch fails safe (`legacy_unresolved`), and the dry-run report shows the outcome.
 - `text_utils.py` is unchanged since `62239c5`. `docx_parser.py` gained only the `source_filename` field.
 - On 90 of 1071 spans, single and double `truncate_display_excerpt(…,320)` give different text. One display key is shared by 2 spans.
@@ -256,6 +256,7 @@ Each item gives the conflict and the resolution this spec implements. Every reso
     - The plan's baseline is "the pre-migration commit in the same CI run". CI checks out with `fetch-depth: 1`, so `a257dd11` is not available in the run.
     - **Resolution:** the baseline is a frozen verbatim copy of the `a257dd11` search, run in the same test and calibration run. A snapshot recorded from the unmodified code proves its fidelity (test 15).
     - **Phase 11 exception (SC-11B-4, slice 11-B).** The frozen copy reads its video chapters from `services/transcripts_legacy_curated.py` (`load_legacy_chapters`), the frozen move of the 65 curated outlines, instead of `services/transcripts.py`: one import, one call and one header sentence changed; the chapter data, the search and the snapshot are unchanged (`test_phase11_transcripts.py::test_the_frozen_search_differs_only_by_the_recorded_import_call_and_header`).
+    - **P2-12-D-46 exception.** The frozen copy takes `RecursiveCharacterTextSplitter` from `services/text_splitter.py`, the vendored copy of langchain-text-splitters 1.1.2, instead of the package: one import and one header sentence changed. The chunks are the package's (`test_text_splitter.py`), the search and the snapshot are unchanged, and the same byte test undoes both exceptions' edits.
 16. **AC-2-7 passage scans.**
     - These need salted fingerprints from the private plane (D-14 is open).
     - Public CI proves the path scans only, and its report says `passage_scan.status: "not_run"` and `ac_2_7.status: "partial"`. AC-2-7 is therefore **partially met (path half only)** and may not be cited as passed.
@@ -840,6 +841,8 @@ for chunk in splitter.split_text(body):
 - `importlib.metadata.version("python-docx")` against `span_identity.parser.version`.
 
 A mismatch raises `SpanBuildError`, because a new scheme version would be needed. Note that `langchain_text_splitters.__version__` is `None` in 1.1.2 and must not be used.
+
+**P2-12-D-46.** The splitter is vendored (`services/text_splitter.py`, langchain-text-splitters 1.1.2's code with its MIT notice), so the first check compares the package's `span_identity.splitter` library, version and class with the release the vendored module declares it reproduces (`text_splitter.UPSTREAM`); the parser check is unchanged, and so are the config packages and the span ids.
 
 ### 3.3 Content hash and span id
 - `content_hash = sha256(text[start:end].encode("utf-8")).hexdigest()`

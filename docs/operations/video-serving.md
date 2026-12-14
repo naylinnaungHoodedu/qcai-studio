@@ -1,6 +1,6 @@
 # Video serving (V-1)
 
-Owner decisions P2-12-D-14 (learner-facing use of the approved videos) and P2-12-D-15 (video serving built on `main` ahead of slice 11-D). Records: `BEP-2-12/00_meta/DECISIONS.md`. Slice 11-D later absorbs or supersedes this change.
+Owner decisions P2-12-D-14 (learner-facing use of the approved videos) and P2-12-D-15 (video serving built on `main` ahead of slice 11-D). Records: `BEP-2-12/00_meta/DECISIONS.md`. Slice 11-D (ADR-013) builds on it without replacing it: `MEDIA_VERIFY` (hashing before serving, off by default), the withdrawals list `corpus/public/withdrawals.json`, the bucket's retention rule and its check, and `/ready`'s `slis.asset_store`. Documents under mount stay refused (SC-11D-19).
 
 ## What is served
 
@@ -20,18 +20,21 @@ The videos are never in the image, the build context or any Git commit:
 
 The API reads every approved video from a private Cloud Storage bucket mounted read-only at `SOURCE_MEDIA_ROOT`. Each object is at `<SOURCE_MEDIA_ROOT>/media/sha256/<lowercase sha256>`; this content addressing is design E14a. `SOURCE_ASSETS_ROOT` is never read for a video.
 
-Start-up refuses in five cases:
+Start-up refuses in six cases:
 
 - the root is missing or is not a directory;
 - the manifest is not schema 2.0;
 - any document is approved;
 - an object's size differs from the manifest. This check runs whatever `MANIFEST_DRIFT_CHECK` says.
-- the settings combine mount with no absolute root, or with an ungoverned build.
+- the settings combine mount with no absolute root, or with an ungoverned build;
+- the withdrawals list is missing or is not the PD-116 shape. This one holds under checkout too (PD-117).
 
 A missing object is logged as `media.object_missing` and is not served. It shows on `/ready`:
 
 - `source_assets` drops below `source_assets_approved`;
-- `media_store.missing` counts it.
+- `media_store.missing` and `slis.asset_store.missing` count it.
+
+A withdrawn item (listed in `corpus/public/withdrawals.json` by its id or its sha256, PD-116) is never served, in either mode: its route answers 404 before any file is read, and it leaves the catalogue and the media store. `slis.asset_store.withdrawn` counts it. If the manifest still approves it, CI's governance check refuses that manifest, and a governed start-up logs `asset_store.withdrawn_approved` once (SEV-1, SC-11D-9). The withdrawal order (one pull request for the list, the manifest and the licence register, then the deploy, then the printed removal) is in `infra/cloudrun/deployment.md`.
 
 Range requests return 206 for one satisfiable byte range. Following RFC 9110, a Range header with a unit other than `bytes`, or with several ranges (never served as multipart), is ignored and the whole video is sent with 200; an unsatisfiable range answers 416 with `Content-Range: bytes */<size>`. A request re-checks the object's size and answers 503 if it changed after start-up (`assets.media_size_changed`).
 
@@ -48,9 +51,13 @@ This is the default and the rollback. Approved videos are served from the checko
 
 **A digest rollback of the API to a pre-V-1 image needs `ASSET_SOURCE=checkout` first** (V1-R3-01). A pre-V-1 image refuses `ASSET_SOURCE=mount` at start-up in every environment, and a digest deploy keeps the service's environment, so the order is: set `ASSET_SOURCE=checkout` (cloud write, D-05 approval), confirm `/ready` shows `asset_source` `checkout` and 0 against 14, and only then run the `scripts/rollback_by_digest.py` plan (it prints the reset as step 0). The other way round, the rollback revision never starts and V-1 keeps serving. Routing traffic by name to a pre-V-1 revision (`qcai-api-00047-lor`) needs no environment change: that revision keeps its own environment.
 
-### Integrity (deviation from E14, recorded)
+### Integrity (`MEDIA_VERIFY`, PD-114)
 
-No object is hashed at start-up or when it is served. A network mount cannot hash about 3.9 GB at every instance start, so a substituted object of the same size would not be caught by the app. The mitigations are:
+Under `MEDIA_VERIFY=size`, the default, no object is hashed when it is served, and at start-up only under `MANIFEST_DRIFT_CHECK=full` (every instance start then reads about 3.9 GB over the mount). With `fast`, a substituted object of the same size is not caught by the app: a deviation from E14c, recorded.
+
+Under `MEDIA_VERIFY=sha256` one background thread per instance hashes each present object once after start-up. An object is served only once its hash equals the manifest's; until then its route answers 503 with `Retry-After: 30`. A mismatched or unreadable object answers 404 and logs `asset_store.hash_mismatch` (SEV-1). Its limit (SC-11D-11): the object leaves service, not the catalogue built at start-up, so the lesson still lists it until the next start, which hashes it again. With `MANIFEST_DRIFT_CHECK=full` as well, each object is read twice per start. `sha256` stays off in production until its cost is measured and approved (DI-194).
+
+Under `size` the mitigations are:
 
 - objects are named by their hash;
 - write access to the bucket is meant to be held by the staging identity only. **Not verified for the deployed bucket:** the release record (`RELEASE_V1_2026-12-01.md`) records only the API service account's `roles/storage.objectViewer`, and no record names the bucket's write principals (project-level owner and editor roles normally carry storage write too). The owner records them from a cloud read of the bucket's IAM policy before this mitigation is relied on;
@@ -85,7 +92,7 @@ The label's fields come from `corpus/public/media_provenance.json` (schema 1.2),
 - **No empty captions track is rendered.** Under either policy, the page says that no transcript or caption track is available (over validated transcript excerpts it says that no caption track is available in the app); under `legacy` the note sits above the chapter outline (V1-R3-01).
 - **The 2026 video** is unbound: it has no state row, it is never listed or served, and a transcript file naming it is refused (DI-178).
 - **Open:** transcripts or author notes for the 14 videos (DI-174), ASR tooling (DI-175), the rights of derived transcripts (DI-176), W-2 captions (DI-177), and the policy and caption state production runs (DI-180).
-- **Out of scope:** SRT caption ingestion (W-2) and the slice 11-D generalisation.
+- **Out of scope:** SRT caption ingestion (W-2). Documents under mount are not served: start-up refuses an approved document there until a slice approves one and builds its lookup (SC-11D-19).
 
 ## Bindings
 
