@@ -1,0 +1,8 @@
+{
+  "schema": "qcai.accessibility.ci_record_source.v1",
+  "artifact": "browser-audit-record",
+  "run_id": "47748301669",
+  "run_attempt": 1,
+  "sha256": "eb82e03e49973214530cbc923a395e44dd1948642a8ed8fb570344379f08ac1c",
+  "source_digest": "9049882836d5408f8de32504308ea67246f04f06975fd726e65cd14340c7d467"
+}

@@ -388,6 +388,33 @@ def _phase11_map_problems(strategy: str, modules: set[str]) -> list[str]:
     return problems
 
 
+def _later_slice_additions(strategy: str) -> dict[str, list[str]]:
+    """The tests a later slice added to a module slice 11-A added, by module: the rows of each later slice's "Tests slice
+    11-x added to slice 11-A modules" table (slice 11-C, plan C5: `test_phase11_web_vitals.py`). Each slice lists its own."""
+    added: dict[str, list[str]] = {}
+    for block in re.findall(r"(?ms)^\*\*Tests slice 11-[B-F] added to slice 11-A modules\*\*.*?(?=\n\n\*\*|\n#{2,3} |\Z)", strategy):
+        for line in block.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+            if len(cells) == 3 and cells[0].isdigit():
+                added.setdefault(cells[1].split("`")[1], []).extend(re.findall(r"`(test_\w+)`", cells[2]))
+    return added
+
+
+def _slice_11a_module_problems(module: str, found: set[str], table: dict[str, tuple[int, list[str]]],
+                               later: dict[str, list[str]]) -> list[str]:
+    """One 11-A module against the 11-A "New tests" row: the row names, with its count, every test the module declares but
+    those a later slice's own table lists, and each of those is a test the module declares."""
+    problems = []
+    ghosts = sorted(set(later.get(module, [])) - found)
+    if ghosts:
+        problems.append(f"{module}: a later slice lists {ghosts}, which the module does not declare")
+    declared = sorted(found - set(later.get(module, [])))
+    count, named = table.get(module, (0, []))
+    if sorted(named) != declared or count != len(named):
+        problems.append(f"{module}: the 11-A row differs by {sorted(set(declared) ^ set(named))} (count {count})")
+    return problems
+
+
 def _new_tests_table(strategy: str) -> dict[str, tuple[int, list[str]]]:
     body = strategy.split("**New tests** (", 1)[1].split("\n\n", 2)[1]
     rows = {}
@@ -402,21 +429,27 @@ def test_the_strategy_maps_every_test_module_phase11_added_with_every_new_test()
     # The test strategy's Phase 11 map lists every test module Phase 11 has added, each with what it proves, and the
     # slice 11-A "New tests" table names every test function of each module slice 11-A added (all of them are new) with
     # its count; the stated total is the table's sum. Slice 11-A's new modules are the spec's SC-11A-22 row and the
-    # design list's test_cloud_write_gate.py.
+    # design list's test_cloud_write_gate.py. A test a later slice added to one of them is in that slice's own table, not
+    # 11-A's (slice 11-C, SC-11C-26), and every name there is a test of the module.
     strategy, spec = _read(TEST_STRATEGY), _read(PHASE11_SPEC)
     modules = _phase11_python_test_modules(strategy)
     slice_11a = set(re.findall(r"`(apps/api/tests/test_\w+\.py)`", _sc_rows(spec)["SC-11A-22"]))
     slice_11a.add("apps/api/tests/test_cloud_write_gate.py")
     assert len(slice_11a) == 17 and slice_11a <= modules, sorted(slice_11a ^ modules)
     assert _phase11_map_problems(strategy, modules) == []
-    table = _new_tests_table(strategy)
+    table, later = _new_tests_table(strategy), _later_slice_additions(strategy)
+    assert set(later) <= slice_11a, sorted(set(later) - slice_11a)
     for module in sorted(slice_11a):
         source = (REPO_ROOT / module).read_text(encoding="utf-8")
-        declared = sorted(set(re.findall(r"^(?:async )?def (test_\w+)\(", source, flags=re.MULTILINE)))
-        count, named = table.get(module, (0, []))
-        assert sorted(named) == declared and count == len(named), (module, sorted(set(declared) ^ set(named)))
+        found = set(re.findall(r"^(?:async )?def (test_\w+)\(", source, flags=re.MULTILINE))
+        assert _slice_11a_module_problems(module, found, table, later) == []
     total = re.search(r"^(\d+) new test functions in all", strategy, flags=re.MULTILINE)
     assert total and int(total.group(1)) == sum(count for count, _ in table.values()), total
+    # Control: a later slice's row naming a test its module does not declare is refused.
+    vitals = "apps/api/tests/test_phase11_web_vitals.py"
+    found = set(re.findall(r"^(?:async )?def (test_\w+)\(", (REPO_ROOT / vitals).read_text(encoding="utf-8"), flags=re.MULTILINE))
+    assert _slice_11a_module_problems(vitals, found, table, {vitals: [*later.get(vitals, []), "test_not_declared"]}) == [
+        f"{vitals}: a later slice lists ['test_not_declared'], which the module does not declare"]
     # Control: a module's entry removed from the map, and a module the map does not name, both fail.
     module = "apps/api/tests/test_restore_drill.py"
     entry_start = strategy.index(f"`{module}` (slice")

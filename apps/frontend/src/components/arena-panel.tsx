@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { ListPlaceholder } from "@/components/page-state";
 import { fetchArenaLeaderboard, fetchArenaStatus, fetchOwnArenaProfile, requestArenaTicket } from "@/lib/api";
 import { isSeededAuditFixtureUserId, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ArenaLeaderboardEntry, ArenaProfile, ArenaStatus } from "@/lib/types";
@@ -553,6 +554,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
               labeled seeded leaderboard entries.
             </p>
             <div className="stack">
+              {leaderboardQuery.isLoading ? <ListPlaceholder label="Loading the leaderboard..." /> : null}
               {sortedLeaderboard.map((entry: ArenaLeaderboardEntry, index) => (
                 <article className="arena-leaderboard-row" key={entry.public_handle}>
                   <strong>
@@ -564,7 +566,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
                   </p>
                 </article>
               ))}
-              {!sortedLeaderboard.length ? (
+              {!leaderboardQuery.isLoading && !sortedLeaderboard.length ? (
                 <article className="empty-state-card">
                   <strong>No ranked results yet</strong>
                   <p className="muted">

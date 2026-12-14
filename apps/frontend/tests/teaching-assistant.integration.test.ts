@@ -48,7 +48,10 @@ test("teaching assistant widget exposes dialog semantics and keyboard-safe contr
   assert.match(ASSISTANT_SOURCE, /aria-controls="teaching-assistant-panel"/);
   assert.match(ASSISTANT_SOURCE, /id="teaching-assistant-panel"/);
   assert.match(ASSISTANT_SOURCE, /role="dialog"/);
-  assert.match(ASSISTANT_SOURCE, /aria-modal="false"/);
+  // Phase 11 slice 11-C (plan C8, fence 7 (a), SC-11C-14): "while open it is modal" on narrow screens, so aria-modal
+  // is an expression, false on wide screens where the panel stays non-modal.
+  assert.match(ASSISTANT_SOURCE, /aria-modal=\{isModal\}/);
+  assert.match(ASSISTANT_SOURCE, /const isModal = isOpen && narrowScreen;/);
   assert.match(ASSISTANT_SOURCE, /role="log"/);
   assert.match(ASSISTANT_SOURCE, /aria-busy=\{isSending\}/);
   assert.match(ASSISTANT_SOURCE, /textareaRef/);
@@ -90,8 +93,10 @@ test("teaching assistant layout keeps the panel bounded and the transcript scrol
     GLOBAL_CSS_SOURCE,
     /@media \(max-width: 640px\)\s*\{[\s\S]*\.assistant-shell\s*\{[\s\S]*flex-direction:\s*column;/,
   );
+  // Phase 11 slice 11-C (plan C8, fence 7 (b), SC-11C-14): "panel full width, height: 100dvh, safe-area padding" on
+  // phones, where the open panel is modal and fills the screen.
   assert.match(
     GLOBAL_CSS_SOURCE,
-    /@media \(max-width: 640px\)\s*\{[\s\S]*\.assistant-panel\s*\{[\s\S]*width:\s*min\(100vw - 16px,\s*430px\);/,
+    /@media \(max-width: 640px\)\s*\{[\s\S]*\.assistant-shell\[data-open="true"\]\s*\{\s*inset:\s*0;\s*max-width:\s*none;\s*\}\s*\.assistant-panel\s*\{\s*width:\s*100%;\s*height:\s*100dvh;\s*border-radius:\s*0;\s*border:\s*0;\s*padding:\s*env\(safe-area-inset-top\) env\(safe-area-inset-right\) env\(safe-area-inset-bottom\) env\(safe-area-inset-left\);/,
   );
 });

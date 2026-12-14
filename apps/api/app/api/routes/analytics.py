@@ -4,7 +4,7 @@ import re
 from statistics import mean
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -96,6 +96,13 @@ def record_public_web_vital(
     its route template, a path that matches none is rejected, and its build_sha and form_factor stay NULL, so the budget
     never counts it. Every row stores the route template in path, never the raw path, and no User-Agent. One row per
     metric_id: a second sample with the same id (sequential or concurrent) hits the unique index and is the duplicate.
+
+    Phase 11 slice 11-C (plan C5; PD-110): a strict duplicate of the same cell (build, form factor, route and metric)
+    raises the stored value when it is greater, in one UPDATE whose WHERE holds the value below it, so of any number of
+    repeats, sequential or concurrent, the greatest stays. web-vitals reports CLS and INP again as they grow until the
+    page is hidden; keeping the first value let an early report understate them, and the greatest is the conservative
+    reading (INP can shrink, and the kept value then over-states it). A legacy duplicate, or a strict one of another
+    cell, changes nothing, as before. The answer and the log event are the same either way.
     """
     validate_request_origin(request, settings)
     if payload.is_legacy:
@@ -129,6 +136,20 @@ def record_public_web_vital(
         db.commit()
     except IntegrityError:
         db.rollback()
+        if not payload.is_legacy:
+            db.execute(
+                update(PublicWebVital)
+                .where(
+                    PublicWebVital.metric_id == payload.metric_id,
+                    PublicWebVital.build_sha == build_sha,
+                    PublicWebVital.form_factor == form_factor,
+                    PublicWebVital.route == route,
+                    PublicWebVital.metric_name == payload.metric_name,
+                    PublicWebVital.value < payload.value,
+                )
+                .values(value=payload.value, delta=payload.delta, rating=payload.rating)
+            )
+            db.commit()
         LOGGER.info("Duplicate web-vitals metric id", extra={FIELDS: {"event": "vitals.duplicate_metric_id", "metric_name": payload.metric_name}})
     return PublicWebVitalReceipt(status="accepted")
 

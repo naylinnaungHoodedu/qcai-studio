@@ -2205,8 +2205,8 @@ def test_no_11b_file_keeps_a_placeholder_and_its_numbers_are_the_reserved_ones()
     spec = _text(PHASE11_SPEC)
     pd_rows = re.findall(r"^\| (PD-\d+) \|", spec.split("### 12.1 Provisional defaults", 1)[1].split("### 12.2", 1)[0], re.MULTILINE)
     di_rows = re.findall(r"^\| (DI-\d+) \|", spec.split("### 12.2 Deferred items", 1)[1].split("\n## 13.", 1)[0], re.MULTILINE)
-    # 11-B's rows follow PD-98 and DI-173 in order, each once; a later slice's rows come after them (slice 11-D's PD-114
-    # and DI-193 onwards).
+    # 11-B's rows follow PD-98 and DI-173 in order, each once; a later slice's rows come after them (slice 11-C's PD-107
+    # and DI-181 onwards, SC-11C-30; slice 11-D's PD-114 and DI-193 onwards).
     start = pd_rows.index("PD-99")
     assert pd_rows[start - 1:start + 8] == [f"PD-{n}" for n in range(98, 107)], pd_rows[start - 1:start + 8]
     start = di_rows.index("DI-174")

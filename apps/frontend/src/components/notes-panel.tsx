@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 
+import { ListPlaceholder } from "@/components/page-state";
 import { createLessonNote, fetchLessonNotes, postAnalyticsEvent } from "@/lib/api";
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -64,7 +65,7 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
       </form>
       <div className="stack">
         {saveError ? <p className="muted">{saveError}</p> : null}
-        {notesQuery.isLoading ? <p className="muted">Loading saved notes...</p> : null}
+        {notesQuery.isLoading ? <ListPlaceholder label="Loading saved notes..." /> : null}
         {notesQuery.isError ? (
           <p className="muted">{toErrorMessage(notesQuery.error, "Could not load notes right now.")}</p>
         ) : null}

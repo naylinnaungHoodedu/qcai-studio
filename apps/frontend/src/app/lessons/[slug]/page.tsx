@@ -8,6 +8,13 @@ import { QAPanel } from "@/components/qa-panel";
 import { StructuredData } from "@/components/structured-data";
 import { VideoPanel } from "@/components/video-panel";
 import { fetchCourseOverview, fetchLesson, getClientApiBaseUrl } from "@/lib/api";
+import {
+  LESSON_COURSE_OVERVIEW_GRACE_MS,
+  LESSON_SLUG_PATTERN,
+  coursePathCopy,
+  nullIfNotFound,
+  settleWithin,
+} from "@/lib/lesson-reads";
 import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib/course-media";
 import { mediaDisclosure, primarySourceReferences, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
@@ -20,7 +27,7 @@ type LessonPageProps = {
 
 export async function generateMetadata({ params }: LessonPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const lesson = await fetchLesson(slug).catch(() => null);
+  const lesson = LESSON_SLUG_PATTERN.test(slug) ? await fetchLesson(slug).catch(() => null) : null;
 
   if (!lesson) {
     return buildPageMetadata({
@@ -41,14 +48,23 @@ export async function generateMetadata({ params }: LessonPageProps): Promise<Met
 
 export default async function LessonPage({ params }: LessonPageProps) {
   const { slug } = await params;
-  const [lesson, course] = await Promise.all([
-    fetchLesson(slug).catch(() => null),
-    fetchCourseOverview().catch(() => null),
-  ]);
+  // R81-03 review (SSR-2): a slug that cannot be a lesson's answers 404 before either read.
+  if (!LESSON_SLUG_PATTERN.test(slug)) {
+    notFound();
+  }
+  // R81-03 (P2-12-D-47; DI-199): the lesson renders in one go, with no loading boundary above it, so its first response
+  // carries its heading and a missing lesson answers 404 (nullIfNotFound: only the API's 404 is a missing lesson; any
+  // other failure is thrown, and answers 500). The course overview (the module context and the course path) is read
+  // beside the lesson and waited for at most LESSON_COURSE_OVERVIEW_GRACE_MS after it; past that, the page renders as
+  // it does when that read fails.
+  const coursePromise = fetchCourseOverview().catch(() => null);
+  const lesson = await fetchLesson(slug).catch(nullIfNotFound);
 
   if (!lesson) {
     notFound();
   }
+
+  const course = await settleWithin(coursePromise, LESSON_COURSE_OVERVIEW_GRACE_MS);
 
   const assetBaseUrl = getClientApiBaseUrl();
   const lessonMedia = groupLessonMedia(lesson.source_assets);
@@ -61,6 +77,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
     currentLessonIndex >= 0 && currentLessonIndex < orderedLessons.length - 1
       ? orderedLessons[currentLessonIndex + 1]
       : null;
+  const pathCopy = coursePathCopy(currentLessonIndex, orderedLessons.length);
   const structuredData = [
     {
       "@context": "https://schema.org",
@@ -170,28 +187,31 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <div className="panel-header">
             <div>
               <p className="eyebrow">Source-grounded sections</p>
-              <h2>Document sections used in this lesson</h2>
+              <h2 id="lesson-document-sections">Document sections used in this lesson</h2>
             </div>
           </div>
-          <div className="stack">
-            {lesson.sections.length ? (
-              lesson.sections.map((section) => (
-                <article className="citation-card" key={section.id}>
-                  <strong>{section.heading}</strong>
+          {/* Plan C9 (F8): the sections are a list named by the panel's heading, each card headed by an h3. */}
+          {lesson.sections.length ? (
+            <ul aria-labelledby="lesson-document-sections" className="stack citation-list">
+              {lesson.sections.map((section) => (
+                <li className="citation-card" key={section.id}>
+                  <h3>{section.heading}</h3>
                   <p className="muted">{section.source_title}</p>
                   <p>{section.summary}</p>
                   <p className="muted">{section.excerpt}</p>
-                </article>
-              ))
-            ) : (
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="stack">
               <article className="citation-card">
                 <strong>No matched source excerpts</strong>
                 <p className="muted">
                   This lesson currently relies on authored scaffolding rather than directly matched source-document sections.
                 </p>
               </article>
-            )}
-          </div>
+            </div>
+          )}
         </section>
         <QAPanel lessonSlug={lesson.slug} seedQuestions={lesson.learner_questions} />
       </div>
@@ -289,12 +309,8 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <article className="lesson-card">
             <div>
               <p className="eyebrow">Previous</p>
-              <h3>{previousLessonSlug ? "Return to the previous lesson" : "You are at the start of the sequence"}</h3>
-              <p>
-                {previousLessonSlug
-                  ? "Revisit the earlier lesson if you want to reinforce the prerequisite idea before moving on."
-                  : "There is no earlier lesson in the current public ordering."}
-              </p>
+              <h3>{pathCopy.previous.heading}</h3>
+              <p>{pathCopy.previous.text}</p>
             </div>
             <div className="lesson-actions">
               {previousLessonSlug ? (
@@ -311,12 +327,8 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <article className="lesson-card">
             <div>
               <p className="eyebrow">Next</p>
-              <h3>{nextLessonSlug ? "Advance to the next lesson" : "You reached the end of the current sequence"}</h3>
-              <p>
-                {nextLessonSlug
-                  ? "Continue directly into the next lesson in the course ordering."
-                  : "Return to the curriculum hub or projects to choose the next study surface."}
-              </p>
+              <h3>{pathCopy.next.heading}</h3>
+              <p>{pathCopy.next.text}</p>
             </div>
             <div className="lesson-actions">
               {nextLessonSlug ? (

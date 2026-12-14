@@ -177,14 +177,9 @@ test("public copy about Q&A and the tutor is true with AI answers on or off", as
   }
   assert.notEqual(searchAndQa.status, "Available, contained");
   assert.match(searchAndQa.detail, /No answer is marked as verified\./);
-  // The pages render these shared notes; none restates the old claim in its own copy.
+  // The pages render these shared notes; none restates the old claim in its own copy. Each page must be read: a page
+  // moved without this list fails here rather than passing unread (11-C, the writer's sixth round).
   for (const page of ["app/page.tsx", "app/status/page.tsx", "app/whats-new/page.tsx", "app/modules/page.tsx", "app/syllabus/page.tsx"]) {
-    let source = "";
-    try {
-      source = read(page);
-    } catch {
-      continue;
-    }
-    assert.doesNotMatch(source, /nothing is generated|only quote approved course sources/i, page);
+    assert.doesNotMatch(read(page), /nothing is generated|only quote approved course sources/i, page);
   }
 });

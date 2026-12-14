@@ -29,3 +29,7 @@ transcripts/v2/*.json text eol=lf
 transcripts/_example.chapter-transcript.json text eol=lf
 corpus/public/media_text_state.json text eol=lf
 docs/evaluation/phase11/*.json text eol=lf
+# Phase 11 slice 11-C (plan C11; PD-111): the committed CI records are byte for byte their run's artifact and the
+# summary is generated text, so both stay LF in every checkout.
+docs/accessibility/audits/*.json text eol=lf
+apps/frontend/src/lib/accessibility-audits.ts text eol=lf
