@@ -1,5 +1,6 @@
 """Exercise the freeze with synthetic histories and the committed release-record formats."""
 
+from datetime import datetime, timedelta
 from hashlib import sha1
 from io import StringIO
 import json
@@ -300,33 +301,125 @@ def test_phase12_readers_accept_the_committed_v1_to_v3_records(monkeypatch, caps
     assert result["next_stage"] == "shadow" and not result["problems"]
 
 
-def test_existing_record_readers_ignore_the_phase12_clearance(committed_records, tmp_path):
-    from scripts import rollback_by_digest, synthetic_probe
-
+@pytest.fixture
+def release_directory(committed_records, tmp_path):
     _, files = committed_records
-    records_dir = tmp_path / "records"
-    records_dir.mkdir()
+    directory = tmp_path / "deploy" / "records"
+    directory.mkdir(parents=True)
     for name, source in files.items():
-        (records_dir / name).write_bytes(source.encode())
+        (directory / name).write_bytes(source.encode())
+    return directory
+
+
+def _add_clearance(directory, monkeypatch):
+    # Put the clearance last in filename order so that a newest-file reader would encounter it.
+    import builtins
+    import io
+
+    newest = max(path.name for path in directory.glob("*.json"))
+    stamp = datetime.strptime(newest.split("Z", 1)[0], "%Y-%m-%dT%H%M%S") + timedelta(seconds=1)
+    clearance = directory / stamp.strftime("%Y-%m-%dT%H%M%SZ.freeze-clearance")
+    document = json.loads(_clearing()[CLEAR])
+    document["recorded_utc"] = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+    clearance.write_text(json.dumps(document), encoding="utf-8")
+
+    def checked(opener):
+        def open_record(file, *args, **kwargs):
+            if isinstance(file, (str, Path)) and Path(file) == clearance:
+                pytest.fail("a deployment reader opened a Phase 12 clearance")
+            return opener(file, *args, **kwargs)
+
+        return open_record
+
+    monkeypatch.setattr(io, "open", checked(io.open))
+    monkeypatch.setattr(builtins, "open", checked(builtins.open))
+
+
+def _release_pairs(directory):
+    from scripts import rollback_by_digest as rollback
+
+    records = rollback.load_records(directory)
+    pairs = {}
+    for service in rollback.SERVICES:
+        scoped = rollback.scoped_records(records, service, rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION)
+        pairs[service] = rollback.release_pair(scoped, service)
+    return records, pairs
+
+
+def test_existing_record_readers_ignore_the_phase12_clearance(release_directory, monkeypatch):
+    from scripts import rollback_by_digest as rollback, synthetic_probe
 
     def read():
-        records = rollback_by_digest.load_records(records_dir)
-        result = [records, synthetic_probe.latest_record(records_dir)]
-        for service in ("qcai-api", "qcai-frontend"):
-            for reader in (rollback_by_digest.current_record, rollback_by_digest.previous_record):
-                try:
-                    result.append(reader(records, service))
-                except rollback_by_digest.RollbackRefused as exc:
-                    # Older readers can refuse a mixed-service history. Compare their exact result.
-                    result.append(str(exc))
-        return result
+        records, pairs = _release_pairs(release_directory)
+        expected = {}
+        for service, (current, previous) in pairs.items():
+            name, record = current
+            expected[service] = (name, rollback.service_commit(name, record, service))
+            assert rollback.serving_digest(record, service) != rollback.serving_digest(previous[1], service)
+        assert synthetic_probe.release_commits(release_directory) == expected
+        return records, pairs, synthetic_probe.latest_record(release_directory)
 
     before = read()
-    (records_dir / "2026-12-31T000000Z.freeze-clearance").write_text(_clearing()[CLEAR], encoding="utf-8")
+    _add_clearance(release_directory, monkeypatch)
     assert read() == before
-    assert [path.name for path in sorted(records_dir.glob("*.json"))] == sorted(
-        name for name in files if name.endswith(".json")
-    )
+    assert [p.name for p in sorted(release_directory.glob("*.json"))] == [name for name, _ in before[0]]
+
+
+def test_inherited_record_guards_ignore_the_phase12_clearance(release_directory, tmp_path, monkeypatch):
+    import test_deployment_pipeline as deployment
+    import test_phase11_operations_docs as operations
+    import test_rollback_by_digest as rollback
+
+    # These guards locate their own scripts and runbook relative to REPO_ROOT.
+    for name in ("scripts/rollback_by_digest.py", "infra/cloudrun/deployment.md"):
+        copy = tmp_path / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((ROOT / name).read_bytes())
+    for module in (deployment, operations, rollback):
+        monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+
+    _add_clearance(release_directory, monkeypatch)
+    deployment.test_the_committed_2026_11_18_record_stays_readable()
+    operations.test_dr_runbook_names_rpo_rto_cadence_count_before_boot_erasure_gate_teardown_and_repoint()
+    rollback.test_over_the_committed_records_a_release_is_never_a_split_record()
+
+
+def test_pd123_readers_ignore_the_phase12_clearance(release_directory, tmp_path, monkeypatch):
+    import os
+
+    from scripts import check_asset_store, rollback_by_digest as rollback, stage_assets
+
+    _, pairs = _release_pairs(release_directory)
+    releases = (release_directory, rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION)
+    paths = []
+    for name, record in pairs["qcai-api"]:
+        commit = rollback.service_commit(name, record, "qcai-api")
+        result = subprocess.run(["git", "cat-file", "blob", f"{commit}:corpus/public/manifest.json"],
+                                cwd=ROOT, capture_output=True, timeout=60)
+        if result.returncode:
+            shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT)
+            if shallow.strip() != b"true" or os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
+                pytest.fail(f"missing historical release manifest for {commit}")
+            pytest.skip("historical release manifests unavailable in shallow checkout")
+        path = tmp_path / name
+        path.write_bytes(result.stdout)
+        paths.append(path)
+
+    def read():
+        current, previous, lines = stage_assets.bound_manifests(*paths, releases)
+        for (name, record), manifest in zip(pairs["qcai-api"], (current, previous), strict=True):
+            assert manifest.corpus_version == rollback.recorded_corpus_version(record, "qcai-api")
+            assert any(name in line for line in lines)
+        listing = {f"media/sha256/{item.sha256}" for item in current.videos}
+        findings, report = check_asset_store.store_findings(listing, *paths, rollback.DEFAULT_WITHDRAWALS, releases)
+        assert not findings
+        assert all(line in report for line in lines)
+        return lines, report
+
+    before = read()
+    _add_clearance(release_directory, monkeypatch)
+    assert read() == before
+
 
 def test_shadow_rollback_after_completed_production_is_not_a_second_canary_attempt(monkeypatch, capsys):
     files = (_event(1, "canary", "passed") | _event(2, "production", "passed")

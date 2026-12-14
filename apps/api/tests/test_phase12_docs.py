@@ -26,7 +26,7 @@ HAND_BACK_FIELDS = (
 )
 TRACE_HEADER = "| Test module | Declaration | Reason |"
 INHERITED = ROOT / "docs/evaluation/phase12/inherited_contract_v1.json"
-INTEGRATION_BASE = "54d157bf521c3116504d0ac159cad193b6d352ea"
+INTEGRATION_BASE = "b90f981898876a36f9a61c18e06126f922a21a08"
 NARRATIVE = re.compile(
     r"\b(?:corrected|superseded|revised|renamed|replaced|removed|marked|added|until|since) in "
     r"(?:Phase \d+ )?(?:spec )?18\.\d|\b(?:until|since) (?:Phase \d+ )?(?:spec )?18\.\d"
@@ -206,7 +206,13 @@ def _inherited_test_changes(contract):
         path = module_path(ROOT, key)
         current = _test_source_symbols(key, path.read_text(encoding="utf-8"))
         original = contract["traced_originals"].get(key, {})
-        restored = current | original
+        # Reconstruct the original declaration map. A traced addition had no base fingerprint.
+        restored = current.copy()
+        for name, fingerprint in original.items():
+            if fingerprint is None:
+                restored.pop(name, None)
+            else:
+                restored[name] = fingerprint
         actual = hashlib.sha256(json.dumps(restored, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         assert actual == digest, f"untraced inherited test edits in {key}"
         changed.update((path.relative_to(ROOT).as_posix(), name)
@@ -247,7 +253,7 @@ def _contract_from_base(base, trace):
         source = sources[path][1].decode("utf-8").replace("\r\n", "\n")
         symbols = _test_source_symbols(key, source)
         digests[key] = hashlib.sha256(json.dumps(symbols, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        prior = {name: symbols[name] for row_path, name in traced if row_path == path and name in symbols}
+        prior = {name: symbols.get(name) for row_path, name in traced if row_path == path}
         if prior:
             originals[key] = prior
 
@@ -311,9 +317,9 @@ def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
     state = spec.split("**Implementation state.**", 1)[1].split("\n\n", 1)[0]
     assert "`RECORD_VERSION` at 3" in state and "writes nothing under `deploy/records/`" in state
     algorithms = spec.split("## 4. Algorithms\n", 1)[1].split("\n## ", 1)[0]
-    assert "before DI-198 is on main and the version-4 writer has landed" in algorithms
+    assert "DI-198" in algorithms and "before the version-4 writer lands" in algorithms
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
-    assert "before DI-198 and the version-4 writer land" in runbook
+    assert "DI-198" in runbook and "before the version-4 writer lands" in runbook
 
 def test_phase12_runbook_append_preserves_the_11a_heading_adjacency():
     deployment = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
@@ -363,7 +369,7 @@ def test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits():
 def test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies():
     rows = {row[0]: row for row in _table(SPEC.read_text(encoding="utf-8"), "| # | Item | Who | State |")}
     assert rows["DI-422"][3] == "Deferred" and "P2-12-D-44" in rows["DI-422"][1]
-    assert rows["DI-424"][3] == "Handed over"
+    assert rows["DI-424"][3] == "Closed" and "37bbffc" in rows["DI-424"][1]
     assert all(term in rows["DI-424"][1] for term in ("DI-198", "stage-record PR"))
 
 
@@ -391,4 +397,72 @@ def test_slice_12_1_records_recheck_totals_and_merge_procedure():
                      "| Round | Commit | Findings fixed (one line each, with their tests) |")
     recheck = next(row for row in history if row[0] == "Slice 12-1 lead recheck")
     assert all(term in recheck[1] for term in ("3cefe22", "7cc3a1b"))
-    assert "INTEGRATION_BASE" in text and "each main merge" in text
+    identified = next(row for row in history if row[0] == "Slice 12-1 recheck of identified deliveries")
+    assert "`6885bac`" in identified[1]
+    latest_commits = set(re.findall(r"\b[0-9a-f]{7,40}\b", history[-1][1]))
+    evidenced_commits = set(re.findall(r"\b[0-9a-f]{7,40}\b", verification))
+    assert latest_commits and latest_commits <= evidenced_commits, latest_commits - evidenced_commits
+
+    run = next((p for p in verification.split("\n\n") if "48700275520" in p), "")
+    assert all(term in run for term in ("2026-12-10", "6885bac", "6872", "6233", "6232", "orjson",
+                                        "check_supply_chain_pins.py --check", "check_supply_chain_pins.py --prove",
+                                        "requirements.lock", "check_sbom.py"))
+    trace = text.split("\n### 13.3 ", 1)[1].split("\n### ", 1)[0]
+    assert "For each main merge, set `INTEGRATION_BASE` to the main commit being merged" in trace
+    assert "regenerate the contract with `_contract_from_base` using the §13.3 trace" in trace
+    assert "Run the per-declaration baseline helper for the Phase 12 additions and changes" in trace
+    assert "After slice 12-1 merges" in trace and "keep the integration base fixed" in trace
+    assert "both trace tables" in trace and "JSON null" in trace
+
+
+def test_phase12_documents_replay_identity():
+    text = SPEC.read_text(encoding="utf-8")
+    scripts = text.split("\n## 12. ", 1)[1].split("\n## ", 1)[0]
+    assert all(term in scripts for term in (
+        "identical contents counts once", "earlier chart history and the soak window",
+        "conflicting contents contributes no stop or chart evidence of its own",
+        "Independent confirmed events remain usable", "incumbent stop event is excluded",
+    ))
+
+
+def test_phase12_di421_distinguishes_the_base_from_earlier_frontend_images():
+    spec = SPEC.read_text(encoding="utf-8")
+    requirements = spec.split("\n## 2. ", 1)[1].split("\n## ", 1)[0]
+    row = next(line for line in STRATEGY.read_text(encoding="utf-8").splitlines()
+               if line.startswith("| ") and "apps/api/tests/test_phase12_stage_build.py" in line)
+    for text in (requirements, row):
+        assert all(part in text for part in ("DI-421", "GIT_SHA", "pre-DI-421", "commit"))
+    items = {item[0]: item for item in _table(spec, "| # | Item | Who | State |")}
+    assert items["DI-421"][3] == "Closed" and "b90f981" in items["DI-421"][1]
+    assert "pre-DI-421" in items["DI-421"][1]
+
+
+def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
+    """A later PR may trace a new check without masking a change to its neighbour."""
+    import test_phase8_docs
+
+    key = "test_synthetic_probe.py"
+    path = "apps/api/tests/" + key
+    symbols = test_phase8_docs._test_source_symbols
+    extra = "test_additional_probe_check"
+
+    def blobs(base, paths):
+        # The synthetic history exercises both full and shallow CI checkouts.
+        if paths == ["apps/api/tests/data/phase8_shared_baseline_v1.json"]:
+            data = {"test_symbols": {key: {}}, "main_test_symbols": {}, "removed_on_main": []}
+            return {paths[0]: ("0" * 40, json.dumps(data).encode())}
+        events = "apps/api/app/core/log_events.py"
+        return {path: ("1" * 40, b"def existing(): pass\n"), events: ("2" * 40, (ROOT / events).read_bytes())}
+
+    trace = [(path, name, "reviewed declaration") for name in ("existing", extra)]
+    with monkeypatch.context() as patch:
+        patch.setitem(_contract_from_base.__globals__, "_base_blobs", blobs)
+        contract = _contract_from_base(INTEGRATION_BASE, trace)
+    assert contract["traced_originals"][key][extra] is None
+    for edited in ("def existing(): return 1\n", ""):
+        candidate = edited + f"def {extra}(): pass\n"
+        monkeypatch.setattr(test_phase8_docs, "_test_source_symbols", lambda k, _: symbols(k, candidate))
+        assert _inherited_test_changes(contract) == {(path, "existing"), (path, extra)}
+        candidate += "def unrelated(): pass\n"
+        with pytest.raises(AssertionError, match="untraced inherited test edits"):
+            _inherited_test_changes(contract)

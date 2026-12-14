@@ -103,7 +103,7 @@ def test_phase12_endpoint_proofs_are_independent_and_bound_to_the_tag(service, e
     assert len(problems) == 1 and "/" + endpoint in problems[0]
 
 
-def test_phase12_frontend_ready_with_current_phase11_fields_holds_the_candidate():
+def test_phase12_pre_di421_frontend_without_ready_commit_holds_the_candidate():
     evidence = _packet("qcai-frontend")
     evidence["ready"]["body"] = dict(probes.FRONTEND_READY)
     assert _check(evidence, "qcai-frontend") == ["refused: /ready candidate commit not established"]
