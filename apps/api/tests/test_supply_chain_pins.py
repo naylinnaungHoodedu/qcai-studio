@@ -1186,8 +1186,8 @@ def test_every_ci_node_version_equals_the_frontend_image_node_major():
 
 API_DIR = REPO_ROOT / "apps" / "api"
 RUNTIME_FILE, DEV_FILE = "apps/api/requirements.txt", "apps/api/requirements-dev.txt"
-# P2-12-D-46: both pip-audit runs ignore exactly the advisories of apps/api/audit-exceptions.json, which
-# scripts/check_audit_exceptions.py dates, binds to the lock and checks against these runs (test_audit_exceptions.py).
+# Both pip-audit runs ignore exactly the advisories of apps/api/audit-exceptions.json (none since P2-12-D-46's orjson
+# exception ended), which scripts/check_audit_exceptions.py dates, binds to the lock and checks against these runs.
 AUDIT_IGNORES = tuple(entry["id"] for entry in json.loads(
     (Path(__file__).resolve().parents[1] / "audit-exceptions.json").read_text(encoding="utf-8"))["exceptions"])
 IGNORE_FLAGS = " ".join(f"--ignore-vuln {name}" for name in AUDIT_IGNORES)
@@ -1214,7 +1214,7 @@ def test_runtime_requirements_hold_no_test_tooling():
     # it; the dev file holds exactly the pytest pin, additive to requirements.txt (no -r include, no runtime package
     # repeated).
     runtime = _requirement_names((API_DIR / "requirements.txt").read_text(encoding="utf-8"))
-    assert len(runtime) >= 20 and [name for name in runtime if name == "pytest" or name.startswith("pytest-")] == []
+    assert len(runtime) >= 15 and [name for name in runtime if name == "pytest" or name.startswith("pytest-")] == []
     dev = (API_DIR / "requirements-dev.txt").read_text(encoding="utf-8")
     assert [line.strip() for line in dev.splitlines() if line.strip() and not line.strip().startswith("#")] == ["pytest==9.0.3"]
     assert set(_requirement_names(dev)).isdisjoint(runtime)
@@ -1284,7 +1284,7 @@ def test_every_ci_job_that_runs_pytest_installs_the_dev_file():
 def test_pip_audit_gate_audits_both_requirement_files():
     # SC-11E-3: the "any known vulnerability" gate audits the dev file too, so pytest stays audited after the move. The
     # gate is the pip-audit run that writes no report (a later SBOM run with -f/-o is a separate invocation). It ignores
-    # exactly the dated advisories of apps/api/audit-exceptions.json (P2-12-D-46) and nothing else.
+    # exactly the dated advisories of apps/api/audit-exceptions.json (none since P2-12-D-46 ended) and nothing else.
     gates = []
     for name, job in _ci_jobs().items():
         for step in job.get("steps", []):
@@ -1613,7 +1613,7 @@ def test_ci_generates_uploads_and_installs_the_requirements_lock():
 
 
 # --- The committed hashed lock (E17c; OD-5 option (a), pip only, P2-12-D-11) -----------------------------------------
-# apps/api/requirements.lock is the requirements-lock artifact of CI run 46982678610, committed byte for byte.
+# apps/api/requirements.lock is the requirements-lock artifact of CI run 49283966205, committed byte for byte.
 
 LOCK_PATH = API_DIR / "requirements.lock"
 LOCK_HEADER_LINES = 5
@@ -1669,7 +1669,7 @@ def test_lock_agrees_with_requirements_txt_pins():
     assert header[3] == f"# Input: {RUNTIME_FILE}, sha256 of its LF text {lock.lf_sha256(text)}."
     versions = {name: version for name, version, _ in entries}
     requirements, problems = lock.parse_requirements(text)
-    assert problems == [] and len(requirements) >= 20
+    assert problems == [] and len(requirements) >= 15
     for requirement in requirements:
         assert lock.satisfies(versions.get(requirement.name, "0"), requirement.specifiers), requirement
     extras = {lock.canonical(match["name"]) for line in text.splitlines()

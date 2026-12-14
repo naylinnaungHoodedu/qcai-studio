@@ -56,6 +56,15 @@ SC_11B_4_EDITS = (
     ("chapters = load_legacy_chapters(video_asset.filename) if video_asset else []",
      "chapters = load_video_chapters(settings.transcripts_dir, video_asset.filename) if video_asset else []"),
 )
+# P2-12-D-46: the splitter is the vendored copy of langchain-text-splitters 1.1.2 (tests/test_text_splitter.py proves its
+# chunks equal the package's): one import and one header sentence, undone before the SC-11B-4 edits.
+P2_12_D_46_EDITS = (
+    ("Phase 11 SC-11B-4: one import, one call and this sentence read the frozen chapters from transcripts_legacy_curated.\n"
+     "P2-12-D-46: one import and this sentence take RecursiveCharacterTextSplitter from the vendored text_splitter.\n",
+     "Phase 11 SC-11B-4: one import, one call and this sentence read the frozen chapters from transcripts_legacy_curated.\n"),
+    ("from app.services.text_splitter import RecursiveCharacterTextSplitter\n",
+     "from langchain_text_splitters import RecursiveCharacterTextSplitter\n"),
+)
 
 
 def test_the_frozen_chapters_equal_the_c2643e0_data():
@@ -148,7 +157,7 @@ def test_returned_chapters_are_copies():
 
 def test_the_frozen_search_differs_only_by_the_recorded_import_call_and_header():
     text = _lf(SERVICES / "retrieval_legacy_p1.py")
-    for edited, original in SC_11B_4_EDITS:
+    for edited, original in (*P2_12_D_46_EDITS, *SC_11B_4_EDITS):
         assert text.count(edited) == 1, edited
         text = text.replace(edited, original)
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == FROZEN_SEARCH_SHA256

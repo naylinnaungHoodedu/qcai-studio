@@ -11,6 +11,7 @@ It reproduces the old CourseStore.build chunk loop exactly: colliding chunk ids,
 chunks, the authored fallback for lessons with no other chunk, module boosts and substring scoring. The 2026
 video stays bound here, as it was at a257dd11.
 Phase 11 SC-11B-4: one import, one call and this sentence read the frozen chapters from transcripts_legacy_curated.
+P2-12-D-46: one import and this sentence take RecursiveCharacterTextSplitter from the vendored text_splitter.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from app.services.text_splitter import RecursiveCharacterTextSplitter
 
 from app.core.config import Settings
 from app.core.source_assets import source_asset_id

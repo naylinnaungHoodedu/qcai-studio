@@ -20,7 +20,7 @@ Status: accepted for Phase 2 engineering. It implements plan tasks 2.2-2.4 and P
 - **The record.** A span is `(item_id, item_version, section_ordinal, start, end, content_hash)` over the item's deterministic canonical text (`sections-v1`).
   - A document's canonical text is its `parse_docx_sections` output joined as heading, `\n\n`, body, with sections separated by `\n\n\n`.
   - The authored item `authored-curriculum` is the lesson text of `MODULE_BLUEPRINTS`.
-  - Spans are the pinned splitter's chunks (langchain-text-splitters 1.1.2, 700/120), placed with LangChain's `add_start_index` rule.
+  - Spans are the pinned splitter's chunks (langchain-text-splitters 1.1.2, 700/120), placed with LangChain's `add_start_index` rule. Since P2-12-D-46 that release's splitter code is vendored (`app/services/text_splitter.py`) and gives the same chunks.
   - `content_hash` is the sha256 of the full span text.
 - **The id.**
   - `span_id = "span-" + sha256(canonical JSON {scheme, item_id, start, end, content_hash})`.
