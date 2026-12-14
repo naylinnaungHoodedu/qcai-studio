@@ -169,7 +169,10 @@ def _ci_comments_11c(text: str) -> str:
 
 
 def _new_files(record: dict) -> set[str]:
-    return {entry["path"] for entry in record["files"] if entry.get("new")}
+    """The files 11-C wrote whole. A file of main the slice moved ("moved_from", the writer's sixth round: the home page
+    into the (home) group) is main's file at a new path, read as a shared file, so a later slice's own edit to it never
+    fails an 11-C guard."""
+    return {entry["path"] for entry in record["files"] if entry.get("new") and not entry.get("moved_from")}
 
 
 def _present(record: dict) -> list[dict]:
@@ -227,6 +230,7 @@ def _changed_file_problems(record: dict, spec: str) -> list[str]:
     for own in (CHANGED_FILES_11C, PHASE11_SPEC, Path(__file__).resolve()):
         if _rel(own) not in paths:
             problems.append(f"the record does not list {_rel(own)}")
+    deleted = {entry["path"] for entry in record["files"] if entry.get("deleted")}
     for entry in record["files"]:
         path, source = entry["path"], entry["source"]
         if source == "design list":
@@ -241,6 +245,8 @@ def _changed_file_problems(record: dict, spec: str) -> list[str]:
                 problems.append(f"{path}: listed as deleted but new or still in this tree")
         elif not (REPO_ROOT / path).is_file():
             problems.append(f"{path}: not a file of this tree")
+        if "moved_from" in entry and (not entry["new"] or entry["moved_from"] not in deleted):
+            problems.append(f"{path}: moved from {entry['moved_from']}, which is not a deleted entry, or not new")
     return problems
 
 
@@ -254,8 +260,9 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     assert _changed_file_problems(record, spec) == []
     numbers = [int(match.group(2)) for match in SC_ROW_11C.finditer(spec)]
     assert numbers == list(range(1, len(numbers) + 1)) and len(numbers) >= 31, numbers
-    assert all(set(entry) - {"deleted"} == {"path", "source", "new"} and isinstance(entry["new"], bool)
-               and entry.get("deleted", True) is True for entry in record["files"])
+    assert all(set(entry) - {"deleted", "moved_from"} == {"path", "source", "new"} and isinstance(entry["new"], bool)
+               and entry.get("deleted", True) is True and isinstance(entry.get("moved_from", ""), str)
+               for entry in record["files"])
     assert f"`docs/architecture/phase11c_changed_files.json` ({len(record['files'])} paths)" in spec
     # Control: a file outside the design list with no SC row, a deleted SC row and a row that does not name the file fail.
     planted = {**record, "files": sorted([*record["files"], {"path": "apps/frontend/next.config.ts", "source": "design list"}],
@@ -278,6 +285,14 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     both = {**record, "files": [{**entry, "new": True} if entry["path"] == "apps/frontend/src/app/loading.tsx" else entry
                                 for entry in record["files"]]}
     assert "apps/frontend/src/app/loading.tsx: listed as deleted but new or still in this tree" in _changed_file_problems(both, spec)
+    # Control (the writer's sixth round, CR-1): the moved home page is main's file, so 11-C's guards read nothing of it
+    # as 11-C's own; a move from a path that is not a deleted entry fails.
+    home = "apps/frontend/src/app/(home)/page.tsx"
+    assert {entry["path"]: entry.get("moved_from") for entry in record["files"]}[home] == "apps/frontend/src/app/page.tsx"
+    assert home not in _new_files(record) and _written_11c(home, "A conformant page.", _new_files(record)) == ""
+    astray = {**record, "files": [{**entry, "moved_from": "apps/frontend/src/app/layout.tsx"} if entry["path"] == home else entry
+                                  for entry in record["files"]]}
+    assert f"{home}: moved from apps/frontend/src/app/layout.tsx, which is not a deleted entry, or not new" in _changed_file_problems(astray, spec)
 
 
 def _texts_11c() -> dict[str, str]:
@@ -427,6 +442,11 @@ def test_the_acceptance_rows_name_the_open_items():
     di_199 = next(line for line in spec.splitlines() if line.startswith("| DI-199 |"))
     reopened = spec.replace(di_199, di_199.rsplit("| Closed (", 1)[0] + "| Open |")
     assert "spec section 12.2: DI-199 is not a closed row" in _open_item_problems(reopened, strategy)
+    # Control (the writer's sixth round, TS-5): DI-199 dropped from section 2's 11-C table is found.
+    unnamed = spec
+    for row in rows.values():
+        unnamed = unnamed.replace(row, row.replace("DI-199", "DI-1"))
+    assert "spec section 2, the 11-C table: DI-199 missing" in _open_item_problems(unnamed, strategy)
     records = _spec_section(spec, "## 11. ")
     silent = spec.replace(records, records.replace("R81-03 closes DI-199", "R81-03 touches DI-199"))
     assert "spec section 11: 11-C does not say it closes DI-199" in _open_item_problems(silent, strategy)

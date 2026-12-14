@@ -1,5 +1,5 @@
 {
-  "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only --no-renames origin/main...HEAD at the records commit (without rename detection, so a moved file is its old path, deleted, and its new one), that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository; a file the slice removed from main is listed with \"deleted\": true (R81-03). A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
+  "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only --no-renames origin/main...HEAD at the records commit (without rename detection, so a moved file is its old path, deleted, and its new one), that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository; a file the slice removed from main is listed with \"deleted\": true (R81-03), and a file of main the slice moved is listed at its new path with \"moved_from\" naming the deleted one: main's file, which the guards read as a shared file (the writer's sixth round). A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
   "slice": "11-C",
   "base": "739bf96",
   "merge_comparison_base": "8b4dae5",
@@ -143,8 +143,9 @@
     },
     {
       "path": "apps/frontend/src/app/(home)/page.tsx",
-      "source": "SC-11C-32",
-      "new": true
+      "source": "SC-11C-33",
+      "new": true,
+      "moved_from": "apps/frontend/src/app/page.tsx"
     },
     {
       "path": "apps/frontend/src/app/about/loading.tsx",
@@ -239,7 +240,7 @@
     },
     {
       "path": "apps/frontend/src/app/page.tsx",
-      "source": "SC-11C-33",
+      "source": "SC-11C-32",
       "new": false,
       "deleted": true
     },

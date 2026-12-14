@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -137,8 +137,19 @@ test("the modules page has a loading state shaped like its first block, and ever
   const modulesLoading = read("app/modules/loading.tsx");
   assert.match(modulesLoading, /import \{ PageLoadingState \} from "@\/components\/page-state";/);
   assert.ok(modulesLoading.includes('<PageLoadingState variant="modules" />'));
-  assert.ok(read("app/status/loading.tsx").includes("<PageLoadingState />"));
-  assert.ok(read("app/(home)/loading.tsx").includes("<PageLoadingState />"));
+  // Every other loading file, the home page's included, is the generic one (the writer's sixth round, TS-4).
+  const loadingFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? loadingFiles(resolve(dir, entry.name)) : entry.name === "loading.tsx" ? [resolve(dir, entry.name)] : [],
+    );
+  const generic = loadingFiles(resolve(SRC, "app")).filter((path) => path !== resolve(SRC, "app/modules/loading.tsx"));
+  assert.ok(generic.length >= 20, String(generic.length));
+  assert.ok(generic.includes(resolve(SRC, "app/(home)/loading.tsx")));
+  for (const path of generic) {
+    const source = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+    assert.ok(source.includes("<PageLoadingState />") && !source.includes("variant="), path);
+    assert.ok(!path.includes(`${sep}lessons${sep}`), path);
+  }
   const firstBlock = (markup: string) => markup.match(/^<div[^>]*role="status"[^>]*><span class="sr-only">[^<]*<\/span><(\w+) class="([^"]*)"/)?.slice(1);
   const modulesPage = read("app/modules/page.tsx");
   assert.ok(modulesPage.indexOf('<section className="hero about-hero">') > 0);

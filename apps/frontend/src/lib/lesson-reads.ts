@@ -4,9 +4,11 @@ import { ApiError } from "@/lib/api-errors";
 // that renders in one go, the lesson page, and what it says when one of them is missing. They live apart from
 // lib/api.ts, whose exports Phase 8 pins.
 
-// R81-03 review (SSR-2): a lesson slug is one URL segment of unreserved characters. Next hands the page the segment
-// percent-encoded, so a crafted one (an encoded "/" or "..") would reach another API route through the lesson read and
-// answer that route's status; the page answers 404 for it without reading anything.
+// R81-03 review (SSR-2; the sixth round, RT-4): a lesson slug is one URL segment of unreserved characters. Next decodes
+// the segment and hands the page its encodeURIComponent form, so an encoded "/" arrives as %2F, which the API decodes
+// into another of its routes (the lesson's notes, for one), and a dot or a dash first arrives as it is. The page
+// answers 404 for any other slug without reading anything. (Next resolves an encoded ".." alone as a dot segment, so it
+// never reaches the page.)
 export const LESSON_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
 
 // R81-03 (P2-12-D-47): a page that renders in one go answers 404 only when the API says the item is missing. Any other

@@ -8,6 +8,7 @@ import LessonPage, { generateMetadata } from "../src/app/lessons/[slug]/page";
 import {
   LESSON_NAVIGATION_LIMIT_MS,
   LESSON_ROUTE_PREFIX,
+  armLessonLimit,
   lessonNavigationTarget,
   otherNavigation,
   watchLessonClicks,
@@ -20,6 +21,7 @@ import {
   settleWithin,
 } from "../src/lib/lesson-reads";
 import { ApiError } from "../src/lib/api-errors";
+import { LESSON_SLUGS } from "../src/lib/site";
 
 // Phase 11 slice 11-C, R81-03 (Codex's delta review of 2d0135d; the owner's P2-12-D-47; DI-199): a lesson renders in one
 // go. No loading boundary sits above it, so its first response carries its heading (the LCP element), a missing lesson
@@ -153,8 +155,10 @@ test("the lesson page answers 404 for a missing lesson or a crafted slug and thr
     await assert.rejects(page("no-such-lesson"), notFoundError);
   });
   assert.ok(missing.some((url) => url.endsWith("/content/lessons/no-such-lesson")), missing.join(" "));
-  // Next hands the page the segment percent-encoded: an encoded "/" or ".." never reaches the API.
-  for (const slug of ["b%2Fnotes", "%2E%2E", "b%2F", ".hidden", "-b", "b c"]) {
+  // Next decodes the segment and hands the page its encodeURIComponent form (the sixth round, RT-4): an encoded "/"
+  // arrives as %2F, which the API would decode into another of its routes, and a dot or dash first arrives as it is.
+  // None of them reaches the API. (Next resolves an encoded ".." alone as a dot segment, so it never reaches the page.)
+  for (const slug of ["b%2Fnotes", "b%2F", "..%2Fadmin", "..", ".hidden", "-b", "b%20c"]) {
     const crafted = await withApi({ "/content/lessons/b": json(200, LESSON), "/content/course": json(200, COURSE) }, async () => {
       await assert.rejects(page(slug), notFoundError);
       const metadata = await generateMetadata({ params: Promise.resolve({ slug }) });
@@ -167,7 +171,11 @@ test("the lesson page answers 404 for a missing lesson or a crafted slug and thr
       await assert.rejects(page("b"), (error) => error instanceof ApiError && error.status === status && !notFoundError(error));
     });
   }
-  assert.ok(LESSON_SLUG_PATTERN.test("nisq-reality-overview") && LESSON_SLUG_PATTERN.test("ai4qc-routing-and-optimization"));
+  // Every lesson the site lists is one the pattern lets through (the sixth round, TS-2).
+  assert.equal(LESSON_SLUGS.length, 12);
+  for (const slug of LESSON_SLUGS) {
+    assert.ok(LESSON_SLUG_PATTERN.test(slug), slug);
+  }
 });
 
 test("the lesson page renders its heading past a slow course overview without claiming its place in the course", async () => {
@@ -248,35 +256,42 @@ test("a plain click on a same-origin link to another lesson is the only click th
   assert.equal(LESSON_NAVIGATION_LIMIT_MS, 15_000);
 });
 
-test("a plain same-origin link that opens no other lesson, the page shown included, ends a lesson load; a fragment does not", () => {
-  // Next drops a navigation still under way when another one starts, the page shown included.
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`), ORIGIN, "/modules"), true);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/`), ORIGIN, "/modules"), true);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/lessons/b`), ORIGIN, "/lessons/b"), true);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/quiz/b#top`), ORIGIN, "/lessons/b"), true);
-  // A fragment of the page shown, another lesson (the bar's own), another site, tab or download, a modified click, no link.
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules#main-content`), ORIGIN, "/modules"), false);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/lessons/c`), ORIGIN, "/modules"), false);
-  assert.equal(otherNavigation(plain, anchor("https://example.org/modules"), ORIGIN, "/modules"), false);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`, "_blank"), ORIGIN, "/"), false);
-  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`, "", true), ORIGIN, "/"), false);
-  assert.equal(otherNavigation({ ...plain, ctrlKey: true }, anchor(`${ORIGIN}/modules`), ORIGIN, "/"), false);
-  assert.equal(otherNavigation(plain, null, ORIGIN, "/"), false);
+test("a click Next routes to anything but another lesson, the page shown and its fragments included, ends a lesson load; a link it does not route does not", () => {
+  // Next's Link cancels the default of the clicks it routes, and Next drops a navigation still under way when another
+  // one starts, the page shown and a fragment of it included.
+  const routed = { ...plain, defaultPrevented: true };
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/modules`), ORIGIN, "/modules"), true);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/`), ORIGIN, "/modules"), true);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/lessons/b`), ORIGIN, "/lessons/b"), true);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/quiz/b#top`), ORIGIN, "/lessons/b"), true);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/modules#main-content`), ORIGIN, "/modules"), true);
+  // A link Next does not route keeps its default (RT-1, RT-2): a fragment the browser scrolls to, a source document it
+  // downloads or a page it loads leaves Next's lesson load running or ends it with the document.
+  assert.equal(otherNavigation({ ...plain, defaultPrevented: false }, anchor(`${ORIGIN}/modules#main-content`), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation({ ...plain, defaultPrevented: false }, anchor(`${ORIGIN}/api/backend/source-assets/by-id/1`), ORIGIN, "/lessons/a"), false);
+  assert.equal(otherNavigation({ ...plain, defaultPrevented: false }, anchor(`${ORIGIN}/modules`), ORIGIN, "/lessons/a"), false);
+  // Another lesson (the bar's own), another site, tab or download, a modified click, no link.
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/lessons/c`), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation(routed, anchor("https://example.org/modules"), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/modules`, "_blank"), ORIGIN, "/"), false);
+  assert.equal(otherNavigation(routed, anchor(`${ORIGIN}/modules`, "", true), ORIGIN, "/"), false);
+  assert.equal(otherNavigation({ ...routed, ctrlKey: true }, anchor(`${ORIGIN}/modules`), ORIGIN, "/"), false);
+  assert.equal(otherNavigation(routed, null, ORIGIN, "/"), false);
 });
 
-test("the lesson bar's listeners take the clicks inside a link, cancelled ones too, and history steps, and are removed with the same functions", () => {
-  const added: [string, unknown][] = [];
-  const removed: [string, unknown][] = [];
+test("the lesson bar's listeners take the clicks inside a link, cancelled ones too, the history steps Next handles and a page shown again from the cache, and are removed with the same functions", () => {
+  type Kind = "click" | "popstate" | "pageshow";
+  const added: [Kind, (event: Event) => void][] = [];
+  const removed: [Kind, (event: Event) => void][] = [];
   const source = {
-    addEventListener: (type: "click" | "popstate", listener: (event: Event) => void) => added.push([type, listener]),
-    removeEventListener: (type: "click" | "popstate", listener: (event: Event) => void) => removed.push([type, listener]),
+    addEventListener: (type: Kind, listener: (event: Event) => void) => added.push([type, listener]),
+    removeEventListener: (type: Kind, listener: (event: Event) => void) => removed.push([type, listener]),
   };
   const taken: string[] = [];
   let cleared = 0;
   const stop = watchLessonClicks(source, ORIGIN, "/modules", (to) => taken.push(to), () => (cleared += 1));
-  assert.deepEqual(added.map(([type]) => type), ["click", "popstate"]);
-  const listener = added[0][1] as (event: Event) => void;
-  const history = added[1][1] as (event: Event) => void;
+  assert.deepEqual(added.map(([type]) => type), ["click", "popstate", "pageshow"]);
+  const [listener, history, shown] = added.map(([, handler]) => handler);
   const inside = (href: string | null) => ({ closest: (selector: string) => (selector === "a[href]" && href ? anchor(href) : null) });
   const click = (target: unknown, extra = {}) => listener({ ...plain, defaultPrevented: true, target, ...extra } as unknown as Event);
   click(inside(`${ORIGIN}/lessons/b`));
@@ -284,21 +299,51 @@ test("the lesson bar's listeners take the clicks inside a link, cancelled ones t
   click(null);
   click({});
   click(inside(`${ORIGIN}/lessons/c`), { ctrlKey: true });
-  click(inside(`${ORIGIN}/modules#main-content`));
+  click(inside(`${ORIGIN}/modules#main-content`), { defaultPrevented: false });
+  click(inside(`${ORIGIN}/api/backend/source-assets/by-id/1`), { defaultPrevented: false });
   assert.equal(cleared, 0);
   click(inside(`${ORIGIN}/lessons/c`));
   assert.deepEqual(taken, ["/lessons/b", "/lessons/c"]);
   click(inside(`${ORIGIN}/quiz`));
   click(inside(`${ORIGIN}/modules`));
-  assert.equal(cleared, 2);
-  history({} as Event);
+  click(inside(`${ORIGIN}/modules#main-content`));
   assert.equal(cleared, 3);
+  // A history step with no state (a fragment, or history moved outside Next) leaves the load; one Next handles ends it.
+  history({ state: null } as unknown as Event);
+  assert.equal(cleared, 3);
+  history({ state: { __NA: true } } as unknown as Event);
+  assert.equal(cleared, 4);
+  // A page shown again from the back/forward cache loads nothing; a first show is not one.
+  shown({ persisted: false } as unknown as Event);
+  assert.equal(cleared, 4);
+  shown({ persisted: true } as unknown as Event);
+  assert.equal(cleared, 5);
   // Removing the listeners (the path moved on) also ends any lesson load of this page, so the bar never comes back
   // when the path returns to it.
   stop();
   assert.deepEqual(removed, added);
-  assert.equal(cleared, 4);
+  assert.equal(cleared, 6);
   assert.deepEqual(taken, ["/lessons/b", "/lessons/c"]);
+});
+
+test("the lesson bar's limit is armed only while the bar shows, ends it after 15 s and is cancelled with the effect", () => {
+  const set: [() => void, number][] = [];
+  const cleared: number[] = [];
+  const timers = {
+    setTimeout: (handler: () => void, ms: number) => set.push([handler, ms]),
+    clearTimeout: (id: number) => cleared.push(id),
+  };
+  let ended = 0;
+  assert.equal(armLessonLimit(false, timers, () => (ended += 1)), undefined);
+  assert.equal(set.length, 0);
+  const cancel = armLessonLimit(true, timers, () => (ended += 1));
+  assert.equal(set.length, 1);
+  assert.equal(set[0][1], LESSON_NAVIGATION_LIMIT_MS);
+  set[0][0]();
+  assert.equal(ended, 1);
+  assert.ok(cancel);
+  cancel();
+  assert.deepEqual(cleared, [1]);
 });
 
 test("the lesson bar is fixed, takes no pointer, still under reduced motion, and its status line is the screen reader's", () => {
@@ -321,5 +366,6 @@ test("the lesson bar is fixed, takes no pointer, still under reduced motion, and
       "watchLessonClicks(\n        window,\n        window.location.origin,\n        pathname,\n        (to) => setPending({ from: pathname, to }),\n        () => setPending(null),\n      ),\n    [pathname],",
     ),
   );
-  assert.ok(status.includes("const timer = window.setTimeout(() => setPending(null), LESSON_NAVIGATION_LIMIT_MS);\n    return () => window.clearTimeout(timer);"));
+  // The limit is armed again with each lesson click (a new pending) and while the bar shows (the sixth round, TS-1).
+  assert.ok(status.includes("useEffect(() => armLessonLimit(active, window, () => setPending(null)), [active, pending]);"));
 });

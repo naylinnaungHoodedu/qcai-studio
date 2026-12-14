@@ -5430,7 +5430,7 @@
       "the proxy waits 45 s for a tutor turn only while the API reports the grounded tutor, and still posts it once": "8f0b52d4a5989685ac204ef257fbbda3f65d25a615476822232bd9315d191cf8",
       "the grounded report comes from the API's /health, is cached for a minute, and is off when absent or unreachable": "ecd01d352c11494b27dc9a3474d340ede4f2ca9a03eee4542e0876fd11551869",
       "the privacy page names Anthropic as the processor and says which identifiers are removed and which are not": "2cca9d3caa5a4e8c24f54edcbdac5567b021a977b746b0aac624cf03fb7af829",
-      "public copy about Q&A and the tutor is true with AI answers on or off": "c864345cf9a532aff8f989a56e040de68721bd69bbb9ba078ea69d0edd055063",
+      "public copy about Q&A and the tutor is true with AI answers on or off": "a5de73edae80f1c843587b213e9de59540c5bff78c2bc3c608a6da249e49fc24",
       "the composer shows only the owner's one sentence, and the privacy page keeps the Anthropic disclosure (P2-12-D-24)": "b0f8044f060f50543ea083e7e6ee098952d6d823aa65d8e1adab440f7aada411"
     },
     "apps/frontend/tests/cs595-increment.integration.test.ts": {
@@ -6792,7 +6792,7 @@
       "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0"
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
-      "module setup": "89235654b607329b5e97a1fa55f1c16a834ae18e7aa7a573ce4587f5d4d70491",
+      "module setup": "e4d74613471d4aa4ab5e43ee72d05039927b4da6c397d7bb6a8cb53760b726ef",
       "the video slot renders the same sizers in every state, one per message, beside one visible status line": "097736dcf736352358aefb5ce7976711490522c52606840bf9946c08eb5c40a0",
       "the slot's buttons keep their space in every state, hidden and inert only while the video is ready": "20da3db12746ecf8a0596f37aed29ed9c2e42cca9990790a8c7a21cfd184a867",
       "the panel sets only keys of the message map, never a message text, and renders the slot once": "8a46e2c78a2f99b0425aa4b31f13983bc8f3c620c8d3cd372e690dfa2b1d3358",
@@ -6805,7 +6805,7 @@
       "on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)": "d4ddbd5d79761d309b22eb89fdf8da74293de7066e3265e86191c992f1d0b7e9",
       "an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)": "7e4d665cb30d3b16f093b1e38c2df636a3950f41a8ef37529951c9b094c2c989",
       "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29",
-      "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "87f2622eda275258f1624b3f22f6d46b26d8be3f3b422f6d0695552c1af1d40b"
+      "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "2a136c568824d1bb6910bebab0c59cdef3b95907b83ae027fac3359cf47f88cd"
     },
     "apps/frontend/tests/web-vitals-budget.integration.test.ts": {
       "module setup": "d04a93867ad0dac60c27b988c7802be61ec95ddb45b0ccc7877c5e3428dcbe5a",
@@ -6932,36 +6932,37 @@
       "_strategy_11c": "7b22dcd16c2240af284d800ebcd400a6e6eb04b7b3bfaec120b1bda5579c3feb",
       "_blocks": "ab224f39ccc8250f11ff3b1cb1e7c9363cc18951f34899d940ed2537e73b3148",
       "_ci_comments_11c": "39ba4d337dec604da69d7d25c02409f5cbdd0f2241cd11d05bfd037c38baaf99",
-      "_new_files": "55d6442537a7dcc80fa179f91e2f0d55182f38bfe9b4a8834db3af3983abbc31",
+      "_new_files": "d48f060b4f9aaff4b0515a1ae69fb0bd3dbb4fa4455eec3e3022eda68ad27fd1",
       "_written_11c": "c8b9954a5fef4cfc9f65e074bff9f427e62b8b72488a3b6b918c726346daaf14",
       "_unquoted": "a488c775f8ecc537ffe121a1f0e34de870053b017f76a25de5d37f182297bd73",
       "_ac_claim": "adfb242a3a5a8171e121ef9ea3c71433abc73ef4abb0833fc47854a07bbbebfc",
-      "_changed_file_problems": "ccf904fbb4360acb4709f17971a8f104e934bb6ecb168f2ad3a4ed5059af6ba4",
-      "test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row": "8ca48f16ce2d037eb36cee6f575cf2fb0e7b9f082da1331a99329c3711a85989",
+      "_changed_file_problems": "7752a4e24a41f7097c0226589a325a30c2b0e591c3d6bbd6521199449fd8eadd",
+      "test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row": "91ceb245e35d413f126c9cbcae11bc2c5148e0ebdf14aaba4546ca79d48eafd9",
       "_texts_11c": "e9f46dab39e1ae124ecd2b243a35d9433036cc73a52fbe3ca4191d94602feeb5",
       "test_the_11c_section_never_says_an_ac_passed": "96098f29d08f351c8fda1edc79c7a72184502c6fbbaedb1d01bf3da77c2a4a9f",
       "test_no_11c_file_keeps_a_placeholder": "ce27e19b4e79d1298e858f4ecd2d229c29bc410994f3116b4baf1e88b3598c8e",
       "_acceptance_rows_11c": "bf066b82c72872e8e78fc9205352695f201f3edfb801b36ba9cc599d84340c91",
       "_acceptance_row": "ce856b12b0d8d22b35d9c9b8673d900d17b27b85ddc44edba94a6eb1949de01a",
       "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
-      "test_the_acceptance_rows_name_the_open_items": "6a3ce8114e49dd39259ac5313cb51569da870e5b3f8d2fe00769fc0439a288b7",
+      "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7",
       "LATER_DI_11C": "938ef53fca33acba3f0645d777694150943867cbb346bc67f5609c107e2cf89e",
       "CLOSED_11C": "acf3d0d7acc8fe1eb84222e0614e6dd297be61683fcd8a6933568be99e7a59fb",
       "_present": "0b2978308763fe67494473fa7a9bbee629e2435f6e23b9ed3cb09be6c4413b1f"
     },
     "apps/frontend/tests/lesson-first-response.integration.test.ts": {
-      "module setup": "9f2961838343cc17d82fe61109f30eb7a9426d84ac995869807420b56ace286a",
+      "module setup": "645700ebfaa091aa5996e105340b89824fc5addf18aba4f6edb167c670ca2118",
       "the lesson page waits for its lesson, maps only the API's 404 to a missing lesson and bounds the course overview": "e9ee9175aa1b5a0a9415ca05d708772b313805b8cc35cd13ff13e376a0d08105",
       "nullIfNotFound turns only the API's 404 into null and throws every other failure on": "bf009582738dece47c49acc6aedb466a63d484f5006495d9a650dbfdc300bf94",
       "settleWithin gives the value in time, null after the time, and passes a rejection on": "52179a98efecbdb6d688b10ce1b2470ae8b2224ab89e3bf877bb266ff02def27",
       "a plain click on a same-origin link to another lesson is the only click the lesson bar takes": "36d73e094fe7b05c7df4a1104815082af6b43601d321a65b4ce1fced2e1928c8",
-      "the lesson bar is fixed, takes no pointer, still under reduced motion, and its status line is the screen reader's": "81674bd5797970603eb0bae6e95391b76c404eeb3eea6040f3c619628c99970f",
+      "the lesson bar is fixed, takes no pointer, still under reduced motion, and its status line is the screen reader's": "56134103ee49de7d62885b14af49b0706777b4219d720d65fa1858735c0770df",
       "the home page and every top-level route folder but the lessons have their own loading file, and none sits on the lesson's path": "c2adb8f4f13d28aa865f9f2f9a4f1503d8662dd3852a185212b20a37b33bf6f4",
-      "the lesson page answers 404 for a missing lesson or a crafted slug and throws any other API failure on": "a39aa3a7b8ef96e8fb76f345af662f8111e57907ef2e3997efe45d443803591a",
+      "the lesson page answers 404 for a missing lesson or a crafted slug and throws any other API failure on": "6438580f7858e790657845ddb272b9d66f2805e20f20983994abb3d15c0f7201",
       "the lesson page renders its heading past a slow course overview without claiming its place in the course": "25a6bb1fb250c7a429eed42f7bfe1b1fbae23cf6bca6949073bc530c651069bd",
       "the course path cards claim the start or the end of the sequence only where the lesson's place is known": "e266b4e1b9ebdc0747bbc754266d9246af2afd090fb7d402098c708e34fdba91",
-      "a plain same-origin link that opens no other lesson, the page shown included, ends a lesson load; a fragment does not": "206e30ce1b502a71e1eefbb672cfe94b29ebb9de1126b41ab798d761cd823db2",
-      "the lesson bar's listeners take the clicks inside a link, cancelled ones too, and history steps, and are removed with the same functions": "4856ba623715fe04d55162bb0b6b3823cffc3e0fe83417e807ce667d39e8c7b9"
+      "a click Next routes to anything but another lesson, the page shown and its fragments included, ends a lesson load; a link it does not route does not": "6ee001c7153c72fe93158c626bdbafcd709c63e99a5863a3f42a5df6eb5722c0",
+      "the lesson bar's listeners take the clicks inside a link, cancelled ones too, the history steps Next handles and a page shown again from the cache, and are removed with the same functions": "f0de8c91e41031c362c4cf2715112a9f25fda998ae413aec07ef2d5d2643d0fa",
+      "the lesson bar's limit is armed only while the bar shows, ends it after 15 s and is cancelled with the effect": "3d44cd186b34b8bea8551497ee1f8344d893fbddcea1e47684bf773502c1e81e"
     },
     "apps/frontend/tests/course-structure.integration.test.ts": {
       "module setup": "0dd199bd8b3d66627b634882f0e3aa6151105b61cc11b0117f10dccf728806d9",
