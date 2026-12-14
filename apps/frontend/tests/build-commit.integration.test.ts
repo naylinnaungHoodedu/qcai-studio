@@ -13,24 +13,6 @@ const API_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 // A third value in the web-vitals build id, which /health and /ready must not read.
 const VITALS_BUILD_ID = "fedcba9876543210fedcba9876543210fedcba98";
 
-// AC-1-7: /health reports the commit the image was built from, so the deployment record can be checked.
-test("the frontend health route reports the image's build commit", async () => {
-  const saved = process.env.GIT_SHA;
-  try {
-    process.env.GIT_SHA = COMMIT;
-    assert.equal((await frontendHealthRoute().json()).commit, COMMIT);
-    delete process.env.GIT_SHA;
-    assert.equal((await frontendHealthRoute().json()).commit, "unknown");
-  } finally {
-    if (saved === undefined) {
-      delete process.env.GIT_SHA;
-    } else {
-      process.env.GIT_SHA = saved;
-    }
-  }
-});
-
-
 const READY_ENV_KEYS = ["GIT_SHA", "NEXT_PUBLIC_BUILD_SHA", "API_BASE_URL", "NEXT_PUBLIC_API_BASE_URL"] as const;
 
 async function withReadyEnvironment(
@@ -72,10 +54,44 @@ function apiReady(status: number, payload: Record<string, unknown>) {
     new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
 }
 
-// DI-421 (PD-252): Phase 12 promotes a frontend candidate only when its tagged /health and /ready both report the
-// candidate's commit. /ready reports the image's build commit, from the same GIT_SHA as /health, never the commit the
-// API reports: in a mixed release (a frontend-only release, or a rollback of one service) the two differ.
+// AC-1-7: /health reports the commit the image was built from, so the deployment record can be checked.
+test("the frontend health route reports the image's build commit", async () => {
+  const saved = process.env.GIT_SHA;
+  try {
+    process.env.GIT_SHA = COMMIT;
+    assert.equal((await frontendHealthRoute().json()).commit, COMMIT);
+    delete process.env.GIT_SHA;
+    assert.equal((await frontendHealthRoute().json()).commit, "unknown");
+  } finally {
+    if (saved === undefined) {
+      delete process.env.GIT_SHA;
+    } else {
+      process.env.GIT_SHA = saved;
+    }
+  }
+});
+
+// Phase 11 slice 11-C (plan C4; design E6a): Next.js inlines NEXT_PUBLIC_* values when it builds, so the builder stage,
+// not the runner, declares the build id each web-vitals sample carries; the runner's GIT_SHA still feeds /health.
+test("the builder stage declares the web-vitals build id after the sources and before npm run build", () => {
+  const dockerfile = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../Dockerfile"), "utf8").replace(/\r\n/g, "\n");
+  const builder = dockerfile.split(/^FROM \S+ AS builder$/m)[1]?.split(/^FROM \S+ AS runner$/m)[0] ?? "";
+  const runner = dockerfile.split(/^FROM \S+ AS runner$/m)[1] ?? "";
+  const lines = builder.split("\n");
+  const at = (line: string) => lines.indexOf(line);
+  assert.ok(at("COPY . .") >= 0, "the builder stage copies the sources");
+  assert.ok(at("COPY . .") < at("ARG GIT_SHA=unknown"), "ARG after the sources");
+  assert.ok(at("ARG GIT_SHA=unknown") < at("ENV NEXT_PUBLIC_BUILD_SHA=$GIT_SHA"), "ENV after ARG");
+  assert.ok(at("ENV NEXT_PUBLIC_BUILD_SHA=$GIT_SHA") < at("RUN npm run build"), "both before the build");
+  assert.equal(lines.filter((line) => line.includes("NEXT_PUBLIC_BUILD_SHA")).length, 1);
+  assert.ok(runner.includes("\nARG GIT_SHA=unknown\nENV GIT_SHA=$GIT_SHA\n"));
+  assert.ok(!runner.includes("NEXT_PUBLIC_BUILD_SHA"));
+});
+
 test("the frontend ready route reports the image's build commit, not the API's, in a mixed release", async () => {
+  // DI-421 (PD-252): Phase 12 promotes a frontend candidate only when its tagged /health and /ready both report the
+  // candidate's commit. /ready reports the image's build commit, from the same GIT_SHA as /health, never the commit the
+  // API reports: in a mixed release (a frontend-only release, or a rollback of one service) the two differ.
   await withReadyEnvironment(
     { GIT_SHA: COMMIT, NEXT_PUBLIC_BUILD_SHA: VITALS_BUILD_ID, API_BASE_URL: "https://api.example.test" },
     apiReady(200, { status: "ready", commit: API_COMMIT, revision: "qcai-api-00001-abc" }),
@@ -139,21 +155,4 @@ test("every degraded frontend ready response still reports the image's build com
       detail: "API base URL is invalid.",
     });
   });
-});
-
-// Phase 11 slice 11-C (plan C4; design E6a): Next.js inlines NEXT_PUBLIC_* values when it builds, so the builder stage,
-// not the runner, declares the build id each web-vitals sample carries; the runner's GIT_SHA still feeds /health.
-test("the builder stage declares the web-vitals build id after the sources and before npm run build", () => {
-  const dockerfile = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../Dockerfile"), "utf8").replace(/\r\n/g, "\n");
-  const builder = dockerfile.split(/^FROM \S+ AS builder$/m)[1]?.split(/^FROM \S+ AS runner$/m)[0] ?? "";
-  const runner = dockerfile.split(/^FROM \S+ AS runner$/m)[1] ?? "";
-  const lines = builder.split("\n");
-  const at = (line: string) => lines.indexOf(line);
-  assert.ok(at("COPY . .") >= 0, "the builder stage copies the sources");
-  assert.ok(at("COPY . .") < at("ARG GIT_SHA=unknown"), "ARG after the sources");
-  assert.ok(at("ARG GIT_SHA=unknown") < at("ENV NEXT_PUBLIC_BUILD_SHA=$GIT_SHA"), "ENV after ARG");
-  assert.ok(at("ENV NEXT_PUBLIC_BUILD_SHA=$GIT_SHA") < at("RUN npm run build"), "both before the build");
-  assert.equal(lines.filter((line) => line.includes("NEXT_PUBLIC_BUILD_SHA")).length, 1);
-  assert.ok(runner.includes("\nARG GIT_SHA=unknown\nENV GIT_SHA=$GIT_SHA\n"));
-  assert.ok(!runner.includes("NEXT_PUBLIC_BUILD_SHA"));
 });

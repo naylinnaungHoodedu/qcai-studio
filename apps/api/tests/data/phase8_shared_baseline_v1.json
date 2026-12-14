@@ -6645,9 +6645,11 @@
       "test_a_call_outside_any_test_fails_the_run": "a0ec9ea949bdea1719dabbcf15ff5b0894a582d63db731d68861eb099e38564b"
     },
     "apps/frontend/tests/build-commit.integration.test.ts": {
-      "module setup": "648f8ee8febbc7deb70c5d7caedb2a7e6cc287c29601f3ff11fc4659b333af5a",
+      "module setup": "f83f76ec6f9bf6a5cb63590b28107be1c6508b721aedcc33f04930babfad9bbc",
       "the frontend health route reports the image's build commit": "716e70f425a7ae552835cfd913bb012007215261d7d9f671beaf905eb7925f7b",
-      "the builder stage declares the web-vitals build id after the sources and before npm run build": "88aa185e5755e61ba16b1085c3ef241964dd621019e40aeb5c45efe07e9830ed"
+      "the builder stage declares the web-vitals build id after the sources and before npm run build": "88aa185e5755e61ba16b1085c3ef241964dd621019e40aeb5c45efe07e9830ed",
+      "the frontend ready route reports the image's build commit, not the API's, in a mixed release": "9a59bfdc3ae0c6ac4ae7f91006e1f619f03dc7276281e20c0761a8d83c1d1841",
+      "every degraded frontend ready response still reports the image's build commit": "5a25cb836375eaa29619aaaecb740d86da2721ba23b495461d879ac1343f583f"
     },
     "apps/frontend/tests/builder-workbench.integration.test.ts": {
       "module setup": "bd336ba5df1d4f693978b0456f439adbccaeea2e90d0afa73925420372fe3dfe",
