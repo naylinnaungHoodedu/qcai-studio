@@ -49,11 +49,17 @@ def test_every_span_is_its_offsets_in_the_canonical_text():
     assert len(readings) == 46 and len(authored) == 87  # each course reading's own spans (owner decision P2-12-D-36)
 
 
-def test_the_library_versions_are_read_through_importlib_metadata(monkeypatch):
-    check_library_versions(PACKAGE, force=True)  # the pinned versions are installed
+def test_the_splitter_is_the_vendored_release_and_the_parser_is_read_through_importlib_metadata(monkeypatch):
+    check_library_versions(PACKAGE, force=True)  # the vendored splitter and the installed parser are the pinned ones
+    # The splitter is vendored (P2-12-D-46): the package's (library, version, class) must be the release it reproduces.
+    monkeypatch.setattr(spans.text_splitter, "UPSTREAM", ("langchain-text-splitters", "1.1.1", "RecursiveCharacterTextSplitter"))
+    with pytest.raises(SpanBuildError, match="the splitter reproduces langchain-text-splitters 1.1.1 "
+                                             "RecursiveCharacterTextSplitter, package pins langchain-text-splitters 1.1.2"):
+        check_library_versions(PACKAGE, force=True)
+    monkeypatch.undo()
     real = spans.importlib.metadata.version
-    monkeypatch.setattr(spans.importlib.metadata, "version", lambda name: "0.0.0" if name == "langchain-text-splitters" else real(name))
-    with pytest.raises(SpanBuildError, match="langchain-text-splitters 0.0.0 installed"):
+    monkeypatch.setattr(spans.importlib.metadata, "version", lambda name: "0.0.0" if name == "python-docx" else real(name))
+    with pytest.raises(SpanBuildError, match="python-docx 0.0.0 installed, package pins 1.2.0"):
         check_library_versions(PACKAGE, force=True)
 
 

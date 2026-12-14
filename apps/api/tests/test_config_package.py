@@ -38,6 +38,7 @@ from app.core.config_package import (
     parse_config_package,
     recorded_sha256,
 )
+from app.services import text_splitter
 from app.services.retrieval_p1 import QUERY_STOPWORDS, SCORE_FLOOR, SCORE_FLOOR_VERSION
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -138,7 +139,9 @@ def test_the_package_freezes_the_phase_1_floor_the_stopwords_and_the_library_pin
     assert (package.p1_floor["floor"], package.p1_floor["version"]) == (SCORE_FLOOR, SCORE_FLOOR_VERSION)
     assert QUERY_STOPWORDS <= package.retrieval.stopwords
     requirements = (REPO_ROOT / "apps" / "api" / "requirements.txt").read_text(encoding="utf-8")
-    assert f"langchain-text-splitters=={package.splitter['version']}" in requirements
+    # The splitter is vendored (P2-12-D-46): app.services.text_splitter reproduces the release the package names.
+    assert (package.splitter["library"], package.splitter["version"], package.splitter["class"]) == text_splitter.UPSTREAM
+    assert "langchain" not in requirements
     assert f"python-docx=={package.parser['version']}" in requirements
     q10 = package.owner_decisions["Q-10"]
     assert q10["state"] == "unresolved" and package.q10_unbound_filenames == {"Quantum Computing and Artificial Intelligence 2026.mp4"}
