@@ -4842,7 +4842,8 @@
       "test_a_refused_attempt_s_observation_must_agree_with_the_releases_around_it": "171a2f9941d5949c61f7c60651270dbe5ab326a84c2199c46fbf01e7c942fd60",
       "test_the_plan_names_the_service_s_own_commit": "058ba417c5dc0672c9927265b4f8ea3982d115bc1886a977910436c8b4759ba7",
       "test_a_return_to_the_target_digest_preserves_revision_evidence": "5ad0a926cd52380ca4d173cbfa24c9b400d3fbdfd852b4a155d69a8427c9a65a",
-      "test_every_observation_sequence_around_the_current_release_plans_only_when_consistent": "e20444da43e74e3023ac4f4d3ea64345a3cffe12fae77d7f7411e56a2bd79dcf"
+      "test_every_observation_sequence_around_the_current_release_plans_only_when_consistent": "e20444da43e74e3023ac4f4d3ea64345a3cffe12fae77d7f7411e56a2bd79dcf",
+      "test_a_frontend_ready_commit_is_kept_and_compared_since_di_421": "0e451052fcf39242640e4b85affc584bb2bda99e25d387b6fb6e27d6b48d016b"
     },
     "test_domain_monitor.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -4899,7 +4900,8 @@
       "test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_stops": "fbb7a605c3f06b172aefaedeb2d1a16b90e526b00866f2cd4be1eb4eb02485fb",
       "SCOPE": "59a37105e12aa6014b67b93c0a1cafe05ea71e713ca0772308c805fe20dbe1f6",
       "test_the_probe_reads_only_the_releases_of_its_project_and_region": "06f8f675368e0c3dcdd149ec5fa3c00f5691742867d0912f4db46aad6638184c",
-      "test_the_probe_loads_and_reads_the_committed_releases_with_the_standard_library_only": "5d2d5836a95697d12598a7800692242b46e68f4cc417715cfb6321330e1c9df4"
+      "test_the_probe_loads_and_reads_the_committed_releases_with_the_standard_library_only": "5d2d5836a95697d12598a7800692242b46e68f4cc417715cfb6321330e1c9df4",
+      "test_the_frontend_ready_commit_is_checked_once_its_release_record_shows_one": "472acecb852ed33528eb49744629a9248e332e6854bc1cc1a01a3c51eab9c491"
     },
     "test_rollback_by_digest.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6649,7 +6651,7 @@
       "the frontend health route reports the image's build commit": "716e70f425a7ae552835cfd913bb012007215261d7d9f671beaf905eb7925f7b",
       "the builder stage declares the web-vitals build id after the sources and before npm run build": "88aa185e5755e61ba16b1085c3ef241964dd621019e40aeb5c45efe07e9830ed",
       "the frontend ready route reports the image's build commit, not the API's, in a mixed release": "9a59bfdc3ae0c6ac4ae7f91006e1f619f03dc7276281e20c0761a8d83c1d1841",
-      "every degraded frontend ready response still reports the image's build commit": "5a25cb836375eaa29619aaaecb740d86da2721ba23b495461d879ac1343f583f"
+      "every degraded frontend ready response still reports the image's build commit": "6ccd70abe62c701fc70c33253d1827bb47cb86029d4b114ef897f5a268f6cd19"
     },
     "apps/frontend/tests/builder-workbench.integration.test.ts": {
       "module setup": "bd336ba5df1d4f693978b0456f439adbccaeea2e90d0afa73925420372fe3dfe",

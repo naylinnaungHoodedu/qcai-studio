@@ -11,13 +11,19 @@ and --region, the planner's defaults unless given. A release of the frontend alo
 the frontend's commit and leaves the API at its own earlier release. With no such record for a service, or no one full
 commit for it (commits that disagree, or a short one), the probe stops (exit 2). The checks are per host (design E20,
 corrected under G6, M 5.10), because the
-frontend's /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts):
+frontend's /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts), and, from
+DI-421, the image's commit (its GIT_SHA, as /health reports it; never the API's):
 
   API host       /health commit equals the API's commit;
                  /ready status is "ready", its commit equals the API's, governance_enforced is true, and
                  source_assets equals source_assets_approved (AC-11-5's /ready probe; design E15).
   frontend host  /health commit (the image's GIT_SHA) equals the frontend's commit;
-                 /ready status is "ready" and api_status is "ready".
+                 /ready status is "ready", its commit equals the frontend's once the frontend's release record shows
+                 its /ready reporting one (ready_commit_recorded; DI-421), and api_status is "ready".
+
+A frontend image built before DI-421 reports no /ready commit, and its record shows none, so that check is not made
+for it. While the frontend's newest release record shows one, its /ready is checked for it, and a /ready that drops it
+fails; a newer release whose record shows none (a rollback to an earlier image) turns the check off again.
 
 A field a response does not carry is reported "not yet reported" and FAILS the probe; it never passes it. Production
 served commit f0beef5 when this was written (deploy/records/2026-11-18T063307Z.json), whose /ready has no
@@ -121,6 +127,17 @@ def release_commits(directory: Path, project: str = rollback_by_digest.DEFAULT_P
     return commits
 
 
+def ready_commit_recorded(directory: Path, service: str, project: str = rollback_by_digest.DEFAULT_PROJECT,
+                          region: str = rollback_by_digest.DEFAULT_REGION) -> bool:
+    """Whether the service's own newest release record (latest_record, as release_commits reads it) shows its /ready
+    reporting a commit. A frontend built with DI-421 does (deployment_record.py keeps every READY_VERSION_KEYS field the
+    response carries); one built before it does not, and neither does its record. Raises as latest_record does."""
+    _path, record = latest_record(directory, service, project, region)
+    matches = [entry for entry in record.get("services", []) if entry.get("service") == service]
+    ready = matches[0].get("ready") if len(matches) == 1 else None
+    return isinstance(ready, dict) and "commit" in ready
+
+
 def fetch(base_url: str, path: str) -> dict:
     """GET base_url + path. Returns {"http_status": int, "body": dict} or {"error": text}; never raises."""
     if path not in PROBED_PATHS:
@@ -193,18 +210,24 @@ def api_checks(host: str, health: dict, ready: dict, commit: str) -> list[Check]
     return checks
 
 
-def frontend_checks(host: str, health: dict, ready: dict, commit: str) -> list[Check]:
-    return [
+def frontend_checks(host: str, health: dict, ready: dict, commit: str, ready_commit: bool = False) -> list[Check]:
+    """The frontend host's checks; with ready_commit (its release record shows a /ready commit: DI-421), the /ready
+    commit as well."""
+    checks = [
         _equals(host, "/health commit", health, "commit", commit),
         _equals(host, "/ready status", ready, "status", "ready"),
-        _equals(host, "/ready api_status", ready, "api_status", "ready"),
     ]
+    if ready_commit:
+        checks.append(_equals(host, "/ready commit", ready, "commit", commit))
+    checks.append(_equals(host, "/ready api_status", ready, "api_status", "ready"))
+    return checks
 
 
-def run_probe(api: str, frontend: str, api_commit: str, frontend_commit: str) -> list[Check]:
+def run_probe(api: str, frontend: str, api_commit: str, frontend_commit: str, frontend_ready_commit: bool = False) -> list[Check]:
     return [
         *api_checks(api, fetch(api, "/health"), fetch(api, "/ready"), api_commit),
-        *frontend_checks(frontend, fetch(frontend, "/health"), fetch(frontend, "/ready"), frontend_commit),
+        *frontend_checks(frontend, fetch(frontend, "/health"), fetch(frontend, "/ready"), frontend_commit,
+                         frontend_ready_commit),
     ]
 
 
@@ -241,9 +264,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         releases = release_commits(args.records, args.project, args.region)
+        frontend_ready_commit = ready_commit_recorded(args.records, "qcai-frontend", args.project, args.region)
     except (OSError, ValueError, LookupError) as error:  # FileNotFoundError is an OSError; a JSON error a ValueError
         parser.error(str(error))
-    checks = run_probe(args.api, args.frontend, releases["qcai-api"][1], releases["qcai-frontend"][1])
+    checks = run_probe(args.api, args.frontend, releases["qcai-api"][1], releases["qcai-frontend"][1], frontend_ready_commit)
     report = {
         "probed_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "records": {service: name for service, (name, _commit) in releases.items()},

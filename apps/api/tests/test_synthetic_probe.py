@@ -1,10 +1,11 @@
 """The external synthetic probe, offline (Phase 11 design E20; plan Phase 11 I and exit P). Real runs: the workflow.
 
 Per-host checks (M 5.10): the API host's /health and /ready (status, commit, governance_enforced, source_assets equal to
-source_assets_approved) and the frontend host's /health and /ready (status, api_status), each against the commit its own
-service reported in the newest committed deployment record in which that service has one route serving 100% (DI-198:
-never a split, canary, record; a release of one service leaves the other at its own earlier release), among the records of
-the planner's project and region only (L79-5, SC-11D-33).
+source_assets_approved) and the frontend host's /health and /ready (status, api_status, and the /ready commit once the
+frontend's own release record shows one: DI-421), each against the commit its own service reported in the newest
+committed deployment record in which that service has one route serving 100% (DI-198: never a split, canary, record; a
+release of one service leaves the other at its own earlier release), among the records of the planner's project and
+region only (L79-5, SC-11D-33).
 A field a host does not report fails as "not yet reported". Read-only GETs only.
 Synthetic responses only; nothing here reaches a network.
 """
@@ -72,8 +73,9 @@ def test_missing_field_fails_as_not_yet_reported():
 
 
 def test_api_and_frontend_hosts_use_their_own_checks():
-    # The frontend /ready carries only status, api_origin and api_status (apps/frontend/src/app/ready/route.ts), so an
-    # API check there could never pass; each host has its own list.
+    # The frontend /ready carries status, api_origin and api_status (apps/frontend/src/app/ready/route.ts; from DI-421
+    # its own commit too, checked as the last test below shows) and none of the API's fields, so an API check there could
+    # never pass; each host has its own list.
     api = probe.api_checks(API, _ok(API_HEALTH), _ok(API_READY), COMMIT)
     frontend = probe.frontend_checks(FRONTEND, _ok(FRONTEND_HEALTH), _ok(FRONTEND_READY), COMMIT)
     assert [check.name for check in api] == ["/health commit", "/ready status", "/ready commit", "/ready governance_enforced",
@@ -358,3 +360,84 @@ def test_the_runbook_and_the_test_strategy_state_the_per_service_rule_and_its_st
             "is the one that service reported there (the record's top-level commit only for a passing record whose entry "
             "names none), and with no such record, or no commit, for a service the probe stops)") in strategy
     assert "the record is the newest in which every service it lists has one route serving 100%" not in strategy
+
+
+def test_the_frontend_ready_commit_is_checked_once_its_release_record_shows_one(monkeypatch, tmp_path, capsys):
+    # DI-421 (PD-252): a frontend image built with DI-421 reports its own commit (GIT_SHA) on /ready as on /health; one
+    # built before it reports none, and its record shows none. The /ready commit is checked only once the frontend's own
+    # newest release record shows one, so an earlier image is never failed for it, and a later /ready that drops it, or
+    # names another commit (the API's, in a mixed release), fails.
+    ready = {**FRONTEND_READY, "commit": COMMIT}
+    assert [check.name for check in probe.frontend_checks(FRONTEND, _ok(FRONTEND_HEALTH), _ok(ready), COMMIT)] == [
+        "/health commit", "/ready status", "/ready api_status"]
+    checks = probe.frontend_checks(FRONTEND, _ok(FRONTEND_HEALTH), _ok(ready), COMMIT, ready_commit=True)
+    assert [check.name for check in checks] == ["/health commit", "/ready status", "/ready commit", "/ready api_status"]
+    assert all(check.ok for check in checks)
+    for body, detail in (({**ready, "commit": OTHER_COMMIT}, f"reports {OTHER_COMMIT!r}, expected {COMMIT!r}"),
+                         (FRONTEND_READY, "not yet reported")):
+        assert _failed(probe.frontend_checks(FRONTEND, _ok(FRONTEND_HEALTH), _ok(body), COMMIT, ready_commit=True)) == {
+            (FRONTEND, "/ready commit"): detail}
+
+    # The record decides: the frontend's own newest release record (never the API's entry, never a split record of the
+    # frontend, never the newest record of every service: an API canary leaves the frontend's own release the one read),
+    # and a newer record of an earlier image (a rollback) turns the check off again.
+    def showing(service_index: int, **routes) -> dict:
+        released = _released(COMMIT, **routes)
+        released["services"][service_index]["ready"] = {"status": "ready", "commit": COMMIT, "api_status": "ready"}
+        return released
+
+    shown, api_shown, split_shown = showing(1), showing(0), showing(1, frontend=(50, 50))
+    frontend_only = {**SCOPE, "commit": COMMIT, "ok": True, "services": [
+        {**_entry("qcai-frontend", 100), "ready": {"status": "ready", "commit": COMMIT, "api_status": "ready"}}]}
+    for name, records, expected in (
+        ("before", (_released(COMMIT),), False),
+        ("after", (_released(COMMIT), shown), True),
+        ("api-entry", (api_shown,), False),
+        ("split", (_released(COMMIT), split_shown), False),
+        ("rolled-back", (shown, _released(COMMIT)), False),
+        ("api-canary", (_released(COMMIT), showing(1, api=(90, 10))), True),
+        ("rolled-back-in-api-canary", (shown, _released(COMMIT, api=(90, 10))), False),
+        ("frontend-only", (_released(COMMIT), frontend_only), True),
+    ):
+        assert probe.ready_commit_recorded(_history(tmp_path / name, *records), "qcai-frontend") is expected, name
+    # Only the records of the probe's project and region decide (SC-11D-33), as release_commits reads them.
+    rollback, other = probe.rollback_by_digest, "other-placeholder-project"
+    elsewhere = _history(tmp_path / "elsewhere", _released(COMMIT), {**shown, "project": other})
+    assert probe.ready_commit_recorded(elsewhere, "qcai-frontend") is False
+    assert probe.ready_commit_recorded(elsewhere, "qcai-frontend", other, rollback.DEFAULT_REGION) is True
+    other_region = _history(tmp_path / "other-region", _released(COMMIT), {**shown, "region": "other-placeholder-region"})
+    assert probe.ready_commit_recorded(other_region, "qcai-frontend") is False
+    assert probe.ready_commit_recorded(other_region, "qcai-frontend", rollback.DEFAULT_PROJECT, "other-placeholder-region")
+    here = _history(tmp_path / "here", {**_released(COMMIT), "project": other}, shown)
+    assert probe.ready_commit_recorded(here, "qcai-frontend", other, rollback.DEFAULT_REGION) is False
+
+    # main, end to end: no check before, a failing one when the /ready commit is missing, a passing one when it is there.
+    bodies = {f"{API}/health": API_HEALTH, f"{API}/ready": API_READY, f"{FRONTEND}/health": FRONTEND_HEALTH,
+              f"{FRONTEND}/ready": FRONTEND_READY}
+    _fake_hosts(monkeypatch, bodies)
+    report_path = tmp_path / "probe.json"
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(tmp_path / "before"),
+                       "--json", str(report_path)]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert [check["name"] for check in report["checks"] if check["host"] == FRONTEND] == [
+        "/health commit", "/ready status", "/ready api_status"]
+    capsys.readouterr()
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(tmp_path / "after")]) == 1
+    assert f"::error title=Synthetic probe::{FRONTEND} /ready commit: not yet reported" in capsys.readouterr().err
+    _fake_hosts(monkeypatch, {**bodies, f"{FRONTEND}/ready": ready})
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(tmp_path / "after"),
+                       "--json", str(report_path)]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert {"host": FRONTEND, "name": "/ready commit", "ok": True, "detail": repr(COMMIT)} in report["checks"]
+    # main passes --project and --region to the gate: another project's record that shows a /ready commit turns the
+    # check on for that project, and the default project's newer one never turns it on for another.
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(elsewhere), "--project", other,
+                       "--json", str(report_path)]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert {"host": FRONTEND, "name": "/ready commit", "ok": True, "detail": repr(COMMIT)} in report["checks"]
+    _fake_hosts(monkeypatch, bodies)
+    assert probe.main(["--api", API, "--frontend", FRONTEND, "--records", str(here), "--project", other,
+                       "--json", str(report_path)]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert [check["name"] for check in report["checks"] if check["host"] == FRONTEND] == [
+        "/health commit", "/ready status", "/ready api_status"]

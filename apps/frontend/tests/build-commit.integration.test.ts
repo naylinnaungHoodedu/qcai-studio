@@ -122,37 +122,45 @@ test("the frontend ready route reports the image's build commit, not the API's, 
 });
 
 test("every degraded frontend ready response still reports the image's build commit", async () => {
-  // No API base URL: degraded before any upstream call.
-  await withReadyEnvironment({ GIT_SHA: COMMIT }, null, async () => {
-    const response = await frontendReadyRoute();
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), {
-      status: "degraded",
-      commit: COMMIT,
-      detail: "API base URL is not configured.",
-    });
-  });
-  // The API answers but is not ready, and names its own commit.
-  await withReadyEnvironment(
-    { GIT_SHA: COMMIT, API_BASE_URL: "https://api.example.test" },
-    apiReady(503, { status: "building", commit: API_COMMIT }),
-    async () => {
+  // Each degraded body, built with the image's GIT_SHA and with it unset, while the web-vitals build id holds a third
+  // value and the API names its own commit: the body carries GIT_SHA (or "unknown"), never either of the others.
+  for (const [gitSha, expected] of [[COMMIT, COMMIT], [undefined, "unknown"]] as const) {
+    // No API base URL: degraded before any upstream call.
+    await withReadyEnvironment({ GIT_SHA: gitSha, NEXT_PUBLIC_BUILD_SHA: VITALS_BUILD_ID }, null, async () => {
       const response = await frontendReadyRoute();
-      const payload = await response.json();
       assert.equal(response.status, 503);
-      assert.equal(payload.status, "degraded");
-      assert.equal(payload.api_status, "building");
-      assert.equal(payload.commit, COMMIT);
-    },
-  );
-  // An API base URL that is not a URL.
-  await withReadyEnvironment({ GIT_SHA: COMMIT, API_BASE_URL: "not a url" }, null, async () => {
-    const response = await frontendReadyRoute();
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), {
-      status: "degraded",
-      commit: COMMIT,
-      detail: "API base URL is invalid.",
+      assert.deepEqual(await response.json(), {
+        status: "degraded",
+        commit: expected,
+        detail: "API base URL is not configured.",
+      });
     });
-  });
+    // The API answers but is not ready, and names its own commit.
+    await withReadyEnvironment(
+      { GIT_SHA: gitSha, NEXT_PUBLIC_BUILD_SHA: VITALS_BUILD_ID, API_BASE_URL: "https://api.example.test" },
+      apiReady(503, { status: "building", commit: API_COMMIT }),
+      async () => {
+        const response = await frontendReadyRoute();
+        const payload = await response.json();
+        assert.equal(response.status, 503);
+        assert.equal(payload.status, "degraded");
+        assert.equal(payload.api_status, "building");
+        assert.equal(payload.commit, expected);
+      },
+    );
+    // An API base URL that is not a URL.
+    await withReadyEnvironment(
+      { GIT_SHA: gitSha, NEXT_PUBLIC_BUILD_SHA: VITALS_BUILD_ID, API_BASE_URL: "not a url" },
+      null,
+      async () => {
+        const response = await frontendReadyRoute();
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), {
+          status: "degraded",
+          commit: expected,
+          detail: "API base URL is invalid.",
+        });
+      },
+    );
+  }
 });

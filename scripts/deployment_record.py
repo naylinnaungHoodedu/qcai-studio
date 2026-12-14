@@ -17,7 +17,8 @@ and sort before it.
 Record version 2 (Phase 11 design E17f, the slice 11-A half; design C3: Phase 12 reads record_version). Each service
 entry keeps its /ready versions: the fields READY_VERSION_KEYS names that the response carries (the API's commit,
 Cloud Run revision, corpus_version and configuration package version and sha256, governance and the served and approved
-asset counts; the frontend's status and api_status). The record names the operator-supplied --backup-id: no gcloud read
+asset counts; the frontend's status and api_status, and its commit from DI-421, compared as the API's is). The record
+names the operator-supplied --backup-id: no gcloud read
 is added for it. A record without record_version is version 1 (every record before slice 11-A).
 
 Record version 3 (Phase 11 design E17f, the slice 11-E half; E25) adds only provenance, binding state, SBOM digest and
