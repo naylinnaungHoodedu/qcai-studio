@@ -127,16 +127,18 @@ test("the slot's messages share one grid cell, and its sizers and hidden buttons
   assert.match(ruleFor("#main-content"), /min-height:\s*100svh;/);
 });
 
-test("the modules page has its own loading state and every other route but the lessons the generic one, each first block its page's", () => {
+test("the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one", () => {
   assert.deepEqual([...PAGE_LOADING_VARIANTS], ["page", "modules"]);
-  // R81-03 (P2-12-D-47): the root and lesson loading files are gone. Each other top-level route folder has its own
-  // loading.tsx with the page variant (lesson-first-response.integration.test.ts lists them); the modules hub keeps its own.
+  // R81-03 (P2-12-D-47): the root and lesson loading files are gone. The home page (in the URL-neutral (home) group) and
+  // each other top-level route folder have their own loading.tsx with the page variant (lesson-first-response
+  // .integration.test.ts lists them); the modules hub keeps its own.
   assert.equal(existsSync(resolve(SRC, "app/loading.tsx")), false);
   assert.equal(existsSync(resolve(SRC, "app/lessons/[slug]/loading.tsx")), false);
   const modulesLoading = read("app/modules/loading.tsx");
   assert.match(modulesLoading, /import \{ PageLoadingState \} from "@\/components\/page-state";/);
   assert.ok(modulesLoading.includes('<PageLoadingState variant="modules" />'));
   assert.ok(read("app/status/loading.tsx").includes("<PageLoadingState />"));
+  assert.ok(read("app/(home)/loading.tsx").includes("<PageLoadingState />"));
   const firstBlock = (markup: string) => markup.match(/^<div[^>]*role="status"[^>]*><span class="sr-only">[^<]*<\/span><(\w+) class="([^"]*)"/)?.slice(1);
   const modulesPage = read("app/modules/page.tsx");
   assert.ok(modulesPage.indexOf('<section className="hero about-hero">') > 0);
@@ -208,10 +210,11 @@ test("no backdrop filter and no blended page overlay, and the sticky header is n
 // LCP element from the shell. The page component does not suspend: its static part, the LCP element among it, renders
 // at once. Each part that waits for the API is an async component of its own inside a Suspense boundary, so it streams
 // in later without holding the page back; its fallback keeps its place. An API failure shows the page's error inside
-// that boundary. The root loading state stays for soft navigations (the loading-state test above). The lesson page is
-// not listed: its LCP element is the lesson's own text from the API.
+// that boundary. Each page keeps its folder's loading state for soft navigations, the home page its (home) group's (the
+// loading-state test above). The lesson page is not listed: its LCP element is the lesson's own text from the API, and
+// since R81-03 it renders in one go, with no loading state (SC-11C-33).
 const SHELL_PAGES: Array<[string, string]> = [
-  ["app/page.tsx", "Learn QC+AI through the realities of superconducting hardware and hybrid system design."],
+  ["app/(home)/page.tsx", "Learn QC+AI through the realities of superconducting hardware and hybrid system design."],
   ["app/modules/page.tsx", "Study the QC+AI path before you commit to the full platform."],
   ["app/account/page.tsx", "Local account actions continue to use server-side sessions, same-origin CSRF protections"],
   ["app/builder/page.tsx", "Construct dependency graphs as puzzle circuits."],
@@ -323,7 +326,7 @@ test("an API part in the page's first block keeps its frame while it waits: its 
   // metrics (the builder's metric cards are a client component's: the next test). A part further down, or the last part
   // of its page, replaces a placeholder with nothing in the first view below it.
   const counted: Record<string, number> = {};
-  for (const path of ["app/page.tsx", "app/modules/page.tsx"]) {
+  for (const path of ["app/(home)/page.tsx", "app/modules/page.tsx"]) {
     const { page, functions, data } = pageParts(path);
     const firstBlock = nodesOf(page).find((node) => jsxTag(node) === "section");
     assert.ok(firstBlock, `${path}: a first section`);
@@ -342,7 +345,7 @@ test("an API part in the page's first block keeps its frame while it waits: its 
       counted[path] += 1;
     }
   }
-  assert.deepEqual(counted, { "app/page.tsx": 2, "app/modules/page.tsx": 2 });
+  assert.deepEqual(counted, { "app/(home)/page.tsx": 2, "app/modules/page.tsx": 2 });
 });
 
 // React writes a finished boundary into the shell only while the shell stays under 12,800 bytes (progressiveChunkSize);
@@ -350,7 +353,7 @@ test("an API part in the page's first block keeps its frame while it waits: its 
 // and the modules hub are larger than that, so the sections after their hero are a boundary of their own: the route's
 // loading boundary then holds only the hero and is written into the shell. (Account and builder pages are small enough.)
 test("on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)", () => {
-  for (const path of ["app/page.tsx", "app/modules/page.tsx"]) {
+  for (const path of ["app/(home)/page.tsx", "app/modules/page.tsx"]) {
     const { page } = pageParts(path);
     const returned = nodesOf(page).find(ts.isReturnStatement)?.expression;
     let root: ts.Node | undefined = returned;
@@ -366,7 +369,7 @@ test("on the home page and the modules hub the sections after the hero are one b
 
 test("an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)", () => {
   const ERRORS: Array<[string, string]> = [
-    ["app/page.tsx", "Course overview is temporarily unavailable"],
+    ["app/(home)/page.tsx", "Course overview is temporarily unavailable"],
     ["app/modules/page.tsx", "The curriculum hub could not be loaded"],
   ];
   for (const [path, title] of ERRORS) {

@@ -77,7 +77,10 @@ OPEN_ITEMS = {
     "AC-11-1": ("DI-157", "DI-158", "DI-181", "DI-182", "DI-183"),
     "AC-11-2": ("DI-184", "DI-185", "DI-186", "DI-187"),
 }
-OTHER_OPEN_11C = ("DI-188", "DI-189", "DI-191", "DI-192", "DI-199")
+OTHER_OPEN_11C = ("DI-188", "DI-189", "DI-191", "DI-192")
+# R81-03 closed DI-199 (the lesson renders in one go; the owner's P2-12-D-47): section 2's table still names it, its
+# section 12.2 row says Closed, and section 11 says 11-C closes it.
+CLOSED_11C = ("DI-199",)
 DI_158_STATE = "payload built; needs the build serving"
 
 
@@ -169,6 +172,11 @@ def _new_files(record: dict) -> set[str]:
     return {entry["path"] for entry in record["files"] if entry.get("new")}
 
 
+def _present(record: dict) -> list[dict]:
+    """The record's entries for files of this tree: a file the slice removed from main is listed with "deleted"."""
+    return [entry for entry in record["files"] if not entry.get("deleted")]
+
+
 def _written_11c(path: str, text: str, new: set[str]) -> str:
     """What slice 11-C wrote in a changed file, so a later slice's own edit to a shared file never fails an 11-C guard: a
     new file whole; in shared Markdown the sentences and ;-separated clauses of its blocks that name 11-C or one of its
@@ -228,7 +236,10 @@ def _changed_file_problems(record: dict, spec: str) -> list[str]:
             problems.append(f"{path}: {source} is not an SC-11C row of the spec")
         elif path not in re.findall(r"`([^`]+)`", rows[source]):
             problems.append(f"{path}: {source} does not name it")
-        if not (REPO_ROOT / path).is_file():
+        if entry.get("deleted"):
+            if entry["new"] or (REPO_ROOT / path).exists():
+                problems.append(f"{path}: listed as deleted but new or still in this tree")
+        elif not (REPO_ROOT / path).is_file():
             problems.append(f"{path}: not a file of this tree")
     return problems
 
@@ -243,7 +254,8 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     assert _changed_file_problems(record, spec) == []
     numbers = [int(match.group(2)) for match in SC_ROW_11C.finditer(spec)]
     assert numbers == list(range(1, len(numbers) + 1)) and len(numbers) >= 31, numbers
-    assert all(set(entry) == {"path", "source", "new"} and isinstance(entry["new"], bool) for entry in record["files"])
+    assert all(set(entry) - {"deleted"} == {"path", "source", "new"} and isinstance(entry["new"], bool)
+               and entry.get("deleted", True) is True for entry in record["files"])
     assert f"`docs/architecture/phase11c_changed_files.json` ({len(record['files'])} paths)" in spec
     # Control: a file outside the design list with no SC row, a deleted SC row and a row that does not name the file fail.
     planted = {**record, "files": sorted([*record["files"], {"path": "apps/frontend/next.config.ts", "source": "design list"}],
@@ -255,6 +267,17 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     renamed = {**record, "files": [entry if entry["source"] != "SC-11C-24" else {**entry, "source": "SC-11C-23"}
                                    for entry in record["files"]]}
     assert any("does not name it" in problem for problem in _changed_file_problems(renamed, spec))
+    # Control (R81-03): a file listed as deleted that is still in the tree, and a listed file that is gone, fail.
+    kept = {**record, "files": [{**entry, "deleted": True} if entry["path"] == _rel(PHASE11_SPEC) else entry
+                                for entry in record["files"]]}
+    assert any("listed as deleted but new or still in this tree" in problem for problem in _changed_file_problems(kept, spec))
+    gone = {**record, "files": [{key: value for key, value in entry.items() if key != "deleted"} for entry in record["files"]]}
+    assert any("apps/frontend/src/app/loading.tsx: not a file of this tree" in problem
+               for problem in _changed_file_problems(gone, spec))
+    # Control (R81-03 review): a file listed as deleted and new at once fails, though it is gone from the tree.
+    both = {**record, "files": [{**entry, "new": True} if entry["path"] == "apps/frontend/src/app/loading.tsx" else entry
+                                for entry in record["files"]]}
+    assert "apps/frontend/src/app/loading.tsx: listed as deleted but new or still in this tree" in _changed_file_problems(both, spec)
 
 
 def _texts_11c() -> dict[str, str]:
@@ -262,7 +285,7 @@ def _texts_11c() -> dict[str, str]:
     record, own = _record(), _rel(Path(__file__).resolve())
     new = _new_files(record)
     return {entry["path"]: _written_11c(entry["path"], _text(REPO_ROOT / entry["path"]), new)
-            for entry in record["files"] if entry["path"] != own}
+            for entry in _present(record) if entry["path"] != own}
 
 
 def test_the_11c_section_never_says_an_ac_passed():
@@ -369,6 +392,13 @@ def _open_item_problems(spec: str, strategy: str) -> list[str]:
             problems.append(f"spec section 2, the 11-C table: {item} missing")
         if not deferred.get(item, "").rstrip().endswith("| Open |"):
             problems.append(f"spec section 12.2: {item} is not an open row")
+    for item in CLOSED_11C:
+        if item not in re.findall(r"\bDI-\d+\b", table):
+            problems.append(f"spec section 2, the 11-C table: {item} missing")
+        if not re.search(r"\| Closed \([^|]*\) \|$", deferred.get(item, "").rstrip()):
+            problems.append(f"spec section 12.2: {item} is not a closed row")
+        if f"R81-03 closes {item}" not in _spec_section(spec, "## 11. "):
+            problems.append(f"spec section 11: 11-C does not say it closes {item}")
     if DI_158_STATE not in deferred.get("DI-158", ""):
         problems.append("spec section 12.2: DI-158 does not say the payload is built and needs the build serving")
     return problems
@@ -394,5 +424,11 @@ def test_the_acceptance_rows_name_the_open_items():
     di_185 = next(line for line in spec.splitlines() if line.startswith("| DI-185 |"))
     closed = spec.replace(di_185, di_185.rsplit("| Open |", 1)[0] + "| Closed |")
     assert "spec section 12.2: DI-185 is not an open row" in _open_item_problems(closed, strategy)
+    di_199 = next(line for line in spec.splitlines() if line.startswith("| DI-199 |"))
+    reopened = spec.replace(di_199, di_199.rsplit("| Closed (", 1)[0] + "| Open |")
+    assert "spec section 12.2: DI-199 is not a closed row" in _open_item_problems(reopened, strategy)
+    records = _spec_section(spec, "## 11. ")
+    silent = spec.replace(records, records.replace("R81-03 closes DI-199", "R81-03 touches DI-199"))
+    assert "spec section 11: 11-C does not say it closes DI-199" in _open_item_problems(silent, strategy)
     stale = spec.replace(DI_158_STATE, "built")
     assert any("DI-158 does not say" in problem for problem in _open_item_problems(stale, strategy))

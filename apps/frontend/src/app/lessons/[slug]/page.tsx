@@ -7,14 +7,14 @@ import { NotesPanel } from "@/components/notes-panel";
 import { QAPanel } from "@/components/qa-panel";
 import { StructuredData } from "@/components/structured-data";
 import { VideoPanel } from "@/components/video-panel";
+import { fetchCourseOverview, fetchLesson, getClientApiBaseUrl } from "@/lib/api";
 import {
   LESSON_COURSE_OVERVIEW_GRACE_MS,
-  fetchCourseOverview,
-  fetchLesson,
-  getClientApiBaseUrl,
+  LESSON_SLUG_PATTERN,
+  coursePathCopy,
   nullIfNotFound,
   settleWithin,
-} from "@/lib/api";
+} from "@/lib/lesson-reads";
 import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib/course-media";
 import { mediaDisclosure, primarySourceReferences, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
@@ -27,7 +27,7 @@ type LessonPageProps = {
 
 export async function generateMetadata({ params }: LessonPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const lesson = await fetchLesson(slug).catch(() => null);
+  const lesson = LESSON_SLUG_PATTERN.test(slug) ? await fetchLesson(slug).catch(() => null) : null;
 
   if (!lesson) {
     return buildPageMetadata({
@@ -48,6 +48,10 @@ export async function generateMetadata({ params }: LessonPageProps): Promise<Met
 
 export default async function LessonPage({ params }: LessonPageProps) {
   const { slug } = await params;
+  // R81-03 review (SSR-2): a slug that cannot be a lesson's answers 404 before either read.
+  if (!LESSON_SLUG_PATTERN.test(slug)) {
+    notFound();
+  }
   // R81-03 (P2-12-D-47; DI-199): the lesson renders in one go, with no loading boundary above it, so its first response
   // carries its heading and a missing lesson answers 404 (nullIfNotFound: only the API's 404 is a missing lesson; any
   // other failure is thrown, and answers 500). The course overview (the module context and the course path) is read
@@ -73,6 +77,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
     currentLessonIndex >= 0 && currentLessonIndex < orderedLessons.length - 1
       ? orderedLessons[currentLessonIndex + 1]
       : null;
+  const pathCopy = coursePathCopy(currentLessonIndex, orderedLessons.length);
   const structuredData = [
     {
       "@context": "https://schema.org",
@@ -304,12 +309,8 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <article className="lesson-card">
             <div>
               <p className="eyebrow">Previous</p>
-              <h3>{previousLessonSlug ? "Return to the previous lesson" : "You are at the start of the sequence"}</h3>
-              <p>
-                {previousLessonSlug
-                  ? "Revisit the earlier lesson if you want to reinforce the prerequisite idea before moving on."
-                  : "There is no earlier lesson in the current public ordering."}
-              </p>
+              <h3>{pathCopy.previous.heading}</h3>
+              <p>{pathCopy.previous.text}</p>
             </div>
             <div className="lesson-actions">
               {previousLessonSlug ? (
@@ -326,12 +327,8 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <article className="lesson-card">
             <div>
               <p className="eyebrow">Next</p>
-              <h3>{nextLessonSlug ? "Advance to the next lesson" : "You reached the end of the current sequence"}</h3>
-              <p>
-                {nextLessonSlug
-                  ? "Continue directly into the next lesson in the course ordering."
-                  : "Return to the curriculum hub or projects to choose the next study surface."}
-              </p>
+              <h3>{pathCopy.next.heading}</h3>
+              <p>{pathCopy.next.text}</p>
             </div>
             <div className="lesson-actions">
               {nextLessonSlug ? (

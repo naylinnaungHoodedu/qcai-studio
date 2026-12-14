@@ -201,28 +201,6 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
   return response.json() as Promise<T>;
 }
 
-// R81-03 (P2-12-D-47): a page that renders in one go answers 404 only when the API says the item is missing. Any other
-// failure is thrown on, so an outage answers 500 and never tells a crawler that the page is gone.
-export function nullIfNotFound(error: unknown): null {
-  if (error instanceof ApiError && error.status === 404) {
-    return null;
-  }
-  throw error;
-}
-
-// R81-03 (P2-12-D-47): how long the lesson page waits, once it has the lesson, for the course overview it reads beside it.
-// The overview is cached for every page alike, so it is nearly always there first; this bounds a slow read of it.
-export const LESSON_COURSE_OVERVIEW_GRACE_MS = 200;
-
-// The promise's value if it settles within `ms`, else null. The promise runs on either way; a rejection is passed on.
-export function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ms);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
-}
-
 export function getApiBaseUrl(): string {
   return SERVER_API_BASE_URL;
 }

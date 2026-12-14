@@ -73,7 +73,7 @@ test("every page that lists a video asset renders its AI-generated label", () =>
 });
 
 test("the home and about pages no longer describe videos as sources", () => {
-  const home = source("app/page.tsx");
+  const home = source("app/(home)/page.tsx");
   const about = source("app/about/page.tsx");
   assert.match(home, /courseFootprintNote\(course\.source_assets\)/);
   assert.doesNotMatch(home, /source assets, including|curated document synthesis/);
@@ -84,10 +84,10 @@ test("the home and about pages no longer describe videos as sources", () => {
 test("no public page presents the videos as lecture material or as indexed video chapters (V1-R3-02)", () => {
   // Since V-1 the only lecture media served are the AI-generated companion videos: learning resources, never sources, and
   // never in the search index (lexical_index.py: video chapter summaries are never entries).
-  for (const path of ["app/page.tsx", "app/about/page.tsx", "components/search-page.tsx"]) {
+  for (const path of ["app/(home)/page.tsx", "app/about/page.tsx", "components/search-page.tsx"]) {
     assert.doesNotMatch(source(path), /lecture (material|assets|media)|video chapters/i, path);
   }
-  assert.match(source("app/page.tsx"), /AI-generated companion videos are learning resources, not sources\./);
+  assert.match(source("app/(home)/page.tsx"), /AI-generated companion videos are learning resources, not sources\./);
   assert.match(source("app/about/page.tsx"), /AI-generated companion videos accompany the lessons as learning resources, not sources\./);
   assert.match(source("components/search-page.tsx"), /Videos are not indexed\./);
 });

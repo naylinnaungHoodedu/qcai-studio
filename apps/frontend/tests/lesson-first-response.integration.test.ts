@@ -4,16 +4,30 @@ import { dirname, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { LESSON_NAVIGATION_LIMIT_MS, LESSON_ROUTE_PREFIX, lessonNavigationTarget } from "../src/components/lesson-navigation-status";
-import { LESSON_COURSE_OVERVIEW_GRACE_MS, nullIfNotFound, settleWithin } from "../src/lib/api";
+import LessonPage, { generateMetadata } from "../src/app/lessons/[slug]/page";
+import {
+  LESSON_NAVIGATION_LIMIT_MS,
+  LESSON_ROUTE_PREFIX,
+  lessonNavigationTarget,
+  otherNavigation,
+  watchLessonClicks,
+} from "../src/components/lesson-navigation-status";
+import {
+  LESSON_COURSE_OVERVIEW_GRACE_MS,
+  LESSON_SLUG_PATTERN,
+  coursePathCopy,
+  nullIfNotFound,
+  settleWithin,
+} from "../src/lib/lesson-reads";
 import { ApiError } from "../src/lib/api-errors";
 
 // Phase 11 slice 11-C, R81-03 (Codex's delta review of 2d0135d; the owner's P2-12-D-47; DI-199): a lesson renders in one
 // go. No loading boundary sits above it, so its first response carries its heading (the LCP element), a missing lesson
-// answers 404 and an API failure answers 500. Every other top-level route keeps the generic loading state through its
-// own loading.tsx, where app/loading.tsx used to give it (no route folder has a layout, so the fallback sits where it
-// did, and Next still prefetches it for a click). A click to a lesson shows a fixed bar and a status line until the path
-// changes. The browser lab measures the effect; these tests hold the structure that produces it.
+// answers 404 and an API failure answers 500. The home page (in the URL-neutral (home) group) and every other top-level
+// route folder keep the generic loading state through a loading.tsx of their own, where app/loading.tsx used to give it;
+// the modules hub keeps its own. A click to a lesson shows a fixed bar and a status line until the path changes. The
+// browser lab measures the lesson's LCP; the page tests below call the lesson page with the API stubbed, and the rest
+// hold the structure that produces both.
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
 const APP = resolve(SRC, "app");
@@ -29,14 +43,18 @@ function files(dir: string, name: RegExp): string[] {
   });
 }
 
-test("every top-level route folder but the lessons has its own loading file, and none sits on the lesson's path", () => {
-  // No route folder has a layout or a template, so a folder's loading.tsx wraps exactly what the root one wrapped.
+test("the home page and every top-level route folder but the lessons have their own loading file, and none sits on the lesson's path", () => {
+  // No route folder has a layout or a template, so a folder's loading.tsx shows for a click from another folder where
+  // the root one did; it also shows for a click between two pages of its own folder, which the root one did not.
   assert.deepEqual(files(APP, /^(layout|template)\.(tsx|ts|jsx|js)$/), ["layout.tsx"]);
+  // The home page sits in the (home) group, so no page is left outside a folder that can hold a loading file.
+  assert.deepEqual(readdirSync(APP).filter((name) => /^page\.(tsx|ts|jsx|js)$/.test(name)), []);
+  assert.ok(existsSync(resolve(APP, "(home)/page.tsx")));
   const routeFolders = readdirSync(APP, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && files(resolve(APP, entry.name), /^page\.(tsx|ts|jsx|js)$/).length > 0)
     .map((entry) => entry.name)
     .sort();
-  assert.ok(routeFolders.includes("lessons") && routeFolders.includes("status") && routeFolders.length >= 20, routeFolders.join(" "));
+  assert.ok(routeFolders.includes("(home)") && routeFolders.includes("lessons") && routeFolders.length >= 21, routeFolders.join(" "));
   const loading = files(APP, /^loading\.(tsx|ts|jsx|js)$/).sort();
   assert.deepEqual(loading, routeFolders.filter((name) => name !== "lessons").map((name) => `${name}/loading.tsx`).sort());
   for (const file of loading) {
@@ -46,6 +64,12 @@ test("every top-level route folder but the lessons has its own loading file, and
   assert.equal(existsSync(resolve(APP, "loading.tsx")), false);
   assert.ok(!loading.some((file) => file.startsWith("lessons/")));
   assert.equal(LESSON_ROUTE_PREFIX, "/lessons/");
+  // Nothing above a page puts a Suspense boundary of its own around it: that would stream the lesson again.
+  for (const path of ["app/layout.tsx", "components/providers.tsx", "components/app-shell.tsx"]) {
+    assert.doesNotMatch(read(path), /\bSuspense\b/, path);
+  }
+  assert.ok(read("app/layout.tsx").includes("<AppShell>{children}</AppShell>"));
+  assert.ok(read("components/providers.tsx").includes("<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>"));
   const shell = read("components/app-shell.tsx");
   assert.ok(shell.includes('<main id="main-content">\n        <LessonNavigationStatus />\n        {children}\n      </main>'));
 });
@@ -54,19 +78,134 @@ test("the lesson page waits for its lesson, maps only the API's 404 to a missing
   const page = read("app/lessons/[slug]/page.tsx");
   const body = page.slice(page.indexOf("export default async function LessonPage"));
   assert.doesNotMatch(body, /Promise\.all/);
+  const crafted = body.indexOf("if (!LESSON_SLUG_PATTERN.test(slug)) {\n    notFound();\n  }");
   const course = body.indexOf("const coursePromise = fetchCourseOverview().catch(() => null);");
   const lesson = body.indexOf("const lesson = await fetchLesson(slug).catch(nullIfNotFound);");
-  const missing = body.indexOf("notFound();");
+  const missing = body.indexOf("if (!lesson) {\n    notFound();\n  }");
   const settled = body.indexOf("const course = await settleWithin(coursePromise, LESSON_COURSE_OVERVIEW_GRACE_MS);");
-  // The overview is started before the lesson is awaited (the two run side by side), and waited for only after it.
-  assert.ok(course > 0 && course < lesson && lesson < missing && missing < settled, JSON.stringify({ course, lesson, missing, settled }));
+  // A slug that cannot be a lesson's is refused before either read; the overview is started before the lesson is
+  // awaited (the two run side by side), and waited for only after it.
+  assert.ok(crafted > 0 && crafted < course && course < lesson && lesson < missing && missing < settled, JSON.stringify({ crafted, course, lesson, missing, settled }));
   assert.equal((body.match(/fetchLesson\(/g) ?? []).length, 1);
   assert.equal(LESSON_COURSE_OVERVIEW_GRACE_MS, 200);
 });
 
+type Route = () => Promise<Response>;
+const json = (status: number, body: unknown) => async () =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const LESSON = {
+  slug: "b",
+  module_slug: "m",
+  title: "The lesson heading",
+  summary: "A lesson summary.",
+  key_ideas: [],
+  key_notes: [],
+  formulas: [],
+  learner_questions: [],
+  sections: [],
+  source_assets: [],
+  video_asset: null,
+  chapters: [],
+  flashcards: [],
+  quiz_questions: [],
+  related_lessons: [],
+};
+const COURSE = {
+  id: "course",
+  title: "Course",
+  summary: "A course.",
+  source_assets: [],
+  modules: [{ slug: "m", title: "Module M", summary: "", learning_goals: [], lesson_slugs: ["a", "b", "c"], source_highlights: [] }],
+};
+
+// Runs body with fetch answering each API path the routes name (by the path's end) and 404 for any other; gives the
+// URLs read.
+async function withApi(routes: Record<string, Route>, body: () => Promise<void>): Promise<string[]> {
+  const calls: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    calls.push(url);
+    const path = new URL(url).pathname;
+    const route = Object.entries(routes).find(([end]) => path.endsWith(end));
+    return route ? route[1]() : json(404, { detail: "Not found." })();
+  }) as typeof fetch;
+  try {
+    await body();
+  } finally {
+    globalThis.fetch = original;
+  }
+  return calls;
+}
+
+const page = (slug: string) => LessonPage({ params: Promise.resolve({ slug }) });
+const notFoundError = (error: unknown) => (error as { digest?: string }).digest === "NEXT_HTTP_ERROR_FALLBACK;404";
+
+function texts(node: unknown): string[] {
+  if (typeof node === "string" || typeof node === "number") return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(texts);
+  if (node && typeof node === "object" && "props" in node) return texts((node as { props: { children?: unknown } }).props.children);
+  return [];
+}
+
+test("the lesson page answers 404 for a missing lesson or a crafted slug and throws any other API failure on", async () => {
+  const missing = await withApi({ "/content/course": json(200, COURSE) }, async () => {
+    await assert.rejects(page("no-such-lesson"), notFoundError);
+  });
+  assert.ok(missing.some((url) => url.endsWith("/content/lessons/no-such-lesson")), missing.join(" "));
+  // Next hands the page the segment percent-encoded: an encoded "/" or ".." never reaches the API.
+  for (const slug of ["b%2Fnotes", "%2E%2E", "b%2F", ".hidden", "-b", "b c"]) {
+    const crafted = await withApi({ "/content/lessons/b": json(200, LESSON), "/content/course": json(200, COURSE) }, async () => {
+      await assert.rejects(page(slug), notFoundError);
+      const metadata = await generateMetadata({ params: Promise.resolve({ slug }) });
+      assert.equal(metadata.title, "Lesson unavailable", slug);
+    });
+    assert.deepEqual(crafted, [], slug);
+  }
+  for (const status of [500, 503, 401, 410]) {
+    await withApi({ "/content/lessons/b": json(status, { detail: "No." }), "/content/course": json(200, COURSE) }, async () => {
+      await assert.rejects(page("b"), (error) => error instanceof ApiError && error.status === status && !notFoundError(error));
+    });
+  }
+  assert.ok(LESSON_SLUG_PATTERN.test("nisq-reality-overview") && LESSON_SLUG_PATTERN.test("ai4qc-routing-and-optimization"));
+});
+
+test("the lesson page renders its heading past a slow course overview without claiming its place in the course", async () => {
+  await withApi({ "/content/lessons/b": json(200, LESSON), "/content/course": () => new Promise<Response>(() => undefined) }, async () => {
+    const started = Date.now();
+    const tree = await page("b");
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= LESSON_COURSE_OVERVIEW_GRACE_MS - 20 && elapsed < 5_000, String(elapsed));
+    const shown = texts(tree);
+    assert.ok(shown.includes("The lesson heading"));
+    assert.ok(shown.includes("The course path is not available just now"));
+    assert.ok(!shown.some((text) => /start of the sequence|end of the current sequence/.test(text)), shown.join(" | "));
+  });
+  await withApi({ "/content/lessons/b": json(200, LESSON), "/content/course": json(200, COURSE) }, async () => {
+    const shown = texts(await page("b"));
+    assert.ok(shown.includes("Return to the previous lesson") && shown.includes("Advance to the next lesson"), shown.join(" | "));
+    assert.ok(shown.includes("Module M"));
+  });
+});
+
+test("the course path cards claim the start or the end of the sequence only where the lesson's place is known", () => {
+  const unknown = coursePathCopy(-1, 3);
+  assert.equal(unknown.previous.heading, "The course path is not available just now");
+  assert.equal(unknown.next.heading, "Choose where to go next");
+  assert.equal(coursePathCopy(-1, 0).previous.heading, unknown.previous.heading);
+  assert.equal(coursePathCopy(0, 3).previous.heading, "You are at the start of the sequence");
+  assert.equal(coursePathCopy(0, 3).next.heading, "Advance to the next lesson");
+  assert.equal(coursePathCopy(1, 3).previous.heading, "Return to the previous lesson");
+  assert.equal(coursePathCopy(1, 3).next.heading, "Advance to the next lesson");
+  assert.equal(coursePathCopy(2, 3).next.heading, "You reached the end of the current sequence");
+  assert.equal(coursePathCopy(0, 1).previous.heading, "You are at the start of the sequence");
+  assert.equal(coursePathCopy(0, 1).next.heading, "You reached the end of the current sequence");
+});
+
 test("nullIfNotFound turns only the API's 404 into null and throws every other failure on", () => {
   assert.equal(nullIfNotFound(new ApiError(404, "Lesson not found.")), null);
-  for (const error of [new ApiError(500, "boom"), new ApiError(503, "busy"), new ApiError(410, "gone"), new TypeError("fetch failed"), "text"]) {
+  const notAnApiError = Object.assign(new Error("not found"), { status: 404 });
+  for (const error of [new ApiError(500, "boom"), new ApiError(503, "busy"), new ApiError(410, "gone"), new TypeError("fetch failed"), "text", notAnApiError]) {
     assert.throws(() => nullIfNotFound(error), (thrown) => thrown === error);
   }
 });
@@ -77,9 +216,12 @@ test("settleWithin gives the value in time, null after the time, and passes a re
   assert.equal(await settleWithin(Promise.resolve(null), 50), null);
   await assert.rejects(settleWithin(Promise.reject(new Error("no")), 50), /no/);
   // The deadline's timer is cleared once the promise wins, so nothing is left to hold the process open.
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+  const before = timers();
   const started = Date.now();
-  await settleWithin(Promise.resolve(1), 10_000);
+  assert.equal(await settleWithin(Promise.resolve(1), 10_000), 1);
   assert.ok(Date.now() - started < 1_000);
+  assert.equal(timers(), before);
 });
 
 const ORIGIN = "https://qantumlearn.academy";
@@ -106,6 +248,59 @@ test("a plain click on a same-origin link to another lesson is the only click th
   assert.equal(LESSON_NAVIGATION_LIMIT_MS, 15_000);
 });
 
+test("a plain same-origin link that opens no other lesson, the page shown included, ends a lesson load; a fragment does not", () => {
+  // Next drops a navigation still under way when another one starts, the page shown included.
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`), ORIGIN, "/modules"), true);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/`), ORIGIN, "/modules"), true);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/lessons/b`), ORIGIN, "/lessons/b"), true);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/quiz/b#top`), ORIGIN, "/lessons/b"), true);
+  // A fragment of the page shown, another lesson (the bar's own), another site, tab or download, a modified click, no link.
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules#main-content`), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/lessons/c`), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation(plain, anchor("https://example.org/modules"), ORIGIN, "/modules"), false);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`, "_blank"), ORIGIN, "/"), false);
+  assert.equal(otherNavigation(plain, anchor(`${ORIGIN}/modules`, "", true), ORIGIN, "/"), false);
+  assert.equal(otherNavigation({ ...plain, ctrlKey: true }, anchor(`${ORIGIN}/modules`), ORIGIN, "/"), false);
+  assert.equal(otherNavigation(plain, null, ORIGIN, "/"), false);
+});
+
+test("the lesson bar's listeners take the clicks inside a link, cancelled ones too, and history steps, and are removed with the same functions", () => {
+  const added: [string, unknown][] = [];
+  const removed: [string, unknown][] = [];
+  const source = {
+    addEventListener: (type: "click" | "popstate", listener: (event: Event) => void) => added.push([type, listener]),
+    removeEventListener: (type: "click" | "popstate", listener: (event: Event) => void) => removed.push([type, listener]),
+  };
+  const taken: string[] = [];
+  let cleared = 0;
+  const stop = watchLessonClicks(source, ORIGIN, "/modules", (to) => taken.push(to), () => (cleared += 1));
+  assert.deepEqual(added.map(([type]) => type), ["click", "popstate"]);
+  const listener = added[0][1] as (event: Event) => void;
+  const history = added[1][1] as (event: Event) => void;
+  const inside = (href: string | null) => ({ closest: (selector: string) => (selector === "a[href]" && href ? anchor(href) : null) });
+  const click = (target: unknown, extra = {}) => listener({ ...plain, defaultPrevented: true, target, ...extra } as unknown as Event);
+  click(inside(`${ORIGIN}/lessons/b`));
+  click(inside(null));
+  click(null);
+  click({});
+  click(inside(`${ORIGIN}/lessons/c`), { ctrlKey: true });
+  click(inside(`${ORIGIN}/modules#main-content`));
+  assert.equal(cleared, 0);
+  click(inside(`${ORIGIN}/lessons/c`));
+  assert.deepEqual(taken, ["/lessons/b", "/lessons/c"]);
+  click(inside(`${ORIGIN}/quiz`));
+  click(inside(`${ORIGIN}/modules`));
+  assert.equal(cleared, 2);
+  history({} as Event);
+  assert.equal(cleared, 3);
+  // Removing the listeners (the path moved on) also ends any lesson load of this page, so the bar never comes back
+  // when the path returns to it.
+  stop();
+  assert.deepEqual(removed, added);
+  assert.equal(cleared, 4);
+  assert.deepEqual(taken, ["/lessons/b", "/lessons/c"]);
+});
+
 test("the lesson bar is fixed, takes no pointer, still under reduced motion, and its status line is the screen reader's", () => {
   const blocks = [...CSS.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ selector: match[1].trim(), body: match[2] }));
   const rule = (selector: string) => blocks.filter((block) => block.selector.endsWith(selector)).map((block) => block.body).join("\n");
@@ -118,6 +313,13 @@ test("the lesson bar is fixed, takes no pointer, still under reduced motion, and
   assert.match(status, /^"use client";/);
   assert.ok(status.includes('<div aria-hidden="true" className={active ? "navigation-progress is-active" : "navigation-progress"} />'));
   assert.ok(status.includes('<p className="sr-only" role="status">\n        {active ? "Loading the lesson." : ""}\n      </p>'));
-  // The bar belongs to the path it was clicked on, so a change of path clears it without an effect.
+  // The bar belongs to the path it was clicked on and is cleared when the listeners of that path are removed; the
+  // window's listeners are the ones watchLessonClicks adds and removes, and the limit's timer is cleared with the effect.
   assert.ok(status.includes("const active = pending !== null && pending.from === pathname;"));
+  assert.ok(
+    status.includes(
+      "watchLessonClicks(\n        window,\n        window.location.origin,\n        pathname,\n        (to) => setPending({ from: pathname, to }),\n        () => setPending(null),\n      ),\n    [pathname],",
+    ),
+  );
+  assert.ok(status.includes("const timer = window.setTimeout(() => setPending(null), LESSON_NAVIGATION_LIMIT_MS);\n    return () => window.clearTimeout(timer);"));
 });

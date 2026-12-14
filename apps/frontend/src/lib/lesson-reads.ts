@@ -1,0 +1,68 @@
+import { ApiError } from "@/lib/api-errors";
+
+// Phase 11 slice 11-C, R81-03 (Codex's delta review of 2d0135d; the owner's P2-12-D-47; DI-199): the reads of a page
+// that renders in one go, the lesson page, and what it says when one of them is missing. They live apart from
+// lib/api.ts, whose exports Phase 8 pins.
+
+// R81-03 review (SSR-2): a lesson slug is one URL segment of unreserved characters. Next hands the page the segment
+// percent-encoded, so a crafted one (an encoded "/" or "..") would reach another API route through the lesson read and
+// answer that route's status; the page answers 404 for it without reading anything.
+export const LESSON_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
+
+// R81-03 (P2-12-D-47): a page that renders in one go answers 404 only when the API says the item is missing. Any other
+// failure is thrown on, so an outage answers 500 and never tells a crawler that the page is gone.
+export function nullIfNotFound(error: unknown): null {
+  if (error instanceof ApiError && error.status === 404) {
+    return null;
+  }
+  throw error;
+}
+
+// R81-03 (P2-12-D-47): how long the lesson page waits, once it has the lesson, for the course overview it reads beside it.
+// The overview is cached for every page alike, so it is nearly always there first; this bounds a slow read of it.
+export const LESSON_COURSE_OVERVIEW_GRACE_MS = 200;
+
+// The promise's value if it settles within `ms`, else null. The promise runs on either way; a rejection is passed on.
+export function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+type CoursePathCard = { heading: string; text: string };
+
+// R81-03 review (SSR-3): what the lesson page's two course-path cards say, from the lesson's place in the course
+// ordering (index -1 when the course overview is missing, failed or past the grace, or does not list the lesson) and
+// the ordering's length. With the place unknown, neither card claims the start or the end of the sequence.
+export function coursePathCopy(index: number, count: number): { previous: CoursePathCard; next: CoursePathCard } {
+  if (index < 0) {
+    return {
+      previous: {
+        heading: "The course path is not available just now",
+        text: "Open the modules to find this lesson's place in the course ordering.",
+      },
+      next: {
+        heading: "Choose where to go next",
+        text: "Return to the curriculum hub or projects to choose the next study surface.",
+      },
+    };
+  }
+  return {
+    previous:
+      index > 0
+        ? {
+            heading: "Return to the previous lesson",
+            text: "Revisit the earlier lesson if you want to reinforce the prerequisite idea before moving on.",
+          }
+        : { heading: "You are at the start of the sequence", text: "There is no earlier lesson in the current public ordering." },
+    next:
+      index < count - 1
+        ? { heading: "Advance to the next lesson", text: "Continue directly into the next lesson in the course ordering." }
+        : {
+            heading: "You reached the end of the current sequence",
+            text: "Return to the curriculum hub or projects to choose the next study surface.",
+          },
+  };
+}

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { CORE_CONCEPTS, GLOSSARY, getGlossaryDefinition } from "../src/lib/glossary";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-const HOME_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/page.tsx"), "utf8");
+const HOME_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/(home)/page.tsx"), "utf8");
 
 test("core concepts lead with the ideas a newcomer needs, in plain language", () => {
   const terms = CORE_CONCEPTS.map((concept) => concept.term);
