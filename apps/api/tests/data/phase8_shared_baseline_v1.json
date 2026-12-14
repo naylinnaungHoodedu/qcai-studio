@@ -6805,7 +6805,7 @@
       "on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)": "7ced2aa565d27778378ecb1b9853b450c05181e8a797583d099e93202d67fd9e",
       "an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)": "032078a4293cb96a5bdbc740376b2e1cd22cedd446410c954503d188854f7689",
       "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29",
-      "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "4651e37a84a45e5e889cb274a1439078ed90b8e0fa824b8463f79160ac354b2d"
+      "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "40c929de8961ee95f652cbf824910a29effa04f084093d668f8c19232e0d08f4"
     },
     "apps/frontend/tests/web-vitals-budget.integration.test.ts": {
       "module setup": "d04a93867ad0dac60c27b988c7802be61ec95ddb45b0ccc7877c5e3428dcbe5a",
@@ -6936,8 +6936,8 @@
       "_written_11c": "c8b9954a5fef4cfc9f65e074bff9f427e62b8b72488a3b6b918c726346daaf14",
       "_unquoted": "a488c775f8ecc537ffe121a1f0e34de870053b017f76a25de5d37f182297bd73",
       "_ac_claim": "adfb242a3a5a8171e121ef9ea3c71433abc73ef4abb0833fc47854a07bbbebfc",
-      "_changed_file_problems": "ccf904fbb4360acb4709f17971a8f104e934bb6ecb168f2ad3a4ed5059af6ba4",
-      "test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row": "9a37c1fa91a52ac678bd9e211ea8e454929b783f7694cd10688157896ee1972f",
+      "_changed_file_problems": "88149236f4f35396c9e9f932e664405598640bc66ce5b64fdbfe7aaf62eabb60",
+      "test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row": "af590c0adcfab9427fd0656afb32cb60dcb7c4351965734d0b920587353be09e",
       "_texts_11c": "e9f46dab39e1ae124ecd2b243a35d9433036cc73a52fbe3ca4191d94602feeb5",
       "test_the_11c_section_never_says_an_ac_passed": "96098f29d08f351c8fda1edc79c7a72184502c6fbbaedb1d01bf3da77c2a4a9f",
       "test_no_11c_file_keeps_a_placeholder": "ce27e19b4e79d1298e858f4ecd2d229c29bc410994f3116b4baf1e88b3598c8e",
@@ -6947,10 +6947,11 @@
       "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7",
       "LATER_DI_11C": "938ef53fca33acba3f0645d777694150943867cbb346bc67f5609c107e2cf89e",
       "CLOSED_11C": "acf3d0d7acc8fe1eb84222e0614e6dd297be61683fcd8a6933568be99e7a59fb",
-      "_present": "0b2978308763fe67494473fa7a9bbee629e2435f6e23b9ed3cb09be6c4413b1f"
+      "_present": "0b2978308763fe67494473fa7a9bbee629e2435f6e23b9ed3cb09be6c4413b1f",
+      "DELETED_11C": "cb8f07890fecb71e3131d5eddc5514d1ffb7feaab2c00de23079fde5e3ddb07f"
     },
     "apps/frontend/tests/lesson-first-response.integration.test.ts": {
-      "module setup": "44bfbe1bcbb6594a5e377fd56007e141de88671ea239b973131084522dcce196",
+      "module setup": "6b9ea81ba24e4fb54d581cbce7e5e2edc1d8c4a5e855dc9c68ced1d24f47e71e",
       "the lesson page waits for its lesson, maps only the API's 404 to a missing lesson and bounds the course overview": "e9ee9175aa1b5a0a9415ca05d708772b313805b8cc35cd13ff13e376a0d08105",
       "nullIfNotFound turns only the API's 404 into null and throws every other failure on": "bf009582738dece47c49acc6aedb466a63d484f5006495d9a650dbfdc300bf94",
       "settleWithin gives the value in time, null after the time, and passes a rejection on": "52179a98efecbdb6d688b10ce1b2470ae8b2224ab89e3bf877bb266ff02def27",
@@ -6963,46 +6964,8 @@
       "the lesson bar's listeners take the clicks inside a link, cancelled ones too, the history steps Next handles and a page shown again from the cache, and are removed with the same functions": "f0de8c91e41031c362c4cf2715112a9f25fda998ae413aec07ef2d5d2643d0fa",
       "the lesson bar's limit is armed only while the bar shows, ends it after 15 s and is cancelled with the effect": "3d44cd186b34b8bea8551497ee1f8344d893fbddcea1e47684bf773502c1e81e",
       "routeLoadingKey leaves out a lesson's path alone and keys every other page by its top-level folder": "0532d19ba87dff766b097a150235132426731473bb452180039be63f80ed12dd",
-      "no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder": "926564f5b2e8c3d4358081c7e86b571dede7ecb9dedc82cc8d2f482542214e20"
-    },
-    "apps/frontend/tests/course-structure.integration.test.ts": {
-      "module setup": "4189a45bb9319eee1cf3577120fa1484ebed1b1ddecfb1bb23d3ce1508813261",
-      "primary navigation is simplified to five top-level targets": "628b034107dca0768f43729e471bd35b962b9b4d3e281d91078fb765cd79b84a",
-      "module label helpers expand bare numbers into module labels": "36d568957478932363a8a1111d65bf9f617134296eb8083ace27cb7ef4791960",
-      "about page audience and progression sections expose the new content blocks": "2d15c88e4ab67947598f4763010b91d1544ed00bbd64e0a379335e6a3c80970d",
-      "overview keeps only the first three bibliography references while the syllabus retains the full list": "91b425b5c8fc03b643d35e9af1ee4ff9504a782f24bedbe17088e2f72dfed8c2",
-      "overview no longer renders the what's new section box": "de31542bd5cecc0f0609707c22abaf472e91c505a001974361ee97b703468597",
-      "curriculum architecture is grouped by learning progression rather than original and new splits": "e6d9a66766c865520c15b5ca26e61869e3d5fc6980b47139ff67859a4891a4aa",
-      "module cards no longer render grounded source footnotes": "d35f9d7e72b1b7c28f9ca27de45575e7e63d5b3d97696988dfad40ffa678e00a"
-    },
-    "apps/frontend/tests/glossary.integration.test.ts": {
-      "module setup": "e708ab9ba194ce77717e117eb7f6a7c831c8cd5e4dc92e45cc7e83bc72a339bc",
-      "core concepts lead with the ideas a newcomer needs, in plain language": "01e1c4bfc488119862c235a1f5585d83680b7a0f876b6d2adea699cece9f5646",
-      "glossary resolves heavy jargon terms to jargon-free definitions": "3937eb90c2b57c800294034f2cff7f4c5db762ec4b65c1964a651185f5f5f5da",
-      "home page renders the plain-language onboarding explainer": "4aeba94193cc70a8265ea957175c1a9036ded8b40f0053a6b4b949be1f0569df",
-      "module cards surface jargon tags through the glossary helper": "52d453ecbc5c8defdb924f66dd8223f3483955d7086bebaa9ad1e7162c0c008c"
-    },
-    "apps/frontend/tests/learning-modes.integration.test.ts": {
-      "module setup": "8eb9f40d612c7ff94560a95fcf49212d13ba9eb1091ab63ca0f0051e0e39922b",
-      "the four interactive surfaces are each explained with what + when": "5515531dde4d3e1b611776aeed2db370e5ab292a5b5dd4a755a91e83bc38eb9f",
-      "the modes guide is wired into both home and simulations pages": "07ad099b06ed43659167c05482039325f8662b90f4037507e600f8269249c765",
-      "arena options expose their 1-4 keyboard shortcut visibly": "3bc63e9468286ac45c6cc9434d4550ee939e6b47c1b48f69b79e7c2bb9774355"
-    },
-    "apps/frontend/tests/public-discovery.integration.test.ts": {
-      "module setup": "6f994c199a402c4beed2a3aa728a41909c37e5e69363755a0b18421609f9f54b",
-      "sitemap publishes public study and simulations routes": "d46779cc50300cf47e96c843ab801747e0720f7e29fc4eb2a1b165be49ba1064",
-      "sitemap lastmod values reflect curated content updates instead of a single build timestamp": "8d8843faffefaf503cbc480c913d529c358b49e2122b172cc5ee05f710624cd3",
-      "robots keeps the about page public while private surfaces stay blocked": "27a71787917b228968c25f5313c3b4e05f564df83ff18b409dcf9f934cf7b913",
-      "homepage metadata exposes a real title and social image": "ab35900ea62b953b68c2c31069b6cf84446773d6a2af0e5eb021b29e49f6f5f5",
-      "simulations metadata exposes a descriptive title and social image": "760ab6735b7ad6033aa96f2cf8a7d66d70882cb28894ecbad6b0eb8bcd9963f0",
-      "simulation detail routes publish static params for all separated labs": "67ca34378a72d63f9573507a65adef1c0e2dd4279bfa61ef46e56b8fd561812a",
-      "academy subject routes publish static params for all five subjects": "c5b41e1c04106264ffbc91006c226d8d1ad437a5ee4903af4571994edde17b2d",
-      "academy simulation routes publish static params for all additional labs": "cdf887c25bccb28599b192c8b7927013890ede981ae44337c9a4986095efb74f",
-      "simulation detail metadata exposes per-lab title and social image": "ca5d5b52f41971296d59b6d9f3471209b6ab3f6934ede19c2e89559a83e6e2b4",
-      "academy subject metadata exposes per-subject titles and social image": "e7a88737f1be6862b643e985c8cbd8a474c3ab0510e527d3a4d737453f8e24f7",
-      "academy simulation metadata exposes per-lab title and social image": "6acfc5932eb4feec53c5bb3e87788fee53cc92fec7b98a20eadec7c8a4bfe5f3",
-      "what's new metadata exposes a descriptive title and social image": "586a800eee30af3c0aa2994eba34e557449bbaebdfbf47a8ac440b228a3baf5d",
-      "public routes advertise revalidation-friendly cache headers": "e44019e96a7a3967ad982d535f48e90e85397ca68a21a021123e0d247359c107"
+      "no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder": "926564f5b2e8c3d4358081c7e86b571dede7ecb9dedc82cc8d2f482542214e20",
+      "rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state": "68e60cb6a811e2b189ea9ffbc89ede05b1a984ecfac677ae4ee9ac10d7a77c88"
     }
   },
   "removed_on_main": [],

@@ -131,7 +131,7 @@ test("the modules page has a loading state shaped like its first block, and ever
   assert.deepEqual([...PAGE_LOADING_VARIANTS], ["page", "modules"]);
   // R81-03 (P2-12-D-47; Codex's D-47 navigation recheck): the root and lesson loading files are gone, and the modules
   // hub's is the only loading file left. Every other page but a lesson takes the generic state from the shell's
-  // boundary, keyed by the path (lesson-first-response.integration.test.ts tests the key).
+  // boundary, keyed by its top-level folder (lesson-first-response.integration.test.ts tests the key).
   const loadingFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? loadingFiles(resolve(dir, entry.name)) : entry.name === "loading.tsx" ? [resolve(dir, entry.name)] : [],

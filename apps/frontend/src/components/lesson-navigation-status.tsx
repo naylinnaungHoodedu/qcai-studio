@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
 // R81-03 (P2-12-D-47; DI-199): the lesson is the one page with no loading state. It renders in one go, so its first
-// response carries its heading and a missing lesson answers 404; the home page and every other top-level route folder
-// keep a loading.tsx of their own.
+// response carries its heading and a missing lesson answers 404; every other page keeps the generic loading state from
+// the shell's boundary, keyed by its top-level folder (route-loading-boundary.tsx), and the modules hub its own.
 export const LESSON_ROUTE_PREFIX = "/lessons/";
 
 type ClickLike = Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;

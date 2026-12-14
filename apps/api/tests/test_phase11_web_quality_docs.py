@@ -32,6 +32,9 @@ DESIGN_LIST_11C = (
     ".github/workflows/ci.yml", "apps/api/tests/test_frontend_browser_job.py",
 )
 DESIGN_PREFIXES_11C = ("docs/accessibility/", "apps/frontend/tests/")
+# The files of main that 11-C removes, each with the SC row that admits the removal (Codex's D-47 navigation recheck,
+# its third check: a deleted entry is scoped to the approved change).
+DELETED_11C = {"apps/frontend/src/app/loading.tsx": "SC-11C-33"}
 SC_ROW_11C = re.compile(r"^\| (SC-11C-(\d+)) \| (.+?) \| ([^|]+) \| ([^|]+) \|$", re.MULTILINE)
 # The numbers the lead reserved for 11-C (DECISIONS.md, "Slice 11-C lead confirmations"); DI-190 was taken before.
 RESERVED_PD_11C = tuple(f"PD-{n}" for n in range(107, 114))
@@ -239,8 +242,13 @@ def _changed_file_problems(record: dict, spec: str) -> list[str]:
         if entry.get("deleted"):
             if entry["new"] or (REPO_ROOT / path).exists():
                 problems.append(f"{path}: listed as deleted but new or still in this tree")
+            if DELETED_11C.get(path) != source:
+                problems.append(f"{path}: not a removal 11-C was approved to make under {source}")
         elif not (REPO_ROOT / path).is_file():
             problems.append(f"{path}: not a file of this tree")
+    listed = {entry["path"] for entry in record["files"] if entry.get("deleted")}
+    problems.extend(f"{path}: an approved removal the record does not list as deleted"
+                    for path in DELETED_11C if path not in listed)
     return problems
 
 
@@ -257,8 +265,8 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     assert all(set(entry) - {"deleted"} == {"path", "source", "new"} and isinstance(entry["new"], bool)
                and entry.get("deleted", True) is True for entry in record["files"])
     assert f"`docs/architecture/phase11c_changed_files.json` ({len(record['files'])} paths)" in spec
-    # The file list states the record's counts as git gave them when it was written (Codex's D-47 recheck round: a shared
-    # file marked new, which no other check here sees, changes the count).
+    # The file list states the record's counts as git gave them when it was written (Codex's D-47 recheck round: a
+    # shared file marked new, which no other check here sees, changes the count).
     design = sum(entry["source"] == "design list" for entry in record["files"])
     assert (f"the diff lists {len(record['files'])} paths ({len(_new_files(record))} new; {design} in the design list, "
             f"{len(record['files']) - design} under SC-11C rows;") in spec
@@ -283,6 +291,21 @@ def test_every_11c_changed_file_is_in_the_design_list_or_has_an_sc_row():
     both = {**record, "files": [{**entry, "new": True} if entry["path"] == "apps/frontend/src/app/loading.tsx" else entry
                                 for entry in record["files"]]}
     assert "apps/frontend/src/app/loading.tsx: listed as deleted but new or still in this tree" in _changed_file_problems(both, spec)
+    # Control (Codex's D-47 recheck, check 3): a removal of a file of main under the design list, the approved removal
+    # under another row and the approved removal left out of the deleted entries fail.
+    gone_test = {"path": "apps/frontend/tests/zz-gone.integration.test.ts", "source": "design list", "new": False,
+                 "deleted": True}
+    unapproved = {**record, "files": sorted([*record["files"], gone_test], key=lambda entry: entry["path"])}
+    assert ("apps/frontend/tests/zz-gone.integration.test.ts: not a removal 11-C was approved to make under design list"
+            in _changed_file_problems(unapproved, spec))
+    removed = "apps/frontend/src/app/loading.tsx"
+    elsewhere = {**record, "files": [{**entry, "source": "SC-11C-32"} if entry["path"] == removed else entry
+                                     for entry in record["files"]]}
+    assert ("apps/frontend/src/app/loading.tsx: not a removal 11-C was approved to make under SC-11C-32"
+            in _changed_file_problems(elsewhere, spec))
+    unlisted = {**record, "files": [entry for entry in record["files"] if entry["path"] != removed]}
+    assert ("apps/frontend/src/app/loading.tsx: an approved removal the record does not list as deleted"
+            in _changed_file_problems(unlisted, spec))
 
 
 def _texts_11c() -> dict[str, str]:
