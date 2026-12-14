@@ -17,13 +17,18 @@ text, so the copy must give exactly the package's chunks. This script splits two
   --check    needs no LangChain package: the vendored copy against the fixture (exit 1 on a difference).
 
 The fixture holds no source text: each input is its sha256 and length, and its chunks their count and the sha256 of the
-chunk list. Each source (a document file, the authored item) carries the sha256 it had when recorded. While a source is
-unchanged its inputs must be exactly the recorded ones and every one is compared; a source that has since changed is
-compared on the inputs it still shares with the record. The synthetic inputs are always compared in full.
+chunk list. Each source (a configured source document, the authored item) carries the sha256 it had when recorded. The
+record must be whole and must name the same sources as the corpus: its source map and the sources of its cases agree,
+the synthetic group is there, no recorded source is absent from the corpus (absent is not changed) and no source of the
+corpus is unrecorded. While a source is unchanged its inputs must be exactly the recorded ones and every one is
+compared; a source whose content has since changed is compared on the inputs it still shares with the record. The
+synthetic inputs are always compared in full. --record refuses (exit 2, nothing written, an existing file untouched)
+unless every configured source document is on disk.
 
 Run: python scripts/record_text_splitter_fixture.py --record     (writes apps/api/tests/data/text_splitter_langchain_1_1_2.json)
      python scripts/record_text_splitter_fixture.py --check
-Exit 0 on success, 1 on a difference, 2 when --record cannot reach the package release. No network, no subprocess.
+Exit 0 on success, 1 on a difference, 2 when --record cannot reach the package release or the whole corpus. No network,
+no subprocess.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ for path in (REPO_ROOT, API_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from app.core.config import Settings  # noqa: E402
+from app.core.config import SOURCE_DOCUMENT_NAMES, Settings  # noqa: E402
 from app.core.config_package import get_config_package  # noqa: E402
 from app.services.content_assembler import MODULE_BLUEPRINTS  # noqa: E402
 from app.services.docx_parser import parse_docx_sections  # noqa: E402
@@ -115,15 +120,16 @@ def synthetic_cases() -> list[Case]:
             for index, text in enumerate(synthetic_texts()) for size, overlap in SYNTHETIC_SIZES]
 
 
-def corpus_cases(settings: Settings) -> tuple[dict[str, str], list[Case]]:
-    """The sha256 of each source and every text the API splits, at the config package's sizes."""
+def corpus_cases(settings: Settings) -> tuple[dict[str, str], list[Case], list[str]]:
+    """The sha256 of each source, every text the API splits at the config package's sizes, and the configured source
+    documents (SOURCE_DOCUMENT_NAMES) that are not on disk."""
     package = get_config_package(settings)
     size, overlap = int(package.splitter["chunk_size"]), int(package.splitter["chunk_overlap"])
     sources: dict[str, str] = {}
     cases: list[Case] = []
-    for path in settings.source_documents:
-        if not path.exists():
-            continue
+    found = {path.name: path for path in settings.source_documents}
+    missing = [name for name in SOURCE_DOCUMENT_NAMES if name not in found]
+    for path in (found[name] for name in SOURCE_DOCUMENT_NAMES if name in found):
         sources[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         cases.extend(Case(f"{path.name} section {ordinal}", path.name, record.body, size, overlap)
                      for ordinal, record in enumerate(parse_docx_sections(path)))
@@ -131,7 +137,7 @@ def corpus_cases(settings: Settings) -> tuple[dict[str, str], list[Case]]:
     sources[AUTHORED_ITEM_ID] = sha256_text(authored.text)
     cases.extend(Case(f"{AUTHORED_ITEM_ID} section {section.ordinal}", AUTHORED_ITEM_ID, section.body, size, overlap)
                  for section in authored.sections)
-    return sources, cases
+    return sources, cases, missing
 
 
 def chunk_record(chunks: list[str]) -> dict:
@@ -148,11 +154,11 @@ def case_entry(case: Case, chunks: list[str]) -> dict:
             "input_sha256": sha256_text(case.text), "input_length": len(case.text), "chunks": chunk_record(chunks)}
 
 
-def upstream_splitter_class(version_of: Callable[[str], str] = importlib.metadata.version):
+def upstream_splitter_class(version_of: Callable[[str], str] | None = None):
     """The package's RecursiveCharacterTextSplitter at the release UPSTREAM names; raises LookupError otherwise."""
     library, version, class_name = UPSTREAM
     try:
-        installed = version_of(library)
+        installed = (version_of or importlib.metadata.version)(library)
     except importlib.metadata.PackageNotFoundError as error:
         raise LookupError(f"{library} is not installed; --record needs {library}=={version}") from error
     if installed != version:
@@ -202,22 +208,36 @@ def render(fixture: dict) -> str:
 def compare(fixture: dict, sources: dict[str, str], cases: list[Case]) -> tuple[list[str], dict[str, int]]:
     """The differences between the vendored copy's chunks and the fixture, and how many inputs were compared.
 
-    An unchanged source (and the synthetic set, always) must split exactly the recorded inputs, every one compared; a
+    The record must be whole (its source map equals the sources of its cases, the synthetic group included) and name
+    the corpus's sources (a recorded source absent from the corpus, or a corpus source not recorded, is a problem). An
+    unchanged source (and the synthetic set, always) must split exactly the recorded inputs, every one compared; a
     changed source is compared on the inputs it still shares with the record (by digest and sizes)."""
     problems: list[str] = []
     if tuple(fixture["upstream"][key] for key in ("library", "version", "class")) != UPSTREAM:
         problems.append(f"the fixture records {fixture['upstream']}, the vendored copy reproduces {UPSTREAM}")
     current_sources = {**sources, SYNTHETIC: synthetic_digest(case for case in cases if case.source == SYNTHETIC)}
+    recorded_sources: dict[str, str] = fixture["sources"]
     recorded_by_source: dict[str, list[dict]] = {}
     for entry in fixture["cases"]:
         recorded_by_source.setdefault(entry["source"], []).append(entry)
+    if set(recorded_by_source) != set(recorded_sources):
+        problems.append(f"the fixture is not whole: sources with no case {sorted(set(recorded_sources) - set(recorded_by_source))}, "
+                        f"cases of no source {sorted(set(recorded_by_source) - set(recorded_sources))}")
+    if SYNTHETIC not in recorded_by_source:
+        problems.append("the fixture has no synthetic cases")
+    problems.extend(f"{source}: recorded, but not in the corpus now (absent, not changed); its inputs are not compared"
+                    for source in recorded_sources if source not in current_sources)
+    problems.extend(f"{source}: in the corpus, but not recorded; record the fixture again with the package"
+                    for source in current_sources if source not in recorded_sources)
     current_by_source: dict[str, list[Case]] = {}
     for case in cases:
         current_by_source.setdefault(case.source, []).append(case)
     counts = {"compared": 0, "unchanged_sources": 0, "changed_sources": 0}
     for source, recorded in recorded_by_source.items():
+        if source not in current_sources or source not in recorded_sources:
+            continue  # reported above
         current = current_by_source.get(source, [])
-        if current_sources.get(source) == fixture["sources"].get(source):
+        if current_sources[source] == recorded_sources[source]:
             counts["unchanged_sources"] += 1
             if [(entry["label"], entry["input_sha256"], entry["chunk_size"], entry["chunk_overlap"]) for entry in recorded] != [
                     (case.label, *case.key()) for case in current]:
@@ -241,9 +261,9 @@ def compare(fixture: dict, sources: dict[str, str], cases: list[Case]) -> tuple[
     return problems, counts
 
 
-def all_cases(settings: Settings) -> tuple[dict[str, str], list[Case]]:
-    sources, cases = corpus_cases(settings)
-    return sources, cases + synthetic_cases()
+def all_cases(settings: Settings) -> tuple[dict[str, str], list[Case], list[str]]:
+    sources, cases, missing = corpus_cases(settings)
+    return sources, cases + synthetic_cases(), missing
 
 
 def record(output: Path, settings: Settings, upstream_class=None) -> int:
@@ -252,7 +272,10 @@ def record(output: Path, settings: Settings, upstream_class=None) -> int:
     except LookupError as error:
         print(f"refused: {error}")
         return 2
-    sources, cases = all_cases(settings)
+    sources, cases, missing = all_cases(settings)
+    if missing:
+        print(f"refused: {len(missing)} configured source document(s) not on disk, so the corpus is not whole: {missing}")
+        return 2
     problems = upstream_differences(cases, upstream_class)
     for problem in problems:
         print(problem)
@@ -268,7 +291,8 @@ def record(output: Path, settings: Settings, upstream_class=None) -> int:
 
 def check(fixture_path: Path, settings: Settings) -> int:
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    problems, counts = compare(fixture, *all_cases(settings))
+    sources, cases, _ = all_cases(settings)  # a configured document not on disk is a recorded source now absent
+    problems, counts = compare(fixture, sources, cases)
     for problem in problems:
         print(problem)
     print(f"text splitter fixture: {counts['compared']} inputs compared, {counts['unchanged_sources']} unchanged and "

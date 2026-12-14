@@ -37,19 +37,19 @@ SYNTHETIC_CASES = len(recorder.synthetic_texts()) * len(recorder.SYNTHETIC_SIZES
 
 
 @lru_cache(maxsize=1)
-def _current() -> tuple[dict[str, str], tuple]:
-    sources, cases = recorder.all_cases(Settings())
-    return sources, tuple(cases)
+def _current() -> tuple[dict[str, str], tuple, tuple]:
+    sources, cases, missing = recorder.all_cases(Settings())
+    return sources, tuple(cases), tuple(missing)
 
 
 def _compare(fixture: dict = FIXTURE) -> tuple[list[str], dict[str, int]]:
-    sources, cases = _current()
+    sources, cases, _ = _current()
     return recorder.compare(fixture, sources, list(cases))
 
 
 def test_the_vendored_splitter_reproduces_every_recorded_chunk():
     problems, counts = _compare()
-    assert problems == []
+    assert problems == [] and _current()[2] == ()  # every configured source document is on disk
     # The synthetic set is always compared in full, and the corpus adds its unchanged sources' inputs.
     assert counts["compared"] > SYNTHETIC_CASES and counts["unchanged_sources"] >= 1
     assert sum(entry["source"] == recorder.SYNTHETIC for entry in FIXTURE["cases"]) == SYNTHETIC_CASES == 304
@@ -79,7 +79,7 @@ def _installed_release() -> str | None:
                     reason="langchain-text-splitters 1.1.2 is not installed (the lock has not carried it since "
                            "P2-12-D-46); the fixture tests above compare the vendored splitter instead")
 def test_the_vendored_splitter_equals_the_installed_release_chunk_for_chunk():
-    _, cases = _current()
+    _, cases, _ = _current()
     assert recorder.upstream_differences(cases, recorder.upstream_splitter_class()) == []
 
 
@@ -138,7 +138,7 @@ class _OneChunk:
         return [text]
 
 
-def test_record_needs_the_release_and_writes_only_identical_chunks(tmp_path, capsys):
+def test_record_needs_the_release_and_writes_only_identical_chunks(tmp_path, capsys, monkeypatch):
     def missing(name):
         raise importlib.metadata.PackageNotFoundError(name)
 
@@ -146,9 +146,16 @@ def test_record_needs_the_release_and_writes_only_identical_chunks(tmp_path, cap
         recorder.upstream_splitter_class(version_of=missing)
     with pytest.raises(LookupError, match="langchain-text-splitters 1.1.1 is installed"):
         recorder.upstream_splitter_class(version_of=lambda name: "1.1.1")
+    # A refused or disagreeing record leaves an existing file as it was.
     output = tmp_path / "fixture.json"
-    assert recorder.record(output, Settings(), upstream_class=_OneChunk) == 1 and not output.exists()
-    assert "nothing written" in capsys.readouterr().out
+    output.write_text("existing", encoding="utf-8")
+    assert recorder.record(output, Settings(), upstream_class=_OneChunk) == 1
+    assert "nothing written" in capsys.readouterr().out and output.read_text(encoding="utf-8") == "existing"
+    with monkeypatch.context() as patched:
+        patched.setattr(recorder.importlib.metadata, "version", missing)
+        assert recorder.record(output, Settings()) == 2
+    assert "refused: langchain-text-splitters is not installed" in capsys.readouterr().out
+    assert output.read_text(encoding="utf-8") == "existing"
     # With an upstream that agrees, the script writes exactly the committed cases: the fixture is its output.
     assert recorder.record(output, Settings(), upstream_class=RecursiveCharacterTextSplitter) == 0
     written = json.loads(output.read_text(encoding="utf-8"))
@@ -161,6 +168,54 @@ def test_record_needs_the_release_and_writes_only_identical_chunks(tmp_path, cap
     broken["cases"][0]["chunks"]["count"] += 1
     planted.write_text(json.dumps(broken), encoding="utf-8")
     assert recorder.main(["--check", "--fixture", str(planted)]) == 1
+
+
+def test_an_incomplete_record_fails_the_check(tmp_path, capsys):
+    document = next(entry["source"] for entry in FIXTURE["cases"] if entry["source"].endswith(".docx"))
+
+    def check(change) -> int:
+        fixture = copy.deepcopy(FIXTURE)
+        change(fixture)
+        path = tmp_path / "planted.json"
+        path.write_text(json.dumps(fixture), encoding="utf-8")
+        return recorder.main(["--check", "--fixture", str(path)])
+
+    def no_cases(fixture):
+        fixture["cases"] = []
+
+    def no_synthetic_group(fixture):
+        fixture["cases"] = [entry for entry in fixture["cases"] if entry["source"] != recorder.SYNTHETIC]
+
+    def no_document_group(fixture):
+        fixture["cases"] = [entry for entry in fixture["cases"] if entry["source"] != document]
+
+    def no_document(fixture):  # its cases and its source entry both gone, while the corpus still has it
+        no_document_group(fixture)
+        del fixture["sources"][document]
+
+    assert check(lambda fixture: None) == 0  # the committed record, every source present
+    capsys.readouterr()
+    for change, message in ((no_cases, "the fixture is not whole: sources with no case"),
+                            (no_synthetic_group, "the fixture has no synthetic cases"),
+                            (no_document_group, f"sources with no case ['{document}']"),
+                            (no_document, f"{document}: in the corpus, but not recorded")):
+        assert check(change) == 1, change.__name__
+        assert message in capsys.readouterr().out, change.__name__
+
+
+def test_a_document_absent_from_disk_fails_the_check_and_refuses_the_record(tmp_path, monkeypatch, capsys):
+    configured = Settings().source_documents
+    dropped = configured[0].name
+    monkeypatch.setattr(Settings, "source_documents", property(lambda self: [path for path in configured if path.name != dropped]))
+    sources, cases, missing = recorder.all_cases(Settings())
+    assert missing == [dropped] and dropped not in sources and not any(case.source == dropped for case in cases)
+    problems, counts = recorder.compare(FIXTURE, sources, cases)
+    assert problems == [f"{dropped}: recorded, but not in the corpus now (absent, not changed); its inputs are not compared"]
+    output = tmp_path / "fixture.json"
+    output.write_text("existing", encoding="utf-8")
+    assert recorder.record(output, Settings(), upstream_class=RecursiveCharacterTextSplitter) == 2
+    assert "not on disk, so the corpus is not whole" in capsys.readouterr().out
+    assert output.read_text(encoding="utf-8") == "existing"
 
 
 @pytest.mark.parametrize(("size", "overlap", "message"), [

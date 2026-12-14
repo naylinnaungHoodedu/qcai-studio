@@ -2881,7 +2881,7 @@
       "test_a_hash_mismatch_stops_a_governed_load_and_warns_in_development": "6c1cd25169fd1488870ba56f361a645930cc765df55e6b3d688dbc5e24ea4cc7",
       "test_a_crlf_sidecar_reads_the_same_hash": "6f3d4b48fcfcdda095d027c59056a08da6e6c5aa0340d699ad408cab579485be",
       "test_structural_errors_always_stop_the_load": "2205400143416cb07a90519f367ee0356d83f30c16ee5ac596c0d3b314105657",
-      "test_the_package_freezes_the_phase_1_floor_the_stopwords_and_the_library_pins": "71212020debcfb42cf2ddd831845638e8b3f7efd6592f247b1fb331d381489dc",
+      "test_the_package_freezes_the_phase_1_floor_the_stopwords_and_the_library_pins": "39682c9f0cc407e0003f7b5b5ab28aff091f72ceca29bcdc853dcb9a066afe7b",
       "test_a_relative_package_path_resolves_against_the_working_directory": "c74334f3673130ffd84842eae80e434ee303ea21938bf855553f69f1fdcba8d4",
       "test_a_numeric_d30_legacy_threshold_loads_and_is_what_the_migration_reads": "595901e2f2eaa852ba69b5ca9a194807ad28c4c193f6b025b8d5635a29c75fa5",
       "V1_RAW": "26e6cb5296e1c2bb603f85fa5171b97528b40f9724c3b4122544dcb3ddcbbf5c",
@@ -5785,10 +5785,10 @@
     "test_spans.py": {
       "PACKAGE": "1cce515360e7b1e068e6cc00af9c16aa6a9e3ebc527fae6f8fe17c6ba15ef818",
       "test_every_span_is_its_offsets_in_the_canonical_text": "470365eeab7c1840788697c9a3182306055c6046c1b5ffcec31a656538147886",
-      "test_the_library_versions_are_read_through_importlib_metadata": "3ffbbb18d14a9d75409d3d5698fe28a767ac19ede581b6a86c9a66a414b33217",
       "test_the_span_id_hashes_exactly_scheme_item_offsets_and_content_hash": "73b1b0f751cae510429554372a5c97b89e0062a99e379399ef2f1be97f192b40",
       "test_item_version_corpus_version_and_lesson_slugs_do_not_enter_the_id": "0dc26c798ea1538b84dfb94c30e526ea3d6cce6b087753c4b333fce0f21befe5",
-      "test_legacy_keys_are_the_lexical_and_semantic_display_excerpts": "3e43b5f9aa0e8cf1cc13919ee27a1268bee522ac3f85ad700f5f25882b770f7e"
+      "test_legacy_keys_are_the_lexical_and_semantic_display_excerpts": "3e43b5f9aa0e8cf1cc13919ee27a1268bee522ac3f85ad700f5f25882b770f7e",
+      "test_the_splitter_is_the_vendored_release_and_the_parser_is_read_through_importlib_metadata": "d67adbf5ef2efd450a6fb5455143a3778286322238bb013c7b0516f846d1b945"
     },
     "apps/frontend/tests/privacy-inventory.integration.test.ts": {
       "module setup": "22f8a9598c304e3c259716b7f952003758bf45afd157a6549cf4930e999e0893",
@@ -6966,6 +6966,27 @@
       "routeLoadingKey leaves out a lesson's path alone and keys every other page by its top-level folder": "0532d19ba87dff766b097a150235132426731473bb452180039be63f80ed12dd",
       "no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder": "926564f5b2e8c3d4358081c7e86b571dede7ecb9dedc82cc8d2f482542214e20",
       "rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state": "fa7e2e6817434a4d2b58dbf29deb612980b6b8d313ec0e54573e4d7915358d38"
+    },
+    "test_text_splitter.py": {
+      "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
+      "_spec": "f98feb23755268feaab8b3a61f5c6a892f61aabb1d37259889057f651de8ca51",
+      "recorder": "9a6886e32ae09f7010d010c037f97d4a3c2c659acf0a6220496d4523c3eed4ce",
+      "FIXTURE": "7d8e6e2d0518f33a1c540bf22b65b861416f833013da457777acbfae390c15db",
+      "SYNTHETIC_CASES": "ddc9cd04d5fb19d9059079d98575f663bf9af6a9f14e432fea53b25f6b23e42f",
+      "_current": "7fb69c832af215666e0f76b71d77628d4624dbb95037ce7ee23a9ca909531fe5",
+      "_compare": "8d5bbbe96d0207ad18532889e6114d78fe79caa99dfc95c4ff067d41ea7f81ee",
+      "test_the_vendored_splitter_reproduces_every_recorded_chunk": "69f3b46118273dcbf07c5fe2812dffbdc4c76ebfae85bae1c9fb6b240cc22528",
+      "test_the_fixture_is_of_the_release_and_sizes_the_api_splits_with": "261f44d2044dda19f3a10d443394d94019a0c10ef6a064296b7207973ccc7276",
+      "_installed_release": "d5cdaeecc32e1fcce526124902c4756fb85e80251d2007deb34e88af6eaa293e",
+      "test_the_vendored_splitter_equals_the_installed_release_chunk_for_chunk": "ad8c391661af9846aec596c4db6c72dfc4ec59a1cccd35276e315f3fabfce92d",
+      "test_a_changed_splitter_is_found": "e64a121af807862ffc7e73835bc45ac74202cb87384312c51dc0726eb0eaa41b",
+      "test_a_changed_record_input_or_source_is_found": "b0bab75b63451f71d7513146c41d6ce9485d1bf32de9da218b8e51609a8de381",
+      "_OneChunk": "214a0672207e6ab14ca09d7c2ee0201e608307edf7d9c1e4b363890034b7e675",
+      "test_record_needs_the_release_and_writes_only_identical_chunks": "b7405d06d0fba0ec5821834585a0f4f13f5b7d347b7e6dffaa65703495cbd9ca",
+      "test_the_constructor_refuses_what_the_release_refuses": "5ab6d9f68cb9463708dfe6dbd55789ea2719386ed9f73b11cfbce12875f8cfd5",
+      "test_the_vendored_module_keeps_the_mit_notice_and_imports_only_the_standard_library": "bcc36e697f2fe1e2c891863c972bc44f03da0f894396e5b42b4f2efd3c347d90",
+      "test_an_incomplete_record_fails_the_check": "0f40f938d4f31071c7fdb8457eefccda2afea1959c6bfcf539e41d86e466182a",
+      "test_a_document_absent_from_disk_fails_the_check_and_refuses_the_record": "7592c85feb22dba0387beba07c2c266f5935edba94330c5e224f42bde8ef1b48"
     }
   },
   "removed_on_main": [],
