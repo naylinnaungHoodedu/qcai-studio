@@ -3,6 +3,7 @@ import { ReactNode } from "react";
 
 import { LessonNavigationStatus } from "@/components/lesson-navigation-status";
 import { PrimaryNav } from "@/components/primary-nav";
+import { RouteLoadingBoundary } from "@/components/route-loading-boundary";
 import { SiteFooter } from "@/components/site-footer";
 import { TeachingAssistantChat } from "@/components/teaching-assistant-chat";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -29,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <main id="main-content">
         <LessonNavigationStatus />
-        {children}
+        <RouteLoadingBoundary>{children}</RouteLoadingBoundary>
       </main>
       <SiteFooter />
       <TeachingAssistantChat />

@@ -1,5 +1,5 @@
 {
-  "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only --no-renames origin/main...HEAD at the records commit (without rename detection, so a moved file is its old path, deleted, and its new one), that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository; a file the slice removed from main is listed with \"deleted\": true (R81-03), and a file of main the slice moved is listed at its new path with \"moved_from\" naming the deleted one: main's file, which the guards read as a shared file (the writer's sixth round). A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
+  "description": "Slice 11-C's changed files (build plan C13): each path of git diff --name-only --no-renames origin/main...HEAD at the records commit (without rename detection, so a moved file is its old path, deleted, and its new one), that is from merge_comparison_base (main as last merged into the branch) to the branch head, with the design list (build plan section 1.1) or the SC-11C row of docs/architecture/phase11-implementation-spec.md section 7 that admits it, and whether the file is new to the repository; a file the slice removed from main is listed with \"deleted\": true (R81-03). A dated record of slice 11-C; later slices never edit it. base is the branch point; main was merged into the branch later, so a diff against base also lists main's own changes.",
   "slice": "11-C",
   "base": "739bf96",
   "merge_comparison_base": "8b4dae5",
@@ -137,35 +137,9 @@
       "new": true
     },
     {
-      "path": "apps/frontend/src/app/(home)/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/(home)/page.tsx",
-      "source": "SC-11C-33",
-      "new": true,
-      "moved_from": "apps/frontend/src/app/page.tsx"
-    },
-    {
-      "path": "apps/frontend/src/app/about/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/accessibility/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
       "path": "apps/frontend/src/app/accessibility/page.tsx",
       "source": "design list",
       "new": false
-    },
-    {
-      "path": "apps/frontend/src/app/account/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
     },
     {
       "path": "apps/frontend/src/app/account/page.tsx",
@@ -173,39 +147,9 @@
       "new": false
     },
     {
-      "path": "apps/frontend/src/app/arena/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/attribution/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/audit-fixtures/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/builder/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
       "path": "apps/frontend/src/app/builder/page.tsx",
       "source": "SC-11C-32",
       "new": false
-    },
-    {
-      "path": "apps/frontend/src/app/dashboard/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/flashcards/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
     },
     {
       "path": "apps/frontend/src/app/globals.css",
@@ -241,68 +185,12 @@
     {
       "path": "apps/frontend/src/app/page.tsx",
       "source": "SC-11C-32",
-      "new": false,
-      "deleted": true
-    },
-    {
-      "path": "apps/frontend/src/app/privacy/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/projects/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/quiz/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/review/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/search/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/simulations/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/status/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
+      "new": false
     },
     {
       "path": "apps/frontend/src/app/status/page.tsx",
       "source": "design list",
       "new": false
-    },
-    {
-      "path": "apps/frontend/src/app/support/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/syllabus/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/terms/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
-    },
-    {
-      "path": "apps/frontend/src/app/whats-new/loading.tsx",
-      "source": "SC-11C-33",
-      "new": true
     },
     {
       "path": "apps/frontend/src/components/accessibility-record.tsx",
@@ -353,6 +241,11 @@
       "path": "apps/frontend/src/components/qa-panel.tsx",
       "source": "design list",
       "new": false
+    },
+    {
+      "path": "apps/frontend/src/components/route-loading-boundary.tsx",
+      "source": "SC-11C-33",
+      "new": true
     },
     {
       "path": "apps/frontend/src/components/simulation-browser.tsx",
@@ -480,39 +373,14 @@
       "new": true
     },
     {
-      "path": "apps/frontend/tests/course-media.integration.test.ts",
-      "source": "design list",
-      "new": false
-    },
-    {
-      "path": "apps/frontend/tests/course-structure.integration.test.ts",
-      "source": "design list",
-      "new": false
-    },
-    {
-      "path": "apps/frontend/tests/glossary.integration.test.ts",
-      "source": "design list",
-      "new": false
-    },
-    {
       "path": "apps/frontend/tests/layout-stability.integration.test.ts",
       "source": "design list",
       "new": true
     },
     {
-      "path": "apps/frontend/tests/learning-modes.integration.test.ts",
-      "source": "design list",
-      "new": false
-    },
-    {
       "path": "apps/frontend/tests/lesson-first-response.integration.test.ts",
       "source": "design list",
       "new": true
-    },
-    {
-      "path": "apps/frontend/tests/public-discovery.integration.test.ts",
-      "source": "design list",
-      "new": false
     },
     {
       "path": "apps/frontend/tests/teaching-assistant.integration.test.ts",

@@ -20,14 +20,15 @@ import {
   nullIfNotFound,
   settleWithin,
 } from "../src/lib/lesson-reads";
+import { routeLoadingKey } from "../src/components/route-loading-boundary";
 import { ApiError } from "../src/lib/api-errors";
 import { LESSON_SLUGS } from "../src/lib/site";
 
 // Phase 11 slice 11-C, R81-03 (Codex's delta review of 2d0135d; the owner's P2-12-D-47; DI-199): a lesson renders in one
 // go. No loading boundary sits above it, so its first response carries its heading (the LCP element), a missing lesson
-// answers 404 and an API failure answers 500. The home page (in the URL-neutral (home) group) and every other top-level
-// route folder keep the generic loading state through a loading.tsx of their own, where app/loading.tsx used to give it;
-// the modules hub keeps its own. A click to a lesson shows a fixed bar and a status line until the path changes. The
+// answers 404 and an API failure answers 500. Every other page keeps the generic loading state, which app/loading.tsx
+// used to give, from a Suspense boundary in the shell keyed by the path (Codex's D-47 navigation recheck); the modules
+// hub keeps its own. A click to a lesson shows a fixed bar and a status line until the path changes. The
 // browser lab measures the lesson's LCP; the page tests below call the lesson page with the API stubbed, and the rest
 // hold the structure that produces both.
 
@@ -35,7 +36,6 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
 const APP = resolve(SRC, "app");
 const read = (path: string) => readFileSync(resolve(SRC, path), "utf8").replace(/\r\n/g, "\n");
 const CSS = read("app/globals.css");
-const GENERIC_LOADING = 'import { PageLoadingState } from "@/components/page-state";\n\nexport default function Loading() {\n  return <PageLoadingState />;\n}\n';
 
 function files(dir: string, name: RegExp): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -45,35 +45,56 @@ function files(dir: string, name: RegExp): string[] {
   });
 }
 
-test("the home page and every top-level route folder but the lessons have their own loading file, and none sits on the lesson's path", () => {
-  // No route folder has a layout or a template, so a folder's loading.tsx shows for a click from another folder where
-  // the root one did; it also shows for a click between two pages of its own folder, which the root one did not.
+test("no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder", () => {
+  // No route folder has a layout or a template, and the modules hub's loading file is the only one: nothing but the
+  // shell's boundary wraps a page, and that one is left out for a lesson.
   assert.deepEqual(files(APP, /^(layout|template)\.(tsx|ts|jsx|js)$/), ["layout.tsx"]);
-  // The home page sits in the (home) group, so no page is left outside a folder that can hold a loading file.
-  assert.deepEqual(readdirSync(APP).filter((name) => /^page\.(tsx|ts|jsx|js)$/.test(name)), []);
-  assert.ok(existsSync(resolve(APP, "(home)/page.tsx")));
-  const routeFolders = readdirSync(APP, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && files(resolve(APP, entry.name), /^page\.(tsx|ts|jsx|js)$/).length > 0)
-    .map((entry) => entry.name)
-    .sort();
-  assert.ok(routeFolders.includes("(home)") && routeFolders.includes("lessons") && routeFolders.length >= 21, routeFolders.join(" "));
-  const loading = files(APP, /^loading\.(tsx|ts|jsx|js)$/).sort();
-  assert.deepEqual(loading, routeFolders.filter((name) => name !== "lessons").map((name) => `${name}/loading.tsx`).sort());
-  for (const file of loading) {
-    if (file === "modules/loading.tsx") continue;
-    assert.equal(read(`app/${file}`), GENERIC_LOADING, file);
-  }
+  assert.deepEqual(files(APP, /^loading\.(tsx|ts|jsx|js)$/), ["modules/loading.tsx"]);
   assert.equal(existsSync(resolve(APP, "loading.tsx")), false);
-  assert.ok(!loading.some((file) => file.startsWith("lessons/")));
   assert.equal(LESSON_ROUTE_PREFIX, "/lessons/");
-  // Nothing above a page puts a Suspense boundary of its own around it: that would stream the lesson again.
+  // Nothing else above a page puts a Suspense boundary around it: that would stream the lesson again.
   for (const path of ["app/layout.tsx", "components/providers.tsx", "components/app-shell.tsx"]) {
     assert.doesNotMatch(read(path), /\bSuspense\b/, path);
   }
   assert.ok(read("app/layout.tsx").includes("<AppShell>{children}</AppShell>"));
   assert.ok(read("components/providers.tsx").includes("<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>"));
   const shell = read("components/app-shell.tsx");
-  assert.ok(shell.includes('<main id="main-content">\n        <LessonNavigationStatus />\n        {children}\n      </main>'));
+  assert.ok(shell.includes('<main id="main-content">\n        <LessonNavigationStatus />\n        <RouteLoadingBoundary>{children}</RouteLoadingBoundary>\n      </main>'));
+  // The boundary returns a lesson's children as they are, and puts any other page in a Suspense boundary keyed by its
+  // top-level folder, so a click to another folder mounts a new one, which shows the loading state whether or not the
+  // link was prefetched (Codex's D-47 navigation recheck: without the key, or with a loading file per folder, a click
+  // from a module page to Flashcards or Quiz showed no loading state).
+  const boundary = read("components/route-loading-boundary.tsx");
+  assert.match(boundary, /^"use client";/);
+  assert.ok(boundary.includes("const key = routeLoadingKey(usePathname());\n  if (key === null) {\n    return children;\n  }"));
+  assert.ok(boundary.includes("<Suspense key={key} fallback={<PageLoadingState />}>\n      {children}\n    </Suspense>"));
+});
+
+test("routeLoadingKey leaves out a lesson's path alone and keys every other page by its top-level folder", () => {
+  for (const path of ["/lessons/nisq-reality-overview", "/lessons/b/", "/lessons/b%2Fnotes", "/lessons/..%2Fadmin", `${LESSON_ROUTE_PREFIX}b`]) {
+    assert.equal(routeLoadingKey(path), null, path);
+  }
+  const keys: Array<[string, string]> = [
+    ["/", "/"],
+    ["/modules", "/modules"],
+    ["/modules/nisq-hybrid-workflows", "/modules"],
+    ["/flashcards/b", "/flashcards"],
+    ["/quiz/b", "/quiz"],
+    ["/simulations/subjects/a/b", "/simulations"],
+    ["/lessons", "/lessons"],
+    ["/lessons/", "/lessons"],
+    ["/lessons/b/notes", "/lessons"],
+    ["/search", "/search"],
+  ];
+  for (const [path, key] of keys) {
+    assert.equal(routeLoadingKey(path), key, path);
+  }
+  // A click to another folder mounts a new boundary, which shows the loading state; a click within a folder keeps the
+  // page until the next is ready, as the root boundary did.
+  assert.notEqual(routeLoadingKey("/modules/nisq-hybrid-workflows"), routeLoadingKey("/flashcards/b"));
+  assert.notEqual(routeLoadingKey("/flashcards/b"), routeLoadingKey("/quiz/b"));
+  assert.notEqual(routeLoadingKey("/"), routeLoadingKey("/modules"));
+  assert.equal(routeLoadingKey("/flashcards/b"), routeLoadingKey("/flashcards/c"));
 });
 
 test("the lesson page waits for its lesson, maps only the API's 404 to a missing lesson and bounds the course overview", () => {

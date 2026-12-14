@@ -14,7 +14,7 @@ import {
 } from "../src/lib/public-course";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-const HOME_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/(home)/page.tsx"), "utf8");
+const HOME_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/page.tsx"), "utf8");
 const MODULES_PAGE_SOURCE = readFileSync(resolve(TEST_DIR, "../src/app/modules/page.tsx"), "utf8");
 const MODULE_CARD_SOURCE = readFileSync(resolve(TEST_DIR, "../src/components/module-card.tsx"), "utf8");
 

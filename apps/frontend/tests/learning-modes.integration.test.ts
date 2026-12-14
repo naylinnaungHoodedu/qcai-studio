@@ -24,7 +24,7 @@ test("the four interactive surfaces are each explained with what + when", () => 
 });
 
 test("the modes guide is wired into both home and simulations pages", () => {
-  const homeSource = readSource("../src/app/(home)/page.tsx");
+  const homeSource = readSource("../src/app/page.tsx");
   const simulationsSource = readSource("../src/app/simulations/page.tsx");
 
   for (const source of [homeSource, simulationsSource]) {

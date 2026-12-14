@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import nextConfig from "../next.config";
-import { metadata as homeMetadata } from "../src/app/(home)/page";
+import { metadata as homeMetadata } from "../src/app/page";
 import {
   generateMetadata as generateAcademySimulationMetadata,
   generateStaticParams as generateAcademySimulationStaticParams,
