@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
+import { Writable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement, Suspense, use } from "react";
-import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 
 import LessonPage, { generateMetadata } from "../src/app/lessons/[slug]/page";
 import {
@@ -102,33 +103,66 @@ test("routeLoadingKey leaves out a lesson's path alone and keys every other page
   assert.equal(routeLoadingKey("/flashcards/b"), routeLoadingKey("/flashcards/c"));
 });
 
-test("rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state", () => {
-  // The boundary under Next's pathname context, around a page that never finishes (the writer's seventh round: a check
-  // of the source alone passed a second Suspense inside the boundary, which would stream the lesson again). On a
-  // lesson's path the page waits for the caller's boundary, here a marker and in the app none, so the lesson renders in
-  // one go; on any other path the shell's boundary shows the generic loading state in the page's place.
+test("rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state", async () => {
+  // The boundary under Next's pathname context, around a page that never finishes, streamed until its shell is ready
+  // and then cut off by the test (the writer's seventh round: a check of the source alone passed a second Suspense
+  // inside the boundary, which would stream the lesson again; the eighth: a server render that fails on a lesson also
+  // reaches the caller's boundary, so the only error allowed is the test's own cut). On a lesson's path the page waits
+  // for the caller's boundary, here a marker and in the app none, so the lesson renders in one go; on any other path the
+  // shell's boundary shows the generic loading state in the page's place.
   const never = new Promise<never>(() => undefined);
-  function Waits(): null {
-    use(never);
-    return null;
-  }
+  const cut = new Error("the test ends the render");
   const render = (path: string) =>
-    renderToString(
-      createElement(
-        Suspense,
-        { fallback: createElement("i", null, "caller") },
-        createElement(PathnameContext.Provider, { value: path }, createElement(RouteLoadingBoundary, null, createElement(Waits))),
-      ),
-    );
+    new Promise<{ html: string; waited: boolean; errors: unknown[] }>((done, fail) => {
+      const errors: unknown[] = [];
+      let html = "";
+      let waited = false;
+      function Waits(): null {
+        waited = true;
+        use(never);
+        return null;
+      }
+      const sink = new Writable({
+        write(chunk, _encoding, next) {
+          html += String(chunk);
+          next();
+        },
+        final(next) {
+          done({ html, waited, errors });
+          next();
+        },
+      });
+      const stream = renderToPipeableStream(
+        createElement(
+          Suspense,
+          { fallback: createElement("i", null, "caller") },
+          createElement(PathnameContext.Provider, { value: path }, createElement(RouteLoadingBoundary, null, createElement(Waits))),
+        ),
+        {
+          onShellReady() {
+            stream.pipe(sink);
+            setImmediate(() => stream.abort(cut));
+          },
+          onShellError: fail,
+          onError(error) {
+            errors.push(error);
+          },
+        },
+      );
+    });
   const generic = renderToStaticMarkup(createElement(PageLoadingState));
   assert.match(generic, /^<div class="page-stack page-loading page-loading--page"[^>]*role="status"/);
   for (const path of ["/lessons/nisq-reality-overview", "/lessons/b/", `${LESSON_ROUTE_PREFIX}b%2Fnotes`]) {
-    const html = render(path);
+    const { html, waited, errors } = await render(path);
+    assert.ok(waited, path);
+    assert.ok(errors.length > 0 && errors.every((error) => error === cut), path);
     assert.ok(html.includes("<i>caller</i>"), path);
     assert.doesNotMatch(html, /loading-shell|role="status"/, path);
   }
   for (const path of ["/", "/modules", "/modules/nisq-hybrid-workflows", "/flashcards/b", "/quiz/b", "/lessons/b/notes"]) {
-    const html = render(path);
+    const { html, waited, errors } = await render(path);
+    assert.ok(waited, path);
+    assert.ok(errors.every((error) => error === cut), path);
     assert.ok(html.includes(generic), path);
     assert.ok(!html.includes("<i>caller</i>"), path);
   }

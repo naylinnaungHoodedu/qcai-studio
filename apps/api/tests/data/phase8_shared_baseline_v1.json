@@ -6951,7 +6951,7 @@
       "DELETED_11C": "cb8f07890fecb71e3131d5eddc5514d1ffb7feaab2c00de23079fde5e3ddb07f"
     },
     "apps/frontend/tests/lesson-first-response.integration.test.ts": {
-      "module setup": "6b9ea81ba24e4fb54d581cbce7e5e2edc1d8c4a5e855dc9c68ced1d24f47e71e",
+      "module setup": "f546d9eead8ed0d485e734e46fe8519d9f96201b71d8fc451439ca47fcd5f56f",
       "the lesson page waits for its lesson, maps only the API's 404 to a missing lesson and bounds the course overview": "e9ee9175aa1b5a0a9415ca05d708772b313805b8cc35cd13ff13e376a0d08105",
       "nullIfNotFound turns only the API's 404 into null and throws every other failure on": "bf009582738dece47c49acc6aedb466a63d484f5006495d9a650dbfdc300bf94",
       "settleWithin gives the value in time, null after the time, and passes a rejection on": "52179a98efecbdb6d688b10ce1b2470ae8b2224ab89e3bf877bb266ff02def27",
@@ -6965,7 +6965,7 @@
       "the lesson bar's limit is armed only while the bar shows, ends it after 15 s and is cancelled with the effect": "3d44cd186b34b8bea8551497ee1f8344d893fbddcea1e47684bf773502c1e81e",
       "routeLoadingKey leaves out a lesson's path alone and keys every other page by its top-level folder": "0532d19ba87dff766b097a150235132426731473bb452180039be63f80ed12dd",
       "no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder": "926564f5b2e8c3d4358081c7e86b571dede7ecb9dedc82cc8d2f482542214e20",
-      "rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state": "68e60cb6a811e2b189ea9ffbc89ede05b1a984ecfac677ae4ee9ac10d7a77c88"
+      "rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state": "fa7e2e6817434a4d2b58dbf29deb612980b6b8d313ec0e54573e4d7915358d38"
     }
   },
   "removed_on_main": [],
