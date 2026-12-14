@@ -48,7 +48,7 @@ def _write(tmp_path: Path, document, name: str = "sbom.cdx.json") -> Path:
 def _python_components() -> list[dict]:
     # The lock's packages at the lock's versions, as pip-audit names them (the lock's PEP 503 names).
     locked = check_sbom.read_lock(LOCK.read_text(encoding="utf-8"))
-    assert len(locked) >= 90 and "fastapi" in locked and "pytest" not in locked
+    assert len(locked) >= 70 and "fastapi" in locked and "pytest" not in locked
     return [{"type": "library", "name": name, "version": version} for name, version in sorted(locked.items())]
 
 

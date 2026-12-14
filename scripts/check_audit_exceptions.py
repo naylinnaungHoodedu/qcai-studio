@@ -1,4 +1,4 @@
-"""Check the advisory exceptions the pip-audit steps ignore (P2-12-D-46).
+"""Check the advisory exceptions the pip-audit steps ignore (first recorded by P2-12-D-46; none at present).
 
 apps/api/audit-exceptions.json lists each advisory that CI's pip-audit steps pass with --ignore-vuln: one advisory of one
 package version with no fixed release, the date it was recorded and the date it expires. This check fails (exit 1) when:
@@ -18,8 +18,13 @@ package version with no fixed release, the date it was recorded and the date it 
   across backslash continuations) ignores advisories other than exactly the entries' ids, abbreviates --ignore-vuln,
   cannot be parsed, or runs outside api-and-evaluation with any ignore.
 
+With no entry, every pip-audit invocation must ignore nothing. P2-12-D-46's four orjson 3.13.0 advisories were the
+only entries; they ended before their expiry when orjson left the API's runtime tree, and with them the reachability
+record and its test-suite guard (docs/security/advisory-exceptions.md). A new exception needs a new dated record, its
+reachability argument and a guard of its own.
+
 Run: python scripts/check_audit_exceptions.py --check [--today YYYY-MM-DD]
-Nothing is written. The runtime half of the argument is the test-suite guard apps/api/tests/advisory_guard.py.
+Nothing is written.
 """
 
 from __future__ import annotations
@@ -40,8 +45,8 @@ EXCEPTIONS_FILE = REPO_ROOT / "apps" / "api" / "audit-exceptions.json"
 LOCK_FILE = REPO_ROOT / "apps" / "api" / "requirements.lock"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 AUDIT_JOB = "api-and-evaluation"
-# The code that runs in the API image and its jobs, and the repository's scripts. Tests are excluded: the runtime guard
-# imports orjson on purpose.
+# The code that runs in the API image and its jobs, and the repository's scripts. Tests are excluded: a test may import
+# a forbidden module on purpose (a guard or a planted control).
 SCANNED = ("apps/api/app", "apps/api/alembic", "scripts", "evaluation")
 EXCLUDED_PARTS = frozenset({"tests", "__pycache__", "node_modules"})
 ENTRY_KEYS = {"id", "aliases", "package", "version", "affects", "recorded", "expires"}
@@ -281,7 +286,7 @@ def check(today: date, root: Path = REPO_ROOT) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check the pip-audit advisory exceptions (P2-12-D-46).")
+    parser = argparse.ArgumentParser(description="Check the pip-audit advisory exceptions.")
     parser.add_argument("--check", action="store_true", required=True, help="check, write nothing")
     parser.add_argument("--today", type=date.fromisoformat, default=None, help="the date to check expiry against (UTC)")
     args = parser.parse_args(argv)
