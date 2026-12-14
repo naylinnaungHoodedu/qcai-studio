@@ -1,8 +1,10 @@
-"""The pip-audit advisory exceptions (P2-12-D-46): scripts/check_audit_exceptions.py and the test-suite advisory guard.
+"""The pip-audit advisory exceptions: scripts/check_audit_exceptions.py, and the end of P2-12-D-46.
 
-The exception for orjson 3.13.0 (PYSEC-2026-4403 to PYSEC-2026-4406, no fixed release) holds only while it is dated,
-bound to the lock's pin, wired into exactly CI's pip-audit steps, and while no API path reaches orjson. Each check
-below has a control that plants the break it exists to find.
+apps/api/audit-exceptions.json lists no exception: P2-12-D-46's four orjson 3.13.0 advisories (PYSEC-2026-4403 to
+PYSEC-2026-4406, no fixed release) ended before their 2026-12-24 expiry, when orjson left the API's runtime tree (the span
+splitter vendored, the LangChain pins dropped, the lock regenerated). The checker stays: with no entry, every pip-audit
+invocation must ignore nothing. Its checks are exercised on a planted copy of the P2-12-D-46 record, each with a control
+that plants the break it exists to find.
 """
 
 from __future__ import annotations
@@ -12,12 +14,11 @@ from datetime import date
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 
 import pytest
 import yaml
-
-import advisory_guard
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("check_audit_exceptions", REPO_ROOT / "scripts" / "check_audit_exceptions.py")
@@ -30,47 +31,62 @@ LOCK_TEXT = checker.LOCK_FILE.read_text(encoding="utf-8")
 WORKFLOW = yaml.safe_load(checker.CI_WORKFLOW.read_text(encoding="utf-8"))
 IDS = ["PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406"]
 RECORDED, EXPIRES = date(2026, 12, 10), date(2026, 12, 24)
+LAST_DAY = date(2026, 12, 23)  # "expires" is exclusive: the grant ended at 00:00 UTC on December 24 (R82-02)
+# The LangChain family, orjson and the packages only they brought in: none is in the lock or imported any more.
+REMOVED_PACKAGES = re.compile(r"^(orjson|langsmith|langchain[a-z-]*|langgraph[a-z-]*)==", re.MULTILINE)
+
+# P2-12-D-46's record as it was committed (four entries and the orjson reachability record), planted against a lock
+# that still pins orjson 3.13.0: the material every check of the checker is exercised on.
+PLANTED = {
+    "version": 1,
+    "max_window_days": 14,
+    "exceptions": [
+        {"id": name, "aliases": [], "package": "orjson", "version": "3.13.0", "affects": "orjson.loads or orjson.dumps",
+         "recorded": RECORDED.isoformat(), "expires": EXPIRES.isoformat()} for name in IDS],
+    "reachability": {"orjson": {
+        "why_installed": "planted", "why_unreached": "planted", "runtime_guard": "planted",
+        "forbidden_imports": ["orjson"], "forbidden_prefixes": ["langchain", "langgraph", "langsmith"],
+        "allowed_imports": ["langchain_text_splitters"], "forbidden_names": ["ORJSONResponse"]}},
+}
+PLANTED_LOCK = LOCK_TEXT + "orjson==3.13.0 \\\n    --hash=sha256:" + "0" * 64 + "\n"
 
 
-def test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks():
-    entries = DOCUMENT["exceptions"]
-    assert [entry["id"] for entry in entries] == IDS
-    assert {(entry["package"], entry["version"], entry["recorded"], entry["expires"]) for entry in entries} == {
-        ("orjson", "3.13.0", RECORDED.isoformat(), EXPIRES.isoformat())}
-    assert DOCUMENT["max_window_days"] == 14  # the owner approved two weeks
-    record = DOCUMENT["reachability"]["orjson"]
-    assert record["forbidden_imports"] == ["orjson"]
-    assert record["forbidden_prefixes"] == ["langchain", "langgraph", "langsmith"]
-    assert record["allowed_imports"] == ["langchain_text_splitters"]
-    assert record["forbidden_names"] == ["ORJSONResponse"]
+def test_no_advisory_is_excepted_since_orjson_left_the_runtime_tree():
+    assert DOCUMENT["version"] == 1 and DOCUMENT["max_window_days"] == 14
+    assert DOCUMENT["exceptions"] == [] and DOCUMENT["reachability"] == {}
+    assert "P2-12-D-46" in DOCUMENT["about"] and "ended before its expiry" in DOCUMENT["about"]
+    # The image and every CI job install the lock: no orjson, no langsmith, nothing of the LangChain family.
+    assert REMOVED_PACKAGES.findall(LOCK_TEXT) == []
+    assert re.search(r"(?m)^websockets==16\.1\.1 \\$", LOCK_TEXT)  # held at the release it had (requirements.txt)
+    requirements = (REPO_ROOT / "apps" / "api" / "requirements.txt").read_text(encoding="utf-8")
+    assert REMOVED_PACKAGES.findall(requirements) == [] and "langchain" not in requirements
+    # The control: the lock as it was before the end of P2-12-D-46.
+    assert REMOVED_PACKAGES.findall("langchain-core==1.4.8 \\\norjson==3.13.0 \\\nlangsmith==0.16.6 \\\n") == [
+        "langchain-core", "orjson", "langsmith"]
 
 
-LAST_DAY = date(2026, 12, 23)  # "expires" is exclusive: the grant ends at 00:00 UTC on December 24 (R82-02)
-
-
-@pytest.mark.parametrize("today", [RECORDED, date(2026, 12, 17), LAST_DAY])
-def test_the_repository_passes_inside_the_window(today):
+@pytest.mark.parametrize("today", [date(2026, 12, 14), EXPIRES, date(2027, 6, 1)])
+def test_the_repository_passes_on_any_date_with_no_exception(today):
     assert checker.check(today) == []
 
 
-def test_the_window_holds_exactly_fourteen_utc_dates():
-    accepted = [day for day in (date(2026, 12, 9 + offset) for offset in range(17)) if checker.check(day) == []]
-    assert accepted[0] == RECORDED and accepted[-1] == LAST_DAY and len(accepted) == 14
-
-
-@pytest.mark.parametrize("today", [EXPIRES, date(2026, 12, 25)])
-def test_the_repository_fails_from_the_expiry_date(today):
-    problems = checker.check(today)
-    assert problems == [f"{name}: expired on {EXPIRES} (today {today}); re-record it or remove it" for name in IDS]
-
-
-def _entries(change) -> list[str]:
-    document = copy.deepcopy(DOCUMENT)
+def _entries(change, lock_text: str = PLANTED_LOCK, today: date = RECORDED) -> list[str]:
+    document = copy.deepcopy(PLANTED)
     change(document)
-    return checker.entry_problems(document, LOCK_TEXT, RECORDED)
+    return checker.entry_problems(document, lock_text, today)
+
+
+def test_the_planted_record_holds_exactly_fourteen_utc_dates():
+    accepted = [day for day in (date(2026, 12, 9 + offset) for offset in range(17))
+                if checker.entry_problems(PLANTED, PLANTED_LOCK, day) == []]
+    assert accepted[0] == RECORDED and accepted[-1] == LAST_DAY and len(accepted) == 14
+    for today in (EXPIRES, date(2026, 12, 25)):
+        assert checker.entry_problems(PLANTED, PLANTED_LOCK, today) == [
+            f"{name}: expired on {EXPIRES} (today {today}); re-record it or remove it" for name in IDS]
 
 
 def test_entry_controls():
+    assert checker.entry_problems(PLANTED, PLANTED_LOCK, RECORDED) == []
     assert checker.entry_problems(DOCUMENT, LOCK_TEXT, RECORDED) == []
 
     def longer(document):
@@ -83,14 +99,29 @@ def test_entry_controls():
 
     assert _entries(one_day_more) == ["PYSEC-2026-4403: a window of 15 days is longer than 14"]
 
-    def stale(document):
-        for entry in document["exceptions"]:
-            entry["version"] = "3.12.9"
-
-    assert all("is not the lock's pin (orjson==3.13.0); the entry is stale" in problem for problem in _entries(stale))
-    assert len(_entries(stale)) == 4
-    assert checker.entry_problems(DOCUMENT, LOCK_TEXT.replace("orjson==3.13.0", "orjson==3.13.1"), RECORDED)[0].endswith(
+    # The real lock pins no orjson any more: every planted entry is stale against it.
+    stale = _entries(lambda document: None, lock_text=LOCK_TEXT)
+    assert stale == [f"{name}: the lock pins no orjson; the entry is stale" for name in IDS]
+    assert checker.entry_problems(PLANTED, PLANTED_LOCK.replace("orjson==3.13.0", "orjson==3.13.1"), RECORDED)[0].endswith(
         "is not the lock's pin (orjson==3.13.1); the entry is stale")
+
+    # One entry: a version string equal to the pin passes; a null version is no pin, and must not equal the missing
+    # lock line of a package the lock does not pin (None == None) (ORJ-03).
+    def only_the_first(version):
+        def change(document):
+            document["exceptions"] = [dict(document["exceptions"][0], version=version)]
+        return change
+
+    assert _entries(only_the_first("3.13.0")) == []
+    assert _entries(only_the_first(None), lock_text=LOCK_TEXT) == [
+        "PYSEC-2026-4403: version None is not a nonempty string",
+        "PYSEC-2026-4403: the lock pins no orjson; the entry is stale"]
+    assert _entries(only_the_first(None)) == [
+        "PYSEC-2026-4403: version None is not a nonempty string",
+        "PYSEC-2026-4403: orjson==None is not the lock's pin (orjson==3.13.0); the entry is stale"]
+    assert _entries(only_the_first(""), lock_text=LOCK_TEXT) == [
+        "PYSEC-2026-4403: version '' is not a nonempty string",
+        "PYSEC-2026-4403: the lock pins no orjson; the entry is stale"]
 
     def duplicate(document):
         document["exceptions"].append(copy.deepcopy(document["exceptions"][0]))
@@ -144,6 +175,11 @@ def test_entry_controls():
 
     assert _entries(wide_window)[0] == "audit exceptions: max_window_days 90 is not an integer from 1 to 31"
 
+    def wrong_version(document):
+        document["version"] = 2
+
+    assert _entries(wrong_version) == ["audit exceptions: version 2 is not 1"]
+
 
 def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
     for name, text in files.items():
@@ -153,10 +189,20 @@ def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
-def test_the_repository_imports_nothing_the_record_forbids():
+def test_the_repository_imports_nothing_of_the_langchain_family_or_orjson():
+    # The planted record with no allowed import: the API image's code and the scripts import no orjson, no LangChain,
+    # LangGraph or LangSmith module (the vendored splitter included) and name no ORJSONResponse.
+    strict = copy.deepcopy(PLANTED)
+    strict["reachability"]["orjson"]["allowed_imports"] = []
+    recorder = "scripts/record_text_splitter_fixture.py"
+    line = next(number for number, text in enumerate((REPO_ROOT / recorder).read_text(encoding="utf-8").splitlines(), 1)
+                if '__import__("langchain_text_splitters"' in text)
+    # The one reference is the fixture recorder's --record mode, which imports the package where it is still installed.
+    assert checker.import_problems(strict) == [
+        f"{recorder}:{line}: imports langchain_text_splitters (forbidden by the orjson exception)"]
     assert checker.import_problems(DOCUMENT) == []
     scanned = [path.relative_to(REPO_ROOT).as_posix() for path in checker._scanned_files(REPO_ROOT)]
-    assert any(name.startswith("apps/api/app/") for name in scanned) and "scripts/check_audit_exceptions.py" in scanned
+    assert "apps/api/app/services/text_splitter.py" in scanned and "scripts/check_audit_exceptions.py" in scanned
     assert not any("/tests/" in f"/{name}" for name in scanned)
 
 
@@ -173,7 +219,7 @@ def test_import_controls(tmp_path):
         "apps/api/app/i.py": "import builtins, importlib\nbuiltins.__import__('orjson')\nimportlib.import_module(name='langgraph')\n"
                              "importlib.import_module(computed)\nimport langchain_text_splitters.character\n",
     })
-    assert checker.import_problems(DOCUMENT, root) == [
+    assert checker.import_problems(PLANTED, root) == [
         "apps/api/app/a.py:1: imports orjson (forbidden by the orjson exception)",
         "apps/api/app/b.py:1: imports ORJSONResponse (forbidden by the orjson exception)",
         "apps/api/app/c.py:2: names ORJSONResponse (forbidden by the orjson exception)",
@@ -186,7 +232,8 @@ def test_import_controls(tmp_path):
         "scripts/e.py:3: imports langchain_core (forbidden by the orjson exception)",
         "evaluation/f.py:1: imports langchain_openai (forbidden by the orjson exception)",
     ]
-    # A relative `from . import orjson` names a sibling module, not the package; a computed name is the runtime test's.
+    # A relative `from . import orjson` names a sibling module, not the package; a computed name is not resolved.
+    assert checker.import_problems(DOCUMENT, root) == []  # no record, nothing forbidden
 
 
 def test_workflow_controls():
@@ -194,44 +241,42 @@ def test_workflow_controls():
     steps = WORKFLOW["jobs"]["api-and-evaluation"]["steps"]
     audits = [index for index, step in enumerate(steps) if str(step.get("run", "")).startswith("pip-audit ")]
     assert len(audits) == 2
+    assert not any("--ignore-vuln" in str(step.get("run", "")) for job in WORKFLOW["jobs"].values()
+                   for step in job.get("steps", []))
+    # Entries without their flags: each audit must ignore exactly the entries, so a record alone ignores nothing.
+    assert checker.workflow_problems(PLANTED, WORKFLOW) == [
+        f"api-and-evaluation: pip-audit ignores [], not the exceptions {IDS}: {' '.join(checker._commands(steps[index]['run'])[0])}"
+        for index in audits]
 
     def broken(change) -> list[str]:
         planted = copy.deepcopy(WORKFLOW)
         change(planted)
         return checker.workflow_problems(DOCUMENT, planted)
 
-    def drop_one(planted):
-        step = planted["jobs"]["api-and-evaluation"]["steps"][audits[0]]
-        step["run"] = step["run"].replace(" --ignore-vuln PYSEC-2026-4406", "")
-
-    assert len(broken(drop_one)) == 1 and "ignores ['PYSEC-2026-4403', 'PYSEC-2026-4404', 'PYSEC-2026-4405']" in broken(drop_one)[0]
-
     def add_one(planted):
         step = planted["jobs"]["api-and-evaluation"]["steps"][audits[1]]
-        step["run"] = step["run"].replace("--disable-pip", "--disable-pip --ignore-vuln=GHSA-aaaa-bbbb-cccc")
+        step["run"] = step["run"].replace("--disable-pip", "--disable-pip --ignore-vuln=PYSEC-2026-4403")
 
-    assert len(broken(add_one)) == 1
+    assert len(broken(add_one)) == 1 and "ignores ['PYSEC-2026-4403'], not the exceptions []" in broken(add_one)[0]
 
     def other_job(planted):
         planted["jobs"]["frontend"]["steps"].append({"run": "pip-audit -r x.txt --ignore-vuln PYSEC-2026-4403"})
 
     assert broken(other_job) == ["frontend: pip-audit ignores ['PYSEC-2026-4403'] outside api-and-evaluation"]
 
-    def continued(planted):  # a second audit whose ignore sits on a backslash continuation line
+    def continued(planted):  # a third audit whose ignore sits on a backslash continuation line
         planted["jobs"]["api-and-evaluation"]["steps"].append(
             {"run": "pip-audit -r apps/api/requirements.lock \\\n  --ignore-vuln GHSA-zzzz-zzzz-zzzz\n"})
 
     assert broken(continued) == ["api-and-evaluation: pip-audit ignores ['GHSA-zzzz-zzzz-zzzz'], not the exceptions "
-                                 f"{IDS}: pip-audit -r apps/api/requirements.lock --ignore-vuln GHSA-zzzz-zzzz-zzzz"]
+                                 "[]: pip-audit -r apps/api/requirements.lock --ignore-vuln GHSA-zzzz-zzzz-zzzz"]
 
     def wrapped(planted):  # run another way: after a cd, with an assignment, as a module, abbreviated
         planted["jobs"]["api-and-evaluation"]["steps"].append(
             {"run": "cd apps/api && FOO=1 python -m pip_audit -r requirements.lock --ignore-v GHSA-zzzz-zzzz-zzzz"})
 
     command = "FOO=1 python -m pip_audit -r requirements.lock --ignore-v GHSA-zzzz-zzzz-zzzz"
-    assert broken(wrapped) == [
-        f"api-and-evaluation: pip-audit abbreviates --ignore-vuln (['--ignore-v']): {command}",
-        f"api-and-evaluation: pip-audit ignores [], not the exceptions {IDS}: {command}"]
+    assert broken(wrapped) == [f"api-and-evaluation: pip-audit abbreviates --ignore-vuln (['--ignore-v']): {command}"]
 
     def elsewhere(planted):
         planted["jobs"]["frontend"]["steps"].append({"run": "echo audit; pip-audit -r x.txt --ignore-vuln=GHSA-q # note"})
@@ -258,117 +303,42 @@ def test_ci_runs_the_check_once_before_both_audits():
                (str(step.get("run", "")) for step in job.get("steps", []))) == 1
 
 
-def test_main_exits_one_on_a_problem_and_zero_inside_the_window(capsys):
-    assert checker.main(["--check", "--today", "2026-12-12"]) == 0
-    assert capsys.readouterr().out.strip().endswith("audit exceptions (2026-12-12): 0 problem(s)")
-    assert checker.main(["--check", "--today", "2026-12-31"]) == 1
+def test_main_exits_zero_with_no_problem_and_one_on_a_problem(capsys, monkeypatch):
+    assert checker.main(["--check", "--today", "2026-12-24"]) == 0  # the old expiry date: nothing is excepted
+    assert capsys.readouterr().out.strip().endswith("audit exceptions (2026-12-24): 0 problem(s)")
+    monkeypatch.setattr(checker, "check", lambda today: ["planted problem"])
+    assert checker.main(["--check", "--today", "2026-12-24"]) == 1
+    assert capsys.readouterr().out.splitlines() == ["planted problem", "audit exceptions (2026-12-24): 1 problem(s)"]
 
 
-# --- The runtime guard -------------------------------------------------------------------------------------------------
-
-orjson = pytest.importorskip("orjson")
-
-
-def test_the_guard_is_installed_and_refuses_both_functions():
-    assert advisory_guard.install() is True
-    for name in advisory_guard.GUARDED:
-        with pytest.raises(advisory_guard.AdvisoryReached):
-            getattr(orjson, name)(b"[1]" if name == "loads" else [1])
-    assert advisory_guard.take_reached() == ["orjson.dumps", "orjson.loads"]
-    assert advisory_guard.take_reached() == []
-    # The unguarded functions still work, so the guard, not a broken install, is what refuses.
-    assert advisory_guard.original("loads")(advisory_guard.original("dumps")([1, "a"])) == [1, "a"]
-
-
-def test_copies_taken_before_install_are_rebound():
-    # langsmith's pytest plugin imports langsmith._internal._orjson (`from orjson import dumps, loads`) before any
-    # conftest runs; install() must reach those copies too.
-    import types
-
-    planted = types.ModuleType("planted_early_orjson_user")
-    planted.dumps, planted.loads = advisory_guard.original("dumps"), advisory_guard.original("loads")
-    sys.modules[planted.__name__] = planted
-    try:
-        assert sorted(advisory_guard.rebind_loaded()) == ["planted_early_orjson_user.dumps", "planted_early_orjson_user.loads"]
-        with pytest.raises(advisory_guard.AdvisoryReached):
-            planted.loads(b"{}")
-        assert advisory_guard.take_reached() == ["orjson.loads"]
-    finally:
-        del sys.modules[planted.__name__]
-    assert advisory_guard.rebind_loaded() == []  # nothing in this session still holds an original
-    early = sys.modules.get("langsmith._internal._orjson")
-    if early is not None:
-        assert early.dumps is orjson.dumps and early.loads is orjson.loads
-
-
-def test_a_late_from_import_gets_the_guard():
-    from orjson import dumps
-
-    with pytest.raises(advisory_guard.AdvisoryReached):
-        dumps({"a": 1})
-    assert advisory_guard.take_reached() == ["orjson.dumps"]
-
-
-@pytest.mark.filterwarnings("ignore:ORJSONResponse is deprecated")
-def test_fastapi_orjson_response_is_guarded_and_the_app_does_not_use_it():
-    from fastapi.responses import ORJSONResponse
-
-    with pytest.raises(advisory_guard.AdvisoryReached):
-        ORJSONResponse({"a": 1})
-    assert advisory_guard.take_reached() == ["orjson.dumps"]
-    from app.main import app
-
-    def unwrap(value):  # FastAPI wraps defaults in a DefaultPlaceholder
-        return getattr(value, "value", value)
-
-    classes = [unwrap(app.router.default_response_class)] + [unwrap(getattr(route, "response_class", None))
-                                                             for route in app.routes]
-    assert ORJSONResponse not in classes and len(classes) > 10
-
-
-def test_pending_failure_reports_what_was_recorded_and_clears_it():
-    assert advisory_guard.pending_failure("anywhere") is None
-    with pytest.raises(advisory_guard.AdvisoryReached):
-        orjson.dumps([1])
-    assert advisory_guard.pending_failure("at start-up") == (
-        "the code of an excepted advisory (P2-12-D-46) was reached at start-up: ['orjson.dumps']")
-    assert advisory_guard.pending_failure("again") is None
-
-
-# A clean interpreter (no pytest plugin, no conftest) installs the network guard and the advisory guard before the first
-# application import, imports the application and every worker module (including the lazily resolved names the static
-# scan cannot follow), starts the application, serves /health, splits text with the only LangChain package the
-# application uses, and runs the retention job and the ledger verification job on a scratch SQLite database. It reports
-# the calls the guard recorded over all of that and the top-level modules loaded. QCAI_PROBE_PLANT=1 makes one call
-# during start-up, the control that a start-up call is counted (R82-01).
+# A clean interpreter (no pytest plugin, no conftest) installs the network guard before the first application import,
+# imports the application and every worker module (including the lazily resolved names a static scan cannot follow),
+# starts the application, serves /health, splits text with the vendored splitter, and runs the retention job and the
+# ledger verification job on a scratch SQLite database. It reports the top-level modules loaded over all of that.
+# QCAI_PROBE_PLANT=1 loads a stand-in langsmith module during start-up, the control that one is seen.
 ENTRY_POINT_PROBE = """
-import importlib, json, os, pkgutil, sys
+import importlib, json, os, pkgutil, sys, types
 sys.path.insert(0, os.environ["QCAI_PROBE_GUARDS"])
-import network_guard, advisory_guard
+import network_guard
 network_guard.install()
-advisory_guard.install()
 import app.main, app.workers
 if os.environ.get("QCAI_PROBE_PLANT") == "1":
-    import orjson
-    try:
-        orjson.dumps({"planted": True})
-    except advisory_guard.AdvisoryReached:
-        pass
+    sys.modules["langsmith"] = types.ModuleType("langsmith")
 for info in pkgutil.iter_modules(app.workers.__path__):
     importlib.import_module("app.workers." + info.name)
 app.main._initialize_database()
 from fastapi.testclient import TestClient
 with TestClient(app.main.app) as client:
     health = client.get("/health").status_code
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from app.services.text_splitter import RecursiveCharacterTextSplitter
 chunks = RecursiveCharacterTextSplitter(chunk_size=60, chunk_overlap=0).split_text("Synthetic probe text. " * 12)
 from app.workers import response_ledger, retention
 statuses = [retention.main(), response_ledger.main(["--coverage-since", "2026-01-01T00:00:00+00:00",
                                                     "--coverage-horizon-s", "0"])]
-print(json.dumps({"health": health, "chunks": len(chunks), "statuses": statuses,
-                  "reached": advisory_guard.take_reached(), "blocked": network_guard.take_blocked(),
+print(json.dumps({"health": health, "chunks": len(chunks), "statuses": statuses, "blocked": network_guard.take_blocked(),
                   "modules": sorted({name.split(".")[0] for name in sys.modules})}))
 """
+FAMILY = ("langchain", "langgraph", "langsmith")
 
 
 def _run_entry_point_probe(tmp_path: Path, plant: bool) -> dict:
@@ -386,64 +356,16 @@ def _run_entry_point_probe(tmp_path: Path, plant: bool) -> dict:
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def test_the_application_and_its_jobs_reach_no_orjson_from_start_up(tmp_path):
+def test_the_application_and_its_jobs_load_no_langchain_langgraph_or_langsmith_module(tmp_path):
     report = _run_entry_point_probe(tmp_path, plant=False)
     assert (report["health"], report["statuses"], report["blocked"]) == (200, [0, 0], [])
     assert report["chunks"] > 1
-    assert report["reached"] == []  # nothing from the first application import to the last job
     loaded = set(report["modules"])
-    assert "app" in loaded and "langchain_text_splitters" in loaded and "orjson" in loaded
-    family = {name for name in loaded if name.startswith(("langchain", "langgraph", "langsmith"))}
-    assert family <= {"langchain_text_splitters", "langchain_core"}, family
+    assert "app" in loaded
+    assert {name for name in loaded if name.startswith(FAMILY)} == set()
 
 
-def test_the_entry_point_probe_counts_a_start_up_call(tmp_path):
+def test_the_entry_point_probe_sees_a_family_module(tmp_path):
     report = _run_entry_point_probe(tmp_path, plant=True)
-    assert report["reached"] == ["orjson.dumps"] and report["statuses"] == [0, 0]
-
-
-# Nested pytest runs of one cheap test of this module, under the real conftest, with a plugin that makes one orjson
-# call at a point no test fixture covers: after collection (the next test's setup must fail) or after the last test's
-# teardown (the session must fail). The control that the fixtures and the session hook no longer discard a call
-# recorded outside a test (R82-01).
-PLANTING_PLUGIN = """
-import sys
-
-def _plant():
-    import orjson
-    try:
-        orjson.dumps({"planted": True})
-    except sys.modules["advisory_guard"].AdvisoryReached:
-        pass
-
-def pytest_collection_finish(session):
-    if "{when}" == "collection":
-        _plant()
-
-def pytest_runtest_logfinish(nodeid, location):
-    if "{when}" == "end":
-        _plant()
-"""
-
-
-@pytest.mark.parametrize(("when", "message"), [
-    ("collection", "was reached before this test (collection, start-up or an earlier teardown)"),
-    ("end", "was reached after the last test"),
-])
-def test_a_call_outside_any_test_fails_the_run(tmp_path, when, message):
-    import os
-    import subprocess
-
-    (tmp_path / "qcai_planting_plugin.py").write_text(PLANTING_PLUGIN.replace("{when}", when), encoding="utf-8")
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("LANGSMITH", "LANGCHAIN", "TEST_DATABASE", "PYTEST_ADDOPTS"))}
-    environment.update(PYTHONPATH=os.pathsep.join(filter(None, [str(tmp_path), environment.get("PYTHONPATH")])),
-                       PYTHONDONTWRITEBYTECODE="1")
-    target = (f"{Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()}"
-              "::test_the_exceptions_are_exactly_the_four_orjson_advisories_for_two_weeks")
-    result = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                             "-p", "qcai_planting_plugin", target], cwd=REPO_ROOT, env=environment,
-                            capture_output=True, text=True, timeout=600)
-    output = result.stdout + result.stderr
-    assert result.returncode == 1, output[-3000:]
-    assert message in output and "['orjson.dumps']" in output, output[-3000:]
+    assert {name for name in report["modules"] if name.startswith(FAMILY)} == {"langsmith"}
+    assert report["statuses"] == [0, 0]
