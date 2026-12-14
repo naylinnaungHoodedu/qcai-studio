@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-14T09:16:46+00:00",
- "commit": "647a6ac8fe9fbf584f754a8f20ea0495d3480ae1",
+ "created_at": "2026-12-14T09:54:06+00:00",
+ "commit": "50715c0d055c7bbfc6bdeec6c5d9e8989de15db1",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
