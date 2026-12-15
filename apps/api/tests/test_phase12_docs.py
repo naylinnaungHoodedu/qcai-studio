@@ -792,6 +792,11 @@ def test_slice_12_1_records_recheck_totals_and_merge_procedure():
     assert all(term in hosted for term in ("a09ab4bd", "5590cff", "7290", "6648", "check_supply_chain_pins.py --check",
                                            "check_supply_chain_pins.py --prove", "requirements.lock", "check_sbom.py",
                                            "audit-exceptions.json"))
+    for run, terms in (("49435958148", ("2026-12-15", "ac903d9", "7297", "6655")),
+                       ("49535103006", ("2026-12-15", "86b242b", "7327", "6684", "check_supply_chain_pins.py --check",
+                                        "check_supply_chain_pins.py --prove", "requirements.lock", "check_sbom.py"))):
+        paragraph = next((p for p in verification.split("\n\n") if run in p), "")
+        assert all(term in paragraph for term in terms), run
 
 
 def test_phase12_documents_replay_identity():

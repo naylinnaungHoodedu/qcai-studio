@@ -7105,7 +7105,7 @@
       "test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits": "c4af0c14c67ae06313e4f3d60cca4fe69c2c14848a95992fb74aa5abf2cdc9c9",
       "test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies": "effd34e50235d2627a658e31dddb762c5d973dc502546b977f6bd5ea8798cbec",
       "test_inherited_contract_cannot_add_an_event_to_the_integration_base": "9e073529be14f4dc02322537a84063f7e5ce962dcb9fc6c04d52ea3013deda0f",
-      "test_slice_12_1_records_recheck_totals_and_merge_procedure": "c10ad2cfadac04ac0ca7c11a696e1ee08a11911c94903187211bc831d4cf99a2",
+      "test_slice_12_1_records_recheck_totals_and_merge_procedure": "de8b489d2bf6247488734e47df2be6aab1d30496faaef60d20d91e3c549b34a4",
       "test_phase12_documents_replay_identity": "5169dd9e35b90c10d2a42dae2edf0d939cb5ccd0966c751425518462bae03ec8",
       "test_phase12_di421_distinguishes_the_base_from_earlier_frontend_images": "d1184211dbf6a7287e39a4ca13d86c1248856741f1ba434ec9a189df84013e0e",
       "test_phase12_reviewed_main_edits_do_not_hide_a_second_change": "244754ddcb08a52d6773dfc210adf464c742b7bce9a7d2d2f7f5ef1f21669b2b",
