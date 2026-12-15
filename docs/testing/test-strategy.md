@@ -885,7 +885,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `apps/api/tests/test_phase12_kill_switches.py` | Compares contained response bytes and grounded refusal reasons on the HTTP routes, then checks the shadow record and adapter calls for a full panel, a targeted exclusion, complete exclusion and a panel-wide stop. |
 | `apps/api/tests/test_phase12_provenance.py` | Pins the result grammar and diagnostics to the deployment recorder, checks offline build evidence against the candidate digest and commit, and exercises refusal, archive exception, source mismatch and process isolation. |
 | `apps/api/tests/test_phase12_stage_boundary.py` | Compares the deploy tool's cloud write verbs and call sites with the entry Git blob using syntax trees. Planted changes cover duplicating, moving and replacing a write call without running any command from the tool. |
-| `apps/api/tests/test_phase12_stage_build.py` | Checks main CI, the tagged revision, digest, bound provenance and both endpoint commits. The frontend `/health` reports the image's `GIT_SHA` commit, and since DI-421 so does every `/ready` body. A pre-DI-421 image with no readiness commit still blocks candidate promotion. |
+| `apps/api/tests/test_phase12_stage_build.py` | Checks main CI, the tagged revision, digest, bound provenance and both endpoint commits. The frontend `/health` (since AC-1-7) and, since DI-421, every frontend `GET /ready` body report the image's `GIT_SHA` commit. A pre-DI-421 image with no readiness commit still blocks candidate promotion. |
 | `apps/api/tests/test_phase12_grounded_policy.py` | Requires the D-29 decision, a revision-bound learner and financial limit, the correct day's gateway accounting and the stated coverage exclusions. Exercises a genuine outstanding reservation and a release posted back to its original UTC day. |
 | `apps/api/tests/test_phase12_schema_window.py` | Proves the candidate retains the pinned incumbent history, checks every intervening upgrade, and refuses unsupported operations and missing release evidence through the canary CLI. |
 | `apps/api/tests/test_phase12_schema_compatibility.py` | Selects all 477 frozen incumbent columns on the migrated schema, verifies old reads and writes, and runs a checked nonempty expansion through Alembic on SQLite, psycopg and pg8000. |
@@ -902,8 +902,10 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 | Test module | Declaration | Reason |
 |---|---|---|
+| `apps/api/tests/test_baseline_refresh.py` | `test_check_mode_reports_drift_and_writes_nothing` | The checkout check leaves out modules listed in `removed_on_main`, which `--check` refuses by design, so a traced removal of an inherited module passes (row 32). |
 | `apps/api/tests/test_configuration_overrides.py` | `REFUSED_RELAXATIONS` | Add five Phase 12 rollout values to the production refusal and startup override matrix (row 9). The existing Phase 8 trace remains pinned. |
 | `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
+| `apps/api/tests/test_phase11_operations_docs.py` | `_phase11_python_test_modules` | A later phase now claims only the modules in the Test module column of its own test-files table, so a Phase 11 module that a later phase traces or mentions stays in the Phase 11 map check (row 32). |
 | `apps/api/tests/test_phase11_supply_chain_docs.py` | `test_supply_chain_text_is_a_subsection_of_the_phase_11_section` | Keep the supply-chain subsection under 11-A operations and preserve the adjacent recovery heading while permitting later phase headings (Q0). |
 
 **Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.

@@ -30,6 +30,10 @@ INTEGRATION_BASE = "b90f981898876a36f9a61c18e06126f922a21a08"
 # Phase 12's own registry names (section 10). The override keys of the rollout flags derive from PHASE12_FLAGS.
 PHASE12_EVENTS: frozenset[str] = frozenset()
 PROTECTIVE_OVERRIDE_KEYS = frozenset({"retrieval_kill_switch_abstain_only"})
+# Registered event and override names with these prefixes are reserved for Phase 12.
+PHASE12_PREFIXES = ("rollout", "retrieval_kill_switch")
+# The declaration of the single trace row that records a removed inherited module.
+REMOVED = "*"
 NARRATIVE = re.compile(
     r"\b(?:corrected|superseded|revised|renamed|replaced|removed|marked|added|until|since) in "
     r"(?:Phase \d+ )?(?:spec )?18\.\d|\b(?:until|since) (?:Phase \d+ )?(?:spec )?18\.\d"
@@ -62,7 +66,7 @@ def test_phase12_entry_spec_has_all_sections_and_one_review_register():
     assert rows[0][0] == "Spec (pre-code)"
     assert len({r[0] for r in rows}) == len(rows)
     shared = _table(spec, "| Row | File or boundary | Permitted change and integration rule |")
-    assert [r[0] for r in shared] == list(map(str, range(1, 32)))
+    assert [r[0] for r in shared] == list(map(str, range(1, 33)))
 
 
 def test_phase12_entry_sli_inventory_matches_the_shipped_operations_contract():
@@ -184,39 +188,104 @@ def test_phase12_event_fields_are_documented_in_spec_section_10():
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
     from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
 
+    inherited = json.loads(INHERITED.read_bytes())
     registered_keys = SECURITY_EVENT_TYPES["config.override"]
     registered_events = EVENTS.keys() | SECURITY_EVENT_TYPES.keys()
     phase12_keys = _phase12_override_keys()
-    assert phase12_keys <= registered_keys and PHASE12_EVENTS <= registered_events
+    assert phase12_keys <= registered_keys and PHASE12_EVENTS <= registered_events, "a Phase 12 name is not registered"
+    base = (phase12_keys & set(inherited["override_keys"])) | (PHASE12_EVENTS & set(inherited["event_names"]))
+    assert not base, f"{sorted(base)} were registered at the integration base"
     # An override key cannot authorize an event of the same name, or vice versa.
+    # Other names registered after the base belong to main and need no Phase 12 change.
     for registered, declared in ((registered_keys, phase12_keys), (registered_events, PHASE12_EVENTS)):
-        rollout = {name for name in registered if name.startswith("rollout")}
-        assert rollout <= declared, rollout - declared
+        reserved = {name for name in registered if name.startswith(PHASE12_PREFIXES)} - declared
+        assert not reserved, (f"{sorted(reserved)}: names beginning with {' or '.join(PHASE12_PREFIXES)} are reserved "
+                              "for Phase 12; declare them in this module and name them in spec section 10, or rename them")
     assert "reason" in EVENTS["retrieval.decision"]
     section = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
     consumed = {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
-    assert all(f"`{name}`" in section for name in phase12_keys | PHASE12_EVENTS | consumed)
+    missing = sorted(name for name in phase12_keys | PHASE12_EVENTS | consumed if f"`{name}`" not in section)
+    assert not missing, f"spec section 10 does not name {missing}"
 
 
-@pytest.mark.parametrize("kind", ["registered event", "override detail", "undocumented flag", "unregistered key"])
-def test_phase12_documentation_guard_catches_an_undeclared_or_undocumented_rollout_name(monkeypatch, kind):
+@pytest.mark.parametrize("kind,message", [
+    ("registered event", "reserved for Phase 12"), ("override detail", "reserved for Phase 12"),
+    ("protective value", "reserved for Phase 12"), ("undocumented flag", "spec section 10 does not name"),
+    ("unregistered key", "is not registered"), ("unregistered event", "is not registered"),
+    ("undocumented event", "spec section 10 does not name"), ("base name", "registered at the integration base"),
+    ("base key", "registered at the integration base"), ("event as key", "reserved for Phase 12"),
+    ("security event", "reserved for Phase 12"), ("prefix boundary", "reserved for Phase 12"),
+    ("bare rollout prefix", "reserved for Phase 12"), ("bare kill-switch event", "reserved for Phase 12"),
+    ("bare kill-switch key", "reserved for Phase 12"),
+])
+def test_phase12_documentation_guard_catches_an_undeclared_or_undocumented_phase12_name(monkeypatch, kind, message):
     from app.core import phase12_settings
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
 
     overrides = SECURITY_EVENT_TYPES["config.override"]
+    names = _phase12_override_keys.__globals__
     if kind == "registered event":
         monkeypatch.setitem(EVENTS, "rollout.synthetic_name", frozenset())
     elif kind == "override detail":
         monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"rollout_synthetic_on"})
+    elif kind == "protective value":
+        keys = overrides | {"retrieval_kill_switch_pre_verified_only"}
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", keys)
     elif kind == "undocumented flag":
         # Declared and registered, but section 10 does not name it.
         monkeypatch.setitem(phase12_settings.PHASE12_FLAGS, "rollout_synthetic", (("off", "on"), "off"))
         monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"rollout_synthetic_on"})
-    else:
+    elif kind == "unregistered key":
         # Section 10 names `retrieval_kill_switch`, but no override records it.
-        keys = PROTECTIVE_OVERRIDE_KEYS | {"retrieval_kill_switch"}
-        monkeypatch.setitem(_phase12_override_keys.__globals__, "PROTECTIVE_OVERRIDE_KEYS", keys)
-    with pytest.raises(AssertionError):
+        monkeypatch.setitem(names, "PROTECTIVE_OVERRIDE_KEYS", PROTECTIVE_OVERRIDE_KEYS | {"retrieval_kill_switch"})
+    elif kind == "unregistered event":
+        monkeypatch.setitem(names, "PHASE12_EVENTS", frozenset({"retrieval_kill_switch"}))
+    elif kind == "undocumented event":
+        monkeypatch.setitem(names, "PHASE12_EVENTS", frozenset({"stage.synthetic_event"}))
+        monkeypatch.setitem(EVENTS, "stage.synthetic_event", frozenset())
+    elif kind == "base name":
+        # A registered base event that section 10 names cannot become a Phase 12 name.
+        monkeypatch.setitem(names, "PHASE12_EVENTS", frozenset({"ranking.alarm"}))
+    elif kind == "base key":
+        monkeypatch.setitem(names, "PROTECTIVE_OVERRIDE_KEYS", PROTECTIVE_OVERRIDE_KEYS | {"semantic_retrieval_enabled"})
+    elif kind == "event as key":
+        # A declared Phase 12 event cannot authorize an override key of the same name.
+        monkeypatch.setitem(names, "PHASE12_EVENTS", frozenset({"rollout_synthetic_on"}))
+        monkeypatch.setitem(EVENTS, "rollout_synthetic_on", frozenset())
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"rollout_synthetic_on"})
+    elif kind == "security event":
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "rollout.synthetic_security", frozenset())
+    elif kind == "prefix boundary":
+        monkeypatch.setitem(EVENTS, "retrieval_kill_switch.synthetic", frozenset())
+    elif kind == "bare rollout prefix":
+        monkeypatch.setitem(EVENTS, "rolloutsynthetic", frozenset())
+    elif kind == "bare kill-switch event":
+        monkeypatch.setitem(EVENTS, "retrieval_kill_switch", frozenset())
+    else:
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"retrieval_kill_switchsynthetic"})
+    with pytest.raises(AssertionError, match=message):
+        test_phase12_event_fields_are_documented_in_spec_section_10()
+
+
+# The chart and stop events the offline guard (scripts/rollout_guard.py) consumes, and retrieval.decision, which keeps its
+# reason field (spec section 13.3); spec section 10 names each.
+CONSUMED_EVENTS = ("citations.unresolved_on_read", "config.override", "ranking.alarm", "ranking.sustained_alarm",
+                   "retrieval.decision", "tutor.ledger.appended", "v3.x5_event")
+
+
+@pytest.mark.parametrize("name", CONSUMED_EVENTS)
+def test_phase12_section_10_must_name_each_consumed_event_and_the_decision_event(monkeypatch, name):
+    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
+
+    assert set(CONSUMED_EVENTS) == {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    read_text = Path.read_text
+
+    def unnamed(path, *args, **kwargs):
+        text = read_text(path, *args, **kwargs)
+        return text.replace(f"`{name}`", name) if path == SPEC else text
+
+    monkeypatch.setattr(Path, "read_text", unnamed)
+    with pytest.raises(AssertionError, match=re.escape(f"spec section 10 does not name {[name]}")):
         test_phase12_event_fields_are_documented_in_spec_section_10()
 
 
@@ -225,7 +294,7 @@ def test_phase12_a_declared_override_does_not_authorize_a_rollout_event(monkeypa
 
     assert "rollout_smoke_on" in _phase12_override_keys()
     monkeypatch.setitem(EVENTS, "rollout_smoke_on", frozenset())
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="reserved for Phase 12"):
         test_phase12_event_fields_are_documented_in_spec_section_10()
 
 
@@ -241,6 +310,11 @@ def test_phase12_documentation_guard_leaves_later_main_track_names_to_main(monke
     test_phase12_event_fields_are_documented_in_spec_section_10()
 
 
+def _module_source(path):
+    """The module's source, or None once a later PR has removed the module."""
+    return path.read_text(encoding="utf-8") if path.exists() else None
+
+
 def _inherited_test_changes(contract):
     from scripts.refresh_test_baseline import module_path
     from test_phase8_docs import _test_source_symbols
@@ -248,9 +322,11 @@ def _inherited_test_changes(contract):
     changed = set()
     for key, digest in contract["module_digests"].items():
         path = module_path(ROOT, key)
-        # A module removed after the base has no declarations, so each base declaration needs its deletion trace.
-        current = _test_source_symbols(key, path.read_text(encoding="utf-8")) if path.exists() else {}
+        source = _module_source(path)
+        current = {} if source is None else _test_source_symbols(key, source)
         original = contract["traced_originals"].get(key, {})
+        if source is None:
+            assert REMOVED in original, f"{key} was removed; trace it with one `{REMOVED}` row"
         # Reconstruct the original declaration map. A traced addition had no base fingerprint.
         restored = current.copy()
         for name, fingerprint in original.items():
@@ -260,8 +336,13 @@ def _inherited_test_changes(contract):
                 restored[name] = fingerprint
         actual = hashlib.sha256(json.dumps(restored, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         assert actual == digest, f"untraced inherited test edits in {key}"
-        changed.update((path.relative_to(ROOT).as_posix(), name)
-                       for name, fingerprint in original.items() if current.get(name) != fingerprint)
+        relative = path.relative_to(ROOT).as_posix()
+        if REMOVED in original:
+            # The removal row's originals are every base declaration of the module.
+            assert source is None, f"{key} is traced as removed but still exists"
+            changed.add((relative, REMOVED))
+        else:
+            changed.update((relative, name) for name, fingerprint in original.items() if current.get(name) != fingerprint)
     return changed
 
 
@@ -282,8 +363,11 @@ def _base_blobs(base, paths):
 
 
 def _contract_from_base(base, trace):
-    from scripts.refresh_test_baseline import module_path
-    from test_phase8_docs import _test_source_symbols
+    from scripts.refresh_test_baseline import guard_functions, module_path
+
+    # The guard's own fingerprint function, read from test_phase8_docs.py's source: importing that module would load the
+    # application and its database settings, and the section 13.3 command must not.
+    _test_source_symbols = guard_functions(ROOT)["_test_source_symbols"]
 
     baseline_path = "apps/api/tests/data/phase8_shared_baseline_v1.json"
     baseline_blob, baseline_data = _base_blobs(base, [baseline_path])[baseline_path]
@@ -298,7 +382,12 @@ def _contract_from_base(base, trace):
         source = sources[path][1].decode("utf-8").replace("\r\n", "\n")
         symbols = _test_source_symbols(key, source)
         digests[key] = hashlib.sha256(json.dumps(symbols, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        prior = {name: symbols.get(name) for row_path, name in traced if row_path == path}
+        names = {name for row_path, name in traced if row_path == path}
+        if REMOVED in names:
+            assert names == {REMOVED}, f"{path} has a removal row and declaration rows"
+            prior = {**symbols, REMOVED: None}
+        else:
+            prior = {name: symbols.get(name) for name in names}
         if prior:
             originals[key] = prior
 
@@ -311,54 +400,229 @@ def _contract_from_base(base, trace):
             "event_names": event_names, "override_keys": sorted(ast.literal_eval(override.args[0]))}
 
 
+def _serialized(contract):
+    return (json.dumps(contract, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _write_contract(target=INHERITED):
+    """Rewrite the inherited contract from the section 13.3 trace. It reads the base, so it needs a full clone."""
+    trace = _table(SPEC.read_text(encoding="utf-8"), TRACE_HEADER)
+    target.write_bytes(_serialized(_contract_from_base(INTEGRATION_BASE, trace)))
+
+
+def _in_trace_order(rows):
+    """Rows sorted by module path and then declaration, in code-point order (uppercase before lowercase)."""
+    return rows == sorted(rows)
+
+
+def test_phase12_trace_rows_sort_in_code_point_order(monkeypatch):
+    assert _in_trace_order([("apps/api/tests/a.py", "ZETA"), ("apps/api/tests/a.py", "alpha")])
+    assert not _in_trace_order([("apps/api/tests/a.py", "alpha"), ("apps/api/tests/a.py", "ZETA")])
+    assert not _in_trace_order([("apps/api/tests/b.py", "ZETA"), ("apps/api/tests/a.py", "alpha")])
+    # The guard applies this order to the trace rows.
+    monkeypatch.setitem(globals(), "_in_trace_order", lambda rows: False)
+    with pytest.raises(AssertionError, match="sort the trace rows"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
 def test_phase12_inherited_test_edits_equal_both_trace_tables():
+    from scripts.refresh_test_baseline import module_path
+
     contract = json.loads(INHERITED.read_bytes())
-    assert contract["base"] == INTEGRATION_BASE
+    assert contract["base"] == INTEGRATION_BASE, "the contract names another integration base"
+    assert INHERITED.read_bytes() == _serialized(contract), "write the contract with _write_contract"
     spec = SPEC.read_text(encoding="utf-8")
     strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
     trace = _table(spec, TRACE_HEADER)
-    assert trace == _table(strategy, TRACE_HEADER)
+    assert trace == _table(strategy, TRACE_HEADER), "the two trace tables differ"
     rows = [(path.strip("`"), name.strip("`")) for path, name, _ in trace]
     assert len(rows) == len(set(rows)), "a declaration has more than one trace row"
-    assert set(rows) == _inherited_test_changes(contract)
+    inventory = {module_path(ROOT, key).relative_to(ROOT).as_posix() for key in contract["module_digests"]}
+    unknown = sorted({path for path, _ in rows} - inventory)
+    assert not unknown, f"trace rows name modules outside the inherited inventory: {unknown}"
+    changes = _inherited_test_changes(contract)
+    assert set(rows) == changes, f"obsolete rows {sorted(set(rows) - changes)}; untraced {sorted(changes - set(rows))}"
+    assert _in_trace_order(rows), "sort the trace rows by module path and then declaration"
     base = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
     if base.returncode == 0:
-        assert _contract_from_base(INTEGRATION_BASE, trace) == contract
+        reconstructed = _contract_from_base(INTEGRATION_BASE, trace)
+        assert reconstructed == contract, "the contract differs from its reconstruction at the integration base"
     else:
-        assert subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip() == b"true"
+        shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip()
+        assert shallow == b"true", "the integration base is unreadable in a full clone"
 
 
-def test_phase12_trace_tables_refuse_a_duplicated_row(monkeypatch):
+@pytest.mark.parametrize("kind,message", [
+    ("duplicated", "more than one trace row"), ("obsolete", "obsolete rows"), ("untraced", r"untraced \[\('apps"),
+    ("unknown module", "outside the inherited inventory"), ("misordered", "sort the trace rows"),
+    ("misordered modules", "sort the trace rows"), ("one table", "the two trace tables differ"),
+])
+def test_phase12_trace_tables_refuse_duplicated_obsolete_unknown_or_misordered_rows(monkeypatch, kind, message):
+    import bisect
+
+    from scripts.refresh_test_baseline import module_path
+
     read_text = Path.read_text
+    trace = [(path.strip("`"), name.strip("`")) for path, name, _ in _table(read_text(SPEC, encoding="utf-8"), TRACE_HEADER)]
+    # The obsolete row names a declaration no row traces, in a module of the fixed inherited inventory, so a later
+    # reviewed trace cannot turn this case into a duplicate.
+    module = min(module_path(ROOT, key).relative_to(ROOT).as_posix()
+                 for key in json.loads(INHERITED.read_bytes())["module_digests"])
+    stale = "PHASE12_SYNTHETIC_STALE_TRACE"
+    while (module, stale) in trace:
+        stale += "_"
+    added = {
+        "obsolete": f"| `{module}` | `{stale}` | A synthetic row for a declaration nothing changed. |\n",
+        "unknown module": "| `test_provider_attempts.py` | `test_lease` | The baseline key, not the path. |\n",
+    }
 
-    def duplicated(path, *args, **kwargs):
+    def insert_sorted(lines, row, line):
+        # An added row goes where the order puts it, so the sort check never decides these cases.
+        end = next(index for index in range(row, len(lines) + 1) if index == len(lines) or not lines[index].startswith("|"))
+        keys = [tuple(cell.strip().strip("`") for cell in existing.split("|")[1:3]) for existing in lines[row:end]]
+        lines.insert(row + bisect.bisect_right(keys, tuple(cell.strip().strip("`") for cell in line.split("|")[1:3])), line)
+
+    def edited(path, *args, **kwargs):
         text = read_text(path, *args, **kwargs)
-        if path in (SPEC, STRATEGY):
+        if path == SPEC or (path == STRATEGY and kind != "one table"):
             lines = text.splitlines(keepends=True)
             row = lines.index(TRACE_HEADER + "\n") + 2
-            lines.insert(row, lines[row])
+            if kind in ("misordered", "misordered modules"):
+                # The first adjacent pair of rows of one module (the declaration order) or of two modules (the module
+                # order), taken from the current trace rather than named, so a later reviewed trace that adds or moves
+                # rows does not break this case. If no such pair is left, the assertion below says so.
+                end = next(index for index in range(row, len(lines) + 1)
+                           if index == len(lines) or not lines[index].startswith("|"))
+                first = next((index for index in range(row, end - 1)
+                              if (lines[index].split("|")[1] == lines[index + 1].split("|")[1]) == (kind == "misordered")),
+                             None)
+                assert first is not None, f"the trace has no adjacent pair of rows for the {kind} case"
+                lines[first], lines[first + 1] = lines[first + 1], lines[first]
+            elif kind == "untraced":
+                del lines[row]
+            else:
+                insert_sorted(lines, row, added.get(kind, lines[row]))
             text = "".join(lines)
         return text
 
-    monkeypatch.setattr(Path, "read_text", duplicated)
-    with pytest.raises(AssertionError, match="more than one trace row"):
+    monkeypatch.setattr(Path, "read_text", edited)
+    with pytest.raises(AssertionError, match=message):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
+def test_phase12_contract_names_the_integration_base(monkeypatch):
+    read_bytes = Path.read_bytes
+    contract = json.loads(read_bytes(INHERITED))
+    contract["base"] = "0" * 40
+
+    def modified(path):
+        return _serialized(contract) if path == INHERITED else read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", modified)
+    with pytest.raises(AssertionError, match="names another integration base"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
+def test_phase12_unreadable_base_needs_a_shallow_clone(monkeypatch):
+    run, check_output = subprocess.run, subprocess.check_output
+
+    def unreadable(args, *rest, **kwargs):
+        if args[:3] == ["git", "cat-file", "-e"]:
+            return subprocess.CompletedProcess(args, 128, b"", b"")
+        return run(args, *rest, **kwargs)
+
+    def full_clone(args, *rest, **kwargs):
+        if args[:3] == ["git", "rev-parse", "--is-shallow-repository"]:
+            return b"false\n"
+        return check_output(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", unreadable)
+    monkeypatch.setattr(subprocess, "check_output", full_clone)
+    with pytest.raises(AssertionError, match="unreadable in a full clone"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
+def test_phase12_contract_needs_the_writer_serialization(monkeypatch):
+    read_bytes = Path.read_bytes
+    compact = json.dumps(json.loads(read_bytes(INHERITED))).encode()
+
+    def modified(path):
+        return compact if path == INHERITED else read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", modified)
+    with pytest.raises(AssertionError, match="write the contract with _write_contract"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+
+
+def test_phase12_contract_writer_reproduces_the_committed_contract(tmp_path):
+    import os
+    import sys
+
+    readable = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
+    if readable.returncode:
+        pytest.skip("integration base absent in shallow checkout")
+    target = tmp_path / INHERITED.name
+    # The section 13.3 command itself, in a fresh interpreter and writing to a scratch file: it reproduces the contract
+    # and imports no application module, so the caller's database settings play no part.
+    (documented,) = re.findall(r'run `python -c "([^"`]+)"` from the root of a full clone', SPEC.read_text(encoding="utf-8"))
+    assert documented.endswith("; test_phase12_docs._write_contract()"), documented
+    command = (documented.removesuffix("_write_contract()") + "_write_contract(__import__('pathlib').Path(sys.argv[1])); "
+               "print(__import__('json').dumps(sorted(name for name in sys.modules if name.split('.')[0] == 'app')))")
+    env = {key: value for key, value in os.environ.items() if key not in ("DATABASE_URL", "TEST_DATABASE_URL")}
+    # A failing child's traceback reaches the report on every host.
+    env["PYTHONIOENCODING"] = "utf-8"
+    result = subprocess.run([sys.executable, "-c", command, str(target)], cwd=ROOT, env=env, capture_output=True,
+                            text=True, encoding="utf-8")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.splitlines()[-1]) == [], "the contract writer imports the application"
+    assert target.read_bytes() == INHERITED.read_bytes()
+
+
+def test_phase12_claims_a_test_module_only_through_its_test_files_table():
+    """Row 32: a later phase owns the modules in the Test module column of its "Test module | Coverage" table, and nothing
+    else it mentions (a coverage description included), so Phase 11's map check keeps every module Phase 11 added."""
+    from test_phase11_operations_docs import _phase11_python_test_modules
+
+    strategy = STRATEGY.read_text(encoding="utf-8")
+    phase11 = _phase11_python_test_modules(strategy)
+    traced, cited, own = ("apps/api/tests/test_phase11_supply_chain_docs.py", "apps/api/tests/test_text_splitter.py",
+                          "apps/api/tests/test_phase12_settings.py")
+    # A Phase 12 trace row names the first; a table row owns the third.
+    assert f"| `{traced}` |" in strategy.split(STRATEGY_HEADING, 1)[1]
+    assert {traced, cited} <= phase11 and own not in phase11
+    heading = "### Phase 12 test files\n"
+    assert strategy.count(heading) == 1
+    prose = strategy.replace(heading, f"The rollout cites `{traced}` and `{cited}`.\n\n{heading}")
+    row = next(line for line in strategy.splitlines(keepends=True) if line.startswith(f"| `{own}` |"))
+    coverage = strategy.replace(row, row.replace(" |\n", f" It cites `{cited}`. |\n"))
+    assert row in strategy and coverage != strategy
+    assert _phase11_python_test_modules(prose) == phase11, "a mention in prose claims a module"
+    assert _phase11_python_test_modules(coverage) == phase11, "a coverage description claims a module"
+    padded = strategy.replace(row, row.replace(f"| `{own}` |", f"|  {own}  |", 1))
+    assert padded != strategy and _phase11_python_test_modules(padded) == phase11, "a padded first cell without backticks claims nothing"
+    assert _phase11_python_test_modules(strategy.replace(row, "")) == phase11 | {own}, "the table claims nothing"
 
 
 def test_phase12_inherited_guard_detects_an_edit_outside_the_override_module(monkeypatch):
     import test_phase8_docs
+    from scripts.refresh_test_baseline import module_path
 
     source_symbols = test_phase8_docs._test_source_symbols
+    contract = json.loads(INHERITED.read_bytes())
+    # The first present, untraced inherited module with declarations, so a later removal cannot break this control.
+    key = next(module for module in sorted(contract["module_digests"])
+               if module not in contract["traced_originals"] and module_path(ROOT, module).is_file()
+               and source_symbols(module, module_path(ROOT, module).read_text(encoding="utf-8")))
 
-    def changed_symbols(key, source):
-        symbols = source_symbols(key, source)
-        if key == "test_tutor_warmup.py":
+    def changed_symbols(module, source):
+        symbols = source_symbols(module, source)
+        if module == key:
             name = next(iter(symbols))
             symbols[name] = "0" * 64
         return symbols
 
     monkeypatch.setattr(test_phase8_docs, "_test_source_symbols", changed_symbols)
-    with pytest.raises(AssertionError, match="untraced inherited test edits in test_tutor_warmup.py"):
+    with pytest.raises(AssertionError, match=f"untraced inherited test edits in {re.escape(key)}"):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
@@ -372,6 +636,36 @@ def test_phase12_authoritative_text_states_current_behavior():
     assert not NARRATIVE.search(STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1])
 
 
+# The refusal-record paragraph of spec section 4 and of the runbook's Phase 12 section, word for word. Together they
+# state what slice 12-1 commits under deploy/records/ and how the DI-198 readers and the rollback planner treat a
+# version-3 split record, so a rewording is a reviewed change to this pin.
+REFUSAL_PARAGRAPHS = {
+    "spec section 4": (
+        "Slice 12-1 reads existing deployment history and supplied fixtures. DI-198 now selects the latest "
+        "full release separately for each service. A split route does not qualify as a release of that "
+        "service. Slice 12-1 commits no Phase 12 stage record, canary stages included, and no clearing record "
+        "of its own under `deploy/records/` before the version-4 writer lands. The refusal procedure in "
+        "`infra/cloudrun/deployment.md` can still commit a version-3 split record, for example a refusal "
+        "recorded during a canary. The DI-198 readers never select that record as a release of any service it "
+        "splits, and never select a `refused_attempt` record as a release of either service. The rollback "
+        "planner can still stop on it, as the runbook's \"Rollback by digest\" paragraph describes. It is not a "
+        "Phase 12 stage record. The future clearance uses the timestamped `.freeze-clearance` form under "
+        "P2-12-D-44 amendment (7)."
+    ),
+    "the runbook's Phase 12 section": (
+        "Deployment records remain at version 3 for slice 12-1. The DI-198 readers already select full "
+        "releases by service. Slice 12-1 commits no Phase 12 stage record, canary stages included, and no "
+        "clearing record of its own under `deploy/records/` before the version-4 writer lands. The refusal "
+        "procedure above (\"A refusal is recorded before any retry\") can still commit a version-3 split "
+        "record, for example a refusal recorded during a canary. Those readers never select it as a release "
+        "of any service it splits, and never select a `refused_attempt` record as a release of either "
+        "service. The rollback planner can still stop on it, as \"Rollback by digest\" above describes. It is "
+        "not a Phase 12 stage record. Clearance uses the separately named `.freeze-clearance` format approved "
+        "in P2-12-D-44 amendment (7)."
+    ),
+}
+
+
 def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
     writer = ast.parse((ROOT / "scripts/deployment_record.py").read_bytes())
     version = [node.value.value for node in writer.body if isinstance(node, ast.Assign)
@@ -382,11 +676,15 @@ def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
     assert "`RECORD_VERSION` at 3" in state and "writes nothing under `deploy/records/`" in state
     algorithms = spec.split("## 4. Algorithms\n", 1)[1].split("\n## ", 1)[0]
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
-    for text in (algorithms, runbook):
-        assert "DI-198" in text and "before the version-4 writer lands" in text
-        assert "clearing record of its own" in text and "version-3 split record" in text
-        assert "not a Phase 12 stage record" in text
-        assert "No split, canary, stage or clearing record" not in text
+    for name, text in zip(REFUSAL_PARAGRAPHS, (algorithms, runbook), strict=True):
+        assert "DI-198" in text and "before the version-4 writer lands" in text, name
+        assert "clearing record of its own" in text and "version-3 split record" in text, name
+        assert "not a Phase 12 stage record" in text, name
+        assert "No split, canary, stage or clearing record" not in text, name
+        # Only the newlines around a paragraph are trimmed, so indenting it or adding trailing spaces is a change.
+        paragraphs = [part.strip("\n") for part in text.split("\n\n") if "version-3 split record" in part]
+        assert len(paragraphs) == 1, f"{name}: {len(paragraphs)} paragraphs name a version-3 split record, not one"
+        assert paragraphs[0] == REFUSAL_PARAGRAPHS[name], f"{name}: the refusal-record paragraph differs from its pin"
 
 
 def test_phase12_runbook_append_preserves_the_11a_heading_adjacency():
@@ -450,10 +748,10 @@ def test_inherited_contract_cannot_add_an_event_to_the_integration_base(monkeypa
     contract["event_names"].append("example.base_registration")
 
     def modified(path):
-        return json.dumps(contract).encode() if path == INHERITED else read_bytes(path)
+        return _serialized(contract) if path == INHERITED else read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", modified)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="differs from its reconstruction"):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
@@ -480,10 +778,16 @@ def test_slice_12_1_records_recheck_totals_and_merge_procedure():
     assert "regenerate the contract with `_contract_from_base` using the §13.3 trace" in trace
     assert "Run the per-declaration baseline helper for the Phase 12 additions and changes" in trace
     assert "After slice 12-1 merges" in trace and "keep the integration base fixed" in trace
+    assert f"keep the integration base fixed at `{INTEGRATION_BASE[:7]}`" in trace
+    assert f"The current integration base is `main` at `{INTEGRATION_BASE}`" in text
     assert "both trace tables" in trace and "JSON null" in trace
-    assert "A removed inherited module traces each of its base declarations as deleted" in trace
-    assert "the comparison refuses an obsolete or duplicated row" in trace
-    assert "A later main-track event or `config.override` key needs no Phase 12 change" in trace
+    assert "A PR that removes an inherited module traces it with one row whose declaration is `*`" in trace
+    assert "the comparison refuses an obsolete, duplicated, unknown or misordered row" in trace
+    assert "The Test module column is the repository path" in trace and "in code-point order" in trace
+    assert "test_phase12_docs._write_contract()" in trace and "a key the baseline helper never writes" in trace
+    prefixes = " or ".join(f"`{prefix}`" for prefix in PHASE12_PREFIXES)
+    assert f"needs no Phase 12 change unless its name begins with {prefixes}." in trace
+    assert "a Phase 12 PR that registers an event or a protective key adds it there" in trace
     hosted = next((p for p in verification.split("\n\n") if "49414050988" in p), "")
     assert all(term in hosted for term in ("a09ab4bd", "5590cff", "7290", "6648", "check_supply_chain_pins.py --check",
                                            "check_supply_chain_pins.py --prove", "requirements.lock", "check_sbom.py",
@@ -519,10 +823,13 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
     """A later PR may trace a new check without masking a change to its neighbour."""
     import test_phase8_docs
 
-    key = "test_synthetic_probe.py"
+    key = "test_phase12_synthetic_reviewed_module.py"
     path = "apps/api/tests/" + key
+    assert not (ROOT / path).exists()
     symbols = test_phase8_docs._test_source_symbols
     extra = "test_additional_probe_check"
+    # The module exists only in this synthetic history; the symbols below stand in for its source.
+    monkeypatch.setitem(_inherited_test_changes.__globals__, "_module_source", lambda _: "")
 
     def blobs(base, paths):
         # The synthetic history exercises both full and shallow CI checkouts.
@@ -550,10 +857,11 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
     assert _inherited_test_changes(contract) == {(path, extra)}
 
 
-def test_phase12_removed_inherited_module_needs_a_deletion_trace_per_declaration(monkeypatch):
-    """A later main-track PR may remove an inherited module; each base declaration then traces its deletion."""
+def test_phase12_removed_inherited_module_needs_one_removal_row(monkeypatch):
+    """A later main-track PR may remove an inherited module; one `*` row then traces the removal."""
     key = "test_phase12_synthetic_removed_module.py"
     path = "apps/api/tests/" + key
+    source = "def first(): pass\ndef second(): pass\n"
     assert not (ROOT / path).exists()
 
     def blobs(base, paths):
@@ -561,15 +869,19 @@ def test_phase12_removed_inherited_module_needs_a_deletion_trace_per_declaration
             data = {"test_symbols": {key: {}}, "main_test_symbols": {}, "removed_on_main": []}
             return {paths[0]: ("0" * 40, json.dumps(data).encode())}
         events = "apps/api/app/core/log_events.py"
-        source = b"def first(): pass\ndef second(): pass\n"
-        return {path: ("1" * 40, source), events: ("2" * 40, (ROOT / events).read_bytes())}
+        return {path: ("1" * 40, source.encode()), events: ("2" * 40, (ROOT / events).read_bytes())}
 
-    for traced, complete in (((), False), (("first",), False), (("first", "second"), True)):
+    def contract_for(*names):
         with monkeypatch.context() as patch:
             patch.setitem(_contract_from_base.__globals__, "_base_blobs", blobs)
-            contract = _contract_from_base(INTEGRATION_BASE, [(path, name, "removed") for name in traced])
-        if complete:
-            assert _inherited_test_changes(contract) == {(path, "first"), (path, "second")}
-        else:
-            with pytest.raises(AssertionError, match="untraced inherited test edits"):
-                _inherited_test_changes(contract)
+            return _contract_from_base(INTEGRATION_BASE, [(path, name, "removed") for name in names])
+
+    for names in ((), ("first",), ("first", "second")):
+        with pytest.raises(AssertionError, match="was removed; trace it with one `\\*` row"):
+            _inherited_test_changes(contract_for(*names))
+    assert _inherited_test_changes(contract_for(REMOVED)) == {(path, REMOVED)}
+    with pytest.raises(AssertionError, match="a removal row and declaration rows"):
+        contract_for(REMOVED, "first")
+    monkeypatch.setitem(_inherited_test_changes.__globals__, "_module_source", lambda _: source)
+    with pytest.raises(AssertionError, match="traced as removed but still exists"):
+        _inherited_test_changes(contract_for(REMOVED))
