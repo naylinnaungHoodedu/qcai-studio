@@ -27,6 +27,9 @@ HAND_BACK_FIELDS = (
 TRACE_HEADER = "| Test module | Declaration | Reason |"
 INHERITED = ROOT / "docs/evaluation/phase12/inherited_contract_v1.json"
 INTEGRATION_BASE = "b90f981898876a36f9a61c18e06126f922a21a08"
+# Phase 12's own registry names (section 10). The override keys of the rollout flags derive from PHASE12_FLAGS.
+PHASE12_EVENTS: frozenset[str] = frozenset()
+PROTECTIVE_OVERRIDE_KEYS = frozenset({"retrieval_kill_switch_abstain_only"})
 NARRATIVE = re.compile(
     r"\b(?:corrected|superseded|revised|renamed|replaced|removed|marked|added|until|since) in "
     r"(?:Phase \d+ )?(?:spec )?18\.\d|\b(?:until|since) (?:Phase \d+ )?(?:spec )?18\.\d"
@@ -170,31 +173,72 @@ def test_phase12_canary_defaults_match_their_numbered_spec_rows():
     assert defaults["PD-258"].startswith(f"{FREEZE_AFTER}, counted per service")
 
 
+def _phase12_override_keys():
+    from app.core.phase12_settings import PHASE12_FLAGS
+
+    flags = {f"{name}_{value}" for name, (values, _) in PHASE12_FLAGS.items() for value in values if value != "off"}
+    return flags | PROTECTIVE_OVERRIDE_KEYS
+
+
 def test_phase12_event_fields_are_documented_in_spec_section_10():
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
     from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
 
-    inherited = json.loads(INHERITED.read_bytes())
-    phase12_keys = SECURITY_EVENT_TYPES["config.override"] - set(inherited["override_keys"])
-    phase12_events = (EVENTS.keys() | SECURITY_EVENT_TYPES.keys()) - set(inherited["event_names"])
-    assert phase12_keys
+    registered_keys = SECURITY_EVENT_TYPES["config.override"]
+    registered_events = EVENTS.keys() | SECURITY_EVENT_TYPES.keys()
+    phase12_keys = _phase12_override_keys()
+    assert phase12_keys <= registered_keys and PHASE12_EVENTS <= registered_events
+    # An override key cannot authorize an event of the same name, or vice versa.
+    for registered, declared in ((registered_keys, phase12_keys), (registered_events, PHASE12_EVENTS)):
+        rollout = {name for name in registered if name.startswith("rollout")}
+        assert rollout <= declared, rollout - declared
     assert "reason" in EVENTS["retrieval.decision"]
     section = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
     consumed = {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
-    assert all(f"`{name}`" in section for name in phase12_keys | phase12_events | consumed)
+    assert all(f"`{name}`" in section for name in phase12_keys | PHASE12_EVENTS | consumed)
+
+
+@pytest.mark.parametrize("kind", ["registered event", "override detail", "undocumented flag", "unregistered key"])
+def test_phase12_documentation_guard_catches_an_undeclared_or_undocumented_rollout_name(monkeypatch, kind):
+    from app.core import phase12_settings
+    from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
+
+    overrides = SECURITY_EVENT_TYPES["config.override"]
+    if kind == "registered event":
+        monkeypatch.setitem(EVENTS, "rollout.synthetic_name", frozenset())
+    elif kind == "override detail":
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"rollout_synthetic_on"})
+    elif kind == "undocumented flag":
+        # Declared and registered, but section 10 does not name it.
+        monkeypatch.setitem(phase12_settings.PHASE12_FLAGS, "rollout_synthetic", (("off", "on"), "off"))
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"rollout_synthetic_on"})
+    else:
+        # Section 10 names `retrieval_kill_switch`, but no override records it.
+        keys = PROTECTIVE_OVERRIDE_KEYS | {"retrieval_kill_switch"}
+        monkeypatch.setitem(_phase12_override_keys.__globals__, "PROTECTIVE_OVERRIDE_KEYS", keys)
+    with pytest.raises(AssertionError):
+        test_phase12_event_fields_are_documented_in_spec_section_10()
+
+
+def test_phase12_a_declared_override_does_not_authorize_a_rollout_event(monkeypatch):
+    from app.core.log_events import EVENTS
+
+    assert "rollout_smoke_on" in _phase12_override_keys()
+    monkeypatch.setitem(EVENTS, "rollout_smoke_on", frozenset())
+    with pytest.raises(AssertionError):
+        test_phase12_event_fields_are_documented_in_spec_section_10()
 
 
 @pytest.mark.parametrize("kind", ["registered event", "override detail"])
-def test_phase12_documentation_guard_catches_a_new_name_without_a_phase_prefix(monkeypatch, kind):
+def test_phase12_documentation_guard_leaves_later_main_track_names_to_main(monkeypatch, kind):
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
 
-    name = "new.synthetic_name"
     if kind == "registered event":
-        monkeypatch.setitem(EVENTS, name, frozenset())
+        monkeypatch.setitem(EVENTS, "main_track.synthetic_name", frozenset())
     else:
-        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", SECURITY_EVENT_TYPES["config.override"] | {name})
-    with pytest.raises(AssertionError):
-        test_phase12_event_fields_are_documented_in_spec_section_10()
+        overrides = SECURITY_EVENT_TYPES["config.override"]
+        monkeypatch.setitem(SECURITY_EVENT_TYPES, "config.override", overrides | {"main_track_synthetic_on"})
+    test_phase12_event_fields_are_documented_in_spec_section_10()
 
 
 def _inherited_test_changes(contract):
@@ -204,7 +248,8 @@ def _inherited_test_changes(contract):
     changed = set()
     for key, digest in contract["module_digests"].items():
         path = module_path(ROOT, key)
-        current = _test_source_symbols(key, path.read_text(encoding="utf-8"))
+        # A module removed after the base has no declarations, so each base declaration needs its deletion trace.
+        current = _test_source_symbols(key, path.read_text(encoding="utf-8")) if path.exists() else {}
         original = contract["traced_originals"].get(key, {})
         # Reconstruct the original declaration map. A traced addition had no base fingerprint.
         restored = current.copy()
@@ -273,12 +318,31 @@ def test_phase12_inherited_test_edits_equal_both_trace_tables():
     strategy = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
     trace = _table(spec, TRACE_HEADER)
     assert trace == _table(strategy, TRACE_HEADER)
-    assert {(path.strip("`"), name.strip("`")) for path, name, _ in trace} == _inherited_test_changes(contract)
+    rows = [(path.strip("`"), name.strip("`")) for path, name, _ in trace]
+    assert len(rows) == len(set(rows)), "a declaration has more than one trace row"
+    assert set(rows) == _inherited_test_changes(contract)
     base = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
     if base.returncode == 0:
         assert _contract_from_base(INTEGRATION_BASE, trace) == contract
     else:
         assert subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip() == b"true"
+
+
+def test_phase12_trace_tables_refuse_a_duplicated_row(monkeypatch):
+    read_text = Path.read_text
+
+    def duplicated(path, *args, **kwargs):
+        text = read_text(path, *args, **kwargs)
+        if path in (SPEC, STRATEGY):
+            lines = text.splitlines(keepends=True)
+            row = lines.index(TRACE_HEADER + "\n") + 2
+            lines.insert(row, lines[row])
+            text = "".join(lines)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", duplicated)
+    with pytest.raises(AssertionError, match="more than one trace row"):
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
 def test_phase12_inherited_guard_detects_an_edit_outside_the_override_module(monkeypatch):
@@ -317,9 +381,13 @@ def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
     state = spec.split("**Implementation state.**", 1)[1].split("\n\n", 1)[0]
     assert "`RECORD_VERSION` at 3" in state and "writes nothing under `deploy/records/`" in state
     algorithms = spec.split("## 4. Algorithms\n", 1)[1].split("\n## ", 1)[0]
-    assert "DI-198" in algorithms and "before the version-4 writer lands" in algorithms
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
-    assert "DI-198" in runbook and "before the version-4 writer lands" in runbook
+    for text in (algorithms, runbook):
+        assert "DI-198" in text and "before the version-4 writer lands" in text
+        assert "clearing record of its own" in text and "version-3 split record" in text
+        assert "not a Phase 12 stage record" in text
+        assert "No split, canary, stage or clearing record" not in text
+
 
 def test_phase12_runbook_append_preserves_the_11a_heading_adjacency():
     deployment = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
@@ -413,6 +481,13 @@ def test_slice_12_1_records_recheck_totals_and_merge_procedure():
     assert "Run the per-declaration baseline helper for the Phase 12 additions and changes" in trace
     assert "After slice 12-1 merges" in trace and "keep the integration base fixed" in trace
     assert "both trace tables" in trace and "JSON null" in trace
+    assert "A removed inherited module traces each of its base declarations as deleted" in trace
+    assert "the comparison refuses an obsolete or duplicated row" in trace
+    assert "A later main-track event or `config.override` key needs no Phase 12 change" in trace
+    hosted = next((p for p in verification.split("\n\n") if "49414050988" in p), "")
+    assert all(term in hosted for term in ("a09ab4bd", "5590cff", "7290", "6648", "check_supply_chain_pins.py --check",
+                                           "check_supply_chain_pins.py --prove", "requirements.lock", "check_sbom.py",
+                                           "audit-exceptions.json"))
 
 
 def test_phase12_documents_replay_identity():
@@ -431,7 +506,10 @@ def test_phase12_di421_distinguishes_the_base_from_earlier_frontend_images():
     row = next(line for line in STRATEGY.read_text(encoding="utf-8").splitlines()
                if line.startswith("| ") and "apps/api/tests/test_phase12_stage_build.py" in line)
     for text in (requirements, row):
-        assert all(part in text for part in ("DI-421", "GIT_SHA", "pre-DI-421", "commit"))
+        assert all(part in text for part in ("`/health`", "since DI-421", "/ready`", "GIT_SHA", "pre-DI-421", "commit"))
+    assert "since AC-1-7" in requirements
+    evidence = spec.split("\n### 13.5 ", 1)[1].split("\n## ", 1)[0]
+    assert "pre-DI-421 frontend readiness body" in evidence and "has no `commit`" in evidence
     items = {item[0]: item for item in _table(spec, "| # | Item | Who | State |")}
     assert items["DI-421"][3] == "Closed" and "b90f981" in items["DI-421"][1]
     assert "pre-DI-421" in items["DI-421"][1]
@@ -466,3 +544,32 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
         candidate += "def unrelated(): pass\n"
         with pytest.raises(AssertionError, match="untraced inherited test edits"):
             _inherited_test_changes(contract)
+    # A declaration back at its base state is not a change, so its remaining trace row no longer matches.
+    candidate = f"def existing(): pass\ndef {extra}(): pass\n"
+    monkeypatch.setattr(test_phase8_docs, "_test_source_symbols", lambda k, _: symbols(k, candidate))
+    assert _inherited_test_changes(contract) == {(path, extra)}
+
+
+def test_phase12_removed_inherited_module_needs_a_deletion_trace_per_declaration(monkeypatch):
+    """A later main-track PR may remove an inherited module; each base declaration then traces its deletion."""
+    key = "test_phase12_synthetic_removed_module.py"
+    path = "apps/api/tests/" + key
+    assert not (ROOT / path).exists()
+
+    def blobs(base, paths):
+        if paths == ["apps/api/tests/data/phase8_shared_baseline_v1.json"]:
+            data = {"test_symbols": {key: {}}, "main_test_symbols": {}, "removed_on_main": []}
+            return {paths[0]: ("0" * 40, json.dumps(data).encode())}
+        events = "apps/api/app/core/log_events.py"
+        source = b"def first(): pass\ndef second(): pass\n"
+        return {path: ("1" * 40, source), events: ("2" * 40, (ROOT / events).read_bytes())}
+
+    for traced, complete in (((), False), (("first",), False), (("first", "second"), True)):
+        with monkeypatch.context() as patch:
+            patch.setitem(_contract_from_base.__globals__, "_base_blobs", blobs)
+            contract = _contract_from_base(INTEGRATION_BASE, [(path, name, "removed") for name in traced])
+        if complete:
+            assert _inherited_test_changes(contract) == {(path, "first"), (path, "second")}
+        else:
+            with pytest.raises(AssertionError, match="untraced inherited test edits"):
+                _inherited_test_changes(contract)
