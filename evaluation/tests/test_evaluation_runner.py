@@ -2338,10 +2338,13 @@ SWEEP_KINDS = ("run_spec", "design_e2", "design_e3", "design_e4", "recording", "
 @pytest.mark.parametrize("kind", SWEEP_KINDS)
 def test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort(tmp_path, monkeypatch, kind):
     # Three costs no variant depends on are removed so that the sweep runs in CI time: the per-line fsync of
-    # responses.jsonl, the `git rev-parse` of the record's commit, and the committed package set. Every planned run reads
-    # that set (`governance.committed_package_sha256s`) by decoding and re-hashing each apps/api/app/config_package/v*.json,
-    # about 0.6 MB of JSON per run and some two fifths of a variant's time. No variant writes there, so the set is read
-    # once here; a case that replaces it (the live package kind) still does so after this line.
+    # responses.jsonl, the `git rev-parse` of the record's commit, and the committed package set. A planned run that
+    # passes the spec and package checks reads that set (`governance.committed_package_sha256s`) by decoding and
+    # re-hashing each apps/api/app/config_package/v*.json, about 0.6 MB of JSON per read and some two fifths of such a
+    # variant's time. No variant writes the package directory or the package history, so the set is read at most once
+    # per kind, on first use; a kind that plans no run never reads it, and a case that replaces it (the live package
+    # kind) still does so after this line.
+    import functools
     import os
 
     from evaluation.qcai_eval import governance
@@ -2352,8 +2355,7 @@ def test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1
 
     monkeypatch.setattr(os, "fsync", lambda descriptor: None)
     monkeypatch.setattr(run_evaluation, "_commit", lambda: None)
-    committed = governance.committed_package_sha256s()
-    monkeypatch.setattr(governance, "committed_package_sha256s", lambda: committed)
+    monkeypatch.setattr(governance, "committed_package_sha256s", functools.cache(governance.committed_package_sha256s))
     name, documents = _sweep_case(kind, tmp_path, monkeypatch)
     failures, number = [], 0
     for index, (document, root, render) in enumerate(documents):
