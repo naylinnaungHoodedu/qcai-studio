@@ -395,8 +395,8 @@ def test_pre_send_lease_transfers_once_and_preserves_first_seen(grounded_api):
 
     client, _ = grounded_api
     user = app.dependency_overrides[assistant_route.get_current_user]()
-    key = submission_key()
-    now = datetime.now(UTC)
+    now = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    key = submission_key(now - timedelta(seconds=1))
     later = now + pa.LEASE + timedelta(seconds=1)
     payload = AssistantChatRequest(message=QUESTION)
     budget = ct.default_budget(GROUNDED)
