@@ -2337,9 +2337,14 @@ SWEEP_KINDS = ("run_spec", "design_e2", "design_e3", "design_e4", "recording", "
 
 @pytest.mark.parametrize("kind", SWEEP_KINDS)
 def test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort(tmp_path, monkeypatch, kind):
-    # Two costs no variant depends on are removed so that the sweep runs in CI time: the per-line fsync of responses.jsonl
-    # and the `git rev-parse` of the record's commit.
+    # Three costs no variant depends on are removed so that the sweep runs in CI time: the per-line fsync of
+    # responses.jsonl, the `git rev-parse` of the record's commit, and the committed package set. Every planned run reads
+    # that set (`governance.committed_package_sha256s`) by decoding and re-hashing each apps/api/app/config_package/v*.json,
+    # about 0.6 MB of JSON per run and some two fifths of a variant's time. No variant writes there, so the set is read
+    # once here; a case that replaces it (the live package kind) still does so after this line.
     import os
+
+    from evaluation.qcai_eval import governance
 
     if str(REPO_ROOT / "scripts") not in sys.path:
         sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -2347,6 +2352,8 @@ def test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1
 
     monkeypatch.setattr(os, "fsync", lambda descriptor: None)
     monkeypatch.setattr(run_evaluation, "_commit", lambda: None)
+    committed = governance.committed_package_sha256s()
+    monkeypatch.setattr(governance, "committed_package_sha256s", lambda: committed)
     name, documents = _sweep_case(kind, tmp_path, monkeypatch)
     failures, number = [], 0
     for index, (document, root, render) in enumerate(documents):

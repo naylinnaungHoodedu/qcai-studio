@@ -3706,7 +3706,7 @@
       "_labelled_index": "fb4ed7c6168ab4a4113112f67c68ffff302b015e8c52067cdb51d589c39966f8",
       "_sweep_case": "a81c2902c745e086832bacc93360eebe20ef3b3e095e1ff2943fb84b7f986f2b",
       "SWEEP_KINDS": "0295874faac162e9f5b6486c86f507ed11eb9860fd5900582efa880e0ff9a689",
-      "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "a7e31c9606a38efed2b663c36fe5abd1df480665858a8b157ae1c9f3cfbbd69d",
+      "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "851f7d3744a33163310636088e5d2bfb9f094d4ffe5e6265f8e6f269d7fc5910",
       "test_a_recording_value_the_decoder_refuses_is_recording_invalid_before_any_request": "7228b1855e3807dd6db1b63803b1dceb825c485290866e00375e8d14b1ec69fc",
       "test_a_pinned_package_the_harness_cannot_read_is_refused_as_package_invalid": "04430d5c47c0949af5bc58ced33684d437c0d52996daafe6928577e6dea3c272",
       "test_run_events_holding_a_raw_line_separator_read_back_as_one_event_each": "aa8670da4c9e013ef6a13a26804fe030ff0f4c81b4dbd4f5e361d28372db221e",
