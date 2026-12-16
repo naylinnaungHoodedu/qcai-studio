@@ -427,6 +427,9 @@
     },
     "test_phase11_supply_chain_docs.py": {
       "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52"
+    },
+    "test_provider_attempts.py": {
+      "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
     }
   }
 }
