@@ -840,3 +840,72 @@ Every test below is mapped to its module and AC in the module list and AC table 
 | The commit after `c320822` | Eight (the lead's L79-8 and L79-9, SC-11D-32), each alone, the files restored by sha256: `stage_plan` as at `c320822` (`read_once` kept for the checker); `stage_plan` reading `--manifest` raw before its snapshot; `stage_plan` not snapshotting `--previous-manifest`; `store_findings` as at `c320822`; `store_findings` not snapshotting `--previous-manifest`; the snapshot never removed (`mkdtemp` in a `nullcontext`); an unreadable target manifest not caught (`except ValueError`); its refusal printing the OS error text. Each was killed: the first five by the cases of `test_pd123_tools_read_each_manifest_once` for that tool and manifest (both cases of the tool for a whole function reverted, the one case of that manifest otherwise), the sixth by all four of its cases and by `test_the_rollback_planner_refuses_an_unreadable_target_by_its_name_and_leaves_no_snapshot`, the last two by the latter. With `c320822`'s three scripts the two new tests failed in all five of their cases | `apps/api/tests/test_phase11_media_delivery.py` |
 
 **Exit gate.** The Phase 11 exit needs every AC from AC-11-1 to AC-11-8 to pass and the SLOs, runbooks and RACI to be filed (plan Phase 11 P: "AC-11-1 to AC-11-8 passed; SLOs, runbooks, RACI filed."). Phase 11 entered with its preconditions and holds unmet (DI-149, P2-12-D-10). The exit is not passed.
+
+## Phase 12 acceptance map (plan Phase 12 J and K)
+
+These observations and mutations define the acceptance work. At branch entry the runtime mechanisms require implementation. The inherited tests establish their own contracts.
+
+| Item | Mechanism | Required observation | Mutation to detect | Deferred evidence |
+|---|---|---|---|---|
+| AC-12-1 | Shadow isolation | Compare learner bodies across shadow modes and require 0% learner traffic on the shadow plan. | A routed shadow request or exposed shadow text must fail. | DI-403 |
+| AC-12-2 | Breach and rollback record | Inject a candidate breach into a matched window and require one eligible incumbent target with both digests and commits recorded. | A missing incumbent, unsafe API mode or omitted digest must prevent an executable-looking rollback plan. | DI-404, DI-414 |
+| AC-12-3 | Containment under kill switches | Cover every contained answer route and shadow path; exercise each existing grounded-provider gate with a fake client. Record delivered paths on which a switch is vacuous. | A delivered generated answer after a supported kill switch, or a relaxation of V1, must fail. | DI-408, DI-418 |
+| AC-12-4 | Model re-commissioning | Simulate a provider model change; verify alpha and beta multiplication by 0.3, the cap at C, X5 elevation and the shadow-only gate while 40 of 50 items are available. | Removing either the changed-model cap or the golden-set target check must permit a forbidden promotion in the test. | DI-409, DI-419 |
+| AC-12-5 | Independent quarterly X6 audit | Reconcile every X6-selected delivery exactly once within UTC quarter boundaries. Report X5 and excluded Claude deliveries separately and reject a non-independent reviewer. | Dropping a draw or accepting the author as reviewer must fail. | DI-406 |
+| AC-12-6 | Refresh and historical citations | Require two independent approvals and rights review; resolve stored citations to the original span after changed and removed material in a new manifest. | Replacing or discarding the earlier binding, or accepting duplicate approval identities, must fail. | DI-410 |
+| J-shadow | Shadow evidence | Require a shadow record and unchanged learner output with the tutor off. | Leaking the shadow record into the learner body must fail. | DI-403 |
+| J-soak | Canary soak | Inject a clock and counts at both boundaries, with an inconclusive rollback after the seven-day deadline. | Checking time or volume alone must fail. | DI-403 |
+| J-smoke | Public post-release smoke | Exercise the public out-of-scope abstentions and provenance of every prompt; check the three D-29 conditions independently. | Accepting a missing cap check or treating generated Claude text as verified must fail. | DI-412 |
+| J-drills | Injected failures | Exercise provider outage, retrieval failure, V2-panel loss, ledger write failure and an SLI breach in process with tutor mode off. | An unverified delivery or a drill record lacking its observed outcome must fail. | DI-405 |
+| G | Expand-only migration window | Exercise the previous application's database contract on both dialects and reject contracting changes. | A narrowing or destructive migration admitted to a canary must fail. | DI-415 |
+| H | Product opt-in and fixture boundaries | Use synthetic cohort membership, verify research consent stays separate and reject non-public probes and missing per-image scan evidence. | Admitting held enrolment or an unapproved fixture must fail. | DI-407, DI-403 |
+| I | Comparative SLIs | Read the Phase 11 catalogue and compare the same SLI in the same time window across both named revisions. | Treating absent observations as a pass must fail. | DI-414 |
+| L | Two-rollback freeze | Freeze new canaries after two consecutive rollbacks on the same service until a dated clearing record. | A counter that crosses services, or a freeze that blocks a rollback, must fail. | DI-402 |
+| D5 | Section 15 re-commissioning | List every covered row, rerun repository-backed production-group checks and identify the evidence owner for deferred rows. | An omitted retest or silent promotion through a deferred row must fail. | DI-409 |
+
+The following inherited tests establish prerequisites. Each Phase 12 observation in the preceding table requires its own implementation and regression evidence.
+
+| Criterion | Inherited test under `apps/api/tests/` | Scope at entry |
+|---|---|---|
+| AC-12-1 | `test_phase3_acceptance.py::test_ac_3_6_in_shadow_the_learner_response_is_byte_identical_to_the_legacy_contained_answer_and_a_shadow_record_exists` | Existing in-process shadow isolation |
+| AC-12-2 | `test_slo_report.py::test_report_names_both_revisions_and_commits` | Identity of both sides in the supplied report |
+| AC-12-3 | `test_phase5_acceptance.py::test_ac_5_6_a_mid_response_loss_and_each_kill_switch` | Existing gateway switches and loss during response |
+| AC-12-4 | `test_phase9_acceptance.py::test_ac_9_5_a_model_version_change_deflates_caps_at_c_and_raises_x5_until_the_golden_regression_passes` | Existing model-change cap, deflation and audit escalation |
+| AC-12-5 | `test_phase6_acceptance.py::test_ac_6_2_one_thousand_synthetic_deliveries_draw_33_to_69_and_a_same_seed_replay_draws_identical_ids` | Reproducibility of the underlying draw |
+| AC-12-6 | `test_phase2_acceptance.py::test_ac_2_3_every_stored_citation_resolves` | Existing citation resolver before a refresh |
+
+### Phase 12 test files
+
+| Test module | Coverage |
+|---|---|
+| `apps/api/tests/test_phase12_docs.py` | Compares the implementation specification with this acceptance map, checks the measured package catalogue, verifies decision and deferred-item rows, and protects the distinction between repository checks and production evidence. |
+| `apps/api/tests/test_phase12_settings.py` | Exercises the Phase 12 settings through the normal settings constructor, including invalid exit signals, wrong-path packages, unverified hashes, environment overrides and protective switches before the release exit. |
+| `apps/api/tests/test_phase12_retrieval.py` | Derives the learner-facing route set, checks an answerable control and empty results under the retrieval stop, and separately tests the shadow evidence path and both grounded tutor routes with synthetic requests. |
+| `apps/api/tests/rollout_fakes.py` | Supplies the shared route inventory and governed in-process tutor service used by Phase 12 tests. The injected client records stream calls and returns synthetic responses through the established tutor test interface. |
+| `apps/api/tests/test_phase12_kill_switches.py` | Compares contained response bytes and grounded refusal reasons on the HTTP routes, then checks the shadow record and adapter calls for a full panel, a targeted exclusion, complete exclusion and a panel-wide stop. |
+| `apps/api/tests/test_phase12_provenance.py` | Pins the result grammar and diagnostics to the deployment recorder, checks offline build evidence against the candidate digest and commit, and exercises refusal, archive exception, source mismatch and process isolation. |
+| `apps/api/tests/test_phase12_stage_boundary.py` | Compares the deploy tool's cloud write verbs and call sites with the entry Git blob using syntax trees. Planted changes cover duplicating, moving and replacing a write call without running any command from the tool. |
+| `apps/api/tests/test_phase12_stage_build.py` | Checks main CI, the tagged revision, digest, bound provenance and both endpoint commits. The frontend `/health` (since AC-1-7) and, since DI-421, every frontend `GET /ready` body report the image's `GIT_SHA` commit. A pre-DI-421 image with no readiness commit still blocks candidate promotion. |
+| `apps/api/tests/test_phase12_grounded_policy.py` | Requires the D-29 decision, a revision-bound learner and financial limit, the correct day's gateway accounting and the stated coverage exclusions. Exercises a genuine outstanding reservation and a release posted back to its original UTC day. |
+| `apps/api/tests/test_phase12_schema_window.py` | Proves the candidate retains the pinned incumbent history, checks every intervening upgrade, and refuses unsupported operations and missing release evidence through the canary CLI. |
+| `apps/api/tests/test_phase12_schema_compatibility.py` | Selects all 477 frozen incumbent columns on the migrated schema, verifies old reads and writes, and runs a checked nonempty expansion through Alembic on SQLite, psycopg and pg8000. |
+| `apps/api/tests/test_phase12_stage_order.py` | Replays the candidate's ordered stages from its own records and routing evidence. Checks skipped stages, conflicting identities, duplicate exports, interruptions, the held cohort and an attempt ending in rollback. |
+| `apps/api/tests/test_phase12_cohort.py` | Requires an explicit product opt-in for an enabled synthetic development cohort. Exercises nondevelopment holds, record field restrictions and database isolation in the normal test process and on a fresh import. |
+| `apps/api/tests/test_phase12_harness_database.py` | Starts each standalone Phase 12 CLI in a fresh interpreter and checks both database variables before its first app import. Exercises refusal for repository paths, linked worktrees and SQLite file aliases, plus safe child environments on both database legs. |
+| `apps/api/tests/test_phase12_canary_metrics.py` | Uses Phase 11 per-revision reports to check current package objectives, distinguish missing measurements from passes, and compare shared OT misses with candidate-only and evidence-gate breaches. |
+| `apps/api/tests/test_phase12_canary_soak.py` | Replays the observed split and complete HTTP export, verifies the 24-hour and 200-request minima and seven-day deadline, and refuses crossed routing, ambiguous repeats and unknown traffic volumes. |
+| `apps/api/tests/test_phase12_canary_cusum.py` | Joins verified Phase 9 outcomes to original candidate appends, replays the shipped Bernoulli chart, checks first and sustained alarms and all X5 window closures, and exercises Phase 6 persistence only in a disposable rehearsal. |
+| `apps/api/tests/test_phase12_canary_stops.py` | Checks both registered stop signals in the offline canary guard, attribution and observation-window bounds, the difference between an override and provider opt-in, replay deduplication, and rollback when other evidence is unavailable. |
+| `apps/api/tests/test_phase12_rollback_freeze.py` | Replays two rollbacks across releases of one service, verifies a dated clearance against the complete records tree, and keeps rollback, safe kill switches and fix-forward planning available. Tests exercise the canary admission CLI with omitted, superseded and modified history. The DI-424 checks keep clearance files outside the per-service release history and PD-123 manifest selection. |
+
+### Phase 12 changes to existing test modules
+
+| Test module | Declaration | Reason |
+|---|---|---|
+| `apps/api/tests/test_baseline_refresh.py` | `test_check_mode_reports_drift_and_writes_nothing` | The checkout check leaves out modules listed in `removed_on_main`, which `--check` refuses by design, so a traced removal of an inherited module passes (row 32). |
+| `apps/api/tests/test_configuration_overrides.py` | `REFUSED_RELAXATIONS` | Add five Phase 12 rollout values to the production refusal and startup override matrix (row 9). The existing Phase 8 trace remains pinned. |
+| `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
+| `apps/api/tests/test_phase11_operations_docs.py` | `_phase11_python_test_modules` | A later phase now claims only the modules in the Test module column of its own test-files table, so a Phase 11 module that a later phase traces or mentions stays in the Phase 11 map check (row 32). |
+| `apps/api/tests/test_phase11_supply_chain_docs.py` | `test_supply_chain_text_is_a_subsection_of_the_phase_11_section` | Keep the supply-chain subsection under 11-A operations and preserve the adjacent recovery heading while permitting later phase headings (Q0). |
+
+**Exit gate.** Production evidence for all six criteria over two release cycles is deferred under DI-400. The shipped package must keep `phase12_exit_passed` false while those obligations remain open.
