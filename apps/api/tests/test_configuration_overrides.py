@@ -93,6 +93,7 @@ SETTING_RELAXATIONS = {
     # legacy transcript policy, the rollback (E12).
     "rate_limit_storage_memory_override": {"rate_limit_storage": "memory", "rate_limit_storage_override": True},
     "transcript_policy_legacy": {"transcript_policy": "legacy"},
+    "retrieval_kill_switch_abstain_only": {"retrieval_kill_switch": "abstain_only"},
 }
 PACKAGE_RELAXATIONS = {"config_package_path_overridden": {"is_default_path": False}, "config_package_hash_unverified": {"hash_verified": False}}
 # Phase 4: a relaxation Settings refuse outside development before the Phase 4 exit (V1_PIPELINE=enforce). The alert
@@ -107,7 +108,12 @@ REFUSED_RELAXATIONS = {"v1_pipeline_enforce": {"v1_pipeline": "enforce"}, "model
                        "ranking_shadow_generation": {"ranking_shadow_generation": True},
                        "learner_sync_on": {"learner_sync": "on"}, "learner_identity_on": {"learner_identity": "on"},
                        "learner_privacy_on": {"learner_privacy": "on"}, "learner_planner_shadow": {"learner_planner": "shadow"},
-                       "learner_planner_on": {"learner_planner": "on"}}
+                       "learner_planner_on": {"learner_planner": "on"},
+                       "rollout_controller_plan": {"rollout_controller": "plan"},
+                       "rollout_cohort_on": {"rollout_cohort": "on"},
+                       "rollout_smoke_on": {"rollout_smoke": "on"},
+                       "rollout_audit_on": {"rollout_audit": "on"},
+                       "rollout_refresh_on": {"rollout_refresh": "on"}}
 
 
 def _override_details(monkeypatch, settings: Settings, package=None) -> dict | None:

@@ -282,10 +282,12 @@ def test_supply_chain_text_is_a_subsection_of_the_phase_11_section():
     assert runbook.count(SUPPLY_CHAIN_HEADING) == 1 and runbook.count(OPERATIONS_HEADING) == 1
     operations = runbook.split(OPERATIONS_HEADING, 1)[1].split("\n## ", 1)[0]
     assert SUPPLY_CHAIN_HEADING in operations
-    # No new "##" section: the file's top-level sections after 11-A's operations core are 11-A's two, ending the file
-    # with the disaster-recovery section, so Phase 12's later "## Phase 12" and every "\n## " splitter are unaffected.
+    # The 11-A disaster-recovery section follows operations. Later phases may append separate sections.
     headings = re.findall(r"(?m)^## .+$", runbook)
-    assert headings[-2:] == [OPERATIONS_HEADING.strip(), "## Phase 11: disaster recovery and the migrations in the image (slice 11-A)"]
+    recovery = "## Phase 11: disaster recovery and the migrations in the image (slice 11-A)"
+    assert headings.count(recovery) == 1
+    index = headings.index(OPERATIONS_HEADING.strip())
+    assert headings[index + 1:index + 2] == [recovery]
     assert not any("supply chain" in heading.lower() for heading in headings)
     assert re.findall(r"(?m)^#{3,} .+$", operations.split(SUPPLY_CHAIN_HEADING, 1)[1]) == []
     # Every gcloud line in the subsection is marked a cloud read or a cloud write.

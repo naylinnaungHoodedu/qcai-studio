@@ -272,10 +272,17 @@ def test_check_mode_reports_drift_and_writes_nothing(tmp_path, capsys):
     assert f"{module}: {name}: pin differs" in out and not any(traced_name in out for traced_name in traced)
     assert _run(root, "--check", "test_not_pinned_anywhere.py") == 2  # no such module
     assert (root / helper.BASELINE).read_bytes() == raw
-    # The checkout: every pinned non-phase8 module is in step (only the traced Phase 8 deltas differ).
+    # The checkout: every pinned non-phase8 module is in step (only the traced Phase 8 deltas differ). A module in
+    # removed_on_main is gone from the checkout, and --check refuses it by design, so the check leaves it out.
+    def checked(baseline):
+        return sorted(key for key in {**baseline["test_symbols"], **baseline["main_test_symbols"]}
+                      if not FUNCTIONS["_phase8_test_module"](key) and key not in baseline["removed_on_main"])
+
     baseline = _baseline(REPO_ROOT)
-    pinned = sorted(key for key in {**baseline["test_symbols"], **baseline["main_test_symbols"]}
-                    if not FUNCTIONS["_phase8_test_module"](key))
+    probe = "test_removed_probe.py"
+    assert probe in checked({**baseline, "main_test_symbols": {probe: {}}, "removed_on_main": []})
+    assert probe not in checked({**baseline, "main_test_symbols": {probe: {}}, "removed_on_main": [probe]})
+    pinned = checked(baseline)
     checkout = (REPO_ROOT / helper.BASELINE).read_bytes()
     assert _run(REPO_ROOT, "--check", *pinned) == 0, capsys.readouterr().out
     assert (REPO_ROOT / helper.BASELINE).read_bytes() == checkout

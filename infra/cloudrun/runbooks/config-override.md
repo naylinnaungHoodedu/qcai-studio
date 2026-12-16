@@ -1,14 +1,14 @@
 # Runbook: config-override
 
-A configuration override outside development. Alert definition: `infra/monitoring/alerts/events.json` (`config-override`; infra/cloudrun/observability.md, Phase 1 to Phase 11 overrides). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+A configuration override outside development. Alert definition: `infra/monitoring/alerts/events.json` (`config-override`; infra/cloudrun/observability.md, configuration overrides, including Phase 12 containment). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
 
 ## Signal
 
-- The security event `config.override` outside development, for any override but corpus governance (that one is `governance-override`). Its `details` name the override (observability.md lists every key, Phase 1 to Phase 11).
+- The security event `config.override` outside development, for any override but corpus governance (that one is `governance-override`). Its `details` name the override (observability.md lists the keys by phase).
 
 ## Severity
 
-SEV-2, to the daily digest (`sev2-daily-digest`): an override is allowed only as a recorded, temporary decision.
+SEV-2, to the daily digest (`sev2-daily-digest`). Each change needs a recorded decision. The containment switch follows the incident procedure below.
 
 ## First 15 minutes
 
@@ -17,12 +17,13 @@ SEV-2, to the daily digest (`sev2-daily-digest`): an override is allowed only as
 
 ## Mitigate
 
-- No approval: remove the setting (by name) and redeploy ([deployment.md](../deployment.md)).
-- Approved: record its end date; the override is removed when the record says.
+- For `retrieval_kill_switch_abstain_only`, the event confirms protective containment. Keep containment active. Record the revision and verify the expected abstentions. Remove the setting only on the recorded decision of the incident lead after the underlying condition is resolved.
+- For other overrides without approval, remove the setting by name and redeploy ([deployment.md](../deployment.md)).
+- For other approved overrides, record the end date and remove the setting when the record requires it.
 
 ## Verify
 
-- No `config.override` line for that key on the next revision.
+- During retrieval containment, verify the safe abstentions and keep the control active. After the approved return to service, confirm the containment event is absent on the replacement revision. For other removed overrides, confirm the corresponding key is absent.
 
 ## Record
 

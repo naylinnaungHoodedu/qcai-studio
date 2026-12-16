@@ -356,18 +356,27 @@ EVALUATION_MODULES_BEFORE_PHASE11 = frozenset({
 def _phase11_python_test_modules(strategy: str) -> set[str]:
     """Every API or evaluation test module Phase 11 has added, read from the tree with no git call: a module that existed
     on main when Phase 11 entered is in the baseline's Phase 8 base, carries the test_phase8_ prefix or is named above; a
-    module a later phase's acceptance map names is that phase's."""
+    module in the Test module column of a later phase's "Test module | Coverage" table, under its test-files heading, is
+    that phase's. Any other mention in a later map (prose, a prerequisite, a coverage description, the table of inherited
+    test changes) claims nothing: a later phase may cite or edit a Phase 11 module, but it did not add it."""
     import json
 
     at_phase8_base = set(json.loads(BASELINE.read_text(encoding="utf-8"))["test_symbols"])
-    later = "".join(part for part in re.split(r"(?=^## Phase \d+ acceptance map)", strategy, flags=re.MULTILINE)
-                    if (match := re.match(r"## Phase (\d+) acceptance map", part)) and int(match.group(1)) > 11)
+    later = set()
+    for part in re.split(r"(?=^## Phase \d+ acceptance map)", strategy, flags=re.MULTILINE):
+        if (match := re.match(r"## Phase (\d+) acceptance map", part)) and int(match.group(1)) > 11:
+            table = re.search(rf"^### Phase {match.group(1)} test files\n(?:(?![#|]).*\n)*"
+                              r"\| Test module \| Coverage \|\n((?:\|.*\n?)*)", part, flags=re.MULTILINE)
+            if table:
+                # Each row's first cell, stripped of spaces and backticks as the Phase 12 docs test reads its own table.
+                cells = (re.split(r"(?<!\\)\|", line)[1].strip().strip("`") for line in table.group(1).splitlines())
+                later |= {cell for cell in cells if not re.fullmatch(r"[-:]+", cell)}
     found = {f"apps/api/tests/{path.name}" for path in (REPO_ROOT / "apps" / "api" / "tests").glob("test_*.py")
              if path.name not in at_phase8_base and not path.name.startswith("test_phase8_")
              and path.name not in API_MODULES_BEFORE_PHASE11_OUTSIDE_THE_BASELINE}
     found |= {f"evaluation/tests/{path.name}" for path in (REPO_ROOT / "evaluation" / "tests").glob("test_*.py")
               if path.name not in EVALUATION_MODULES_BEFORE_PHASE11}
-    return {module for module in found if f"`{module}`" not in later}
+    return found - later
 
 
 def _phase11_map_problems(strategy: str, modules: set[str]) -> list[str]:
