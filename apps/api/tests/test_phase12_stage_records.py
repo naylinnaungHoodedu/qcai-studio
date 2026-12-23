@@ -236,3 +236,253 @@ def test_same_digest_requires_the_same_build_and_distinct_revisions(package):
     seen = _observation(stage)
     seen["traffic"][0]["tag"] += "-t1"
     assert _build(package, stage, seen)["ok"]
+
+
+def _run_writer(tmp_path, monkeypatch, capsys, stage, seen, *, services=None, change=None):
+    work = tmp_path / "incoming.json"
+    directory = tmp_path / "records"
+    work.write_text(json.dumps(stage), encoding="utf-8")
+    calls = []
+    service = stage["service"]
+    routes, descriptions = [], {}
+    for row in seen["traffic"]:
+        revision = row["revision"]
+        routes.append({"revisionName": revision, "latestRevision": row["latest_revision"],
+                       "percent": row["percent"], "tag": row["tag"]})
+        descriptions[revision] = {"metadata": {"name": revision, "creationTimestamp": row["created_utc"]},
+                                  "status": {"imageDigest": row["image_digest"]}}
+    export = {"metadata": {"name": service}, "status": {"traffic": routes, "url": seen["run_url"]}}
+    if change:
+        change(export, descriptions, work)
+
+    def observe(key, value):
+        calls.append(key)
+        return deepcopy(value)
+
+    monkeypatch.setattr(writer, "describe_service", lambda *args: observe("service", export))
+    monkeypatch.setattr(writer, "describe_revision", lambda name, *args: observe(name, descriptions[name]))
+    monkeypatch.setattr(writer, "fetch_health", lambda url: observe("health", seen["health"]))
+    monkeypatch.setattr(writer, "fetch_ready", lambda url: observe("ready", seen["ready"]))
+    monkeypatch.setattr(writer, "gcloud_json", lambda *args: pytest.fail("unexpected read"))
+    monkeypatch.setattr(writer, "_stage_now", lambda: datetime.fromisoformat(seen["recorded_utc"]))
+    names = [service] if services is None else services
+    args = ["--stage-input", str(work), "--repository", REPO, "--commit", seen["commit"],
+            "--backup-id", seen["backup_id"], "--sbom-digest", f"{service}={SBOM}",
+            "--sbom-ci-run", "123", "--write", str(directory)]
+    for name in names:
+        args.extend(["--service", f"{name}={dict(p.split('=') for p in writer.DEFAULT_SERVICES)[name]}"])
+    try:
+        code = writer.main(args)
+    except SystemExit as exc:
+        code = exc.code
+    out, error = capsys.readouterr()
+    return code, out, error, calls
+
+
+@pytest.mark.parametrize("service", (SERVICE, WEB))
+def test_ac_12_2_a_stage_record_names_both_digests(package, tmp_path, monkeypatch, capsys, service):
+    from app.services.rollout import records
+    history = []
+    for i, name in enumerate(stage_order.STAGES):
+        stage = _example(package, name, service=service)
+        seen = _observation(stage, NOW + timedelta(seconds=i))
+        if name == "canary":
+            seen["health"] = stage["candidate"]["health"]
+        code, out, error, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+        assert code == 0 and not error, error
+        data = json.loads(out)
+        history.append(data)
+        assert data["record_version"] == writer.RECORD_VERSION == 4
+        assert data == _build(package, stage, seen)
+        records.check_stage_record(data, package=package.raw, repository=REPO)
+        entry = data["services"][0]
+        assert calls.count("service") == calls.count("health") == calls.count("ready") == 1
+        for key in SIDES:
+            side = stage[key]
+            assert calls.count(side["revision"]) == int(side["percent"] > 0)
+            assert any(route["revision"] == side["revision"] and route["image_digest"].endswith(side["digest"])
+                       for route in entry["traffic"])
+        assert not _history(history, service)["problems"]
+        assert not rollback_freeze.assess_freeze(list(enumerate(history)), service)["problems"]
+        directory = tmp_path / "records"
+        assert [record for _, record in planner.load_records(directory)] == history
+        path, latest = synthetic_probe.latest_record(directory, service)
+        selected = planner.service_commit(path.name, latest, service)
+        assert selected == stage["candidate" if name == "production" else "incumbent"]["commit"]
+
+
+@pytest.mark.parametrize("choices", [[], [SERVICE, WEB], [WEB], [SERVICE, SERVICE]])
+def test_stage_needs_one_matching_service(package, tmp_path, monkeypatch, capsys, choices):
+    stage = _example(package)
+    code, out, _, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage), services=choices)
+    assert (code, out, calls) == (2, "", [])
+    assert not (tmp_path / "records").exists()
+
+
+@pytest.mark.parametrize("key", SIDES)
+@pytest.mark.parametrize("field", ["image_digest", "revision", "percent", "latest_revision", "health", "ready", "absent"])
+def test_live_disagreement_writes_nothing(package, tmp_path, monkeypatch, capsys, key, field):
+    stage = _example(package)
+    seen = _observation(stage)
+    route = seen["traffic"][SIDES.index(key)]
+    if field in ("health", "ready"):
+        seen[field] = {**stage[key][field], "commit": "0" * 40}
+    elif field == "absent":
+        seen["traffic"].remove(route)
+    else:
+        route[field] = {"image_digest": "other", "revision": f"{SERVICE}-wrong", "percent": 8, "latest_revision": True}[field]
+    code, out, _, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+    assert code and not out and not (tmp_path / "records").exists()
+
+
+def test_stage_second_is_exclusive(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package, "shadow")
+    seen = _observation(stage)
+    assert _run_writer(tmp_path, monkeypatch, capsys, stage, seen)[0] == 0
+    before = list((tmp_path / "records").glob("*.json"))
+    content = before[0].read_bytes()
+    stage.update(name="internal")
+    code, out, error, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+    assert code and not out and "second" in error
+    assert before == list((tmp_path / "records").iterdir()) and before[0].read_bytes() == content
+
+
+def _assert_rejected(stage, seen, package):
+    from app.services.rollout import records
+
+    for implementation in (writer, records):
+        with pytest.raises(implementation.StageRefused) as refused:
+            implementation.build_stage_record(stage, seen, package=package.raw, repository=REPO)
+        assert "private-marker" not in str(refused.value)
+
+
+def test_both_contracts_reject_each_missing_stage_field(package):
+    from app.services.rollout import records
+
+    for key in ("STAGE_KEYS", "SIDE_KEYS", "MINIMUM_SOAK", "MINIMUM_ANSWER_REQUESTS", "SAMPLE_DEADLINE",
+                "ROLLBACK_ORDER", "HOLD_ORDER", "STAGE_PERCENT"):
+        assert getattr(writer, key) == getattr(records, key)
+    from app.services.rollout import triggers
+    assert records.STAGE_PERCENT == stage_order.STAGE_PERCENT
+    for name in ("MINIMUM_SOAK", "MINIMUM_ANSWER_REQUESTS", "SAMPLE_DEADLINE"):
+        assert getattr(records, name) == getattr(triggers, name)
+    # The writer is standalone and the pure module cannot import a process-capable script.
+    kernel = Path(records.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].strip()
+    assert kernel == Path(writer.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def _stage_now", 1)[0].strip()
+    stage = _example(package)
+    seen = _observation(stage)
+
+    def omissions(data, path=()):
+        for key, value in data.items():
+            yield path, key
+            if isinstance(value, dict):
+                yield from omissions(value, (*path, key))
+
+    for root, item in enumerate((stage, seen)):
+        for path, field in omissions(item):
+            payloads = deepcopy([stage, seen])
+            obj = payloads[root]
+            for key in path:
+                obj = obj[key]
+            del obj[field]
+            _assert_rejected(*payloads, package)
+
+
+@pytest.mark.parametrize("key", SIDES)
+def test_stage_no_untrusted_strings_or_mismatched_proofs(package, key, tmp_path, monkeypatch, capsys):
+    for path, value in (
+        (("health", "tutor_submission_keys"), "private-marker"),
+        (("health", "learner"), "private-marker"),
+        (("ready", "corpus_version"), "private-marker"),
+        (("ready", "source_assets"), True),
+        (("provenance", "builder"), "https://private-marker@invalid.example"),
+        (("provenance", "source", "uri"), "git+https://private-marker@github.com/example/qcai-studio"),
+        (("provenance", "source", "branch"), "private-marker"),
+        (("provenance", "source", "commit"), "0" * 40),
+        (("provenance", "binding"), "unbound_owner_exception"),
+        (("provenance", "verification"), "refused"),
+        (("provenance", "signature"), "verified"),
+        (("provenance", "digest"), "sha256:" + "f" * 64),
+        (("provenance", "commit"), "0" * 40),
+        (("percent",), True),
+    ):
+        stage = _example(package)
+        seen = _observation(stage)
+        point = stage[key]
+        for part in path[:-1]:
+            point = point[part]
+        point[path[-1]] = value
+        _assert_rejected(stage, seen, package)
+        code, out, error, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+        assert code == 2 and not calls and not out and "private-marker" not in error
+        assert not (tmp_path / "records").exists()
+
+
+def test_cannot_assign_a_missing_zero_route_or_conflicting_digest(package, tmp_path, monkeypatch, capsys):
+    for name in ("shadow", "production"):
+        for change in ("missing", "swapped", "unexpected", "credential", "digest"):
+            stage = _example(package, name)
+            seen = _observation(stage)
+            if change == "missing":
+                seen["traffic"] = [r for r in seen["traffic"] if r["percent"]]
+            elif change == "swapped":
+                new, old = stage["candidate"], stage["incumbent"]
+                new["provenance"], old["provenance"] = old["provenance"], new["provenance"]
+            elif change == "unexpected":
+                stage["message"] = "private-marker"
+            elif change == "credential":
+                seen["run_url"] = "https://user:private-marker@example.invalid"
+            else:
+                del stage["candidate" if name == "shadow" else "incumbent"]["digest"]
+            code, out, error, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+            assert code and not out and "private-marker" not in error and not (tmp_path / "records").exists()
+
+
+def test_ambiguous_json_and_failed_reads_never_publish(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+
+    def duplicate(export, descriptions, work):
+        work.write_text('{"reason":"private-marker",' + work.read_text(encoding="utf-8")[1:], encoding="utf-8")
+
+    def wrong_revision(export, descriptions, work):
+        next(iter(descriptions.values()))["metadata"]["name"] = "private-marker"
+
+    for change in (duplicate, wrong_revision):
+        code, out, error, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage), change=change)
+        assert code and not out and "private-marker" not in error and not (tmp_path / "records").exists()
+        assert bool(calls) == (change is wrong_revision)
+
+
+def test_each_writer_outcome_reaches_both_readers(package, tmp_path, monkeypatch, capsys):
+    from app.services.rollout import records
+    for number, (name, outcome, reason, share) in enumerate([
+        ("opt-in-cohort", "held", "cohort_held", 0), ("canary", "held", "evidence_missing", 0),
+        ("canary", "held", "evidence_missing", 10), ("production", "held", "operator_decision", 10),
+        ("canary", "rolled_back", "smoke_failed", 0), ("production", "rolled_back", "stop_the_line", 0),
+    ]):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        history = []
+        for i, step in enumerate(stage_order.STAGES):
+            stage = _example(package, step)
+            stage["environment"] = "production"
+            if step == "opt-in-cohort":
+                stage.update(outcome="held", reason="cohort_held")
+                stage["cohort"] = cohort_observation("production", "off", None)
+            if step == name:
+                stage.update(outcome=outcome, reason=reason)
+                stage["candidate"]["percent"], stage["incumbent"]["percent"] = share, 100-share
+                if reason == "evidence_missing":
+                    stage.update(answer_requests=0, timely_answer_requests=0)
+                if outcome == "rolled_back":
+                    stage["candidate"].update(health={"not_measured": "unreachable"}, ready={"not_measured": "unreachable"})
+            seen = _observation(stage, NOW + timedelta(seconds=i))
+            code, out, error, _ = _run_writer(folder, monkeypatch, capsys, stage, seen)
+            assert code == 0, error
+            saved = json.loads(out)
+            records.check_stage_record(saved, package=package.raw, repository=REPO)
+            history.append(saved)
+            if step == name:
+                break
+        assert not _history(history)["problems"]
+        assert rollback_freeze.assess_freeze(list(enumerate(history)), SERVICE)["consecutive_rollbacks"] == int(outcome == "rolled_back")

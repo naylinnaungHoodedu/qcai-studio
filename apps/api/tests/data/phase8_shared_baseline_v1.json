@@ -7384,7 +7384,18 @@
       "test_two_rollbacks_survive_missing_candidate": "94322298b0ac8228ec4a57b6a86514f9c2b1ea478efed955345be5300de3bfb0",
       "test_split_each_public_endpoint_can_answer_independently": "4a74081aa1f3a51ba50ca7491b5d7ef9c58b34c6d1ccf5be7e3ab940b3501397",
       "test_invalid_stage_evidence": "dfb799294c359fa25e1ac25431244debedb965bcb494964507e626b927f78d60",
-      "test_same_digest_requires_the_same_build_and_distinct_revisions": "8eb65dd3d0f4a9783369fed9ab3a6bf8943aa6c50de2120f762c6efab5897608"
+      "test_same_digest_requires_the_same_build_and_distinct_revisions": "8eb65dd3d0f4a9783369fed9ab3a6bf8943aa6c50de2120f762c6efab5897608",
+      "_run_writer": "538197e4379ef2ac2aa6eacda83324b668ce538b8c5635c96b98a74f6162f68d",
+      "test_ac_12_2_a_stage_record_names_both_digests": "d86b15542b7d7895541187703a3ae3445e79ed7178dd2547d09301f2cbe407af",
+      "test_stage_needs_one_matching_service": "b349fae424ae322581b4062c310e96675e012c1b7f2289e62b7dd3d85817c5e1",
+      "test_live_disagreement_writes_nothing": "9bc9bd72efcf0190be58352541d3911b5ea475966c8e63494984d2f1264b2456",
+      "test_stage_second_is_exclusive": "7156f3bfdc61b6fcb6375d7d32f89c1ff4f67b3ac4389ad8d08aaddc18be3570",
+      "_assert_rejected": "0b79f1a2fdc05585dd4b57a380146d16472cf81eff474638d71cb031b83566ba",
+      "test_both_contracts_reject_each_missing_stage_field": "36f3c3da402963573751b30ce7e9ad0150dd7df65957b2e71c1f9ce7921cd1fc",
+      "test_stage_no_untrusted_strings_or_mismatched_proofs": "bafe8e8bf91524aae07a04479f9da414671e1d34c52346fbcff58b2ac43ab408",
+      "test_cannot_assign_a_missing_zero_route_or_conflicting_digest": "9d31fcf3aeda163ad6cdc5cc51af76d3bc8005005835b9d97a5becc6c4b206a3",
+      "test_ambiguous_json_and_failed_reads_never_publish": "78b22384b9e04f52ba690f8fcbfdcbff77a83085ae40d0a0f836705809384ee0",
+      "test_each_writer_outcome_reaches_both_readers": "5922a02923fa54a055d754f8f83418d07848c2e4d62ebae0718aae5430504b1a"
     }
   },
   "removed_on_main": [],
