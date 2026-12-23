@@ -415,6 +415,9 @@
     "v3_queue_shadow"
   ],
   "traced_originals": {
+    "apps/frontend/tests/accessibility.integration.test.ts": {
+      "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
+    },
     "evaluation/tests/test_evaluation_runner.py": {
       "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "a7e31c9606a38efed2b663c36fe5abd1df480665858a8b157ae1c9f3cfbbd69d"
     },

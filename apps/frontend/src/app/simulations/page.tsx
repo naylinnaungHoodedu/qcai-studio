@@ -24,7 +24,7 @@ import { SITE_URL } from "@/lib/site";
 export const metadata: Metadata = buildPageMetadata({
   title: "Quantum Computing and AI Simulations",
   description:
-    "Browse the expanded QC+AI simulation library: sixteen curriculum-aligned studios plus eighteen academy-style subject labs, all on dedicated routes.",
+    `Browse the expanded QC+AI simulation library: ${SIMULATION_RECORDS.length} curriculum-aligned studios plus ${ACADEMY_SIMULATION_RECORDS.length} academy-style subject labs, all on dedicated routes.`,
   path: "/simulations",
 });
 
@@ -44,7 +44,7 @@ export default function SimulationsPage() {
       "@type": "CollectionPage",
       name: "QC+AI Studio simulations",
       description:
-        "A separated simulation catalog with individual routes for all sixteen QC+AI browser labs.",
+        `A separated simulation catalog with individual routes for all ${totalSimulationCount} QC+AI browser labs.`,
       url: `${SITE_URL}/simulations`,
     },
     {
@@ -95,9 +95,9 @@ export default function SimulationsPage() {
           <h1>Thirty-four QC+AI simulations, split across curriculum studios and subject labs.</h1>
           <p className="hero-text">
             The simulation layer now behaves like a real library instead of a single long document. The
-            original sixteen course labs remain grouped by the original six-module studio core, and
-            eighteen new academy-style labs now live in their own subject tracks and dedicated studio
-            routes while the broader public curriculum continues to expand.
+            original {SIMULATION_RECORDS.length} course studios remain grouped by the original six-module studio
+            core, and {academySimulationCount} academy-style labs live in their own subject tracks and dedicated
+            studio routes while the broader public curriculum continues to expand.
           </p>
           <p className="hero-text">{SIMULATION_STATUS_NOTE}</p>
           <div className="button-row">
@@ -128,7 +128,7 @@ export default function SimulationsPage() {
           <article className="metric-card">
             <span className="eyebrow">Course studios</span>
             <strong className="about-metric-value">{SIMULATION_RECORDS.length}</strong>
-            <p>The original curriculum-aligned sixteen-lab track remains intact.</p>
+            <p>The original curriculum-aligned track remains intact.</p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Academy labs</span>

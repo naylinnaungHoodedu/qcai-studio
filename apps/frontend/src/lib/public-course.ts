@@ -127,9 +127,9 @@ export const INDUSTRY_METHOD_NOTE =
   "Module 5 is intentionally framed as applied and commercial synthesis. It draws from the curated industry-use-case source to teach adoption patterns, sector readiness, and deployment constraints, rather than presenting itself as proceedings-style peer-reviewed evidence.";
 
 export const GUEST_MODE_NOTES = [
-  "Public visitors can browse curriculum pages and use guest-mode study surfaces in the current browser session.",
-  "Guest activity is stored per browser session. Cross-device continuity requires authenticated identity when Auth0 client configuration is enabled for the deployment.",
-  "Search uses lexical retrieval. Q&A only quotes approved course sources word for word or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"Grounded AI response\", from the course lesson text it lists as sources.",
+  "Public visitors can browse curriculum pages and use the guest-mode study surfaces without an account.",
+  "Guest activity is linked to this browser. To work from more than one device, create an account with email on the Account page.",
+  "Search uses lexical retrieval. Q&A only quotes approved course sources word for word or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude, labelled \"Grounded AI response\", from the course lessons and short readings it lists as sources.",
 ] as const;
 
 export const PROJECT_PREVIEW = [

@@ -211,7 +211,7 @@ export default function HomePage() {
         <section className="section-block">
           <div className="section-heading">
             <p className="eyebrow">Adaptive Learning</p>
-            <h2>Analytics, coaching, and applied project work</h2>
+            <h2>Analytics, study feedback, and applied project work</h2>
             <p>
               The platform extends beyond lesson reading. Learners can monitor progress, submit portfolio-style work, and stress-test recall through interactive study surfaces.
             </p>
@@ -233,7 +233,7 @@ export default function HomePage() {
               <div>
                 <p className="eyebrow">Projects</p>
                 <h3>Hands-on projects and peer review</h3>
-                <p>Build practical QC+AI deliverables, get live AI draft feedback, and review peers against explicit technical rubrics.</p>
+                <p>Build practical QC+AI deliverables, get automatic draft feedback, and review peers against explicit technical rubrics.</p>
               </div>
               <div className="lesson-actions">
                 <Link className="primary-button" href="/projects">
@@ -249,7 +249,7 @@ export default function HomePage() {
             <p className="eyebrow">Platform status</p>
             <h2>Feature availability is explicit on the public site</h2>
             <p>
-              The live deployment now distinguishes what is available immediately, what runs in guest mode, and what depends on external identity or retrieval configuration.
+              The live deployment now distinguishes what is available immediately, what runs in guest mode, and what is offline for now.
             </p>
           </div>
           <div className="module-grid">

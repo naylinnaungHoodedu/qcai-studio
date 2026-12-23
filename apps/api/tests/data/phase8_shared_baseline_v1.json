@@ -7328,6 +7328,30 @@
       "TutorClientProbe": "89d7a4ab49afd6427f9a980b1599e20797d42e27ae541db55fa048e97dc7d29e",
       "install_grounded_service": "bad81185b8c018f78cbff28842fed9866e13350b1232dcdf43316e51f271db4b"
     },
+    "apps/frontend/tests/public-facts.integration.test.ts": {
+      "module setup": "b16051fff55770fb9543ffa6b0b188580b7a56d3fe4b67a77d95cd49e99b63e6",
+      "public texts agree with the simulation data": "4e288980ea14d7e9b0b0a430a442db6abab777900c065ff488c30f4e35f72db4",
+      "public texts name no framework version": "4c29f9ecd598479018cf3a0c748df1ac0c00e011be1741150c24b3ab8586faa4",
+      "public texts say the arena is offline while the API refuses it outside development": "f9792e284fd99c980eefeae87b1c63d786bb9881b39759cce0b777a2f229d425",
+      "public texts say an email account works without an external provider": "2aa7fc823448122205210e0b2be3fabb5c1bf22b5db90055302607348cad9a84",
+      "recent updates are dated newest first, in plain words": "2178cdc8c00d554c1ed599708a394cfc7d6fbb6ca0b4060ffe0fe31946140ba6",
+      "the roadmap does not list finished work as open": "5e4ae53f8aba95d32efa6848e6f3bea60184525ce363a873bfbe460dd3a94eee",
+      "the pages promise no AI feedback on projects while rules write it": "0bf216f18f4deb3ca2e80c4a7bbf0c6616e01fcff8cf3174d3978369e19644fa",
+      "the arena page offers play only when the API says that the arena is on": "46eca5609cbafd2a307cae43a53ef70c529be893c05dbedca955a363719c1736",
+      "a failed leaderboard read is not shown as an empty leaderboard": "43561c3fd01c74b8afae91128e202b9899f6ad533e3093f7b3a3d8479001ef33",
+      "no page says that every past arena result stays visible": "c199022fb2eb5624f7e39e2d5705d6a4a80a7b040d15d617332798cdf44b1754",
+      "the dashboard says that rules write its feedback, and no page names an AI for a rule-based feature": "a7ff28327f2a2824aaaeab5211eacf0e9025d2d2742dbf63386e59b5544de151",
+      "the public texts link guest activity to the browser and name both kinds of source of an AI answer": "dc7135e4838e04ab8b30026690736f740b57f8526a8873ae6cf29f99a3a35247",
+      "the README and the privacy page say hybrid retrieval is off whatever keys are set": "7fd8a2ea0724d466a13f3963148942c15fc82bef06ea019bb85451861fe6961a",
+      "a start button asks for a match only while the arena is on, and a failed status read keeps a started match": "b269e9321913146427db9025806bc2229b3829aaaaac4af5a7499d066f55bd5f",
+      "a return to the arena shows the page's own new read, not an older answer that the browser kept": "408d0b94e52239b22fa82c8bf1f9203ca8b78e56a5c55f10a8a3399e51bf9d79"
+    },
+    "apps/frontend/tests/accessibility.integration.test.ts": {
+      "module setup": "ebf3b09aacabba9d16cb544dc4301834f75ab3cea71daeceecf3578f76390e96",
+      "public study inputs expose explicit accessible labels": "01018e30aac209396ed05b3e0afdf516d579e9f81fd17ffa65de5b27f31a10f0",
+      "builder, dashboard, and project workspaces label authored text fields": "22b27f03a800e74a86d0338b88f74a86e1ea82299786be7f586c73361ee951cb",
+      "builder slot names include the visible slot content and transcript segments use native list semantics": "f718385770dbb15c36cfbc9146611bf8e9f47793c2e44bc3ed18649cf71d2fec"
+    },
     "test_check_image_build_sha.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
       "SCRIPT": "af4f0e7a0c883c26d8e268e78493c8fc804a2041414325d4d84178e99462f343",
