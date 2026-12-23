@@ -4,6 +4,7 @@ import { PageErrorState } from "@/components/page-state";
 import { ProjectsStudio } from "@/components/projects-studio";
 import { fetchMyProjectSubmissions, fetchProjectCatalog, fetchProjectReviewQueue } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
+import { newPageRead } from "@/lib/page-read";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
@@ -31,5 +32,12 @@ export default async function ProjectsPage() {
   }
   const [catalog, submissions, queue] = data;
 
-  return <ProjectsStudio initialCatalog={catalog} initialSubmissions={submissions} initialQueue={queue} />;
+  return (
+    <ProjectsStudio
+      initialCatalog={catalog}
+      initialSubmissions={submissions}
+      initialQueue={queue}
+      pageRead={newPageRead()}
+    />
+  );
 }

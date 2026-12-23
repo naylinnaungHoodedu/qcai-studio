@@ -96,6 +96,7 @@ export default function SupportPage() {
             </Link>
             <a className="secondary-button" href={REPOSITORY_URL} rel="noreferrer" target="_blank">
               Inspect GitHub
+              <span className="sr-only"> (new tab)</span>
             </a>
           </div>
         </div>

@@ -14,6 +14,7 @@ import {
   submitPeerReview,
 } from "@/lib/api";
 import { ListPlaceholder } from "@/components/page-state";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
 
@@ -22,6 +23,7 @@ type ProjectsStudioProps = {
   initialCatalog: ProjectBrief[];
   initialSubmissions: ProjectSubmission[];
   initialQueue: ReviewQueueItem[];
+  pageRead: PageRead;
 };
 
 type ReviewDraft = {
@@ -40,7 +42,7 @@ function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
   };
 }
 
-export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue }: ProjectsStudioProps) {
+export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue, pageRead }: ProjectsStudioProps) {
   const queryClient = useQueryClient();
   const [selectedProjectSlug, setSelectedProjectSlug] = useState(initialCatalog[0]?.slug ?? "");
   const [submission, setSubmission] = useState({
@@ -53,20 +55,24 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
 
+  // The page's own read has its own entries (lib/page-read.ts).
   const catalogQuery = useQuery({
-    queryKey: ["project-catalog"],
+    queryKey: ["project-catalog", pageRead.id],
     queryFn: fetchProjectCatalog,
     initialData: initialCatalog,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const submissionsQuery = useQuery({
-    queryKey: ["project-submissions"],
+    queryKey: ["project-submissions", pageRead.id],
     queryFn: () => fetchMyProjectSubmissions(),
     initialData: initialSubmissions,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const queueQuery = useQuery({
-    queryKey: ["project-review-queue"],
+    queryKey: ["project-review-queue", pageRead.id],
     queryFn: () => fetchProjectReviewQueue(),
     initialData: initialQueue,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];

@@ -6769,17 +6769,19 @@
       "the lesson's document sections are a list named by the panel's heading, each card headed by an h3": "3c55dbb1c030cd24defa56ca530fcd46cf50e9f7a4298a6629d12516c2b513f3",
       "two video panels on one page never share a control name; each name starts with its visible words": "b42ac89f0843893ceff8a26747862ba369794e6731334b47ba97735f80fc725a",
       "the active chapter is marked by aria-current and a text marker, never by colour alone": "2584cc77da310bbc772c6cdf99dff260ee7d5cd41e429c3dc44815d207658bd9",
-      "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "841320e5a872d34cf077bc1fdd0c17f22e754b3175737c5fea09dc11b25e1677"
+      "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "863557155a762e088f973d44c8ce0a22a490d25f1c9e83f676956d5bc0407231"
     },
     "apps/frontend/tests/contrast.integration.test.ts": {
-      "module setup": "2705d310fb329c1acf5eb053ce53d8179706b4395ebfad1cf4594264cf2f3e9a",
-      "every computed pair (chat, rings, skip link, select field, the plan C10 colours) meets its contrast in both themes": "59b1dcff8a33cfad775d6b9c1e2c69d6cbf491640091550ae8affdc389cc6c69",
+      "module setup": "af0608f0f6c6954bbc0b70a23a34e4aa99d07fb5c42add3d328cd5d14c369f74",
+      "every computed pair (chat, rings, skip link, select field, the plan C10 colours) meets its contrast in both themes": "15b9d7c0a9ae9df7c2b1255c37193e334ec162247d0eb56500737f6d27ca1360",
       "the control: the same code on the base values fails on every pair the plan lists": "3cfd824c4901dd8348291855ef23ae86099cee4669b6b9733961138fed4cc348",
       "every named pair the axe gate uses is computed here, for the one problem it covers": "10a2b719417e501432eff653b25e53c80607d403dd0cc56eddcb4480dd44e1e9",
       "a pair whose rule is missing fails rather than passing": "d5308aa66d2c92385a922a6d8d770dcd8c0ef1eef99d2dfa76a65f38568bd6f6",
       "the chat tokens are theme-independent and no light-theme block redefines them": "ef9ae0f82a00fdbdffd05a247db032d678c1cfe21c5547beb918b7c979756baa",
       "the learner's bubble holds no focusable element (a ring there is 2.66:1)": "a1523562a0e697f080e3a756a3c160c18038e691e56c78e9a5b10b3e8bca4779",
-      "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0"
+      "builder nodes keep white text at least 4.5:1 on every node colour the API sends": "85625f3a3837724f8ce92f042bc7d42d60528e1c5ce7347af804d501c36e72f0",
+      "in the light theme the chat panel keeps the dark theme's tokens, and its white controls the light theme's (DI-51)": "8c3b4cb5330d2747cafc2989f0019a7a24e354c60ef689305b94c8928c10fb71",
+      "without the chat panel's own tokens, a chat rule that uses a shared token fails in the light theme (DI-51)": "973ca45ed35b48874b07db1bc888256b48550e304d370e9c7aa0bff026bff3e7"
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
       "module setup": "886dd9088814b4f64a831d7dbd50c2a47fcb7fad862d038bd90d4a930e4232c0",
@@ -6794,7 +6796,7 @@
       "an API part in the page's first block keeps its frame while it waits: its fallback is the frame its data component fills (L81-2)": "67786b7b11aad9b0bd92671837742606e199397b471e919209d5adb15e9bc6db",
       "on the home page and the modules hub the sections after the hero are one boundary of their own, so the hero is written into the shell (L81-2)": "7ced2aa565d27778378ecb1b9853b450c05181e8a797583d099e93202d67fd9e",
       "an API failure shows the page's error inside its data boundary, as a section heading that is announced (L81-2)": "032078a4293cb96a5bdbc740376b2e1cd22cedd446410c954503d188854f7689",
-      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29",
+      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "2bf2131445af72551f9625d7e95d5a0ae69a12ff5851a9f4b4b3a8563f096caf",
       "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "40c929de8961ee95f652cbf824910a29effa04f084093d668f8c19232e0d08f4"
     },
     "apps/frontend/tests/web-vitals-budget.integration.test.ts": {
@@ -7418,7 +7420,7 @@
       "test_both_rollback_sections_name_the_step_the_printed_plan_lacks": "09a6f507d9e277ffa45b7107418afce5450af1b59b6f52868fc9d1d8232a3a2e"
     },
     "apps/frontend/tests/public-facts.integration.test.ts": {
-      "module setup": "b16051fff55770fb9543ffa6b0b188580b7a56d3fe4b67a77d95cd49e99b63e6",
+      "module setup": "86b09b4a4dae651bd7be856f6f4e1d398cf3f66cf684bad2426d34361e3a21c2",
       "public texts agree with the simulation data": "4e288980ea14d7e9b0b0a430a442db6abab777900c065ff488c30f4e35f72db4",
       "public texts name no framework version": "4c29f9ecd598479018cf3a0c748df1ac0c00e011be1741150c24b3ab8586faa4",
       "public texts say the arena is offline while the API refuses it outside development": "f9792e284fd99c980eefeae87b1c63d786bb9881b39759cce0b777a2f229d425",
@@ -7429,17 +7431,17 @@
       "the arena page offers play only when the API says that the arena is on": "46eca5609cbafd2a307cae43a53ef70c529be893c05dbedca955a363719c1736",
       "a failed leaderboard read is not shown as an empty leaderboard": "43561c3fd01c74b8afae91128e202b9899f6ad533e3093f7b3a3d8479001ef33",
       "no page says that every past arena result stays visible": "c199022fb2eb5624f7e39e2d5705d6a4a80a7b040d15d617332798cdf44b1754",
-      "the dashboard says that rules write its feedback, and no page names an AI for a rule-based feature": "a7ff28327f2a2824aaaeab5211eacf0e9025d2d2742dbf63386e59b5544de151",
+      "the dashboard says that rules write its feedback, and no page names an AI for a rule-based feature": "0593149501fbc4982eaf06821c3b98fcbbdbf18d0bca4671b7c9d38d088bd021",
       "the public texts link guest activity to the browser and name both kinds of source of an AI answer": "dc7135e4838e04ab8b30026690736f740b57f8526a8873ae6cf29f99a3a35247",
       "the README and the privacy page say hybrid retrieval is off whatever keys are set": "7fd8a2ea0724d466a13f3963148942c15fc82bef06ea019bb85451861fe6961a",
       "a start button asks for a match only while the arena is on, and a failed status read keeps a started match": "b269e9321913146427db9025806bc2229b3829aaaaac4af5a7499d066f55bd5f",
-      "a return to the arena shows the page's own new read, not an older answer that the browser kept": "408d0b94e52239b22fa82c8bf1f9203ca8b78e56a5c55f10a8a3399e51bf9d79"
+      "a return to the arena shows the page's own new read, not an older answer that the browser kept": "59d4d380af6ba6e9a60a8e240e318d084555d7cde61afa124c015a6f6da6a46f"
     },
     "apps/frontend/tests/accessibility.integration.test.ts": {
       "module setup": "ebf3b09aacabba9d16cb544dc4301834f75ab3cea71daeceecf3578f76390e96",
       "public study inputs expose explicit accessible labels": "01018e30aac209396ed05b3e0afdf516d579e9f81fd17ffa65de5b27f31a10f0",
       "builder, dashboard, and project workspaces label authored text fields": "22b27f03a800e74a86d0338b88f74a86e1ea82299786be7f586c73361ee951cb",
-      "builder slot names include the visible slot content and transcript segments use native list semantics": "f718385770dbb15c36cfbc9146611bf8e9f47793c2e44bc3ed18649cf71d2fec"
+      "builder slot names include the visible slot content and transcript segments use native list semantics": "a431169bd7bba504a485239cb66d39404a7ca4e09f7d3def54579fcc9f7b0413"
     },
     "test_check_image_build_sha.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -7472,6 +7474,39 @@
       "test_a_directory_takes_the_place_of_a_file_and_keeps_what_an_earlier_directory_held": "b60ec77de457a462b02c2f7a97f15f9af786e40606339dd3afea4ee21e848adf",
       "test_the_generated_record_and_the_pages_form_of_a_citation_are_the_ones_the_script_reads": "47284c6ac51d1cad79616eb57830fbe656d8c8ff37a111f97e014862b3bec3bf",
       "test_a_stale_file_in_a_later_gzip_stream_is_found_or_the_damaged_layer_refused": "0439fa8106d44d51489c8b9806039053d656105cacc1c5490b12bf9f6517898f"
+    },
+    "apps/frontend/tests/page-reads.integration.test.ts": {
+      "module setup": "c652860089860d7678bf0cfdb137af3e900d91b0eb172b0c71703aeed4432163",
+      "a return to the dashboard, the project studio or the builder shows the page's own new read, not an older answer": "b8b524ba4326e8fefa2c37af61950d3327c25359d95db6b312529de373f5664f",
+      "a failed read of the builder's page is no answer, so the browser reads again at once": "55f5bf8468b334ca67159cfa754f0459103321f0f812234aab1d552dc9f0eeb5",
+      "the builder's hero cards and its studio use one read and one entry per query": "309227795a0c512ea1f279bdf0e8278ca33e065a70008eaa3c08aef88783f790",
+      "a read counts as new from when this browser first shows it, by the browser's own clock": "96e0071085f3b4e5cf24065ae9da1e3c67aea94be25ed0555ba9375ab2a18a65",
+      "each mutation reads again what it changed, in the entries of the visit that is open": "2abadd6dbfea625fbc1c0dad2920a32c4f62ae8d9f6105183aebe7906044566a",
+      "while the builder's scenarios load, the page says only that they load": "68e36dfdf07e99714bf1030bee6e34df68e14f3e0841ca1049faff8bf19e4580",
+      "every query that starts from a page's read has the read's id in its key and the time of its first showing": "4bb5a822037ad78ae75ec8f8ec89f453e236c2e87a0014c4fdc4f4e2c1b3f17f"
+    },
+    "apps/frontend/tests/accessibility-findings.integration.test.ts": {
+      "module setup": "771bc890a2df3dffb9efe1d41f62d1db05aea7e210079df662314c779db3ad90",
+      "every wide table sits in a named region that the keyboard can scroll": "88f8a8aec1b1bbe5ad925f0096490112e7e6d6e0429b3a084df6dd08b2eabb02",
+      "every link that opens a new tab says so, after its visible words": "b1ea1f48ddeb2c9f606c4edd9662d9a5bfd1a29c16cbf3b8bdfb37bc08665df3",
+      "a builder slot's name has one full stop after each part": "a66f3d0f522245f4c161c765d056070b8eec8c7c81fa82667e0a58e356cb7ac6"
+    },
+    "apps/frontend/tests/evidence-panel.integration.test.ts": {
+      "module setup": "230d644d6a56e1fee0d71bc375c83a39126b23e244215e246e93ec864e11d62e",
+      "each code maps to its fixed, conservative text": "36a677ba365514a134fa40c2a4eaa75405f4b181067bc248d60a101a77e40bcf",
+      "span links point at the resolver route only when it is enabled": "37c5e7324a7aa5f79170ea8f46ee9026599482763fdfbf7540b7daa2ca085ffc",
+      "two passages of one section get distinct link text, and links look like links (WCAG 2.4.4)": "26e8020bcab7ae40131b1b71273bac93e9703e354d39839213fc927bc6c3251d",
+      "each panel is a group, not a region landmark repeated once per answer": "249c1bcec4e19e38ec4be9a463f6c9cbe83b051f049b10e4dd8b44f5cf913de5",
+      "a span link never mints a guest session, and only a well-formed span id is public (DI-44)": "1a20086305715ba4741e831b7cf2f8a86b5589ddfdd36a70ea2e404199b177ba",
+      "no panel text says grounded": "238845fa8269fe8d461d72ed26d08aa79bf979b071eda4e11352c99ba89227e7",
+      "the chat renders the panel only when the API sent one": "aa57818c147d977772c768c4a78e54ab764896c7b7030fc8b5f0be95c0c5ba09",
+      "the privacy page discloses the tutor response ledger": "e4114635be16c4b0907dcbb5d25be200382a64ac2a250674a321fb56c41357d4",
+      "the panel's links, labels and focus ring keep their contrast on the chat bubble in both themes": "d4b3b741334efec05c5dcf2905904a13bb69d82b9c7c6ee00ca7dfcba5c1d6bc",
+      "the compose field keeps readable text in both themes": "a12cb48fa5fef5361cfb50b2b5733bfe1f56cf7b16f72be4e7999a3bef77d3d3",
+      "the Q&A panel renders the evidence panel only when the API sent one, readable in both themes": "433024b43263eb0024cc3a60c0373292a766149e4f34362a817e4d0e83810f51",
+      "each conflict kind maps to its fixed text, and the panel shows conflicts only when the API sent some": "6681da6864b0f6b3f0a6252ecbfb6f723e4c3f77640614962fabb4d9750eb331",
+      "the conflict notes keep at least 4.5:1 contrast on the panel in both themes": "ec78ec64eb326b452c34e1b37ae66d11a81b99497d0deef9f152c495af95bb12",
+      "a stored answer shown again in the chat or the Q&A history carries its conflict disclosure": "b5116553d528e59bd419adb4e7a315a5c37e3495e9e50ba105270b1d03550fe7"
     }
   },
   "removed_on_main": [],

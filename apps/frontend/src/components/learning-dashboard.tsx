@@ -12,6 +12,7 @@ import {
   requestRealtimeFeedback,
   updateLearnerProfile,
 } from "@/lib/api";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import {
   AdaptivePath,
   CourseOverview,
@@ -58,6 +59,7 @@ type LearningDashboardProps = {
   initialDashboard: LearningDashboard;
   initialPath: AdaptivePath;
   initialGapReport: SkillGapReport;
+  pageRead: PageRead;
 };
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -74,6 +76,7 @@ export function LearningDashboardView({
   initialDashboard,
   initialPath,
   initialGapReport,
+  pageRead,
 }: LearningDashboardProps) {
   const queryClient = useQueryClient();
   const [profileForm, setProfileForm] = useState(initialDashboard.profile);
@@ -89,20 +92,24 @@ export function LearningDashboardView({
   const [coachResult, setCoachResult] = useState<RealtimeFeedback | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
+  // The page's own read has its own entries (lib/page-read.ts).
   const dashboardQuery = useQuery({
-    queryKey: ["learning-dashboard"],
+    queryKey: ["learning-dashboard", pageRead.id],
     queryFn: fetchLearningDashboard,
     initialData: initialDashboard,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const pathQuery = useQuery({
-    queryKey: ["adaptive-path"],
+    queryKey: ["adaptive-path", pageRead.id],
     queryFn: fetchAdaptivePath,
     initialData: initialPath,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const gapQuery = useQuery({
-    queryKey: ["skill-gap"],
+    queryKey: ["skill-gap", pageRead.id],
     queryFn: fetchSkillGapReport,
     initialData: initialGapReport,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const saveProfileMutation = useMutation({

@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { ListPlaceholder } from "@/components/page-state";
 import { fetchArenaLeaderboard, fetchArenaStatus, fetchOwnArenaProfile, requestArenaTicket } from "@/lib/api";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import { isSeededAuditFixtureUserId, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ArenaLeaderboardEntry, ArenaProfile, ArenaStatus } from "@/lib/types";
 
@@ -14,8 +15,7 @@ type ArenaPanelProps = {
   // null: the server's read failed. An empty list is a leaderboard the API confirmed to be empty.
   initialLeaderboard: ArenaLeaderboardEntry[] | null;
   initialStatus: ArenaStatus | null;
-  // One read of both by the server, for one visit: its id, and when it was made (milliseconds since 1970).
-  pageRead: { id: string; at: number };
+  pageRead: PageRead;
 };
 
 type ArenaAvailability = "on" | "off" | "unknown";
@@ -195,13 +195,13 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, page
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [challenge]);
 
-  // The query cache outlives a visit, and initial data never replaces an answer that it holds. So the page's own read has
-  // its own entries: a new visit shows what the server has just read, a failed read included, not an older answer.
+  // The page's own read has its own entries (lib/page-read.ts): a new visit shows what the server has just read, a failed
+  // read included, not an older answer.
   const leaderboardQuery = useQuery({
     queryKey: ["arena-leaderboard", pageRead.id],
     queryFn: fetchArenaLeaderboard,
     initialData: initialLeaderboard ?? undefined,
-    initialDataUpdatedAt: pageRead.at,
+    initialDataUpdatedAt: firstShownAt(pageRead),
     refetchInterval: 15_000,
   });
 
@@ -209,7 +209,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, page
     queryKey: ["arena-status", pageRead.id],
     queryFn: fetchArenaStatus,
     initialData: initialStatus ?? undefined,
-    initialDataUpdatedAt: pageRead.at,
+    initialDataUpdatedAt: firstShownAt(pageRead),
     refetchInterval: 5_000,
   });
 
