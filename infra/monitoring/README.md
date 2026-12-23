@@ -2,7 +2,7 @@
 
 This directory holds the definitions behind the SLIs and alerts that Phase 12's triggers use (plan L1777). They are written against the fields the code logs, and those fields are registered in `apps/api/app/core/log_events.py`.
 
-**Not set up yet.** This directory defines log-based metrics, alert policies, uptime checks, dashboards and notification channels. None of them exists in the cloud project. Creating each one is a cloud write that needs the Platform Owner's approval under D-05. Everything here is provisional until D-06 (the SLO values) and D-18 (the roles) are decided (exit P).
+**Not set up yet.** This directory defines log-based metrics, alert policies, uptime checks, dashboards and notification channels. None of these definitions has been created in the cloud project. What exists there for QC+AI Studio is one alert, made by hand on 2026-12-01 outside these definitions, sends an e-mail to the Platform Owner when an execution of the retention job fails (read on 2026-12-23; no uptime check exists). Creating each one is a cloud write that needs the Platform Owner's approval under D-05. Everything here is provisional until D-06 (the SLO values) and D-18 (the roles) are decided (exit P).
 
 ## Layout
 

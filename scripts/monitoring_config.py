@@ -334,7 +334,7 @@ def render_slo_doc(package: ConfigPackage) -> str:
         " alert. The SLOs bind only after D-06 and D-18"
         " are taken (exit P). A Table XVII id appears only as a paper value, never as a threshold (L2593-2597, L2718).",
         "",
-        "**Not set up yet.** No log-based metric, alert policy, uptime check or dashboard exists: each is a cloud write"
+        "**Not set up yet.** No log-based metric, alert policy, uptime check or dashboard exists for an SLO: each is a cloud write"
         " under D-05. The definitions are in `infra/monitoring/` and the runbooks in `infra/cloudrun/runbooks/`.",
         "",
         "## Burn policies",
