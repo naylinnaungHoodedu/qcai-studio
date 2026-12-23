@@ -7555,7 +7555,10 @@
       "test_pause_or_rollback_must_end_before_containment": "4045eaf66fa4c820756a004a473ef632472c750f57d047c47620defb0588e94d",
       "test_production_replacement_soak_must_follow_last_zero": "f26eaa61fbd6439c2cff25cc56b827b67ee8535924d0373deadd21570457909d",
       "test_failed_description_never_exposes_process_text": "0770d4c4953da353bfcfe5fa516b8fd3a85aa1df7a279976b015985c1a8a8a11",
-      "test_mismatched_revision_retains_only_its_fixed_reason": "0742ca677d865753a63043bb9fb9206b21ec0708a36e44d8001588c9dfcd77e0"
+      "test_mismatched_revision_retains_only_its_fixed_reason": "0742ca677d865753a63043bb9fb9206b21ec0708a36e44d8001588c9dfcd77e0",
+      "test_cohort_stop_does_not_complete_the_policy_hold": "422a50cfd576cbda2da1d70bed2ee5ed99e1dc77cb87a34a58f1e7c21cd59e4f",
+      "test_promotion_rechecks_the_zero_observation_after_canary": "7ba27343b779f4f5829fd5bf5b53a90dcbba7d8a1e57f64c3e6ac6b1968cd8d3",
+      "test_original_soak_can_be_cited_again_without_a_new_measurement": "9523e1b121548b93020d177cdbbeedc1d7d2ab26d4cff8132f8e120d42f04f3e"
     }
   },
   "removed_on_main": [],

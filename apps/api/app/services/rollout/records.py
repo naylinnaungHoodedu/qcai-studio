@@ -454,11 +454,14 @@ class _Attempt:
             self.reset()
             self.shadow = when
         evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
+        repeated = name == "production" and self.canary is not None and self.canary == evidence
         if name == "production" and outcome == "passed" and self.production_miss is None:
             # An ordinary pause may have a longer window. Citing the original pass is not a new measurement.
-            _require(self.canary == evidence, "promotion differs from the recorded canary soak")
+            _require(repeated, "promotion differs from the recorded canary soak")
+            _require(not self.zeroes or _stamp(stage["window"]["since"]) >= self.zeroes[-1], "soak predates the last zero share")
             return
-        self.measure(stage)
+        if not repeated or outcome == "passed":
+            self.measure(stage)  # a hold or rollback may cite the recorded soak too
         if outcome == "rolled_back":
             self.reset()
         elif outcome == "held" and stage["reason"] in ("shared_ot_miss", "hold_sli_miss"):

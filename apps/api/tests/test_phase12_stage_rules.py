@@ -893,3 +893,65 @@ def test_production_replacement_soak_must_follow_last_zero(package, service):
         t._recheck(package, [*rows, bad])
     good = capture_window(package, service, "production", 80, 53, 77)
     assert t._recheck(package, [*rows, good]) == 6
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("cause", ["stop_the_line", "smoke_failed", "cusum_alarm", "operator_decision", "evidence_missing"])
+def test_cohort_stop_does_not_complete_the_policy_hold(package, service, cause, monkeypatch, capsys):
+    def record(name, minute, reason=None):
+        stage = _example(package, name, service=service)
+        stage["environment"] = "production"
+        if name == "opt-in-cohort":
+            stage.update(outcome="held", reason=reason, cohort=cohort_observation("production", "off", None))
+        if name == "canary":
+            stage["window"] = {"since": _stamp(START + timedelta(hours=1)), "until": _stamp(START + timedelta(hours=25))}
+        return accept(package, stage, _observation(stage, START + timedelta(minutes=minute)))
+
+    stopped = record("opt-in-cohort", 2, cause)
+    decided = record("opt-in-cohort", 3, "cohort_held")
+    rows = [record("shadow", 0), record("internal", 1), stopped]
+    target = stopped["services"][0]["stage"]
+    check = t._order_for(rows, target)
+    assert check["next_stage"] == "opt-in-cohort" and not check["problems"]
+    assert check["held_stages"] == [{"stage": "opt-in-cohort", "reason": "stage held"}]
+    canary = record("canary", 26 * 60)
+    assert _cli_check(monkeypatch, capsys, _packet([*rows, canary]))["problems"]
+    assert _cli_check(monkeypatch, capsys, _packet([*rows, decided, canary]))["checked_stages"] == 5
+    assert t._order_for([*rows, decided], target)["held_stages"][-1]["reason"] == "H10, D-27"
+    legacy = deepcopy(decided)
+    del legacy["services"][0]["stage"]["reason"]
+    assert t._order_for([*rows, legacy], target)["next_stage"] == "canary"
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_promotion_rechecks_the_zero_observation_after_canary(package, service, monkeypatch, capsys):
+    rows = _ladder(package, service)[:3]
+    rows.append(capture_window(package, service, "canary", 26, 1, 25))
+    promotion = capture_window(package, service, "production", 80, 1, 25)
+    for share in (0, 10):
+        stage = _example(package, "canary", service=service, outcome="held", reason="operator_decision", percent=share)
+        refusal = accept(package, stage, _observation(stage, START + timedelta(hours=40)))
+        refusal.update(kind="refused_attempt", ok=False)
+        del refusal["services"][0]["stage"]
+        result = _cli_check(monkeypatch, capsys, _reader_packet([*rows, refusal, promotion]))
+        assert bool(result["problems"]) is (share == 0)
+        assert result["checked_stages"] == (5 if share else 0)
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("pause_start", [1, 26])
+@pytest.mark.parametrize("outcome", ["held", "rolled_back"])
+def test_original_soak_can_be_cited_again_without_a_new_measurement(package, service, pause_start, outcome):
+    rows = _ladder(package, service)[:3]
+    rows.append(capture_window(package, service, "canary", 26, 1, 25))
+    rows.append(capture_window(package, service, "production", 53, pause_start, 52, "held", "operator_decision", 10))
+    repeat = capture_window(package, service, "production", 80, 1, 25, outcome, "operator_decision",
+                            10 if outcome == "held" else 0)
+    assert t._recheck(package, [*rows, repeat]) == 6
+    target = rows[0]["services"][0]["stage"]
+    order = t._order_for([*rows, repeat], target)
+    assert order["next_stage"] == ("production" if outcome == "held" else "shadow")
+    changed = deepcopy(repeat)
+    changed["services"][0]["stage"].update(answer_requests=201, timely_answer_requests=201)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*rows, changed])

@@ -239,10 +239,10 @@ def assess_stage_order(records, *, service, revision, commit, digest, environmen
                 holds.clear()
                 continue
             if outcome == "held":
-                reason = cohort["reason"] if cohort and cohort["disposition"] == "held" else "stage held"
-                holds.append({"stage": name, "reason": reason})
-                if cohort and environment != "development":
-                    index += 1  # PD-253 consumes the held step without recording a pass.
+                decided = cohort and cohort["disposition"] == "held" and stage.get("reason", "cohort_held") == "cohort_held"
+                holds.append({"stage": name, "reason": cohort["reason"] if decided else "stage held"})
+                if decided and environment != "development":
+                    index += 1  # PD-253 consumes the held step without recording a pass. A hold for a stop event is not that hold.
                 continue
             passes.append(name)
             index += 1

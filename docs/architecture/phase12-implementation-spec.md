@@ -181,7 +181,7 @@ The entry package remains v11. At integration select the highest committed major
 
 ## 6. Settings
 
-A production pass reusing its original canary evidence opens no new observation window, even after a discretionary pause. For the service and environment, count zero shares from all readable snapshots, including ordinary deployments and refusals. A hold or rollback may cite a window that began at or after its own shadow and contained no zero observation, even if containment followed that window. After a canary SLI miss without a known window, a pass requires an end time at or after that hold.
+Only the policy hold `cohort_held` accounts for the cohort step outside development. An operational stop keeps the step open. A production hold, rollback or pass citing the exact original canary evidence opens no new observation window. A promotion still requires uninterrupted traffic since that window began, even across a refused attempt. For the service and environment, count zero shares from all readable snapshots, including ordinary deployments and refusals. A hold or rollback may cite a window that began at or after its own shadow and contained no zero observation, even if containment followed that window. After a canary SLI miss without a known window, a pass requires an end time at or after that hold.
 
 The settings constructor resolves omitted values by environment. Outside development, an active rollout flag requires the literal boolean `flag_policy.phase12_exit_passed` to be true in the shipped, hash-verified package. An invalid or absent exit signal stops startup. Under H10 and D-27 the cohort setting remains development-only even with a verified exit. The release flags and the protective retrieval switch have independent validators.
 
