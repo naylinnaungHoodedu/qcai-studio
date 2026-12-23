@@ -1,0 +1,238 @@
+"""Phase 12 stage evidence, including the real recorder, historical readers and PD-265 replay."""
+
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from fractions import Fraction
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+from app.services.rollout import rollback_freeze, stage_order
+from app.services.rollout.cohort import cohort_observation
+from app.services.rollout.stages import IMAGE_REGISTRY
+from scripts import deployment_record as writer, rollback_by_digest as planner, rollout_stage, synthetic_probe
+
+
+ROOT = Path(__file__).resolve().parents[3]
+SERVICE = "qcai-api"
+WEB = "qcai-frontend"
+REPO = "https://github.com/example/qcai-studio"
+SBOM = "sha256:" + "c" * 64
+START = datetime(2026, 1, 1, tzinfo=UTC)
+NOW = START + timedelta(days=10)
+SIDES = ("candidate", "incumbent")
+EARLY = ("shadow", "internal", "opt-in-cohort")
+
+
+@pytest.fixture(scope="module")
+def package():
+    return load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+
+
+def _stamp(value):
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _side(package, service, digit, percent):
+    revision = f"{service}-0000{digit}-abc"
+    commit = digit * 40
+    digest = "sha256:" + digit * 64
+    provenance = {"verification": "fields_verified", "binding": "bound", "signature": "not_verified_od3",
+                  "owner_exception": None, "refusal_reason": None, "digest": digest, "commit": commit,
+                  "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+                  "source": {"kind": "git", "uri": f"git+{REPO}.git", "commit": commit, "branch": "main"}}
+    health = {"status": "ok", "commit": commit}
+    ready = {"status": "ready", "commit": commit, "revision": revision}
+    if service == SERVICE:
+        health["tutor_submission_keys"] = "uuidv7"
+        ready.update(config_package_sha256=package.sha256, corpus_version="corpus-" + "e" * 16,
+                     config_package_version=package.package_version, asset_source="mount", governance_enforced=True,
+                     source_assets=14, source_assets_approved=14)
+    else:
+        gap = {"not_measured": "not_reported_by_service"}
+        ready.update(api_status="ready", config_package_sha256=gap, corpus_version=gap.copy())
+    return {"revision": revision, "commit": commit, "digest": digest, "percent": percent,
+            "provenance": provenance, "health": health, "ready": ready}
+
+
+def _example(package, name="canary", *, service=SERVICE, outcome="passed", reason="checks_passed", percent=None):
+    if percent is None:
+        percent = stage_order.STAGE_PERCENT[name] if outcome == "passed" else 0
+    slis = {}
+    for entry in package.operations.slo:
+        target = entry.objective["target"]
+        value = Fraction(target["numerator"], target["denominator"]) if isinstance(target, dict) else Fraction(target or 0)
+        slis[entry.id] = dict.fromkeys(SIDES, f"{value.numerator}/{value.denominator}")
+    stage = dict(service=service, environment="development", name=name, outcome=outcome, reason=reason,
+                 candidate=_side(package, service, "2", percent), incumbent=_side(package, service, "1", 100-percent),
+                 window={"since": _stamp(START), "until": _stamp(START + timedelta(days=1))},
+                 answer_requests=200, timely_answer_requests=200, slis=slis)
+    if name in EARLY:
+        for key in ("window", "answer_requests", "timely_answer_requests", "slis"):
+            stage[key] = {"not_measured": "no_split"}
+    if name == "opt-in-cohort":
+        stage["cohort"] = cohort_observation("development", "on", "opted-in")
+    return stage
+
+
+def _observation(stage, now=NOW):
+    rows = []
+    for key in SIDES:
+        side = stage[key]
+        rows.append({"revision": side["revision"], "percent": side["percent"], "latest_revision": False,
+                     "tag": "c-" + side["commit"][:12], "created_utc": _stamp(START) if side["percent"] else None,
+                     "image_digest": f"{IMAGE_REGISTRY}/{stage['service']}@{side['digest']}" if side["percent"] else None})
+    selected = stage["candidate" if stage["candidate"]["percent"] == 100 else "incumbent"]
+    service = stage["service"]
+    host = dict(pair.split("=") for pair in writer.DEFAULT_SERVICES)[service]
+    return dict(commit=selected["commit"], project=writer.DEFAULT_PROJECT, region=writer.DEFAULT_REGION,
+                backup_id="12345", recorded_utc=_stamp(now), sbom_digest=SBOM, sbom_ci_run="123",
+                public_url=host, run_url=f"https://{service}-abcdef-uc.a.run.app",
+                health=deepcopy(selected["health"]), ready=deepcopy(selected["ready"]), traffic=rows)
+
+
+def _build(package, stage, observed=None):
+    from app.services.rollout import records
+    return records.build_stage_record(stage, observed or _observation(stage), package=package.raw, repository=REPO)
+
+
+def _history(records, service=SERVICE):
+    stage = records[0]["services"][0]["stage"]
+    identity = {k: stage["candidate"][k] for k in ("revision", "commit", "digest")}
+    return stage_order.assess_stage_order(records, service=service, environment=stage["environment"], **identity)
+
+
+def test_real_deployment_history_retains_all_known_versions():
+    directory = ROOT / "deploy" / "records"
+    history = planner.load_records(directory)
+    assert {1, 2, 3} <= {planner.record_version(name, row) for name, row in history}
+    for name, row in history:
+        assert planner.record_version(name, row) in (1, 2, 3, 4)
+    for service, (latest, commit) in synthetic_probe.release_commits(directory).items():
+        scoped = planner.scoped_records(history, service, writer.DEFAULT_PROJECT, writer.DEFAULT_REGION)
+        (current, row), (previous, old) = planner.release_pair(scoped, service)
+        assert latest == current and commit == planner.service_commit(current, row, service)
+        assert previous != latest and planner.serving_digest(row, service) != planner.serving_digest(old, service)
+        assert rollback_freeze.assess_freeze(history, service)["frozen"] is False
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_stage_records_round_trip_through_order_and_freeze(package, service):
+    history = []
+    for i, name in enumerate(stage_order.STAGES):
+        stage = _example(package, name, service=service)
+        history.append(_build(package, stage, _observation(stage, NOW + timedelta(seconds=i))))
+        assert _history(history, service)["problems"] == []
+        assert rollback_freeze.assess_freeze(list(enumerate(history)), service)["frozen"] is False
+    assert _history(history, service)["recorded_passes"] == list(stage_order.STAGES)
+
+
+@pytest.mark.parametrize("days,count,timely,outcome,reason", [
+    (8, 200, 199, "rolled_back", "sample_deadline"),
+    (8, 200, 200, "passed", "checks_passed"),
+    (7, 199, 199, "rolled_back", "sample_deadline"),
+    (7 - 1/86400, 199, 199, "held", "evidence_missing"),
+    (1, 0, 0, "held", "evidence_missing"),
+    (1, 200, 200, "passed", "checks_passed"),
+])
+def test_exact_deadline(package, days, count, timely, outcome, reason):
+    stage = _example(package, outcome=outcome, reason=reason)
+    stage["window"]["until"] = _stamp(START + timedelta(days=days))
+    stage.update(answer_requests=count, timely_answer_requests=timely)
+    assert _build(package, stage)["ok"]
+    stage["reason"] = "operator_decision"
+    with pytest.raises(ValueError):
+        _build(package, stage)
+
+
+def test_measured_hold_and_rollback_precedence(package):
+    stage = _example(package)
+    stage["slis"]["escalation-share"]["candidate"] = "11/100"
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage.update(outcome="held", reason="operator_decision")
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage.update(reason="hold_sli_miss")
+    assert _build(package, stage)["ok"]
+    stage["slis"]["answer-rate"] = dict.fromkeys(SIDES, "0/1")
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage.update(reason="shared_ot_miss")
+    assert _build(package, stage)["ok"]
+    stage["slis"]["privacy-incidents"]["candidate"] = "1/1"
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage.update(reason="stop_the_line", outcome="rolled_back")
+    stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
+    assert _build(package, stage)["ok"]
+
+
+def test_two_rollbacks_survive_missing_candidate(package):
+    history = []
+    for attempt in range(2):
+        for name in (*EARLY, "canary"):
+            stage = _example(package, name)
+            if name == "canary":
+                stage.update(reason="smoke_failed", outcome="rolled_back")
+                stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
+                for field in ("health", "ready"):
+                    stage["candidate"][field] = {"not_measured": "unreachable"}
+                for field in ("window", "slis", "answer_requests", "timely_answer_requests"):
+                    stage[field] = {"not_measured": "not_established"}
+            history.append(_build(package, stage, _observation(stage, NOW + timedelta(seconds=len(history)))))
+    assert _history(history)["rolled_back_attempts"] == 2
+    assert rollback_freeze.assess_freeze(list(enumerate(history)), SERVICE)["frozen"]
+    assert not rollback_freeze.assess_freeze(list(enumerate(history)), WEB)["frozen"]
+
+
+def test_split_each_public_endpoint_can_answer_independently(package):
+    stage = _example(package)
+    for health in SIDES:
+        for ready in SIDES:
+            seen = _observation(stage)
+            seen.update(health=stage[health]["health"], ready=stage[ready]["ready"])
+            row = _build(package, stage, seen)
+            assert row["services"][0]["health"] == stage["incumbent"]["health"]
+            assert row["services"][0]["ready"] == stage["incumbent"]["ready"]
+    for key in ("health", "ready"):
+        seen = _observation(stage)
+        seen[key]["commit"] = "f" * 40
+        with pytest.raises(ValueError):
+            _build(package, stage, seen)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("answer_requests", True), ("timely_answer_requests", -1), ("answer_requests", 199),
+    ("timely_answer_requests", 199), ("timely_answer_requests", 201), ("answer_requests", 201),
+    ("window", {"since": "2026-01-01T00:00:00.000Z", "until": "2026-01-02T00:00:00Z"}),
+    ("window", {"not_measured": "not_established"}), ("reason", "cohort_held"),
+    ("slis", {}), ("outcome", "unknown"), ("environment", "text with spaces"),
+])
+def test_invalid_stage_evidence(package, key, value):
+    stage = _example(package)
+    stage[key] = value
+    with pytest.raises(ValueError):
+        _build(package, stage)
+
+
+def test_same_digest_requires_the_same_build_and_distinct_revisions(package):
+    stage = _example(package, "shadow")
+    other = stage["incumbent"]
+    stage["candidate"]["digest"] = other["digest"]
+    stage["candidate"]["provenance"]["digest"] = other["digest"]
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage["candidate"] = deepcopy(other)
+    stage["candidate"]["percent"] = 0
+    with pytest.raises(ValueError):
+        _build(package, stage)
+    stage["candidate"]["revision"] = stage["candidate"]["ready"]["revision"] = "qcai-api-00003-new"
+    seen = _observation(stage)
+    seen["traffic"][0]["tag"] += "-t1"
+    assert _build(package, stage, seen)["ok"]
