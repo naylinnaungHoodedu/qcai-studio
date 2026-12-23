@@ -44,6 +44,8 @@ def _history_check(evidence, args):
 
 def _check_records(args, parser):
     """PD-265: the independently supplied tree covers even non-redundant fields such as backup_id."""
+    from functools import cache
+
     from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
     from app.services.rollout.records import check_history
 
@@ -55,8 +57,17 @@ def _check_records(args, parser):
         if not isinstance(packet, dict) or set(packet) != {"record_files"}:
             raise OrderRefused("invalid record packet")
         history = committed_history(packet["record_files"], args.records_tree, datetime.now(timezone.utc))
-        package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
-        count = check_history(history, package=package.raw, repository=args.repository)
+
+        @cache
+        def package_for_major(major):
+            # Only the validated integer major can select a file. A new invocation rechecks the checkout.
+            path = DEFAULT_PACKAGE_PATH.parent / f"v{major}.json"
+            for file in (path, path.with_suffix(".json.sha256")):
+                if file.is_symlink() or file.is_junction() or not file.is_file():
+                    raise OrderRefused("comparison package unavailable")
+            return load_config_package(path, governed=True).raw
+
+        count = check_history(history, package_for_major=package_for_major, repository=args.repository)
         # A real freeze is a valid observation. Invalid clearance data, unlike a freeze, raises.
         for service in SERVICES:
             assess_freeze(history, service)

@@ -553,10 +553,11 @@ Supply the independently reviewed GitHub repository URL without a trailing slash
 python scripts/deployment_record.py --stage-input "$STAGE_FILE" --repository "$TRUSTED_REPOSITORY" --service qcai-api=https://api.qantumlearn.academy --project naylinnaung --region us-central1 --commit "$SERVING_COMMIT" --backup-id "$BACKUP_NUMBER" --sbom-digest "qcai-api=$SBOM_DIGEST" --sbom-ci-run "$SBOM_RUN" --write "$RECORD_DIRECTORY"
 ```
 
-For the frontend substitute `qcai-frontend=https://qantumlearn.academy` and `qcai-frontend=$SBOM_DIGEST`. The stage file supplies both results from the provenance gate. Omit `--provenance-result` on this path. Use the exact fields below. Leave out raw logs, request bodies, learner details, URLs with credentials and response fields outside this projection.
+For the frontend substitute `qcai-frontend=https://qantumlearn.academy` and `qcai-frontend=$SBOM_DIGEST`. The stage file supplies both results from the provenance gate. Omit `--provenance-result` on this path. Keep every referenced `v<n>.json` and its hash sidecar in the reviewed checkout permanently. Replay loads each record's package, refuses missing or changed files and requires the production comparison package to match the canary soak. Use the exact fields below. Leave out raw logs, request bodies, learner details, URLs with credentials and response fields outside this projection.
 
 | Field | Operator evidence |
 |---|---|
+| `comparison_package` | Required for both services, every stage and outcome, even if the candidate is unreachable. Use exactly `version` and `sha256` of the checkout default package. The latter is the 64-character lowercase canonical JSON digest. An available API candidate must report the same pair. |
 | `service`, `environment`, `name` | The selected service, one of `development`, `staging`, `preview`, `production`, and one of `shadow`, `internal`, `opt-in-cohort`, `canary`, `production`. |
 | `candidate`, `incumbent` | Each object has `revision`, 40-character `commit`, `digest` with its `sha256:` prefix, integer `percent`, the complete bound `provenance` object, `health` and `ready`. Use the tagged reads for that side. Identify the revision from the tag when the frontend does not report it. |
 | Each `health` | Keep `status` and `commit`. On the API include `tutor_submission_keys` (`uuidv7` or `replay-only`) and `claude_tutor` when reported. |

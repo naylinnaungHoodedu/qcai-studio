@@ -69,6 +69,7 @@ def _example(package, name="canary", *, service=SERVICE, outcome="passed", reaso
         value = Fraction(target["numerator"], target["denominator"]) if isinstance(target, dict) else Fraction(target or 0)
         slis[entry.id] = dict.fromkeys(SIDES, f"{value.numerator}/{value.denominator}")
     stage = dict(service=service, environment="development", name=name, outcome=outcome, reason=reason,
+                 comparison_package={"version": package.package_version, "sha256": package.sha256},
                  candidate=_side(package, service, "2", percent), incumbent=_side(package, service, "1", 100-percent),
                  window={"since": _stamp(START), "until": _stamp(START + timedelta(days=1))},
                  answer_requests=200, timely_answer_requests=200, slis=slis)
@@ -701,7 +702,7 @@ def test_a_new_attempt_after_rollback_needs_no_old_soak(package):
     rollback = _example(package, "canary", outcome="rolled_back", reason="operator_decision")
     rows.append(_build(package, rollback, _observation(rollback, NOW + timedelta(seconds=4))))
     assert _history(rows)["next_stage"] == "shadow"
-    assert records.check_history(list(enumerate(rows)), package=package.raw, repository=REPO) == 5
+    assert records.check_history(list(enumerate(rows)), package_for_major=lambda _: package.raw, repository=REPO) == 5
 
 
 def test_writer_rejects_failure_before_emitting_a_record(package, monkeypatch, tmp_path, capsys):
@@ -871,3 +872,126 @@ def test_operator_interfaces_document_the_exit_codes():
     for path in ("scripts/deployment_record.py", "scripts/rollout_stage.py",
                  "docs/architecture/phase12-implementation-spec.md", "infra/cloudrun/deployment.md"):
         assert rule in (ROOT / path).read_text(encoding="utf-8")
+
+
+def _package_file(folder, raw):
+    from app.core.config_package import canonical_sha256
+
+    path = folder / ("v" + raw["package_version"].split(".")[0] + ".json")
+    path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    path.with_suffix(".json.sha256").write_text(canonical_sha256(raw) + "\n", encoding="utf-8")
+    return load_config_package(path, governed=True)
+
+
+def _two_packages(tmp_path, monkeypatch, *, add_sli):
+    from app.core import config_package
+
+    original = load_config_package(config_package.PACKAGE_DIRECTORY / "v11.json", governed=True)
+    before = _package_file(tmp_path, original.raw)
+    raw = deepcopy(before.raw)
+    raw["package_version"] = "12.0.0"
+    if add_sli:
+        entries = raw["operations"]["slo"]["entries"]
+        entries.append(dict(entries[0], id="another-indicator"))
+    later = _package_file(tmp_path, raw)
+    monkeypatch.setattr(config_package, "DEFAULT_PACKAGE_PATH", later.path)
+    return before, later
+
+
+def test_writer_pins_the_checkout_package(package):
+    assert writer.STAGE_PACKAGE_PATH == DEFAULT_PACKAGE_PATH
+    assert writer._stage_package() == package.raw
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_each_stage_and_outcome_binds_the_comparison_package(package, service, tmp_path, monkeypatch, capsys):
+    from app.services.rollout import records
+
+    for name in stage_order.STAGES:
+        for outcome in ("passed", "rolled_back", "held"):
+            stage = _example(package, name, service=service, outcome=outcome,
+                             reason="checks_passed" if outcome == "passed" else "operator_decision")
+            if outcome == "held" and name == "production":
+                stage["candidate"]["percent"], stage["incumbent"]["percent"] = 10, 90
+            if outcome != "passed":
+                stage["candidate"]["health"] = stage["candidate"]["ready"] = {"not_measured": "unreachable"}
+            seen = _observation(stage)
+            good = _build(package, stage)
+            assert good["services"][0]["stage"]["comparison_package"] == {
+                "version": package.package_version, "sha256": package.sha256}
+            records.check_stage_record(good, package=package.raw, repository=REPO)
+            for key, bad in (("version", "99999.0.0"), ("version", "../private-marker"),
+                             ("sha256", "0" * 64), ("extra", "private-marker"), (None, None)):
+                changed = deepcopy(stage)
+                if key:
+                    changed["comparison_package"][key] = bad
+                else:
+                    del changed["comparison_package"]
+                _assert_rejected(changed, seen, package)
+                code, out, err, calls = _run_writer(tmp_path, monkeypatch, capsys, changed, seen)
+                assert code == 2 and not calls and not out and "private-marker" not in err
+                assert not (tmp_path / "records").exists()
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_history_uses_each_named_package_even_after_a_catalogue_change(service, tmp_path, monkeypatch, capsys):
+    before, later = _two_packages(tmp_path, monkeypatch, add_sli=True)
+    rows = _ladder(before, service)
+    for i, name in enumerate(stage_order.STAGES, len(rows)):
+        stage = _example(later, name, service=service)
+        stage["incumbent"] = _side(before, service, "2", stage["incumbent"]["percent"])
+        stage["candidate"] = _side(later, service, "3", stage["candidate"]["percent"])
+        rows.append(_build(later, stage, _observation(stage, NOW + timedelta(seconds=i))))
+    files = _packet(rows)
+    assert _cli_check(monkeypatch, capsys, files)["checked_stages"] == 10
+    for field, value in (("version", "997.0.0"), ("version", "../private-marker"), ("sha256", "0" * 64)):
+        changed = deepcopy(rows)
+        changed[0]["services"][0]["stage"]["comparison_package"][field] = value
+        assert _cli_check(monkeypatch, capsys, _packet(changed))["problems"]
+    # A different file with its own valid sidecar still cannot stand in for the original.
+    changed_package = deepcopy(before.raw)
+    changed_package["operations"]["slo"]["report_first_days"] += 1
+    _package_file(tmp_path, changed_package)
+    assert _cli_check(monkeypatch, capsys, files)["problems"]
+    before.path.unlink()
+    assert _cli_check(monkeypatch, capsys, files)["problems"]
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_promotion_cannot_borrow_a_soak_from_another_package(service, tmp_path, monkeypatch, capsys):
+    before, later = _two_packages(tmp_path, monkeypatch, add_sli=False)
+    rows = _ladder(before, service)
+    assert _cli_check(monkeypatch, capsys, _packet(rows))["checked_stages"] == 5
+    promotion = _example(later, "production", service=service)
+    promotion["incumbent"] = _side(before, service, "1", 0)
+    # The same SLI set, measurements and identities would otherwise make this promotion look valid.
+    assert promotion["slis"] == rows[-2]["services"][0]["stage"]["slis"]
+    rows[-1] = _build(later, promotion, _observation(promotion, NOW + timedelta(seconds=4)))
+    assert _cli_check(monkeypatch, capsys, _packet(rows))["problems"]
+
+
+def test_only_the_writer_default_can_judge_new_stages(tmp_path, monkeypatch, capsys):
+    before, later = _two_packages(tmp_path, monkeypatch, add_sli=False)
+    monkeypatch.setattr(writer, "STAGE_PACKAGE_PATH", later.path)
+    # A frontend has no package of its own on /ready. The stage pin is still mandatory.
+    stage = _example(before, service=WEB)
+    code, out, err, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 2 and not out and err and not calls
+    assert not (tmp_path / "records").exists()
+    stage = _example(later, service=WEB)
+    code, out, err, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 0 and calls and not err
+    assert json.loads(out)["services"][0]["stage"]["comparison_package"] == {
+        "version": later.package_version, "sha256": later.sha256}
+
+
+def test_replay_requires_a_governed_file_and_sidecar_for_each_pin(tmp_path, monkeypatch, capsys):
+    before, later = _two_packages(tmp_path, monkeypatch, add_sli=True)
+    files = _packet(_ladder(before))
+    sidecar = before.path.with_suffix(".json.sha256")
+    sidecar.write_text(later.sha256, encoding="utf-8")
+    refused = _cli_check(monkeypatch, capsys, files)
+    assert refused["problems"] == ["refused: invalid or inconsistent committed stage history"]
+    assert refused["checked_stages"] == 0
+    sidecar.unlink()
+    assert _cli_check(monkeypatch, capsys, files) == refused

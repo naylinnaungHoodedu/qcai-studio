@@ -16,7 +16,7 @@ SAMPLE_DEADLINE = timedelta(days=7)
 MINIMUM_ANSWER_REQUESTS = 200
 SIDES = ("candidate", "incumbent")
 STAGE_KEYS = frozenset({
-    "service", "name", "environment", "outcome", "reason", *SIDES,
+    "service", "name", "environment", "outcome", "reason", "comparison_package", *SIDES,
     "window", "slis", "answer_requests", "timely_answer_requests",
 })
 SIDE_KEYS = frozenset({"revision", "commit", "digest", "percent", "provenance", "health", "ready"})
@@ -216,6 +216,15 @@ def _check_cohort(stage):
              and (eligible or stage["outcome"] != "passed"), "contradictory opt-in evidence")
 
 
+def _comparison_major(stage):
+    _require(isinstance(stage, dict), "stage must be an object")
+    pin = stage.get("comparison_package")
+    _fields(pin, ("version", "sha256"))
+    _require(_matches(pin["version"], r"[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}")
+             and _matches(pin["sha256"], r"[0-9a-f]{64}"), "invalid comparison package")
+    return int(pin["version"].split(".", 1)[0])
+
+
 def validate_stage(stage, *, package, repository, recorded_utc):
     """Validate the operator's closed projection before reading a service or accepting its evidence."""
     _require(isinstance(stage, dict), "stage must be an object")
@@ -227,7 +236,10 @@ def validate_stage(stage, *, package, repository, recorded_utc):
     if name == "opt-in-cohort":
         _check_cohort(stage)
     recorded = _stamp(recorded_utc)
+    _comparison_major(stage)
     sha = sha256(json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    _require(stage["comparison_package"] == {"version": package["package_version"], "sha256": sha},
+             "comparison package differs from stage evidence")
     for key in SIDES:
         _validate_side(stage[key], service, repository, may_be_missing=key == "candidate" and outcome != "passed",
                        package_sha=sha if key == "candidate" else None)
@@ -345,7 +357,7 @@ def check_stage_record(record, *, package, repository):
         raise StageRefused("invalid deployment stage record") from None
 
 
-def check_history(history, *, package, repository):
+def check_history(history, *, package_for_major, repository):
     """Replay a verified Git snapshot. Ordinary records keep the existing release-reader semantics."""
     from app.services.rollout.stage_order import assess_stage_order
 
@@ -371,7 +383,9 @@ def check_history(history, *, package, repository):
                      "incomplete version-4 deployment")
         if not any("stage" in row for row in rows):
             continue
-        check_stage_record(record, package=package, repository=repository)
+        # The reader supplies the checkout's governed package, never a path or catalogue from the packet.
+        major = _comparison_major(rows[0].get("stage"))
+        check_stage_record(record, package=package_for_major(major), repository=repository)
         when = _stamp(record["recorded_utc"])
         _require(last_stamp is None or last_stamp < when, "ambiguous stage timestamp")
         last_stamp = when
@@ -387,7 +401,7 @@ def check_history(history, *, package, repository):
                                    revision=candidate["revision"], digest=candidate["digest"], commit=candidate["commit"])
         _require(not order["problems"], "invalid stage sequence")
         attempt = (*scope, candidate["revision"])
-        evidence = tuple(stage[k] for k in ("window", "answer_requests", "timely_answer_requests", "slis"))
+        evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
         if stage["outcome"] == "rolled_back":
             soaks.pop(attempt, None)
         elif stage["outcome"] == "passed":

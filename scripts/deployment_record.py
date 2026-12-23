@@ -74,6 +74,7 @@ DEFAULT_SERVICES = ("qcai-api=https://api.qantumlearn.academy", "qcai-frontend=h
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 DIGEST_PATTERN = re.compile(r".+@sha256:[0-9a-f]{64}")
 RECORD_VERSION = 4
+STAGE_PACKAGE_PATH = Path(__file__).resolve().parents[1] / "apps/api/app/config_package/v11.json"
 # The /ready fields a record keeps: versions and the AC-11-5 counts, never a URL, a count of learners or a ledger head.
 READY_VERSION_KEYS = (
     "status", "commit", "revision", "corpus_version", "config_package_version", "config_package_sha256",
@@ -434,7 +435,7 @@ SAMPLE_DEADLINE = timedelta(days=7)
 MINIMUM_ANSWER_REQUESTS = 200
 SIDES = ("candidate", "incumbent")
 STAGE_KEYS = frozenset({
-    "service", "name", "environment", "outcome", "reason", *SIDES,
+    "service", "name", "environment", "outcome", "reason", "comparison_package", *SIDES,
     "window", "slis", "answer_requests", "timely_answer_requests",
 })
 SIDE_KEYS = frozenset({"revision", "commit", "digest", "percent", "provenance", "health", "ready"})
@@ -634,6 +635,15 @@ def _check_cohort(stage):
              and (eligible or stage["outcome"] != "passed"), "contradictory opt-in evidence")
 
 
+def _comparison_major(stage):
+    _require(isinstance(stage, dict), "stage must be an object")
+    pin = stage.get("comparison_package")
+    _fields(pin, ("version", "sha256"))
+    _require(_matches(pin["version"], r"[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}")
+             and _matches(pin["sha256"], r"[0-9a-f]{64}"), "invalid comparison package")
+    return int(pin["version"].split(".", 1)[0])
+
+
 def validate_stage(stage, *, package, repository, recorded_utc):
     """Validate the operator's closed projection before reading a service or accepting its evidence."""
     _require(isinstance(stage, dict), "stage must be an object")
@@ -645,7 +655,10 @@ def validate_stage(stage, *, package, repository, recorded_utc):
     if name == "opt-in-cohort":
         _check_cohort(stage)
     recorded = _stamp(recorded_utc)
+    _comparison_major(stage)
     sha = sha256(json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    _require(stage["comparison_package"] == {"version": package["package_version"], "sha256": sha},
+             "comparison package differs from stage evidence")
     for key in SIDES:
         _validate_side(stage[key], service, repository, may_be_missing=key == "candidate" and outcome != "passed",
                        package_sha=sha if key == "candidate" else None)
@@ -775,7 +788,7 @@ def _unique_stage_fields(pairs):
 
 def _stage_package():
     # Read the same canonical bytes as the application's governed package loader. No new network read.
-    path = Path(__file__).resolve().parents[1] / "apps/api/app/config_package/v11.json"
+    path = STAGE_PACKAGE_PATH
     package = json.loads(path.read_bytes(), object_pairs_hook=_unique_stage_fields)
     actual = sha256(json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     _require(actual == path.with_suffix(".json.sha256").read_text(encoding="utf-8").strip(), "stage package mismatch")
