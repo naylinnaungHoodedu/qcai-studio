@@ -7543,7 +7543,16 @@
       "HEALTH": "abf722324c72d8180ab376664616614df74a9de2a0d631b87edfbeead90963ac",
       "observed_side": "ad34910d1edf96f7fbe6ed1c37fd3e3ec20fee57f930f6ad418db4e8c9644057",
       "OLD": "e2d9f75eb2695eba1ca797f0e0eddcd79825e5507797166f3b8fdb8691993fd6",
-      "test_production_shape": "ebfe6b4070f30434d7fc3aadd39e5b2fbf8aaadbc6d422ba6112acc4a07e08a5"
+      "test_production_shape": "ebfe6b4070f30434d7fc3aadd39e5b2fbf8aaadbc6d422ba6112acc4a07e08a5",
+      "capture_window": "c8047b4d05ee903965a19fde32a4f3525619336b6485385ddb1bae91a7ec02d7",
+      "test_promotion_citing_the_canary_does_not_open_a_second_window": "10dafe4f5a91249dc57d09d59dd8650a58d9d81a75dfd78b3e746c86b3cf51df",
+      "snapshot": "db4fa8fe78b4978dab1472dec3ee1f14f21af32deb21bba8170b8f47add89970",
+      "test_a_zero_observation_invalidates_a_pass_across_it": "b93b07f4c17e311eabbf061d08fafbeb2cfffc59f84f50529b83e9c3b3474bbc",
+      "test_an_unknown_share_or_another_scope_is_not_a_zero": "6dd1fca73ee79b16b3cf09edb400fd960f069755844b508fa6a5690404d7443b",
+      "test_an_undated_miss_cannot_be_overruled_with_an_older_pass": "b9a89d72a8bf230282d8e5e06f4b0516a0ebf4d853c171cb46b49d6a2a83d688",
+      "test_zero_after_the_soak_allows_a_hold_and_rollback_to_cite_it": "d192bf8e907418c85739551a9e26349ac0cd6863cca237dc047423998dbd8a19",
+      "test_pause_or_rollback_must_end_before_containment": "4045eaf66fa4c820756a004a473ef632472c750f57d047c47620defb0588e94d",
+      "test_production_replacement_soak_must_follow_last_zero": "f26eaa61fbd6439c2cff25cc56b827b67ee8535924d0373deadd21570457909d"
     }
   },
   "removed_on_main": [],

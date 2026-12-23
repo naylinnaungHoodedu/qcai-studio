@@ -732,3 +732,130 @@ def test_production_shape(package, tmp_path, monkeypatch, capsys, name, outcome,
     records.check_stage_record(written, package=package.raw, repository=repository)
     assert written["commit"] == serving["commit"] and written["ok"] is True and written["problems"] == []
     assert [row["revision"] for row in written["services"][0]["traffic"]] == [new[0], OLD[0]]
+
+
+def capture_window(package, service, step, when, since, until, outcome="passed", reason="checks_passed",
+                   share=None, unknown_window=False):
+    stage = _example(package, step, service=service, outcome=outcome, reason=reason, percent=share)
+    stage["window"] = {"since": _stamp(START + timedelta(hours=since)),
+                       "until": _stamp(START + timedelta(hours=until))}
+    if reason == "evidence_missing" and until - since >= 24:
+        stage["answer_requests"] = stage["timely_answer_requests"] = 3
+    if reason == "shared_ot_miss":
+        stage["slis"]["api-availability"] = dict.fromkeys(SIDES, "0/1")
+    elif reason == "hold_sli_miss":
+        stage["slis"]["escalation-share"]["candidate"] = "11/100"
+    if unknown_window:
+        for field in ("window", "answer_requests", "timely_answer_requests"):
+            stage[field] = dict(GAP["not_established"])
+    return accept(package, stage, _observation(stage, START + timedelta(hours=when)))
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("reason", ["operator_decision", "evidence_missing"])
+@pytest.mark.parametrize("start", [1, 26])
+def test_promotion_citing_the_canary_does_not_open_a_second_window(package, service, reason, start):
+    head = _ladder(package, service)[:3]
+    passed = capture_window(package, service, "canary", 26, 1, 25)
+    pause = capture_window(package, service, "production", 53, start, 52, "held", reason, 10)
+    promote = capture_window(package, service, "production", 54, 1, 25)
+    assert t._recheck(package, [*head, passed, pause, promote]) == 6
+    # The pause must not let an operator choose different evidence at promotion.
+    altered = capture_window(package, service, "production", 78, 53, 77)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*head, passed, pause, altered])
+
+
+def snapshot(package, service, hour, kind):
+    stage = _example(package, "shadow", service=service)
+    stage["candidate"] = _side(package, service, "3", 0)
+    row = accept(package, stage, _observation(stage, START + timedelta(hours=hour)))
+    entry = row["services"][0]
+    if kind in ("another_stage", "other_environment"):
+        if kind == "other_environment":
+            entry["stage"]["environment"] = "preview"
+    else:
+        del entry["stage"]
+        row["kind"] = "refused_attempt" if kind == "refusal" else "deployment"
+        if kind == "partial":
+            entry["traffic"][1]["image_digest"] = None
+        if kind == "unread":
+            entry["traffic"][1]["percent"] = 99
+    return row
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("kind", ["ordinary", "refusal", "another_stage", "partial"])
+def test_a_zero_observation_invalidates_a_pass_across_it(package, service, kind):
+    rows = [*_ladder(package, service)[:3], snapshot(package, service, 20, kind)]
+    stale = capture_window(package, service, "canary", 46, 1, 25)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*rows, stale])
+    good = capture_window(package, service, "canary", 46, 20, 45)
+    assert t._recheck(package, [*rows, good]) == 4 + int(kind == "another_stage")
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_an_unknown_share_or_another_scope_is_not_a_zero(package, service):
+    rows = _ladder(package, service)[:3]
+    passed = capture_window(package, service, "canary", 46, 1, 25)
+    for kind in ("unread", "other_environment"):
+        assert t._recheck(package, [*rows, snapshot(package, service, 20, kind), passed]) >= 4
+    other = WEB if service == SERVICE else SERVICE
+    assert t._recheck(package, [*rows, snapshot(package, other, 20, "ordinary"), passed]) == 4
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("reason", ["hold_sli_miss", "shared_ot_miss"])
+@pytest.mark.parametrize("step", ["canary", "production"])
+def test_an_undated_miss_cannot_be_overruled_with_an_older_pass(package, service, reason, step):
+    rows = _ladder(package, service)[:3]
+    if step == "production":
+        rows.append(capture_window(package, service, "canary", 26, 1, 25))
+    rows.append(capture_window(package, service, step, 49, 1, 25, "held", reason, 10, unknown_window=True))
+    stale = capture_window(package, service, step, 80, 1, 25)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*rows, stale])
+    if step == "canary":
+        extended = capture_window(package, service, step, 80, 1, 49)
+        assert t._recheck(package, [*rows, extended]) == len(rows) + 1
+    later = capture_window(package, service, step, 80, 50, 75)
+    assert t._recheck(package, [*rows, later]) == len(rows) + 1
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_zero_after_the_soak_allows_a_hold_and_rollback_to_cite_it(package, service):
+    head = _ladder(package, service)[:3]
+    held = capture_window(package, service, "canary", 14, 1, 13, "held", "evidence_missing", 0)
+    for reason in ("operator_decision", "smoke_failed"):
+        back = capture_window(package, service, "canary", 15, 1, 13, "rolled_back", reason, 0)
+        assert t._recheck(package, [*head, held, back]) == 5
+        crossing = capture_window(package, service, "canary", 16, 1, 15, "rolled_back", reason, 0)
+        with pytest.raises(records.StageRefused):
+            t._recheck(package, [*head, held, crossing])
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("outcome", ["rolled_back", "held"])
+def test_pause_or_rollback_must_end_before_containment(package, service, outcome):
+    head = _ladder(package, service)[:3]
+    latest = snapshot(package, service, 26, "ordinary")
+    allowed = capture_window(package, service, "canary", 28, 1, 26, outcome, "operator_decision", 0)
+    assert t._recheck(package, [*head, latest, allowed]) == 4
+    # Even when another zero occurs after the window, the earlier zero in it must still count.
+    blocked = capture_window(package, service, "canary", 29, 1, 27, outcome, "operator_decision", 0)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*head, latest, snapshot(package, service, 28, "refusal"), blocked])
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_production_replacement_soak_must_follow_last_zero(package, service):
+    rows = _ladder(package, service)[:3]
+    rows.append(capture_window(package, service, "canary", 26, 1, 25))
+    rows.append(capture_window(package, service, "production", 52, 26, 52, "held", "hold_sli_miss", 10))
+    rows.append(snapshot(package, service, 53, "refusal"))
+    bad = capture_window(package, service, "production", 80, 52, 77)
+    with pytest.raises(records.StageRefused):
+        t._recheck(package, [*rows, bad])
+    good = capture_window(package, service, "production", 80, 53, 77)
+    assert t._recheck(package, [*rows, good]) == 6

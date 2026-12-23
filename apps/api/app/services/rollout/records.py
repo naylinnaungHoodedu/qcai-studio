@@ -395,22 +395,86 @@ def _remember_release(known, side):
                 _require(known.setdefault(field, value) == value, "revision changed a measured property")
 
 
-def _remember_window(stage, attempt, when, zero_at, windows):
-    window = stage["window"]
-    if "since" in window:
+def _observe_traffic(record, attempts):
+    """A named route of any record can establish a zero, including a refusal. Unknown shares cannot."""
+    from app.services.rollout.stage_order import _record_time, observed_shares
+
+    if not attempts:
+        return
+    for entry in record["services"]:
+        service = entry.get("service")
+        environment = entry["stage"]["environment"] if "stage" in entry else None
+        for (target, scope, revision), state in attempts.items():
+            if target != service or (environment is not None and scope != environment):
+                continue
+            shares = observed_shares(entry, service)
+            if shares is not None and revision not in shares:
+                state.zeroes.append(_record_time(record["recorded_utc"]))
+
+
+class _Attempt:
+    """One candidate in one service and environment. Its windows survive restaging."""
+
+    def __init__(self):
+        self.previous = None
+        self.shadow = None
+        self.reset()
+
+    def reset(self):
+        self.zeroes = []
+        self.canary = None
+        self.canary_miss = None
+        self.production_miss = None
+
+    def measure(self, stage):
+        window = stage["window"]
+        if "since" not in window:
+            return
         start, end = _stamp(window["since"]), _stamp(window["until"])
-        _require(attempt not in zero_at or start >= zero_at[attempt], "soak predates the last zero share")
+        if stage["outcome"] == "passed":
+            _require(not self.zeroes or start >= self.zeroes[-1], "soak predates the last zero share")
+            if stage["name"] == "canary" and self.canary_miss is not None:
+                _require(end >= self.canary_miss, "soak ends before a measured canary miss")
+        else:
+            _require(self.shadow is not None and start >= self.shadow, "soak predates this attempt")
+            _require(not any(start <= when < end for when in self.zeroes), "soak includes a zero share")
         values = tuple(stage[k] for k in ("answer_requests", "timely_answer_requests", "slis"))
-        if attempt in windows:
-            earlier, until, measured = windows[attempt]
+        if self.previous is not None:
+            earlier, until, measured = self.previous
             if start == earlier:
                 _require(end > until or (end == until and values == measured),
                          "soak shortened or judged differently")
             else:
                 _require(start >= until, "overlapping soak windows")
-        windows[attempt] = start, end, values
-    if stage["candidate"]["percent"] == 0:
-        zero_at[attempt] = when
+        self.previous = start, end, values
+
+    def observe(self, stage, when):
+        name, outcome = stage["name"], stage["outcome"]
+        if name == "shadow":
+            self.reset()
+            self.shadow = when
+        evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
+        if name == "production" and outcome == "passed" and self.production_miss is None:
+            # An ordinary pause may have a longer window. Citing the original pass is not a new measurement.
+            _require(self.canary == evidence, "promotion differs from the recorded canary soak")
+            return
+        self.measure(stage)
+        if outcome == "rolled_back":
+            self.reset()
+        elif outcome == "held" and stage["reason"] in ("shared_ot_miss", "hold_sli_miss"):
+            until = stage["window"].get("until")
+            if name == "production":
+                boundary = _stamp(until) if until else when
+                self.production_miss = max(self.production_miss or boundary, boundary)
+            elif name == "canary" and not until:
+                self.canary_miss = when
+        elif outcome == "passed":
+            if name == "canary":
+                self.canary = evidence
+            elif name == "production":
+                _require(self.canary is not None and self.canary[0] == stage["comparison_package"]
+                         and _stamp(stage["window"]["since"]) >= self.production_miss,
+                         "promotion needs a new clean soak after the hold")
 
 
 def check_history(history, *, package_for_major, repository):
@@ -419,8 +483,7 @@ def check_history(history, *, package_for_major, repository):
 
     _require(_matches(repository, r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio"), "invalid release repository")
     stages = 0
-    identities, soaks, last_stamp = {}, {}, None
-    zero_at, windows, held_until = {}, {}, {}
+    identities, attempts, last_stamp = {}, {}, None
     deployments = []
     for _, record in history:
         if record.get("kind") == "canary_freeze_clearance":
@@ -439,6 +502,7 @@ def check_history(history, *, package_for_major, repository):
                      and {"commit", "kind", "ok", "problems"} <= record.keys() and rows,
                      "incomplete version-4 deployment")
         if not any("stage" in row for row in rows):
+            _observe_traffic(record, attempts)
             continue
         # The reader supplies the checkout's governed package, never a path or catalogue from the packet.
         major = _comparison_major(rows[0].get("stage"))
@@ -456,25 +520,10 @@ def check_history(history, *, package_for_major, repository):
                                    revision=candidate["revision"], digest=candidate["digest"], commit=candidate["commit"])
         _require(not order["problems"], "invalid stage sequence")
         attempt = (*scope, candidate["revision"])
-        _remember_window(stage, attempt, when, zero_at, windows)
-        evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
-        if stage["outcome"] == "rolled_back" or stage["name"] == "shadow":  # a new attempt keeps no soak and no hold
-            soaks.pop(attempt, None)
-            held_until.pop(attempt, None)
-        elif (stage["name"] == "production" and stage["outcome"] == "held"
-              and stage["reason"] in ("shared_ot_miss", "hold_sli_miss")):
-            # A confirmed miss invalidates the old pass. With no window end, use the observation itself.
-            boundary = _stamp(stage["window"]["until"]) if "until" in stage["window"] else when
-            held_until[attempt] = max(held_until.get(attempt, boundary), boundary)
-        elif stage["outcome"] == "passed":
-            if stage["name"] == "canary":
-                soaks[attempt] = evidence
-            elif stage["name"] == "production":
-                if attempt in held_until:
-                    _require(attempt in soaks and soaks[attempt][0] == stage["comparison_package"]
-                             and _stamp(stage["window"]["since"]) >= held_until[attempt],
-                             "promotion needs a new clean soak after the hold")
-                else:
-                    _require(soaks.get(attempt) == evidence, "promotion differs from the recorded canary soak")
+        if attempt not in attempts:
+            attempts[attempt] = _Attempt()
+        attempts[attempt].observe(stage, when)
+        # The current traffic snapshot follows its own half-open measurement window.
+        _observe_traffic(record, attempts)
         stages += 1
     return stages
