@@ -458,6 +458,9 @@
     },
     "test_supply_chain_pins.py": {
       "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
+    },
+    "test_tutor_warmup.py": {
+      "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc"
     }
   }
 }

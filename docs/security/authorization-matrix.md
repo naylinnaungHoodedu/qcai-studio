@@ -111,4 +111,5 @@ that each policy matches the route's real dependencies, and that this file is cu
 | DELETE | `/projects/submissions/{submission_id}` | `principal` | `owner` |  |
 | POST | `/support/requests` | `public` | `none` | Rate-limited. |
 | GET | `/health` | `public` | `none` |  |
+| GET | `/startup` | `public` | `none` | Cloud Run's startup probe: started or starting, never why. |
 | GET | `/ready` | `public` | `none` |  |

@@ -32,7 +32,8 @@ DENYLIST = frozenset(
 
 # event -> the fields a line with that event may carry besides "event" itself.
 EVENTS: dict[str, frozenset[str]] = {
-    # HTTP: one line per response (the route template; never the raw path, query or request id); the error handlers.
+    # HTTP: one line per response, the startup probe's 503 left out (the route template; never the raw path, query or
+    # request id); the error handlers.
     "http.request": frozenset({"latency_ms", "method", "route", "status"}),
     "http.unhandled_error": frozenset({"method", "request_id", "route"}),
     # /ready: a failed database or ledger-head read (the probe still answers; the line says which read failed).
@@ -133,7 +134,8 @@ EVENTS: dict[str, frozenset[str]] = {
     "claude_tutor.failed": frozenset({"reason", "error"}),
     # The start-up preparation (gateway/tutor_warmup.py): whether every step ran (ready, incomplete or failed), durations
     # and a failure's class only.
-    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms", "status"}),
+    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_cpu_ms", "import_ms", "index_ms", "latency_ms",
+        "status"}),
     # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
     "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),

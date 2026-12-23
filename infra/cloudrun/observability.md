@@ -16,6 +16,7 @@ Before this change the API configured no logging: INFO records were dropped, and
 | Each recorded security event (`logger` `qcai.security`) | `event_type`, `outcome`, `actor_role`, `seq`, `hash`, `details`. **No subject or source digest**, so no identifier of any kind. | INFO for `success`, WARNING otherwise |
 | A security event that could not be written to the database | `event_type`, `outcome`, `recorded: false`, plus the traceback in `message` | ERROR |
 | API start-up, once per instance (`qcai.api`) | `event: "startup"`, `environment`, `governance_enforced`, `corpus_version`, `commit` | INFO |
+| The grounded Claude tutor's preparation, once per instance that runs it (`qcai.gateway`; `deployment.md`, "The startup probe") | `event: "claude_tutor.warmup"`, `status` (`ready`, `incomplete` or `failed`), `latency_ms`, `import_ms`, `import_cpu_ms`, `client_ms`, `index_ms`, and `error` (a class name) after a failure. `import_cpu_ms` far below `import_ms` means that the import waited for CPU or for file reads | INFO |
 | Retention job (`qcai.worker`) | `job: "retention"`, `status`, `deleted`, `duration_ms` | INFO, or ERROR with the traceback |
 | Security-log verify job (`qcai.worker`) | `job: "security_log"`, `status`, `events`, `first_seq`, `last_seq`, `head_hash`, `problems`, `duration_ms` | INFO, or ERROR when broken |
 
@@ -299,7 +300,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Field or event | Meaning |
 |---|---|
 | `versions` | On every JSON line of the API, its workers and jobs: `commit`, `cloud_run_revision` (from `K_REVISION`), `schema_revision` (the Alembic revision the code expects), `config_package_version`, `config_package_sha256` and `corpus_version`. Set once at start-up; a field start-up cannot read is null. Filter one release with `jsonPayload.versions.commit` or `jsonPayload.versions.cloud_run_revision` |
-| `http.request` | One INFO line per response, the middleware's refusals included: `method`, `route` (the route template, or `unmatched`), `status` and `latency_ms`. It holds no raw path, query string, client address or request id. The SLO metrics and `slo_report.py` read it |
+| `http.request` | One INFO line per response, the middleware's refusals included and the startup probe's 503 (`/startup` while a new instance prepares) left out: `method`, `route` (the route template, or `unmatched`), `status` and `latency_ms`. It holds no raw path, query string, client address or request id. The SLO metrics and `slo_report.py` read it |
 | `db.schema.web_vitals_deduplicated` | Start-up's one-time de-duplication of `public_web_vitals` before its `metric_id` index becomes unique (`deployment.md`, the slice 11-A section): `deleted`, the number of later rows of a repeated metric id removed (at least 1). Logged only when a row was deleted: no line when no metric id repeated, so the step itself is confirmed by the unique index (`deployment.md`) |
 | `/ready` `revision` | The Cloud Run revision (`K_REVISION`), or null |
 | `/ready` `source_assets_approved` | The number of the application's source assets an approved, bound, public-plane manifest item lists. The synthetic probe requires it to equal `source_assets` (0 == 0 while no asset is approved, D-31) |

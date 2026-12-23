@@ -196,6 +196,7 @@ ROUTE_POLICIES: dict[tuple[str, str], RoutePolicy] = {
     # Support and operations
     ("POST", "/support/requests"): _p(PUBLIC, NONE, "Rate-limited."),
     ("GET", "/health"): _p(PUBLIC),
+    ("GET", "/startup"): _p(PUBLIC, NONE, "Cloud Run's startup probe: started or starting, never why."),
     ("GET", "/ready"): _p(PUBLIC),
 }
 

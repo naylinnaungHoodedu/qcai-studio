@@ -57,6 +57,7 @@ LOGGER = logging.getLogger("qcai.api")
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
 # One line per HTTP response (design E18): its own logger, so a test of another logger's lines never counts it.
 HTTP_LOGGER = logging.getLogger("qcai.http")
+STARTUP_PROBE_PATH = "/startup"
 # Design E18: an inbound X-Request-ID is kept only in this form; anything else (10 kB of text, a path, an address)
 # is replaced by a fresh id, so a client cannot put an arbitrary value into the response or a log line.
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -610,6 +611,8 @@ async def log_http_request(request: Request, call_next):
     # Design E18: one line per response, outermost, so a refusal by the middleware above is counted too. The route
     # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
     # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
+    # The startup probe's "not yet" has no line: it is no failed request, and one a second at each cold start would spend
+    # the availability objective, which counts every 5xx line, and stop a staged release.
     started = time.perf_counter()
     # P2-12-D-18: when the API received the request, for a tutor turn's Claude deadline (claude_tutor.turn_clock).
     request.state.monotonic_started = time.monotonic()
@@ -619,11 +622,13 @@ async def log_http_request(request: Request, call_next):
         status = response.status_code
         return response
     finally:
-        HTTP_LOGGER.info(
-            "HTTP request",
-            extra={FIELDS: {"event": "http.request", "method": request.method, "route": route_template(request, ROUTE_INDEX),
-                            "status": status, "latency_ms": round((time.perf_counter() - started) * 1000, 3)}},
-        )
+        route = route_template(request, ROUTE_INDEX)
+        if (route, status) != (STARTUP_PROBE_PATH, 503):
+            HTTP_LOGGER.info(
+                "HTTP request",
+                extra={FIELDS: {"event": "http.request", "method": request.method, "route": route,
+                                "status": status, "latency_ms": round((time.perf_counter() - started) * 1000, 3)}},
+            )
 
 
 @app.exception_handler(RequestValidationError)
@@ -1084,6 +1089,15 @@ def _asset_store_sli(registry) -> dict:
         verify = "none"
     return {"mode": settings.asset_source, "verify": verify, "approved": len(names), "present": present,
             "missing": len(names) - len(withdrawn) - present, **hashes, "withdrawn": len(withdrawn)}
+
+
+@app.get(STARTUP_PROBE_PATH)
+async def startup_probe():
+    # For Cloud Run's startup probe (infra/cloudrun/deployment.md, "The startup probe"): 503 while this instance still
+    # prepares its tutor, so that it keeps its start-up CPU. It reads one flag, starts nothing and names no reason.
+    if tutor_warmup.holds_probe():
+        return JSONResponse(status_code=503, content={"status": "starting"})
+    return {"status": "started"}
 
 
 @app.get("/ready")
