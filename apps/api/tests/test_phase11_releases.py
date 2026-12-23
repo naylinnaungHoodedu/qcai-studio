@@ -11,11 +11,13 @@ unpinned outside paths, and writes the CycloneDX SBOM, the unsigned in-toto stat
 
 from __future__ import annotations
 
+import bz2
 import gzip
 import hashlib
 import importlib.util
 import io
 import json
+import lzma
 import re
 from pathlib import Path
 import subprocess
@@ -525,6 +527,49 @@ def test_an_image_tar_or_layer_whose_headers_stop_before_its_end_exits_2(tmp_pat
                                                               blob: cut})
     report = scanner.run(_args(image_tar=[str(unterminated)]))
     assert report["scans"][0]["media_paths"] == ["app/lecture.mp4"] and report["scans"][0]["files"] == 3
+
+
+def _compressed_images(tmp_path: Path, data: bytes) -> list[Path]:
+    """The same compressed filesystem tar as the one layer of a `docker save` archive and as a flat image."""
+    blob = "blobs/sha256/" + "5" * 64
+    manifest = json.dumps([{"Config": "config.json", "Layers": [blob]}]).encode()
+    flat = tmp_path / "flat.tar"
+    flat.write_bytes(data)
+    return [_outer_tar(tmp_path / "saved.tar", {"manifest.json": manifest, "config.json": b"{}", blob: data}), flat]
+
+
+@pytest.mark.parametrize("streams", [1, 2])
+def test_a_gzip_image_or_layer_is_read_to_its_last_checksum(tmp_path, capsys, streams):
+    # The checksum stands after the last compressed block, so every member of a damaged one-stream tar is read before it:
+    # only a read to the end of the decoded data finds it wrong. The second of two streams holds the second file.
+    layer = _tar_bytes([("app/r1", b"x = 1\n"), ("app/r2", b"y = 2\n")])[:3072]  # two files, and only the two end blocks
+    good = gzip.compress(layer) if streams == 1 else gzip.compress(layer[:1024]) + gzip.compress(layer[1024:])
+    wrong = good[:-8] + bytes(byte ^ 0xFF for byte in good[-8:-4]) + good[-4:]
+    for image in _compressed_images(tmp_path, good):
+        report = scanner.run(_args(image_tar=[str(image)]))
+        assert [scan["files"] for scan in report["scans"]] == [2], image.name
+        assert scanner.main(["--image-tar", str(image)]) == 0, image.name
+    capsys.readouterr()
+    for image in _compressed_images(tmp_path, wrong):
+        assert scanner.main(["--image-tar", str(image)]) == 2, image.name
+        err = capsys.readouterr().err
+        assert "boundary scan error: an input cannot be read (" in err and "Traceback" not in err, image.name
+
+
+@pytest.mark.parametrize("compress, checksum", [(bz2.compress, slice(-4, -2)), (lzma.compress, slice(-12, -8))], ids=["bzip2", "xz"])
+def test_an_image_or_layer_with_another_compression_exits_2(tmp_path, capsys, compress, checksum):
+    # Python reads a bzip2 or xz file whose second stream is damaged as if it ended after the first: the second file is
+    # gone without an error. So these forms are refused, an intact one too.
+    layer = _tar_bytes([("app/r1", b"x = 1\n"), ("app/r2", b"y = 2\n")])[:3072]  # two files, and only the two end blocks
+    first, second = compress(layer[:1024]), bytearray(compress(layer[1024:]))
+    second[checksum] = bytes(byte ^ 0xFF for byte in second[checksum])
+    with tarfile.open(fileobj=io.BytesIO(first + bytes(second))) as archive:
+        assert archive.getnames() == ["app/r1"]
+    for data in (compress(layer), first + compress(layer[1024:]), first + bytes(second)):
+        for image in _compressed_images(tmp_path, data):
+            assert scanner.main(["--image-tar", str(image)]) == 2, image.name
+            err = capsys.readouterr().err
+            assert "boundary scan error: an input cannot be read (" in err and "Traceback" not in err, image.name
 
 
 def test_third_party_media_passes_only_at_its_exact_path_with_its_hash(tmp_path, monkeypatch):

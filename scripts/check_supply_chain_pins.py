@@ -144,6 +144,8 @@ CONTAINER_LINES: tuple[tuple[str, str], ...] = (
     (".github/workflows/ci.yml", "- run: python scripts/scan_boundary.py --repo --docker-context apps/api/Dockerfile:. --docker-context apps/frontend/Dockerfile:apps/frontend --report boundary-scan.json"),
     (".github/workflows/ci.yml", "- run: docker build -f apps/api/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-api-scan:ci ."),
     (".github/workflows/ci.yml", "- run: docker save qcai-api-scan:ci -o api-image.tar"),
+    (".github/workflows/ci.yml", "- run: docker build -f apps/frontend/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-frontend-scan:ci apps/frontend"),
+    (".github/workflows/ci.yml", "- run: docker save qcai-frontend-scan:ci -o frontend-image.tar"),
     (".github/workflows/ci.yml", r'''printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -v /tmp:/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16@sha256:<digest> %s "$@"\n' "$tool" > "$RUNNER_TEMP/pg16bin/$tool"'''),
     ("infra/cloudbuild/api-image.yaml", "- apps/api/Dockerfile"),
     ("infra/cloudbuild/api-image.yaml", "- us-central1-docker.pkg.dev/$PROJECT_ID/qcai-repo/qcai-api:${_GIT_SHA}"),

@@ -1984,7 +1984,7 @@ def test_the_reviewed_container_lines_are_exactly_the_lines_in_use(_reviewed_fix
         used |= {(name, re.sub(r"@sha256:[0-9a-f]{64}", "@sha256:<digest>", line))
                  for _number, line, reviewed in checker.container_lines(name, text, set()) if reviewed}
     real = [entry for entry in checker.CONTAINER_LINES if entry not in _reviewed_fixture_lines]
-    assert used == set(real) and len(real) == 8
+    assert used == set(real) and len(real) == 10
     for _name, line in real:
         assert not re.search(r"docker (?:run|pull|create)", line) or "@sha256:<digest>" in line, line
 

@@ -438,12 +438,20 @@
     "test_phase11_operations_docs.py": {
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72"
     },
+    "test_phase11_releases.py": {
+      "_compressed_images": null,
+      "test_a_gzip_image_or_layer_is_read_to_its_last_checksum": null,
+      "test_an_image_or_layer_with_another_compression_exits_2": null
+    },
     "test_phase11_supply_chain_docs.py": {
       "test_deployment_md_settings_only_revision_agrees_with_the_scripts": null,
       "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52"
     },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
+    },
+    "test_supply_chain_pins.py": {
+      "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
     }
   }
 }
