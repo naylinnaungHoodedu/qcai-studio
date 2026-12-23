@@ -458,7 +458,7 @@ def check_history(history, *, package_for_major, repository):
         attempt = (*scope, candidate["revision"])
         _remember_window(stage, attempt, when, zero_at, windows)
         evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
-        if stage["outcome"] == "rolled_back":
+        if stage["outcome"] == "rolled_back" or stage["name"] == "shadow":  # a new attempt keeps no soak and no hold
             soaks.pop(attempt, None)
             held_until.pop(attempt, None)
         elif (stage["name"] == "production" and stage["outcome"] == "held"

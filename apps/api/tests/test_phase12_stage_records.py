@@ -1362,3 +1362,167 @@ def test_timestamps_require_one_spelling_even_with_a_permissive_runtime(package,
             with pytest.raises(impl.StageRefused):
                 impl._stamp(stamp)
         assert impl._stamp("2026-01-01T00:00:00Z") == START
+
+
+def _reader_packet(rows):
+    files = {}
+    for record in rows:
+        stem = record["recorded_utc"].replace(":", "")
+        if not any("stage" in entry for entry in record["services"]):
+            stem += "_000000_0000"
+        files[stem + ".json"] = json.dumps(record, sort_keys=True) + "\n"
+    assert len(files) == len(rows)
+    return files
+
+
+@pytest.fixture
+def capture_stage(package, tmp_path, monkeypatch, capsys):
+    def write(service, name, hour, *, new="2", old="1", outcome="passed", ordinary=None, start=1, settings=False):
+        reason = "checks_passed" if outcome == "passed" else "operator_decision"
+        pc = 10 if outcome == "held" else None
+        stage = _example(package, name, service=service, outcome=outcome, reason=reason, percent=pc)
+        stage["candidate"] = _side(package, service, new, stage["candidate"]["percent"])
+        stage["incumbent"] = _side(package, service, old, stage["incumbent"]["percent"])
+        if settings:
+            side = stage["incumbent"]
+            side["revision"] = side["ready"]["revision"] = service + "-00345-set"
+        if name not in EARLY:
+            stage["window"] = {"since": _stamp(START + timedelta(hours=start)),
+                               "until": _stamp(START + timedelta(hours=start + 24))}
+        now = START + timedelta(hours=hour)
+        seen = _observation(stage, now)
+        with monkeypatch.context() as patch:
+            if ordinary is None:
+                code, out, error, _ = _run_writer(tmp_path, patch, capsys, stage, seen)
+                assert code == 0, error
+                return json.loads(out)
+            # Generate the ordinary writer's real snapshot and provenance envelope. Never call a provider.
+            routes = [{"revisionName": row["revision"], "percent": row["percent"], "tag": row["tag"]}
+                      for row in seen["traffic"]]
+            details = {row["revision"]: {"metadata": {"name": row["revision"], "creationTimestamp": row["created_utc"]},
+                                        "status": {"imageDigest": row["image_digest"]}} for row in seen["traffic"]}
+            def describe(*_):
+                if ordinary == "unread":
+                    raise OSError("synthetic read failure")
+                return {"metadata": {"name": service}, "status": {"traffic": routes, "url": seen["run_url"]}}
+            patch.setattr(writer, "describe_service", describe)
+            patch.setattr(writer, "describe_revision", lambda rev, *_: details[rev])
+            patch.setattr(writer, "fetch_health", lambda _: seen["health"])
+            patch.setattr(writer, "fetch_ready", lambda _: seen["ready"])
+            record = writer.build_record(seen["commit"], seen["project"], seen["region"],
+                                         [(service, seen["public_url"])], now, "123")
+            bad = dict(stage["candidate"]["provenance"], verification="refused",
+                       refusal_reason=sorted(writer.REFUSAL_REASONS)[0], binding=None)
+            proofs = [] if ordinary in ("unread", "attempt") else [stage["incumbent"]["provenance"]]
+            if ordinary in ("attempt", "split"):
+                proofs.append(bad)
+            writer.add_supply_chain(record, proofs, {service: SBOM}, "123")
+            assert record["kind"] == ("refused_attempt" if ordinary == "attempt" else "deployment")
+            return record
+    return write
+
+
+def _order_for(rows, stage, request=None):
+    candidate = stage["candidate"]
+    return stage_order.assess_stage_order(rows, service=stage["service"], environment=stage["environment"],
+                                          revision=candidate["revision"], commit=candidate["commit"],
+                                          digest=candidate["digest"], requested=request)
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("split", [False, True])
+def test_containment_ends_only_the_interrupted_attempt(service, split, capture_stage, monkeypatch, capsys):
+    rows = [capture_stage(service, name, i / 4) for i, name in enumerate(EARLY)]
+    if split:
+        rows.append(capture_stage(service, "canary", 26))
+    rows.append(capture_stage(service, "shadow", 27, settings=True, ordinary="full"))
+    stage = rows[0]["services"][0]["stage"]
+    status = _order_for(rows, stage)
+    assert not status["problems"] and not status["recorded_passes"] and status["next_stage"] == "shadow"
+    assert _order_for(rows, stage, "production")["problems"]
+    for outcome in ("held", "passed"):
+        invalid = capture_stage(service, "canary", 27.5 if outcome == "held" else 28, settings=True, outcome=outcome)
+        assert _cli_check(monkeypatch, capsys, _reader_packet([*rows, invalid]))["problems"]
+    back = capture_stage(service, "canary", 29, settings=True, outcome="rolled_back")
+    history = [*rows, back]
+    assert not _cli_check(monkeypatch, capsys, _reader_packet(history))["problems"]
+    assert _order_for(history, stage)["rolled_back_attempts"] == 1
+    assert rollback_freeze.assess_freeze(list(enumerate(history)), service)["consecutive_rollbacks"] == 1
+    shadow = capture_stage(service, "shadow", 30, settings=True)
+    assert not _cli_check(monkeypatch, capsys, _reader_packet([*rows, shadow]))["problems"]
+    wrong = capture_stage(service, "internal", 31, outcome="rolled_back", settings=True)
+    assert _cli_check(monkeypatch, capsys, _reader_packet([*rows, wrong]))["problems"]
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_split_refusal_and_unread_traffic_do_not_poison_history(service, capture_stage, monkeypatch, capsys):
+    rows = [capture_stage(service, name, i / 4) for i, name in enumerate(EARLY)]
+    stage = rows[0]["services"][0]["stage"]
+    unread = capture_stage(service, "shadow", 1, ordinary="unread")
+    assert _order_for([*rows[:2], unread], stage)["problems"]
+    recovered = capture_stage(service, "opt-in-cohort", 2)
+    assert not _cli_check(monkeypatch, capsys, _reader_packet([*rows[:2], unread, recovered]))["problems"]
+    split = capture_stage(service, "canary", 26, ordinary="split")
+    back = capture_stage(service, "canary", 27, outcome="rolled_back")
+    assert not _cli_check(monkeypatch, capsys, _reader_packet([*rows, split, back]))["problems"]
+    assert _order_for([*rows, split], stage)["next_stage"] == "canary"
+    changed = deepcopy(split)
+    changed["services"][0]["traffic"][0]["revision"] = service + "-00004-oth"
+    assert _order_for([*rows, changed], stage)["next_stage"] == "shadow"
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_cross_candidate_rollback_and_restage(service, capture_stage, monkeypatch, capsys):
+    def ladder(new, old, offset):
+        return [capture_stage(service, name, offset + hour, new=new, old=old, start=offset + 1)
+                for name, hour in zip(stage_order.STAGES, (0, 0.25, 0.5, 26, 27), strict=True)]
+    a, b = ladder("2", "1", 0), ladder("3", "2", 48)
+    rollback_b = capture_stage(service, "canary", 76, new="3", old="2", start=49, outcome="rolled_back")
+    rollback_a = capture_stage(service, "production", 77, start=52, outcome="rolled_back")
+    history = a + b[:-1] + [rollback_b, rollback_a]
+    assert not _cli_check(monkeypatch, capsys, _reader_packet(history))["problems"]
+    restarted = capture_stage(service, "shadow", 78, old="3")
+    assert not _cli_check(monkeypatch, capsys, _reader_packet(a + b + [restarted]))["problems"]
+
+
+def test_frontend_attempt_explained_by_both_sides_with_zero_traffic(capture_stage):
+    older = capture_stage(WEB, "shadow", 0, old="3", ordinary="full")
+    before = capture_stage(WEB, "shadow", 1)
+    attempt = capture_stage(WEB, "canary", 26, ordinary="attempt")
+    after = capture_stage(WEB, "canary", 27, outcome="rolled_back")
+    rows = [(f"{i}.json", row) for i, row in enumerate((older, before, attempt, after))]
+    assert planner.previous_record(rows, WEB)[0] == "0.json"
+    for index in (1, 3):
+        changed = deepcopy(rows)
+        del changed[index][1]["services"][0]["stage"]
+        # The other complete stage still explains the attempt.
+        assert planner.previous_record(changed, WEB)[0] == "0.json"
+    unrelated = deepcopy(rows)
+    unrelated[2][1]["services"][0]["traffic"][0]["image_digest"] = f"{IMAGE_REGISTRY}/{WEB}@sha256:" + "b"*64
+    with pytest.raises(planner.RollbackRefused, match="previous release is ambiguous"):
+        planner.previous_record(unrelated, WEB)
+
+
+def test_frontend_plan_prints_missing_measurement_codes(capture_stage):
+    rows = [(f"{i}.json", capture_stage(WEB, "shadow", i, old=old)) for i, old in enumerate(("3", "1"))]
+    lines = planner.plan(rows, WEB, None, [], writer.DEFAULT_PROJECT, writer.DEFAULT_REGION)
+    for field in ("corpus_version", "config package sha256"):
+        assert f"  {field}: not_reported_by_service" in lines
+
+
+def test_version_four_names_distinguish_stages_from_ordinary_records(capture_stage, monkeypatch, capsys):
+    from test_phase12_rollback_freeze import _cli
+    a = capture_stage(SERVICE, "canary", 26, outcome="rolled_back")
+    b = capture_stage(SERVICE, "canary", 27, new="3", outcome="rolled_back")
+    files = _reader_packet([a, b])
+    assert _cli(monkeypatch, capsys, files)["frozen"]
+    name = sorted(files)[-1]
+    for remove_stage in (True, False):
+        changed = dict(files)
+        if remove_stage:
+            del b["services"][0]["stage"]
+            changed[name] = json.dumps(b)
+        else:
+            changed[name.replace(".json", "_000001_0000.json")] = changed.pop(name)
+        for result in (_cli(monkeypatch, capsys, changed), _cli_check(monkeypatch, capsys, changed)):
+            assert result["problems"]

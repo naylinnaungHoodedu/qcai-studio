@@ -25,7 +25,8 @@ def _identity(side, service):
     raise OrderRefused("invalid stage revision, commit or digest")
 
 
-def _stage_entry(record, service, environment, candidate, serving):
+def _stage_entry(record, service, environment, candidate):
+    """This service's entry in the record, and whether it is a stage of this candidate."""
     if not isinstance(record, dict):
         raise OrderRefused("invalid deployment record")
     version = record.get("record_version", 1)
@@ -38,28 +39,33 @@ def _stage_entry(record, service, environment, candidate, serving):
     if len(entries) > 1:
         raise OrderRefused("ambiguous service in deployment record")
     if not entries:
-        return None
+        return None, False
     entry = entries[0]
     if "stage" not in entry:
-        if serving is not None and _traffic(entry.get("traffic"), service) != serving:
-            raise OrderRefused("intervening deployment changed the serving revisions")
-        return None
+        return entry, False
     stage = entry["stage"]
     if version != 4 or not isinstance(stage, dict) or not isinstance(stage.get("environment"), str):
         raise OrderRefused("invalid stage record")
     if stage["environment"] != environment:
-        return None
+        return None, False
     identity = _identity(stage.get("candidate"), service)
     if identity[0] != candidate[0]:
-        if serving is not None and _traffic(entry.get("traffic"), service) != serving:
-            raise OrderRefused("another candidate changed the serving revisions")
-        return None
+        return entry, False
     if identity != candidate:
         raise OrderRefused("candidate revision has conflicting identity")
     if (record.get("kind") != "deployment" or record.get("ok") is not True
             or record.get("problems") != [] or entry.get("problems") != []):
         raise OrderRefused("stage lacks a successful deployment record")
-    return entry
+    return entry, True
+
+
+def _meanwhile(entry, service, serving, sides):
+    """What another record says of a running attempt: None when its routes are unread, True when they end the attempt."""
+    if entry.get("traffic") in (None, []):
+        return None
+    routes = _traffic(entry["traffic"], service)
+    # A split of the attempt's own two sides is its canary, seen by an ordinary record.
+    return routes != serving and not (len(routes) == 2 and routes.keys() == sides)
 
 
 def _record_time(value):
@@ -154,13 +160,23 @@ def assess_stage_order(records, *, service, revision, commit, digest, environmen
               "problems": [], "promotion_authorized": False}
     candidate = (revision, commit, digest)
     index, previous_time, previous_record, incumbent, serving = 0, None, None, None, None
+    sides, stopped, unread = set(), None, False
     try:
         if (not valid_release_identity(service, *candidate) or not isinstance(environment, str)
                 or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", environment) or not isinstance(records, list)):
             raise OrderRefused("stage history or target identity missing")
         for record in records:
-            entry = _stage_entry(record, service, environment, candidate, serving)
+            entry, own = _stage_entry(record, service, environment, candidate)
             if entry is None:
+                continue
+            if not own:
+                ends = _meanwhile(entry, service, serving, sides) if serving is not None else False
+                unread = ends is None
+                if ends:  # Only its rollback or a new shadow may follow.
+                    stopped = (STAGES[index] if index < len(STAGES) else None, STAGES[index - 1] if index else None)
+                    index, incumbent, serving, unread = 0, None, None, False
+                    passes.clear()
+                    holds.clear()
                 continue
             stamp = _record_time(record.get("recorded_utc"))
             if stamp == previous_time and json.dumps(record, sort_keys=True) == json.dumps(previous_record, sort_keys=True):
@@ -181,8 +197,14 @@ def assess_stage_order(records, *, service, revision, commit, digest, environmen
             previous_share = serving.get(candidate_key, 0) if serving is not None else 0
             expected = STAGES[index] if index < len(STAGES) else None
             previous = STAGES[index - 1] if index else None
+            if stopped:
+                if stage.get("outcome") == "rolled_back":
+                    expected, previous = stopped
+                elif stage.get("name") != "shadow":
+                    raise OrderRefused("a changed release requires rollback or a new shadow")
             name, outcome, cohort = _stage_outcome(stage, expected, previous, environment, share, previous_share)
-            serving = {key: value for key, value in routes.items() if value}
+            serving, sides = {key: value for key, value in routes.items() if value}, set(routes)
+            stopped, unread = None, False  # This record measured the routes itself.
             if outcome == "rolled_back":
                 result["rolled_back_attempts"] += 1
                 index, incumbent, serving = 0, None, None
@@ -197,6 +219,8 @@ def assess_stage_order(records, *, service, revision, commit, digest, environmen
                 continue
             passes.append(name)
             index += 1
+        if unread:
+            raise OrderRefused("a later deployment does not show its traffic")
         result["next_stage"] = STAGES[index] if index < len(STAGES) else None
         if requested is not None and (requested not in STAGES or requested != result["next_stage"]):
             raise OrderRefused("requested stage is not next for this service and candidate")

@@ -7449,7 +7449,16 @@
       "test_only_one_exclusive_temp_creation_when_access_is_denied": "a01be4105aa6d1831568a7af5e0641300b691e25c18fd6c27dc69852b1b8e1cd",
       "test_no_stage_abbreviation_or_repeated_option_can_reach_a_read": "f2f145f4d5e82ee61ee6240f8d3d7ae072655834532eaacbdcffe5235d2a5899",
       "test_abbreviated_stage_input_never_echoes_untrusted_option_values": "ebb486acbeb43cda981a1b53ae25c22f59514bf1193773c34e1caa5e6bc7ee42",
-      "test_timestamps_require_one_spelling_even_with_a_permissive_runtime": "f5f4f57be589173ec8422f8ff74d1ffd23c32754f1a04e951c30ad64ecae9b91"
+      "test_timestamps_require_one_spelling_even_with_a_permissive_runtime": "f5f4f57be589173ec8422f8ff74d1ffd23c32754f1a04e951c30ad64ecae9b91",
+      "_reader_packet": "53e15d35aae6422ec0487cb3192f586d703e362b006d1c11c6c2fc789cfe3216",
+      "capture_stage": "1a0a8dbfa83bad239f27ff201ff449a9fb76065ed561f6267a4631e7d9373d6f",
+      "_order_for": "377bb502e09379666534ed0474f1e3d03b6c58c37bce16c000f8887e3f19d999",
+      "test_containment_ends_only_the_interrupted_attempt": "66409574b2db2866c7b3936767b913f4f12ecfb71cc3400c13f209527b77060e",
+      "test_split_refusal_and_unread_traffic_do_not_poison_history": "78d684ad8e28f2999fc85af366711633ba720494ffb612b47224cc1df2fbcf85",
+      "test_cross_candidate_rollback_and_restage": "af234b21a0e639053bd9ae90dcfbe92e39677302428d175747baff9a570cd359",
+      "test_frontend_attempt_explained_by_both_sides_with_zero_traffic": "ed18295fb599c9ff8c07b701db7109c457095afab0c9a7e16ab4bee5cc1a2363",
+      "test_frontend_plan_prints_missing_measurement_codes": "abd79acd112655e275a28f2eafca3d5fe0045db551ce356f37423ce71ecd1fd0",
+      "test_version_four_names_distinguish_stages_from_ordinary_records": "678979c0d3b03a79c53f592258cc02029c71e61dc9f4332c611441ae47585619"
     }
   },
   "removed_on_main": [],
