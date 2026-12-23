@@ -6,7 +6,7 @@ A stop means: hold every release and promotion, follow the runbook, and file a S
 
 | Trigger | Event or named source | Alert | Runbook | Severity |
 |---|---|---|---|---|
-| delivered V1 hard failure | `tutor.v1.run` with `final` deliver and `hard_fail` true; `tutor.v1.legacy_guard_withheld` with `check_id` V1.1 or V1.2 (the legacy guard caught a contained answer that failed V1) | `delivered-v1-hard-failure` | `infra/cloudrun/runbooks/delivered-v1-hard-failure.md` | SEV-1 |
+| delivered V1 hard failure | `tutor.v1.run` with `final` deliver and `hard_fail` true; `tutor.v1.legacy_guard_withheld` with `check_id` V1.1 or V1.2 (the legacy guard caught a contained answer, or a Claude answer, that failed V1) | `delivered-v1-hard-failure` | `infra/cloudrun/runbooks/delivered-v1-hard-failure.md` | SEV-1 |
 | unresolvable citation | `citations.unresolved_on_read` (a stored citation that no longer resolves; the citation-resolution engineering gate) | `citation-resolution` | `infra/cloudrun/runbooks/citation-resolution.md` | SEV-1 |
 | learner state in an evidential prompt | `gateway.stopped` with `reason` payload_violation (the payload policy refused a request that carried learner text or an identifier; the gateway stops) | `learner-state-in-evidential-prompt` | `infra/cloudrun/runbooks/learner-state-in-evidential-prompt.md` | SEV-1 |
 | licensed text or secret in logs | `gateway.stopped` with `reason` secret_in_logs (a secret reached a log record). Licensed text has no runtime event: its source is the research-log scan in CI (`scripts/scan_research_logs.py --repo --require-zero`) and any declared incident | `secret-or-licensed-text-in-logs` | `infra/cloudrun/runbooks/secret-or-licensed-text-in-logs.md` | SEV-1 |
