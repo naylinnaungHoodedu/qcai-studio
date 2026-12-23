@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from app.core.exception_text import SettingRefused
+
 if TYPE_CHECKING:
     from app.core.config import Settings
 
@@ -109,7 +111,7 @@ def resolve_phase8_settings(settings: "Settings") -> None:
     if active and not development:
         _require_shipped_phase8_exit(settings, active)
     if settings.learner_planner == "on":
-        raise ValueError("LEARNER_PLANNER=on requires the versioned renderer wiring (DI-312). Use off or shadow.")
+        raise SettingRefused("LEARNER_PLANNER=on requires the versioned renderer wiring (DI-312). Use off or shadow.")
 
 
 def _require_shipped_phase8_exit(settings: "Settings", active: Mapping[str, str]) -> None:
@@ -119,19 +121,19 @@ def _require_shipped_phase8_exit(settings: "Settings", active: Mapping[str, str]
     try:
         package = get_config_package(settings)
     except ConfigPackageError as exc:
-        raise ValueError(f"{names} needs a valid Phase 8 configuration package. Use off.") from exc
+        raise SettingRefused(f"{names} needs a valid Phase 8 configuration package. Use off.") from exc
     policy = package.raw.get("flag_policy")
     if not isinstance(policy, Mapping) or policy.get("phase8_exit_passed") is not True:
-        raise ValueError(
+        raise SettingRefused(
             f"{names} is refused outside development before the Phase 8 exit "
             "(configuration package flag_policy.phase8_exit_passed is false; plan Phase 8 L, P). Use off."
         )
     if not (package.is_default_path and package.hash_verified):
-        raise ValueError(f"{names} outside development needs the shipped, hash-verified configuration package. Use off.")
+        raise SettingRefused(f"{names} outside development needs the shipped, hash-verified configuration package. Use off.")
     decision = package.raw.get("owner_decisions", {}).get("D-27", {})
     consent_approved = (isinstance(decision, Mapping) and decision.get("state") not in (None, "open")
                         and decision.get("ratified") is True)
     if not consent_approved:
         for flag in ("learner_privacy", "learner_planner"):
             if flag in active:
-                raise ValueError(f"{flag.upper()} requires approved consent policy outside development (D-27). Use off.")
+                raise SettingRefused(f"{flag.upper()} requires approved consent policy outside development (D-27). Use off.")

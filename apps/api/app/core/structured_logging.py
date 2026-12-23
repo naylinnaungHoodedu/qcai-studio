@@ -5,9 +5,11 @@ at INFO were dropped, and WARNING and above reached stderr as bare text through 
 handler (task 1.7, finding 2). Now each record is one line with `severity`, `message`, `logger` and `time`,
 plus any fields passed as `extra={"json_fields": {...}}`, which the platform keeps as queryable fields.
 The Phase 1 SLIs and the alert on overrides are built from those fields (`infra/cloudrun/observability.md`).
-A traceback stays inside its record's message, so a failure is one entry, not one entry per line. Its last line is
-the exception's own text, which a field never carries (the log rule, apps/api/tests/test_log_events.py) but a
-traceback still may; the redaction below applies to it, and the residual is DI-153.
+A traceback stays inside its record's message, so a failure is one entry, not one entry per line. It names the chain of
+exceptions by class, with the SQLSTATE of a database error, and gives their frames (file, line number, function). It
+carries no exception text and no source line, as no field does (the log rule, apps/api/tests/test_log_events.py), because
+the text can hold data: a database error's holds its statement and parameters (core/exception_text.py; DI-153).
+Python's warnings become lines too, by place and category.
 
 Phase 11 (design E18; plan 13.8, "JSON logs carrying 13.5 versions"): every line also carries a `versions` object, set
 once at start-up (set_log_versions): the code commit, the Cloud Run revision (`cloud_run_revision`, from K_REVISION; an
@@ -26,7 +28,7 @@ import logging
 import sys
 from typing import TextIO
 
-from app.core.log_redaction import redact
+from app.core.log_redaction import by_class, redact, traceback_text
 
 FIELDS = "json_fields"
 VERSIONS = "versions"
@@ -83,7 +85,15 @@ def severity(levelno: int) -> str:
     return "DEBUG"
 
 
+def _plain(value: object) -> str:
+    """A field value that JSON cannot hold: as text, an exception in it by its class."""
+    return str(by_class(value))
+
+
 class JsonLineFormatter(logging.Formatter):
+    def formatException(self, ei) -> str:
+        return traceback_text(ei)
+
     def format(self, record: logging.LogRecord) -> str:
         message = record.getMessage()
         if record.exc_info and not record.exc_text:
@@ -101,7 +111,7 @@ class JsonLineFormatter(logging.Formatter):
             entry.update({str(key): value for key, value in fields.items() if str(key) not in _ENTRY_KEYS})
         entry[VERSIONS] = log_versions()
         # The record factory has already masked the message; this masks the extra fields too.
-        return redact(json.dumps(entry, default=str, sort_keys=True))
+        return redact(json.dumps(entry, default=_plain, sort_keys=True))
 
 
 class JsonLineHandler(logging.StreamHandler):
@@ -120,4 +130,7 @@ def configure_logging(stream: TextIO | None = None) -> logging.Handler:
     root.setLevel(logging.WARNING)
     for name in _APPLICATION_LOGGERS:
         logging.getLogger(name).setLevel(logging.INFO)
+    # Python prints a warning as bare text, with the values it is about (pydantic's name the input); as a record it goes
+    # through the factory, which keeps its place and category.
+    logging.captureWarnings(True)
     return handler

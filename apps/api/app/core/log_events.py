@@ -8,9 +8,9 @@ metrics are built on these names (slice 11-A's monitoring as code), and nothing 
 
 apps/api/tests/test_log_events.py reads every logging call in apps/api/app from the source and fails on a message
 that is not a constant string, a field or discriminator value that is not registered here, a field in DENYLIST, or
-exception text as a field value (only its class, `type(exc).__name__`; a traceback that LOGGER.exception or
-exc_info=True appends to the message may still carry that text: DI-153). A commit that adds or changes a logging call
-registers its event and fields here in the same commit.
+exception text as a field value (only its class, `type(exc).__name__`). The traceback that LOGGER.exception or
+exc_info=True appends to the message carries no exception text either (core/exception_text.py; DI-153). A commit that
+adds or changes a logging call registers its event and fields here in the same commit.
 
 The fields every line carries from the formatter itself (severity, message, logger, time and the versions object) are
 not registered here. DENYLIST names fields that would carry a learner identifier, a digest of one, a network source

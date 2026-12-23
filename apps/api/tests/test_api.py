@@ -587,7 +587,8 @@ def test_log_redaction_masks_urls_headers_secrets_and_tracebacks(caplog):
 
     for leaked in ("leaked-query-key", "leaked-header-key", "leaked-bearer", "configured-secret-value-42", "leaked-token"):
         assert leaked not in caplog.text
-    assert caplog.text.count("[REDACTED]") >= 5
+    assert caplog.text.count("[REDACTED]") >= 4
+    assert "RuntimeError" in caplog.text and "failed for url" not in caplog.text  # the traceback has no text (DI-153)
 
 def test_source_asset_requires_authentication_headers():
     response = client.head("/source-assets/Quantum%20Computing%20and%20Artificial%20Intelligence%202025.mp4")

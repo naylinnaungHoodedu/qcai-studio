@@ -14,7 +14,7 @@ SEV-1. An outage is SEV-1 (plan 13.8). It pages (`sev1-page`).
 
 1. Probe both hosts by hand: `/health` and `/ready` on the API and on the frontend.
 2. Check the billing and the database first (INC-2026-11-03): the project's billing state and the Cloud SQL instance state, read-only.
-3. Check the serving revision, its digest and its `startup` line.
+3. Check the serving revision, its digest and its `startup` line. For a revision that does not start, [deployment.md](../deployment.md), section 2, says how to read its log.
 
 ## Mitigate
 

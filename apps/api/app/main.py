@@ -1,3 +1,8 @@
+from app.core.log_redaction import install_log_redaction, refusal_printed
+
+# Before every other import: one that fails (a refused setting) ends the process, and Python would print its text (DI-153).
+install_log_redaction()
+
 import json
 import logging
 import re
@@ -26,7 +31,6 @@ from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
 from app.core.rate_limit import limiter
 from app.core.guest_tokens import require_guest_token_secret
-from app.core.log_redaction import install_log_redaction
 from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
 from app.core.structured_logging import FIELDS, configure_logging, set_log_versions, startup_versions
@@ -34,6 +38,7 @@ from app.services import provider_attempts
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
+from app.services.spans import SpanBuildError
 from app.services.store import get_course_store, get_retrieval_engine
 from app.services.tutor_pipeline import shadow as tutor_shadow
 from app.services.tutor_pipeline.metrics import snapshot as tutor_slis
@@ -377,7 +382,8 @@ def _check_v1_package(package) -> None:
 
 def _initialize_database() -> None:
     # Before the schema step, so a missing or invalid manifest stops start-up without creating or altering a table.
-    _check_corpus_before_any_table()
+    with refusal_printed(ConfigPackageError, CorpusGovernanceError):
+        _check_corpus_before_any_table()
     database_url = settings.database_url.lower()
     max_attempts = 8 if database_url.startswith(("postgresql", "postgres")) else 1
     last_error: OperationalError | None = None
@@ -430,13 +436,15 @@ def _warn_semantic_inactive() -> str | None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Before the database step, so a missing secret stops start-up without touching the schema.
-    require_guest_token_secret(settings)
+    with refusal_printed(RuntimeError):
+        require_guest_token_secret(settings)
     # Only when the grounded Claude tutor is configured; its first turn then finds the SDK ready (gateway/tutor_warmup.py).
     warmup = tutor_warmup.start(settings)
     _initialize_database()
     _warn_retired_provider_settings()
     _record_configuration_overrides()
-    store = get_course_store()
+    with refusal_printed(CorpusGovernanceError, SpanBuildError):
+        store = get_course_store()
     _warn_semantic_inactive()
     tutor_warmup.finish(warmup, store)
     # The governance_enforced SLI (plan Phase 1, item I): each instance says what it started with.

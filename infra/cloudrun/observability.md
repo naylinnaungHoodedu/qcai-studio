@@ -8,6 +8,22 @@ The API and its jobs write one JSON object per line to stderr (`app/core/structu
 
 Before this change the API configured no logging: INFO records were dropped, and warnings reached stderr as bare text.
 
+**A traceback has no exception text**, because the text can hold data: a database error quotes its statement and parameters, a learner's question among them (`app/core/exception_text.py`, DI-153). It holds what finds a fault:
+- the chain of exceptions by class, the first one first, with the SQLSTATE of a database error (`sqlalchemy.exc.IntegrityError [SQLSTATE 23505]`; [the list of codes](https://www.postgresql.org/docs/current/errcodes-appendix.html));
+- the frames of each: file, line number and function. The last frame above a class is where it was raised; read that line at the line's `versions.commit`.
+
+The same holds for the messages of libraries and of uvicorn, for Python's warnings (logger `py.warnings`: place and category) and for what Python prints itself, such as the traceback of a job that ends uncaught. A migration that refuses still prints its reason (`Migration refused: ...`), which it writes for the operator from table names and counts.
+
+An API that refuses to start because of its configuration prints the reason on a line of its own, before the traceback (`Start-up refused: ...`, on stderr, not JSON). The application's own code writes these texts. They hold the rule, the setting's name, a switch's state, item ids, file names, versions, hashes and the list of problems, and no other value of a setting, not even a path:
+- a rule of the settings, for example `Start-up refused: MODEL_GATEWAY=on needs V1_PIPELINE=enforce (...)`;
+- a `DATABASE_URL` without a database name or a user while `CLOUD_SQL_CONNECTION_NAME` is set;
+- the configuration package, the manifest, the withdrawals list, the media store or the course files and their spans, for example `Start-up refused: ConfigPackageError: v1 checks: ...`;
+- a missing or too short `GUEST_TOKEN_SECRET`.
+
+The line has no severity; `textPayload:"Start-up refused:"` finds it in Logs Explorer. A job or a migration prints it for the first two only; a job whose package or manifest is refused shows the class and the frames.
+
+A setting with a value of the wrong kind has no such line. The traceback names it, below the class, with pydantic's name for the reason: `setting V1_PIPELINE: literal_error`.
+
 **Not set up yet.** Creating log-based metrics and alert policies is a cloud write that needs the Platform Owner's approval. Nothing below has been run. The filters are written against the fields the code emits and the tests check. Check them in Logs Explorer against the first deployed revision's logs before creating anything.
 
 ## What is logged
@@ -324,7 +340,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | The shared provider call rate | `jsonPayload.event="gateway.rate_limited"`: a counter by registry and provider. `gateway.rate_limit_unavailable` is in the alert `gateway-stop` |
 | Dead pool connections (DI-21) | `jsonPayload.event="db.pool.dead_connection_closed"` (`cause`, `error`): a counter (`db-dead-connections`) |
 | Sessions closed on a dead connection (LIVE-01) | `jsonPayload.event="db.session.dead_connection"` (`cause`, `error`): one WARNING per session whose connection was dead when it closed. The request is not affected and the pool replaces the connection. Search only, with no metric: the pool usually logs `db.pool.dead_connection_closed` for the same connection |
-| A session that did not close | `jsonPayload.event="db.session.close_failed"` (`error`): one ERROR when closing a session failed after the request or job that used it had already failed. That first error stays the visible one. The line has no traceback, because one would carry the first error's text. Search only, with no metric |
+| A session that did not close | `jsonPayload.event="db.session.close_failed"` (`error`): one ERROR when closing a session failed after the request or job that used it had already failed. That first error stays the visible one. The line has no traceback; the first error is reported where it is caught. Search only, with no metric |
 | Web-vitals ingest | `jsonPayload.event=("vitals.legacy_refused" OR "vitals.unmapped_path_rejected" OR "vitals.duplicate_metric_id")`: a counter by `metric_name` |
 | Stop-the-line | `infra/monitoring/stop-the-line.md` maps each trigger in plan L2380-2381 to an event or a named source, a SEV-1 alert and a runbook |
 | Uptime | The API and frontend `/ready` and the API `/health` (`infra/monitoring/uptime/checks.json`). A failing `/ready` for 5 minutes is the SEV-1 alert `service-outage` |

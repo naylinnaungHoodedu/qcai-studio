@@ -60,6 +60,7 @@ from app.core.config import (
     V3_QUEUE_DEFAULT_ELSEWHERE,
     Settings,
 )
+from app.core.exception_text import read_problem
 from app.core.structured_logging import FIELDS
 from app.services.ranking.vocabulary import RANKING_FIRST_MAJOR
 
@@ -2589,19 +2590,26 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
     )
 
 
+def _shown(path: Path) -> str:
+    """A package in the text of a refusal, which a refused start-up prints (P2-12-D-52): one that the application ships by
+    its file name. Any other path is a value that somebody set, perhaps a secret in the wrong setting: never repeated."""
+    return path.name if path.parent == DEFAULT_PACKAGE_PATH.parent else "at the given path (the API's is CONFIG_PACKAGE_PATH)"
+
+
 def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ConfigPackageError(f"Could not load the configuration package at {path}: {exc}") from exc
+        raise ConfigPackageError(f"Could not load the configuration package {_shown(Path(path))}: {read_problem(exc)}") from exc
     sha256 = canonical_sha256(raw)
     recorded = recorded_sha256(Path(path))
     hash_verified = recorded == sha256
     package = parse_config_package(raw, path=Path(path), sha256=sha256, hash_verified=hash_verified)
     if not hash_verified:
         if governed:
+            known = recorded if recorded is None or (len(recorded) == 64 and set(recorded) <= _HEX64_CHARS) else "a text that is no sha256"
             raise ConfigPackageError(
-                f"Configuration package {path} does not match its recorded sha256 (recorded {recorded}, computed {sha256})."
+                f"Configuration package {_shown(Path(path))} does not match its recorded sha256 (recorded {known}, computed {sha256})."
             )
         LOGGER.warning(
             "Configuration package hash does not match its sidecar; continuing in development",

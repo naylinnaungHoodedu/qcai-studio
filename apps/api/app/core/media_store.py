@@ -102,7 +102,7 @@ class MediaStore:
         if self.report is not None:
             return self.report
         if not self.root.is_dir():
-            raise CorpusGovernanceError(f"SOURCE_MEDIA_ROOT {self.root} is not a directory")
+            raise CorpusGovernanceError("SOURCE_MEDIA_ROOT is not a directory")
         registry = self.registry
         if registry.schema_version != "2.0":
             raise CorpusGovernanceError("ASSET_SOURCE=mount needs a schema 2.0 corpus manifest (items addressed by sha256)")

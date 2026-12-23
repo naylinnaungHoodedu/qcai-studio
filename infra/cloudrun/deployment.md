@@ -74,7 +74,7 @@ Every run, the plan included, first reads the digest's provenance and builds no 
 With `--execute`, the script:
 1. resolves the image digest and passes the provenance gate;
 2. deploys it with no traffic and a `c-<commit[:12]>` tag;
-3. checks that the tagged URL's `/health` reports the commit. If it does not, it stops with no traffic moved;
+3. checks that the tagged URL's `/health` reports the commit. If it does not, it stops with no traffic moved. For a revision that does not start, read its log as plain text, not by `jsonPayload` fields: a refused configuration prints `Start-up refused: <reason>` just before the traceback; without that line, the last class of the traceback names the fault ([observability.md](observability.md)). A `startup` line in the log means that the application did start, so look at the startup probe;
 4. pins 100% of traffic to that named revision, so traffic no longer follows "latest".
 
 ## 3. Record, and commit the record

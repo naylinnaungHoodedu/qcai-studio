@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.core.exception_text import SettingRefused
+
 if TYPE_CHECKING:
     from app.core.config import Settings
 
@@ -41,15 +43,15 @@ def _require_shipped_phase12_exit(settings: "Settings", active: Mapping[str, str
     try:
         package = get_config_package(settings)
     except ConfigPackageError as exc:
-        raise ValueError(f"{names} needs a valid Phase 12 configuration package. Use off.") from exc
+        raise SettingRefused(f"{names} needs a valid Phase 12 configuration package. Use off.") from exc
     policy = package.raw.get("flag_policy")
     if not isinstance(policy, Mapping) or policy.get("phase12_exit_passed") is not True:
-        raise ValueError(
+        raise SettingRefused(
             f"{names} is refused outside development before the Phase 12 exit "
             "(configuration package flag_policy.phase12_exit_passed is false; plan Phase 12 L, P). Use off."
         )
     if not (package.is_default_path and package.hash_verified):
-        raise ValueError(f"{names} outside development needs the shipped, hash-verified configuration package. Use off.")
+        raise SettingRefused(f"{names} outside development needs the shipped, hash-verified configuration package. Use off.")
 
 
 def resolve_phase12_settings(settings: "Settings") -> None:
@@ -65,4 +67,4 @@ def resolve_phase12_settings(settings: "Settings") -> None:
     if active and not development:
         _require_shipped_phase12_exit(settings, active)
         if "rollout_cohort" in active:
-            raise ValueError("ROLLOUT_COHORT=on is development-only under H10 and D-27. Use off.")
+            raise SettingRefused("ROLLOUT_COHORT=on is development-only under H10 and D-27. Use off.")

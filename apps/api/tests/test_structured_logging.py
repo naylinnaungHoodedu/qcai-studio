@@ -95,7 +95,8 @@ def test_a_traceback_stays_inside_one_entry():
     assert buffer.getvalue().count("\n") == 1
     (entry,) = _entries(buffer)
     assert entry["severity"] == "ERROR" and entry["route"] == "/auth/me"
-    assert entry["message"].startswith("Unhandled server error\nTraceback") and "RuntimeError: database went away" in entry["message"]
+    assert entry["message"].startswith("Unhandled server error\nTraceback") and entry["message"].endswith("\nRuntimeError")
+    assert "database went away" not in buffer.getvalue()  # the class and the frames, never the text (DI-153)
 
 
 def test_secrets_are_masked_in_the_message_the_fields_and_the_traceback():
@@ -110,7 +111,8 @@ def test_secrets_are_masked_in_the_message_the_fields_and_the_traceback():
 
     output = buffer.getvalue()
     assert SECRET not in output and "AIzaFakeKey123" not in output
-    assert output.count("[REDACTED]") >= 4
+    # Masked in the message and in both fields; the traceback has no exception text to mask (DI-153).
+    assert output.count("[REDACTED]") == 3 and "provider said no" not in output and "ValueError" in output
 
 
 class _StrictHandler(logging.StreamHandler):

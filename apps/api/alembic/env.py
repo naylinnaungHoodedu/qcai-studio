@@ -11,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.core.log_redaction import install_log_redaction
+
+# A migration that moves data can fail with a row's values in the database error's text (DI-153).
+install_log_redaction()
+
 from app import db_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.db import Base
@@ -39,6 +44,21 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def run_migrations() -> None:
+    """Run the migrations. One that refuses (a downgrade that would drop records) raises RuntimeError with a text written
+    in its own file for the operator: what is still stored, by table and count, and the next command. Only that text is
+    printed; the exception itself ends the command without it."""
+    try:
+        context.run_migrations()
+    except RuntimeError as refusal:
+        frame = refusal.__traceback__
+        while frame.tb_next is not None:
+            frame = frame.tb_next
+        if Path(frame.tb_frame.f_code.co_filename).parent.name == "versions":
+            print(f"Migration refused: {refusal}", file=sys.stderr)
+        raise
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -62,7 +82,7 @@ def run_migrations_offline() -> None:
     )
 
     with context.begin_transaction():
-        context.run_migrations()
+        run_migrations()
 
 
 def run_migrations_online() -> None:
@@ -93,7 +113,7 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
-            context.run_migrations()
+            run_migrations()
 
 
 if context.is_offline_mode():

@@ -1,0 +1,1164 @@
+"""No exception text reaches the output of the API, its workers or its jobs (Phase 11 design E18; DI-153).
+
+An exception's text can hold data: a database error quotes its statement and parameters, a learner's question among
+them. Each test puts a marker where that text would be, sends it down one path to stdout or stderr, and requires that
+the marker is gone while the class chain, the frames, the SQLSTATE and the name of a refused setting are there:
+
+- a record's traceback, for every kind of exception and every formatter in use (the JSON lines, uvicorn's own and the
+  standard one, which alembic and any library handler use);
+- a message or a field that carries an exception or its text (asyncio, Starlette through uvicorn, captured warnings);
+- a record's stack, an error inside a handler, and an error inside the formatting itself;
+- real processes: the API under uvicorn (a request, a thread, a task, a finaliser, a warning, start-up, shutdown, the
+  end of the process), a refused setting, package and secret, a job that logs its failure, a job that does not catch it,
+  a migration.
+
+A secret inside a dropped text still tells its owner, so the model gateway's stop on a secret in the logs keeps working.
+
+One text is printed on purpose: the reason of a refused start-up, which the application's own code writes (P2-12-D-52).
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+from collections.abc import Mapping
+import gc
+import importlib.metadata
+import io
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import threading
+import traceback
+from types import SimpleNamespace
+import warnings
+
+import pg8000.dbapi
+import pg8000.exceptions
+import pytest
+from pydantic import BaseModel, create_model, field_validator, model_validator
+from sqlalchemy import exc as sa_exc, text
+from uvicorn.logging import DefaultFormatter
+
+from app.core import exception_text, log_redaction
+from app.core.claude_tutor_settings import ClaudeTutorSettings
+from app.core.config import Settings, get_settings
+from app.core.config_package import DEFAULT_PACKAGE_PATH, ConfigPackageError, canonical_sha256, load_config_package
+from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry
+from app.core.db import SessionLocal
+from app.core.exception_text import WITHHELD, SettingRefused, describe_exception, format_exception, format_stack, message_text
+from app.core.media_store import MediaStore
+from app.core.structured_logging import FIELDS, JsonLineFormatter, JsonLineHandler
+
+API_ROOT = Path(__file__).resolve().parents[1]
+APP_ROOT = API_ROOT / "app"
+REPO_ROOT = API_ROOT.parents[1]
+MARKER = "why-does-my-qubit-decohere"
+CAUSE = "The above exception was the direct cause of the following exception:"
+CONTEXT = "During handling of the above exception, another exception occurred:"
+
+
+# --- Exceptions whose text holds the marker ---
+
+
+class _Answer(BaseModel):
+    score: int
+
+    @field_validator("score")
+    @classmethod
+    def refuse(cls, value):
+        raise ValueError(f"{MARKER} is not a score")
+
+
+class _DriverError(Exception):
+    """As psycopg's error: the SQLSTATE is an attribute."""
+
+    sqlstate = "23505"
+
+
+def _raise_plain():
+    raise RuntimeError(MARKER)
+
+
+def _raise(error):
+    raise error
+
+
+def _raise_key():
+    {}[MARKER]
+
+
+def _raise_unicode():
+    (MARKER.encode() + b"\xff").decode("utf-8")
+
+
+def _raise_validation_input():
+    _Answer(score=MARKER)
+
+
+def _raise_validator():
+    _Answer(score=3)
+
+
+def _raise_syntax():
+    compile(f"{MARKER} = = 1", MARKER.replace("-", "\n"), "exec")
+
+
+def _raise_file():
+    open(f"{MARKER}/no-such-directory/file")
+
+
+def _raise_database():
+    # A real one: SQLAlchemy's text holds the statement and its parameters.
+    with SessionLocal() as db:
+        db.execute(text("INSERT INTO no_such_table_di153 (answer) VALUES (:answer)"), {"answer": MARKER})
+
+
+def _raise_pg8000():
+    # The shape on a postgresql+pg8000:// URL (CI's pg8000 leg): the legacy cursor raises its PEP 249 class while it
+    # handles the core's error, and both carry the server's fields.
+    fields = {"S": "ERROR", "C": "23505", "M": MARKER, "D": MARKER}
+    try:
+        try:
+            raise pg8000.exceptions.DatabaseError(fields)
+        except pg8000.exceptions.DatabaseError:
+            raise pg8000.dbapi.IntegrityError(fields)
+    except pg8000.dbapi.IntegrityError as error:
+        raise sa_exc.IntegrityError("INSERT INTO messages VALUES (:question)", {"question": MARKER}, error) from error
+
+
+def _raise_cause():
+    try:
+        _raise_key()
+    except KeyError as error:
+        raise LookupError(MARKER) from error
+
+
+def _raise_context():
+    try:
+        _raise_key()
+    except KeyError:
+        raise LookupError(MARKER)
+
+
+def _raise_suppressed():
+    try:
+        _raise_key()
+    except KeyError:
+        raise LookupError(MARKER) from None
+
+
+def _raise_notes():
+    error = RuntimeError("no marker here")
+    error.add_note(f"the question was {MARKER}")
+    raise error
+
+
+def _raise_group():
+    try:
+        _raise_cause()
+    except LookupError as error:
+        raise ExceptionGroup(MARKER, [error, ExceptionGroup(MARKER, [ValueError(MARKER)])])
+
+
+def _raise_with_locals_and_source():
+    question = f"local {MARKER}"
+    raise RuntimeError(question or "why-does-my-qubit-decohere, in the source line")
+
+
+class _TextRaises(Exception):
+    def __str__(self):
+        raise ValueError(MARKER)
+
+    __repr__ = __str__
+
+
+def _raise_text_raises():
+    raise _TextRaises(MARKER)
+
+
+# The function that raises -> the classes its traceback names, in the order Python prints them.
+RAISERS = {
+    _raise_plain: ["RuntimeError"],
+    _raise_key: ["KeyError"],
+    _raise_unicode: ["UnicodeDecodeError"],
+    _raise_validation_input: ["pydantic_core._pydantic_core.ValidationError"],
+    _raise_validator: ["pydantic_core._pydantic_core.ValidationError", "  | ValueError"],
+    _raise_syntax: ["SyntaxError"],
+    _raise_file: ["FileNotFoundError"],
+    _raise_pg8000: ["pg8000.exceptions.DatabaseError [SQLSTATE 23505]", CONTEXT, "pg8000.dbapi.IntegrityError [SQLSTATE 23505]", CAUSE,
+                    "sqlalchemy.exc.IntegrityError [SQLSTATE 23505]"],
+    _raise_cause: ["KeyError", CAUSE, "LookupError"],
+    _raise_context: ["KeyError", CONTEXT, "LookupError"],
+    _raise_suppressed: ["LookupError"],
+    _raise_notes: ["RuntimeError"],
+    _raise_group: ["KeyError", CAUSE, "LookupError", CONTEXT, "ExceptionGroup", "  | LookupError [already in this traceback]",
+                   "  | ExceptionGroup", "  |   | ValueError"],
+    _raise_with_locals_and_source: ["RuntimeError"],
+    _raise_text_raises: [f"{__name__}._TextRaises"],
+}
+
+
+def _chained(outer: Exception, cause: Exception) -> Exception:
+    outer.__cause__ = cause
+    return outer
+
+
+def _noted(note: str) -> Exception:
+    error = ValueError()
+    error.add_note(note)
+    return error
+
+
+def _caught(raiser) -> BaseException:
+    try:
+        raiser()
+    except Exception as error:  # noqa: BLE001 - the exception is the test's input
+        return error
+    raise AssertionError(f"{raiser.__name__} raised nothing")
+
+
+def _outputs(emit, name: str = "qcai.test.exceptions") -> list[str]:
+    """What each formatter in use writes for the records `emit(logger)` logs, the standard one first: like uvicorn's
+    handlers, it formats a traceback itself unless the record already has one."""
+    logger = logging.getLogger(name)
+    buffers = [io.StringIO(), io.StringIO(), io.StringIO()]
+    handlers = [logging.StreamHandler(buffer) for buffer in buffers]
+    for handler, formatter in zip(handlers, (logging.Formatter("%(levelname)s [%(name)s] %(message)s"),
+                                             DefaultFormatter("%(levelprefix)s %(message)s", use_colors=False), JsonLineFormatter())):
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+    saved = (logger.level, logger.disabled)
+    logger.setLevel(logging.WARNING)
+    logger.disabled = False
+    try:
+        emit(logger)
+    finally:
+        logger.setLevel(saved[0])
+        logger.disabled = saved[1]
+        for handler in handlers:
+            logger.removeHandler(handler)
+    return [buffer.getvalue() for buffer in buffers]
+
+
+def _message(outputs: list[str]) -> str:
+    """The message of the one JSON line, after a check that no output holds the marker or a source line."""
+    for output in outputs:
+        assert MARKER not in output and MARKER[:12] not in output, output
+        assert "raise " not in output and "^^" not in output, output
+    (line,) = outputs[-1].splitlines()
+    return json.loads(line)["message"]
+
+
+def _named(message: str) -> list[str]:
+    """The lines of a traceback other than its headers, frames and blank lines."""
+    kept = [line for line in message.splitlines()[1:] if line.strip(" |")]
+    return [line for line in kept if not re.search(r'Traceback \(most recent call last\):$|File "[^"]+", line \d+, in |\+-- exception', line)]
+
+
+# --- A record's traceback ---
+
+
+@pytest.mark.parametrize("raiser", RAISERS, ids=lambda raiser: raiser.__name__.removeprefix("_raise_"))
+def test_a_logged_exception_is_named_by_class_and_frames_without_its_text(raiser):
+    def emit(logger):
+        try:
+            raiser()
+        except Exception:  # noqa: BLE001 - as the application's own handlers
+            logger.exception("Job failed")
+
+    message = _message(_outputs(emit))
+    lines = message.splitlines()
+    assert lines[:2] == ["Job failed", "Traceback (most recent call last):"]
+    assert _named(message) == RAISERS[raiser]
+    here = raiser.__code__
+    assert any(re.fullmatch(rf'  File "{re.escape(here.co_filename)}", line \d+, in {here.co_name}', line) for line in lines), message
+
+
+def test_a_traceback_reads_as_python_prints_it_minus_the_text_and_the_source():
+    error = _caught(_raise_cause)
+    # Python's own rendering, less its source lines and the text after each class.
+    printed = [line for line in "".join(traceback.format_exception(error)).splitlines() if not line.startswith("    ")]
+    expected = [line.split(": ", 1)[0] if line.startswith(("KeyError", "LookupError")) else line for line in printed]
+    assert MARKER in "".join(printed) and format_exception(error).splitlines() == expected
+
+
+def test_a_database_error_names_its_sqlstate_and_never_its_statement_or_parameters():
+    error = _caught(_raise_database)
+    assert MARKER in str(error) and "INSERT INTO" in str(error)
+    message = _message(_outputs(lambda logger: logger.error("Job failed", exc_info=error)))
+    named = _named(message)
+    assert "INSERT" not in message and "no_such_table" not in message
+    if get_settings().database_url.startswith("sqlite"):
+        assert named == ["sqlite3.OperationalError", CAUSE, "sqlalchemy.exc.OperationalError"]
+    else:  # 42P01, undefined_table: one driver error from psycopg, two from pg8000 (_raise_pg8000)
+        classes = [line for line in named if line not in (CAUSE, CONTEXT)]
+        assert named[-2] == CAUSE and named[-1].startswith("sqlalchemy.exc.") and len(classes) >= 2
+        assert all(line.endswith(" [SQLSTATE 42P01]") for line in classes), named
+
+
+@pytest.mark.parametrize(("error", "named"), [
+    (_DriverError(MARKER), f"{__name__}._DriverError [SQLSTATE 23505]"),
+    (sa_exc.IntegrityError("INSERT", {"answer": MARKER}, _DriverError(MARKER)), "sqlalchemy.exc.IntegrityError [SQLSTATE 23505]"),
+    (sa_exc.DataError("INSERT", {}, ValueError({"C": "22P02", "M": MARKER, "D": MARKER})), "sqlalchemy.exc.DataError [SQLSTATE 22P02]"),
+    # Not a code: nothing of it is printed.
+    (ValueError({"C": MARKER}), "ValueError"), (ValueError({"C": "22p02"}), "ValueError"), (ValueError({"C": 22}), "ValueError"),
+    (ValueError({"C": "2250"}), "ValueError"), (ValueError({"C": "225050"}), "ValueError"),
+    (ValueError({"C": "ALICESSECRETANSWER42"}), "ValueError"), (ValueError({"C": "23505\n"}), "ValueError"),
+], ids=["psycopg", "sqlalchemy-psycopg", "sqlalchemy-pg8000", "text", "lower-case", "number", "short", "long", "long-text", "line-end"])
+def test_the_sqlstate_is_the_only_detail_a_class_line_adds(error, named):
+    assert describe_exception(error) == named
+
+
+def test_configured_secrets_are_still_masked_in_a_traceback(monkeypatch):
+    # What is left of a traceback goes through the same masking as before, a file or function name included.
+    monkeypatch.setattr(log_redaction, "_secrets", {"_raise_plain"})
+    outputs = _outputs(lambda logger: logger.error("Job failed", exc_info=_caught(_raise_plain)))
+    _message(outputs)
+    # In every formatter's output: the JSON one masks its whole line once more, the others do not.
+    assert all("_raise_plain" not in output and "in [REDACTED]" in output for output in outputs), outputs
+
+
+SECRET = "fixture-gateway-key-0001"
+
+
+def _with_secret(**attributes) -> Exception:
+    error = RuntimeError(f"GET /models?key={SECRET}")
+    for name, value in attributes.items():
+        setattr(error, name, value)
+    return error
+
+
+@pytest.mark.parametrize("emit", [
+    lambda logger: logger.error("Call failed", exc_info=_with_secret()),
+    lambda logger: logger.error("Call failed", exc_info=_with_secret(__cause__=ValueError())),
+    lambda logger: logger.error("Call failed", exc_info=_chained(ValueError(), _with_secret())),
+    lambda logger: logger.error("Call failed", exc_info=ExceptionGroup("", [ValueError(), ExceptionGroup("", [_with_secret()])])),
+    lambda logger: logger.error("Call failed", exc_info=_noted(SECRET)),
+    # A text that cannot be read does not hide the next one (the cause is read first).
+    lambda logger: logger.error("Call failed", exc_info=_with_secret(__cause__=_TextRaises())),
+    lambda logger: logger.error("Call failed: %s", _with_secret()),
+    lambda logger: logger.error("Calls failed: %s", [None, _with_secret()]),
+    lambda logger: logger.error(_with_secret()),
+    lambda logger: logger.error("Call failed", extra={FIELDS: {"error": _with_secret()}}),
+    lambda logger: logging.getLogger("google.auth._refresh_worker").error(f"Background refresh failed due to: {_with_secret()}"),
+], ids=["traceback", "outer", "cause", "group", "note", "unreadable", "argument", "list", "message", "field", "library"])
+def test_a_secret_in_a_dropped_text_still_tells_its_owner(monkeypatch, emit):
+    # The model gateway stops on a secret that code hands to a logging call (secret_in_logs, Phase 5 spec 4.5). The text
+    # that held it is no longer in the line, so nothing is left to mask, and the stop must not depend on that.
+    told = []
+    monkeypatch.setattr(log_redaction, "_secrets", {SECRET})
+    monkeypatch.setattr(log_redaction, "_owners", {SECRET: "fixture"})
+    monkeypatch.setattr(log_redaction, "_listeners", {"fixture": [told.append]})
+    outputs = _outputs(lambda logger: logger.error("No secret: %s", ValueError(MARKER), exc_info=_caught(_raise_group)))
+    assert told == []
+    outputs += _outputs(emit)
+    assert set(told) == {"fixture"} and not any(SECRET in output for output in outputs), outputs
+
+
+# --- Sizes ---
+
+
+def _frame_lines(rendered: str) -> int:
+    return len(re.findall(r'^[ |]*File "', rendered, re.MULTILINE))
+
+
+def test_a_very_deep_chain_keeps_its_two_ends():
+    error: BaseException = KeyError(MARKER)
+    for _ in range(5000):
+        outer = RuntimeError(MARKER)
+        outer.__cause__ = error
+        error = outer
+    last = LookupError(MARKER)
+    last.__cause__ = error
+    rendered = format_exception(last).splitlines()
+    assert (rendered[0], rendered[-1]) == ("KeyError", "LookupError") and len(rendered) < 100 and not any(MARKER in line for line in rendered)
+    assert [line for line in rendered if "left out" in line] == ["[4986 exceptions left out]"]  # 5,002 less the 16 shown
+    short = KeyError(MARKER)
+    short.__cause__ = ValueError(MARKER)
+    assert format_exception(short).splitlines() == ["ValueError", "", CAUSE, "", "KeyError"]
+
+
+def test_a_cycle_ends():
+    first, second = KeyError(MARKER), ValueError(MARKER)
+    first.__context__, second.__context__ = second, first
+    assert format_exception(first).splitlines() == ["ValueError", "", CONTEXT, "", "KeyError"]
+    first.__cause__ = first
+    assert format_exception(first) == "KeyError"
+    group = ExceptionGroup(MARKER, [first])
+    first.__cause__ = group
+    assert format_exception(group).splitlines() == ["ExceptionGroup", "  +-- exception 1 of 1 inside:", "  | KeyError"]
+
+
+def test_a_recursion_error_and_a_large_group_stay_one_short_entry():
+    def recurse(depth):
+        return recurse(depth + 1)
+
+    rendered = format_exception(_caught(lambda: recurse(0)))
+    assert rendered.endswith("\nRecursionError") and _frame_lines(rendered) == 60 and re.search(r"\[\d+ frames left out\]", rendered)
+    # More of the end stays than of the start: that is where the exception was raised.
+    assert exception_text._shorten(list(range(100)), 60) == (list(range(20)), 40, list(range(60, 100)))
+
+    group = ExceptionGroup(MARKER, [_caught(_raise_cause) for _ in range(2000)])
+    rendered = format_exception(group)
+    assert rendered.count("inside:") == 20 and "[1980 exceptions inside left out]" in rendered and MARKER not in rendered
+    nested: Exception = ValueError(MARKER)
+    for _ in range(500):
+        nested = ExceptionGroup(MARKER, [nested])
+    assert format_exception(nested).count("ExceptionGroup") == 21
+    # The bound over all of it: far below the 256 KB at which Cloud Logging splits a line.
+    heavy = ExceptionGroup(MARKER, [_caught(lambda: recurse(0)) for _ in range(20)])
+    rendered = format_exception(heavy)
+    assert len(rendered.splitlines()) == 401 and "lines left out]" in rendered and len(rendered) < 200_000
+
+
+# --- Formatting that fails ---
+
+
+class _Unreadable(type):
+    @property
+    def __module__(cls):
+        raise RuntimeError(MARKER)
+
+
+def test_an_exception_that_cannot_be_read_never_raises_and_never_shows_its_text(monkeypatch):
+    class Hostile(Exception):
+        @property
+        def orig(self):
+            raise RuntimeError(MARKER)
+
+    unreadable = _Unreadable("Unreadable", (Exception,), {})
+    assert format_exception(Hostile(MARKER)).endswith("Hostile")
+    assert format_exception(unreadable(MARKER)) == "[unknown class]"
+
+    def broken(*args):
+        raise RuntimeError(MARKER)
+
+    # The whole formatter failing, and then the factory: the record still leaves, without any text, from each formatter.
+    def emit(logger):
+        try:
+            _raise_plain()
+        except RuntimeError as error:
+            logger.error("Job failed for %s", error, exc_info=True, stack_info=True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(exception_text, "_lines", broken)
+        assert _message(_outputs(emit)) == f"Job failed for RuntimeError\n{WITHHELD}"
+    for name in ("format_exception", "format_stack", "message_text", "redact"):
+        with monkeypatch.context() as patch:
+            patch.setattr(log_redaction, name, broken)
+            outputs = _outputs(emit) if name != "redact" else _outputs(emit)[:2]
+        assert all("[log message withheld: redaction failed]" in output and MARKER not in output for output in outputs), name
+        assert all("raise " not in output for output in outputs), name
+
+
+def test_a_name_stays_on_one_line_and_short():
+    # A class made at run time can have any name.
+    assert format_exception(type("Two\nlines\x1b[31m", (Exception,), {"__module__": "builtins"})()) == "Two?lines?[31m"
+    assert format_exception(type("A" * 5000, (Exception,), {"__module__": "builtins"})()) == "A" * 200
+
+
+def test_a_traceback_handed_over_apart_from_its_exception_gives_the_frames():
+    error = _caught(_raise_cause)
+    trace, error.__traceback__ = error.__traceback__, None
+    message = _message(_outputs(lambda logger: logger.error("Job failed", exc_info=(LookupError, error, trace))))
+    assert _named(message) == RAISERS[_raise_cause] and re.search(r"in _raise_cause\nLookupError$", message)
+    assert re.search(r"in _raise_key\nKeyError$", message, re.MULTILINE)  # its cause keeps its own frames
+
+
+def test_a_record_that_got_its_exception_after_the_factory_is_formatted_without_text():
+    record = logging.LogRecord("qcai.test", logging.ERROR, __file__, 1, "Job failed", None, None)
+    error = _caught(_raise_plain)
+    record.exc_info = (RuntimeError, error, error.__traceback__)
+    entry = json.loads(JsonLineFormatter().format(record))
+    assert MARKER not in json.dumps(entry) and entry["message"].endswith("\nRuntimeError")
+
+
+# --- Messages, fields and stacks that carry an exception or its text ---
+
+
+def test_an_exception_as_the_message_an_argument_or_a_field_is_named_by_class():
+    error = _caught(_raise_key)
+    # uvicorn logs a failed bind as logger.error(exc); google-auth, urllib3 and psycopg pass one as an argument.
+    assert _message(_outputs(lambda logger: logger.error(error), "uvicorn.error")) == "KeyError"
+    assert _message(_outputs(lambda logger: logger.warning("rollback on %s failed: %r", 7, error), "psycopg")) == "rollback on 7 failed: 'KeyError'"
+    assert _message(_outputs(lambda logger: logger.warning("failed: %(error)s", {"error": error}))) == "failed: KeyError"
+    outputs = _outputs(lambda logger: logger.error("Job failed", extra={FIELDS: {"event": "fixture", "error": error, "path": Path("x")}}))
+    _message(outputs)
+    assert (json.loads(outputs[-1])["error"], json.loads(outputs[-1])["path"]) == ("KeyError", "x")
+
+
+class _Defaults(Mapping):
+    """A mapping that supplies a value for a key it does not list."""
+
+    def __getitem__(self, key):
+        return {"a": 1}.get(key, "default")
+
+    def __iter__(self):
+        return iter(["a"])
+
+    def __len__(self):
+        return 1
+
+
+def test_an_exception_inside_a_container_is_named_by_class_and_other_values_stay_as_they_are():
+    error = _caught(_raise_key)
+    assert _message(_outputs(lambda logger: logger.warning("failed: %s %s", [1, (error,)], {"a": {error}}))) == (
+        "failed: [1, ('KeyError',)] {'a': {'KeyError'}}")
+    outputs = _outputs(lambda logger: logger.error("Job failed", extra={FIELDS: {"list": [error], "set": {error}}}))
+    _message(outputs)
+    assert (json.loads(outputs[-1])["list"], json.loads(outputs[-1])["set"]) == (["KeyError"], "{'KeyError'}")
+    values = [1, (2, {"a": 3})]
+    assert log_redaction.by_class(values) is values
+    assert _message(_outputs(lambda logger: logger.warning("%(a)s %(b)s", _Defaults()))) == "1 default"
+
+
+def test_a_stack_has_no_source_lines():
+    def emit(logger):
+        logger.error("Slow call", stack_info=True) or "why-does-my-qubit-decohere, in this source line"
+
+    outputs = _outputs(emit)
+    _message(outputs)
+    for output in outputs[:2]:
+        assert "Stack (most recent call last):" in output and re.search(r'^  File "[^"]+", line \d+, in emit$', output, re.MULTILINE), output
+        assert "stack_info=True" not in output and "logger.error" not in output
+    assert format_stack(f"Stack (most recent call last):\n{MARKER}") == "Stack (most recent call last):"
+    long = "".join(f'  File "a.py", line {line}, in f\n    {MARKER}\n' for line in range(1, 1001))
+    assert _frame_lines(format_stack(long)) == 60 and "[940 frames left out]" in format_stack(long) and MARKER not in format_stack(long)
+
+
+def test_a_traceback_the_caller_formatted_is_formatted_again_without_text():
+    # Starlette formats a failed start-up inside its except clause, and uvicorn logs that text as the message.
+    def emit(logger):
+        try:
+            _raise_group()
+        except ExceptionGroup:
+            logger.error(traceback.format_exc())
+
+    message = _message(_outputs(emit, "uvicorn.error"))
+    assert message.startswith("Traceback (most recent call last):\n") and _named(f"-\n{message}") == RAISERS[_raise_group]
+    # Logged later, the exception is no longer at hand.
+    formatted = "".join(traceback.format_exception(_caught(_raise_cause)))
+    assert _message(_outputs(lambda logger: logger.error("Late: %s", formatted))) == f"Late:\n{WITHHELD}"
+    group = "".join(traceback.format_exception(_caught(lambda: _raise(ExceptionGroup(MARKER, [ValueError(MARKER)])))))
+    assert group.startswith("  + Exception Group Traceback")
+    assert _message(_outputs(lambda logger: logger.error("Late:\n%s", group))) == f"Late:\n{WITHHELD}"
+
+
+def _loop_messages(main) -> list[str]:
+    """The messages asyncio's own error handler logs while main runs, with every output checked for the marker."""
+    def emit(_logger):
+        async def run():
+            await main(asyncio.get_running_loop())
+            for _ in range(3):
+                gc.collect()
+                await asyncio.sleep(0)
+
+        asyncio.run(run())
+
+    outputs = _outputs(emit, "asyncio")
+    assert all(MARKER not in output for output in outputs), outputs
+    entries = [json.loads(line) for line in outputs[-1].splitlines()]
+    return [entry["message"] for entry in entries if entry["severity"] == "ERROR"]  # debug mode also warns of a slow step
+
+
+def test_asyncio_s_messages_keep_the_task_and_drop_the_exception_the_result_and_the_arguments():
+    async def failing_task():
+        raise ValueError(MARKER)
+
+    async def lost_task(loop):
+        loop.create_task(failing_task())
+        await asyncio.sleep(0)
+
+    async def lost_future(loop):
+        loop.create_future().set_exception(ValueError(MARKER))
+
+    async def failing_callback(loop):
+        loop.set_debug(True)  # only then does Python 3.13 print a callback's arguments, and where it was scheduled
+        loop.call_soon(int, MARKER)
+        await asyncio.sleep(0)
+
+    async def context_values(loop):
+        done = loop.create_future()
+        done.set_result(MARKER)
+        loop.call_exception_handler({"message": "Unclosed session", "future": done})
+        failed = loop.create_future()
+        failed.set_exception(KeyError(MARKER))
+        loop.call_exception_handler({"message": "Unclosed session", "future": failed})
+        failed.exception()
+
+    (message,) = _loop_messages(lost_task)
+    lines = message.splitlines()
+    assert lines[0] == "Task exception was never retrieved" and "failing_task() done, defined at " in lines[1] and __file__ in lines[1]
+    assert lines[2] == "Traceback (most recent call last):" and lines[-1] == "ValueError" and lines[-2].endswith("in failing_task")
+    (message,) = _loop_messages(lost_future)
+    assert message.splitlines() == ["Future exception was never retrieved", "future: <Future finished", "ValueError"]
+    (message,) = _loop_messages(failing_callback)
+    assert message.startswith("Exception in callback int\nTraceback") and message.endswith("\nValueError")
+    assert _loop_messages(context_values) == ["Unclosed session\nfuture: <Future finished"] * 2
+    # A callback whose repr is a text, and one on a future the task waits for.
+    for shown in (f"cb=[{MARKER}]", f"wait_for=<Future pending {MARKER}>"):
+        assert message_text("asyncio", f"Task was destroyed but it is pending!\ntask: <Task pending {shown}>").endswith("\ntask: <Task pending")
+
+
+def test_a_library_that_merges_the_text_into_its_message_loses_it():
+    # google-auth's background refresh and pinecone's plugin loading log f"...: {error}".
+    assert _message(_outputs(lambda logger: logger.error(f"Background refresh failed due to: {MARKER}"),
+                             "google.auth._refresh_worker")) == "Background refresh failed due to"
+    assert message_text("pinecone.utils.plugin_aware", f"Error loading plugins: {MARKER}") == "Error loading plugins"
+    assert message_text("pinecone_plugin_interface.logging", f"Error loading plugin: {MARKER}") == "Error loading plugin"
+    # Every other logger keeps its message, colons and brackets included.
+    for name in ("qcai.api", "uvicorn.error", "google.auth.transport", "pineconeish"):
+        assert message_text(name, "Exception in ASGI application (a: b) result=1\n") == "Exception in ASGI application (a: b) result=1\n"
+
+
+def test_a_captured_warning_keeps_its_place_and_category():
+    def emit(_logger):
+        # pydantic warns with the value it could not serialise; Python then adds the source line.
+        warned = UserWarning(f"Expected `int` but got `{MARKER}`")
+        logging._showwarning(warned, UserWarning, __file__, 12)
+
+    assert _message(_outputs(emit, "py.warnings")) == f"{__file__}:12: UserWarning"
+    assert message_text("py.warnings", MARKER) == "[warning text withheld]"
+
+
+def test_the_hooks_replace_python_s_own_printers_and_nobody_else_s(tmp_path):
+    # A process that configures no logging: a command that prints its result, or a migration.
+    script = tmp_path / "command.py"
+    script.write_text(textwrap.dedent(f"""
+        import logging, sys, threading, warnings
+        kept = lambda *args: None
+        if sys.argv[1] == "theirs":
+            sys.excepthook = threading.excepthook = sys.unraisablehook = warnings.showwarning = logging.Handler.handleError = kept
+        from app.core.log_redaction import install_log_redaction
+        install_log_redaction()
+        install_log_redaction()
+        hooks = [sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.Handler.handleError]
+        print([hook is kept for hook in hooks], [hook.__module__ for hook in hooks])
+        warnings.warn("Expected a number but got {MARKER}", FutureWarning)
+        raise LookupError("{MARKER}")
+    """), encoding="utf-8")
+    environment = _environment("sqlite://", PYTHONPATH=str(API_ROOT))
+    assert _run([str(script), "theirs"], environment)[1].startswith(f"{[True] * 5}")
+    code, output = _run([str(script), "ours"], environment)
+    assert code == 1 and output.startswith(f"{[False] * 5} {['app.core.exception_text'] * 5}")
+    assert re.search(r"^.*command\.py:\d+: FutureWarning$", output, re.MULTILINE) and output.rstrip().endswith("\nLookupError")
+
+
+class _BrokenStream(io.StringIO):
+    def write(self, _):
+        raise OSError(MARKER)
+
+
+def test_a_hook_never_raises_and_a_thread_that_ends_itself_is_not_reported(monkeypatch):
+    # Python prints the original exception, with its text, when its hook raises.
+    for stream in (_BrokenStream(), None):
+        monkeypatch.setattr(sys, "stderr", stream)
+        exception_text._uncaught(ValueError, ValueError(MARKER), None)
+    monkeypatch.setattr(sys, "stderr", stderr := io.StringIO())
+    for error in (SystemExit(MARKER), ValueError(MARKER)):
+        exception_text._uncaught_in_thread(threading.ExceptHookArgs((type(error), error, None, None)))
+    assert stderr.getvalue() == "Exception in thread ?:\nValueError\n"
+
+
+# --- An error inside a handler ---
+
+
+class _FieldRaises:
+    def __str__(self):
+        raise ValueError(MARKER)
+
+
+@pytest.mark.parametrize("handler", [JsonLineHandler, logging.StreamHandler], ids=["json", "standard"])
+def test_an_error_inside_a_handler_is_reported_without_the_text_or_the_message(monkeypatch, handler):
+    stderr = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", stderr)
+    item = handler(io.StringIO())
+    item.setFormatter(JsonLineFormatter())
+    record = logging.getLogger("qcai.test.handler").makeRecord(
+        "qcai.test.handler", logging.ERROR, __file__, 7, f"the question was {MARKER}", (), None, extra={FIELDS: {"value": _FieldRaises()}})
+    item.handle(record)
+    lines = stderr.getvalue().splitlines()
+    assert MARKER not in stderr.getvalue() and "raise " not in stderr.getvalue()
+    assert lines[0] == "--- Logging error ---" and "ValueError" in lines
+    assert lines[-1] == f'Logged by qcai.test.handler from "{__file__}", line 7'
+    stderr.truncate(0)
+    monkeypatch.setattr(logging, "raiseExceptions", False)  # Python's own switch for these reports
+    item.handle(record)
+    assert stderr.getvalue().strip("\0") == ""
+
+
+# --- A refused setting ---
+
+
+def _settings_lines(settings, monkeypatch, **environment: str) -> list[str]:
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    rendered = format_exception(_caught(settings))
+    assert MARKER not in rendered
+    return [line for line in rendered.splitlines() if "setting " in line]
+
+
+def test_a_refused_setting_is_named_with_the_reason_and_never_its_value(monkeypatch):
+    # A value of the wrong kind has no inner exception: the frames end in pydantic and are the same for every setting.
+    lines = _settings_lines(Settings, monkeypatch, V1_PIPELINE=MARKER, ENABLE_DEMO_AUTH=MARKER, CLIENT_ADDRESS_HOPS="999999", MODEL_EGRESS_PROVIDERS=f"{MARKER}!")
+    assert sorted(lines) == ["  setting CLIENT_ADDRESS_HOPS: less_than_equal", "  setting ENABLE_DEMO_AUTH: bool_parsing",
+                             "  setting MODEL_EGRESS_PROVIDERS: value_error", "  setting V1_PIPELINE: literal_error"]
+    lines = _settings_lines(ClaudeTutorSettings, monkeypatch, TUTOR_CLAUDE_DAILY_USD_CAP=MARKER)
+    assert lines == ["  setting TUTOR_CLAUDE_DAILY_USD_CAP: float_parsing"]
+    # Every settings class of the application is known to the formatter.
+    classes = {(node.name, ".".join(path.relative_to(API_ROOT).with_suffix("").parts)) for path in APP_ROOT.rglob("*.py")
+               for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+               if isinstance(node, ast.ClassDef) and "BaseSettings" in [ast.unparse(base) for base in node.bases]}
+    assert classes == set(exception_text._SETTINGS.items())
+
+
+def test_another_model_s_location_is_never_printed():
+    # It can hold a key of the data. Not even a model that is called Settings gives one.
+    for name in ("Answers", "Settings"):
+        model = create_model(name, answers=(dict[str, int], ...), v1_pipeline=(dict[str, int], ...))
+        rendered = format_exception(_caught(lambda: model(answers={MARKER: "x"}, v1_pipeline={MARKER: "x"})))
+        named = ["  setting V1_PIPELINE: int_parsing"] if name == "Settings" else []
+        assert rendered.splitlines()[-1 - len(named):] == ["pydantic_core._pydantic_core.ValidationError", *named]
+
+
+class _Rules(BaseModel):
+    plain: str = "0"
+    ruled: str = ""
+    together: str = ""
+
+    @field_validator("plain")
+    @classmethod
+    def _plain(cls, value):
+        return str(int(value))  # a library's ValueError, whose text quotes the value
+
+    @field_validator("ruled")
+    @classmethod
+    def _ruled(cls, value):
+        if value:
+            raise SettingRefused("RULED must be empty.")
+        return value
+
+    @model_validator(mode="after")
+    def _together(self):
+        if self.together:
+            raise SettingRefused("TOGETHER=on needs RULED=on.")
+        return self
+
+
+def _refused(capsys, kinds, action) -> list[str]:
+    """What refusal_printed writes; the exception itself goes on unchanged, with the one it came from."""
+    error = _caught(action)
+    trace, origin = error.__traceback__, (error.__cause__, error.__context__, error.__suppress_context__)
+    with pytest.raises(type(error)) as again, log_redaction.refusal_printed(*kinds):
+        raise error
+    assert again.value is error and error.__traceback__.tb_next is trace and MARKER not in format_exception(error)
+    assert (error.__cause__, error.__context__, error.__suppress_context__) == origin
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    return captured.err.splitlines()
+
+
+def test_a_refused_start_up_prints_the_reasons_of_our_own_rules_only(capsys, monkeypatch):
+    settings_refused = (type(_caught(lambda: _Rules(plain="x"))),)
+    # The rule names its setting; the library's text, which quotes the value, is not printed.
+    assert _refused(capsys, settings_refused, lambda: _Rules(plain=MARKER, ruled=MARKER)) == ["Start-up refused: RULED: RULED must be empty."]
+    assert _refused(capsys, settings_refused, lambda: _Rules(plain=MARKER)) == []
+    # Most rules compare settings, so they belong to none of them and name them in their own text.
+    assert _refused(capsys, settings_refused, lambda: _Rules(together=MARKER)) == ["Start-up refused: TOGETHER=on needs RULED=on."]
+
+    def fail(error):
+        raise error
+
+    # The exception that a refusal came from stays in its traceback (_refused compares it).
+    assert _refused(capsys, (ConfigPackageError,), lambda: fail(_chained(ConfigPackageError("unreadable"), OSError(MARKER)))) == [
+        "Start-up refused: ConfigPackageError: unreadable"]
+
+    # One line and bounded; masked before it is cut; nothing for a class that the check does not name.
+    monkeypatch.setattr(log_redaction, "_secrets", {"s" * 40})
+    lines = _refused(capsys, (ConfigPackageError,), lambda: fail(ConfigPackageError(f"first\n  second {'s' * 40} {'x ' * 5000}")))
+    assert len(lines) == 1 and lines[0].startswith("Start-up refused: ConfigPackageError: first second [REDACTED] x x ")
+    assert len(lines[0]) == len("Start-up refused: ") + 4000
+    assert _refused(capsys, (ConfigPackageError,), lambda: fail(RuntimeError(MARKER))) == []
+
+    class Unreadable(ConfigPackageError):
+        def __str__(self):
+            raise MemoryError(MARKER)
+
+    assert _refused(capsys, (ConfigPackageError,), lambda: fail(Unreadable())) == []
+
+
+def test_the_reason_of_a_refused_file_holds_neither_its_path_nor_its_content(capsys, tmp_path, monkeypatch):
+    """A path is a value that somebody set, perhaps a secret in the wrong setting, and a wrong path can name any file."""
+    def package(content: str | None, *, sidecar: str | None = None, governed: bool = True) -> str:
+        path = tmp_path / MARKER / "package.json"
+        path.parent.mkdir(exist_ok=True)
+        for file, text in ((path, content), (path.with_name("package.json.sha256"), sidecar)):
+            file.unlink(missing_ok=True)
+            if text is not None:
+                file.write_text(text, encoding="utf-8")
+        (line,) = _refused(capsys, (ConfigPackageError,), lambda: load_config_package(path, governed=governed))
+        return line.removeprefix("Start-up refused: ConfigPackageError: ")
+
+    given = "at the given path (the API's is CONFIG_PACKAGE_PATH)"
+    assert package(None) == f"Could not load the configuration package {given}: FileNotFoundError"
+    assert package(f'{{"{MARKER}') == f"Could not load the configuration package {given}: Unterminated string starting at: line 1 column 2 (char 1)"
+    broken = json.dumps({"package_version": "11.0.0", MARKER: MARKER})
+    assert MARKER not in package(broken) and package(broken).startswith("Configuration package: ")
+    whole = DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8")
+    shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / MARKER / "schemas")
+    computed = canonical_sha256(json.loads(whole))
+    for sidecar, shown in ((None, "None"), (f"api_token {MARKER}", "a text that is no sha256"), ("0" * 64, "0" * 64)):
+        assert package(whole, sidecar=sidecar) == f"Configuration package {given} does not match its recorded sha256 (recorded {shown}, computed {computed})."
+    # One of the application's own files is named.
+    missing = DEFAULT_PACKAGE_PATH.with_name("v0.json")
+    assert _refused(capsys, (ConfigPackageError,), lambda: load_config_package(missing, governed=True)) == [
+        "Start-up refused: ConfigPackageError: Could not load the configuration package v0.json: FileNotFoundError"]
+
+    manifest = tmp_path / f"{MARKER}.json"
+    settings = Settings(_env_file=None, corpus_manifest_path=str(manifest), enforce_corpus_governance=True)
+
+    def corpus(content: str) -> str:
+        manifest.write_text(content, encoding="utf-8")
+        (line,) = _refused(capsys, (CorpusGovernanceError,), lambda: CorpusRegistry(settings))
+        return line.removeprefix("Start-up refused: CorpusGovernanceError: ")
+
+    assert corpus(f'{{"{MARKER}') == "Could not load corpus manifest: Unterminated string starting at: line 1 column 2 (char 1)"
+    assert corpus(json.dumps({"schema_version": "1.0", "items": [{"id": MARKER}]})) == "Corpus manifest item 0 is incomplete."
+    shipped = json.loads((REPO_ROOT / "corpus" / "public" / "manifest.json").read_text(encoding="utf-8"))
+    for recorded, shown in ((None, "None"), (MARKER, "of another form"), ([MARKER], "of another form"), ("corpus-0123456789abcdef",) * 2):
+        assert corpus(json.dumps({**shipped, "corpus_version": recorded})) == (
+            f"Corpus manifest corpus_version {shown} does not match its items ({shipped['corpus_version']}).")
+    store = MediaStore(SimpleNamespace(media_root=tmp_path / MARKER / "media"), registry=object())
+    assert _refused(capsys, (CorpusGovernanceError,), store.open) == ["Start-up refused: CorpusGovernanceError: SOURCE_MEDIA_ROOT is not a directory"]
+    monkeypatch.setattr(Path, "read_text", lambda *_, **__: _raise(PermissionError(13, "Permission denied", str(manifest))))
+    assert _refused(capsys, (CorpusGovernanceError,), lambda: CorpusRegistry(settings)) == [
+        "Start-up refused: CorpusGovernanceError: Could not load corpus manifest: PermissionError"]
+
+
+def test_the_exceptions_inside_a_validation_error_are_bounded():
+    many = create_model("Many", scores=(list[_Answer], ...))
+    for count, inside in ((20, 20), (21, 0)):
+        rendered = format_exception(_caught(lambda: many(scores=[{"score": 3}] * count)))
+        assert rendered.count("| ValueError") == inside and MARKER not in rendered
+
+
+# --- Real processes ---
+
+
+def _environment(database_url: str, **values: str) -> dict[str, str]:
+    dropped = {"TEST_DATABASE_URL", "K_REVISION", "CONFIG_PACKAGE_PATH", "CORPUS_MANIFEST_PATH", "PYTHONWARNINGS"}
+    kept = {key: value for key, value in os.environ.items() if key not in dropped}
+    return {**kept, "DATABASE_URL": database_url, "ENVIRONMENT": "development", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **values}
+
+
+def _run(arguments: list[str], environment: dict[str, str]) -> tuple[int, str]:
+    done = subprocess.run([sys.executable, *arguments], cwd=API_ROOT, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=240)
+    output = done.stdout + done.stderr
+    assert MARKER not in output, output[-6000:]
+    return done.returncode, output
+
+
+# The API as uvicorn loads it, with one route that fails on every path a running process has.
+PROBE = f'''
+import asyncio, atexit, threading, warnings
+from app.main import app
+from app import main
+from sqlalchemy import exc
+
+MARKER = "{MARKER}"
+
+class Finaliser:
+    def __repr__(self): return MARKER
+    def __del__(self): raise BufferError(MARKER)
+
+def in_thread(): raise ArithmeticError(MARKER)
+async def in_task(): raise EOFError(MARKER)
+def at_exit(): raise ReferenceError(MARKER)
+atexit.register(at_exit)
+
+@app.get("/probe")
+async def probe():
+    thread = threading.Thread(target=in_thread, name="probe-thread")
+    thread.start()
+    thread.join()
+    asyncio.get_running_loop().create_task(in_task())
+    await asyncio.sleep(0)
+    Finaliser()
+    warnings.warn("Expected a number but got " + MARKER, FutureWarning)
+    raise exc.IntegrityError("INSERT INTO messages VALUES (:question)", {{"question": MARKER}}, ValueError(MARKER))
+
+@app.get("/probe-again")
+def probe_again():  # not a database error: Starlette raises it again after the answer, and uvicorn logs it too
+    raise RuntimeError(MARKER)
+'''
+SERVE = f'''
+import threading, time, urllib.error, urllib.request
+import uvicorn
+
+server = uvicorn.Server(uvicorn.Config("probe:app", host="127.0.0.1", port=0, log_level="info", access_log=False))
+
+def drive():
+    while not server.started:
+        time.sleep(0.05)
+    try:
+        for path in ("probe", "probe-again"):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:%d/%s" % (server.servers[0].sockets[0].getsockname()[1], path), timeout=60)
+            except urllib.error.HTTPError as error:
+                print("status", error.code, error.read().decode())
+    finally:
+        server.should_exit = True
+
+threading.Thread(target=drive).start()
+server.run()
+raise LookupError("{MARKER}")
+'''
+
+
+def test_no_exception_text_leaves_a_running_api_process(fresh_database_url, tmp_path):
+    (tmp_path / "probe.py").write_text(PROBE, encoding="utf-8")
+    code, output = _run(["-c", SERVE], _environment(fresh_database_url, PYTHONPATH=os.pathsep.join([str(API_ROOT), str(tmp_path)])))
+
+    assert code == 1
+    # The answers to the client are what they were.
+    assert output.count('status 500 {"error":"internal","detail":"Unexpected server error."}') == 2
+    entries = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+    unhandled, again = [entry["message"] for entry in entries if entry.get("event") == "http.unhandled_error"]
+    assert again.endswith("\nRuntimeError")
+    assert unhandled.startswith("Unhandled server error\nTraceback (most recent call last):\n")
+    assert unhandled.endswith("\nsqlalchemy.exc.IntegrityError") and re.search(r'probe\.py", line \d+, in probe\n', unhandled)
+    (task,) = [entry["message"] for entry in entries if entry["logger"] == "asyncio"]
+    assert task.startswith("Task exception was never retrieved\n") and "coro=<in_task() done" in task and task.endswith("\nEOFError")
+    (warned,) = [entry["message"] for entry in entries if entry["logger"] == "py.warnings" and "FutureWarning" in entry["message"]]
+    assert re.fullmatch(r".*probe\.py:\d+: FutureWarning", warned)
+    # Past the loggers, or by uvicorn's own handlers: plain text.
+    plain = "\n".join(line for line in output.splitlines() if not line.startswith("{"))
+    for expected in (
+        r'^ERROR: +Exception in ASGI application\nTraceback \(most recent call last\):\n(.*\n)+  File ".*probe\.py", line \d+, in probe_again\nRuntimeError$',
+        r'^Exception in thread probe-thread:\nTraceback \(most recent call last\):\n(  .*\n)+ArithmeticError$',
+        r'^Exception ignored in function:\nTraceback \(most recent call last\):\n  .*probe\.py", line \d+, in __del__\nBufferError$',
+        r'^Traceback \(most recent call last\):\n  File "<string>", line \d+, in <module>\nLookupError$',
+        r'^Exception ignored( in \w+)?:\nTraceback \(most recent call last\):\n  .*probe\.py", line \d+, in at_exit\nReferenceError$',
+    ):
+        assert re.search(expected, plain, re.MULTILINE), (expected, plain)
+
+
+FAILING_START = f'''
+from app.main import app
+from app import main
+
+def fail(): raise PermissionError("{MARKER}")
+main._initialize_database = fail
+'''
+
+
+def test_no_exception_text_leaves_an_api_process_that_cannot_start(fresh_database_url, tmp_path):
+    (tmp_path / "failing.py").write_text(FAILING_START, encoding="utf-8")
+    environment = _environment(fresh_database_url, PYTHONPATH=os.pathsep.join([str(API_ROOT), str(tmp_path)]))
+    code, output = _run(["-m", "uvicorn", "failing:app", "--host", "127.0.0.1", "--port", "0"], environment)
+    assert code == 3 and "Application startup failed. Exiting." in output
+    assert re.search(r'^ERROR: +Traceback \(most recent call last\):\n(  .*\n)+  .*failing\.py", line \d+, in fail\nPermissionError$', output, re.MULTILINE), output
+
+    # A refused setting ends the import itself: the setting and, for one that a rule of the code refused, the rule's frame.
+    code, output = _run(["-m", "uvicorn", "app.main:app", "--port", "0"], _environment(fresh_database_url, MODEL_EGRESS_PROVIDERS=f"{MARKER}!", V1_PIPELINE=MARKER))
+    assert code == 1
+    # The rule's own text, once and before the traceback. The value of the wrong kind has none that is printed.
+    assert re.findall("^Start-up refused: .*$", output, re.MULTILINE) == [
+        "Start-up refused: MODEL_EGRESS_PROVIDERS: entry 1 of the list is not a provider or adapter name ([a-z0-9][a-z0-9-]{0,63})"]
+    assert re.search(r'^pydantic_core\._pydantic_core\.ValidationError\n  setting V1_PIPELINE: literal_error\n  setting MODEL_EGRESS_PROVIDERS: value_error\n'
+                     r'  \+-- exception 1 of 1 inside:\n  \| Traceback \(most recent call last\):\n'
+                     r'  \|   File ".*config\.py", line \d+, in check_names\n  \| app\.core\.exception_text\.SettingRefused$', output, re.MULTILINE), output
+
+
+def test_a_refused_package_or_secret_prints_its_reason_and_the_traceback_has_none(tmp_path):
+    path = tmp_path / DEFAULT_PACKAGE_PATH.name
+    raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw["gateway"]["embeddings"].update(model_id=MARKER, model_version="latest")
+    shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    path.with_name(f"{path.name}.sha256").write_text(f"{canonical_sha256(raw)}\n", encoding="utf-8")
+    serve = ["-m", "uvicorn", "app.main:app", "--port", "0"]
+    code, output = _run(serve, _environment("sqlite://", CONFIG_PACKAGE_PATH=str(path)))
+    assert code == 3 and output.count("gateway.embeddings is unpinned") == 1, output
+    assert re.search("^Start-up refused: ConfigPackageError: Configuration package: gateway.embeddings is unpinned", output, re.MULTILINE), output
+    assert re.search(r'config_package\.py", line \d+, in _parse_embeddings\n  File ".*config_package\.py", line \d+, in _require\n'
+                     r'app\.core\.config_package\.ConfigPackageError$', output, re.MULTILINE), output
+
+    environment = _environment("sqlite://", ENVIRONMENT="production")
+    environment.pop("GUEST_TOKEN_SECRET", None)
+    code, output = _run(serve, environment)
+    reason = "Start-up refused: RuntimeError: GUEST_TOKEN_SECRET of at least 32 characters is required outside development."
+    assert code == 3 and [line for line in output.splitlines() if "of at least 32 characters" in line] == [reason], output
+    assert re.search(r'guest_tokens\.py", line \d+, in require_guest_token_secret\nRuntimeError$', output, re.MULTILINE), output
+
+
+def test_refused_course_files_and_a_database_url_without_a_user_print_their_reason(tmp_path):
+    # The course files are read after the database step, by a check of its own.
+    path = tmp_path / DEFAULT_PACKAGE_PATH.name
+    raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw["span_identity"]["parser"]["version"] = "0.0.1"
+    shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    code, output = _run(["-m", "uvicorn", "app.main:app", "--port", "0"], _environment("sqlite://", CONFIG_PACKAGE_PATH=str(path)))
+    assert code == 3 and re.findall("^Start-up refused: .*$", output, re.MULTILINE) == [
+        f"Start-up refused: SpanBuildError: Span scheme span-v2 needs its pinned libraries: python-docx {importlib.metadata.version('python-docx')} "
+        "installed, package pins 0.0.1"], output
+
+    # Before that, app.core.db refuses its own setting when it is imported, in a job or a migration too.
+    environment = _environment(f"postgresql+psycopg://127.0.0.1/{MARKER}", CLOUD_SQL_CONNECTION_NAME="project:region:instance")
+    code, output = _run(["-m", "app.workers.retention"], environment)
+    assert code == 1 and re.findall("^Start-up refused: .*$", output, re.MULTILINE) == [
+        "Start-up refused: SettingRefused: DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set."], output
+    assert output.rstrip().endswith("\napp.core.exception_text.SettingRefused")
+
+
+def test_no_exception_text_leaves_a_job(tmp_path):
+    # An empty database: the statement of the first query is in the error's text.
+    environment = _environment(f"sqlite:///{(tmp_path / 'empty.db').as_posix()}")
+    code, output = _run(["-m", "app.workers.retention"], environment)
+    (failed,) = [json.loads(line) for line in output.splitlines() if '"job": "retention"' in line]
+    assert code == 1 and (failed["severity"], failed["status"]) == ("ERROR", "failed")
+    assert failed["message"].startswith("Retention job failed\nTraceback") and failed["message"].endswith("\nsqlalchemy.exc.OperationalError")
+    assert "[SQL" not in output and "no such table" not in output
+
+    # A job that does not catch it: Python prints the traceback.
+    code, output = _run(["-m", "app.workers.gateway_stop"], environment)
+    assert code == 1 and output.rstrip().endswith("\nsqlalchemy.exc.OperationalError") and "in stop_rows" in output
+    assert "[SQL" not in output and "no such table" not in output
+
+
+def test_no_exception_text_leaves_a_migration(tmp_path):
+    # The texts a migration writes for its operator still appear: test_phase11_migrations.py and
+    # test_response_ledger_migrations.py read them from the same command.
+    (tmp_path / "broken.db").write_bytes(b"not a database " * 100)
+    code, output = _run(["-m", "alembic", "upgrade", "head"], _environment(f"sqlite:///{(tmp_path / 'broken.db').as_posix()}"))
+    assert code == 1 and output.rstrip().endswith("\nsqlalchemy.exc.DatabaseError") and "sqlite3.DatabaseError" in output
+    assert "[SQL" not in output and "file is not a database" not in output and "Migration refused" not in output
+
+    # Only the refusal that a migration's own file raises is printed, not every RuntimeError.
+    elsewhere = tmp_path / "elsewhere.py"
+    elsewhere.write_text(f"""
+from alembic.runtime.environment import EnvironmentContext
+def fail(*_, **__): raise RuntimeError("{MARKER}")
+EnvironmentContext.run_migrations = fail
+from alembic.config import main
+main(["upgrade", "head"])
+""", encoding="utf-8")
+    code, output = _run([str(elsewhere)], _environment("sqlite://", PYTHONPATH=str(API_ROOT)))
+    assert code == 1 and output.rstrip().endswith("\nRuntimeError") and "Migration refused" not in output
+
+
+# --- The source ---
+
+
+def _first_statements(path: Path) -> list[str]:
+    body = ast.parse(path.read_text(encoding="utf-8")).body
+    return [ast.unparse(node) for node in body if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))]
+
+
+def test_every_entry_point_installs_the_hooks_before_its_other_imports():
+    installed = ["from app.core.log_redaction import install_log_redaction", "install_log_redaction()"]
+    assert _first_statements(APP_ROOT / "main.py")[:2] == [f"{installed[0]}, refusal_printed", installed[1]]
+    # Python imports the package before any module in it, so this covers every `python -m app.workers.<name>`.
+    assert _first_statements(APP_ROOT / "workers" / "__init__.py") == installed
+    migrations = _first_statements(API_ROOT / "alembic" / "env.py")
+    assert next(index for index, line in enumerate(migrations) if line.startswith("from app")) == migrations.index(installed[0])
+    assert migrations.index(installed[1]) == migrations.index(installed[0]) + 1
+    runnable = {path.relative_to(APP_ROOT).parts[0] for path in APP_ROOT.rglob("*.py") if "if __name__ ==" in path.read_text(encoding="utf-8")}
+    assert runnable == {"workers"}
+
+
+def test_only_the_checks_of_the_configuration_print_a_reason():
+    """The places that may, and the classes each names. None of these checks reads a table."""
+    found = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        blocks = [node for node in ast.walk(tree) if isinstance(node, (ast.With, ast.AsyncWith))]
+        for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("refusal_printed")):
+            (body,) = [block.body for block in blocks if len(block.items) == 1 and block.items[0].context_expr is call]
+            found.append((path.name, ast.unparse(call), [ast.unparse(statement) for statement in body]))
+    assert found == [
+        ("config.py", "refusal_printed(ValidationError)", ["return Settings()"]),
+        ("db.py", "refusal_printed(SettingRefused)",
+         ["raise SettingRefused('DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.')"]),
+        ("main.py", "refusal_printed(ConfigPackageError, CorpusGovernanceError)", ["_check_corpus_before_any_table()"]),
+        ("main.py", "refusal_printed(RuntimeError)", ["require_guest_token_secret(settings)"]),
+        ("main.py", "refusal_printed(CorpusGovernanceError, SpanBuildError)", ["store = get_course_store()"]),
+    ]
+
+
+def test_the_reason_of_a_refused_setting_holds_no_value():
+    """The settings' rules raise SettingRefused, and its text takes in only what the code itself writes."""
+    # Flag names with one of the code's own words for their value; a refused package's reason; a position in a list.
+    allowed = {"names", "flag.upper()", "exc", "number"}
+    texts = 0
+    for name in ("config.py", "phase8_settings.py", "phase12_settings.py"):
+        for node in ast.walk(ast.parse((APP_ROOT / "core" / name).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Raise) and node.exc is not None:
+                kind = ast.unparse(node.exc.func)
+                assert kind == "SettingRefused" or (name, kind) == ("phase8_settings.py", "ConfigPackageError"), (name, node.lineno)
+                (reason,) = node.exc.args
+                assert isinstance(reason, (ast.Constant, ast.JoinedStr)), (name, node.lineno)
+                if kind == "SettingRefused":
+                    texts += 1
+                    assert {ast.unparse(part.value) for part in ast.walk(reason) if isinstance(part, ast.FormattedValue)} <= allowed, (name, node.lineno)
+            # exc is a refused package's, whose text repeats no library's error but a position in the file.
+            if isinstance(node, ast.ExceptHandler) and any(isinstance(part, ast.FormattedValue) and ast.unparse(part.value) == "exc" for part in ast.walk(node)):
+                assert ast.unparse(node.type) == "ConfigPackageError", (name, node.lineno)
+    assert texts >= 41  # The walk sees today's rules, and a new one may join them.
+
+
+def _prints_an_exception(source: str) -> list[int]:
+    """The lines that hand a caught exception to print, a stream or the end of the process."""
+    found = []
+    for handler in (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler) and node.name):
+        for call in (node for statement in handler.body for node in ast.walk(statement) if isinstance(node, ast.Call)):
+            called = ast.unparse(call.func).rsplit(".", 1)[-1]
+            if called in {"print", "write", "write_line", "exit", "error", "SystemExit", "print_exc", "print_exception"} and "log" not in ast.unparse(call.func).lower():
+                if called.startswith("print_") or any(isinstance(node, ast.Name) and node.id == handler.name for item in call.args for node in ast.walk(item)):
+                    found.append(call.lineno)
+    return found
+
+
+def test_the_application_never_prints_an_exception_itself():
+    assert {str(path): lines for path in APP_ROOT.rglob("*.py") if (lines := _prints_an_exception(path.read_text(encoding="utf-8")))} == {}
+    template = textwrap.dedent("""
+        try:
+            work()
+        except ValueError as exc:
+            {}
+    """)
+    for line in ("print(exc)", "sys.exit(f'failed: {exc}')", "sys.stderr.write(str(exc))", "write_line(f'failed: {exc}')", "parser.error(str(exc))",
+                 "traceback.print_exc()"):
+        assert _prints_an_exception(template.format(line)) == [5], line
+    assert _prints_an_exception(template.format("print('failed')")) == []
+
+
+def _exits_with_a_text(source: str) -> list[int]:
+    """The lines that end the process with anything but nothing, a number, a constant's name or main()'s result. A
+    parser's exit(2, "...") may add a constant text."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] in {"SystemExit", "exit", "_exit"}:
+            for place, value in enumerate((*node.args, *node.keywords)):
+                constant = isinstance(value, ast.Constant) and (isinstance(value.value, int) or place > 0)
+                if not constant and not (isinstance(value, ast.Name) and value.id.isupper()) and ast.unparse(value) != "main()":
+                    found.append(node.lineno)
+    return found
+
+
+def test_the_application_never_ends_a_process_with_a_text():
+    # Python prints the argument of an uncaught SystemExit itself, past sys.excepthook.
+    sources = [*APP_ROOT.rglob("*.py"), *(API_ROOT / "alembic").rglob("*.py")]
+    assert {str(path): lines for path in sources if (lines := _exits_with_a_text(path.read_text(encoding="utf-8")))} == {}
+    for line in ("raise SystemExit(str(exc))", "raise SystemExit('refused')", "sys.exit(f'refused: {exc}')", "sys.exit(exc)", "exit(message)", "parser.exit(2, str(exc))"):
+        assert _exits_with_a_text(line) == [1], line
+    for line in ("raise SystemExit", "raise SystemExit()", "sys.exit(2)", "raise SystemExit(EXIT_USAGE)", "sys.exit(main())", "parser.exit(2, 'No posting committed.')"):
+        assert _exits_with_a_text(line) == [], line
