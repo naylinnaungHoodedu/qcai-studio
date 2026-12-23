@@ -59,7 +59,7 @@ from app.services.tutor_pipeline.contracts import PresentationPlan
 from app.services.tutor_pipeline.metrics import TWO_PASS_METRICS
 from app.services.tutor_pipeline.shadow import ShadowJob, effective_mode
 from app.services.tutor_pipeline.shadow import run_shadow as run_shadow_job
-from app.services.v1_checks.legacy_guard import guard_contained
+from app.services.v1_checks.legacy_guard import guard_claude, guard_contained
 
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
 # The reply follows the learner's message by this much, and each turn follows the thread's latest message by it.
@@ -270,7 +270,8 @@ class TutorOrchestrator:
         if generated:
             # P2-12-D-18 (an owner override of D-19 for the tutor surface while TUTOR_CLAUDE_MODE is grounded): a
             # validated grounded Claude answer is delivered as written. Its citations are re-checked against the span
-            # registry (the V1.1 idea); V1.2 verbatim binding, which a paraphrase always fails, is not applied to it.
+            # registry (V1.1, by the guard's own line: DI-427); V1.2 verbatim binding, which a paraphrase always fails, is
+            # not applied to it.
             contained = self._claude_contained(candidate)
             if contained.decision != "answer":
                 generated = False
@@ -407,20 +408,10 @@ class TutorOrchestrator:
     def _claude_contained(self, candidate: AssistantChatResponse) -> ContainedAnswer:
         """The delivered form of a Claude answer: its text as written and its cited passages, each of which must still
         resolve in the span registry (it exists, the hash matches, it is public, it is not a video chapter) and be one
-        the outcome cited; else today's abstention."""
+        the outcome cited; else today's abstention. guard_claude counts and logs a withheld answer."""
         outcome = candidate._claude
-        spans = self._span_registry()
-        cited = set(outcome.cited_span_ids)
         citations = list(candidate.citations)
-        resolved = bool(citations) and all(
-            citation.source_kind != "video"
-            and citation.span_id in cited
-            and (record := spans.get(citation.span_id)) is not None
-            and record.content_hash == citation.content_hash
-            and record.plane == "public"
-            for citation in citations
-        )
-        if not resolved or not candidate.answer.strip():
+        if guard_claude(candidate.answer, citations, set(outcome.cited_span_ids), self._span_registry()) is not None:
             return ContainedAnswer(answer=ABSTENTION, decision="abstain", reason="claude_citation_unresolved")
         return ContainedAnswer(answer=candidate.answer, decision="answer", reason=outcome.reason, citations=citations,
                                claims=[], grounded=False)
