@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-23T16:23:30+00:00",
- "commit": "653dbf70db7a02ef79f37dc6d7185c39ad8f7fdf",
+ "created_at": "2026-12-23T18:18:25+00:00",
+ "commit": "441a1d1ac8174ff5af24ac31bb6a411d83a00e77",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -174,13 +174,13 @@
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-   "apps/api/app/core/exception_text.py": "fff17b1982da55fc18dd38e7f1112332f3f8f22c93b0063913a47ad96741c8cc",
-   "apps/api/app/core/log_redaction.py": "0f1e3d6e5f37ecf488b69dc747ea2c45ad5d08372bc2b9d3f0122a28432c05fb",
+   "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
+   "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase12_settings.py": "ffdd1520b81f31bf6f04e3fa3ee6f0386ae209b1c6d0a35c9780ea87a0438c2a",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
-   "apps/api/app/core/structured_logging.py": "f478faceaf98fbb1935f87b3d58c317a07549d6bf996ddbe6a5b577de87b2cfb",
+   "apps/api/app/core/structured_logging.py": "8828563eb5723da93c5ce795e935403efa2b9c5fc087506fd388bae9d6c920bf",
    "apps/api/app/core/withdrawals.py": "db4133d3dd13e8b536ba3ff1fdffae4394fcb3346c4d9409cb333084232f1055",
    "apps/api/app/db_models.py": "b6c53cdf6a34502de02b0071b88c885fe98a61a88261ddca054b8016e1b179f3",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
@@ -257,6 +257,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "7616798cd0f7b1a91679d79eef5823de7cb224e851c9ad7cc47db8061076e0fc"
+  "sha256": "bd764c93e5f4c0c9cc64854dc959c0006b709f73b333d113495ae4946368138a"
  }
 }

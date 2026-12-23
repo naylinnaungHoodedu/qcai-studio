@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-23T16:23:47+00:00",
- "commit": "653dbf70db7a02ef79f37dc6d7185c39ad8f7fdf",
+ "created_at": "2026-12-23T18:18:45+00:00",
+ "commit": "441a1d1ac8174ff5af24ac31bb6a411d83a00e77",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -94,16 +94,16 @@
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-   "apps/api/app/core/exception_text.py": "fff17b1982da55fc18dd38e7f1112332f3f8f22c93b0063913a47ad96741c8cc",
+   "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-   "apps/api/app/core/log_redaction.py": "0f1e3d6e5f37ecf488b69dc747ea2c45ad5d08372bc2b9d3f0122a28432c05fb",
+   "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase12_settings.py": "ffdd1520b81f31bf6f04e3fa3ee6f0386ae209b1c6d0a35c9780ea87a0438c2a",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
-   "apps/api/app/core/structured_logging.py": "f478faceaf98fbb1935f87b3d58c317a07549d6bf996ddbe6a5b577de87b2cfb",
+   "apps/api/app/core/structured_logging.py": "8828563eb5723da93c5ce795e935403efa2b9c5fc087506fd388bae9d6c920bf",
    "apps/api/app/core/withdrawals.py": "db4133d3dd13e8b536ba3ff1fdffae4394fcb3346c4d9409cb333084232f1055",
    "apps/api/app/db_models.py": "b6c53cdf6a34502de02b0071b88c885fe98a61a88261ddca054b8016e1b179f3",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
@@ -130,7 +130,7 @@
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/stop.py": "5af4b09f5c4b7a92e76d48238b756047aed678e38070ea4cdcd841316c704cab",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/erasure.py": "788a28df8d75b0f16d2e17ace6fd914bec8372403b77706ce2c32a77dc3f4379",
+   "apps/api/app/services/erasure.py": "6185ce9949c5d9419ced3c731b0ea077a7ffffcbc61a28b46af133a172d776fe",
    "apps/api/app/services/evidence_panel.py": "847fd155b1c1ceb12b9f1f336ed0df7d6efae107554b5a3f53049720718f3f45",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
@@ -189,6 +189,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "32bb80a8713f2b7cd93789387e9015cee655f98c3263b37b648b0b5a3ffdd331"
+  "sha256": "920e03f99285c3086e9cb8ac15bc26ef7fa3afe75bc018eba1cfa7cf9f2ad4c9"
  }
 }
