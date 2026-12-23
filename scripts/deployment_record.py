@@ -268,6 +268,8 @@ def build_record(
                     if stage_read:
                         _require(detail.get("metadata", {}).get("name") == revision, "revision description mismatch")
                     revisions[revision] = detail
+        except StageRefused:
+            raise  # retain the fixed diagnostic for a contradictory observation
         except (subprocess.SubprocessError, OSError, ValueError) as error:
             if stage_read:
                 raise StageRefused("service or revision observation failed") from None
@@ -1015,6 +1017,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         options = {"stage_read": True} if prepared else {}
         record = build_record(args.commit, args.project, args.region, services, now, args.backup_id, **options)
+    except StageRefused as error:
+        if not prepared:
+            raise
+        print(f"record: {error}", file=sys.stderr)
+        return 1
     except Exception:  # the legacy caller retains the original error
         if not prepared:
             raise

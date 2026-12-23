@@ -480,8 +480,9 @@ def test_the_described_service_is_the_named_one(package, tmp_path, monkeypatch, 
     def other(export, descriptions, work):
         export["metadata"]["name"] = "qcai-frontend"
 
-    code, out, _, _ = run(tmp_path, monkeypatch, capsys, stage, _observation(stage), change=other)
-    assert code == 1 and not out
+    code, out, err, calls = run(tmp_path, monkeypatch, capsys, stage, _observation(stage), change=other)
+    assert code == 1 and not out and calls == ["service"]
+    assert err.splitlines() == ["record: unexpected service description"]
 
 
 def test_reads_of_a_split_stay_two(package, tmp_path, monkeypatch, capsys):
@@ -503,6 +504,38 @@ def test_a_failed_service_read_ends_the_run(package, tmp_path, monkeypatch, caps
 
     code, out, error, calls = run(tmp_path, monkeypatch, capsys, stage, _observation(stage), change=broken)
     assert code == 1 and not out and calls == ["service"]
+    assert error.splitlines() == ["record: service or revision observation failed"]
+
+
+@pytest.mark.parametrize("read", ["describe_service", "describe_revision"])
+def test_failed_description_never_exposes_process_text(package, tmp_path, monkeypatch, capsys, read):
+    stage = _example(package)
+    main = writer.main
+
+    def fail(*args, **kwargs):
+        raise OSError("private-marker")
+
+    def invoke(args):
+        monkeypatch.setattr(writer, read, fail)
+        return main(args)
+
+    monkeypatch.setattr(writer, "main", invoke)
+    code, out, err, calls = t._run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 1 and not out and calls == (["service"] if read == "describe_revision" else [])
+    assert err.splitlines() == ["record: service or revision observation failed"]
+    assert not (tmp_path / "records").exists()
+
+
+def test_mismatched_revision_retains_only_its_fixed_reason(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+
+    def mismatch(export, descriptions, work):
+        descriptions[stage["candidate"]["revision"]]["metadata"]["name"] = "private-marker"
+
+    code, out, err, calls = run(tmp_path, monkeypatch, capsys, stage, _observation(stage), change=mismatch)
+    assert code == 1 and not out and calls == ["service", stage["candidate"]["revision"]]
+    assert err.splitlines() == ["record: revision description mismatch"]
+    assert not (tmp_path / "records").exists()
 
 
 def test_the_same_second_in_the_older_name_form(package, tmp_path, monkeypatch, capsys):
@@ -673,8 +706,9 @@ def test_a_floating_route_ends_the_run_after_one_read(package, tmp_path, monkeyp
     def floating(export, descriptions, work):
         export["status"]["traffic"][2].update(change)
 
-    code, out, _, calls = run(tmp_path, monkeypatch, capsys, stage, seen, change=floating)
+    code, out, err, calls = run(tmp_path, monkeypatch, capsys, stage, seen, change=floating)
     assert code == 1 and not out and calls == ["service"]
+    assert err.splitlines() == ["record: unnamed or floating route"]
 
 
 # The operator learns which revision is missing (note 05, q1)

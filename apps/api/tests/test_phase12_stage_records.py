@@ -1581,3 +1581,85 @@ def test_partial_read_distinguishes_unread_from_a_known_contradiction(service, c
     assert _order_for(rows, scope)["problems"]
     rows.append(capture_stage(service, "canary", 26))
     assert bool(_order_for(rows, scope)["problems"]) is (change == "other-image")
+
+
+@pytest.mark.parametrize("reader", ["prefix", "closed"])
+def test_a_reader_that_leaves_early_changes_nothing(package, tmp_path, reader):
+    """Run the actual writer with simulated observations and a real broken stdout pipe."""
+    import os
+
+    stage = _example(package)
+    seen = _observation(stage)
+    service = stage["service"]
+    work, answers, driver = tmp_path / "stage.json", tmp_path / "observed.json", tmp_path / "driver.py"
+    work.write_text(json.dumps(stage), encoding="utf-8")
+    answers.write_text(json.dumps({**seen, "service": service}), encoding="utf-8")
+    driver.write_text("""
+import datetime
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import urllib.request
+
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+seen = json.loads(Path(sys.argv[1]).read_bytes())
+reader = sys.argv[2]
+script, sys.argv = sys.argv[3], sys.argv[3:]
+rows = {row["revision"]: row for row in seen["traffic"]}
+
+def observed(command, **kwargs):
+    row = next((rows[word] for word in command if word in rows), None)
+    if row:
+        value = {"metadata": {"name": row["revision"], "creationTimestamp": row["created_utc"]},
+                 "status": {"imageDigest": row["image_digest"]}}
+    else:
+        traffic = [{"revisionName": item["revision"], "latestRevision": item["latest_revision"],
+                    "percent": item["percent"], "tag": item["tag"]} for item in rows.values()]
+        value = {"metadata": {"name": seen["service"]}, "status": {"url": seen["run_url"], "traffic": traffic}}
+    return subprocess.CompletedProcess(command, 0, json.dumps(value), "")
+
+class Clock(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fromisoformat(seen["recorded_utc"])
+
+def answer(request, **kwargs):
+    field = request.full_url.rsplit("/", 1)[-1]
+    return io.BytesIO(json.dumps(seen[field]).encode())
+
+subprocess.run = observed
+urllib.request.urlopen = answer
+datetime.datetime = Clock
+if reader == "closed":
+    # Keep the entire record buffered until the explicit flush, even on a system with a large pipe.
+    original = sys.stdout
+    sys.stdout = sys.__stdout__ = io.TextIOWrapper(io.BufferedWriter(original.buffer, 65536), encoding="utf-8")
+runpy.run_path(script, run_name="__main__")
+""", encoding="utf-8")
+    folder = tmp_path / "records"
+    args = [sys.executable, "-I", "-B", "-S", str(driver), str(answers), reader, str(Path(writer.__file__).resolve()),
+            "--stage-input", str(work), "--repository", REPO, "--commit", seen["commit"], "--backup-id", seen["backup_id"],
+            "--sbom-digest", f"{service}={SBOM}", "--sbom-ci-run", "123",
+            "--service", f"{service}={seen['public_url']}", "--write", str(folder)]
+    if reader == "prefix":
+        with subprocess.Popen(args, cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            try:
+                prefix = child.stdout.read(100)
+                child.stdout.close()
+                assert (child.wait(timeout=60), child.stderr.read()) == (0, b"")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+            assert len(prefix) == 100 and prefix.startswith(b"{")
+    else:
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        with os.fdopen(write_end, "wb") as pipe:
+            result = subprocess.run(args, cwd=tmp_path, stdout=pipe, stderr=subprocess.PIPE, timeout=60)
+        assert (result.returncode, result.stderr) == (0, b"")
+    published, = folder.iterdir()
+    assert published.suffix == ".json" and json.loads(published.read_bytes())["ok"] is True
