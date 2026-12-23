@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-23T15:55:45+00:00",
- "commit": "70e58e59779ddad508c9ac76890a92cc6ea9b7a3",
+ "created_at": "2026-12-23T16:23:21+00:00",
+ "commit": "653dbf70db7a02ef79f37dc6d7185c39ad8f7fdf",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 14.46,
+    "p95_ms": 15.681,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 9.59,
+    "p95_ms": 13.234,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 8.718,
+  "p95_ms": 10.765,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2554,7 +2554,7 @@
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-   "apps/api/app/core/exception_text.py": "57e824c04c51944ccbb34ca2e8ef7f80711cce8c7f7a5f6f9f57472b7b85802e",
+   "apps/api/app/core/exception_text.py": "fff17b1982da55fc18dd38e7f1112332f3f8f22c93b0063913a47ad96741c8cc",
    "apps/api/app/core/log_redaction.py": "0f1e3d6e5f37ecf488b69dc747ea2c45ad5d08372bc2b9d3f0122a28432c05fb",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase12_settings.py": "ffdd1520b81f31bf6f04e3fa3ee6f0386ae209b1c6d0a35c9780ea87a0438c2a",
@@ -2638,6 +2638,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "4c961d6f0a271e2827c1c691f22e2e676dee68e905e539ed925de926e2264db8"
+  "sha256": "b2ef5ed1e6d9422f27dfd46dd75f7d7886bc2fc39c3d9ccb52e24dca5787bf0b"
  }
 }

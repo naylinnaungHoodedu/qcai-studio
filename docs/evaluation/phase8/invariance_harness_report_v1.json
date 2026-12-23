@@ -11,7 +11,7 @@
       "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
       "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-      "apps/api/app/core/exception_text.py": "57e824c04c51944ccbb34ca2e8ef7f80711cce8c7f7a5f6f9f57472b7b85802e",
+      "apps/api/app/core/exception_text.py": "fff17b1982da55fc18dd38e7f1112332f3f8f22c93b0063913a47ad96741c8cc",
       "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
       "apps/api/app/core/log_redaction.py": "0f1e3d6e5f37ecf488b69dc747ea2c45ad5d08372bc2b9d3f0122a28432c05fb",
       "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
@@ -121,7 +121,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "752d10cfb04fb96d573793d14a22fa2c33ba7591044556b8b50335ddafaa949a"
+    "sha256": "8895c406822dd514ccb71609d955d1ab2dc29942e867818fc28669303368f56c"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
