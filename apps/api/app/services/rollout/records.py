@@ -232,6 +232,9 @@ def validate_stage(stage, *, package, repository, recorded_utc):
         _validate_side(stage[key], service, repository, may_be_missing=key == "candidate" and outcome != "passed",
                        package_sha=sha if key == "candidate" else None)
     new, old = stage["candidate"], stage["incumbent"]
+    if new["ready"] != _gap("unreachable") and service == "qcai-api":
+        _require(new["ready"]["config_package_version"] == package["package_version"],
+                 "candidate version differs from the comparison package")
     _require(new["revision"] != old["revision"], "stage needs two distinct revisions")
     _require(new["digest"] != old["digest"] or new["commit"] == old["commit"],
              "one image cannot identify two build commits")
@@ -259,10 +262,11 @@ def _observed_traffic(stage, rows):
             continue  # unrelated dormant tags are not part of this evidence
         side = by_name[name]
         if tag is not None:
-            _require(_matches(tag, r"[a-z][a-z0-9-]{0,61}[a-z0-9]") and tag not in tags, "invalid traffic tag")
+            _require(_matches(tag, "c-" + side["commit"][:12] + r"(?:-pa|-t[0-9]{1,6}|-r[0-9a-f]{6})?")
+                     and tag not in tags, "invalid traffic tag")
             tags.add(tag)
         if row["created_utc"] is not None:
-            _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}(?:\.[0-9]{1,9})?Z"),
+            _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"),
                      "invalid revision timestamp")
             _stamp(row["created_utc"][:19] + "Z")
         digest = f"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/{service}@" + side["digest"]
@@ -310,6 +314,10 @@ def build_stage_record(stage, observation, *, package, repository):
              and _matches(observation["run_url"], rf"https://{service}-[a-z0-9-]{{1,63}}(?:\.[a-z0-9-]{{1,63}})?\.run\.app"),
              "invalid service URL")
     traffic = _observed_traffic(stage, observation["traffic"])
+    for row in traffic:
+        if row["created_utc"] is not None:
+            _require(_stamp(row["created_utc"][:19] + "Z") <= _stamp(observation["recorded_utc"]),
+                     "revision creation follows the deployment")
     for field in ("health", "ready"):
         _verify_public(stage, primary, field, observation[field])
     proof = primary["provenance"]
@@ -335,3 +343,57 @@ def check_stage_record(record, *, package, repository):
                  "stage record differs from reconstructed evidence")
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
         raise StageRefused("invalid deployment stage record") from None
+
+
+def check_history(history, *, package, repository):
+    """Replay a verified Git snapshot. Ordinary records keep the existing release-reader semantics."""
+    from app.services.rollout.stage_order import assess_stage_order
+
+    _require(_matches(repository, r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio"), "invalid release repository")
+    stages = 0
+    identities, soaks, last_stamp = {}, {}, None
+    deployments = []
+    for _, record in history:
+        if record.get("kind") == "canary_freeze_clearance":
+            continue
+        version = record.get("record_version", 1)
+        rows = record.get("services")
+        kind = record.get("kind", "deployment")
+        _require(type(version) is int and version in (1, 2, 3, 4)
+                 and kind in ("deployment", "refused_attempt") and isinstance(rows, list)
+                 and all(isinstance(row, dict) for row in rows), "invalid deployment history")
+        if kind == "deployment":
+            deployments.append(record)
+        if version == 4:
+            _require(isinstance(record.get("project"), str) and record["project"].strip()
+                     and isinstance(record.get("region"), str) and record["region"].strip()
+                     and {"commit", "kind", "ok", "problems"} <= record.keys() and rows,
+                     "incomplete version-4 deployment")
+        if not any("stage" in row for row in rows):
+            continue
+        check_stage_record(record, package=package, repository=repository)
+        when = _stamp(record["recorded_utc"])
+        _require(last_stamp is None or last_stamp < when, "ambiguous stage timestamp")
+        last_stamp = when
+        stage = rows[0]["stage"]
+        scope = stage["service"], stage["environment"]
+        for key in SIDES:
+            side = stage[key]
+            identity = side["commit"], side["digest"]
+            previous = identities.setdefault((*scope, side["revision"]), identity)
+            _require(previous == identity, "revision changed build identity")
+        candidate = stage["candidate"]
+        order = assess_stage_order(deployments, service=scope[0], environment=scope[1],
+                                   revision=candidate["revision"], digest=candidate["digest"], commit=candidate["commit"])
+        _require(not order["problems"], "invalid stage sequence")
+        attempt = (*scope, candidate["revision"])
+        evidence = tuple(stage[k] for k in ("window", "answer_requests", "timely_answer_requests", "slis"))
+        if stage["outcome"] == "rolled_back":
+            soaks.pop(attempt, None)
+        elif stage["outcome"] == "passed":
+            if stage["name"] == "canary":
+                soaks[attempt] = evidence
+            elif stage["name"] == "production":
+                _require(soaks.get(attempt) == evidence, "promotion differs from the recorded canary soak")
+        stages += 1
+    return stages

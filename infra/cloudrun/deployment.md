@@ -542,3 +542,41 @@ Slice 12-1 adds offline release-evidence checks and the protective retrieval set
 The writer uses version 4. DI-198 selects full releases by service. A version-3 split record from the refusal procedure stays readable. It is not a Phase 12 stage record. A split never qualifies as a release of the affected service. A `refused_attempt` never qualifies as a release. The digest planner can still refuse as described under “Rollback by digest”. Only the operator commits a stage record or a separate timestamped `.freeze-clearance` for a Platform Owner decision under P2-12-D-44 amendment (7).
 
 With `RETRIEVAL_KILL_SWITCH=abstain_only`, new tutor submissions are held and the startup override event records containment outside development. Completed Slice A replays keep their stored response under a valid key. Older API revisions lack the retrieval setting, so rolling back by revision name to an earlier release makes the switch inert.
+
+### Version 4 deployment evidence (W12-06)
+
+The ordinary command in section 3 retains the version-3 payload and exit codes apart from the version number. A refusal still uses that command. For an observed stage, prepare one JSON file for one service in the operator's private workspace. Keep a tag on each revision from shadow until after recording promotion or rollback. Keep the cutover marker and check the API modes before any rollback by name. This command reads the existing service and positive-traffic revisions and the public health and readiness endpoints. It never moves traffic.
+
+Supply the independently reviewed GitHub repository URL without a trailing slash or `.git`. Set `SERVING_COMMIT` to the incumbent except on a passed production step. Use the pre-release backup number and the serving build's SBOM digest and CI run. Use an empty output directory for a rehearsal. Only the operator can publish to the deployment history by reviewed PR.
+
+```bash
+python scripts/deployment_record.py --stage-input "$STAGE_FILE" --repository "$TRUSTED_REPOSITORY" --service qcai-api=https://api.qantumlearn.academy --project naylinnaung --region us-central1 --commit "$SERVING_COMMIT" --backup-id "$BACKUP_NUMBER" --sbom-digest "qcai-api=$SBOM_DIGEST" --sbom-ci-run "$SBOM_RUN" --write "$RECORD_DIRECTORY"
+```
+
+For the frontend substitute `qcai-frontend=https://qantumlearn.academy` and `qcai-frontend=$SBOM_DIGEST`. The stage file supplies both results from the provenance gate. Omit `--provenance-result` on this path. Use the exact fields below. Leave out raw logs, request bodies, learner details, URLs with credentials and response fields outside this projection.
+
+| Field | Operator evidence |
+|---|---|
+| `service`, `environment`, `name` | The selected service, one of `development`, `staging`, `preview`, `production`, and one of `shadow`, `internal`, `opt-in-cohort`, `canary`, `production`. |
+| `candidate`, `incumbent` | Each object has `revision`, 40-character `commit`, `digest` with its `sha256:` prefix, integer `percent`, the complete bound `provenance` object, `health` and `ready`. Use the tagged reads for that side. Identify the revision from the tag when the frontend does not report it. |
+| Each `health` | Keep `status` and `commit`. On the API include `tutor_submission_keys` (`uuidv7` or `replay-only`) and `claude_tutor` when reported. |
+| Each `ready` | Keep `status`, `commit`, `revision`, `config_package_sha256` and `corpus_version`. The API adds `config_package_version`, `asset_source`, `governance_enforced`, `source_assets` and `source_assets_approved`. The frontend adds `api_status` and uses `{"not_measured":"not_reported_by_service"}` for its two unavailable version fields. |
+| `cohort` | Only at the cohort step. Copy the result of the offline cohort check, including the fixture, disposition and eligibility reason. An ineligible cohort cannot pass. |
+| `window`, `answer_requests`, `timely_answer_requests`, `slis` | Before canary set each to `{"not_measured":"no_split"}`. For canary give UTC `since` inclusive and `until` exclusive, as whole seconds. Count all candidate answer requests and those strictly before day seven. For each shipped SLI id give `{"candidate":"N/D","incumbent":"N/D"}` for that same window, using the reporter's exact fractions. On promotion copy all four fields from the passed canary. |
+| `outcome`, `reason` | Use `passed` only with `checks_passed`. A `held` record retains the previous share, also allowing 10% while canary remains live. A `rolled_back` record must show 0% on the candidate. Use the measured cause in the order below. |
+
+A failed or unreachable candidate must not erase a real hold or rollback. On these two outcomes only, both candidate endpoints may be `{"not_measured":"unreachable"}`. If the observation export cannot establish the window, use `{"not_measured":"not_established"}` for it, both counts and the SLI map. With a known window, use this marker for the two unavailable counts together, the map or individual unmeasured side values. A measured zero remains zero. Each release identity and provenance result and the incumbent's endpoint evidence remain mandatory.
+
+The rollback order is `stop_the_line` for a privacy incident, `eg_sli_miss`, `ot_sli_miss`, then `sample_deadline`. An independently observed `stop_the_line`, `cusum_alarm` or `smoke_failed` may also cause rollback. Holds use `shared_ot_miss`, `hold_sli_miss`, then `evidence_missing`. Use `cohort_held` only at the cohort step. `operator_decision` can tighten a pass to a hold or rollback and a hold to a rollback. It cannot replace a measured reason for that outcome.
+
+If one named side is absent from the live traffic list, fix the missing tag and repeat the observation. A malformed input exits 2. An inconsistent live observation or collision at the same UTC second exits 1. Nothing is published on refusal. Keep the diagnostic in the operator's private log. A valid hold or rollback is a successful record and counts in replay. Publish the completed JSON by PR. A stage uses the UTC second without a sequence suffix. Preserve the exact file bytes.
+
+### Verify the committed history offline
+
+Prepare `record_files` as a JSON object mapping each direct filename in the reviewed `deploy/records` tree to the UTF-8 text of its Git blob, including its final newline. Include clearance files. Put this map under the single top-level key `record_files`. Obtain the tree from the reviewed commit independently of the packet.
+
+```bash
+python scripts/rollout_stage.py --check --repository "$TRUSTED_REPOSITORY" --records-tree "$(git rev-parse "$REVIEWED_COMMIT:deploy/records")" < "$HISTORY_PACKET"
+```
+
+Exit 0 means the supplied records are consistent. The result never authorizes promotion. The check binds the packet to the tree, validates both proofs and service observations, replays the ordered stages and verifies the promoted soak. A changed backup id with a valid shape can only be detected against that trusted tree. Arrival times, independent incident signals and the truth of a tagged export require the operator's private evidence. Keep the original evidence for review. Use `--check-freeze` separately before any new canary or promotion.

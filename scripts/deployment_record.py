@@ -245,19 +245,30 @@ def traffic_known(entry: dict) -> bool:
 
 
 def build_record(
-    commit: str, project: str, region: str, services: list[tuple[str, str | None]], now: datetime, backup_id: str | None = None
+    commit: str, project: str, region: str, services: list[tuple[str, str | None]], now: datetime, backup_id: str | None = None,
+    *, stage_read: bool = False,
 ) -> dict:
     entries = []
     for name, public_url in services:
         unread = None
         try:
             service = describe_service(name, project, region)
-            revisions = {
-                route["revisionName"]: _checked_revision(describe_revision(route["revisionName"], project, region))
-                for route in _checked_routes(service)
-                if route.get("revisionName") and int(route.get("percent") or 0) > 0
-            }
+            routes = _checked_routes(service)
+            if stage_read:
+                _require(service.get("metadata", {}).get("name") == name, "unexpected service description")
+                _require(all(_revision(route.get("revisionName"), name) and route.get("latestRevision", False) is False
+                             for route in routes), "unnamed or floating route")
+            revisions = {}
+            for route in routes:
+                revision = route.get("revisionName")
+                if revision and route.get("percent") and (not stage_read or revision not in revisions):
+                    detail = _checked_revision(describe_revision(revision, project, region))
+                    if stage_read:
+                        _require(detail.get("metadata", {}).get("name") == revision, "revision description mismatch")
+                    revisions[revision] = detail
         except (subprocess.SubprocessError, OSError, ValueError) as error:
+            if stage_read:
+                raise StageRefused("service or revision observation failed") from None
             # A refused attempt is recorded even when the traffic cannot be read; the failed read is a failed check.
             reason = "unexpected describe output" if isinstance(error, _UnexpectedOutput) else type(error).__name__
             service, revisions, unread = {}, {}, f"{TRAFFIC_UNREAD} ({reason})"
@@ -638,6 +649,9 @@ def validate_stage(stage, *, package, repository, recorded_utc):
         _validate_side(stage[key], service, repository, may_be_missing=key == "candidate" and outcome != "passed",
                        package_sha=sha if key == "candidate" else None)
     new, old = stage["candidate"], stage["incumbent"]
+    if new["ready"] != _gap("unreachable") and service == "qcai-api":
+        _require(new["ready"]["config_package_version"] == package["package_version"],
+                 "candidate version differs from the comparison package")
     _require(new["revision"] != old["revision"], "stage needs two distinct revisions")
     _require(new["digest"] != old["digest"] or new["commit"] == old["commit"],
              "one image cannot identify two build commits")
@@ -665,10 +679,11 @@ def _observed_traffic(stage, rows):
             continue  # unrelated dormant tags are not part of this evidence
         side = by_name[name]
         if tag is not None:
-            _require(_matches(tag, r"[a-z][a-z0-9-]{0,61}[a-z0-9]") and tag not in tags, "invalid traffic tag")
+            _require(_matches(tag, "c-" + side["commit"][:12] + r"(?:-pa|-t[0-9]{1,6}|-r[0-9a-f]{6})?")
+                     and tag not in tags, "invalid traffic tag")
             tags.add(tag)
         if row["created_utc"] is not None:
-            _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}(?:\.[0-9]{1,9})?Z"),
+            _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"),
                      "invalid revision timestamp")
             _stamp(row["created_utc"][:19] + "Z")
         digest = f"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/{service}@" + side["digest"]
@@ -716,6 +731,10 @@ def build_stage_record(stage, observation, *, package, repository):
              and _matches(observation["run_url"], rf"https://{service}-[a-z0-9-]{{1,63}}(?:\.[a-z0-9-]{{1,63}})?\.run\.app"),
              "invalid service URL")
     traffic = _observed_traffic(stage, observation["traffic"])
+    for row in traffic:
+        if row["created_utc"] is not None:
+            _require(_stamp(row["created_utc"][:19] + "Z") <= _stamp(observation["recorded_utc"]),
+                     "revision creation follows the deployment")
     for field in ("health", "ready"):
         _verify_public(stage, primary, field, observation[field])
     proof = primary["provenance"]
@@ -762,30 +781,6 @@ def _stage_package():
     return package
 
 
-def _read_stage_observation(args, service, public_url, recorded_utc):
-    """Keep the existing read set. A zero-share side must be present but gets no revision lookup."""
-    export = describe_service(service, args.project, args.region)
-    routes = _checked_routes(export)
-    _require(export.get("metadata", {}).get("name") == service, "unexpected service description")
-    descriptions = {}
-    for route in routes:
-        name = route.get("revisionName")
-        _require(_revision(name, service) and route.get("latestRevision", False) is False, "unnamed or floating route")
-        if route.get("percent") and name not in descriptions:
-            detail = _checked_revision(describe_revision(name, args.project, args.region))
-            _require(detail.get("metadata", {}).get("name") == name, "revision description mismatch")
-            descriptions[name] = detail
-    health = fetch_health(public_url)
-    ready = fetch_ready(public_url)
-    # service_entry assembles the standard traffic fields. Its single-commit diagnostics are
-    # intentionally replaced by the two independent endpoint checks for this stage only.
-    entry = service_entry(service, public_url, export, descriptions, {}, args.commit, {})
-    return dict(commit=args.commit, project=args.project, region=args.region, public_url=public_url,
-                run_url=entry["run_url"], traffic=entry["traffic"], recorded_utc=recorded_utc,
-                health=health, ready=ready, backup_id=args.backup_id,
-                sbom_digest=args.sbom_digest[0][1], sbom_ci_run=args.sbom_ci_run)
-
-
 def _publish_stage(directory, text, stamp):
     # One canonical name per second across writers. Hard-link publication cannot overwrite a concurrent winner.
     directory.mkdir(parents=True, exist_ok=True)
@@ -805,8 +800,7 @@ def _publish_stage(directory, text, stamp):
         Path(pending.name).unlink(missing_ok=True)
 
 
-def _stage_command(args, parser):
-    stamp = _stage_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+def _prepare_stage(args, parser, stamp):
     if (not args.service or len(args.service) != 1 or args.provenance_result or not args.repository
             or len(args.sbom_digest) != 1 or not args.sbom_ci_run or not args.backup_id):
         parser.error("a stage requires one service, a repository, a backup and the service SBOM with its CI run")
@@ -822,8 +816,18 @@ def _stage_command(args, parser):
         _require(stage["service"] == service and args.commit == primary["commit"], "stage service or commit differs")
     except (ValueError, TypeError, AttributeError, KeyError, OSError, OverflowError, RecursionError):
         parser.error("stage input is unreadable, incomplete or contradictory")
+    return stage, package
+
+
+def _finish_stage(args, prepared, snapshot):
+    # Only the projection is published. The public reads in a split may independently name either side.
+    stage, package = prepared
+    stamp = snapshot["recorded_utc"]
     try:
-        observation = _read_stage_observation(args, service, url, stamp)
+        entry, = snapshot["services"]
+        observation = {k: snapshot[k] for k in ("commit", "project", "region", "backup_id", "recorded_utc")}
+        observation.update({k: entry[k] for k in ("run_url", "traffic", "ready", "health", "public_url")})
+        observation.update(sbom_digest=args.sbom_digest[0][1], sbom_ci_run=args.sbom_ci_run)
         record = build_stage_record(stage, observation, package=package, repository=args.repository)
         _require(record["record_version"] == RECORD_VERSION, "unsupported stage writer version")
         check_stage_record(record, package=package, repository=args.repository)
@@ -866,6 +870,17 @@ def _service_pair(value: str) -> tuple[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    supplied = sys.argv[1:] if argv is None else argv
+    if any(option.split("=", 1)[0] == "--stage-input" for option in supplied):
+        # argparse can echo invalid option values before the evidence validator runs.
+        def stage_error(_message):
+            parser.exit(2, "deployment_record: invalid stage arguments or evidence\n")
+        parser.error = stage_error
+        parser.allow_abbrev = False
+        for option in ("--stage-input", "--commit", "--repository", "--project", "--region", "--sbom-ci-run",
+                       "--backup-id", "--write"):
+            if sum(arg.split("=", 1)[0] == option for arg in supplied) > 1:
+                parser.error("repeated stage option")
     parser.add_argument("--commit", required=True, help="the full commit the services should be serving")
     parser.add_argument("--project", default=DEFAULT_PROJECT)
     parser.add_argument("--region", default=DEFAULT_REGION)
@@ -880,9 +895,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage-input", type=Path, help="operator evidence for one service, including both provenance results")
     parser.add_argument("--repository", help="trusted source URL for the stage evidence only")
     args = parser.parse_args(argv)
+    prepared = None
     if args.stage_input is not None:
-        return _stage_command(args, parser)
-    if args.repository is not None:
+        stage_time = _stage_now()
+        prepared = _prepare_stage(args, parser, stage_time.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    elif args.repository is not None:
         parser.error("--repository requires --stage-input")
     if not COMMIT_PATTERN.fullmatch(args.commit):
         parser.error("--commit must be a full 40-character commit")
@@ -912,8 +929,17 @@ def main(argv: list[str] | None = None) -> int:
     if bool(sbom_digests) != (args.sbom_ci_run is not None):
         parser.error("--sbom-digest and --sbom-ci-run go together: the run id says where the digests come from")
 
-    now = datetime.now(UTC)
-    record = build_record(args.commit, args.project, args.region, services, now, args.backup_id)
+    now = stage_time if prepared else datetime.now(UTC)
+    try:
+        options = {"stage_read": True} if prepared else {}
+        record = build_record(args.commit, args.project, args.region, services, now, args.backup_id, **options)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, subprocess.SubprocessError):
+        if not prepared:
+            raise
+        print("record: service or revision observation failed", file=sys.stderr)
+        return 1
+    if prepared:
+        return _finish_stage(args, prepared, record)
     add_supply_chain(record, results, sbom_digests, args.sbom_ci_run)
     for result in record["attempts"]:  # nothing is written for an operator's wrong file: only a refusal is an attempt
         if result["verification"] != "refused":

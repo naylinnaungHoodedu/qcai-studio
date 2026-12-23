@@ -38,9 +38,35 @@ def _history_check(evidence, args):
     return [record for _, record in history if record.get("kind", "deployment") == "deployment"], freeze
 
 
+def _check_records(args, parser):
+    """PD-265: the independently supplied tree covers even non-redundant fields such as backup_id."""
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+    from app.services.rollout.records import check_history
+
+    if not args.records_tree or not args.repository:
+        parser.error("--check needs --records-tree and --repository")
+    result = {"conditions": ["records"], "promotion_authorized": False, "checked_stages": 0, "problems": []}
+    try:
+        packet = json.load(sys.stdin, object_pairs_hook=unique_fields)
+        if not isinstance(packet, dict) or set(packet) != {"record_files"}:
+            raise OrderRefused("invalid record packet")
+        history = committed_history(packet["record_files"], args.records_tree, datetime.now(timezone.utc))
+        package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+        count = check_history(history, package=package.raw, repository=args.repository)
+        # A real freeze is a valid observation. Invalid clearance data, unlike a freeze, raises.
+        for service in SERVICES:
+            assess_freeze(history, service)
+        result["checked_stages"] = count
+    except Exception:  # no input, exception text or partially checked result reaches the report
+        result["problems"] = ["refused: invalid or inconsistent committed stage history"]
+    print(json.dumps(result, sort_keys=True))
+    return int(bool(result["problems"]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     checks = parser.add_mutually_exclusive_group(required=True)
+    checks.add_argument("--check", action="store_true", help="recompute stage evidence in the trusted record tree")
     checks.add_argument("--check-build", action="store_true", help="check CI, tagged endpoints and build provenance")
     checks.add_argument("--check-tutor-policy", action="store_true", help="also check D-29 against the tagged API and UTC-day spend")
     checks.add_argument("--check-canary-schema", action="store_true", help="also check the migration window for the tagged API")
@@ -56,12 +82,16 @@ def main(argv=None):
         parser.add_argument(f"--{side}-head", help=f"Alembic head of the trusted {side} release")
         parser.add_argument(f"--{side}-fingerprint", help=f"migration fingerprint from the trusted {side} release")
     parser.add_argument("--utc-day", type=date.fromisoformat, help="UTC accounting day of the stage or smoke being assessed")
-    parser.add_argument("--service", choices=SERVICES, required=True)
+    parser.add_argument("--service", choices=SERVICES)
     parser.add_argument("--revision")
     parser.add_argument("--commit")
     parser.add_argument("--digest")
     parser.add_argument("--repository", help="trusted GitHub repository URL required by the build checks")
     args = parser.parse_args(argv)
+    if args.check:
+        return _check_records(args, parser)
+    if not args.service:
+        parser.error("--service is required")
     if args.check_freeze and not args.action:
         parser.error("--check-freeze requires --action")
     if not args.check_freeze and not all((args.revision, args.commit, args.digest)):

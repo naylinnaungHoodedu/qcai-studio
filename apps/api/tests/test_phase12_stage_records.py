@@ -367,7 +367,7 @@ def test_both_contracts_reject_each_missing_stage_field(package):
     for name in ("MINIMUM_SOAK", "MINIMUM_ANSWER_REQUESTS", "SAMPLE_DEADLINE"):
         assert getattr(records, name) == getattr(triggers, name)
     # The writer is standalone and the pure module cannot import a process-capable script.
-    kernel = Path(records.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].strip()
+    kernel = Path(records.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def check_history", 1)[0].strip()
     assert kernel == Path(writer.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def _stage_now", 1)[0].strip()
     stage = _example(package)
     seen = _observation(stage)
@@ -486,3 +486,312 @@ def test_each_writer_outcome_reaches_both_readers(package, tmp_path, monkeypatch
                 break
         assert not _history(history)["problems"]
         assert rollback_freeze.assess_freeze(list(enumerate(history)), SERVICE)["consecutive_rollbacks"] == int(outcome == "rolled_back")
+
+
+def _packet(rows):
+    files = {}
+    for row in rows:
+        key = row["recorded_utc"].replace(":", "") + ".json"
+        files[key] = json.dumps(row, sort_keys=True) + "\n"
+    return files
+
+
+def _cli_check(monkeypatch, capsys, files, tree=None):
+    from test_phase12_rollback_freeze import _pin
+
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files})))
+    code = rollout_stage.main(["--check", "--service", SERVICE, "--repository", REPO,
+                               "--records-tree", tree or _pin(files)])
+    output, error = capsys.readouterr()
+    assert not error and "private-marker" not in output
+    result = json.loads(output)
+    assert result["promotion_authorized"] is False
+    assert code == int(bool(result["problems"]))
+    return result
+
+
+def _ladder(package, service=SERVICE):
+    rows = []
+    for i, name in enumerate(stage_order.STAGES):
+        stage = _example(package, name, service=service)
+        rows.append(_build(package, stage, _observation(stage, NOW + timedelta(seconds=i))))
+    return rows
+
+
+def test_replay_real_committed_directory_and_synthetic_promotions(monkeypatch, capsys, package):
+    from test_phase12_rollback_freeze import committed_records
+    tree, files = committed_records.__wrapped__()
+    assert not _cli_check(monkeypatch, capsys, files, tree)["problems"]
+    rows = _ladder(package)
+    packet = _packet(rows)
+    assert _cli_check(monkeypatch, capsys, packet)["checked_stages"] == len(rows)
+    from test_phase12_rollback_freeze import _pin
+    assert _cli_check(monkeypatch, capsys, _packet(rows[:-1]), _pin(packet))["problems"]
+    assert _cli_check(monkeypatch, capsys, _packet(rows[1:]))["problems"]
+    for change in ("backup_id", "commit", "sbom_ci_run"):
+        edit = deepcopy(rows)
+        edit[0][change] = "12345" if change != "backup_id" else "999"
+        assert _cli_check(monkeypatch, capsys, _packet(edit), _pin(packet))["problems"]
+
+
+def test_history_cross_checks_the_promoted_soak_and_preceding_stage(package, monkeypatch, capsys):
+    for field, replacement in [
+        ("answer_requests", 201), ("timely_answer_requests", 201),
+        ("window", {"since": _stamp(START), "until": _stamp(START + timedelta(days=2))}),
+        ("slis", None),
+    ]:
+        rows = _ladder(package)
+        last = rows[-1]["services"][0]["stage"]
+        if field == "slis":
+            last[field]["api-availability"]["candidate"] = "1/1"
+        else:
+            last[field] = replacement
+        assert _cli_check(monkeypatch, capsys, _packet(rows))["problems"]
+    rows = _ladder(package)
+    last = rows[-1]["services"][0]["stage"]
+    last.update(answer_requests=201, timely_answer_requests=201)
+    assert _cli_check(monkeypatch, capsys, _packet(rows))["problems"]
+
+
+def test_replay_requires_exact_proofs_and_no_hidden_fields(package):
+    from app.services.rollout import records
+    for service in (SERVICE, WEB):
+        for row in _ladder(package, service):
+            entry = row["services"][0]
+            for key in SIDES:
+                for field in ("revision", "commit", "digest", "percent", "health", "ready", "provenance"):
+                    edited = deepcopy(row)
+                    edited["services"][0]["stage"][key][field] = None
+                    with pytest.raises(records.StageRefused):
+                        records.check_stage_record(edited, package=package.raw, repository=REPO)
+            for field in ("image_digest", "latest_revision", "percent", "revision"):
+                for number in range(2):
+                    edited = deepcopy(row)
+                    edited["services"][0]["traffic"][number][field] = None
+                    with pytest.raises(records.StageRefused):
+                        records.check_stage_record(edited, package=package.raw, repository=REPO)
+            for field in entry:
+                edited = deepcopy(row)
+                del edited["services"][0][field]
+                with pytest.raises(records.StageRefused):
+                    records.check_stage_record(edited, package=package.raw, repository=REPO)
+            for version in (1, 2, 3, 5, True, 4.0):
+                edited = {**row, "record_version": version}
+                with pytest.raises(records.StageRefused):
+                    records.check_stage_record(edited, package=package.raw, repository=REPO)
+                assert _history([edited], service)["problems"]
+            for edit in ({"commit": "0"*40}, {"extra": "private-marker"}, {"kind": "refused_attempt"}, {"ok": 1}):
+                with pytest.raises(records.StageRefused):
+                    records.check_stage_record({**row, **edit}, package=package.raw, repository=REPO)
+
+
+def test_a_shared_miss_never_masks_a_separate_rollback(package):
+    stage = _example(package, outcome="rolled_back", reason="eg_sli_miss")
+    stage["slis"]["api-availability"] = dict.fromkeys(SIDES, "0/1")
+    stage["slis"]["verification-completion"]["candidate"] = "0/1"
+    stage["slis"]["answer-rate"]["incumbent"] = {"not_measured": "not_established"}
+    assert _build(package, stage)["ok"]
+    stage["reason"] = "operator_decision"
+    _assert_rejected(stage, _observation(stage), package)
+    stage["reason"] = "cusum_alarm"
+    assert _build(package, stage)["ok"]
+
+
+def test_writer_outcome_priority_and_deadline_cross_products(package):
+    from app.services.rollout import records
+    tests = {"pass": ("checks_passed", "operator_decision", "operator_decision"),
+             "hold": (None, "hold_sli_miss", "operator_decision"),
+             "rollback": (None, None, "sample_deadline")}
+    for result, preferred in tests.items():
+        for outcome, primary in zip(("passed", "held", "rolled_back"), preferred, strict=True):
+            for reason in ("checks_passed", "operator_decision", *records.ROLLBACK_ORDER, *records.HOLD_ORDER,
+                           "smoke_failed", "cusum_alarm", "cohort_held", "unknown"):
+                stage = _example(package, outcome=outcome, reason=reason)
+                if result == "hold":
+                    stage["slis"]["escalation-share"]["candidate"] = "11/100"
+                elif result == "rollback":
+                    stage["window"]["until"] = _stamp(START + timedelta(days=8))
+                    stage["timely_answer_requests"] = 199
+                seen = _observation(stage)
+                if reason == primary or outcome == "rolled_back" and reason in records.EXTERNAL_STOPS:
+                    written = writer.build_stage_record(stage, seen, package=package.raw, repository=REPO)
+                    assert written == _build(package, stage, seen)
+                    records.check_stage_record(written, package=package.raw, repository=REPO)
+                else:
+                    _assert_rejected(stage, seen, package)
+
+
+def test_ordinary_record_shape_and_plan_match_version_three(package, monkeypatch, tmp_path, capsys):
+    from test_rollback_by_digest import CORPUS, _manifest
+
+    def capture(version, healthy):
+        monkeypatch.setattr(writer, "RECORD_VERSION", version)
+        history = []
+        for index in (0, 1):
+            side = _side(package, SERVICE, str(index + 1), 100)
+            side["ready"]["corpus_version"] = CORPUS[index]
+            export = {"status": {"url": "https://api.example.test",
+                                 "traffic": [{"revisionName": side["revision"], "percent": 100}]}}
+            details = {"status": {"imageDigest": f"{IMAGE_REGISTRY}/{SERVICE}@{side['digest']}"}}
+            monkeypatch.setattr(writer, "describe_service", lambda *_: export)
+            monkeypatch.setattr(writer, "describe_revision", lambda *_: details)
+            monkeypatch.setattr(writer, "fetch_health", lambda _: side["health"] if healthy else {"error": "offline"})
+            monkeypatch.setattr(writer, "fetch_ready", lambda _: side["ready"])
+            proof = tmp_path / "proof.json"
+            proof.write_text(json.dumps(side["provenance"]), encoding="utf-8")
+            code = writer.main(["--commit", side["commit"], "--service", "qcai-api=https://api.example.test",
+                                "--backup-id", "12345", "--provenance-result", str(proof),
+                                "--sbom-digest", f"{SERVICE}={SBOM}", "--sbom-ci-run", "123"])
+            record = json.loads(capsys.readouterr().out)
+            assert record["record_version"] == version and record["ok"] is healthy and code == int(not healthy)
+            assert set(record) == {"record_version", "kind", "attempts", "services", "commit", "recorded_utc",
+                                   "project", "region", "backup_id", "sbom_ci_run", "ok", "problems"}
+            assert "stage" not in record["services"][0]
+            record["recorded_utc"] = _stamp(START + timedelta(seconds=index))
+            history.append((f"{index}.json", record))
+        return history
+
+    for healthy in (True, False):
+        four = capture(4, healthy)
+        three = capture(3, healthy)
+        assert four == [(name, {**item, "record_version": 4}) for name, item in three]
+        if healthy:
+            args = SERVICE, _manifest(CORPUS[0]), [], writer.DEFAULT_PROJECT, writer.DEFAULT_REGION
+            assert planner.plan(four, *args) == planner.plan(three, *args)
+            versions = [("first", {k: v for k, v in three[0][1].items() if k != "record_version"}),
+                        ("second", {**three[1][1], "record_version": 2}), three[0], four[1]]
+            assert planner.current_record(versions, SERVICE)[0] == 3
+            assert planner.previous_record(versions, SERVICE) == three[0]
+        monkeypatch.setattr(writer, "RECORD_VERSION", 4)
+
+
+@pytest.mark.parametrize("service", (SERVICE, WEB))
+def test_recorded_splits_preserve_the_planner_and_the_other_services_probe(package, service, tmp_path):
+    shadow, _, _, split, promoted = _ladder(package, service)
+    other = WEB if service == SERVICE else SERVICE
+    earlier = _ladder(package, other)[0]
+    old_stage = _example(package, "shadow", service=service)
+    old_stage["incumbent"] = _side(package, service, "3", 100)
+    old = _build(package, old_stage)
+    scope = writer.DEFAULT_PROJECT, writer.DEFAULT_REGION
+    records = [("00.json", old), ("01.json", shadow), ("02.json", split)]
+    with pytest.raises(planner.RollbackRefused):
+        planner.release_pair(records, service)
+    directory = tmp_path / "mixed"
+    directory.mkdir()
+    for filename, row in [("00-other.json", earlier), *records]:
+        (directory / filename).write_text(json.dumps(row), encoding="utf-8")
+    commits = synthetic_probe.release_commits(directory)
+    assert commits[other] == ("00-other.json", earlier["commit"])
+    assert commits[service] == ("01.json", shadow["commit"])
+    back = _example(package, outcome="rolled_back", reason="smoke_failed", service=service)
+    for final, expected in ((promoted, "01.json"), (_build(package, back), "00.json")):
+        releases = [*records, ("03.json", final)]
+        assert planner.release_pair(releases, service)[1][0] == expected
+        if service == SERVICE:
+            with pytest.raises(planner.RollbackRefused, match="paid-request protection"):
+                planner.plan(releases, service, None, [], *scope)
+        else:
+            assert f"target {expected}" in planner.plan(releases, service, None, [], *scope)[0]
+
+
+def test_a_new_attempt_after_rollback_needs_no_old_soak(package):
+    from app.services.rollout import records
+    rows = _ladder(package)[:-1]
+    rollback = _example(package, "canary", outcome="rolled_back", reason="operator_decision")
+    rows.append(_build(package, rollback, _observation(rollback, NOW + timedelta(seconds=4))))
+    assert _history(rows)["next_stage"] == "shadow"
+    assert records.check_history(list(enumerate(rows)), package=package.raw, repository=REPO) == 5
+
+
+def test_writer_rejects_failure_before_emitting_a_record(package, monkeypatch, tmp_path, capsys):
+    stage = _example(package)
+    seen = _observation(stage)
+    seen["health"] = {"error": "private-marker"}
+    code, out, error, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+    assert code == 1 and not out and "private-marker" not in error
+    assert not (tmp_path / "records").exists()
+
+
+def test_two_recorders_race_for_one_second(package, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    stage = _example(package)
+    record = _build(package, stage)
+    stamp = record["recorded_utc"]
+
+    def publish(number):
+        text = json.dumps({**record, "backup_id": str(500 + number)})
+        try:
+            writer._publish_stage(tmp_path, text, stamp)
+        except FileExistsError:
+            return None
+        return text
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        winners = [text for text in pool.map(publish, range(8)) if text is not None]
+    assert len(winners) == 1
+    path, = tmp_path.iterdir()
+    assert path.read_text(encoding="utf-8") == winners[0] + "\n"
+
+
+def test_replay_cli_rejects_a_rewritten_packet_even_with_a_valid_tree(package, monkeypatch, capsys):
+    for key, value in (("commit", "2" * 40), ("record_version", True), ("region", ""), ("project", None)):
+        rows = _ladder(package)
+        rows[0][key] = value
+        assert _cli_check(monkeypatch, capsys, _packet(rows))["problems"]
+    files = _packet(_ladder(package))
+    first = next(iter(files))
+    files[first] = '{"commit":"private-marker",' + files[first][1:]
+    assert _cli_check(monkeypatch, capsys, files)["problems"]
+
+
+def test_stage_cohort_and_production_use_distinct_evidence(package):
+    stage = _example(package, "opt-in-cohort")
+    stage["environment"] = "production"
+    _assert_rejected(stage, _observation(stage), package)
+    stage["cohort"] = cohort_observation("production", "on", None)
+    _assert_rejected(stage, _observation(stage), package)
+    stage.update(outcome="held", reason="cohort_held")
+    assert _build(package, stage)["ok"]
+    stage = _example(package, "production")
+    seen = _observation(stage)
+    seen["commit"] = stage["incumbent"]["commit"]
+    _assert_rejected(stage, seen, package)
+
+
+def test_stage_integrity_with_public_and_private_metadata(package, tmp_path, monkeypatch, capsys):
+    for field in ("run_url", "tag", "created_utc"):
+        stage = _example(package)
+        seen = _observation(stage)
+        target = seen if field == "run_url" else seen["traffic"][0]
+        target[field] = "private-marker"
+        code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+        assert code == 1 and not out and "private-marker" not in err
+        assert not (tmp_path / "records").exists()
+
+
+def test_each_reported_sli_replays_like_the_guard(package):
+    from test_phase12_canary_metrics import _assess, _complete_fixture, _row
+    from app.services.rollout import records
+
+    report = _complete_fixture(package)
+    catalogue = {item["id"]: item for item in package.raw["operations"]["slo"]["entries"]}
+    stage = _example(package)
+    for name in catalogue:
+        for key, label in zip(SIDES, ("canary", "incumbent"), strict=True):
+            assert stage["slis"][name][key] == _row(report, label, name)["value"]
+    assert _assess(package, report)["decision"] == "pass"
+    assert records._replay(stage, catalogue, NOW) == "checks_passed"
+    for name, value, expected in (
+        ("escalation-share", "11/100", "hold_sli_miss"),
+        ("privacy-incidents", "1/1", "stop_the_line"),
+        ("api-availability", "0/1", "ot_sli_miss"),
+        ("verification-completion", "0/1", "eg_sli_miss"),
+    ):
+        stage = _example(package)
+        stage["slis"][name]["candidate"] = value
+        assert records._replay(stage, catalogue, NOW) == expected
+        stage.update(outcome="rolled_back", reason="smoke_failed")
+        stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
+        assert _build(package, stage)["ok"]
