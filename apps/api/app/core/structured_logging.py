@@ -9,7 +9,9 @@ A traceback stays inside its record's message, so a failure is one entry, not on
 exceptions by class, with the SQLSTATE of a database error, and gives their frames (file, line number, function). It
 carries no exception text and no source line, as no field does (the log rule, apps/api/tests/test_log_events.py), because
 the text can hold data: a database error's holds its statement and parameters (core/exception_text.py; DI-153).
-Python's warnings become lines too, by place and category.
+Python's warnings become lines too, by place and category. A field shows plain values only, like an argument of a
+message, and any object as its class (core/log_redaction.py). Secrets are masked in each text before it becomes JSON, so
+a line stays valid, and a secret with a character that JSON writes in another way is masked too.
 
 Phase 11 (design E18; plan 13.8, "JSON logs carrying 13.5 versions"): every line also carries a `versions` object, set
 once at start-up (set_log_versions): the code commit, the Cloud Run revision (`cloud_run_revision`, from K_REVISION; an
@@ -22,17 +24,18 @@ commit and the Cloud Run revision from the settings and the others null. The oth
 both L5 passes, the pinned model ids and the MCP contract version) are not carried per line (DI-152).
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 import json
 import logging
+from math import isfinite
 import sys
 from typing import TextIO
 
-from app.core.log_redaction import by_class, by_name, redact, traceback_text
+from app.core.log_redaction import by_name, fields_by_class, mask, report, traceback_text, withheld
 
 FIELDS = "json_fields"
 VERSIONS = "versions"
-_ENTRY_KEYS = ("logger", "message", "severity", "time", VERSIONS)
 VERSION_KEYS = ("commit", "cloud_run_revision", "schema_revision", "config_package_version", "config_package_sha256", "corpus_version")
 _versions: dict[str, str | None] | None = None
 # The application's own loggers log from INFO; libraries from WARNING, which keeps httpx's per-request
@@ -85,9 +88,28 @@ def severity(levelno: int) -> str:
     return "DEBUG"
 
 
-def _plain(value: object) -> str:
-    """A field value that JSON cannot hold: as text, an exception in it by its class."""
-    return str(by_class(value))
+def _json(value: object, written: Callable[[str], str]) -> object:
+    """A plain value (core/log_redaction.py, by_class) as JSON takes it: names are text, and what JSON has no kind for is
+    text too (a set, bytes, a decimal number, a number that is not finite). written gives each text as the line has it."""
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is dict:
+        return by_name((_name(name, written), _json(item, written)) for name, item in value.items())
+    if type(value) in (list, tuple):
+        return [_json(item, written) for item in value]
+    try:
+        text = str(value)
+    except ValueError:
+        return withheld(value, "it has too many digits")
+    shown = written(text)
+    a_number = type(value) is int or type(value) is float and isfinite(value)
+    return value if a_number and shown == text else shown
+
+
+def _name(value: object, written: Callable[[str], str]) -> str:
+    """A field's name as JSON writes it."""
+    name = _json(value, written)
+    return name if type(name) is str else json.dumps(name)
 
 
 class JsonLineFormatter(logging.Formatter):
@@ -105,15 +127,24 @@ class JsonLineFormatter(logging.Formatter):
             "message": message,
             "logger": record.name,
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            VERSIONS: log_versions(),
         }
+        left_out: list = []
         fields = getattr(record, FIELDS, None)
-        if isinstance(fields, dict):
-            # An exception by its class before a name becomes a text: a name can be one too.
-            named = by_name((str(key), value) for key, value in by_class(dict(fields)).items())
-            entry.update({name: value for name, value in named.items() if name not in _ENTRY_KEYS})
-        entry[VERSIONS] = log_versions()
-        # The record factory has already masked the message; this masks the extra fields too.
-        return redact(json.dumps(entry, default=_plain, sort_keys=True))
+        shown = [*fields_by_class(fields, left_out)] if issubclass(type(fields), dict) else []
+
+        def line(written: Callable[[str], str]) -> dict[str, object]:
+            named = by_name((_name(name, written), _json(value, written)) for name, value in shown)
+            # The line's own entries last: no field takes the place of one.
+            return named | {name: _json(value, written) for name, value in entry.items()}
+
+        texts: list[str] = []
+        whole = line(lambda text: texts.append(text) or text)
+        together = "\n".join(texts)
+        report(left_out, [together])
+        if mask(together) != together:  # seldom: then each text on its own
+            whole = line(mask)
+        return json.dumps(whole, sort_keys=True, allow_nan=False)
 
 
 class JsonLineHandler(logging.StreamHandler):

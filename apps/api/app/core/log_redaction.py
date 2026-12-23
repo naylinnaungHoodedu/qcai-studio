@@ -5,29 +5,40 @@ tracebacks, whatever handlers uvicorn or a worker configures. It masks key-like 
 credential headers and the literal values of configured secrets.
 
 The factory also drops the text of every exception (core/exception_text.py): it formats a record's traceback and stack
-itself, so a handler with a standard formatter prints those and formats none, it names an exception handed over as the
-message or an argument, or held by one, by its class, and it cuts the text out of the library messages that carry it.
+itself, so a handler with a standard formatter prints those and formats none, and it cuts the text out of the library
+messages that carry it.
+
+Of a message's arguments and of the JSON formatter's fields a line shows only what this module knows (by_class): text,
+numbers, dates, paths, ids, and Python's own containers of these, item by item. An exception appears as its class. So does
+any other object, because only its own code knows what its text prints, and that can be an exception which the object holds,
+reaches or makes at that moment. A class made from text or from a container is such an object too: its own text can hide
+what is in it, as the text of a database address hides the password. A line is made of values read once, so nothing that
+changes meanwhile gets into it.
 install_log_redaction also replaces what Python itself prints to stderr for an exception, so an entry point (app.main,
 app.workers, alembic/env.py) calls it before its other imports, and again with its secrets once the settings are read.
 
 A secret may be registered with an owner (install_log_redaction(values, owner="gateway")), and an owner may register a
-listener (add_secret_listener): whenever redaction masks an owned secret's literal value, or drops an exception text
-that holds it, it calls the owner's listeners with the owner's name: code that hands a secret to a logging call is the
-fault, whatever is left of it in the line. A listener runs inside the logging call that made the record, so it only sets a flag; it never
-logs, raises or touches a database (the model gateway stops at its next call; Phase 5 spec 4.3, 4.5).
+listener (add_secret_listener): whenever a record holds an owned secret's literal value, in what its line masks or in what
+it leaves out, an exception's text or an object's, the owner's listeners are called with the owner's name: once for the
+message with its arguments and its traceback, and once for the JSON fields. Code that hands a secret to a logging call is
+the fault, whatever is left of it in the line. A listener runs inside the logging call that made the record, so it only
+sets a flag; it never logs, raises or touches a database (the model gateway stops at its next call; Phase 5 spec 4.3, 4.5).
 """
 
-from collections import deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections import Counter, OrderedDict, defaultdict, deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-import gc
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from functools import partial
+from itertools import islice
 import logging
+from numbers import Integral, Real
+from pathlib import PosixPath, PurePosixPath, PureWindowsPath, WindowsPath
 import re
-from traceback import TracebackException
-from types import (
-    AsyncGeneratorType, BuiltinFunctionType, CodeType, CoroutineType, FrameType, FunctionType, GeneratorType, ModuleType, TracebackType,
-)
+import threading
 from typing import Any
+from uuid import UUID
 import weakref
 
 from app.core.exception_text import (
@@ -40,33 +51,38 @@ NAME_WITHHELD = "[withheld: another entry has the same name]"
 _MIN_SECRET_LENGTH = 8
 _MAX_REFUSAL = 4000
 _QUERY_SECRET = re.compile(r"(?i)([?&](?:key|api_key|apikey|access_token|token)=)[^&\s'\"]+")
+_CREDENTIAL_HEADERS = ("x-goog-api-key", "x-api-key", "authorization")
 _HEADER_SECRET = re.compile(
-    r"(?i)((?:x-goog-api-key|x-api-key|authorization)['\"]?\s*[:=]\s*['\"]?(?:bearer\s+)?)[^\s'\",}]+"
+    rf"(?i)((?:{'|'.join(_CREDENTIAL_HEADERS)})['\"]?\s*[:=]\s*(?:b?['\"])?(?:(?:bearer|basic)\s+)?)[^\s'\",}}]+"
 )
 _secrets: set[str] = set()
 # secret value -> owner, and owner -> listeners (callables, or weak references to them, taking the owner's name).
 _owners: dict[str, str] = {}
 _listeners: dict[str, list[Any]] = {}
+# On while report runs the code of objects in this thread: one whose text logs the object itself does not run it again.
+_searching = threading.local()
 # Uvicorn's access formatter unpacks the record's arguments (client, method, path, version, status), so its
 # records keep their argument tuple, each string in it masked. Flattened like every other record, each
 # access line became a "--- Logging error ---" traceback instead (found on the Release R1 tagged revision).
 _ARGUMENT_TUPLE_LOGGERS = frozenset({"uvicorn.access"})
-# An exception, or Python's own copy of its text.
-_ERRORS = (BaseException, TracebackException)
-# Values that hold nothing else.
-_PLAIN = frozenset({str, int, float, bool, bytes, type(None)})
-# Not looked into: the text of these never shows what they hold, and a function or a logger leads to all the rest.
-_OPAQUE = (type, ModuleType, FunctionType, BuiltinFunctionType, CodeType, FrameType, TracebackType, GeneratorType, CoroutineType,
-           AsyncGeneratorType, logging.Logger)
-# The containers that hold their items and nothing else, besides dict, and what each becomes when it held an exception: a
-# list for a set, in which two exceptions of one class would become one element.
-_CONTAINERS = {list: list, tuple: tuple, deque: deque, set: list, frozenset: list, type({}.keys()): list, type({}.values()): list,
-               type({}.items()): list}
-_MOST_HELD = 10_000
-
-
-class TooMuchToLookThrough(Exception):
-    """Named in place of the exceptions of a value that holds more than _MOST_HELD other objects."""
+# Classes by identity, because comparing or hashing one would run the code of its metaclass.
+# Shown as they are: values of exactly these classes, which hold no other object.
+_PLAIN = frozenset(map(id, (str, int, float, bool, type(None), bytes, complex, Decimal)))
+# Shown item by item, as the plain container beside each: also exactly these classes.
+_CONTAINERS = {id(kind): plain for kind, plain in (
+    (dict, dict), (OrderedDict, dict), (defaultdict, dict), (Counter, dict),
+    (list, list), (tuple, tuple), (set, set), (frozenset, frozenset),
+)}
+# Shown by their text: values of exactly these classes, and of the library classes that these modules define, whose text
+# an operator needs and which print names and numbers only (a migration's step, a rate limit, a request's retries left).
+_WRITTEN = frozenset(map(id, (datetime, date, time, timedelta, UUID, PosixPath, WindowsPath, PurePosixPath, PureWindowsPath)))
+_WRITTEN_FROM = frozenset({"alembic.runtime.migration", "limits.limits", "urllib3.util.retry"})
+# Bounds of one value: how many items it shows and how many containers deep. What it then shows stays near the 256 KB that
+# Cloud Logging takes, and a value that repeats its parts ends.
+_MOST_ITEMS = 10_000
+_DEEPEST = 20
+# How many parts of what a line leaves out are searched for a secret.
+_MOST_SEARCHED = 100_000
 
 
 def add_secret_listener(owner: str, callback: Any) -> None:
@@ -77,43 +93,97 @@ def add_secret_listener(owner: str, callback: Any) -> None:
 
 def _notify(owners: set[str]) -> None:
     for owner in owners:
-        alive = []
         for listener in _listeners.get(owner, ()):
             callback = listener() if isinstance(listener, weakref.WeakMethod) else listener
-            if callback is None:
-                continue
-            alive.append(listener)
-            try:
-                callback(owner)
-            except Exception:  # noqa: BLE001 - a listener never breaks logging
-                pass
-        _listeners[owner] = alive
+            if callback is not None:
+                with suppress(Exception):  # a listener never breaks logging
+                    callback(owner)
 
 
 def _report_secrets(text: str) -> None:
     if _listeners:
-        seen = {owner for secret, owner in _owners.items() if owner in _listeners and secret in text}
+        # From a copy, here and in mask: the gateway registers a key when it reads one, which can be in another thread.
+        seen = {owner for secret, owner in [*_owners.items()] if owner in _listeners and secret in text}
         if seen:
             _notify(seen)
 
 
-def _report_dropped(error: BaseException | TracebackException) -> None:
-    """Look for owned secrets in the texts and notes that are dropped with an exception. The texts go nowhere else."""
+def report(left_out: Iterable[Any], texts: Iterable[str] = ()) -> None:
+    """Tell each owner whose secret is in the texts of a line, as they were before the masking, or in those of the values
+    that the line leaves out. Once each, however often it is there. Never raises."""
     if not _listeners or not _owners:
         return
-    with suppress(Exception):  # what cannot be read cannot be searched
-        for item in every_exception(error):
-            for text in (item, *(getattr(item, "__notes__", None) or ())):
-                with suppress(Exception):
-                    _report_secrets(str(text))
+    searched = [*texts]
+    if not getattr(_searching, "on", False):
+        _searching.on = True
+        try:
+            for text in _hidden_texts(left_out):
+                searched.append(text)
+        finally:
+            _searching.on = False
+    _report_secrets("\n".join(searched))
+
+
+def _hidden_texts(values: Iterable[Any]) -> Iterator[str]:
+    """The texts that a line leaves out: of an exception, those it came from and their notes, and of any other object. The
+    values' own code makes them, so no line ever shows one, and what cannot be read is passed over."""
+    errors: list[BaseException] = []
+    for part in _parts(values):
+        if issubclass(type(part), BaseException):
+            errors.append(part)
+        else:
+            yield from _texts(part)
+    for error in every_exception(errors):
+        yield from _texts(error)
+        with suppress(Exception):
+            for note in _parts(error.__notes__):
+                yield from _texts(note)
+
+
+def _parts(values: Iterable[Any]) -> Iterator[Any]:
+    """The values, and what is in those that are containers, each once and read without its own code."""
+    seen: dict[int, Any] = {}
+    waiting = deque(values)
+    for _ in range(_MOST_SEARCHED):
+        if not waiting:
+            return
+        value = waiting.popleft()
+        if id(value) in seen:
+            continue
+        seen[id(value)] = value
+        kind = type(value)
+        base = next((base for base in (dict, list, tuple, set, frozenset) if issubclass(kind, base)), None)
+        if base is not kind:
+            yield value
+        room = max(0, _MOST_SEARCHED - len(waiting))
+        if base is dict:
+            waiting.extend(part for item in [*islice(dict.items(value), room)] for part in item)
+        elif base is not None:
+            waiting.extend([*islice(base.__iter__(value), room)])
+
+
+def _texts(value: Any) -> list[str]:
+    """Both texts of a value, of which a message prints one."""
+    texts = []
+    for written in (str, repr):
+        with suppress(Exception):
+            texts.append(written(value))
+    return texts
+
+
+def mask(text: str) -> str:
+    """The text with the credentials in it masked. Tells no owner: report does."""
+    for secret in sorted((secret for secret in [*_secrets] if secret in text), key=len, reverse=True):
+        text = text.replace(secret, REDACTED)
+    if "=" in text or ":" in text:  # neither of the two matches without one of these
+        text = _QUERY_SECRET.sub(rf"\1{REDACTED}", text)
+        text = _HEADER_SECRET.sub(rf"\1{REDACTED}", text)
+    return text
 
 
 def redact(text: str) -> str:
     _report_secrets(text)
-    for secret in sorted(_secrets, key=len, reverse=True):
-        text = text.replace(secret, REDACTED)
-    text = _QUERY_SECRET.sub(rf"\1{REDACTED}", text)
-    return _HEADER_SECRET.sub(rf"\1{REDACTED}", text)
+    return mask(text)
 
 
 def by_name(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
@@ -124,72 +194,145 @@ def by_name(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
     return named
 
 
-def _held(value: Any) -> list[BaseException | TracebackException]:
-    """The exceptions that a value holds, at any depth. The items of a value do not say what its text prints (an attribute, a
-    covered layer of a ChainMap, the arguments of a partial), so this follows the references that the garbage collector sees."""
-    held: list[BaseException | TracebackException] = []
-    seen, waiting = {id(value): value}, [value]
-    while waiting:
-        for item in gc.get_referents(waiting.pop()):
-            if type(item) in _PLAIN or id(item) in seen or isinstance(item, _OPAQUE):
-                continue
-            seen[id(item)] = item
-            (held if isinstance(item, _ERRORS) else waiting).append(item)
-        if len(seen) > _MOST_HELD:
-            return [*held, TooMuchToLookThrough()]
-    return held
+def withheld(value: Any, why: str) -> str:
+    """What a line shows in place of a value that it cannot hold."""
+    return f"[{class_name(type(value))} withheld: {why}]"
 
 
-def by_class(value: Any) -> Any:
-    """An exception as its class, also inside a list, tuple, set, deque or dict. Any other object that holds one, at any
-    depth, is withheld as a whole and named with it, because only its own code knows what its text prints. A value
-    without an exception comes back as it is. A key that is or holds an exception becomes a text, in which two different
-    keys can read the same (by_name)."""
-    kind = type(value)
-    if kind in _PLAIN:
-        return value
-    if isinstance(value, _ERRORS):
-        _report_dropped(value)
-        return describe_exception(value)
-    if isinstance(value, _OPAQUE) or (kind.__repr__ is object.__repr__ and kind.__str__ is object.__str__):
-        return value  # its text is its class and its address
-    held = _held(value)
-    if not held:
-        return value
-    if kind is dict:
-        return by_name((key if (named := by_class(key)) is key else str(named), by_class(item)) for key, item in value.items())
-    if kind in _CONTAINERS:
-        return _CONTAINERS[kind](map(by_class, value))
-    for error in held:
-        _report_dropped(error)
-    return f"[{class_name(kind)} withheld: it holds {', '.join(sorted({describe_exception(error) for error in held}))}]"
+class _Shown:
+    """One value on its way into a line. left_out receives what the line does not show of it."""
+
+    def __init__(self, left_out: list[Any]) -> None:
+        self.left_out = left_out
+        self.room = _MOST_ITEMS
+
+    def show(self, value: Any, around: tuple[int, ...] = ()) -> Any:
+        """What a line shows for the value: a new one, made of plain values only. around: the containers that it is in."""
+        if id(type(value)) in _PLAIN:
+            return value
+        try:
+            return self._known(value, type(value), around)
+        except Exception:  # noqa: BLE001 - its own code, or that of its class, failed
+            return self._instead(value, f"<{class_name(type(value))} object>")
+
+    def entry(self, name: Any, item: Any, around: tuple[int, ...] = ()) -> tuple[Any, Any]:
+        """A name with its value, which stays out where the name is a credential header's."""
+        name = self.show(name, around)
+        a_header = type(name) in (str, bytes) and str(name).rstrip("'\"").lower().endswith(_CREDENTIAL_HEADERS)
+        if a_header and item is not None and type(item) is not bool:
+            return name, self._instead(item, REDACTED)
+        return name, self.show(item, around)
+
+    def _instead(self, value: Any, shown: Any) -> Any:
+        self.left_out.append(value)
+        return shown
+
+    def _known(self, value: Any, kind: type, around: tuple[int, ...]) -> Any:
+        plain = _CONTAINERS.get(id(kind))
+        if plain is not None:
+            return self._items(value, plain, around)
+        if issubclass(kind, BaseException):
+            return self._instead(value, describe_exception(value))
+        if issubclass(kind, type):
+            return self._instead(value, f"<class '{class_name(value)}'>")
+        if issubclass(kind, Integral):  # an enumeration's, or a library's
+            return self._instead(value, int(value))
+        if issubclass(kind, Real):
+            return self._instead(value, float(value))
+        module = kind.__module__
+        if id(kind) in _WRITTEN or type(module) is str and module in _WRITTEN_FROM:
+            return str.__str__(str(value))
+        return self._instead(value, f"<{class_name(kind)} object>")
+
+    def _items(self, value: Any, plain: type, around: tuple[int, ...]) -> Any:
+        """A container item by item, read at once."""
+        if id(value) in around:
+            return withheld(value, "it is inside itself")
+        if len(around) == _DEEPEST:
+            return self._instead(value, withheld(value, "it lies too deep"))
+        if len(value) > self.room:
+            return self._instead(value, withheld(value, "it has too many items"))
+        items = [*value.items()] if plain is dict else [*value]
+        self.room -= len(items)
+        around = (*around, id(value))
+        if plain is dict:
+            return by_name(self.entry(*item, around) for item in items)
+        if plain is tuple and len(items) == 2:  # a header can come as a pair
+            return self.entry(*items, around)
+        return plain(self.show(item, around) for item in items)
+
+
+def by_class(value: Any, left_out: list[Any]) -> Any:
+    """What a line shows of a value: a plain one as it is, a container item by item, an exception as its class, and any
+    other object as its class only. The result holds plain values and nothing of the value itself. Never raises. left_out
+    receives what it does not show, for report."""
+    return _Shown(left_out).show(value)
+
+
+def fields_by_class(fields: dict, left_out: list[Any]) -> Iterator[tuple[Any, Any]]:
+    """The same for each of a record's JSON fields on its own, so that one which holds too much leaves the others."""
+    return (_Shown(left_out).entry(name, value) for name, value in [*dict.items(fields)])
+
+
+class _ByName:
+    """The arguments of a message that takes them by name. Each is shown when the message asks for it, because a mapping can
+    supply more than it lists (a default)."""
+
+    def __init__(self, items: Mapping[str, Any], left_out: list[Any]) -> None:
+        self._items, self._left_out, self._all = items, left_out, by_class(items, left_out)
+
+    def __getitem__(self, name: str) -> Any:
+        return _Shown(self._left_out).entry(name, self._items[name])[1]
+
+    def __str__(self) -> str:
+        return str(self._all)
+
+    __repr__ = __str__
+
+
+def _traceback(exc_info: tuple, left_out: list[Any], texts: list[str]) -> str:
+    kind, error, trace = exc_info
+    if error is not None:
+        left_out.append(error)
+    texts.append(format_exception(error, kind, trace))
+    return mask(texts[-1])
 
 
 def traceback_text(exc_info: tuple) -> str:
     """A record's traceback without exception text, masked."""
-    kind, error, trace = exc_info
-    if error is not None:
-        _report_dropped(error)
-    return redact(format_exception(error, kind, trace))
+    left_out: list[Any] = []
+    texts: list[str] = []
+    try:
+        return _traceback(exc_info, left_out, texts)
+    finally:
+        report(left_out, texts)
 
 
-def _drop_exception_text(record: logging.LogRecord) -> None:
+def _set_traceback(record: logging.LogRecord, left_out: list[Any], texts: list[str]) -> None:
     stack = record.stack_info
     # Set before anything below can fail: a handler formats the traceback itself, with its text, when exc_text is empty.
     record.exc_text, record.stack_info = WITHHELD if record.exc_info else None, WITHHELD if stack else None
     if record.exc_info:
-        record.exc_text = traceback_text(record.exc_info)
+        record.exc_text = _traceback(record.exc_info, left_out, texts)
     if stack:
         record.stack_info = format_stack(stack)
-    record.msg = by_class(record.msg)
-    if isinstance(record.args, tuple):
-        record.args = tuple(by_class(value) for value in record.args)
-    elif isinstance(record.args, Mapping):
-        named = by_class(record.args)
-        if isinstance(named, str) and "%(" in str(record.msg):  # withheld, but the message takes its items by name
-            named = by_class(dict(record.args.items()))
-        # Without an exception it stays the same mapping, which may supply more than it lists (a default).
-        record.args = named if isinstance(named, Mapping) else (named,)
+
+
+def _set_message(record: logging.LogRecord, message: Any, args: Any, left_out: list[Any], texts: list[str]) -> None:
+    """The record's message as one text, or for uvicorn's access log with its arguments, all of it shown by by_class."""
+    values = args if isinstance(args, tuple) else (args,) if args else ()
+    by_names = False
+    with suppress(Exception):  # an object says with its own code what it is
+        by_names = len(values) == 1 and isinstance(values[0], Mapping)
+    record.msg = by_class(message, left_out)
+    record.args = _ByName(values[0], left_out) if by_names else tuple(by_class(value, left_out) for value in values)
+    if record.name in _ARGUMENT_TUPLE_LOGGERS and not by_names:
+        texts += [str(value) for value in (record.msg, *record.args)]
+        record.msg = mask(str(record.msg))
+        record.args = tuple(mask(value) if isinstance(value, str) else value for value in record.args)
+        return
+    texts.append(record.getMessage())
+    record.msg, record.args = mask(message_text(record.name or "", texts[-1])), None
 
 
 @contextmanager
@@ -210,6 +353,9 @@ def install_log_redaction(secret_values: Iterable[str | None] = (), *, owner: st
     """Register secret values to mask (each with its owner, when one is named) and install the redacting record
     factory and the exception hooks (idempotent)."""
     values = [value.strip() for value in secret_values if value and len(value.strip()) >= _MIN_SECRET_LENGTH]
+    # Also as the text of a container writes a text in it, with a backslash before a backslash or a quotation mark.
+    escaped = [value.replace("\\", "\\\\") for value in values]
+    values += [*escaped, *(value.replace("'", "\\'") for value in escaped)]
     _secrets.update(values)
     if owner is not None:
         _owners.update((value, owner) for value in values)
@@ -218,21 +364,18 @@ def install_log_redaction(secret_values: Iterable[str | None] = (), *, owner: st
     if getattr(previous, "redacts_credentials", False):
         return
 
-    def factory(*args, **kwargs) -> logging.LogRecord:
-        record = previous(*args, **kwargs)
+    def factory(name, level, pathname, lineno, msg, args, exc_info, func=None, sinfo=None, **kwargs) -> logging.LogRecord:
+        # Made without the message: LogRecord asks an only argument whether it is a mapping and empty, which runs its code.
+        record = previous(name, level, pathname, lineno, "", (), exc_info, func, sinfo, **kwargs)
+        left_out: list[Any] = []
+        texts: list[str] = []
         try:
-            _drop_exception_text(record)
-            if record.name in _ARGUMENT_TUPLE_LOGGERS and isinstance(record.args, tuple):
-                record.msg = redact(str(record.msg))
-                record.args = tuple(redact(value) if isinstance(value, str) else value for value in record.args)
-            else:
-                message = record.getMessage()
-                record.msg, record.args = message_text(record.name, message), None
-                if record.msg != message:
-                    _report_secrets(message)
-                record.msg = redact(record.msg)
-        except Exception:  # never let redaction break logging itself
+            _set_traceback(record, left_out, texts)
+            _set_message(record, msg, args, left_out, texts)
+        except Exception:  # noqa: BLE001 - never let redaction break logging itself
             record.msg, record.args = "[log message withheld: redaction failed]", None
+            left_out += [msg, args]
+        report(left_out, texts)
         return record
 
     factory.redacts_credentials = True

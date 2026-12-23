@@ -14,8 +14,8 @@ stderr past the loggers: an uncaught exception, one in a thread, one Python igno
 a warning, and an error inside a log handler.
 
 Two things stay with the caller, because nothing marks the text there: a text taken out of an exception (str(exc),
-exc.args, an object whose repr prints one), and SystemExit("text"), which Python prints itself, past every hook. The
-application does neither (tests/test_log_events.py, tests/test_exception_text.py).
+exc.args), and SystemExit("text"), which Python prints itself, past every hook. The application does neither
+(tests/test_log_events.py, tests/test_exception_text.py).
 
 One reason is printed on purpose: a refused configuration at start-up says why, in a line of its own (P2-12-D-52;
 refusal_reasons here, refusal_printed in core/log_redaction.py). It gives the rule, or the place of the fault in a file and
@@ -26,7 +26,8 @@ This module imports nothing from the application: it has to work before any othe
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import suppress
 import json
 import logging
 import re
@@ -74,10 +75,12 @@ def _clean(text: object) -> str:
 def class_name(kind: type) -> str:
     """A class as a traceback names it: module-qualified, a built-in one without its module. Never raises."""
     try:
-        module = kind.__module__
-        return _clean(kind.__qualname__ if module in ("builtins", "__main__") else f"{module}.{kind.__qualname__}")
+        module, name = kind.__module__, kind.__qualname__
+        if type(module) is str and type(name) is str:  # a class can have any object as its module
+            return _clean(name if module in ("builtins", "__main__") else f"{module}.{name}")
     except Exception:  # noqa: BLE001 - a class whose names cannot be read
-        return "[unknown class]"
+        pass
+    return "[unknown class]"
 
 
 def sqlstate(error: BaseException) -> str | None:
@@ -87,7 +90,7 @@ def sqlstate(error: BaseException) -> str | None:
     original = error if original is None else original
     codes = [getattr(original, "sqlstate", None)]
     codes += [fields.get("C") for fields in getattr(original, "args", ())[:1] if isinstance(fields, dict)]
-    return next((code for code in codes if isinstance(code, str) and _SQLSTATE.fullmatch(code)), None)
+    return next((code for code in codes if type(code) is str and _SQLSTATE.fullmatch(code)), None)
 
 
 def describe_exception(error: BaseException) -> str:
@@ -156,15 +159,20 @@ def _members(error: BaseException) -> list[BaseException]:
     return []
 
 
-def every_exception(error: BaseException) -> Iterator[BaseException]:
-    """The exception, those it came from and those inside a group: the ones whose text a standard traceback prints."""
+def every_exception(errors: Iterable[BaseException]) -> Iterator[BaseException]:
+    """The exceptions, those they came from and those inside a group: the ones whose text a standard traceback prints.
+    Each once. Never raises: one that cannot be read hides only what it leads to."""
     seen: set[int] = set()
-    waiting = [error]
+    waiting: list[BaseException | None] = [*errors]
     while waiting:
-        for link, _ in _chain(waiting.pop(), seen):
-            yield link
-            if isinstance(link, BaseExceptionGroup):
-                waiting.extend(link.exceptions)
+        error = waiting.pop()
+        if error is None or id(error) in seen:
+            continue
+        seen.add(id(error))
+        yield error
+        with suppress(Exception):
+            waiting.append(error.__cause__ or (None if error.__suppress_context__ else error.__context__))
+            waiting.extend(error.exceptions if issubclass(type(error), BaseExceptionGroup) else ())
 
 
 def _refused_settings(error: BaseException) -> list[str]:
@@ -260,13 +268,14 @@ def format_stack(stack: str) -> str:
 
 # Loggers whose messages have an exception's text already merged in, and where that text can start. asyncio's error
 # handler (uvloop's too) prints the repr of a task or future, with its exception or result, and of a callback with its
-# arguments; what comes before (the message, the coroutine's name and place) stays. Every other library in
-# requirements.lock hands its exception over as an argument, which the record factory names by class.
+# arguments; what comes before (the message, the coroutine's name and place) stays. The others put it behind a colon.
+# Every other library in requirements.lock hands its exception over as an argument, which the record factory names by class.
 _MERGED_TEXT = (
     ("asyncio", re.compile(r"\bexception=|\bresult=|\bwait_for=|\bcb=\[|\((?!\))")),
     ("google.auth._refresh_worker", re.compile(r":")),
     ("pinecone", re.compile(r":")),
     ("pinecone_plugin_interface", re.compile(r":")),
+    ("websockets", re.compile(r"(?<=failed to write message):")),
 )
 # logging.captureWarnings: "<file>:<line>: <category>: <text>", then the source line. A warning is an exception too.
 _WARNINGS_LOGGER = "py.warnings"

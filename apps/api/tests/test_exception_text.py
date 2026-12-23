@@ -7,7 +7,8 @@ the marker is gone while the class chain, the frames, the SQLSTATE and the name 
 - a record's traceback, for every kind of exception and every formatter in use (the JSON lines, uvicorn's own and the
   standard one, which alembic and any library handler use);
 - a message or a field that carries an exception or its text (asyncio, Starlette through uvicorn, captured warnings), in
-  a container, as a key, or anywhere in an object that holds it;
+  a container, as a key, or anywhere in an object that holds it, whatever the shape of the value: the line goes out and
+  the caller goes on;
 - a record's stack, an error inside a handler, and an error inside the formatting itself;
 - real processes: the API under uvicorn (a request, a thread, a task, a finaliser, a warning, start-up, shutdown, the
   end of the process), a refused setting, package and secret, a job that logs its failure, a job that does not catch it,
@@ -25,19 +26,23 @@ import ast
 import asyncio
 from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque, namedtuple
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import suppress
+from contextlib import redirect_stderr, suppress
 import copy
 import dataclasses
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
 import functools
 import gc
+from http import HTTPStatus
 import importlib.metadata
-import inspect
 import io
-import itertools
 import json
 import logging
+from numbers import Integral
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from random import Random
 import re
 import shutil
 import subprocess
@@ -47,13 +52,16 @@ import threading
 import traceback
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
-import warnings
+from uuid import UUID
+import weakref
 
+import limits
 import pg8000.dbapi
 import pg8000.exceptions
 import pytest
 from pydantic import BaseModel, create_model, field_validator, model_validator
-from sqlalchemy import exc as sa_exc, text
+from sqlalchemy import exc as sa_exc, make_url, text
+from urllib3.util.retry import Retry
 from uvicorn.logging import DefaultFormatter
 
 from app.core import exception_text, log_redaction, media_store, withdrawals
@@ -472,10 +480,10 @@ def test_an_exception_that_cannot_be_read_never_raises_and_never_shows_its_text(
     with monkeypatch.context() as patch:
         patch.setattr(exception_text, "_lines", broken)
         assert _message(_outputs(emit)) == f"Job failed for RuntimeError\n{WITHHELD}"
-    for name in ("format_exception", "format_stack", "message_text", "redact"):
+    for name in ("format_exception", "format_stack", "message_text", "mask"):
         with monkeypatch.context() as patch:
             patch.setattr(log_redaction, name, broken)
-            outputs = _outputs(emit) if name != "redact" else _outputs(emit)[:2]
+            outputs = _outputs(emit)
         assert all("[log message withheld: redaction failed]" in output and MARKER not in output for output in outputs), name
         assert all("raise " not in output for output in outputs), name
 
@@ -529,30 +537,9 @@ class _Defaults(Mapping):
         return 1
 
 
-_SAME = log_redaction.NAME_WITHHELD
-# A container of one or two exceptions, and what is logged of it.
-HELD = {
-    "list-in-tuple": (lambda one, two: ([1, one], two), ([1, "KeyError"], "KeyError")),
-    "deque": (lambda one, two: deque([one]), deque(["KeyError"])),
-    # Two exceptions of one class would be one element of a set.
-    "set": (lambda one, two: {one, two}, ["KeyError", "KeyError"]),
-    "frozenset": (lambda one, two: frozenset([one]), ["KeyError"]),
-    "values": (lambda one, two: {"a": one}.values(), ["KeyError"]),
-    "keys": (lambda one, two: {one: 1}.keys(), ["KeyError"]),
-    "items": (lambda one, two: {one: two}.items(), [("KeyError", "KeyError")]),
-    "value": (lambda one, two: {"a": one, "b": 2}, {"a": "KeyError", "b": 2}),
-    "key": (lambda one, two: {one: 1, "b": 2}, {"KeyError": 1, "b": 2}),
-    "key-and-value": (lambda one, two: {"a": [{one: {two}}]}, {"a": [{"KeyError": ["KeyError"]}]}),
-    "key-in-tuple": (lambda one, two: {(1, one): 2}, {"(1, 'KeyError')": 2}),
-    # Two keys that read the same: neither value takes the place of the other, and the rest stays.
-    "two-keys": (lambda one, two: {one: 1, two: 2, "c": 3}, {"KeyError": _SAME, "c": 3}),
-    "key-and-its-name": (lambda one, two: {"KeyError": 1, one: 2}, {"KeyError": _SAME}),
-}
-
-
 @pytest.fixture
 def told(monkeypatch) -> list[str]:
-    """The owner of SECRET, once for each text of a dropped exception that held it."""
+    """The owner of SECRET, once for a message with its arguments and traceback, and once for the fields, that hold it."""
     owners: list[str] = []
     monkeypatch.setattr(log_redaction, "_secrets", {SECRET})
     monkeypatch.setattr(log_redaction, "_owners", {SECRET: "fixture"})
@@ -570,20 +557,57 @@ def _fields(fields: dict) -> dict:
     return entry
 
 
-@pytest.mark.parametrize(("hold", "shown"), HELD.values(), ids=HELD)
-def test_an_exception_in_a_container_or_as_a_key_is_named_by_class_and_tells_its_owner(hold, shown, told):
-    value = hold(KeyError(f"{MARKER} {SECRET}"), KeyError(f"{SECRET} {MARKER}"))
-    held = repr(value).count(SECRET)
-    assert held in (1, 2)
+def _written(emit) -> list[dict[str, Any]]:
+    """The lines of a logger with the handler and the formatter of the API. Nothing goes to stderr instead."""
+    stream, stderr = io.StringIO(), io.StringIO()
+    logger, handler = logging.Logger("qcai.test"), JsonLineHandler(stream)
+    handler.setFormatter(JsonLineFormatter())
+    logger.addHandler(handler)
+    with redirect_stderr(stderr):
+        emit(logger)
+    assert stderr.getvalue() == "" and MARKER not in stream.getvalue() and SECRET not in stream.getvalue()
+    return [json.loads(line) for line in stream.getvalue().splitlines()]
 
-    outputs = _outputs(lambda logger: logger.warning("failed: %s", value))
-    assert _message(outputs) == f"failed: {shown}" and told == ["fixture"] * held
+
+def _ways(value: Any) -> dict[str, Callable[[logging.Logger], None]]:
+    """Every way of a value into a line."""
+    return {
+        "argument": lambda logger: logger.error("case %s", value),
+        "one of two": lambda logger: logger.error("case %s %s", value, 1),
+        "by name": lambda logger: logger.error("case %(value)s", {"value": value}),
+        "message": lambda logger: logger.error(value),
+        "field": lambda logger: logger.error("case", extra={FIELDS: {"held": value, "a": 1}}),
+    }
+
+
+_SAME = log_redaction.NAME_WITHHELD
+# A container of one or two exceptions, what a message shows of it, and what a field does where that is not the same.
+HELD = {
+    "list-in-tuple": (lambda one, two: ([1, one], two), ([1, "KeyError"], "KeyError"), None),
+    "value": (lambda one, two: {"a": one, "b": 2}, {"a": "KeyError", "b": 2}, None),
+    "key": (lambda one, two: {one: 1, "b": 2}, {"KeyError": 1, "b": 2}, None),
+    "key-and-value": (lambda one, two: {"a": [{one: (two,)}]}, {"a": [{"KeyError": ("KeyError",)}]}, None),
+    "key-in-tuple": (lambda one, two: {(1, one): 2}, {(1, "KeyError"): 2}, {'[1, "KeyError"]': 2}),
+    "set": (lambda one, two: {one}, {"KeyError"}, "{'KeyError'}"),
+    "frozenset": (lambda one, two: [frozenset([one, two])], [frozenset(["KeyError"])], ["frozenset({'KeyError'})"]),
+    "ordered-dict": (lambda one, two: OrderedDict([(one, 1)]), {"KeyError": 1}, None),
+    "default-dict": (lambda one, two: defaultdict(int, {"a": one}), {"a": "KeyError"}, None),
+    "counter": (lambda one, two: Counter([one]), {"KeyError": 1}, None),
+    # Two keys that read the same: neither value takes the place of the other, and the rest stays.
+    "two-keys": (lambda one, two: {one: 1, two: 2, "c": 3}, {"KeyError": _SAME, "c": 3}, None),
+    "key-and-its-name": (lambda one, two: {"KeyError": 1, one: 2}, {"KeyError": _SAME}, None),
+}
+
+
+@pytest.mark.parametrize(("hold", "shown", "field"), HELD.values(), ids=HELD)
+def test_an_exception_in_a_container_or_as_a_key_is_named_by_class_and_tells_its_owner(hold, shown, field, told):
+    value = hold(KeyError(f"{MARKER} {SECRET}"), KeyError(f"{SECRET} {MARKER}"))
+    assert _message(_outputs(lambda logger: logger.warning("failed: %s", value))) == f"failed: {shown}" and told == ["fixture"]
     told.clear()
-    outputs = _outputs(lambda logger: logger.warning("failed: %(value)r", {"value": value}))
-    assert _message(outputs) == f"failed: {shown!r}" and told == ["fixture"] * held
+    assert _message(_outputs(lambda logger: logger.warning("failed: %(value)r", {"value": value}))) == f"failed: {shown!r}" and told == ["fixture"]
     told.clear()
-    assert _fields({"event": "fixture", "held": value}) == {"event": "fixture", "held": json.loads(json.dumps(shown, default=str))}
-    assert told == ["fixture"] * held
+    field = json.loads(json.dumps(shown)) if field is None else field
+    assert _fields({"event": "fixture", "held": value}) == {"event": "fixture", "held": field} and told == ["fixture"]
 
 
 _Pair = namedtuple("_Pair", "left right")
@@ -603,6 +627,27 @@ class _Listed(dict):
         return f"_Listed({self.note!r})"
 
 
+class _Text(str):
+    """A text that prints another one."""
+
+    note: Any = None
+
+    def __repr__(self) -> str:
+        return f"_Text({self.note!r})"
+
+    __str__ = __repr__
+
+
+class _Items(dict):
+    """A dict with the text of a bare object: only its items show what it holds, and JSON would write them."""
+
+    __repr__ = object.__repr__
+
+
+class _Fault(Exception):
+    """An exception that a weak reference can point to; a built-in one cannot be."""
+
+
 class _ByAddress:
     """An object with Python's own text, which is its class and its address."""
 
@@ -617,9 +662,21 @@ class _Spoken(_ByAddress):
         return f"spoken: {self.held}"
 
 
-def _listed(error: Exception) -> _Listed:
-    value = _Listed(a=1)
-    value.note = error
+class _Reaches(_ByAddress):
+    """Its text prints what a call gives at that moment."""
+
+    def __repr__(self) -> str:
+        return f"_Reaches({self.held()!r})"
+
+
+class _Reference(weakref.ref):
+    def __repr__(self) -> str:
+        return f"_Reference({self()!r})"
+
+
+def _with(value: Any, **attributes: Any) -> Any:
+    for name, attribute in attributes.items():
+        setattr(value, name, attribute)
     return value
 
 
@@ -639,102 +696,477 @@ async def _queue(error: Exception) -> asyncio.Queue:
     return queue
 
 
-# An object that holds an exception, whose own text prints the exception's, and its class as a line names it. The items
-# of the first ones do not say all that they hold.
-HOLDERS = {
+# An object whose own text prints the text of an exception, which it holds, reaches through its class, a function or a
+# weak reference, or makes only then; and its class as a line names it.
+OBJECTS = {
+    "deque": (lambda error: deque([error]), "collections.deque"),
+    "values": (lambda error: {"a": error}.values(), "dict_values"),
+    "items": (lambda error: {"a": [error]}.items(), "dict_items"),
     "chain-map-covered": (lambda error: ChainMap({"a": 1}, {"a": error}), "collections.ChainMap"),
-    "proxy-of-a-chain-map": (lambda error: MappingProxyType(ChainMap({"a": 1}, {"a": error})), "mappingproxy"),
-    "keys-of-a-user-dict": (lambda error: UserDict(a=error).keys(), "collections.abc.KeysView"),
-    "factory-of-a-default-dict": (lambda error: defaultdict(UserList([error]).copy, a=1), "collections.defaultdict"),
-    "dict-subclass": (_listed, f"{__name__}._Listed"),
-    "chain-map": (lambda error: ChainMap({error: 1}), "collections.ChainMap"),
     "user-list": (lambda error: UserList([error]), "collections.UserList"),
     "user-dict": (lambda error: UserDict(a=error), "collections.UserDict"),
-    "mapping-proxy": (lambda error: MappingProxyType({error: 1}), "mappingproxy"),
-    "ordered-dict": (lambda error: OrderedDict([(error, 1)]), "collections.OrderedDict"),
-    "default-dict": (lambda error: defaultdict(int, {error: 1}), "collections.defaultdict"),
-    "counter": (lambda error: Counter([error]), "collections.Counter"),
+    "mapping-proxy": (lambda error: MappingProxyType({"a": error}), "mappingproxy"),
     "named-tuple": (lambda error: _Pair(1, error), f"{__name__}._Pair"),
+    "dict-subclass": (lambda error: _with(_Listed(a=1), note=error), f"{__name__}._Listed"),
+    "text-subclass": (lambda error: _with(_Text("a"), note=error), f"{__name__}._Text"),
     "namespace": (lambda error: SimpleNamespace(error=error), "types.SimpleNamespace"),
     "dataclass": (_Outcome, f"{__name__}._Outcome"),
     "own-str": (_Spoken, f"{__name__}._Spoken"),
     "partial": (lambda error: functools.partial(print, error), "functools.partial"),
     "bound-method": (lambda error: UserList([error]).copy, "method"),
-    "bound-arguments": (lambda error: inspect.signature(_ByAddress).bind(error), "inspect.BoundArguments"),
-    "iterator": (lambda error: itertools.repeat(error), "itertools.repeat"),
     "slice": (lambda error: slice(error), "slice"),
     "task": (lambda error: asyncio.run(_failed_task(error)), "_asyncio.Task"),
     "queue": (lambda error: asyncio.run(_queue(error)), "asyncio.queues.Queue"),
     "record": (lambda error: logging.LogRecord("n", 40, "p", 1, error, None, None), "logging.LogRecord"),
-    "through-an-object-with-its-address": (lambda error: UserList([_Outcome(_ByAddress([error])), error]), "collections.UserList"),
+    "traceback": (traceback.TracebackException.from_exception, "traceback.TracebackException"),
+    "closure": (lambda error: _Reaches(lambda: error), f"{__name__}._Reaches"),
+    "weak-reference": (lambda error: _Reaches(weakref.ref(error)), f"{__name__}._Reaches"),
+    "weak-reference-subclass": (_Reference, f"{__name__}._Reference"),
+    "weak-proxy": (weakref.proxy, "weakref.ProxyType"),
+    "made-when-printed": (lambda error: _Reaches(functools.partial(type(error), *error.args)), f"{__name__}._Reaches"),
+    "attribute-of-its-class": (lambda error: type("Last", (_Outcome,), {"__init__": lambda self: None, "error": error})(), f"{__name__}.Last"),
+    "default-of-its-class": (lambda error: dataclasses.make_dataclass("Row", [("error", Any, error)], module=__name__)(), f"{__name__}.Row"),
 }
 
 
-@pytest.mark.parametrize(("hold", "kind"), HOLDERS.values(), ids=HOLDERS)
-def test_an_object_that_holds_an_exception_is_withheld_whole_and_tells_its_owner(hold, kind, told):
-    value = hold(KeyError(f"{MARKER} {SECRET}"))
+@pytest.mark.parametrize(("make", "kind"), OBJECTS.values(), ids=OBJECTS)
+def test_an_object_is_shown_as_its_class_whatever_its_text_prints_and_tells_the_owner_of_a_secret(make, kind, told):
+    error = _Fault(f"{MARKER} {SECRET}")
+    value, shown = make(error), f"<{kind} object>"
     assert MARKER in f"{value!r} {value}"  # what a handler would print of it
-    shown = f"[{kind} withheld: it holds KeyError]"
-    # The text, on every way to a line.
-    assert _message(_outputs(lambda logger: logger.warning("failed: %s", value))) == f"failed: {shown}"
-    assert _message(_outputs(lambda logger: logger.warning("failed: %(value)r", {"value": value}))) == f"failed: {shown!r}"
-    assert _message(_outputs(lambda logger: logger.warning(value))) == shown
+    lines = {"argument": f"case {shown}", "one of two": f"case {shown} 1", "by name": f"case {shown}", "message": shown, "field": "case"}
+    for way, emit in _ways(value).items():
+        told.clear()
+        (line,) = _written(emit)
+        assert line["message"] == lines[way] and line.get("held", shown) == shown and told == ["fixture"], way
+    # In a container, and as a name where it can be one.
     assert _message(_outputs(lambda logger: logger.warning("%s", [{"a": (value,)}]))) == str([{"a": (shown,)}])
-    assert _fields({"held": value, "a": 1}) == {"held": shown, "a": 1}
-    with suppress(TypeError):  # not every holder can be a name
+    with suppress(TypeError):
         assert _fields({value: 1}) == {shown: 1}
-    # The owner of a secret in it, once for each of these.
-    for emit in (lambda logger: logger.warning("failed: %s", value), lambda logger: logger.warning(value)):
+
+
+def test_a_value_that_hides_a_part_of_itself_in_its_text_is_not_opened():
+    # Each is made from a container or a text, and its own text leaves out what a look at its parts would show.
+    address = make_url(f"postgresql+psycopg://qcai:{MARKER}@db/qcai")
+    assert isinstance(address, tuple) and MARKER in tuple(address) and MARKER not in f"{address} {address!r}"
+    masked = type("Masked", (str,), {"__str__": lambda self: "***", "__repr__": lambda self: "***"})(MARKER)
+    for value, kind in ((address, "sqlalchemy.engine.url.URL"), (masked, f"{__name__}.Masked"), (_Items(a=MARKER), f"{__name__}._Items")):
+        for emit in _ways(value).values():
+            assert f"<{kind} object>" in json.dumps(_written(emit))
+
+
+class _Fails:
+    """An object of which nothing can be read: each of its own methods fails."""
+
+    def _fail(self, *_: Any) -> Any:
+        raise ValueError(MARKER)
+
+    __str__ = __repr__ = __len__ = __bool__ = __eq__ = __iter__ = __getitem__ = _fail
+    __class__ = property(_fail)  # type: ignore[assignment]
+    __hash__ = object.__hash__
+
+
+class _NoHash(type):
+    """The class of classes that can be neither hashed nor compared."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __eq__(cls, other: object) -> bool:
+        raise ValueError(MARKER)
+
+
+class _FailingMapping(UserDict):
+    def __len__(self) -> int:
+        raise ValueError(MARKER)
+
+
+def _gone() -> Any:
+    proxy = weakref.proxy(UserList())
+    gc.collect()
+    return proxy
+
+
+FAILING = {
+    "every-method": (_Fails, f"{__name__}._Fails"),
+    "class-without-hash": (_NoHash("Odd", (), {}), f"{__name__}.Odd"),
+    "class-without-names": (_Unreadable("Unreadable", (), {}), "[unknown class]"),
+    "mapping-without-length": (lambda: _FailingMapping.__new__(_FailingMapping), f"{__name__}._FailingMapping"),
+    "dead-weak-proxy": (_gone, "weakref.ProxyType"),
+}
+
+
+@pytest.mark.parametrize(("make", "kind"), FAILING.values(), ids=FAILING)
+def test_a_value_that_cannot_be_read_costs_neither_the_line_nor_the_caller(make, kind, told):
+    value, shown = make(), f"<{kind} object>"
+    error = KeyError(f"{MARKER} {SECRET}")
+    for held, expected in ((value, shown), ([value, error, 2], [shown, "KeyError", 2])):
+        for way, emit in _ways(held).items():
+            told.clear()
+            (line,) = _written(emit)
+            text = json.dumps(line["held"]) if way == "field" else line["message"]
+            assert (json.dumps(expected) if way == "field" else str(expected)) in text and told == ["fixture"] * (held is not value), way
+
+
+def test_a_class_is_shown_by_its_name(told):
+    speaks = type("Speaks", (type,), {"__repr__": lambda cls: f"{MARKER} {SECRET}"})
+    kind = speaks("Kind", (), {})
+    assert _message(_outputs(lambda logger: logger.warning("%s %s", kind, KeyError))) == f"<class '{__name__}.Kind'> <class 'KeyError'>"
+    assert told == ["fixture"]
+    # A module or a name that is not a text is left out with its own text.
+    odd = type("Odd", (), {"__module__": KeyError(MARKER)})
+    assert _fields({"held": [odd, odd()]}) == {"held": ["<class '[unknown class]'>", "<[unknown class] object>"]}
+
+
+def test_a_line_shows_the_values_that_it_knows():
+    class Loud(int):
+        def __repr__(self) -> str:
+            return MARKER
+
+        __str__ = __repr__
+
+    @Integral.register
+    class Count:
+        """A whole number of a library's own kind."""
+
+        def __int__(self) -> int:
+            return 8
+
+    day = datetime(2026, 12, 23, 15, 30, tzinfo=UTC)
+    plain = ["text", 1, 1.5, True, None, b"raw", 2j, Decimal("1.50"), [1, (2, {"a": {3}})], {1: "one", (1, 2): frozenset([4])}]
+    left_out: list[Any] = []
+    shown = log_redaction.by_class(plain, left_out)
+    assert shown == plain and shown is not plain and left_out == []
+    for value, expected in (
+        (day, "2026-12-23 15:30:00+00:00"), (day.date(), "2026-12-23"), (day.time(), "15:30:00"), (timedelta(minutes=90), "1:30:00"),
+        (UUID(int=1), "00000000-0000-0000-0000-000000000001"), (PurePosixPath("a/b"), "a/b"), (Path("a"), "a"),
+        (HTTPStatus.NOT_FOUND, 404), (Loud(7), 7), (Count(), 8), (Fraction(1, 4), 0.25),
+        # The texts of a library that an operator needs: a rate limit and the retries of a request.
+        (limits.parse("30/minute"), "30 per 1 minute"), (Retry(total=2), "Retry(total=2, connect=None, read=None, redirect=None, status=None)"),
+    ):
+        result = log_redaction.by_class(value, [])
+        assert result == expected and type(result) is type(expected), value
+    assert _message(_outputs(lambda logger: logger.warning("%d of %s", Loud(7), HTTPStatus.NOT_FOUND))) == "7 of 404"
+
+
+def test_a_message_takes_from_a_mapping_the_items_it_names(told):
+    error = KeyError(f"{MARKER} {SECRET}")
+    for arguments, whole in (
+        ({"a": 1, "b": error}, "{'a': 1, 'b': 'KeyError'}"), (ChainMap({"a": 1}, {"a": error}), "<collections.ChainMap object>"),
+        (UserDict({"a": 1, error: 2}), "<collections.UserDict object>"), (defaultdict(int, a=1, b=error), "{'a': 1, 'b': 'KeyError'}"),
+    ):
         told.clear()
-        _outputs(emit)
-        assert told == ["fixture"]
+        assert _message(_outputs(lambda logger: logger.warning("%(a)s of 2", arguments))) == "1 of 2" and told == ["fixture"]
+        # A message can print the mapping itself as well.
+        assert _message(_outputs(lambda logger: logger.warning("%s: %(a)s", arguments))) == f"{whole}: 1"
+    fault = _Fault(MARKER)
+    for arguments, shown in ((ChainMap({"b": [error]}), "['KeyError']"), (_Items(b=error), "KeyError"),
+                             (weakref.WeakValueDictionary(b=fault), f"{__name__}._Fault")):
+        assert _message(_outputs(lambda logger: logger.warning("%(b)s", arguments))) == shown
+    assert _message(_outputs(lambda logger: logger.warning("%(a)s %(b)s", _Defaults()))) == "1 default"
+    # A mapping handed over with the record itself, and an empty one.
+    record = logging.Logger("qcai.test").makeRecord("qcai.test", logging.ERROR, __file__, 1, "%(a)s", {"a": error}, None)
+    assert record.getMessage() == "KeyError" and _message(_outputs(lambda logger: logger.warning("%s", {}))) == "{}"
+    # What the message asks for is not there: the message is lost, the notice to the owner is not.
     told.clear()
-    assert _fields({"held": value}) and told == ["fixture"]
+    assert _message(_outputs(lambda logger: logger.warning("%(c)s", {"a": error}))) == "[log message withheld: redaction failed]"
+    assert told == ["fixture"]
 
 
-def test_each_exception_that_an_object_holds_is_named_and_tells_its_owner(told):
-    held = UserList([KeyError(f"{MARKER} {SECRET}"), [ValueError(f"{SECRET} {MARKER}"), KeyError(SECRET)]])
-    assert _fields({"held": held}) == {"held": "[collections.UserList withheld: it holds KeyError, ValueError]"}
-    assert told == ["fixture"] * 3
-
-
-def test_a_mapping_of_arguments_that_holds_an_exception_gives_the_message_its_items(told):
-    error = KeyError(f"{MARKER} {SECRET}")
-    for arguments in (ChainMap({"a": 1}, {"a": error}), ChainMap({"a": 1, "b": error}), {"a": 1, "b": error}):
+def test_a_record_tells_an_owner_once_for_its_message_and_once_for_its_fields(told):
+    cause = KeyError(f"{MARKER} {SECRET}")
+    error = _chained(RuntimeError(f"{MARKER} {SECRET}"), cause)
+    held = [error, cause, {"a": (error, UserList([cause]))}, SECRET]
+    shown = ["RuntimeError", "KeyError", {"a": ["RuntimeError", "<collections.UserList object>"]}, log_redaction.REDACTED]
+    trace = (RuntimeError, error, None)
+    (line,) = _written(lambda logger: logger.error("%s %s", held, f"key {SECRET}", exc_info=trace))
+    assert line["message"].startswith("['RuntimeError', 'KeyError', ") and line["message"].endswith("\nRuntimeError") and told == ["fixture"]
+    told.clear()
+    (line,) = _written(lambda logger: logger.error("case", extra={FIELDS: {"held": held, "again": held, "text": SECRET}}))
+    assert (line["held"], line["again"], line["text"]) == (shown, shown, log_redaction.REDACTED) and told == ["fixture"]
+    told.clear()
+    _written(lambda logger: logger.error("%s", held, exc_info=trace, extra={FIELDS: {"held": held}}))
+    assert told == ["fixture"] * 2
+    # Wherever the text is: a note, another exception's argument, a text that only repr prints, or next to an exception
+    # that cannot be read.
+    failing = type("Failing", (Exception,), {"__str__": lambda self: self.missing})(SECRET)
+    unreadable = type("Unreadable", (Exception,), dict.fromkeys(("__cause__", "__context__", "__notes__", "__str__", "__repr__"), property(_raise)))()
+    for value in (_noted(SECRET), RuntimeError(ExceptionGroup("a", [KeyError(SECRET)])), failing, ExceptionGroup("a", [_chained(ValueError(), cause)]),
+                  [unreadable, KeyError(SECRET)], [KeyError(SECRET), unreadable], ExceptionGroup("a", [unreadable, _chained(ValueError(), cause)])):
         told.clear()
-        assert _message(_outputs(lambda logger: logger.warning("%(a)s of 2", arguments))) == "1 of 2" and "fixture" in told
-    assert _message(_outputs(lambda logger: logger.warning("%(b)s", ChainMap({"b": [error]})))) == "['KeyError']"
+        assert _written(lambda logger: logger.error("case %s", value)) and told == ["fixture"], value
+    # A call that names no value keeps its owner uninformed.
+    told.clear()
+    assert _written(lambda logger: logger.error("case %s", [_ByAddress(cause), "KeyError"])) and told == []
 
 
-def test_a_copy_of_a_traceback_is_named_by_its_class_and_tells_its_owner(told):
-    copied = traceback.TracebackException.from_exception(KeyError(f"{MARKER} {SECRET}"))
-    assert MARKER in str(copied)
-    assert _message(_outputs(lambda logger: logger.warning("%s", copied))) == "traceback.TracebackException" and told == ["fixture"]
-    assert _fields({"held": [copied, UserList([copied])]}) == {
-        "held": ["traceback.TracebackException", "[collections.UserList withheld: it holds traceback.TracebackException]"]}
+def test_an_object_that_logs_itself_when_it_is_printed_gives_two_lines(told):
+    logger = logging.Logger("qcai.test")
+
+    class Logs:
+        def __str__(self) -> str:
+            logger.error("printed %s", self)
+            return f"{MARKER} {SECRET}"
+
+    stream = io.StringIO()
+    logger.addHandler(_with(JsonLineHandler(stream), formatter=JsonLineFormatter()))
+    logger.error("case %s", Logs())
+    shown = f"<{__name__}.{Logs.__qualname__} object>"
+    assert [json.loads(line)["message"] for line in stream.getvalue().splitlines()] == [f"printed {shown}", f"case {shown}"] and told == ["fixture"]
 
 
-def test_a_value_that_holds_too_much_to_look_through_is_shown_in_its_parts_or_withheld(monkeypatch, told):
-    monkeypatch.setattr(log_redaction, "_MOST_HELD", 50)
-    parts = [[number] for number in range(60)]
-    assert log_redaction.by_class(parts) == parts
-    withheld = f"withheld: it holds {log_redaction.TooMuchToLookThrough.__module__}.TooMuchToLookThrough]"
-    assert log_redaction.by_class(UserList(parts)) == f"[collections.UserList {withheld}"
+def _in_itself(held: Any) -> list[Any]:
+    value: list[Any] = [held]
+    value.insert(0, value)
+    return value
+
+
+def _named_in_itself(held: Any) -> dict[str, Any]:
+    value = {"first": None, "second": held}
+    value["first"] = value
+    return value
+
+
+def _in_each_other(held: Any) -> list[Any]:
+    value: list[Any] = []
+    value.append((value, held))
+    return value
+
+
+def _shared(held: Any) -> list[Any]:
+    child = [held]
+    return [child, child, {"a": child}]
+
+
+def _nested(held: Any, depth: int) -> list[Any]:
+    for _ in range(depth):
+        held = [held]
+    return held
+
+
+# A value whose parts lead back to it, and what a line shows of it. One that only repeats a part is shown in full.
+IN_THEMSELVES = {
+    "list": (_in_itself, lambda held: ["[list withheld: it is inside itself]", held]),
+    "dict": (_named_in_itself, lambda held: {"first": "[dict withheld: it is inside itself]", "second": held}),
+    "two": (_in_each_other, lambda held: [("[list withheld: it is inside itself]", held)]),
+    "shared": (_shared, _shared),
+}
+
+
+@pytest.mark.parametrize(("hold", "show"), IN_THEMSELVES.values(), ids=IN_THEMSELVES)
+def test_a_container_inside_itself_costs_neither_the_line_nor_the_caller(hold, show, told):
+    for held, named in ((KeyError(f"{MARKER} {SECRET}"), "KeyError"), (1, 1)):
+        value, shown, owners = hold(held), show(named), ["fixture"] * (named != 1)
+        for way, emit in _ways(value).items():
+            told.clear()
+            (line,) = _written(emit)
+            expected = {"argument": f"case {shown}", "one of two": f"case {shown} 1", "by name": f"case {shown}", "message": str(shown), "field": "case"}
+            assert line["message"] == expected[way] and told == owners, way
+        assert (line["held"], line["a"]) == (json.loads(json.dumps(shown)), 1)
+
+
+def test_a_value_is_bounded_whatever_its_shape(monkeypatch, told):
+    monkeypatch.setattr(log_redaction, "_MOST_ITEMS", 500)
+    error, much = KeyError(f"{MARKER} {SECRET}"), "it has too many items]"
+    # Shared parts, which a text repeats: this one would name the exception 262,144 times.
+    value: Any = [error]
+    for _ in range(18):
+        value = [value, value]
+    text = json.dumps(_fields({"held": value}))
+    assert told == ["fixture"] and 100 < text.count("KeyError") < 500 and text.count(much) < 500
+    # Each field, and each argument, has its own room, and so has the rest of a container.
+    few, many = [*range(400)], [*range(501)]
+    assert _fields({"a": few, "b": many, "c": few, "d": [many, few, few, 1]}) == {
+        "a": few, "b": f"[list withheld: {much}", "c": few, "d": [f"[list withheld: {much}", few, f"[list withheld: {much}", 1]}
+    assert _message(_outputs(lambda logger: logger.warning("%s %s", {*many}, tuple(few)))) == f"[set withheld: {much} {tuple(few)}"
+    # So many containers deep.
+    deepest = log_redaction._DEEPEST
+    assert _fields({"held": _nested(1, deepest)}) == {"held": _nested(1, deepest)}
+    assert _fields({"held": _nested(1, 100_000)}) == {"held": _nested("[list withheld: it lies too deep]", deepest)}
+
+
+def test_what_a_line_withholds_is_searched_for_a_secret_up_to_a_bound(monkeypatch, told):
     error = KeyError(f"{MARKER} {SECRET}")
-    assert _fields({"held": [*parts, error]}) == {"held": [*parts, "KeyError"]} and told == ["fixture"]
-    assert MARKER not in log_redaction.by_class(UserList([*parts, error]))
+    for held in (_nested(error, 900), [*range(20_000), error], {"a": [*range(20_000)], "b": [[SECRET]]}, {**dict.fromkeys(range(20_000)), error: 1}):
+        told.clear()
+        assert _fields({"held": held}) and told == ["fixture"]
+    monkeypatch.setattr(log_redaction, "_MOST_SEARCHED", 50)
+    for held in ([*range(10_000), error], _nested(error, 900), [[number] for number in range(30)], [dict.fromkeys(range(10_000)), [1], [2]]):
+        assert len([*log_redaction._parts([held, held])]) <= 50
+    told.clear()
+    assert _fields({"held": [*range(20_000), error]}) and told == [] and _fields({"held": [*range(20_000)], "a": error}) and told == ["fixture"]
+
+
+def test_json_writes_every_plain_value():
+    held = {
+        "numbers": ([float("nan"), float("inf"), -float("inf"), 1.5, 10**400, 10**5000, Decimal("1.50"), 2j],
+                    ["nan", "inf", "-inf", 1.5, 10**400, "[int withheld: it has too many digits]", "1.50", "2j"]),
+        "kinds": (({1}, b"raw", frozenset(), True, None, ("a", "b", "c")), ["{1}", "b'raw'", "frozenset()", True, None, ["a", "b", "c"]]),
+        # Names of more than one kind cannot be sorted as they are.
+        "names": ({1: 1, "b": 2, None: 3, 2.5: 4, (1, 2): 5, frozenset([6]): 6}, {"1": 1, "b": 2, "null": 3, "2.5": 4, "[1, 2]": 5, "frozenset({6})": 6}),
+        "truth": ({True: 1, float("nan"): 2}, {"true": 1, "nan": 2}),
+    }
+    assert _fields({name: value for name, (value, _) in held.items()}) == {name: shown for name, (_, shown) in held.items()}
+
+
+def test_a_secret_registered_meanwhile_stops_no_line(told, monkeypatch):
+    # The gateway registers a key each time it reads one, in whichever thread asks for an answer.
+    monkeypatch.setattr(log_redaction, "_secrets", {SECRET, *(f"known-secret-{number}" for number in range(300))})
+    monkeypatch.setattr(log_redaction, "_owners", dict.fromkeys(log_redaction._secrets, "fixture"))
+    ended = threading.Event()
+
+    def register() -> None:
+        for number in range(100_000):
+            if ended.is_set():
+                return
+            log_redaction._secrets.discard(f"new-secret-{number - 1}")
+            log_redaction._owners.pop(f"new-secret-{number - 1}", None)
+            log_redaction.install_log_redaction([f"new-secret-{number}"], owner="fixture")
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    thread = threading.Thread(target=register)
+    thread.start()
+    try:
+        for _ in range(300):
+            assert _written(lambda logger: logger.error("case %s", SECRET))[0]["message"] == f"case {log_redaction.REDACTED}"
+    finally:
+        ended.set()
+        thread.join()
+        sys.setswitchinterval(interval)
+    assert told == ["fixture"] * 300
+
+
+def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch):
+    monkeypatch.setattr(log_redaction, "_secrets", set())
+    log_redaction.install_log_redaction(['pass"word\\1', "it's\\\"one\"", "p\u00e4ssw\u00f6rd-1", "1234567890", "short", None])
+    masked = log_redaction.REDACTED
+    # A character that JSON writes in another way, a number, and a mask next to a quotation mark.
+    for text, shown in (
+        ('a pass"word\\1 b', f"a {masked} b"), ("p\u00e4ssw\u00f6rd-1", masked),
+        ('GET "https://x.example/v1?key=abc" failed', f'GET "https://x.example/v1?key={masked}" failed'),
+        ('X-Api-Key: "abc"', f'X-Api-Key: "{masked}"'), ("authorization: Bearer abc", f"authorization: Bearer {masked}"),
+        ("Authorization: Basic abc", f"Authorization: Basic {masked}"), ("{b'authorization': b'Bearer abc'}", f"{{b'authorization': b'Bearer {masked}'}}"),
+    ):
+        assert _fields({"held": text, text: 1}) == {"held": shown, shown: 1}
+        (line,) = _written(lambda logger: logger.error("case %s", text))
+        assert line["message"] == f"case {shown}"
+    assert _fields({"held": 1234567890, "a": [1.5, 12, "short"]}) == {"held": masked, "a": [1.5, 12, "short"]}
+    # In the text of a container, which writes a backslash before a backslash or a quotation mark.
+    for secret in ('pass"word\\1', "it's\\\"one\""):
+        (line,) = _written(lambda logger: logger.error("%s %r", [secret, {"a": f"{secret} '"}], secret, extra={FIELDS: {"held": {secret}}}))
+        assert line["message"].count(masked) == 3 and line["held"] in (f"{{'{masked}'}}", f'{{"{masked}"}}')
+        assert not any(part in json.dumps(line) for part in ("word", "one"))
+    # The value of an entry that has a credential header's name, whatever its kind; also in the pairs of a server.
+    for name in ("Authorization", "x-api-key", "X-Goog-Api-Key", "proxy-authorization"):
+        assert _fields({name: "abc", "a": {name: ["abc"], "b": 1}}) == {name: masked, "a": {name: masked, "b": 1}}
+        (line,) = _written(lambda logger: logger.error("%s", {name.encode(): b"abc", "b": [(name.encode(), b"abc"), (name, 5), (name, 5, 6)]}))
+        assert line["message"] == f"{{{name.encode()!r}: '{masked}', 'b': [({name.encode()!r}, '{masked}'), ({name!r}, '{masked}'), ({name!r}, 5, 6)]}}"
+        (line,) = _written(lambda logger: logger.error(f"%({name})s %(a)s", {name: "abc", "a": 1}))
+        assert line["message"] == f"{masked} 1"
+        assert _fields({name: None, "a": {name: False}}) == {name: None, "a": {name: False}}
+
+
+def test_what_changes_while_a_line_is_made_is_not_shown():
+    class Adds(Exception):
+        """Its SQLSTATE, which a line names, changes the value that holds it."""
+
+        @property
+        def orig(self):
+            held.append(KeyError(MARKER))
+            named[len(named)] = KeyError(MARKER)
+
+    held: list[Any] = [Adds(MARKER), 1]
+    named: dict[Any, Any] = {"a": held, "b": Adds(MARKER)}
+    (line,) = _written(lambda logger: logger.error("case %s", held, extra={FIELDS: named}))
+    adds = f"{__name__}.{Adds.__qualname__}"
+    assert line["message"] == f"case ['{adds}', 1]" and (line["a"], line["b"]) == ([adds, 1, "KeyError"], adds) and len(named) > 2
+
+    # Another thread changes it all the time.
+    changing: dict[str, Any] = {"a": [1], "b": 2}
+    stop = threading.Event()
+
+    def change():
+        while not stop.is_set():
+            changing["a"].append(KeyError(MARKER))
+            changing[f"{len(changing) % 7}"] = KeyError(MARKER)
+            changing["a"].pop()
+            changing.pop("3", None)
+
+    thread = threading.Thread(target=change)
+    thread.start()
+    try:
+        for _ in range(300):
+            (line,) = _written(lambda logger: logger.error("case %s", changing, extra={FIELDS: {"held": changing}}))
+            assert line["message"].startswith("case {'a': [1") and line["held"]["b"] == 2
+    finally:
+        stop.set()
+        thread.join()
+
+
+def _random_value(random: Random, error: Callable[[], Exception]) -> Any:
+    """A structure of containers and objects that share parts, lead back to themselves and hold exceptions."""
+    made: list[Any] = [[], {}, UserList(), UserDict(), _Outcome(None), 1, "text", None, error(), error(), _ByAddress([])]
+    for _ in range(random.randint(1, 14)):
+        some = [random.choice(made) for _ in range(random.randint(0, 3))]
+        kind = random.randrange(12)
+        if kind >= 10:
+            made.append(error())
+            continue
+        with suppress(TypeError):  # what cannot be hashed is no key and in no set
+            made.append((lambda: some, lambda: tuple(some), lambda: dict(zip(some, reversed(some))), lambda: {f"{n}": item for n, item in enumerate(some)},
+                         lambda: UserList(some), lambda: _Outcome(some), lambda: {*some}, lambda: deque(some), lambda: ChainMap({"a": 1}, {"a": some}),
+                         lambda: _Spoken(some))[kind]())
+    for _ in range(random.randint(0, 6)):
+        holder, item = random.choice(made), random.choice(made)
+        if type(holder) in (list, UserList, deque):
+            holder.append(item)
+        elif type(holder) in (dict, UserDict):
+            holder[f"{random.randrange(3)}"] = item
+        elif type(holder) is _ByAddress:
+            holder.held = item
+    return random.choice(made[len(made) // 2:])
+
+
+def _parts_of(value: Any) -> list[Any]:
+    """The value, or what is in it when it is a container of Python's own, however deep."""
+    parts, seen, waiting = [], {}, [value]
+    while waiting:
+        item = waiting.pop()
+        if id(item) not in seen:
+            seen[id(item)] = item
+            if type(item) in (list, tuple, set, dict):
+                waiting += [part for pair in item.items() for part in pair] if type(item) is dict else [*item]
+            else:
+                parts.append(item)
+    return parts
+
+
+def test_every_value_is_one_line_of_plain_values_and_tells_the_owner_of_a_secret_in_it(told):
+    random, held = Random(9), 0
+    for _ in range(600):
+        value = _random_value(random, lambda: random.choice((KeyError, ValueError, _Fault))(f"{MARKER} {SECRET}"))
+        assert {type(part) for part in _parts_of(log_redaction.by_class(value, []))} <= {int, str, type(None)}
+        printed = any(SECRET in f"{part} {part!r}" for part in _parts_of(value))  # what Python would print of it
+        held += printed
+        for way, emit in _ways(value).items():
+            told.clear()
+            (line,) = _written(emit)
+            assert told == ["fixture"] * printed and line["severity"] == "ERROR", way
+    assert 200 < held < 500
 
 
 def test_fields_in_a_subclass_of_dict_are_logged_by_their_items(told):
     error = KeyError(f"{MARKER} {SECRET}")
-    assert _fields(_listed(error)) == {"a": 1} and told == []
+    assert _fields(_with(_Listed(a=1), note=error)) == {"a": 1} and told == []
     assert _fields(defaultdict(int, {"a": error, "b": 1})) == {"a": "KeyError", "b": 1} and told == ["fixture"]
+    # Fields that are no dict are left out: nothing says what their names are.
+    assert _fields(UserDict(a=1)) == _fields([("a", 1)]) == {}  # type: ignore[arg-type]
 
 
 def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replaces_another_field(told):
     one, two = KeyError(f"{MARKER} {SECRET}"), KeyError(MARKER)
     assert _fields({one: 1, "event": "fixture"}) == {"KeyError": 1, "event": "fixture"} and told == ["fixture"]
-    assert _fields({(1, one): 1}) == {"(1, 'KeyError')": 1} and told == ["fixture"] * 2
+    assert _fields({(1, one): 1}) == {'[1, "KeyError"]': 1} and told == ["fixture"] * 2
     # Two names that read the same, as two exceptions or a text and an exception, in either order.
     assert _fields({one: 1, two: 2, "event": "fixture"}) == {"KeyError": _SAME, "event": "fixture"} and told == ["fixture"] * 3
     assert _fields({"KeyError": 1, one: 2}) == _fields({one: 2, "KeyError": 1}) == {"KeyError": _SAME} and told == ["fixture"] * 5
@@ -743,18 +1175,11 @@ def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replace
     assert _fields({"message": MARKER, "severity": one, "a": {"b": [1]}, 2: None}) == {"a": {"b": [1]}, "2": None}
 
 
-def test_a_value_whose_text_shows_no_exception_stays_as_it_is(told):
-    cycle: list[Any] = [1]
-    cycle.append(cycle)
-    error = KeyError(SECRET)
-    logger = logging.Logger("fixture")
-    logger.held = error  # type: ignore[attr-defined]
-    for value in ([1, (2, {"a": 3})], {1: {"a"}}, OrderedDict(a=1), deque([1]), MappingProxyType({}), "KeyError", KeyError, None, cycle,
-                  UserList([1]), ChainMap({"a": 1}, {"a": 2}), functools.partial(print, 1), _Outcome(1), get_settings(), Path("a"), logging,
-                  logger, _ByAddress(error), _ByAddress(error).__init__.__func__, (item for item in [error])):
-        assert log_redaction.by_class(value) is value
-    assert told == [] and _message(_outputs(lambda logger: logger.warning("%s", cycle))) == "[1, [...]]"
-    assert _message(_outputs(lambda logger: logger.warning("%(a)s %(b)s", _Defaults()))) == "1 default"
+def test_a_record_made_from_its_attributes_keeps_them():
+    # As a queue or a socket handler makes one, and with nothing at all.
+    assert (logging.makeLogRecord({}).msg, logging.makeLogRecord({"msg": "a"}).msg) == ("", "a")
+    line = json.loads(JsonLineFormatter().format(logging.makeLogRecord({"msg": "a %s", "args": (1,), "levelno": logging.INFO})))
+    assert (line["message"], line["logger"], line["severity"]) == ("a 1", None, "INFO")
 
 
 def test_a_stack_has_no_source_lines():
@@ -851,6 +1276,10 @@ def test_a_library_that_merges_the_text_into_its_message_loses_it():
                              "google.auth._refresh_worker")) == "Background refresh failed due to"
     assert message_text("pinecone.utils.plugin_aware", f"Error loading plugins: {MARKER}") == "Error loading plugins"
     assert message_text("pinecone_plugin_interface.logging", f"Error loading plugin: {MARKER}") == "Error loading plugin"
+    # websockets hands over the text of a failed broadcast as an argument.
+    assert _message(_outputs(lambda logger: logger.warning("skipped broadcast: failed to write message: %s", f"ValueError: {MARKER}"),
+                             "websockets.server")) == "skipped broadcast: failed to write message"
+    assert message_text("websockets.server", "opening handshake failed: a") == "opening handshake failed: a"
     # Every other logger keeps its message, colons and brackets included.
     for name in ("qcai.api", "uvicorn.error", "google.auth.transport", "pineconeish"):
         assert message_text(name, "Exception in ASGI application (a: b) result=1\n") == "Exception in ASGI application (a: b) result=1\n"
@@ -909,6 +1338,9 @@ def test_a_hook_never_raises_and_a_thread_that_ends_itself_is_not_reported(monke
 
 
 class _FieldRaises:
+    def __repr__(self):
+        raise ValueError(MARKER)
+
     def __str__(self):
         raise ValueError(MARKER)
 
@@ -917,14 +1349,14 @@ class _FieldRaises:
 def test_an_error_inside_a_handler_is_reported_without_the_text_or_the_message(monkeypatch, handler):
     stderr = io.StringIO()
     monkeypatch.setattr(sys, "stderr", stderr)
-    item = handler(io.StringIO())
+    item = handler(_BrokenStream())
     item.setFormatter(JsonLineFormatter())
     record = logging.getLogger("qcai.test.handler").makeRecord(
-        "qcai.test.handler", logging.ERROR, __file__, 7, f"the question was {MARKER}", (), None, extra={FIELDS: {"value": _FieldRaises()}})
+        "qcai.test.handler", logging.ERROR, __file__, 7, f"the question was {MARKER}", (), None, extra={FIELDS: {"value": MARKER}})
     item.handle(record)
     lines = stderr.getvalue().splitlines()
     assert MARKER not in stderr.getvalue() and "raise " not in stderr.getvalue()
-    assert lines[0] == "--- Logging error ---" and "ValueError" in lines
+    assert lines[0] == "--- Logging error ---" and "OSError" in lines
     assert lines[-1] == f'Logged by qcai.test.handler from "{__file__}", line 7'
     stderr.truncate(0)
     monkeypatch.setattr(logging, "raiseExceptions", False)  # Python's own switch for these reports
