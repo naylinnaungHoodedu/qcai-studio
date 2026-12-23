@@ -89,8 +89,9 @@ record states a mechanism; it is no evidence for any acceptance criterion (see R
   tag (DI-196); this record describes the mechanism only.
 - The D-10 reading awaits the PfO's ratification (DI-149); H9 and Q-20 stay open (DI-193).
 - The withdrawals list in governance, the media store and the validator, `MEDIA_VERIFY` and the `/ready` block were
-  built after slice 11-B merged. Both images' scans in CI, the frontend image's build-commit check and the
-  pull-request bundle check wait for slice 11-C's frontend build change: they are not in this slice's pull request
-  and land in a follow-up after 11-C merges, a recorded deviation from the QC-01 order (the Phase 11 spec, sections
-  12.2 and 13). Until then CI scans the API image and the build contexts only, and the bundle check
-  (`tools/package_release.py --check`) runs on a workstation before a pull request, not in CI.
+  built after slice 11-B merged. The frontend image's build-commit check needed slice 11-C's frontend build change, so
+  it came in a follow-up pull request after 11-C merged. The frontend image's scan in CI, the pull-request bundle check
+  (`tools/package_release.py --check`) and the release job's scan of the tag's code zip were kept with it: a recorded
+  deviation from the QC-01 order (the Phase 11 spec, sections 12.2 and 13).
+- CI's images are not the deployed ones: each has another digest, and the frontend's has the Dockerfile's default
+  build arguments apart from the commit. The image scans run in a job that is not a required check (DI-197).

@@ -46,8 +46,9 @@ with one normalised name, are exit 2. An image tar in
 the OCI layout only (index.json or oci-layout and no manifest.json) is refused with exit 2 instead of being read as a
 flat filesystem, and so is a manifest.json that is not a non-empty list of objects with a Layers list or that names no
 layer. A member with a secret-like name is never opened by any rule, and an input that cannot be read (a missing layer,
-an encrypted member, a corrupt deflate, LZMA, bzip2 or Zstandard member, or an image tar or layer whose reading stops
-at a member header it cannot parse before its end-of-archive blocks or the end of its data) is exit 2.
+an encrypted member, a corrupt deflate, LZMA, bzip2 or Zstandard member, an image tar or layer whose reading stops at a
+member header it cannot parse before its end-of-archive blocks or the end of its data, one compressed with gzip that is
+damaged or cut short anywhere, its checksum included, or one with any other compression) is exit 2.
 
 Release content scans (Phase 11 slice 11-D, PD-121): every --release-zip member up to MAX_SCAN_BYTES (a larger one is
 the finding "unscanned_large_member") is decoded (UTF-8; UTF-16 by its byte-order mark; with none, UTF-16LE when, in its
@@ -1107,11 +1108,20 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
     return scan, [(name, reader(name)) for name in names]
 
 
+def _tar_mode(head: bytes) -> str:
+    """The tarfile mode for a tar that starts with these two bytes: gzip or plain, the forms that CI scans. Any other
+    compression is refused (tarfile.ReadError, exit 2), because Python drops a damaged later stream of a bzip2 or xz file
+    without an error, and with it the files that it holds."""
+    return "r:gz" if head == b"\x1f\x8b" else "r:"
+
+
 class _ImageArchive:
     """A built image tar kept open while it is scanned; each layer is opened once, in order."""
 
     def __init__(self, path: Path) -> None:
-        self.outer = tarfile.open(path, "r:*")
+        with path.open("rb") as raw:
+            mode = _tar_mode(raw.read(2))
+        self.outer = tarfile.open(path, mode)
         self._layer_name: str | None = None
         self._layer: tarfile.TarFile | None = None
         # Member names normalised (_image_path), so a re-tarred archive is read by its manifest; a name that leaves the
@@ -1138,7 +1148,9 @@ class _ImageArchive:
             stream = self.outer.extractfile(self.member(name))
             if stream is None:
                 raise ValueError(f"image layer {name} is not a file")
-            self._layer = tarfile.open(fileobj=stream, mode="r:*")
+            mode = _tar_mode(stream.read(2))
+            stream.seek(0)
+            self._layer = tarfile.open(fileobj=stream, mode=mode)
             self._layer_name = name
         return self._layer
 
@@ -1186,11 +1198,13 @@ def _image_path(name: str) -> str:
 def _check_read_to_end(archive: tarfile.TarFile, label: str) -> None:
     """tarfile ends a read silently at a member header it cannot parse after the first one, so a tar is refused
     (tarfile.ReadError, exit 2) unless the block where its read stopped is an end-of-archive (zero) block or the end of
-    the data."""
+    the data. The rest is read too: the checksum of a gzip tar is checked only at its end."""
     archive.fileobj.seek(archive.offset)
     if archive.fileobj.read(tarfile.BLOCKSIZE).strip(b"\0"):
         raise tarfile.ReadError(f"{label}: a member header at offset {archive.offset} cannot be read, so the tar was "
                                 "not read to its end")
+    while archive.fileobj.read(1024 * 1024):
+        pass
 
 
 def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[dict, list]:

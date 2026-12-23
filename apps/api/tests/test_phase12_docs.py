@@ -828,8 +828,8 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
     """A later PR may trace a new check without masking a change to its neighbour."""
     import test_phase8_docs
 
-    key = "test_phase12_synthetic_reviewed_module.py"
-    path = "apps/api/tests/" + key
+    module = "test_phase12_synthetic_reviewed_module.py"
+    path = "apps/api/tests/" + module
     assert not (ROOT / path).exists()
     symbols = test_phase8_docs._test_source_symbols
     extra = "test_additional_probe_check"
@@ -839,7 +839,7 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
     def blobs(base, paths):
         # The synthetic history exercises both full and shallow CI checkouts.
         if paths == ["apps/api/tests/data/phase8_shared_baseline_v1.json"]:
-            data = {"test_symbols": {key: {}}, "main_test_symbols": {}, "removed_on_main": []}
+            data = {"test_symbols": {module: {}}, "main_test_symbols": {}, "removed_on_main": []}
             return {paths[0]: ("0" * 40, json.dumps(data).encode())}
         events = "apps/api/app/core/log_events.py"
         return {path: ("1" * 40, b"def existing(): pass\n"), events: ("2" * 40, (ROOT / events).read_bytes())}
@@ -848,7 +848,7 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setitem(_contract_from_base.__globals__, "_base_blobs", blobs)
         contract = _contract_from_base(INTEGRATION_BASE, trace)
-    assert contract["traced_originals"][key][extra] is None
+    assert contract["traced_originals"][module][extra] is None
     for edited in ("def existing(): return 1\n", ""):
         candidate = edited + f"def {extra}(): pass\n"
         monkeypatch.setattr(test_phase8_docs, "_test_source_symbols", lambda k, _: symbols(k, candidate))
@@ -864,14 +864,14 @@ def test_phase12_reviewed_main_edits_do_not_hide_a_second_change(monkeypatch):
 
 def test_phase12_removed_inherited_module_needs_one_removal_row(monkeypatch):
     """A later main-track PR may remove an inherited module; one `*` row then traces the removal."""
-    key = "test_phase12_synthetic_removed_module.py"
-    path = "apps/api/tests/" + key
+    module = "test_phase12_synthetic_removed_module.py"
+    path = "apps/api/tests/" + module
     source = "def first(): pass\ndef second(): pass\n"
     assert not (ROOT / path).exists()
 
     def blobs(base, paths):
         if paths == ["apps/api/tests/data/phase8_shared_baseline_v1.json"]:
-            data = {"test_symbols": {key: {}}, "main_test_symbols": {}, "removed_on_main": []}
+            data = {"test_symbols": {module: {}}, "main_test_symbols": {}, "removed_on_main": []}
             return {paths[0]: ("0" * 40, json.dumps(data).encode())}
         events = "apps/api/app/core/log_events.py"
         return {path: ("1" * 40, source.encode()), events: ("2" * 40, (ROOT / events).read_bytes())}
