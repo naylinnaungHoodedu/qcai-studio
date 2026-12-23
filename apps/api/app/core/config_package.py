@@ -1228,7 +1228,7 @@ def _parse_gateway(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], tuto
         specs = []
         for index, entry in enumerate(members):
             spec = _parse_adapter(entry, name, index, providers_open=providers_open, schema_version=schema_version)
-            _require(spec.adapter_id not in seen, f"gateway.registries.{name}[{index}] has the adapter_id of an earlier member")
+            _require(spec.adapter_id not in seen, f"gateway.registries.{name}[{index}] is listed twice: an earlier member has its adapter_id")
             seen.add(spec.adapter_id)
             if "verify" in spec.capabilities:
                 _require(spec.caps.timeout_ms * (1 + spec.caps.max_retries) <= tutor.shadow_budget_ms,
