@@ -7,7 +7,7 @@ the marker is gone while the class chain, the frames, the SQLSTATE and the name 
 - a record's traceback, for every kind of exception and every formatter in use (the JSON lines, uvicorn's own and the
   standard one, which alembic and any library handler use);
 - a message or a field that carries an exception or its text (asyncio, Starlette through uvicorn, captured warnings), in
-  a container or as a key too;
+  a container, as a key, or anywhere in an object that holds it;
 - a record's stack, an error inside a handler, and an error inside the formatting itself;
 - real processes: the API under uvicorn (a request, a thread, a task, a finaliser, a warning, start-up, shutdown, the
   end of the process), a refused setting, package and secret, a job that logs its failure, a job that does not catch it,
@@ -23,14 +23,17 @@ from __future__ import annotations
 
 import ast
 import asyncio
-from collections import ChainMap, Counter, OrderedDict, defaultdict, deque, namedtuple
+from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque, namedtuple
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 import copy
 import dataclasses
+import functools
 import gc
 import importlib.metadata
+import inspect
 import io
+import itertools
 import json
 import logging
 import os
@@ -526,12 +529,10 @@ class _Defaults(Mapping):
         return 1
 
 
-_Pair = namedtuple("_Pair", "left right")
 _SAME = log_redaction.NAME_WITHHELD
 # A container of one or two exceptions, and what is logged of it.
 HELD = {
     "list-in-tuple": (lambda one, two: ([1, one], two), ([1, "KeyError"], "KeyError")),
-    "named-tuple": (lambda one, two: _Pair(1, one), (1, "KeyError")),
     "deque": (lambda one, two: deque([one]), deque(["KeyError"])),
     # Two exceptions of one class would be one element of a set.
     "set": (lambda one, two: {one, two}, ["KeyError", "KeyError"]),
@@ -543,11 +544,6 @@ HELD = {
     "key": (lambda one, two: {one: 1, "b": 2}, {"KeyError": 1, "b": 2}),
     "key-and-value": (lambda one, two: {"a": [{one: {two}}]}, {"a": [{"KeyError": ["KeyError"]}]}),
     "key-in-tuple": (lambda one, two: {(1, one): 2}, {"(1, 'KeyError')": 2}),
-    "ordered-dict": (lambda one, two: OrderedDict([(one, 1)]), {"KeyError": 1}),
-    "default-dict": (lambda one, two: defaultdict(int, {one: 1}), {"KeyError": 1}),
-    "counter": (lambda one, two: Counter([one]), {"KeyError": 1}),
-    "chain-map": (lambda one, two: ChainMap({one: 1}), {"KeyError": 1}),
-    "mapping-proxy": (lambda one, two: MappingProxyType({one: 1}), {"KeyError": 1}),
     # Two keys that read the same: neither value takes the place of the other, and the rest stays.
     "two-keys": (lambda one, two: {one: 1, two: 2, "c": 3}, {"KeyError": _SAME, "c": 3}),
     "key-and-its-name": (lambda one, two: {"KeyError": 1, one: 2}, {"KeyError": _SAME}),
@@ -590,6 +586,151 @@ def test_an_exception_in_a_container_or_as_a_key_is_named_by_class_and_tells_its
     assert told == ["fixture"] * held
 
 
+_Pair = namedtuple("_Pair", "left right")
+
+
+@dataclasses.dataclass(frozen=True)
+class _Outcome:
+    error: Exception
+
+
+class _Listed(dict):
+    """A dict whose text shows what its items do not."""
+
+    note: Any = None
+
+    def __repr__(self) -> str:
+        return f"_Listed({self.note!r})"
+
+
+class _ByAddress:
+    """An object with Python's own text, which is its class and its address."""
+
+    def __init__(self, held: Any) -> None:
+        self.held = held
+
+
+class _Spoken(_ByAddress):
+    """Only its __str__ prints what it holds."""
+
+    def __str__(self) -> str:
+        return f"spoken: {self.held}"
+
+
+def _listed(error: Exception) -> _Listed:
+    value = _Listed(a=1)
+    value.note = error
+    return value
+
+
+async def _failed_task(error: Exception) -> asyncio.Task:
+    async def fail():
+        raise error
+
+    task = asyncio.create_task(fail())
+    await asyncio.wait([task])
+    assert task.exception() is error
+    return task
+
+
+async def _queue(error: Exception) -> asyncio.Queue:
+    queue: asyncio.Queue = asyncio.Queue()
+    queue.put_nowait(error)
+    return queue
+
+
+# An object that holds an exception, whose own text prints the exception's, and its class as a line names it. The items
+# of the first ones do not say all that they hold.
+HOLDERS = {
+    "chain-map-covered": (lambda error: ChainMap({"a": 1}, {"a": error}), "collections.ChainMap"),
+    "proxy-of-a-chain-map": (lambda error: MappingProxyType(ChainMap({"a": 1}, {"a": error})), "mappingproxy"),
+    "keys-of-a-user-dict": (lambda error: UserDict(a=error).keys(), "collections.abc.KeysView"),
+    "factory-of-a-default-dict": (lambda error: defaultdict(UserList([error]).copy, a=1), "collections.defaultdict"),
+    "dict-subclass": (_listed, f"{__name__}._Listed"),
+    "chain-map": (lambda error: ChainMap({error: 1}), "collections.ChainMap"),
+    "user-list": (lambda error: UserList([error]), "collections.UserList"),
+    "user-dict": (lambda error: UserDict(a=error), "collections.UserDict"),
+    "mapping-proxy": (lambda error: MappingProxyType({error: 1}), "mappingproxy"),
+    "ordered-dict": (lambda error: OrderedDict([(error, 1)]), "collections.OrderedDict"),
+    "default-dict": (lambda error: defaultdict(int, {error: 1}), "collections.defaultdict"),
+    "counter": (lambda error: Counter([error]), "collections.Counter"),
+    "named-tuple": (lambda error: _Pair(1, error), f"{__name__}._Pair"),
+    "namespace": (lambda error: SimpleNamespace(error=error), "types.SimpleNamespace"),
+    "dataclass": (_Outcome, f"{__name__}._Outcome"),
+    "own-str": (_Spoken, f"{__name__}._Spoken"),
+    "partial": (lambda error: functools.partial(print, error), "functools.partial"),
+    "bound-method": (lambda error: UserList([error]).copy, "method"),
+    "bound-arguments": (lambda error: inspect.signature(_ByAddress).bind(error), "inspect.BoundArguments"),
+    "iterator": (lambda error: itertools.repeat(error), "itertools.repeat"),
+    "slice": (lambda error: slice(error), "slice"),
+    "task": (lambda error: asyncio.run(_failed_task(error)), "_asyncio.Task"),
+    "queue": (lambda error: asyncio.run(_queue(error)), "asyncio.queues.Queue"),
+    "record": (lambda error: logging.LogRecord("n", 40, "p", 1, error, None, None), "logging.LogRecord"),
+    "through-an-object-with-its-address": (lambda error: UserList([_Outcome(_ByAddress([error])), error]), "collections.UserList"),
+}
+
+
+@pytest.mark.parametrize(("hold", "kind"), HOLDERS.values(), ids=HOLDERS)
+def test_an_object_that_holds_an_exception_is_withheld_whole_and_tells_its_owner(hold, kind, told):
+    value = hold(KeyError(f"{MARKER} {SECRET}"))
+    assert MARKER in f"{value!r} {value}"  # what a handler would print of it
+    shown = f"[{kind} withheld: it holds KeyError]"
+    # The text, on every way to a line.
+    assert _message(_outputs(lambda logger: logger.warning("failed: %s", value))) == f"failed: {shown}"
+    assert _message(_outputs(lambda logger: logger.warning("failed: %(value)r", {"value": value}))) == f"failed: {shown!r}"
+    assert _message(_outputs(lambda logger: logger.warning(value))) == shown
+    assert _message(_outputs(lambda logger: logger.warning("%s", [{"a": (value,)}]))) == str([{"a": (shown,)}])
+    assert _fields({"held": value, "a": 1}) == {"held": shown, "a": 1}
+    with suppress(TypeError):  # not every holder can be a name
+        assert _fields({value: 1}) == {shown: 1}
+    # The owner of a secret in it, once for each of these.
+    for emit in (lambda logger: logger.warning("failed: %s", value), lambda logger: logger.warning(value)):
+        told.clear()
+        _outputs(emit)
+        assert told == ["fixture"]
+    told.clear()
+    assert _fields({"held": value}) and told == ["fixture"]
+
+
+def test_each_exception_that_an_object_holds_is_named_and_tells_its_owner(told):
+    held = UserList([KeyError(f"{MARKER} {SECRET}"), [ValueError(f"{SECRET} {MARKER}"), KeyError(SECRET)]])
+    assert _fields({"held": held}) == {"held": "[collections.UserList withheld: it holds KeyError, ValueError]"}
+    assert told == ["fixture"] * 3
+
+
+def test_a_mapping_of_arguments_that_holds_an_exception_gives_the_message_its_items(told):
+    error = KeyError(f"{MARKER} {SECRET}")
+    for arguments in (ChainMap({"a": 1}, {"a": error}), ChainMap({"a": 1, "b": error}), {"a": 1, "b": error}):
+        told.clear()
+        assert _message(_outputs(lambda logger: logger.warning("%(a)s of 2", arguments))) == "1 of 2" and "fixture" in told
+    assert _message(_outputs(lambda logger: logger.warning("%(b)s", ChainMap({"b": [error]})))) == "['KeyError']"
+
+
+def test_a_copy_of_a_traceback_is_named_by_its_class_and_tells_its_owner(told):
+    copied = traceback.TracebackException.from_exception(KeyError(f"{MARKER} {SECRET}"))
+    assert MARKER in str(copied)
+    assert _message(_outputs(lambda logger: logger.warning("%s", copied))) == "traceback.TracebackException" and told == ["fixture"]
+    assert _fields({"held": [copied, UserList([copied])]}) == {
+        "held": ["traceback.TracebackException", "[collections.UserList withheld: it holds traceback.TracebackException]"]}
+
+
+def test_a_value_that_holds_too_much_to_look_through_is_shown_in_its_parts_or_withheld(monkeypatch, told):
+    monkeypatch.setattr(log_redaction, "_MOST_HELD", 50)
+    parts = [[number] for number in range(60)]
+    assert log_redaction.by_class(parts) == parts
+    withheld = f"withheld: it holds {log_redaction.TooMuchToLookThrough.__module__}.TooMuchToLookThrough]"
+    assert log_redaction.by_class(UserList(parts)) == f"[collections.UserList {withheld}"
+    error = KeyError(f"{MARKER} {SECRET}")
+    assert _fields({"held": [*parts, error]}) == {"held": [*parts, "KeyError"]} and told == ["fixture"]
+    assert MARKER not in log_redaction.by_class(UserList([*parts, error]))
+
+
+def test_fields_in_a_subclass_of_dict_are_logged_by_their_items(told):
+    error = KeyError(f"{MARKER} {SECRET}")
+    assert _fields(_listed(error)) == {"a": 1} and told == []
+    assert _fields(defaultdict(int, {"a": error, "b": 1})) == {"a": "KeyError", "b": 1} and told == ["fixture"]
+
+
 def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replaces_another_field(told):
     one, two = KeyError(f"{MARKER} {SECRET}"), KeyError(MARKER)
     assert _fields({one: 1, "event": "fixture"}) == {"KeyError": 1, "event": "fixture"} and told == ["fixture"]
@@ -602,9 +743,17 @@ def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replace
     assert _fields({"message": MARKER, "severity": one, "a": {"b": [1]}, 2: None}) == {"a": {"b": [1]}, "2": None}
 
 
-def test_a_value_without_an_exception_stays_as_it_is():
-    for value in ([1, (2, {"a": 3})], {1: {"a"}}, OrderedDict(a=1), deque([1]), MappingProxyType({}), "KeyError", KeyError, None):
+def test_a_value_whose_text_shows_no_exception_stays_as_it_is(told):
+    cycle: list[Any] = [1]
+    cycle.append(cycle)
+    error = KeyError(SECRET)
+    logger = logging.Logger("fixture")
+    logger.held = error  # type: ignore[attr-defined]
+    for value in ([1, (2, {"a": 3})], {1: {"a"}}, OrderedDict(a=1), deque([1]), MappingProxyType({}), "KeyError", KeyError, None, cycle,
+                  UserList([1]), ChainMap({"a": 1}, {"a": 2}), functools.partial(print, 1), _Outcome(1), get_settings(), Path("a"), logging,
+                  logger, _ByAddress(error), _ByAddress(error).__init__.__func__, (item for item in [error])):
         assert log_redaction.by_class(value) is value
+    assert told == [] and _message(_outputs(lambda logger: logger.warning("%s", cycle))) == "[1, [...]]"
     assert _message(_outputs(lambda logger: logger.warning("%(a)s %(b)s", _Defaults()))) == "1 default"
 
 

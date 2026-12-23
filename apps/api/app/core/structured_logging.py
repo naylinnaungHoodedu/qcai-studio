@@ -109,7 +109,7 @@ class JsonLineFormatter(logging.Formatter):
         fields = getattr(record, FIELDS, None)
         if isinstance(fields, dict):
             # An exception by its class before a name becomes a text: a name can be one too.
-            named = by_name((str(key), value) for key, value in by_class(fields).items())
+            named = by_name((str(key), value) for key, value in by_class(dict(fields)).items())
             entry.update({name: value for name, value in named.items() if name not in _ENTRY_KEYS})
         entry[VERSIONS] = log_versions()
         # The record factory has already masked the message; this masks the extra fields too.

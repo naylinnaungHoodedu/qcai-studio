@@ -6,7 +6,7 @@ credential headers and the literal values of configured secrets.
 
 The factory also drops the text of every exception (core/exception_text.py): it formats a record's traceback and stack
 itself, so a handler with a standard formatter prints those and formats none, it names an exception handed over as the
-message or an argument by its class, and it cuts the text out of the library messages that carry it.
+message or an argument, or held by one, by its class, and it cuts the text out of the library messages that carry it.
 install_log_redaction also replaces what Python itself prints to stderr for an exception, so an entry point (app.main,
 app.workers, alembic/env.py) calls it before its other imports, and again with its secrets once the settings are read.
 
@@ -18,16 +18,21 @@ logs, raises or touches a database (the model gateway stops at its next call; Ph
 """
 
 from collections import deque
-from collections.abc import ItemsView, Iterable, Iterator, KeysView, Mapping, ValuesView
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+import gc
 import logging
 import re
+from traceback import TracebackException
+from types import (
+    AsyncGeneratorType, BuiltinFunctionType, CodeType, CoroutineType, FrameType, FunctionType, GeneratorType, ModuleType, TracebackType,
+)
 from typing import Any
 import weakref
 
 from app.core.exception_text import (
-    WITHHELD, describe_exception, every_exception, format_exception, format_stack, install_exception_hooks, message_text, refusal_reasons,
-    write_line,
+    WITHHELD, class_name, describe_exception, every_exception, format_exception, format_stack, install_exception_hooks, message_text,
+    refusal_reasons, write_line,
 )
 
 REDACTED = "[REDACTED]"
@@ -46,9 +51,22 @@ _listeners: dict[str, list[Any]] = {}
 # records keep their argument tuple, each string in it masked. Flattened like every other record, each
 # access line became a "--- Logging error ---" traceback instead (found on the Release R1 tagged revision).
 _ARGUMENT_TUPLE_LOGGERS = frozenset({"uvicorn.access"})
-# The containers that by_class looks into besides mappings, and what each becomes when an exception in it was replaced: a
+# An exception, or Python's own copy of its text.
+_ERRORS = (BaseException, TracebackException)
+# Values that hold nothing else.
+_PLAIN = frozenset({str, int, float, bool, bytes, type(None)})
+# Not looked into: the text of these never shows what they hold, and a function or a logger leads to all the rest.
+_OPAQUE = (type, ModuleType, FunctionType, BuiltinFunctionType, CodeType, FrameType, TracebackType, GeneratorType, CoroutineType,
+           AsyncGeneratorType, logging.Logger)
+# The containers that hold their items and nothing else, besides dict, and what each becomes when it held an exception: a
 # list for a set, in which two exceptions of one class would become one element.
-_CONTAINERS = ((list, list), (tuple, tuple), (deque, deque), ((set, frozenset, KeysView, ValuesView, ItemsView), list))
+_CONTAINERS = {list: list, tuple: tuple, deque: deque, set: list, frozenset: list, type({}.keys()): list, type({}.values()): list,
+               type({}.items()): list}
+_MOST_HELD = 10_000
+
+
+class TooMuchToLookThrough(Exception):
+    """Named in place of the exceptions of a value that holds more than _MOST_HELD other objects."""
 
 
 def add_secret_listener(owner: str, callback: Any) -> None:
@@ -79,13 +97,13 @@ def _report_secrets(text: str) -> None:
             _notify(seen)
 
 
-def _report_dropped(error: BaseException) -> None:
+def _report_dropped(error: BaseException | TracebackException) -> None:
     """Look for owned secrets in the texts and notes that are dropped with an exception. The texts go nowhere else."""
     if not _listeners or not _owners:
         return
     with suppress(Exception):  # what cannot be read cannot be searched
         for item in every_exception(error):
-            for text in (item, *getattr(item, "__notes__", ())):
+            for text in (item, *(getattr(item, "__notes__", None) or ())):
                 with suppress(Exception):
                     _report_secrets(str(text))
 
@@ -106,26 +124,45 @@ def by_name(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
     return named
 
 
+def _held(value: Any) -> list[BaseException | TracebackException]:
+    """The exceptions that a value holds, at any depth. The items of a value do not say what its text prints (an attribute, a
+    covered layer of a ChainMap, the arguments of a partial), so this follows the references that the garbage collector sees."""
+    held: list[BaseException | TracebackException] = []
+    seen, waiting = {id(value): value}, [value]
+    while waiting:
+        for item in gc.get_referents(waiting.pop()):
+            if type(item) in _PLAIN or id(item) in seen or isinstance(item, _OPAQUE):
+                continue
+            seen[id(item)] = item
+            (held if isinstance(item, _ERRORS) else waiting).append(item)
+        if len(seen) > _MOST_HELD:
+            return [*held, TooMuchToLookThrough()]
+    return held
+
+
 def by_class(value: Any) -> Any:
-    """An exception as its class, also inside a container of the standard library, whose repr would print its text. Any
-    other value, and a container without an exception, comes back as it is. A key that is or holds an exception becomes
-    a text, in which two different keys can read the same (by_name)."""
-    if isinstance(value, BaseException):
+    """An exception as its class, also inside a list, tuple, set, deque or dict. Any other object that holds one, at any
+    depth, is withheld as a whole and named with it, because only its own code knows what its text prints. A value
+    without an exception comes back as it is. A key that is or holds an exception becomes a text, in which two different
+    keys can read the same (by_name)."""
+    kind = type(value)
+    if kind in _PLAIN:
+        return value
+    if isinstance(value, _ERRORS):
         _report_dropped(value)
         return describe_exception(value)
-    if isinstance(value, Mapping):
-        items = list(value.items())
-        keys = [key if (named := by_class(key)) is key else str(named) for key, _ in items]
-        kept = [by_class(item) for _, item in items]
-        if all(new_key is key and new is old for new_key, new, (key, old) in zip(keys, kept, items)):
-            return value
-        return by_name(zip(keys, kept))
-    for kind, plain in _CONTAINERS:
-        if isinstance(value, kind):
-            items = list(value)
-            kept = [by_class(item) for item in items]
-            return plain(kept) if any(new is not old for new, old in zip(kept, items)) else value
-    return value
+    if isinstance(value, _OPAQUE) or (kind.__repr__ is object.__repr__ and kind.__str__ is object.__str__):
+        return value  # its text is its class and its address
+    held = _held(value)
+    if not held:
+        return value
+    if kind is dict:
+        return by_name((key if (named := by_class(key)) is key else str(named), by_class(item)) for key, item in value.items())
+    if kind in _CONTAINERS:
+        return _CONTAINERS[kind](map(by_class, value))
+    for error in held:
+        _report_dropped(error)
+    return f"[{class_name(kind)} withheld: it holds {', '.join(sorted({describe_exception(error) for error in held}))}]"
 
 
 def traceback_text(exc_info: tuple) -> str:
@@ -148,11 +185,11 @@ def _drop_exception_text(record: logging.LogRecord) -> None:
     if isinstance(record.args, tuple):
         record.args = tuple(by_class(value) for value in record.args)
     elif isinstance(record.args, Mapping):
-        items = dict(record.args.items())
-        named = by_class(items)
-        # Replaced only when it held an exception: the mapping may supply more than it lists (a default).
-        if named is not items:
-            record.args = named
+        named = by_class(record.args)
+        if isinstance(named, str) and "%(" in str(record.msg):  # withheld, but the message takes its items by name
+            named = by_class(dict(record.args.items()))
+        # Without an exception it stays the same mapping, which may supply more than it lists (a default).
+        record.args = named if isinstance(named, Mapping) else (named,)
 
 
 @contextmanager
