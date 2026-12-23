@@ -280,7 +280,12 @@ def _observed_traffic(stage, rows):
         if row["created_utc"] is not None:
             _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"),
                      "invalid revision timestamp")
-            _stamp(row["created_utc"][:19] + "Z")
+            created = _stamp(row["created_utc"][:19] + "Z")
+            if side is stage["candidate"] and "since" in stage["window"]:
+                since = _stamp(stage["window"]["since"])
+                # Keep all nine fractional digits. datetime would truncate sub-microsecond creation times.
+                _require(created < since or (created == since and not row["created_utc"][19:-1].strip(".0")),
+                         "soak begins before the candidate existed")
         digest = f"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/{service}@" + side["digest"]
         _require(row["image_digest"] == digest or (percent == 0 and row["image_digest"] is None),
                  "live image differs from stage evidence")
@@ -357,6 +362,34 @@ def check_stage_record(record, *, package, repository):
         raise StageRefused("invalid deployment stage record") from None
 
 
+def _remember_release(known, side):
+    # Unknown observations neither conflict with nor erase an earlier measurement.
+    for source, fields in ((side, ("commit", "digest")), (side["health"], ("tutor_submission_keys",)),
+                           (side["ready"], ("config_package_version", "config_package_sha256", "corpus_version"))):
+        for field in fields:
+            value = source.get(field)
+            if isinstance(value, str):
+                _require(known.setdefault(field, value) == value, "revision changed a measured property")
+
+
+def _remember_window(stage, attempt, when, zero_at, windows):
+    window = stage["window"]
+    if "since" in window:
+        start, end = _stamp(window["since"]), _stamp(window["until"])
+        _require(attempt not in zero_at or start >= zero_at[attempt], "soak predates the last zero share")
+        values = tuple(stage[k] for k in ("answer_requests", "timely_answer_requests", "slis"))
+        if attempt in windows:
+            earlier, until, measured = windows[attempt]
+            if start == earlier:
+                _require(end > until or (end == until and values == measured),
+                         "soak shortened or judged differently")
+            else:
+                _require(start >= until, "overlapping soak windows")
+        windows[attempt] = start, end, values
+    if stage["candidate"]["percent"] == 0:
+        zero_at[attempt] = when
+
+
 def check_history(history, *, package_for_major, repository):
     """Replay a verified Git snapshot. Ordinary records keep the existing release-reader semantics."""
     from app.services.rollout.stage_order import assess_stage_order
@@ -364,6 +397,7 @@ def check_history(history, *, package_for_major, repository):
     _require(_matches(repository, r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio"), "invalid release repository")
     stages = 0
     identities, soaks, last_stamp = {}, {}, None
+    zero_at, windows, held_until = {}, {}, {}
     deployments = []
     for _, record in history:
         if record.get("kind") == "canary_freeze_clearance":
@@ -393,21 +427,31 @@ def check_history(history, *, package_for_major, repository):
         scope = stage["service"], stage["environment"]
         for key in SIDES:
             side = stage[key]
-            identity = side["commit"], side["digest"]
-            previous = identities.setdefault((*scope, side["revision"]), identity)
-            _require(previous == identity, "revision changed build identity")
+            _remember_release(identities.setdefault((*scope, side["revision"]), {}), side)
         candidate = stage["candidate"]
         order = assess_stage_order(deployments, service=scope[0], environment=scope[1],
                                    revision=candidate["revision"], digest=candidate["digest"], commit=candidate["commit"])
         _require(not order["problems"], "invalid stage sequence")
         attempt = (*scope, candidate["revision"])
+        _remember_window(stage, attempt, when, zero_at, windows)
         evidence = tuple(stage[k] for k in ("comparison_package", "window", "answer_requests", "timely_answer_requests", "slis"))
         if stage["outcome"] == "rolled_back":
             soaks.pop(attempt, None)
+            held_until.pop(attempt, None)
+        elif (stage["name"] == "production" and stage["outcome"] == "held"
+              and stage["reason"] in ("shared_ot_miss", "hold_sli_miss")):
+            # A confirmed miss invalidates the old pass. With no window end, use the observation itself.
+            boundary = _stamp(stage["window"]["until"]) if "until" in stage["window"] else when
+            held_until[attempt] = max(held_until.get(attempt, boundary), boundary)
         elif stage["outcome"] == "passed":
             if stage["name"] == "canary":
                 soaks[attempt] = evidence
             elif stage["name"] == "production":
-                _require(soaks.get(attempt) == evidence, "promotion differs from the recorded canary soak")
+                if attempt in held_until:
+                    _require(attempt in soaks and soaks[attempt][0] == stage["comparison_package"]
+                             and _stamp(stage["window"]["since"]) >= held_until[attempt],
+                             "promotion needs a new clean soak after the hold")
+                else:
+                    _require(soaks.get(attempt) == evidence, "promotion differs from the recorded canary soak")
         stages += 1
     return stages

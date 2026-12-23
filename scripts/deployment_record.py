@@ -699,7 +699,12 @@ def _observed_traffic(stage, rows):
         if row["created_utc"] is not None:
             _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"),
                      "invalid revision timestamp")
-            _stamp(row["created_utc"][:19] + "Z")
+            created = _stamp(row["created_utc"][:19] + "Z")
+            if side is stage["candidate"] and "since" in stage["window"]:
+                since = _stamp(stage["window"]["since"])
+                # Keep all nine fractional digits. datetime would truncate sub-microsecond creation times.
+                _require(created < since or (created == since and not row["created_utc"][19:-1].strip(".0")),
+                         "soak begins before the candidate existed")
         digest = f"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/{service}@" + side["digest"]
         _require(row["image_digest"] == digest or (percent == 0 and row["image_digest"] is None),
                  "live image differs from stage evidence")

@@ -127,7 +127,7 @@ def test_stage_records_round_trip_through_order_and_freeze(package, service):
     history = []
     for i, name in enumerate(stage_order.STAGES):
         stage = _example(package, name, service=service)
-        history.append(_build(package, stage, _observation(stage, NOW + timedelta(seconds=i))))
+        history.append(_build(package, stage, _step_observation(stage, i)))
         assert _history(history, service)["problems"] == []
         assert rollback_freeze.assess_freeze(list(enumerate(history)), service)["frozen"] is False
     assert _history(history, service)["recorded_passes"] == list(stage_order.STAGES)
@@ -286,7 +286,7 @@ def test_ac_12_2_a_stage_record_names_both_digests(package, tmp_path, monkeypatc
     history = []
     for i, name in enumerate(stage_order.STAGES):
         stage = _example(package, name, service=service)
-        seen = _observation(stage, NOW + timedelta(seconds=i))
+        seen = _step_observation(stage, i)
         if name == "canary":
             seen["health"] = stage["candidate"]["health"]
         code, out, error, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
@@ -368,7 +368,7 @@ def test_both_contracts_reject_each_missing_stage_field(package):
     for name in ("MINIMUM_SOAK", "MINIMUM_ANSWER_REQUESTS", "SAMPLE_DEADLINE"):
         assert getattr(records, name) == getattr(triggers, name)
     # The writer is standalone and the pure module cannot import a process-capable script.
-    kernel = Path(records.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def check_history", 1)[0].strip()
+    kernel = Path(records.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def _remember_release", 1)[0].strip()
     assert kernel == Path(writer.__file__).read_text(encoding="utf-8").split("# PD-265.", 1)[1].split("def _stage_now", 1)[0].strip()
     stage = _example(package)
     seen = _observation(stage)
@@ -477,7 +477,7 @@ def test_each_writer_outcome_reaches_both_readers(package, tmp_path, monkeypatch
                     stage.update(answer_requests=0, timely_answer_requests=0)
                 if outcome == "rolled_back":
                     stage["candidate"].update(health={"not_measured": "unreachable"}, ready={"not_measured": "unreachable"})
-            seen = _observation(stage, NOW + timedelta(seconds=i))
+            seen = _step_observation(stage, i)
             code, out, error, _ = _run_writer(folder, monkeypatch, capsys, stage, seen)
             assert code == 0, error
             saved = json.loads(out)
@@ -511,11 +511,20 @@ def _cli_check(monkeypatch, capsys, files, tree=None):
     return result
 
 
+def _step_observation(stage, index):
+    # Each canary begins after its own cohort step. A second release follows the first.
+    base = START + timedelta(days=3 * (index // len(stage_order.STAGES)))
+    if "since" in stage["window"]:
+        stage["window"] = {"since": _stamp(base + timedelta(hours=1)),
+                           "until": _stamp(base + timedelta(hours=25))}
+    return _observation(stage, base + timedelta(hours=26 if stage["name"] not in EARLY else 0, seconds=index))
+
+
 def _ladder(package, service=SERVICE):
     rows = []
     for i, name in enumerate(stage_order.STAGES):
         stage = _example(package, name, service=service)
-        rows.append(_build(package, stage, _observation(stage, NOW + timedelta(seconds=i))))
+        rows.append(_build(package, stage, _step_observation(stage, i)))
     return rows
 
 
@@ -700,7 +709,7 @@ def test_a_new_attempt_after_rollback_needs_no_old_soak(package):
     from app.services.rollout import records
     rows = _ladder(package)[:-1]
     rollback = _example(package, "canary", outcome="rolled_back", reason="operator_decision")
-    rows.append(_build(package, rollback, _observation(rollback, NOW + timedelta(seconds=4))))
+    rows.append(_build(package, rollback, _step_observation(rollback, 4)))
     assert _history(rows)["next_stage"] == "shadow"
     assert records.check_history(list(enumerate(rows)), package_for_major=lambda _: package.raw, repository=REPO) == 5
 
@@ -941,7 +950,7 @@ def test_history_uses_each_named_package_even_after_a_catalogue_change(service, 
         stage = _example(later, name, service=service)
         stage["incumbent"] = _side(before, service, "2", stage["incumbent"]["percent"])
         stage["candidate"] = _side(later, service, "3", stage["candidate"]["percent"])
-        rows.append(_build(later, stage, _observation(stage, NOW + timedelta(seconds=i))))
+        rows.append(_build(later, stage, _step_observation(stage, i)))
     files = _packet(rows)
     assert _cli_check(monkeypatch, capsys, files)["checked_stages"] == 10
     for field, value in (("version", "997.0.0"), ("version", "../private-marker"), ("sha256", "0" * 64)):
@@ -966,7 +975,7 @@ def test_promotion_cannot_borrow_a_soak_from_another_package(service, tmp_path, 
     promotion["incumbent"] = _side(before, service, "1", 0)
     # The same SLI set, measurements and identities would otherwise make this promotion look valid.
     assert promotion["slis"] == rows[-2]["services"][0]["stage"]["slis"]
-    rows[-1] = _build(later, promotion, _observation(promotion, NOW + timedelta(seconds=4)))
+    rows[-1] = _build(later, promotion, _step_observation(promotion, 4))
     assert _cli_check(monkeypatch, capsys, _packet(rows))["problems"]
 
 
@@ -995,3 +1004,102 @@ def test_replay_requires_a_governed_file_and_sidecar_for_each_pin(tmp_path, monk
     assert refused["checked_stages"] == 0
     sidecar.unlink()
     assert _cli_check(monkeypatch, capsys, files) == refused
+
+
+def _after(package, name, hour, *, since=1, until=25, outcome="passed", reason="checks_passed",
+           share=None, change=None, second=0):
+    stage = _example(package, name, outcome=outcome, reason=reason, percent=share)
+    stage["window"] = {"since": _stamp(START + timedelta(hours=since)),
+                       "until": _stamp(START + timedelta(hours=until))}
+    if reason == "hold_sli_miss":
+        stage["slis"]["escalation-share"]["candidate"] = "11/100"
+    elif reason == "shared_ot_miss":
+        stage["slis"]["api-availability"] = dict.fromkeys(SIDES, "0/1")
+    if change:
+        change(stage)
+    return _build(package, stage, _observation(stage, START + timedelta(hours=hour, seconds=second)))
+
+
+def _recheck(package, rows):
+    from app.services.rollout import records
+    return records.check_history(list(enumerate(rows)), package_for_major=lambda _: package.raw, repository=REPO)
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_soak_cannot_predate_any_candidate_traffic_creation_row(package, service):
+    stage = _example(package, service=service)
+    seen = _observation(stage)
+    row = seen["traffic"][0]
+    assert row["revision"] == stage["candidate"]["revision"]
+    extra = dict(row, percent=0, tag=None)
+    seen["traffic"].append(extra)
+    for obj in (row, extra):
+        for stamp in ("2026-01-01T00:00:00.000000001Z", "2026-01-02T00:00:01Z"):
+            obj["created_utc"] = stamp
+            _assert_rejected(stage, seen, package)
+        obj["created_utc"] = "2026-01-01T00:00:00.000Z"
+    assert _build(package, stage, seen)["ok"]
+
+
+def test_zero_share_and_interval_order_are_part_of_replay(package, monkeypatch, capsys):
+    head = _ladder(package)[:3]
+    def ok(*rows):
+        return not _cli_check(monkeypatch, capsys, _packet([*head, *rows]))["problems"]
+
+    assert not ok(_after(package, "canary", 26, since=0))
+    assert ok(_after(package, "canary", 26))
+    short = _after(package, "canary", 13, until=13, outcome="held", reason="evidence_missing", share=10)
+    assert ok(short, _after(package, "canary", 26))
+    assert ok(short, _after(package, "canary", 38, since=13, until=37))
+    assert not ok(short, _after(package, "canary", 38, since=12, until=37))
+    longer = _after(package, "canary", 30, until=30, outcome="held", reason="operator_decision", share=10)
+    assert not ok(longer, _after(package, "canary", 31))
+    dark = _after(package, "canary", 14, until=13, outcome="held", reason="evidence_missing", share=0)
+    assert ok(dark)
+    assert not ok(dark, _after(package, "canary", 40, since=13, until=37))
+    assert ok(dark, _after(package, "canary", 40, since=14, until=38))
+
+
+def test_replay_does_not_permit_rejudging_the_same_window(package):
+    from app.services.rollout import records
+    head = _ladder(package)[:3]
+    final = _after(package, "canary", 27)
+    control = _after(package, "canary", 26, outcome="held", reason="operator_decision", share=10)
+    assert _recheck(package, [*head, control, final]) == 5
+    missed = _after(package, "canary", 26, outcome="held", reason="hold_sli_miss", share=10)
+    increased = _after(package, "canary", 27,
+                       change=lambda s: s.update(answer_requests=201, timely_answer_requests=201))
+    for previous, current in ((missed, final), (control, increased)):
+        with pytest.raises(records.StageRefused):
+            _recheck(package, [*head, previous, current])
+
+
+@pytest.mark.parametrize("reason", ["shared_ot_miss", "hold_sli_miss"])
+def test_measured_production_hold_requires_a_new_clean_window(package, monkeypatch, capsys, reason):
+    rows = _ladder(package)[:3] + [_after(package, "canary", 26)]
+    held = _after(package, "production", 52, since=26, until=52, outcome="held", reason=reason, share=10)
+    stale = _after(package, "production", 53)
+    assert _cli_check(monkeypatch, capsys, _packet([*rows, held, stale]))["problems"]
+    for since, allowed in ((26, False), (51, False), (52, True), (53, True)):
+        passed = _after(package, "production", 80, since=since, until=79)
+        result = _cli_check(monkeypatch, capsys, _packet([*rows, held, passed]))
+        assert (result["checked_stages"] == 6) is allowed
+    # A discretionary pause does not by itself grant permission to use a different soak.
+    pause = _after(package, "production", 53, outcome="held", reason="operator_decision", share=10)
+    assert _recheck(package, [*rows, pause, _after(package, "production", 54)]) == 6
+    assert _cli_check(monkeypatch, capsys, _packet([*rows, pause, passed]))["problems"]
+
+
+@pytest.mark.parametrize("key,endpoint,field,value", [
+    ("candidate", "health", "tutor_submission_keys", "replay-only"),
+    ("incumbent", "health", "tutor_submission_keys", "replay-only"),
+    ("candidate", "ready", "corpus_version", "corpus-" + "c" * 16),
+    ("incumbent", "ready", "config_package_version", "7.0.0"),
+    ("incumbent", "ready", "config_package_sha256", "f" * 64),
+])
+def test_observed_release_properties_cannot_change(package, key, endpoint, field, value):
+    from app.services.rollout import records
+    rows = _ladder(package)[:3]
+    altered = _after(package, "canary", 26, change=lambda s: s[key][endpoint].update({field: value}))
+    with pytest.raises(records.StageRefused):
+        _recheck(package, [*rows, altered])
