@@ -55,6 +55,7 @@ from typing import Any
 from uuid import UUID
 import weakref
 
+from alembic.runtime.migration import StampStep
 import limits
 import pg8000.dbapi
 import pg8000.exceptions
@@ -669,6 +670,22 @@ class _Reaches(_ByAddress):
         return f"_Reaches({self.held()!r})"
 
 
+class _Time(datetime):
+    """A time that prints another text."""
+
+    note: Any = None
+
+    def __str__(self) -> str:
+        return f"_Time({self.note})"
+
+
+class _Posing(str):
+    """A module's name that says it is any other one."""
+
+    __hash__ = lambda self: hash("limits.limits")  # type: ignore[assignment]  # noqa: E731
+    __eq__ = lambda self, other: True  # type: ignore[assignment]  # noqa: E731
+
+
 class _Reference(weakref.ref):
     def __repr__(self) -> str:
         return f"_Reference({self()!r})"
@@ -709,6 +726,8 @@ OBJECTS = {
     "named-tuple": (lambda error: _Pair(1, error), f"{__name__}._Pair"),
     "dict-subclass": (lambda error: _with(_Listed(a=1), note=error), f"{__name__}._Listed"),
     "text-subclass": (lambda error: _with(_Text("a"), note=error), f"{__name__}._Text"),
+    "time-subclass": (lambda error: _with(_Time(2026, 12, 23), note=error), f"{__name__}._Time"),
+    "posing-class": (lambda error: type("Posing", (_Spoken,), {"__module__": _Posing("a")})(error), "[unknown class]"),
     "namespace": (lambda error: SimpleNamespace(error=error), "types.SimpleNamespace"),
     "dataclass": (_Outcome, f"{__name__}._Outcome"),
     "own-str": (_Spoken, f"{__name__}._Spoken"),
@@ -817,12 +836,15 @@ def test_a_class_is_shown_by_its_name(told):
     assert _fields({"held": [odd, odd()]}) == {"held": ["<class '[unknown class]'>", "<[unknown class] object>"]}
 
 
-def test_a_line_shows_the_values_that_it_knows():
+def test_a_line_shows_the_values_that_it_knows(told):
     class Loud(int):
         def __repr__(self) -> str:
-            return MARKER
+            return f"{MARKER} {SECRET}"
 
         __str__ = __repr__
+
+    class Part(Fraction):
+        __str__ = __repr__ = Loud.__repr__
 
     @Integral.register
     class Count:
@@ -830,6 +852,15 @@ def test_a_line_shows_the_values_that_it_knows():
 
         def __int__(self) -> int:
             return 8
+
+    @Integral.register
+    class NoNumber:
+        """One that cannot be read."""
+
+        def __int__(self) -> int:
+            raise ValueError(MARKER)
+
+        __str__ = Loud.__repr__
 
     day = datetime(2026, 12, 23, 15, 30, tzinfo=UTC)
     plain = ["text", 1, 1.5, True, None, b"raw", 2j, Decimal("1.50"), [1, (2, {"a": {3}})], {1: "one", (1, 2): frozenset([4])}]
@@ -840,11 +871,16 @@ def test_a_line_shows_the_values_that_it_knows():
         (day, "2026-12-23 15:30:00+00:00"), (day.date(), "2026-12-23"), (day.time(), "15:30:00"), (timedelta(minutes=90), "1:30:00"),
         (UUID(int=1), "00000000-0000-0000-0000-000000000001"), (PurePosixPath("a/b"), "a/b"), (Path("a"), "a"),
         (HTTPStatus.NOT_FOUND, 404), (Loud(7), 7), (Count(), 8), (Fraction(1, 4), 0.25),
-        # The texts of a library that an operator needs: a rate limit and the retries of a request.
+        # The texts of a library that an operator needs: a rate limit, the retries of a request and a migration's step.
         (limits.parse("30/minute"), "30 per 1 minute"), (Retry(total=2), "Retry(total=2, connect=None, read=None, redirect=None, status=None)"),
+        (StampStep(None, "0001", True, True, None), "stamp_revision  -> 0001"),
     ):
         result = log_redaction.by_class(value, [])
         assert result == expected and type(result) is type(expected), value
+    # A number whose own text holds a secret shows its value, or its class where it has none, and the owner is told.
+    for value, expected in ((Loud(7), 7), (Part(1, 4), 0.25), (NoNumber(), f"<{__name__}.{NoNumber.__qualname__} object>")):
+        told.clear()
+        assert _fields({"held": value}) == {"held": expected} and told == ["fixture"], value
     assert _message(_outputs(lambda logger: logger.warning("%d of %s", Loud(7), HTTPStatus.NOT_FOUND))) == "7 of 404"
 
 
@@ -868,8 +904,10 @@ def test_a_message_takes_from_a_mapping_the_items_it_names(told):
     assert record.getMessage() == "KeyError" and _message(_outputs(lambda logger: logger.warning("%s", {}))) == "{}"
     # What the message asks for is not there: the message is lost, the notice to the owner is not.
     told.clear()
-    assert _message(_outputs(lambda logger: logger.warning("%(c)s", {"a": error}))) == "[log message withheld: redaction failed]"
-    assert told == ["fixture"]
+    for message, argument in (("%(c)s", {"a": error}), ("%d", SECRET), (f"{SECRET} %d", "a")):
+        told.clear()
+        assert _message(_outputs(lambda logger: logger.warning(message, argument))) == "[log message withheld: redaction failed]"
+        assert told == ["fixture"], message
 
 
 def test_a_record_tells_an_owner_once_for_its_message_and_once_for_its_fields(told):
@@ -888,12 +926,29 @@ def test_a_record_tells_an_owner_once_for_its_message_and_once_for_its_fields(to
     assert told == ["fixture"] * 2
     # Wherever the text is: a note, another exception's argument, a text that only repr prints, or next to an exception
     # that cannot be read.
+    # The value of a credential header, which a line replaces, counts as well.
     failing = type("Failing", (Exception,), {"__str__": lambda self: self.missing})(SECRET)
     unreadable = type("Unreadable", (Exception,), dict.fromkeys(("__cause__", "__context__", "__notes__", "__str__", "__repr__"), property(_raise)))()
-    for value in (_noted(SECRET), RuntimeError(ExceptionGroup("a", [KeyError(SECRET)])), failing, ExceptionGroup("a", [_chained(ValueError(), cause)]),
+    hides = {"__iter__": _raise, "items": _raise, "__repr__": object.__repr__}
+    for value in ({"x-api-key": SECRET}, type("Rows", (list,), hides)([SECRET]), type("Row", (dict,), hides)(a=SECRET), _noted(SECRET),
+                  _with(KeyError(), __notes__=[_Fails(), SECRET]), RuntimeError(ExceptionGroup("a", [KeyError(SECRET)])), failing, ExceptionGroup("a", [_chained(ValueError(), cause)]),
                   [unreadable, KeyError(SECRET)], [KeyError(SECRET), unreadable], ExceptionGroup("a", [unreadable, _chained(ValueError(), cause)])):
         told.clear()
         assert _written(lambda logger: logger.error("case %s", value)) and told == ["fixture"], value
+    context, hidden = KeyError(), KeyError()
+    context.__context__ = hidden.__context__ = KeyError(SECRET)
+    hidden.__suppress_context__ = True
+    empty = type("Empty", (Exception,), {"__len__": lambda self: 0})(SECRET)
+    for value, owners in ((context, ["fixture"]), (hidden, []), (_chained(KeyError(), empty), ["fixture"])):
+        told.clear()
+        assert _written(lambda logger: logger.error("case %s", value)) and told == owners
+    # A record that another factory made: its traceback is formatted with the line.
+    told.clear()
+    assert log_redaction.traceback_text((KeyError, KeyError(f"{MARKER} {SECRET}"), None)) == "KeyError" and told == ["fixture"]
+    # A listener that fails stops neither the line nor the others.
+    log_redaction._listeners["fixture"].insert(0, _raise_plain)
+    told.clear()
+    assert _written(lambda logger: logger.error("case %s", SECRET)) and told == ["fixture"]
     # A call that names no value keeps its owner uninformed.
     told.clear()
     assert _written(lambda logger: logger.error("case %s", [_ByAddress(cause), "KeyError"])) and told == []
@@ -965,8 +1020,9 @@ def test_a_container_inside_itself_costs_neither_the_line_nor_the_caller(hold, s
 
 
 def test_a_value_is_bounded_whatever_its_shape(monkeypatch, told):
-    monkeypatch.setattr(log_redaction, "_MOST_ITEMS", 500)
     error, much = KeyError(f"{MARKER} {SECRET}"), "it has too many items]"
+    assert _fields({"a": [*range(10_000)], "b": [*range(10_001)]}) == {"a": [*range(10_000)], "b": f"[list withheld: {much}"}
+    monkeypatch.setattr(log_redaction, "_MOST_ITEMS", 500)
     # Shared parts, which a text repeats: this one would name the exception 262,144 times.
     value: Any = [error]
     for _ in range(18):
@@ -979,16 +1035,23 @@ def test_a_value_is_bounded_whatever_its_shape(monkeypatch, told):
         "a": few, "b": f"[list withheld: {much}", "c": few, "d": [f"[list withheld: {much}", few, f"[list withheld: {much}", 1]}
     assert _message(_outputs(lambda logger: logger.warning("%s %s", {*many}, tuple(few)))) == f"[set withheld: {much} {tuple(few)}"
     # So many containers deep.
-    deepest = log_redaction._DEEPEST
-    assert _fields({"held": _nested(1, deepest)}) == {"held": _nested(1, deepest)}
-    assert _fields({"held": _nested(1, 100_000)}) == {"held": _nested("[list withheld: it lies too deep]", deepest)}
+    assert _fields({"held": _nested(1, 20)}) == {"held": _nested(1, 20)}
+    for depth in (21, 100_000):
+        assert _fields({"held": _nested(1, depth)}) == {"held": _nested("[list withheld: it lies too deep]", 20)}
 
 
 def test_what_a_line_withholds_is_searched_for_a_secret_up_to_a_bound(monkeypatch, told):
     error = KeyError(f"{MARKER} {SECRET}")
-    for held in (_nested(error, 900), [*range(20_000), error], {"a": [*range(20_000)], "b": [[SECRET]]}, {**dict.fromkeys(range(20_000)), error: 1}):
+    repeated: Any = error
+    for _ in range(30):
+        repeated = [repeated, repeated]
+    for held in (repeated, _nested(error, 900), [*range(20_000), error], {"a": [*range(20_000)], "b": [[SECRET]]}, {**dict.fromkeys(range(20_000)), error: 1}):
         told.clear()
         assert _fields({"held": held}) and told == ["fixture"]
+    # Of a value that a line withholds, the first 100,000 parts, itself included.
+    for before, owners in ((99_998, ["fixture"]), (100_000, [])):
+        told.clear()
+        assert _fields({"held": [*range(before), error]}) and told == owners, before
     monkeypatch.setattr(log_redaction, "_MOST_SEARCHED", 50)
     for held in ([*range(10_000), error], _nested(error, 900), [[number] for number in range(30)], [dict.fromkeys(range(10_000)), [1], [2]]):
         assert len([*log_redaction._parts([held, held])]) <= 50
@@ -1004,6 +1067,7 @@ def test_json_writes_every_plain_value():
         # Names of more than one kind cannot be sorted as they are.
         "names": ({1: 1, "b": 2, None: 3, 2.5: 4, (1, 2): 5, frozenset([6]): 6}, {"1": 1, "b": 2, "null": 3, "2.5": 4, "[1, 2]": 5, "frozenset({6})": 6}),
         "truth": ({True: 1, float("nan"): 2}, {"true": 1, "nan": 2}),
+        "same": ({1: 1, "1": 2, "b": 3}, {"1": _SAME, "b": 3}),
     }
     assert _fields({name: value for name, (value, _) in held.items()}) == {name: shown for name, (_, shown) in held.items()}
 
@@ -1038,13 +1102,13 @@ def test_a_secret_registered_meanwhile_stops_no_line(told, monkeypatch):
 
 def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch):
     monkeypatch.setattr(log_redaction, "_secrets", set())
-    log_redaction.install_log_redaction(['pass"word\\1', "it's\\\"one\"", "p\u00e4ssw\u00f6rd-1", "1234567890", "short", None])
+    log_redaction.install_log_redaction(['pass"word\\1', "it's\\\"one\"", "it's\\one-1", "p\u00e4ssw\u00f6rd-1", "1234567890", "1234567890-abc", "short", None])
     masked = log_redaction.REDACTED
     # A character that JSON writes in another way, a number, and a mask next to a quotation mark.
     for text, shown in (
-        ('a pass"word\\1 b', f"a {masked} b"), ("p\u00e4ssw\u00f6rd-1", masked),
+        ('a pass"word\\1 b', f"a {masked} b"), ("p\u00e4ssw\u00f6rd-1", masked), ("1234567890-abc, 1234567890", f"{masked}, {masked}"),
         ('GET "https://x.example/v1?key=abc" failed', f'GET "https://x.example/v1?key={masked}" failed'),
-        ('X-Api-Key: "abc"', f'X-Api-Key: "{masked}"'), ("authorization: Bearer abc", f"authorization: Bearer {masked}"),
+        ("GET /v1?key=abc", f"GET /v1?key={masked}"), ('X-Api-Key: "abc"', f'X-Api-Key: "{masked}"'), ("authorization: Bearer abc", f"authorization: Bearer {masked}"),
         ("Authorization: Basic abc", f"Authorization: Basic {masked}"), ("{b'authorization': b'Bearer abc'}", f"{{b'authorization': b'Bearer {masked}'}}"),
     ):
         assert _fields({"held": text, text: 1}) == {"held": shown, shown: 1}
@@ -1052,7 +1116,7 @@ def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch
         assert line["message"] == f"case {shown}"
     assert _fields({"held": 1234567890, "a": [1.5, 12, "short"]}) == {"held": masked, "a": [1.5, 12, "short"]}
     # In the text of a container, which writes a backslash before a backslash or a quotation mark.
-    for secret in ('pass"word\\1', "it's\\\"one\""):
+    for secret in ('pass"word\\1', "it's\\\"one\"", "it's\\one-1"):
         (line,) = _written(lambda logger: logger.error("%s %r", [secret, {"a": f"{secret} '"}], secret, extra={FIELDS: {"held": {secret}}}))
         assert line["message"].count(masked) == 3 and line["held"] in (f"{{'{masked}'}}", f'{{"{masked}"}}')
         assert not any(part in json.dumps(line) for part in ("word", "one"))
@@ -1073,13 +1137,16 @@ def test_what_changes_while_a_line_is_made_is_not_shown():
         @property
         def orig(self):
             held.append(KeyError(MARKER))
-            named[len(named)] = KeyError(MARKER)
+            named[len(named)] = inner[len(inner)] = KeyError(MARKER)
 
     held: list[Any] = [Adds(MARKER), 1]
+    inner: dict[Any, Any] = {}
     named: dict[Any, Any] = {"a": held, "b": Adds(MARKER)}
     (line,) = _written(lambda logger: logger.error("case %s", held, extra={FIELDS: named}))
     adds = f"{__name__}.{Adds.__qualname__}"
     assert line["message"] == f"case ['{adds}', 1]" and (line["a"], line["b"]) == ([adds, 1, "KeyError"], adds) and len(named) > 2
+    inner = {"a": Adds(MARKER), "b": 1}
+    assert _fields({"held": inner}) == {"held": {"a": adds, "b": 1}} and len(inner) > 2
 
     # Another thread changes it all the time.
     changing: dict[str, Any] = {"a": [1], "b": 2}
@@ -1159,8 +1226,9 @@ def test_fields_in_a_subclass_of_dict_are_logged_by_their_items(told):
     error = KeyError(f"{MARKER} {SECRET}")
     assert _fields(_with(_Listed(a=1), note=error)) == {"a": 1} and told == []
     assert _fields(defaultdict(int, {"a": error, "b": 1})) == {"a": "KeyError", "b": 1} and told == ["fixture"]
+    assert _fields(type("Own", (dict,), {"items": _raise, "__iter__": _raise})(a=1)) == {"a": 1}
     # Fields that are no dict are left out: nothing says what their names are.
-    assert _fields(UserDict(a=1)) == _fields([("a", 1)]) == {}  # type: ignore[arg-type]
+    assert _fields(UserDict(a=1)) == _fields([("a", 1)]) == _fields(type("Says", (), {"__class__": dict})()) == {}  # type: ignore[arg-type]
 
 
 def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replaces_another_field(told):

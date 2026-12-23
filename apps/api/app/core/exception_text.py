@@ -171,7 +171,8 @@ def every_exception(errors: Iterable[BaseException]) -> Iterator[BaseException]:
         seen.add(id(error))
         yield error
         with suppress(Exception):
-            waiting.append(error.__cause__ or (None if error.__suppress_context__ else error.__context__))
+            cause = error.__cause__
+            waiting.append(cause if cause is not None else None if error.__suppress_context__ else error.__context__)
             waiting.extend(error.exceptions if issubclass(type(error), BaseExceptionGroup) else ())
 
 
