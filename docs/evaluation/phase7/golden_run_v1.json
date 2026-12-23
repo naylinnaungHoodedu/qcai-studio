@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-14T22:45:22+00:00",
- "commit": "5590cff35934f76e188cec42cff4657d1d64aad4",
+ "created_at": "2026-12-23T12:48:16+00:00",
+ "commit": "3fa2e6967523926307a09387f88866101e9f9e16",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -624,6 +624,7 @@
    "apps/api/app/services/rollout/canary_cusum.py": "616199b22688d8806fce489c796a7aef21ddf60b9bb655487b79f13145e1d8ae",
    "apps/api/app/services/rollout/cohort.py": "fc075f224819d64b8425ae656a1dd50576a0bcf8e2fe64933a0e0d3cd0733c8b",
    "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
+   "apps/api/app/services/rollout/records.py": "a0035992a7156487b03c18c91ac22fc2407ebfc7a12dd5907db8309792c77b59",
    "apps/api/app/services/rollout/rollback_freeze.py": "7e93f422b45f1bb8029783e54799cfa35f49011092f29e75968b38d7e08479dd",
    "apps/api/app/services/rollout/schema_window.py": "972cb8d14383d76fd8cd6e67dffcd6545ac8c39df6ac00d59651f86cfc8f6647",
    "apps/api/app/services/rollout/stage_order.py": "f9524e6078e28c67624bfe8127c4e210e93ece81ff6631992ef8997d428637b4",
@@ -725,6 +726,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "45b7ac7992e6db87cbfa39ea363a888f4fb18861ccc04645a7a1a307fa54cff9"
+  "sha256": "5917911b96ffc129073af160934e7d14b0fa4a23fdb91b16862b4218264b303d"
  }
 }
