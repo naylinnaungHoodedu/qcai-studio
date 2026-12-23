@@ -511,34 +511,51 @@ def _validate_side(side, service, repository, *, may_be_missing, package_sha):
     _require(_count(side["percent"]) and side["percent"] <= 100, "invalid traffic percentage")
     _validate_proof(side, repository)
     health, ready = side["health"], side["ready"]
-    if may_be_missing and health == ready == _gap("unreachable"):
-        return
     api = service == "qcai-api"
-    keys = {"status", "commit"}
-    if api:
-        keys.add("tutor_submission_keys")
-        if isinstance(health, dict) and "claude_tutor" in health:
-            keys.add("claude_tutor")
-            _require(health["claude_tutor"] == "grounded", "invalid tutor observation")
-    _fields(health, keys)
+    absent = _gap("not_reported_by_service")
+
+    def missing(value):
+        return may_be_missing and value == absent
+
+    if not (may_be_missing and health == _gap("unreachable")):
+        keys = {"status", "commit"}
+        if api:
+            keys.add("tutor_submission_keys")
+            if isinstance(health, dict) and "claude_tutor" in health:
+                keys.add("claude_tutor")
+                _require(health["claude_tutor"] == "grounded", "invalid tutor observation")
+        _fields(health, keys)
+        _require(health["status"] == "ok" and (missing(health["commit"]) or health["commit"] == side["commit"]),
+                 "release health differs")
+        if api:
+            mode = health["tutor_submission_keys"]
+            _require(missing(mode) or mode in ("uuidv7", "replay-only"), "unknown paid-submission mode")
+    if may_be_missing and ready == _gap("unreachable"):
+        return
     _fields(ready, {"status", "revision", "commit", "config_package_sha256", "corpus_version"} |
             ({"asset_source", "governance_enforced", "source_assets", "source_assets_approved", "config_package_version"}
              if api else {"api_status"}))
-    _require(health["status"] == "ok" and ready["status"] == "ready" and ready["revision"] == side["revision"]
-             and health["commit"] == ready["commit"] == side["commit"], "release health or readiness differs")
+    statuses = ("ready", "degraded", "building") if api else ("ready", "degraded")
+    _require((ready["status"] in statuses if may_be_missing else ready["status"] == "ready")
+             and (missing(ready["revision"]) or ready["revision"] == side["revision"])
+             and (missing(ready["commit"]) or ready["commit"] == side["commit"]), "release readiness differs")
     if api:
-        _require(health["tutor_submission_keys"] in ("uuidv7", "replay-only"), "unknown paid-submission mode")
-        _require(ready["asset_source"] in ("mount", "checkout") and ready["governance_enforced"] is True
-                 and _count(ready["source_assets"]) and _count(ready["source_assets_approved"])
-                 and ready["source_assets"] == ready["source_assets_approved"], "unverified asset counts")
-        _require(_matches(ready["corpus_version"], r"corpus-[0-9a-f]{16}")
-                 and _matches(ready["config_package_version"], r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}")
-                 and _matches(ready["config_package_sha256"], r"[0-9a-f]{64}")
-                 and (package_sha is None or ready["config_package_sha256"] == package_sha),
-                 "invalid package or corpus evidence")
+        _require((missing(ready["asset_source"]) or ready["asset_source"] in ("mount", "checkout"))
+                 and (missing(ready["governance_enforced"]) or type(ready["governance_enforced"]) is bool)
+                 and all(missing(ready[k]) or _count(ready[k]) for k in ("source_assets", "source_assets_approved")),
+                 "invalid asset measurements")
+        if package_sha is not None and not may_be_missing:
+            _require(ready["governance_enforced"] is True and ready["source_assets"] == ready["source_assets_approved"],
+                     "unverified candidate assets")
+        version, digest = ready["config_package_version"], ready["config_package_sha256"]
+        _require((missing(ready["corpus_version"]) or _matches(ready["corpus_version"], r"corpus-[0-9a-f]{16}"))
+                 and (missing(version) or _matches(version, r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}"))
+                 and (missing(digest) or (_matches(digest, r"[0-9a-f]{64}") and
+                      (package_sha is None or digest == package_sha))), "invalid package or corpus evidence")
     else:
-        _require(ready["api_status"] == "ready" and
-                 ready["config_package_sha256"] == ready["corpus_version"] == _gap("not_reported_by_service"),
+        _require((ready["api_status"] == "ready" or (may_be_missing and (missing(ready["api_status"])
+                  or ready["api_status"] in ("degraded", "building", "unavailable"))))
+                 and ready["config_package_sha256"] == ready["corpus_version"] == absent,
                  "frontend readiness or missing-version marker invalid")
 
 
@@ -563,12 +580,12 @@ def _replay(stage, catalogue, recorded):
     missing = _gap("not_established")
     causes = set()
     if window == missing:
-        _require(total == timely == slis == missing, "unbound measurements without a window")
-        return "evidence_missing"
-    _fields(window, ("since", "until"))
-    since, until = _stamp(window["since"]), _stamp(window["until"])
-    _require(since < until <= recorded, "invalid or future observation window")
-    duration = until - since
+        _require(total == timely == missing, "unbound counts without a window")
+    else:
+        _fields(window, ("since", "until"))
+        since, until = _stamp(window["since"]), _stamp(window["until"])
+        _require(since < until <= recorded, "invalid or future observation window")
+        duration = until - since
     if total == timely == missing:
         causes.add("evidence_missing")
     else:
@@ -616,7 +633,7 @@ def _reason_allowed(stage, catalogue, recorded):
     if outcome == "passed":
         return reason == "checks_passed"
     if outcome == "held":
-        return reason in ("operator_decision", *HOLD_ORDER) or (name == "opt-in-cohort" and reason == "cohort_held")
+        return reason in ("operator_decision", *EXTERNAL_STOPS, *HOLD_ORDER) or (name == "opt-in-cohort" and reason == "cohort_held")
     return reason in (*ROLLBACK_ORDER, *EXTERNAL_STOPS, "operator_decision")
 
 
@@ -664,7 +681,8 @@ def validate_stage(stage, *, package, repository, recorded_utc):
                        package_sha=sha if key == "candidate" else None)
     new, old = stage["candidate"], stage["incumbent"]
     if new["ready"] != _gap("unreachable") and service == "qcai-api":
-        _require(new["ready"]["config_package_version"] == package["package_version"],
+        version = new["ready"]["config_package_version"]
+        _require(version == _gap("not_reported_by_service") or version == package["package_version"],
                  "candidate version differs from the comparison package")
     _require(new["revision"] != old["revision"], "stage needs two distinct revisions")
     _require(new["digest"] != old["digest"] or new["commit"] == old["commit"],
@@ -719,13 +737,16 @@ def _observed_traffic(stage, rows):
 def _verify_public(stage, primary, field, actual):
     """Public GETs during a split are independent. Neither GET proves both sides."""
     sides = [stage[key] for key in SIDES if stage[key]["percent"]]
-    _require(isinstance(actual, dict) and "error" not in actual and
-             actual.get("status") == ("ok" if field == "health" else "ready"), "public endpoint not healthy")
+    _require(isinstance(actual, dict) and "error" not in actual, "public endpoint unavailable")
+    if field == "health" and "environment" in actual:
+        _require(actual["environment"] == stage["environment"], "live environment differs from stage")
     for side in sides:
         if actual.get("commit") != side["commit"] or actual.get("revision", side["revision"]) != side["revision"]:
             continue
         expected = side[field]
         if expected == _gap("unreachable") and side is not primary:
+            statuses = ("ready", "degraded", "building") if stage["service"] == "qcai-api" else ("ready", "degraded")
+            _require(actual.get("status") in (("ok",) if field == "health" else statuses), "invalid public status")
             return
         match = {k: v for k, v in expected.items() if v != _gap("not_reported_by_service")}
         if stage["service"] == "qcai-frontend":

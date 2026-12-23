@@ -7432,7 +7432,13 @@
       "test_zero_share_and_interval_order_are_part_of_replay": "083d98e43cad901430304b5f75173af30951d72ab51744a6ce9926d102eada62",
       "test_replay_does_not_permit_rejudging_the_same_window": "b3f7601ca8d8bd8ba3c94b69e47cd7a6da45d7c02a0e3bf450f9a4c5380f4057",
       "test_measured_production_hold_requires_a_new_clean_window": "c77ecd8687fd188207dd5036d62bf5b5c285bf9fb858ebf8ace4fe7bd298ce71",
-      "test_observed_release_properties_cannot_change": "0fdf3f9c88c1f2c79032444ec3a8dea090380ecb5b8b899dda58db01f9648b1c"
+      "test_observed_release_properties_cannot_change": "0fdf3f9c88c1f2c79032444ec3a8dea090380ecb5b8b899dda58db01f9648b1c",
+      "test_candidate_endpoints_can_fail_independently": "9407c0b47e1a5425e3ebb3835314a06f27b83aec3490b358058f2c289b7aac3b",
+      "test_reported_candidate_failures_retain_their_measurements": "df050a9aa07df826d6a0f46d44e356fe142d6b1ef5d89af0be8dca826f1c3845",
+      "test_healthy_incumbent_can_report_asset_loss": "6d9152e4e73160ead35914227720c42dccda7d9ab2e017d68abd0b4786544534",
+      "test_missing_window_preserves_positive_rollback_evidence": "606d06f1a2a5d1234d360ad20d1ac8a7d66fb5a6f99ab85eb40e19ce14db3d6f",
+      "test_early_hold_allows_only_the_decided_external_stops": "ede3902d992180c32eaef5eba5ff1fadc83503f740152f15b7f6c850a44b2f3d",
+      "test_observed_environment_must_agree_with_stage": "137c55097b01269b06b7bc4d4c3325df4d9350a26b31a7ed5879b95aa1711974"
     }
   },
   "removed_on_main": [],

@@ -1103,3 +1103,111 @@ def test_observed_release_properties_cannot_change(package, key, endpoint, field
     altered = _after(package, "canary", 26, change=lambda s: s[key][endpoint].update({field: value}))
     with pytest.raises(records.StageRefused):
         _recheck(package, [*rows, altered])
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("outcome", ["held", "rolled_back"])
+def test_candidate_endpoints_can_fail_independently(package, service, outcome, tmp_path, monkeypatch, capsys):
+    from app.services.rollout import records
+
+    for field in ("health", "ready"):
+        stage = _example(package, service=service, outcome=outcome, reason="operator_decision")
+        stage["candidate"][field] = {"not_measured": "unreachable"}
+        directory = tmp_path / field
+        directory.mkdir()
+        code, out, error, _ = _run_writer(directory, monkeypatch, capsys, stage, _observation(stage))
+        assert code == 0 and not error
+        saved = json.loads(out)
+        assert saved["services"][0]["stage"]["candidate"] == stage["candidate"]
+        records.check_stage_record(saved, package=package.raw, repository=REPO)
+        for side in SIDES:
+            good = _example(package, service=service)
+            good[side][field] = {"not_measured": "unreachable"}
+            _assert_rejected(good, _observation(good), package)
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_reported_candidate_failures_retain_their_measurements(package, service):
+    absent = {"not_measured": "not_reported_by_service"}
+    for outcome in ("held", "rolled_back"):
+        stage = _example(package, outcome=outcome, reason="operator_decision", service=service)
+        candidate = stage["candidate"]
+        ready = candidate["ready"]
+        ready.update(status="degraded")
+        if service == SERVICE:
+            ready.update(source_assets=13, governance_enforced=False)
+        else:
+            ready.update(api_status="unavailable")
+        assert _build(package, stage)["services"][0]["stage"] == stage
+        if service == SERVICE:
+            ready.update(status="building", source_assets=absent, source_assets_approved=absent, corpus_version=absent)
+            candidate["health"]["tutor_submission_keys"] = absent
+        else:
+            ready["api_status"] = absent
+        assert _build(package, stage)["ok"]
+        for endpoint, key, value in (("health", "status", "private-marker"), ("ready", "status", "private-marker"),
+                                     ("health", "commit", "0" * 40), ("ready", "revision", "other"),
+                                     ("ready", "commit", "f" * 40)):
+            wrong = deepcopy(stage)
+            wrong["candidate"][endpoint][key] = value
+            _assert_rejected(wrong, _observation(wrong), package)
+        bad = deepcopy(stage)
+        bad["candidate"]["ready"]["source_assets" if service == SERVICE else "api_status"] = "private-marker"
+        _assert_rejected(bad, _observation(bad), package)
+
+
+def test_healthy_incumbent_can_report_asset_loss(package, tmp_path, monkeypatch, capsys):
+    for outcome in ("passed", "held", "rolled_back"):
+        stage = _example(package, outcome=outcome, reason="checks_passed" if outcome == "passed" else "operator_decision")
+        stage["incumbent"]["ready"]["source_assets"] = 13
+        target = tmp_path / outcome
+        target.mkdir()
+        code, out, err, _ = _run_writer(target, monkeypatch, capsys, stage, _observation(stage))
+        assert code == 0 and not err and json.loads(out)["services"][0]["ready"]["source_assets"] == 13
+        stage["incumbent"]["ready"]["status"] = "degraded"
+        _assert_rejected(stage, _observation(stage), package)
+    for key, value in (("source_assets", 13), ("governance_enforced", False), ("status", "building")):
+        stage = _example(package)
+        stage["candidate"]["ready"][key] = value
+        _assert_rejected(stage, _observation(stage), package)
+
+
+def test_missing_window_preserves_positive_rollback_evidence(package):
+    unknown = {"not_measured": "not_established"}
+    stage = _example(package, outcome="held", reason="evidence_missing")
+    stage.update(window=unknown, answer_requests=unknown, timely_answer_requests=unknown)
+    assert _build(package, stage)["ok"]
+    for metric, reason in (("verification-completion", "eg_sli_miss"), ("privacy-incidents", "stop_the_line")):
+        missed = deepcopy(stage)
+        missed["slis"][metric]["candidate"] = "1/1" if metric == "privacy-incidents" else "0/1"
+        _assert_rejected(missed, _observation(missed), package)
+        missed.update(outcome="rolled_back", reason=reason)
+        assert _build(package, missed)["ok"]
+        missed["timely_answer_requests"] = 0
+        _assert_rejected(missed, _observation(missed), package)
+    stage.update(outcome="passed", reason="checks_passed")
+    stage["candidate"]["percent"], stage["incumbent"]["percent"] = 10, 90
+    _assert_rejected(stage, _observation(stage), package)
+
+
+@pytest.mark.parametrize("name", EARLY)
+def test_early_hold_allows_only_the_decided_external_stops(package, name):
+    for reason in ("smoke_failed", "stop_the_line", "cusum_alarm", "eg_sli_miss", "ot_sli_miss", "sample_deadline"):
+        stage = _example(package, name, outcome="held", reason=reason)
+        if reason in ("smoke_failed", "stop_the_line", "cusum_alarm"):
+            assert _build(package, stage)["ok"]
+        else:
+            _assert_rejected(stage, _observation(stage), package)
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+def test_observed_environment_must_agree_with_stage(package, service, tmp_path, monkeypatch, capsys):
+    stage = _example(package, "opt-in-cohort", service=service)
+    seen = _observation(stage)
+    for value in ("production", "private-marker", None):
+        seen["health"]["environment"] = value
+        _assert_rejected(stage, seen, package)
+        code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+        assert code == 1 and not out and "private-marker" not in err and not (tmp_path / "records").exists()
+    seen["health"]["environment"] = "development"
+    assert _build(package, stage, seen)["ok"]
