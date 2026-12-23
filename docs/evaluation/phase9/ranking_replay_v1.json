@@ -1,8 +1,8 @@
 {
  "report": "qcai-ranking-replay",
  "format_version": 1,
- "created_at": "2026-12-23T12:12:09Z",
- "commit": "6dcfdbe2b2c9ca07366420d9705bad89247dc0d1",
+ "created_at": "2026-12-23T13:56:54Z",
+ "commit": "ba32e33e129c135c8d1711d3822e106579c75a5b",
  "evidence_class": "engineering measurement on synthetic streams, not E4 results (invariant 9; Table XVII MR-1..MR-3 not asserted)",
  "pins": {
   "config_package": {
@@ -218,7 +218,7 @@
    "apps/api/app/services/ranking/metrics.py": "1a4e8f5fb578b21bafa69d9bec95b6efccb108ea3a847e548cec11f3ec2ce373",
    "apps/api/app/services/ranking/models.py": "c8d98ce6a3776798e57b4fac02cf5f38668b2e60e39a41280676b41b10fa897d",
    "apps/api/app/services/ranking/numeric.py": "65f53c620bcef68c6f202b2d1466137eedfbf4cf4f8db87bfed828529fa57076",
-   "apps/api/app/services/ranking/package_check.py": "ba3677ce5aa21a3fdd32b9d15ca71dd959eee120e17b940387b518baee814f78",
+   "apps/api/app/services/ranking/package_check.py": "e374f6f77d32fb0597de2f5d8b3c40e6efad10aa91e557d847b95f6f1e784650",
    "apps/api/app/services/ranking/quality.py": "6ac10964a71d3044f01df35fee1aafe3095099c5b870c7decd28a99f767fa52e",
    "apps/api/app/services/ranking/recommission.py": "80dbea4db54956283cd365ee2e7d001a8f2c212f6f8d399a7055d67f5e15a8c4",
    "apps/api/app/services/ranking/replay.py": "747ad144c4cbc4e7fc339f7abd7a4e2c4eb7917b5121ebbff544d149ec18cc67",
@@ -233,6 +233,6 @@
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "scripts/run_ranking_replay.py": "6830e5d2bd68ee395c406fde7f9d02a9829b65b8893fdbe8c3ae167fb1e7ed94"
   },
-  "sha256": "10f27087b18ef3a81b205bce2c8dc8497e3a5078e5cd9f625c34198de7ea9e03"
+  "sha256": "d8ad521f1231381717b15e5eee488cc97b4baa05d6da2a6da7ab14f485e85f97"
  }
 }
