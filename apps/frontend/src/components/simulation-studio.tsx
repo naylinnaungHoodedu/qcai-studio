@@ -24,6 +24,7 @@ export function SimulationStudio({
     currentIndex >= 0 && currentIndex < activeModule.concepts.length - 1
       ? activeModule.concepts[currentIndex + 1]
       : null;
+  const studioCount = modules.reduce((count, module) => count + module.simulationCount, 0);
   const siblingSimulations = activeModule.concepts.filter((item) => item.slug !== simulation.slug);
 
   return (
@@ -31,7 +32,7 @@ export function SimulationStudio({
       <aside className="simulation-sidebar">
         <div className="simulation-sidebar-card">
           <p className="eyebrow">Simulation modules</p>
-          <h2>Browse all sixteen labs</h2>
+          <h2>Browse all {studioCount} course studios</h2>
           <p>
             Every simulation now lives on its own route while staying grouped by module and connected
             to the broader curriculum path.

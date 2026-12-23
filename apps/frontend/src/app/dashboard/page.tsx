@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
   title: "Learning Dashboard",
   description:
-    "Private learner analytics workspace with progress, pacing, skill-gap, and coaching signals for QC+AI study.",
+    "Private learner analytics workspace with progress, pacing, skill gaps, and study feedback for QC+AI study.",
   path: "/dashboard",
   index: false,
 });

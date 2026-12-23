@@ -31,7 +31,7 @@ test("builder, dashboard, and project workspaces label authored text fields", ()
   assert.match(PROJECTS_SOURCE, /aria-label="Peer review feedback"/);
   assert.match(DASHBOARD_SOURCE, /aria-label="Most important outcome for this session"/);
   assert.match(DASHBOARD_SOURCE, /aria-label="Current blocker"/);
-  assert.match(DASHBOARD_SOURCE, /aria-label="Prompt for the AI coach"/);
+  assert.match(DASHBOARD_SOURCE, /aria-label="Describe your study question"/);
 });
 
 test("builder slot names include the visible slot content and transcript segments use native list semantics", () => {

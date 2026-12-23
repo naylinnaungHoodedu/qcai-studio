@@ -11,9 +11,14 @@ import { ArenaLeaderboardEntry, ArenaProfile, ArenaStatus } from "@/lib/types";
 
 type ArenaPanelProps = {
   apiBaseUrl: string;
-  initialLeaderboard?: ArenaLeaderboardEntry[];
-  initialStatus?: ArenaStatus | null;
+  // null: the server's read failed. An empty list is a leaderboard the API confirmed to be empty.
+  initialLeaderboard: ArenaLeaderboardEntry[] | null;
+  initialStatus: ArenaStatus | null;
+  // One read of both by the server, for one visit: its id, and when it was made (milliseconds since 1970).
+  pageRead: { id: string; at: number };
 };
+
+type ArenaAvailability = "on" | "off" | "unknown";
 
 type ArenaMessage = {
   type: string;
@@ -100,6 +105,15 @@ function describeArenaClose(code: number): string | null {
   return null;
 }
 
+// Only the API's own true or false says that the arena is on or off. A failed read, or an answer without the flag,
+// says neither.
+function arenaAvailability(status: ArenaStatus | undefined): ArenaAvailability {
+  if (status?.enabled === true) {
+    return "on";
+  }
+  return status?.enabled === false ? "off" : "unknown";
+}
+
 function formatMillis(milliseconds: number): string {
   return `${(milliseconds / 1000).toFixed(1)}s`;
 }
@@ -120,7 +134,7 @@ function formatConnectionState(state: string): string {
   return "Idle";
 }
 
-export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus }: ArenaPanelProps) {
+export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, pageRead }: ArenaPanelProps) {
   const queryClient = useQueryClient();
   const socketRef = useRef<WebSocket | null>(null);
   const [displayName, setDisplayName] = useState(() => (typeof window === "undefined" ? "" : ensureDisplayName()));
@@ -181,22 +195,31 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [challenge]);
 
+  // The query cache outlives a visit, and initial data never replaces an answer that it holds. So the page's own read has
+  // its own entries: a new visit shows what the server has just read, a failed read included, not an older answer.
   const leaderboardQuery = useQuery({
-    queryKey: ["arena-leaderboard"],
+    queryKey: ["arena-leaderboard", pageRead.id],
     queryFn: fetchArenaLeaderboard,
-    initialData: initialLeaderboard,
+    initialData: initialLeaderboard ?? undefined,
+    initialDataUpdatedAt: pageRead.at,
     refetchInterval: 15_000,
   });
 
   const statusQuery = useQuery({
-    queryKey: ["arena-status"],
+    queryKey: ["arena-status", pageRead.id],
     queryFn: fetchArenaStatus,
     initialData: initialStatus ?? undefined,
+    initialDataUpdatedAt: pageRead.at,
     refetchInterval: 5_000,
   });
 
-  // Older APIs omit `enabled`; only an explicit false switches the arena off.
-  const arenaEnabled = statusQuery.data?.enabled !== false;
+  // After a failed read the query still holds the last answer, which may no longer be true.
+  const arenaStatus = statusQuery.isError ? undefined : statusQuery.data;
+  const availability = arenaAvailability(arenaStatus);
+  const arenaEnabled = availability === "on";
+  // A match that is already running goes on over its socket, so its messages and answer keys stay when a status read
+  // fails.
+  const showStatusMessage = arenaEnabled || connectionState !== "idle";
 
   const profileQuery = useQuery({
     queryKey: ["arena-profile"],
@@ -205,6 +228,8 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
   });
 
   const sortedLeaderboard = useMemo(() => leaderboardQuery.data ?? [], [leaderboardQuery.data]);
+  const leaderboardFailed =
+    leaderboardQuery.isError || (initialLeaderboard === null && leaderboardQuery.data === undefined);
   const currentProfile = profileQuery.data;
   const timeRemaining = useMemo(() => {
     if (!roundStartedAt || !roundDurationSeconds) {
@@ -338,8 +363,11 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
   }
 
   function renderProfile(profile?: ArenaProfile | null) {
-    if (!arenaEnabled) {
+    if (availability === "off") {
       return <p className="muted">Arena profiles are paused while the arena is offline.</p>;
+    }
+    if (availability === "unknown" && profile === undefined) {
+      return <p className="muted">The arena profile is loaded only when the arena is known to be on.</p>;
     }
     if (profileQuery.isError) {
       return <p className="muted">The arena profile could not be loaded for this browser session.</p>;
@@ -380,8 +408,9 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
           <p className="eyebrow">Game 1</p>
           <h1>AI &amp; Quantum Challenge Arena</h1>
           <p>
-            Enter real-time ranked or bot-backed battles across AI/ML and quantum systems scenarios. Difficulty adapts
-            to the match band, XP is persisted, and the leaderboard updates from live results.
+            {arenaEnabled
+              ? "Enter real-time ranked or bot-backed battles across AI/ML and quantum systems scenarios. Difficulty adapts to the match band, XP is persisted, and the leaderboard updates from live results."
+              : "The arena is for real-time ranked or bot-backed battles across AI/ML and quantum systems scenarios. A match can start only while the arena is switched on."}
           </p>
         </div>
         <div className="arena-control-bar">
@@ -399,17 +428,20 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
           </div>
           {arenaEnabled ? null : (
             <p className="muted" role="status">
-              The arena is offline for now. Past results stay visible below.
+              {availability === "off"
+                ? "The arena is offline for now."
+                : "The arena's status is not known right now, so the start buttons are disabled. This page checks again by itself."}
+              {leaderboardFailed ? null : " The leaderboard remains available to view below."}
             </p>
           )}
           <p className="muted">
             Status: <strong>{formatConnectionState(connectionState)}</strong>. Mode <strong>{mode}</strong>.{" "}
-            {statusMessage}
+            {showStatusMessage ? statusMessage : null}
           </p>
           <div className="arena-presence-bar">
-            <span className="status-pill">Queue {statusQuery.data?.queue_size ?? 0}</span>
-            <span className="status-pill">Live matches {statusQuery.data?.active_matches ?? 0}</span>
-            <span className="status-pill">Connected {statusQuery.data?.connected_players ?? 0}</span>
+            <span className="status-pill">Queue {arenaStatus?.queue_size ?? "unknown"}</span>
+            <span className="status-pill">Live matches {arenaStatus?.active_matches ?? "unknown"}</span>
+            <span className="status-pill">Connected {arenaStatus?.connected_players ?? "unknown"}</span>
           </div>
         </div>
       </section>
@@ -432,7 +464,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
           <div className="arena-scoreboard">
             {players.map((player) => (
               <article className={`arena-score-card ${player.is_self ? "is-self" : ""}`} key={player.public_handle}>
-                <span className="eyebrow">{player.is_bot ? "AI rival" : player.is_self ? "You" : "Opponent"}</span>
+                <span className="eyebrow">{player.is_bot ? "Bot" : player.is_self ? "You" : "Opponent"}</span>
                 <strong>{player.display_name}</strong>
                 <p>Score {player.score} | correct {player.correct_answers}</p>
               </article>
@@ -550,10 +582,19 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
               </div>
             </div>
             <p className="muted">
-              {SEEDED_DEMO_DISCLOSURE} Review the <Link href="/audit-fixtures">audit fixtures</Link> to trace any
-              labeled seeded leaderboard entries.
+              This list shows the top places by XP, not every result. {SEEDED_DEMO_DISCLOSURE} Review the{" "}
+              <Link href="/audit-fixtures">audit fixtures</Link> to trace any labeled seeded leaderboard entries.
             </p>
             <div className="stack">
+              {leaderboardFailed ? (
+                <article className="empty-state-card">
+                  <strong>The leaderboard could not be loaded</strong>
+                  <p className="muted">
+                    {sortedLeaderboard.length ? "The places below are from the last successful read. " : null}
+                    This page tries again by itself.
+                  </p>
+                </article>
+              ) : null}
               {leaderboardQuery.isLoading ? <ListPlaceholder label="Loading the leaderboard..." /> : null}
               {sortedLeaderboard.map((entry: ArenaLeaderboardEntry, index) => (
                 <article className="arena-leaderboard-row" key={entry.public_handle}>
@@ -567,20 +608,24 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard = [], initialStatus 
                 </article>
               ))}
               {!leaderboardQuery.isLoading && !sortedLeaderboard.length ? (
-                <article className="empty-state-card">
-                  <strong>No ranked results yet</strong>
-                  <p className="muted">
-                    The arena leaderboard is still empty on this deployment. Join ranked play or complete a bot match to seed the first visible results.
-                  </p>
-                  <div className="button-row">
-                    <button className="primary-button" onClick={() => void openSocket("ranked")} type="button">
-                      Start ranked play
-                    </button>
-                    <Link className="secondary-button" href="/account">
-                      Review account options
-                    </Link>
-                  </div>
-                </article>
+                leaderboardFailed ? null : (
+                  <article className="empty-state-card">
+                    <strong>No ranked results yet</strong>
+                    <p className="muted">
+                      The arena leaderboard is still empty on this deployment.{" "}
+                      {arenaEnabled ? "Join ranked play or complete a bot match to seed the first visible results." : null}
+                      {availability === "off" ? "No result can be added while the arena is offline." : null}
+                    </p>
+                    <div className="button-row">
+                      <button className="primary-button" disabled={!arenaEnabled} onClick={() => void openSocket("ranked")} type="button">
+                        Start ranked play
+                      </button>
+                      <Link className="secondary-button" href="/account">
+                        Review account options
+                      </Link>
+                    </div>
+                  </article>
+                )
               ) : null}
             </div>
           </section>

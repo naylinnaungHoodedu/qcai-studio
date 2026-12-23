@@ -1,6 +1,6 @@
 # Notification channels (Phase 11 design E19)
 
-Names only. No address, phone number or account is recorded here or in any definition. The Platform Owner chooses each channel's address when the channel is created, and that is a cloud write under D-05. **Not set up yet:** no channel exists.
+Names only. No address, phone number or account is recorded here or in any definition. The Platform Owner chooses each channel's address when the channel is created, and that is a cloud write under D-05. **Not set up yet:** none of the three channels below had been created on 2026-12-23. The project then held one e-mail channel for this application, made by hand for the retention alert ([README.md](README.md)).
 
 Routing is set for one maintainer (plan L1792 residual, "alert fatigue with one maintainer"). Only SEV-1 pages. SEV-2 alerts are collected into one daily digest issue, and each SEV-3 alert is a ticket. The severities are the ones in plan 13.8 (`docs/operations/incident-process.md`). Each alert in `infra/monitoring/alerts/` names the channel for its severity, and `python scripts/monitoring_config.py --check` enforces the match.
 

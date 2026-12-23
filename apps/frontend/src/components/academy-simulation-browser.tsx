@@ -148,13 +148,14 @@ export function AcademySubjectBrowser({
   const accentStyle = buildAccentStyle(subject.accentColor);
   const counts = difficultyCounts(subject);
   const firstSimulation = subjectSimulations[0] ?? null;
+  const labCount = subjects.reduce((count, item) => count + item.simulationCount, 0);
 
   return (
     <div className="simulation-browser-shell academy-browser-shell" style={accentStyle}>
       <aside className="simulation-sidebar">
         <div className="simulation-sidebar-card academy-sidebar-card">
           <p className="eyebrow">Simulation modules</p>
-          <h2>Browse all eighteen labs</h2>
+          <h2>Browse all {labCount} academy labs</h2>
           <p>
             Each subject now has its own accent, its own launch cards, and its own set of dedicated
             simulation studios.

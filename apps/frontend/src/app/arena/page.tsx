@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Metadata } from "next";
 
 import { ArenaPanel } from "@/components/arena-panel";
@@ -9,27 +11,26 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
   title: "AI & Quantum Arena",
   description:
-    "Private competitive practice space for real-time QC+AI challenge rounds, leaderboards, and adaptive play.",
+    "The leaderboard of the QC+AI arena. A match can start only while the arena is switched on.",
   path: "/arena",
   index: false,
 });
 
-export default async function ArenaPage() {
-  const browserApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || getApiBaseUrl();
+// The page's two reads for one visit, with an id and the time, so that the panel can tell them from an earlier visit's.
+async function readArena() {
   const [leaderboardResult, statusResult] = await Promise.allSettled([
     fetchArenaLeaderboard(),
     fetchArenaStatus(),
   ]);
-  const initialLeaderboard: ArenaLeaderboardEntry[] =
-    leaderboardResult.status === "fulfilled" ? leaderboardResult.value : [];
+  // null, not an empty list: a failed read does not show that the leaderboard is empty.
+  const initialLeaderboard: ArenaLeaderboardEntry[] | null =
+    leaderboardResult.status === "fulfilled" ? leaderboardResult.value : null;
   const initialStatus: ArenaStatus | null =
     statusResult.status === "fulfilled" ? statusResult.value : null;
+  return { initialLeaderboard, initialStatus, pageRead: { id: randomUUID(), at: Date.now() } };
+}
 
-  return (
-    <ArenaPanel
-      apiBaseUrl={browserApiBaseUrl}
-      initialLeaderboard={initialLeaderboard}
-      initialStatus={initialStatus}
-    />
-  );
+export default async function ArenaPage() {
+  const browserApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || getApiBaseUrl();
+  return <ArenaPanel apiBaseUrl={browserApiBaseUrl} {...await readArena()} />;
 }

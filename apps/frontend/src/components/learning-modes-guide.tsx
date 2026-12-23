@@ -15,7 +15,8 @@ export function LearningModesGuide() {
         <h2 id="learning-modes-heading">Learn, practice, play, build — and when to use each</h2>
         <p>
           The platform gives you four ways to engage with the same material. They are meant to be used
-          in this order, but you can jump between them whenever you like.
+          in this order, but you can jump between them whenever you like. The arena is offline for now; the
+          other three are open.
         </p>
       </div>
       <ol className="learning-modes-grid">

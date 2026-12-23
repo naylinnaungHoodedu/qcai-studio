@@ -34,7 +34,8 @@ def _require_asset_access(
     qcai_session_token: str | None = Cookie(default=None, alias=AUTH_SESSION_COOKIE_NAME),
     qcai_guest_token: str | None = Cookie(default=None, alias=GUEST_TOKEN_COOKIE),
     settings: Settings = Depends(get_settings),
-    db: Session = Depends(get_db),
+    # Closed when the route returns, before the file is sent: a download never holds a database connection (LIVE-01).
+    db: Session = Depends(get_db, scope="function"),
 ) -> AuthUser:
     if not authorization and not x_demo_user and not x_demo_role and not qcai_session_token and not qcai_guest_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required for source assets.")

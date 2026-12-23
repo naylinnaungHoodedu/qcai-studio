@@ -172,9 +172,11 @@ def test_npm_sbom_fails_on_a_wrong_version(tmp_path):
         f"npm: wrong version: react 19.2.3 is no version {NPM_LOCK} locks (19.2.4)",
         f"npm: wrong version: react is 19.2.3, {NPM_LOCK} locks 19.2.4"]
     # An optional entry and a dev entry at another version fail too; a CycloneDX group is read as the npm scope.
-    optional = _replace(_npm_components(), "@next/swc-linux-x64-gnu", version="16.4.2")
+    swc = "@next/swc-linux-x64-gnu"
+    locked = next(component["version"] for component in _npm_components() if component["name"] == swc)
+    optional = _replace(_npm_components(), swc, version="16.4.2")
     assert _problems(tmp_path, "npm", _bom(optional, "1.5")) == [
-        f"npm: wrong version: @next/swc-linux-x64-gnu 16.4.2 is no version {NPM_LOCK} locks (16.4.3)"]
+        f"npm: wrong version: {swc} 16.4.2 is no version {NPM_LOCK} locks ({locked})"]
     dev = _replace(_npm_components(), "typescript", version="5.9.2")
     assert _problems(tmp_path, "npm", _bom(dev, "1.5")) == [
         f"npm: wrong version: typescript 5.9.2 is no version {NPM_LOCK} locks (5.9.3)"]

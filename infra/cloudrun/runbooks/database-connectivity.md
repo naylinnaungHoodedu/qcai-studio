@@ -14,7 +14,7 @@ SEV-2, to the daily digest (`sev2-daily-digest`); a sustained outage is `service
 ## First 15 minutes
 
 1. Check the Cloud SQL instance state and the connector (read-only). Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
-2. Read `db-dead-connections` (DI-21) for dead pool connections.
+2. Read `db-dead-connections` (DI-21) for dead pool connections, and search for `db.session.dead_connection`: sessions whose connection died while they were open.
 
 ## Mitigate
 

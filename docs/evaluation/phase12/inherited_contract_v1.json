@@ -415,11 +415,17 @@
     "v3_queue_shadow"
   ],
   "traced_originals": {
+    "apps/frontend/tests/accessibility.integration.test.ts": {
+      "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
+    },
     "evaluation/tests/test_evaluation_runner.py": {
       "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "a7e31c9606a38efed2b663c36fe5abd1df480665858a8b157ae1c9f3cfbbd69d"
     },
     "test_baseline_refresh.py": {
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5"
+    },
+    "test_check_sbom.py": {
+      "test_npm_sbom_fails_on_a_wrong_version": "6ad4872ce5cdb852f7f75b297081c0f1f296bd861bb1f144fcbbfa989bb1f7e5"
     },
     "test_claude_tutor.py": {
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
