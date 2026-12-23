@@ -6,7 +6,8 @@ the marker is gone while the class chain, the frames, the SQLSTATE and the name 
 
 - a record's traceback, for every kind of exception and every formatter in use (the JSON lines, uvicorn's own and the
   standard one, which alembic and any library handler use);
-- a message or a field that carries an exception or its text (asyncio, Starlette through uvicorn, captured warnings);
+- a message or a field that carries an exception or its text (asyncio, Starlette through uvicorn, captured warnings), in
+  a container or as a key too;
 - a record's stack, an error inside a handler, and an error inside the formatting itself;
 - real processes: the API under uvicorn (a request, a thread, a task, a finaliser, a warning, start-up, shutdown, the
   end of the process), a refused setting, package and secret, a job that logs its failure, a job that does not catch it,
@@ -15,13 +16,18 @@ the marker is gone while the class chain, the frames, the SQLSTATE and the name 
 A secret inside a dropped text still tells its owner, so the model gateway's stop on a secret in the logs keeps working.
 
 One text is printed on purpose: the reason of a refused start-up, which the application's own code writes (P2-12-D-52).
+It names a place in a refused file and never what stands there: the marker is put into every place of each file.
 """
 
 from __future__ import annotations
 
 import ast
 import asyncio
-from collections.abc import Mapping
+from collections import ChainMap, Counter, OrderedDict, defaultdict, deque, namedtuple
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
+import copy
+import dataclasses
 import gc
 import importlib.metadata
 import io
@@ -36,7 +42,8 @@ import sys
 import textwrap
 import threading
 import traceback
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
+from typing import Any
 import warnings
 
 import pg8000.dbapi
@@ -46,15 +53,27 @@ from pydantic import BaseModel, create_model, field_validator, model_validator
 from sqlalchemy import exc as sa_exc, text
 from uvicorn.logging import DefaultFormatter
 
-from app.core import exception_text, log_redaction
+from app.core import exception_text, log_redaction, media_store, withdrawals
 from app.core.claude_tutor_settings import ClaudeTutorSettings
 from app.core.config import Settings, get_settings
-from app.core.config_package import DEFAULT_PACKAGE_PATH, ConfigPackageError, canonical_sha256, load_config_package
+from app.core.config_package import (
+    DEFAULT_PACKAGE_PATH, ConfigPackageError, canonical_sha256, load_config_package, misconception_library_sha256, parse_config_package,
+)
 from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry
 from app.core.db import SessionLocal
 from app.core.exception_text import WITHHELD, SettingRefused, describe_exception, format_exception, format_stack, message_text
-from app.core.media_store import MediaStore
+from app.core.manifest_v2 import compute_corpus_version
+from app.core.media_store import MediaStore, object_path
+from app.core.source_assets import source_asset_id
 from app.core.structured_logging import FIELDS, JsonLineFormatter, JsonLineHandler
+from app.gateway.package_check import check_gateway_package
+from app.services.ehmf import library
+from app.services.ehmf.package_check import check_ehmf_package
+from app.services.ranking.package_check import check_ranking_package
+from app.services.spans import SpanBuildError, check_library_versions
+from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
+from app.services.v1_checks.package_check import check_v1_package
+from app.services.v3.package_check import check_v3_package
 
 API_ROOT = Path(__file__).resolve().parents[1]
 APP_ROOT = API_ROOT / "app"
@@ -507,15 +526,85 @@ class _Defaults(Mapping):
         return 1
 
 
-def test_an_exception_inside_a_container_is_named_by_class_and_other_values_stay_as_they_are():
-    error = _caught(_raise_key)
-    assert _message(_outputs(lambda logger: logger.warning("failed: %s %s", [1, (error,)], {"a": {error}}))) == (
-        "failed: [1, ('KeyError',)] {'a': {'KeyError'}}")
-    outputs = _outputs(lambda logger: logger.error("Job failed", extra={FIELDS: {"list": [error], "set": {error}}}))
-    _message(outputs)
-    assert (json.loads(outputs[-1])["list"], json.loads(outputs[-1])["set"]) == (["KeyError"], "{'KeyError'}")
-    values = [1, (2, {"a": 3})]
-    assert log_redaction.by_class(values) is values
+_Pair = namedtuple("_Pair", "left right")
+_SAME = log_redaction.NAME_WITHHELD
+# A container of one or two exceptions, and what is logged of it.
+HELD = {
+    "list-in-tuple": (lambda one, two: ([1, one], two), ([1, "KeyError"], "KeyError")),
+    "named-tuple": (lambda one, two: _Pair(1, one), (1, "KeyError")),
+    "deque": (lambda one, two: deque([one]), deque(["KeyError"])),
+    # Two exceptions of one class would be one element of a set.
+    "set": (lambda one, two: {one, two}, ["KeyError", "KeyError"]),
+    "frozenset": (lambda one, two: frozenset([one]), ["KeyError"]),
+    "values": (lambda one, two: {"a": one}.values(), ["KeyError"]),
+    "keys": (lambda one, two: {one: 1}.keys(), ["KeyError"]),
+    "items": (lambda one, two: {one: two}.items(), [("KeyError", "KeyError")]),
+    "value": (lambda one, two: {"a": one, "b": 2}, {"a": "KeyError", "b": 2}),
+    "key": (lambda one, two: {one: 1, "b": 2}, {"KeyError": 1, "b": 2}),
+    "key-and-value": (lambda one, two: {"a": [{one: {two}}]}, {"a": [{"KeyError": ["KeyError"]}]}),
+    "key-in-tuple": (lambda one, two: {(1, one): 2}, {"(1, 'KeyError')": 2}),
+    "ordered-dict": (lambda one, two: OrderedDict([(one, 1)]), {"KeyError": 1}),
+    "default-dict": (lambda one, two: defaultdict(int, {one: 1}), {"KeyError": 1}),
+    "counter": (lambda one, two: Counter([one]), {"KeyError": 1}),
+    "chain-map": (lambda one, two: ChainMap({one: 1}), {"KeyError": 1}),
+    "mapping-proxy": (lambda one, two: MappingProxyType({one: 1}), {"KeyError": 1}),
+    # Two keys that read the same: neither value takes the place of the other, and the rest stays.
+    "two-keys": (lambda one, two: {one: 1, two: 2, "c": 3}, {"KeyError": _SAME, "c": 3}),
+    "key-and-its-name": (lambda one, two: {"KeyError": 1, one: 2}, {"KeyError": _SAME}),
+}
+
+
+@pytest.fixture
+def told(monkeypatch) -> list[str]:
+    """The owner of SECRET, once for each text of a dropped exception that held it."""
+    owners: list[str] = []
+    monkeypatch.setattr(log_redaction, "_secrets", {SECRET})
+    monkeypatch.setattr(log_redaction, "_owners", {SECRET: "fixture"})
+    monkeypatch.setattr(log_redaction, "_listeners", {"fixture": [owners.append]})
+    return owners
+
+
+def _fields(fields: dict) -> dict:
+    """What one JSON line holds of a record's fields, next to its own keys."""
+    line = JsonLineFormatter().format(logging.makeLogRecord({"name": "qcai.test", "levelno": logging.ERROR, "msg": "Job failed", FIELDS: fields}))
+    assert MARKER not in line and SECRET not in line
+    entry = json.loads(line)
+    assert (entry.pop("severity"), entry.pop("message"), entry.pop("logger")) == ("ERROR", "Job failed", "qcai.test")
+    assert entry.pop("time") and entry.pop("versions")
+    return entry
+
+
+@pytest.mark.parametrize(("hold", "shown"), HELD.values(), ids=HELD)
+def test_an_exception_in_a_container_or_as_a_key_is_named_by_class_and_tells_its_owner(hold, shown, told):
+    value = hold(KeyError(f"{MARKER} {SECRET}"), KeyError(f"{SECRET} {MARKER}"))
+    held = repr(value).count(SECRET)
+    assert held in (1, 2)
+
+    outputs = _outputs(lambda logger: logger.warning("failed: %s", value))
+    assert _message(outputs) == f"failed: {shown}" and told == ["fixture"] * held
+    told.clear()
+    outputs = _outputs(lambda logger: logger.warning("failed: %(value)r", {"value": value}))
+    assert _message(outputs) == f"failed: {shown!r}" and told == ["fixture"] * held
+    told.clear()
+    assert _fields({"event": "fixture", "held": value}) == {"event": "fixture", "held": json.loads(json.dumps(shown, default=str))}
+    assert told == ["fixture"] * held
+
+
+def test_an_exception_as_the_name_of_a_field_is_named_by_class_and_never_replaces_another_field(told):
+    one, two = KeyError(f"{MARKER} {SECRET}"), KeyError(MARKER)
+    assert _fields({one: 1, "event": "fixture"}) == {"KeyError": 1, "event": "fixture"} and told == ["fixture"]
+    assert _fields({(1, one): 1}) == {"(1, 'KeyError')": 1} and told == ["fixture"] * 2
+    # Two names that read the same, as two exceptions or a text and an exception, in either order.
+    assert _fields({one: 1, two: 2, "event": "fixture"}) == {"KeyError": _SAME, "event": "fixture"} and told == ["fixture"] * 3
+    assert _fields({"KeyError": 1, one: 2}) == _fields({one: 2, "KeyError": 1}) == {"KeyError": _SAME} and told == ["fixture"] * 5
+    assert _fields({2: 1, "2": 2}) == {"2": _SAME}
+    # The entry's own names stay its own, and without an exception a field is what it was.
+    assert _fields({"message": MARKER, "severity": one, "a": {"b": [1]}, 2: None}) == {"a": {"b": [1]}, "2": None}
+
+
+def test_a_value_without_an_exception_stays_as_it_is():
+    for value in ([1, (2, {"a": 3})], {1: {"a"}}, OrderedDict(a=1), deque([1]), MappingProxyType({}), "KeyError", KeyError, None):
+        assert log_redaction.by_class(value) is value
     assert _message(_outputs(lambda logger: logger.warning("%(a)s %(b)s", _Defaults()))) == "1 default"
 
 
@@ -794,32 +883,39 @@ def test_a_refused_start_up_prints_the_reasons_of_our_own_rules_only(capsys, mon
     assert _refused(capsys, (ConfigPackageError,), lambda: fail(Unreadable())) == []
 
 
-def test_the_reason_of_a_refused_file_holds_neither_its_path_nor_its_content(capsys, tmp_path, monkeypatch):
-    """A path is a value that somebody set, perhaps a secret in the wrong setting, and a wrong path can name any file."""
-    def package(content: str | None, *, sidecar: str | None = None, governed: bool = True) -> str:
+def test_the_reason_of_a_refused_file_names_the_kind_and_the_place_of_its_error(capsys, tmp_path, monkeypatch):
+    """Not the path: that is a value which somebody set, perhaps a secret in the wrong setting, and it can name any file.
+    So not what the file holds either."""
+    def package(content: str | bytes | None, *, sidecar: str | None = None, governed: bool = True) -> str:
         path = tmp_path / MARKER / "package.json"
         path.parent.mkdir(exist_ok=True)
         for file, text in ((path, content), (path.with_name("package.json.sha256"), sidecar)):
             file.unlink(missing_ok=True)
             if text is not None:
-                file.write_text(text, encoding="utf-8")
+                file.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
         (line,) = _refused(capsys, (ConfigPackageError,), lambda: load_config_package(path, governed=governed))
         return line.removeprefix("Start-up refused: ConfigPackageError: ")
 
     given = "at the given path (the API's is CONFIG_PACKAGE_PATH)"
     assert package(None) == f"Could not load the configuration package {given}: FileNotFoundError"
-    assert package(f'{{"{MARKER}') == f"Could not load the configuration package {given}: Unterminated string starting at: line 1 column 2 (char 1)"
+    assert package(f'{{"{MARKER}') == f"Could not load the configuration package {given}: no JSON at line 1, column 2"
+    assert package(b'{"\xff') == f"Could not load the configuration package {given}: no UTF-8 text at byte 2"
     broken = json.dumps({"package_version": "11.0.0", MARKER: MARKER})
     assert MARKER not in package(broken) and package(broken).startswith("Configuration package: ")
     whole = DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8")
     shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / MARKER / "schemas")
     computed = canonical_sha256(json.loads(whole))
-    for sidecar, shown in ((None, "None"), (f"api_token {MARKER}", "a text that is no sha256"), ("0" * 64, "0" * 64)):
-        assert package(whole, sidecar=sidecar) == f"Configuration package {given} does not match its recorded sha256 (recorded {shown}, computed {computed})."
-    # One of the application's own files is named.
-    missing = DEFAULT_PACKAGE_PATH.with_name("v0.json")
-    assert _refused(capsys, (ConfigPackageError,), lambda: load_config_package(missing, governed=True)) == [
-        "Start-up refused: ConfigPackageError: Could not load the configuration package v0.json: FileNotFoundError"]
+    for sidecar, none in ((None, "none is recorded beside it; "), (f"api_token {MARKER}", ""), ("0" * 64, "")):
+        assert package(whole, sidecar=sidecar) == f"Configuration package {given} does not match its recorded sha256 ({none}computed {computed})."
+    # Python's text for a wrong pattern repeats a part of it.
+    pattern = json.loads(whole)
+    for wrong, place in ((f"(?P<{MARKER}>x)", " (position 4)"), (f"{MARKER}(", f" (position {len(MARKER)})")):
+        pattern["tutor_pipeline"]["idempotency"]["key_pattern"] = wrong
+        assert package(json.dumps(pattern)) == f"Configuration package: tutor_pipeline.idempotency.key_pattern is no regular expression{place}"
+    # In the application's own folder only a name of the form that its packages have is repeated.
+    for name, shown in (("v0.json", "v0.json"), (f"{MARKER}.json", given), (f"v11.{MARKER}.json", given), ("v11.json.bak", given), ("v1111.json", given)):
+        assert _refused(capsys, (ConfigPackageError,), lambda: load_config_package(DEFAULT_PACKAGE_PATH.with_name(name), governed=True)) == [
+            f"Start-up refused: ConfigPackageError: Could not load the configuration package {shown}: FileNotFoundError"]
 
     manifest = tmp_path / f"{MARKER}.json"
     settings = Settings(_env_file=None, corpus_manifest_path=str(manifest), enforce_corpus_governance=True)
@@ -829,7 +925,7 @@ def test_the_reason_of_a_refused_file_holds_neither_its_path_nor_its_content(cap
         (line,) = _refused(capsys, (CorpusGovernanceError,), lambda: CorpusRegistry(settings))
         return line.removeprefix("Start-up refused: CorpusGovernanceError: ")
 
-    assert corpus(f'{{"{MARKER}') == "Could not load corpus manifest: Unterminated string starting at: line 1 column 2 (char 1)"
+    assert corpus(f'{{"{MARKER}') == "Could not load corpus manifest: no JSON at line 1, column 2"
     assert corpus(json.dumps({"schema_version": "1.0", "items": [{"id": MARKER}]})) == "Corpus manifest item 0 is incomplete."
     shipped = json.loads((REPO_ROOT / "corpus" / "public" / "manifest.json").read_text(encoding="utf-8"))
     for recorded, shown in ((None, "None"), (MARKER, "of another form"), ([MARKER], "of another form"), ("corpus-0123456789abcdef",) * 2):
@@ -840,6 +936,258 @@ def test_the_reason_of_a_refused_file_holds_neither_its_path_nor_its_content(cap
     monkeypatch.setattr(Path, "read_text", lambda *_, **__: _raise(PermissionError(13, "Permission denied", str(manifest))))
     assert _refused(capsys, (CorpusGovernanceError,), lambda: CorpusRegistry(settings)) == [
         "Start-up refused: CorpusGovernanceError: Could not load corpus manifest: PermissionError"]
+
+
+# --- What a refused file holds, in every place of it ---
+
+
+def _holders(raw: Any) -> dict[tuple, list[tuple[Any, Any]]]:
+    """Every place in a JSON value, as what holds it and its key or position there. The items of a list are one kind."""
+    kinds: dict[tuple, list[tuple[Any, Any]]] = {}
+
+    def walk(holder: Any, kind: tuple) -> None:
+        if isinstance(holder, (dict, list)):
+            for key, item in list(holder.items() if isinstance(holder, dict) else enumerate(holder)):
+                here = (*kind, key if isinstance(holder, dict) else "*")
+                kinds.setdefault(here, []).append((holder, key))
+                walk(item, here)
+
+    walk(raw, ())
+    return kinds
+
+
+def _like(value: str, mark: str) -> str:
+    if value.isupper():
+        return mark.upper().replace("-", "_")
+    start = next((start for start in ("sha256:", "schemas/") if value.startswith(start)), "")
+    return start + mark + ("/x.md" if value.endswith(".md") else "")
+
+
+def _marked(raw: Any, refusals: Callable[[Any], list[str]]) -> Any:
+    """raw with the marker in every text that its reader takes as it comes, all at once."""
+    raw = copy.deepcopy(raw)
+    for number, places in enumerate(_holders(raw).values()):
+        texts = [(holder, key, holder[key]) for holder, key in places if isinstance(holder[key], str)]
+        for index, (holder, key, value) in enumerate(texts):
+            holder[key] = _like(value, f"{MARKER}-{number}-{index}")
+        if texts and refusals(raw):
+            for holder, key, value in texts:
+                holder[key] = value
+    return raw
+
+
+def _with_one_fault(raw: Any) -> Iterator[Any]:
+    """raw with one fault at a time, at one place of each kind: the marker, an object of it or another number stands there,
+    a key is the marker, a list has an item more, twice or less. It is raw itself that changes, and it is put back."""
+    renamed = set()
+    for kind, ((holder, key), *_) in _holders(raw).items():
+        before = holder.copy()
+        faults = [MARKER, {MARKER: MARKER}] if isinstance(before[key], (str, dict, list)) else [MARKER]
+        if type(before[key]) in (int, float):
+            faults += [-1, 8 * before[key], 10**9]
+        elif isinstance(before[key], list):
+            faults.append([*before[key], MARKER])
+        if isinstance(holder, list):
+            contents = [*([*before[:key], fault, *before[key + 1:]] for fault in faults), [*before, before[key]], [*before[:key], *before[key + 1:]]]
+        else:
+            contents = [{**before, key: fault} for fault in faults]
+            if kind[:-1] not in renamed:
+                renamed.add(kind[:-1])
+                contents.append({MARKER if name == key else name: value for name, value in before.items()})
+        for content in [*contents, before]:
+            holder.clear()
+            holder.update(content) if isinstance(holder, dict) else holder.extend(content)
+            if content is not before:
+                yield raw
+
+
+def _repeats(text: str) -> bool:
+    return MARKER in text.lower().replace("_", "-")
+
+
+def _read_package(raw: Any) -> list[str]:
+    with suppress(KeyError, TypeError):
+        library = raw["v1"]["v1_8"]["library"]
+        if "entries" in library:  # up to package v5 the library is a part of the package, with its own sha256
+            library["sha256"] = misconception_library_sha256(library)
+    try:
+        parse_config_package(raw, path=DEFAULT_PACKAGE_PATH, sha256="0" * 64, hash_verified=True)
+    except ConfigPackageError as error:
+        return [str(error)]
+    except (KeyError, TypeError):  # start-up prints no text of these classes
+        return [""]
+    return []
+
+
+def _package_with_its_own_names(name: str) -> dict[str, Any]:
+    """A shipped package with the marker in its texts, and in the names of a provider, a generator, a plan and a value of its own."""
+    raw = _marked(json.loads(DEFAULT_PACKAGE_PATH.with_name(name).read_text(encoding="utf-8")), _read_package)
+    for decision, state in (("D-12", "decided"), ("D-07", "decided"), ("Q-09", "answered"), ("Q-15", "reviewed")):
+        raw["owner_decisions"][decision]["state"] = state
+    raw["gateway"]["registries"]["development"].insert(0, {
+        "adapter_id": f"{MARKER}-adapter", "family": MARKER, "provider": f"{MARKER}-provider", "model_id": MARKER, "model_version": "2026-11-21",
+        "capabilities": ["verify"], "caps": {"max_tokens": 256, "timeout_ms": 500, "max_retries": 1}, "cost_units_per_call": 1,
+        "endpoint": f"https://{MARKER}.invalid/v1", "auth_header": "x-api-key", "secret_ref": MARKER.upper().replace("-", "_")})
+    fake = next(member for member in raw["gateway"]["registries"]["development"] if member["provider"] == "fake")
+    raw["gateway"]["registries"]["development"].append({**copy.deepcopy(fake), "adapter_id": f"{MARKER}-fake"})
+    for windows, units in (("provider_daily_units", 0), ("provider_calls_per_minute", 60)):
+        if windows in raw["gateway"]["budgets"]:
+            raw["gateway"]["budgets"][windows]["development"][f"{MARKER}-provider"] = units
+    raw["v2"]["generator_families"][MARKER] = f"{MARKER}-family"
+    if name == "v5.json":  # its library is a part of it, and empty
+        raw["v1"]["v1_8"]["library"]["entries"] = [{"id": f"{MARKER}-{number}", "terms": [MARKER, f"{MARKER}-2"]} for number in (1, 2)]
+    pedagogical = raw["tutor_pipeline"]["pedagogical"]
+    pedagogical["presentation_plans"], pedagogical["default_plan"] = [*pedagogical["presentation_plans"], MARKER], MARKER
+    if "operations" in raw:
+        entry = raw["operations"]["slo"]["entries"][0]
+        raw[MARKER], entry["reuses"] = {"value": copy.deepcopy(entry["objective"]["target"])}, f"{MARKER}.value"
+    return raw
+
+
+@pytest.mark.parametrize("name", ["v5.json", DEFAULT_PACKAGE_PATH.name])
+def test_no_refusal_of_a_package_repeats_what_the_package_holds(name):
+    """The reader's own refusals. A refused package can be any JSON file."""
+    raw = _package_with_its_own_names(name)
+    assert _read_package(raw) == [] and json.dumps(raw).count(MARKER) > 200
+    reasons = {reason for faulty in _with_one_fault(raw) for reason in _read_package(faulty)}
+    assert len(reasons) > 300
+    assert [reason for reason in sorted(reasons) if _repeats(reason)] == []
+
+
+def _with_another_text(value: Any) -> Iterator[Any]:
+    """Copies of a part of a loaded package, each with the marker in one text of it. Of a list only the first and the last item change."""
+    if isinstance(value, str):
+        yield MARKER
+    elif dataclasses.is_dataclass(value):
+        for field in dataclasses.fields(value):
+            yield from (dataclasses.replace(value, **{field.name: other}) for other in _with_another_text(getattr(value, field.name)))
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from ({**value, key: other} for other in _with_another_text(item))
+    elif isinstance(value, (list, tuple)):
+        for index in sorted({0, len(value) - 1}) if value else ():
+            yield from (type(value)([*value[:index], other, *value[index + 1:]]) for other in _with_another_text(value[index]))
+
+
+def test_no_check_of_a_loaded_package_repeats_what_the_package_holds():
+    """The start-up checks after the reader, on a package with the marker in all of its texts at once and in one at a time."""
+    raw = _package_with_its_own_names(DEFAULT_PACKAGE_PATH.name)
+    package = parse_config_package(raw, path=DEFAULT_PACKAGE_PATH, sha256="0" * 64, hash_verified=True)
+    checks = (check_tutor_pipeline_package, check_gateway_package, check_v1_package, check_v3_package, check_ehmf_package, check_ranking_package)
+    problems = {problem for check in checks for problem in check(package, structural=False)}
+    with pytest.raises(SpanBuildError) as refused:
+        check_library_versions(package, force=True)
+    assert len(problems) > 20
+    parts = [{name: other} for name in ("tutor_pipeline", "gateway", "v2", "tools", "v1", "v3", "ehmf", "ranking")
+             for other in _with_another_text(getattr(package, name))]
+    parts += [{"raw": {**package.raw, name: other}} for name in ("tutor_pipeline", "v1", "ehmf") for other in _with_another_text(package.raw[name])]
+    for part in parts:
+        with suppress(ArithmeticError):  # a quantile that is no number, which the reader refuses
+            marked = dataclasses.replace(package, **part)
+            problems |= {problem for check in checks for problem in check(marked, structural=False)}
+    assert len(problems) > 60
+    assert [reason for reason in sorted({str(refused.value), *problems}) if _repeats(reason)] == []
+
+
+def _manifest(tmp_path: Path, raw: Any) -> Path:
+    path = tmp_path / "manifest.json"
+    path.write_text(raw if isinstance(raw, str) else json.dumps(raw), encoding="utf-8")
+    return path
+
+
+SHIPPED_MANIFEST = REPO_ROOT / "corpus" / "public" / "manifest.json"
+
+
+def _manifest_naming(kind: str, name: str) -> dict[str, Any]:
+    """The shipped manifest with another file as its first item, the only approved one. The file's name makes the id."""
+    raw = json.loads(SHIPPED_MANIFEST.read_text(encoding="utf-8"))
+    items = sorted(raw["items"], key=lambda item: item["kind"] != kind)
+    for item in items:
+        item["public_service"] = item is items[0]
+    items[0].update(id=source_asset_id(name, kind), asset_filenames=[name])
+    return {**raw, "items": items, "corpus_version": compute_corpus_version(items)}
+
+
+def test_no_refusal_of_a_course_file_repeats_what_the_file_holds(tmp_path):
+    """The manifest in both of its forms, the withdrawals list and the misconception library."""
+    settings = Settings(_env_file=None, corpus_manifest_path=str(tmp_path / "manifest.json"), enforce_corpus_governance=True)
+
+    def manifest(raw: Any) -> list[str]:
+        _manifest(tmp_path, raw)
+        try:
+            CorpusRegistry(settings)
+        except CorpusGovernanceError as error:
+            return [str(error)]
+        except (AttributeError, KeyError, TypeError):  # start-up prints no text of these classes
+            return [""]
+        return []
+
+    reasons = set()
+    for version in ("1.0", "2.0"):
+        raw = _marked({**_manifest_naming("video", f"{MARKER}.mp4"), "schema_version": version}, manifest)
+        assert manifest(raw) == []
+        reasons |= {reason for faulty in _with_one_fault(raw) for reason in manifest(faulty)}
+    assert len(reasons) > 15
+
+    def withdrawn(raw: Any) -> list[str]:
+        try:
+            withdrawals.load_withdrawals_file(_manifest(tmp_path, raw))
+        except withdrawals.WithdrawalsError as error:
+            return [str(error)]
+        return []
+
+    entry = {"item_id": MARKER, "sha256": "0" * 64, "basis": "D-1", "withdrawn_on": "2026-01-01"}
+    raw = {"schema_version": "1.0", "withdrawals": [entry, {**entry, "item_id": f"{MARKER}-2", "sha256": "1" * 64}]}
+    assert withdrawn(raw) == []
+    listed = {*withdrawn(f'{{"{MARKER}'), *withdrawn(f'{{"{MARKER}": 1, "{MARKER}": 2}}')}  # no JSON, and a key twice
+    listed |= {reason for faulty in _with_one_fault(raw) for reason in withdrawn(faulty)}
+    assert len(listed) > 8
+
+    entries = [{"id": f"mc-{MARKER}-{number}", "editor": "content_owner", "terms": [MARKER, f"{MARKER}-2"], "paraphrase": MARKER,
+                "span_ids": [f"span-{str(number) * 64}"], "edited": "2026-01-01"} for number in (1, 2)]
+    raw = {"library": library.LIBRARY_NAME, "schema": library.LIBRARY_SCHEMA, "editors": library.EDITORS, "version": MARKER, "status": MARKER,
+           "synthetic": False, "entries": entries}
+    store = SimpleNamespace(span_registry=SimpleNamespace(get=lambda span_id: None))
+    held = {problem for faulty in _with_one_fault(raw) for problem in library.library_problems(faulty, store=store, shipped=True)}
+    for path in (tmp_path / f"{MARKER}.json", _manifest(tmp_path, f'{{"{MARKER}'), _manifest(tmp_path, raw)):
+        held |= set(library.read_library_file(path, expected_sha256=MARKER, shipped=False, store=store)[1])
+    assert len(held) > 10 and not any("span-1" in reason for reason in held)
+    assert [reason for reason in sorted(reasons | listed | held) if _repeats(reason)] == []
+
+
+def test_an_item_that_the_application_does_not_name_itself_is_refused_by_its_place(tmp_path, monkeypatch):
+    """An item's id is made of its file's name, which a manifest can set to any text."""
+    from app import main
+
+    monkeypatch.setattr(main, "STARTUP_DRIFT", main.STARTUP_DRIFT)  # restored after the test
+    monkeypatch.setattr(main, "MEDIA_REPORT", main.MEDIA_REPORT)
+    monkeypatch.setattr(main, "set_log_versions", lambda versions: None)
+    monkeypatch.setattr(media_store, "_STORES", {})
+    shipped = json.loads(SHIPPED_MANIFEST.read_text(encoding="utf-8"))["items"]
+
+    def refused(kind: str, name: str, **settings) -> str:
+        raw = _manifest_naming(kind, name)
+        # Neither of the two files has the size that the manifest gives.
+        for path in (tmp_path / name, object_path(tmp_path, raw["items"][0]["sha256"])):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+        monkeypatch.setattr(main, "settings", Settings(
+            _env_file=None, environment="production", enforce_corpus_governance=True, corpus_manifest_path=str(_manifest(tmp_path, raw)),
+            source_assets_root=str(tmp_path), source_media_root=str(tmp_path), **settings))
+        with pytest.raises(CorpusGovernanceError) as refusal:
+            main._check_corpus_before_any_table()
+        return str(refusal.value)
+
+    (video,), own_id = next((item["asset_filenames"], item["id"]) for item in shipped if item["kind"] == "video")
+    for name, shown in ((f"{MARKER}.mp4", "item 0"), (video, own_id)):
+        assert refused("video", name, manifest_drift_check="fast") == f"manifest drift: {shown}: size differs"
+        assert refused("video", name, asset_source="mount") == f"media object size differs: {shown}"
+    recall = refused("document", f"{MARKER}.docx", manifest_drift_check="off")
+    assert recall.startswith("recall stop ") and "1 document item(s) would be indexed under the p1-floor gate, for example item 0; " in recall
+    assert refused("document", f"{MARKER}.docx", asset_source="mount") == (
+        "ASSET_SOURCE=mount serves approved videos only; an approved document cannot be served from the media store: item 0")
+    monkeypatch.setattr(media_store, "object_path", lambda root, sha256: root.parent)  # what a link in the store could do
+    assert refused("video", f"{MARKER}.mp4", asset_source="mount") == "media object path leaves SOURCE_MEDIA_ROOT: item 0"
 
 
 def test_the_exceptions_inside_a_validation_error_are_bounded():
@@ -979,12 +1327,27 @@ def test_no_exception_text_leaves_an_api_process_that_cannot_start(fresh_databas
 
 def test_a_refused_package_or_secret_prints_its_reason_and_the_traceback_has_none(tmp_path):
     path = tmp_path / DEFAULT_PACKAGE_PATH.name
-    raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
-    raw["gateway"]["embeddings"].update(model_id=MARKER, model_version="latest")
     shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
-    path.write_text(json.dumps(raw), encoding="utf-8")
-    path.with_name(f"{path.name}.sha256").write_text(f"{canonical_sha256(raw)}\n", encoding="utf-8")
     serve = ["-m", "uvicorn", "app.main:app", "--port", "0"]
+
+    def write(change: Callable[[Any], None]) -> str:
+        raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
+        change(raw)
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        path.with_name(f"{path.name}.sha256").write_text(f"{canonical_sha256(raw)}\n", encoding="utf-8")
+        return str(path)
+
+    # A name in the application's own folder is somebody's text too, and so is the pattern that Python's own text quotes.
+    for package, reason in (
+        (str(DEFAULT_PACKAGE_PATH.with_name(f"{MARKER}.json")), "Could not load the configuration package at the given path "
+         "(the API's is CONFIG_PACKAGE_PATH): FileNotFoundError"),
+        (write(lambda raw: raw["tutor_pipeline"]["idempotency"].update(key_pattern=f"(?P<{MARKER}>x)")),
+         "Configuration package: tutor_pipeline.idempotency.key_pattern is no regular expression (position 4)"),
+    ):
+        code, output = _run(serve, _environment("sqlite://", CONFIG_PACKAGE_PATH=package))
+        assert code == 3 and re.findall("^Start-up refused: .*$", output, re.MULTILINE) == [f"Start-up refused: ConfigPackageError: {reason}"], output
+
+    write(lambda raw: raw["gateway"]["embeddings"].update(model_id=MARKER, model_version="latest"))
     code, output = _run(serve, _environment("sqlite://", CONFIG_PACKAGE_PATH=str(path)))
     assert code == 3 and output.count("gateway.embeddings is unpinned") == 1, output
     assert re.search("^Start-up refused: ConfigPackageError: Configuration package: gateway.embeddings is unpinned", output, re.MULTILINE), output
@@ -1003,13 +1366,13 @@ def test_refused_course_files_and_a_database_url_without_a_user_print_their_reas
     # The course files are read after the database step, by a check of its own.
     path = tmp_path / DEFAULT_PACKAGE_PATH.name
     raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
-    raw["span_identity"]["parser"]["version"] = "0.0.1"
+    raw["span_identity"]["parser"]["version"] = MARKER
     shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
     path.write_text(json.dumps(raw), encoding="utf-8")
     code, output = _run(["-m", "uvicorn", "app.main:app", "--port", "0"], _environment("sqlite://", CONFIG_PACKAGE_PATH=str(path)))
     assert code == 3 and re.findall("^Start-up refused: .*$", output, re.MULTILINE) == [
         f"Start-up refused: SpanBuildError: Span scheme span-v2 needs its pinned libraries: python-docx {importlib.metadata.version('python-docx')} "
-        "installed, package pins 0.0.1"], output
+        "installed, package pins another version"], output
 
     # Before that, app.core.db refuses its own setting when it is imported, in a job or a migration too.
     environment = _environment(f"postgresql+psycopg://127.0.0.1/{MARKER}", CLOUD_SQL_CONNECTION_NAME="project:region:instance")

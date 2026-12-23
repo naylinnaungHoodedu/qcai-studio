@@ -426,6 +426,8 @@ class ConfigPackage:
 
 
 def _require(condition: bool, message: str) -> None:
+    """A refused start-up prints this text (P2-12-D-52), so it names a place in the file (a field, a position in a list)
+    and the code's own values, never anything that the file holds."""
     if not condition:
         raise ConfigPackageError(f"Configuration package: {message}")
 
@@ -524,7 +526,8 @@ def _parse_tutor_pipeline(raw: Mapping[str, Any], *, schema_version: int = 2) ->
     try:
         compiled_key = re.compile(key_pattern)
     except re.error as exc:
-        raise ConfigPackageError(f"Configuration package: tutor_pipeline.idempotency.key_pattern does not compile: {exc}") from exc
+        place = "" if exc.pos is None else f" (position {exc.pos})"
+        raise ConfigPackageError(f"Configuration package: tutor_pipeline.idempotency.key_pattern is no regular expression{place}") from exc
     _require(
         key_pattern.startswith("^") and key_pattern.endswith("$") and not compiled_key.fullmatch("a" * 257) and not compiled_key.fullmatch(""),
         "tutor_pipeline.idempotency.key_pattern must be anchored and bounded (no empty key, nothing over 256 characters)",
@@ -568,10 +571,10 @@ def _parse_tutor_pipeline(raw: Mapping[str, Any], *, schema_version: int = 2) ->
         # and v5's, ledger-entry-v3, and v6's, ledger-entry-v4, fill every provenance field (plan 7.4). A ledger-entry-v2
         # record written under v4 with MODEL_GATEWAY off keeps the three Phase 5 fields null, as a v1 record under v3 kept
         # v1_3_checker_model_id null.
-        _require(unused == (), f"tutor_pipeline.unused_provenance_fields must be empty in package v{schema_version} (its entry schema, "
-                               f"{ledger.get('entry_schema')}, fills every provenance field)")
-        _require(ledger.get("legacy_entry_schema") == "ledger-entry-v1", "tutor_pipeline.ledger.legacy_entry_schema must be 'ledger-entry-v1'")
         expected = LEDGER_ENTRY_SCHEMAS_V6 if schema_version >= EHMF_SCHEMA_VERSION else LEDGER_ENTRY_SCHEMAS_V4
+        _require(unused == (), f"tutor_pipeline.unused_provenance_fields must be empty in package v{schema_version} (its entry schema, "
+                               f"{expected[-1]}, fills every provenance field)")
+        _require(ledger.get("legacy_entry_schema") == "ledger-entry-v1", "tutor_pipeline.ledger.legacy_entry_schema must be 'ledger-entry-v1'")
         _require(ledger.get("entry_schemas") == list(expected), f"tutor_pipeline.ledger.entry_schemas must be [{', '.join(expected)}]")
     elif schema_version >= 3:
         # ledger.entry_schema is compared with the LedgerEntryV2 contract by package_check, as every rule id is.
@@ -680,15 +683,16 @@ def _parse_library(raw: Any) -> tuple[str, str, tuple[MisconceptionEntryParams, 
     _require(isinstance(entries_raw, list), "v1.v1_8.library.entries must be a list")
     entries = []
     seen: set[str] = set()
-    for entry in entries_raw:
+    for index, entry in enumerate(entries_raw):
+        where = f"v1.v1_8.library.entries[{index}]"
         _require(isinstance(entry, dict), "v1.v1_8.library entries must be objects")
         entry_id = _text(entry, "id")
-        _require(entry_id not in seen, f"v1.v1_8.library entry {entry_id} is listed twice")
+        _require(entry_id not in seen, f"{where} has the id of an earlier entry")
         seen.add(entry_id)
         terms = _strings(entry, "terms")
-        _require(len(terms) >= 2, f"v1.v1_8.library entry {entry_id} needs at least two terms")
+        _require(len(terms) >= 2, f"{where} needs at least two terms")
         _require(list(terms) == sorted(set(terms)) and all(term == term.lower() for term in terms),
-                 f"v1.v1_8.library entry {entry_id} terms must be lowercase, sorted and unique")
+                 f"{where}.terms must be lowercase, sorted and unique")
         entries.append(MisconceptionEntryParams(entry_id=entry_id, terms=terms))
     digest = _hex64(raw, "sha256")
     _require(digest == misconception_library_sha256(raw), "v1.v1_8.library.sha256 does not match the library's canonical sha256")
@@ -778,13 +782,13 @@ def _parse_v1(raw: Mapping[str, Any], *, tutor: TutorPipelineParams, schema_vers
     _require(isinstance(families_raw, list) and len(families_raw) <= V1_FAMILY_LIMIT,
              f"v1.v1_7.version_families must be a list of at most {V1_FAMILY_LIMIT} families")
     families: dict[str, str] = {}
-    for family in families_raw:
+    for index, family in enumerate(families_raw):
         _require(isinstance(family, dict), "v1.v1_7.version_families entries must be objects")
         name = _text(family, "family")
         items = _strings(family, "item_ids")
-        _require(len(set(items)) >= 2, f"v1.v1_7 family {name} needs at least two distinct items")
+        _require(len(set(items)) >= 2, f"v1.v1_7.version_families[{index}] needs at least two distinct items")
         for item in items:
-            _require(item not in families, f"v1.v1_7 item {item} is in two families")
+            _require(item not in families, f"v1.v1_7.version_families[{index}] lists an item that is already in a family")
             families[item] = name
     v1_8 = _mapping(v1, "v1_8")
     if schema_version >= EHMF_SCHEMA_VERSION:
@@ -876,10 +880,10 @@ def _q22_provisional_values(raw: Mapping[str, Any], decisions: Mapping[str, Any]
     values = decisions["Q-22"].get("provisional_values")
     _require(isinstance(values, list) and bool(values) and all(isinstance(value, str) and value for value in values),
              "owner_decisions.Q-22.provisional_values must be a non-empty list of package paths")
-    for path in values:
+    for index, path in enumerate(values):
         node: Any = raw
         for part in path.split("."):
-            _require(isinstance(node, dict) and part in node, f"owner_decisions.Q-22.provisional_values names {path}, which the package does not hold")
+            _require(isinstance(node, dict) and part in node, f"owner_decisions.Q-22.provisional_values[{index}] names a value that the package does not hold")
             node = node[part]
 
     def until_q22(node: Any, path: str) -> list[str]:
@@ -889,7 +893,7 @@ def _q22_provisional_values(raw: Mapping[str, Any], decisions: Mapping[str, Any]
         return found + [inner for key, value in node.items() for inner in until_q22(value, f"{path}.{key}" if path else key)]
 
     missing = [path for path in until_q22(raw, "") if path not in values]
-    _require(not missing, f"owner_decisions.Q-22.provisional_values must name every block provisional until Q-22 (missing {missing})")
+    _require(not missing, f"owner_decisions.Q-22.provisional_values must name every block provisional until Q-22 ({len(missing)} missing)")
 
 
 def _parse_flag_policy(raw: Mapping[str, Any], *, schema_version: int = 2) -> FlagPolicy:
@@ -1087,59 +1091,60 @@ def _bool_state(decisions: Mapping[str, Any], name: str, open_states: tuple[str,
     return isinstance(entry, dict) and entry.get("state") in open_states
 
 
-def _parse_adapter(raw: Any, registry: str, *, providers_open: bool, schema_version: int = 4) -> Any:
+def _parse_adapter(raw: Any, registry: str, index: int, *, providers_open: bool, schema_version: int = 4) -> Any:
     from app.gateway.adapters import WIRED_FAKE_GENERATE_RULES, WIRED_FAKE_RULES
     from app.gateway.pinning import pin_problem
     from app.gateway.registry import AUTH_HEADERS, CAPABILITIES, IDENTIFIER, MAX_RETRIES, MAX_TOKENS, TIMEOUT_MS, AdapterSpec, Caps
 
-    _require(isinstance(raw, dict), f"gateway.registries.{registry} entries must be objects")
+    where = f"gateway.registries.{registry}[{index}]"
+    _require(isinstance(raw, dict), f"{where} must be an object")
     adapter_id = raw.get("adapter_id")
     _require(isinstance(adapter_id, str) and re.fullmatch(IDENTIFIER, adapter_id) is not None,
-             f"gateway.registries.{registry}: adapter_id must match {IDENTIFIER}")
+             f"{where}.adapter_id must match {IDENTIFIER}")
     family = raw.get("family")
-    _require(isinstance(family, str) and re.fullmatch(IDENTIFIER, family) is not None, f"gateway adapter {adapter_id}: family must match {IDENTIFIER}")
+    _require(isinstance(family, str) and re.fullmatch(IDENTIFIER, family) is not None, f"{where}: family must match {IDENTIFIER}")
     model_id = raw.get("model_id")
-    _require(isinstance(model_id, str) and bool(model_id.strip()), f"gateway adapter {adapter_id}: model_id must be a non-empty string")
+    _require(isinstance(model_id, str) and bool(model_id.strip()), f"{where}: model_id must be a non-empty string")
     version = raw.get("model_version")
     problem = pin_problem(model_id, version if isinstance(version, str) else None)
-    _require(problem is None, f"gateway adapter {adapter_id} is {problem} (AC-5-10; D-07 option (a), PD-24)")
+    _require(problem is None, f"{where} is {problem} (AC-5-10; D-07 option (a), PD-24)")
     provider = raw.get("provider")
     _require(isinstance(provider, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", provider) is not None,
-             f"gateway adapter {adapter_id}: provider must be a lowercase name")
+             f"{where}: provider must be a lowercase name")
     capabilities = raw.get("capabilities")
     _require(isinstance(capabilities, list) and bool(capabilities) and set(capabilities) <= set(CAPABILITIES) and len(set(capabilities)) == len(capabilities),
-             f"gateway adapter {adapter_id}: capabilities must be generate and/or verify")
+             f"{where}: capabilities must be generate and/or verify")
     caps_raw = _mapping(raw, "caps")
     caps = Caps(max_tokens=_integer_in(caps_raw, "max_tokens", *MAX_TOKENS), timeout_ms=_integer_in(caps_raw, "timeout_ms", *TIMEOUT_MS),
                 max_retries=_integer_in(caps_raw, "max_retries", *MAX_RETRIES))
     cost = _integer(raw, "cost_units_per_call", minimum=0)
     if schema_version >= OPERATIONS_SCHEMA_VERSION and provider != "fake":
         # Package v9 (design E22b): a non-fake member that costs nothing would never spend a budget or a window.
-        _require(cost >= 1, f"gateway adapter {adapter_id}: cost_units_per_call must be >= 1 for a non-fake member "
+        _require(cost >= 1, f"{where}: cost_units_per_call must be >= 1 for a non-fake member "
                             f"in package v{OPERATIONS_SCHEMA_VERSION} or later (design E22b)")
     fake = raw.get("fake")
     fake_rule = fake.get("rule") if isinstance(fake, dict) else None
     generate_rule = fake.get("generate_rule") if isinstance(fake, dict) else None
     if isinstance(fake, dict):
-        _require(set(fake) <= {"rule", "generate_rule"}, f"gateway adapter {adapter_id}: fake names only rule and generate_rule")
+        _require(set(fake) <= {"rule", "generate_rule"}, f"{where}: fake names only rule and generate_rule")
     if schema_version < RANKING_SCHEMA_VERSION:
-        _require(generate_rule is None, f"gateway adapter {adapter_id}: fake.generate_rule needs package v{RANKING_SCHEMA_VERSION} or later")
+        _require(generate_rule is None, f"{where}: fake.generate_rule needs package v{RANKING_SCHEMA_VERSION} or later")
     elif provider == "fake":
         # Package v7 (Phase 9 spec 5.2): a fake member that can generate names its wired generate rule (the extractive
         # clone, development shadow generation only), and a member that cannot generate names none.
         if "generate" in (capabilities or []):
             _require(generate_rule in WIRED_FAKE_GENERATE_RULES,
-                     f"gateway adapter {adapter_id}: a fake member with generate names a wired fake.generate_rule {sorted(WIRED_FAKE_GENERATE_RULES)}")
+                     f"{where}: a fake member with generate names a wired fake.generate_rule {sorted(WIRED_FAKE_GENERATE_RULES)}")
         else:
-            _require(generate_rule is None, f"gateway adapter {adapter_id}: only a fake member with generate names fake.generate_rule")
+            _require(generate_rule is None, f"{where}: only a fake member with generate names fake.generate_rule")
     if provider == "fake":
-        _require(fake_rule in WIRED_FAKE_RULES, f"gateway adapter {adapter_id}: a fake member names a wired fake rule")
-        _require(registry == "development", f"gateway adapter {adapter_id}: fake members are registered in development only")
+        _require(fake_rule in WIRED_FAKE_RULES, f"{where}: a fake member names a wired fake rule")
+        _require(registry == "development", f"{where}: fake members are registered in development only")
         _require(all(raw.get(key) is None for key in ("endpoint", "auth_header", "secret_ref")),
-                 f"gateway adapter {adapter_id}: a fake member has no endpoint, auth header or secret")
+                 f"{where}: a fake member has no endpoint, auth header or secret")
     else:
-        _require(fake is None, f"gateway adapter {adapter_id}: only a fake member names a fake rule")
-        _require(not providers_open, f"gateway adapter {adapter_id}: no non-fake provider is registered while D-12, D-07 or Q-09 is open "
+        _require(fake is None, f"{where}: only a fake member names a fake rule")
+        _require(not providers_open, f"{where}: no non-fake provider is registered while D-12, D-07 or Q-09 is open "
                                      "or the Q-15 payload review is pending")
     endpoint = raw.get("endpoint")
     if endpoint is not None:
@@ -1148,12 +1153,12 @@ def _parse_adapter(raw: Any, registry: str, *, providers_open: bool, schema_vers
         parts = urlsplit(str(endpoint))
         _require(parts.scheme == "https" and bool(parts.hostname) and not parts.query and not parts.fragment
                  and not parts.username and not parts.password and "@" not in parts.netloc,
-                 f"gateway adapter {adapter_id}: the endpoint is https with no query, userinfo or fragment")
+                 f"{where}: the endpoint is https with no query, userinfo or fragment")
     auth_header = raw.get("auth_header")
-    _require(auth_header is None or auth_header in AUTH_HEADERS, f"gateway adapter {adapter_id}: auth_header must be one of {AUTH_HEADERS}")
+    _require(auth_header is None or auth_header in AUTH_HEADERS, f"{where}: auth_header must be one of {AUTH_HEADERS}")
     secret_ref = raw.get("secret_ref")
     _require(secret_ref is None or (isinstance(secret_ref, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,127}", secret_ref) is not None),
-             f"gateway adapter {adapter_id}: secret_ref must be an upper-case environment variable name")
+             f"{where}: secret_ref must be an upper-case environment variable name")
     return AdapterSpec(adapter_id=adapter_id, family=family, provider=provider, model_id=model_id, model_version=str(version),
                        capabilities=tuple(capabilities), caps=caps, cost_units_per_call=cost, fake_rule=fake_rule,
                        endpoint=endpoint, auth_header=auth_header, secret_ref=secret_ref, fake_generate_rule=generate_rule)
@@ -1221,13 +1226,13 @@ def _parse_gateway(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], tuto
             _require(not (providers_open and members),
                      f"gateway.registries.{name} must be empty while D-12, D-07 or Q-09 is open or the Q-15 payload review is pending")
         specs = []
-        for entry in members:
-            spec = _parse_adapter(entry, name, providers_open=providers_open, schema_version=schema_version)
-            _require(spec.adapter_id not in seen, f"gateway adapter {spec.adapter_id} is listed twice")
+        for index, entry in enumerate(members):
+            spec = _parse_adapter(entry, name, index, providers_open=providers_open, schema_version=schema_version)
+            _require(spec.adapter_id not in seen, f"gateway.registries.{name}[{index}] has the adapter_id of an earlier member")
             seen.add(spec.adapter_id)
             if "verify" in spec.capabilities:
                 _require(spec.caps.timeout_ms * (1 + spec.caps.max_retries) <= tutor.shadow_budget_ms,
-                         f"gateway adapter {spec.adapter_id}: timeout_ms * (1 + max_retries) must fit tutor_pipeline.budgets.shadow_ms")
+                         f"gateway.registries.{name}[{index}]: timeout_ms * (1 + max_retries) must fit tutor_pipeline.budgets.shadow_ms")
             specs.append(spec)
         registries[name] = tuple(specs)
     budgets = _mapping(gateway, "budgets")
@@ -1302,9 +1307,10 @@ def _parse_budget_windows(budgets: Mapping[str, Any], *, registries: Mapping[str
             entry = block.get(name)
             _require(isinstance(entry, dict), f"gateway.budgets.{key}.{name} must be an object")
             used = {spec.provider for spec in members} | {embedding_provider}
-            _require(set(entry) == used, f"gateway.budgets.{key}.{name} names exactly the providers registry {name} uses "
-                                         f"({', '.join(sorted(used))}; the embedding provider included)")
-            values[name] = {provider: _window_units(entry, provider, f"gateway.budgets.{key}.{name}.{provider}") for provider in entry}
+            _require(set(entry) == used, f"gateway.budgets.{key}.{name} names exactly the providers that registry {name} uses "
+                                         "(the embedding provider included)")
+            values[name] = {provider: _window_units(entry, provider, f"gateway.budgets.{key}.{name}, provider {number},")
+                            for number, provider in enumerate(entry)}
         per_provider[key] = values
     provider_daily, per_minute = per_provider["provider_daily_units"], per_provider["provider_calls_per_minute"]
     if _bool_state(decisions, "A-15", ("open",)):
@@ -1313,9 +1319,9 @@ def _parse_budget_windows(budgets: Mapping[str, Any], *, registries: Mapping[str
         _require(all(units == 0 for name, providers in provider_daily.items() if name != "development" for units in providers.values()),
                  "gateway.budgets.provider_daily_units outside development must be 0 while A-15 is open (hold H9)")
     for name, providers in per_minute.items():
-        for provider, rate in providers.items():
+        for number, (provider, rate) in enumerate(providers.items()):
             _require(provider == "fake" or rate <= PROVIDER_CALLS_PER_MINUTE_MAX,
-                     f"gateway.budgets.provider_calls_per_minute.{name}.{provider} must be at most {PROVIDER_CALLS_PER_MINUTE_MAX} "
+                     f"gateway.budgets.provider_calls_per_minute.{name}, provider {number}, must be at most {PROVIDER_CALLS_PER_MINUTE_MAX} "
                      "for a non-fake provider while Q-13 is open (PD-82)")
     return provider_daily, monthly, per_minute
 
@@ -1340,9 +1346,9 @@ def _parse_v2(raw: Mapping[str, Any], *, decisions: Mapping[str, Any], gateway: 
     families_raw = _mapping(v2, "generator_families")
     _require(set(WIRED_GENERATORS) <= set(families_raw), "v2.generator_families must name every wired generator")
     registered = {spec.family for specs in gateway.registries.values() for spec in specs}
-    for generator, family in families_raw.items():
+    for number, family in enumerate(families_raw.values()):
         _require(isinstance(family, str) and bool(family) and family not in registered,
-                 f"v2.generator_families.{generator} names a family no registry member has")
+                 f"v2.generator_families, entry {number}, names a family no registry member has")
     prompt = _mapping(v2, "prompt")
     tiers = _mapping(v2, "tiers")
     _require(tiers.get("provisional") is True, "v2.tiers must be marked provisional: true (PD-25)")
@@ -2173,10 +2179,10 @@ def _operations_provisional(block: Mapping[str, Any], name: str) -> None:
     _require(block.get("provisional") is True, f"{name} must be marked provisional: true (D-06 open; PD-76 to PD-81, PD-85)")
 
 
-def _package_value(raw: Mapping[str, Any], dotted: str) -> Any:
+def _package_value(raw: Mapping[str, Any], dotted: str, where: str) -> Any:
     value: Any = raw
     for part in dotted.split("."):
-        _require(isinstance(value, dict) and part in value, f"operations.slo: reuses names {dotted}, which the package does not hold")
+        _require(isinstance(value, dict) and part in value, f"{where} names a value that the package does not hold")
         value = value[part]
     return value
 
@@ -2213,13 +2219,12 @@ def _texts_in(value: Any) -> list[str]:
     return []
 
 
-def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
-    _require(isinstance(entry, dict) and set(entry) == set(SLO_FIELDS),
-             f"operations.slo.entries: every entry has exactly the fields {', '.join(SLO_FIELDS)}")
+def _parse_slo_entry(entry: Any, index: int, *, raw: Mapping[str, Any]) -> SloEntry:
+    where = f"operations.slo.entries[{index}]"
+    _require(isinstance(entry, dict) and set(entry) == set(SLO_FIELDS), f"{where}: every entry has exactly the fields {', '.join(SLO_FIELDS)}")
     entry_id = entry["id"]
     _require(isinstance(entry_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,63}", entry_id) is not None,
-             "operations.slo.entries: id must be a lowercase name")
-    where = f"operations.slo.{entry_id}"
+             f"{where}.id must be a lowercase name")
     for key in ("sli", "plan_source", "counting_rule", "record"):
         _text(entry, key)
     _require(entry["class"] in SLO_CLASSES, f"{where}.class must be one of {', '.join(SLO_CLASSES)}")
@@ -2260,9 +2265,9 @@ def _parse_slo_entry(entry: Any, *, raw: Mapping[str, Any]) -> SloEntry:
     reuses = entry["reuses"]
     if reuses is not None:
         _require(isinstance(reuses, str) and objective["comparator"] != "report_only", f"{where}.reuses must name a package value")
-        reused = _package_value(raw, reuses)
+        reused = _package_value(raw, reuses, f"{where}.reuses")
         target = objective["target"]
-        _require(reused == target, f"{where}.objective.target must equal the value it reuses ({reuses})")
+        _require(reused == target, f"{where}.objective.target must equal the value it reuses")
     _require(entry["burn_policy"] in SLO_BURN_POLICIES, f"{where}.burn_policy must be one of {', '.join(SLO_BURN_POLICIES)}")
     _require(entry["severity"] in SEVERITIES, f"{where}.severity must be one of {', '.join(SEVERITIES)}")
     runbook = entry["runbook"]
@@ -2377,7 +2382,7 @@ def _parse_operations(raw: Mapping[str, Any], *, decisions: Mapping[str, Any]) -
                           "confirm_minutes": _integer(policy, "confirm_minutes", minimum=1), "severity": policy["severity"]}
     entries_raw = slo.get("entries")
     _require(isinstance(entries_raw, list) and bool(entries_raw), "operations.slo.entries must be a non-empty list")
-    entries = tuple(_parse_slo_entry(entry, raw=raw) for entry in entries_raw)
+    entries = tuple(_parse_slo_entry(entry, index, raw=raw) for index, entry in enumerate(entries_raw))
     _require(len({entry.id for entry in entries}) == len(entries), "operations.slo.entries ids must be unique")
     return OperationsParams(version=_text(operations, "version"), slo=entries, burn_policies=policies,
                             report_first_days=_integer(slo, "report_first_days", minimum=1), vitals=_parse_vitals(operations),
@@ -2591,9 +2596,11 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
 
 
 def _shown(path: Path) -> str:
-    """A package in the text of a refusal, which a refused start-up prints (P2-12-D-52): one that the application ships by
-    its file name. Any other path is a value that somebody set, perhaps a secret in the wrong setting: never repeated."""
-    return path.name if path.parent == DEFAULT_PACKAGE_PATH.parent else "at the given path (the API's is CONFIG_PACKAGE_PATH)"
+    """A package in the text of a refusal: one that the application ships by its file name, v<number>.json in its own
+    folder. Any other path, another name in that folder too, is a value that somebody set, perhaps a secret in the wrong
+    setting: never repeated."""
+    shipped = path.parent == DEFAULT_PACKAGE_PATH.parent and re.fullmatch(r"v[0-9]{1,3}\.json", path.name)
+    return path.name if shipped else "at the given path (the API's is CONFIG_PACKAGE_PATH)"
 
 
 def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:
@@ -2607,10 +2614,8 @@ def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:
     package = parse_config_package(raw, path=Path(path), sha256=sha256, hash_verified=hash_verified)
     if not hash_verified:
         if governed:
-            known = recorded if recorded is None or (len(recorded) == 64 and set(recorded) <= _HEX64_CHARS) else "a text that is no sha256"
-            raise ConfigPackageError(
-                f"Configuration package {_shown(Path(path))} does not match its recorded sha256 (recorded {known}, computed {sha256})."
-            )
+            none = "none is recorded beside it; " if recorded is None else ""
+            raise ConfigPackageError(f"Configuration package {_shown(Path(path))} does not match its recorded sha256 ({none}computed {sha256}).")
         LOGGER.warning(
             "Configuration package hash does not match its sidecar; continuing in development",
             extra={FIELDS: {"event": "config_package.hash_mismatch", "path": str(path), "sha256": sha256}},

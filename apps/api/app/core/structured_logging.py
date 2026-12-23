@@ -28,7 +28,7 @@ import logging
 import sys
 from typing import TextIO
 
-from app.core.log_redaction import by_class, redact, traceback_text
+from app.core.log_redaction import by_class, by_name, redact, traceback_text
 
 FIELDS = "json_fields"
 VERSIONS = "versions"
@@ -108,7 +108,9 @@ class JsonLineFormatter(logging.Formatter):
         }
         fields = getattr(record, FIELDS, None)
         if isinstance(fields, dict):
-            entry.update({str(key): value for key, value in fields.items() if str(key) not in _ENTRY_KEYS})
+            # An exception by its class before a name becomes a text: a name can be one too.
+            named = by_name((str(key), value) for key, value in by_class(fields).items())
+            entry.update({name: value for name, value in named.items() if name not in _ENTRY_KEYS})
         entry[VERSIONS] = log_versions()
         # The record factory has already masked the message; this masks the extra fields too.
         return redact(json.dumps(entry, default=_plain, sort_keys=True))

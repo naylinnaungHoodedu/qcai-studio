@@ -61,7 +61,7 @@ const ARENA_PLAYER: ArenaLeaderboardEntry = {
   win_rate_percent: 66.7,
   rank_label: "Explorer",
 };
-const PAGE_READ = { id: "visit-1" };
+const PAGE_READ = { id: "visit-1", readAt: 0 };
 const arenaPanel = (initialStatus: ArenaStatus | null, initialLeaderboard: ArenaLeaderboardEntry[] | null = []) =>
   createElement(ArenaPanel, { apiBaseUrl: "http://api.test", initialLeaderboard, initialStatus, pageRead: PAGE_READ });
 // The arena page as the server makes it for one visit, with the answers of its two reads.

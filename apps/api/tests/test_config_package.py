@@ -667,9 +667,9 @@ def test_gateway_package_check_problems():
     assert check_gateway_package(load_config_package(V3_PACKAGE_PATH, governed=True), structural=False) == [
         "the configuration package has no gateway, v2 or tools block (package v4 is required)"]
     cases = {
-        "tools: schemas/tool-contracts.v1.json does not match its pinned sha256": dataclasses.replace(
+        "tools: the contract file does not match its pinned sha256": dataclasses.replace(
             package, tools=dataclasses.replace(package.tools, sha256="0" * 64)),
-        "tools: schemas/missing.json is missing": dataclasses.replace(package, tools=dataclasses.replace(package.tools, path="schemas/missing.json")),
+        "tools: the contract file is missing": dataclasses.replace(package, tools=dataclasses.replace(package.tools, path="schemas/missing.json")),
         "v2.prompt: a prompt hash differs": dataclasses.replace(package, v2=dataclasses.replace(package.v2, verifier_prompt_hash="0" * 64)),
         "v2.panel_weights_version": dataclasses.replace(package, v2=dataclasses.replace(package.v2, panel_weights_version="dawid-skene-v1")),
         "v2.voting.matrix is not the routing table": dataclasses.replace(package, v2=dataclasses.replace(
@@ -1127,7 +1127,7 @@ def test_v9_refuses_an_operations_entry_missing_a_field(field):
 def test_v9_refuses_a_table_xvii_id_outside_paper_value(field, edit):
     # Verifier fix (L2593-2597, L2718): a Table XVII id may appear only in paper_value, so the loader scans every other
     # field's text, a nested one included, not only sli and counting_rule.
-    _v9_refused(lambda p: edit(_slo(p, "answer-rate")), rf"operations\.slo\.answer-rate\.{field} names a Table XVII id")
+    _v9_refused(lambda p: edit(_slo(p, "answer-rate")), rf"operations\.slo\.entries\[\d+\]\.{field} names a Table XVII id")
     assert _parse(_v9(lambda p: _slo(p, "answer-rate").update(paper_value="paper value: LQ-3"))).operations is not None
 
 
@@ -1186,7 +1186,7 @@ def test_v9_operations_structural_errors_always_stop_the_load(edit, match):
 
 
 def test_v9_refuses_a_real_provider_rate_above_60():
-    _v9_refused(lambda p: _with_real_member(p, rate=61), r"provider_calls_per_minute.development.test-provider must be at most 60")
+    _v9_refused(lambda p: _with_real_member(p, rate=61), r"provider_calls_per_minute.development, provider 2, must be at most 60")
     _v9_refused(lambda p: _with_real_member(p, registry="production", rate=1000000), "must be at most 60")
     _v9_refused(lambda p: p["gateway"]["budgets"]["provider_calls_per_minute"]["development"].update({"openai-embeddings": 61}), "must be at most 60")
     # The development value above 60 is for the fake provider only (critique 5: the fixture suites drive fakes).

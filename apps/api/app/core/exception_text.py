@@ -18,7 +18,8 @@ exc.args, an object whose repr prints one), and SystemExit("text"), which Python
 application does neither (tests/test_log_events.py, tests/test_exception_text.py).
 
 One reason is printed on purpose: a refused configuration at start-up says why, in a line of its own (P2-12-D-52;
-refusal_reasons here, refusal_printed in core/log_redaction.py). A migration that refuses does the same (alembic/env.py).
+refusal_reasons here, refusal_printed in core/log_redaction.py). It gives the rule, or the place of the fault in a file and
+not what the file holds there. A migration that refuses does the same (alembic/env.py).
 
 This module imports nothing from the application: it has to work before any other import, which can fail too.
 """
@@ -26,6 +27,7 @@ This module imports nothing from the application: it has to work before any othe
 from __future__ import annotations
 
 from collections.abc import Iterator
+import json
 import logging
 import re
 import sys
@@ -183,9 +185,13 @@ def _refused_settings(error: BaseException) -> list[str]:
 
 
 def read_problem(error: OSError | ValueError) -> str:
-    """Why a file could not be read, for the text of a refusal. An OSError by its class: its own text repeats the path,
-    which can be a setting's value. A JSON or UTF-8 error by its text, which is a position in the file."""
-    return type(error).__name__ if isinstance(error, OSError) else str(error)
+    """Why a file could not be read, for the text of a refusal: the kind of the error and its place in the file. Never
+    the library's own text, which can repeat the path, a setting's value, or a part of the file."""
+    if isinstance(error, json.JSONDecodeError):
+        return f"no JSON at line {error.lineno}, column {error.colno}"
+    if isinstance(error, UnicodeDecodeError):
+        return f"no UTF-8 text at byte {error.start}"
+    return type(error).__name__
 
 
 def refusal_reasons(error: Exception) -> list[str]:

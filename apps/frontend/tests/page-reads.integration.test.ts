@@ -16,7 +16,7 @@ import BuilderPage from "../src/app/builder/page";
 import DashboardPage from "../src/app/dashboard/page";
 import ProjectsPage from "../src/app/projects/page";
 import { BuilderMetrics, BuilderStudio } from "../src/components/builder-studio";
-import { newPageRead } from "../src/lib/page-read";
+import { firstShownAt, newPageRead, type PageRead } from "../src/lib/page-read";
 
 // A page that starts its queries from the server's own read (initialData) shows that read on every visit, although the
 // query cache outlives the visit and never replaces an answer that it holds (lib/page-read.ts). The arena page's two
@@ -267,6 +267,38 @@ test("a read counts as new from when this browser first shows it, by the browser
       client.clear();
       show(first + STALE_TIME, true);
     }
+  }
+});
+
+test("a tab that stays open keeps the times of its last reads only, and an older read counts as old", (t) => {
+  const server = Date.parse("2026-12-02T12:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: server });
+  const shownAt = (pageRead: PageRead) => {
+    let time = Number.NaN;
+    inBrowser(() => (time = firstShownAt(pageRead)));
+    return time;
+  };
+  // The learner's clock is ten minutes behind the server's, so the two must never be compared with each other.
+  const visits = Array.from({ length: 1_000 }, (_, visit) => {
+    t.mock.timers.setTime(server + visit * 1_000);
+    const pageRead = newPageRead();
+    const time = server + visit * 1_000 - 600_000;
+    t.mock.timers.setTime(time);
+    assert.equal(shownAt(pageRead), time, `visit ${visit} is new`);
+    return { pageRead, time };
+  });
+  // Shown again from the history, the oldest page first. A read that was dropped stays dropped, and drops no other.
+  for (const pass of [1, 2]) {
+    const times = visits.map(({ pageRead }) => shownAt(pageRead));
+    assert.deepEqual(times, visits.map(({ time }, visit) => (visit < 900 ? 0 : time)), `pass ${pass}`);
+  }
+  const client = browserCache();
+  const show = ({ pageRead }: { pageRead: PageRead }) =>
+    inBrowser(() => render(createElement(BuilderMetrics, { initialProfile: null, initialScenarios: [scenario(1)], pageRead }), client));
+  for (const [visit, stale] of [[0, true], [999, false]] as const) {
+    show(visits[visit]);
+    const entry = client.getQueryCache().find({ queryKey: ["builder-scenarios", visits[visit].pageRead.id] });
+    assert.equal(entry?.isStaleByTime(STALE_TIME), stale, `visit ${visit} is read again: ${stale}`);
   }
 });
 

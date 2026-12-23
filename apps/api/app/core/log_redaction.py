@@ -17,7 +17,8 @@ fault, whatever is left of it in the line. A listener runs inside the logging ca
 logs, raises or touches a database (the model gateway stops at its next call; Phase 5 spec 4.3, 4.5).
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections import deque
+from collections.abc import ItemsView, Iterable, Iterator, KeysView, Mapping, ValuesView
 from contextlib import contextmanager, suppress
 import logging
 import re
@@ -30,6 +31,7 @@ from app.core.exception_text import (
 )
 
 REDACTED = "[REDACTED]"
+NAME_WITHHELD = "[withheld: another entry has the same name]"
 _MIN_SECRET_LENGTH = 8
 _MAX_REFUSAL = 4000
 _QUERY_SECRET = re.compile(r"(?i)([?&](?:key|api_key|apikey|access_token|token)=)[^&\s'\"]+")
@@ -44,6 +46,9 @@ _listeners: dict[str, list[Any]] = {}
 # records keep their argument tuple, each string in it masked. Flattened like every other record, each
 # access line became a "--- Logging error ---" traceback instead (found on the Release R1 tagged revision).
 _ARGUMENT_TUPLE_LOGGERS = frozenset({"uvicorn.access"})
+# The containers that by_class looks into besides mappings, and what each becomes when an exception in it was replaced: a
+# list for a set, in which two exceptions of one class would become one element.
+_CONTAINERS = ((list, list), (tuple, tuple), (deque, deque), ((set, frozenset, KeysView, ValuesView, ItemsView), list))
 
 
 def add_secret_listener(owner: str, callback: Any) -> None:
@@ -93,19 +98,33 @@ def redact(text: str) -> str:
     return _HEADER_SECRET.sub(rf"\1{REDACTED}", text)
 
 
+def by_name(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
+    """The pairs as a dict. Where two have the same key neither value is shown: none takes the place of another unsaid."""
+    named: dict[Any, Any] = {}
+    for key, value in pairs:
+        named[key] = NAME_WITHHELD if key in named else value
+    return named
+
+
 def by_class(value: Any) -> Any:
-    """An exception as its class, also inside a list, tuple, set or dict, whose repr would print its text. Any other
-    value, and a container without an exception, comes back as it is."""
+    """An exception as its class, also inside a container of the standard library, whose repr would print its text. Any
+    other value, and a container without an exception, comes back as it is. A key that is or holds an exception becomes
+    a text, in which two different keys can read the same (by_name)."""
     if isinstance(value, BaseException):
         _report_dropped(value)
         return describe_exception(value)
-    if type(value) is dict:
-        named = {key: by_class(item) for key, item in value.items()}
-        return named if any(named[key] is not item for key, item in value.items()) else value
-    if type(value) in (list, tuple, set, frozenset):
-        items = list(value)
-        kept = [by_class(item) for item in items]
-        return type(value)(kept) if any(new is not old for new, old in zip(kept, items)) else value
+    if isinstance(value, Mapping):
+        items = list(value.items())
+        keys = [key if (named := by_class(key)) is key else str(named) for key, _ in items]
+        kept = [by_class(item) for _, item in items]
+        if all(new_key is key and new is old for new_key, new, (key, old) in zip(keys, kept, items)):
+            return value
+        return by_name(zip(keys, kept))
+    for kind, plain in _CONTAINERS:
+        if isinstance(value, kind):
+            items = list(value)
+            kept = [by_class(item) for item in items]
+            return plain(kept) if any(new is not old for new, old in zip(kept, items)) else value
     return value
 
 
@@ -131,7 +150,7 @@ def _drop_exception_text(record: logging.LogRecord) -> None:
     elif isinstance(record.args, Mapping):
         items = dict(record.args.items())
         named = by_class(items)
-        # Replaced only when a value was an exception: the mapping may supply more than it lists (a default).
+        # Replaced only when it held an exception: the mapping may supply more than it lists (a default).
         if named is not items:
             record.args = named
 

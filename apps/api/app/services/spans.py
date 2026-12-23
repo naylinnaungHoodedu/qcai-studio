@@ -41,7 +41,8 @@ DISPLAY_EXCERPT_CHARS = 320
 
 
 class SpanBuildError(RuntimeError):
-    """The canonical text or its spans cannot be built deterministically (a new span scheme would be needed)."""
+    """The canonical text or its spans cannot be built deterministically (a new span scheme would be needed). A refused
+    start-up prints the text (P2-12-D-52), so it repeats nothing that the package or a document holds."""
 
 
 _CHECKED_VERSIONS: set[tuple[str, ...]] = set()
@@ -64,10 +65,10 @@ def check_library_versions(package: ConfigPackage, *, force: bool = False) -> No
             return
         problems = []
         if splitter != text_splitter.UPSTREAM:
-            problems.append(f"the splitter reproduces {' '.join(text_splitter.UPSTREAM)}, package pins {' '.join(splitter)}")
+            problems.append(f"the splitter reproduces {' '.join(text_splitter.UPSTREAM)}, package pins another")
         installed = importlib.metadata.version("python-docx")
         if installed != parser_version:
-            problems.append(f"python-docx {installed} installed, package pins {parser_version}")
+            problems.append(f"python-docx {installed} installed, package pins another version")
         if problems:
             raise SpanBuildError(f"Span scheme {SPAN_SCHEME} needs its pinned libraries: {', '.join(problems)}")
         _CHECKED_VERSIONS.add(key)

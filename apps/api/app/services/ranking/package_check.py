@@ -39,10 +39,10 @@ def check_ranking_package(package: Any, *, structural: bool = False) -> list[str
     if tuple(module["slug"] for module in MODULE_BLUEPRINTS) != CLUSTERS or tuple(params.clusters) != CLUSTERS:
         problems.append("ranking.contexts.clusters differs from the MODULE_BLUEPRINTS slugs (cluster-module-v1)")
     quantile = str(params.block["trust"]["quantile"])
-    for fixture in params.block.get("hand_fixtures") or ():
+    for index, fixture in enumerate(params.block.get("hand_fixtures") or ()):
         value = hand_fixture_value(int(fixture["alpha"]), int(fixture["beta"]), quantile)
         if value != fixture["lower_bound"]:
-            problems.append(f"the Beta({fixture['alpha']},{fixture['beta']}) hand fixture gives {value}, not {fixture['lower_bound']} (plan J)")
+            problems.append(f"ranking.hand_fixtures[{index}].lower_bound is not the code's lower bound for its alpha and beta (plan J)")
     if not structural:
         return problems
     from app.core.config_package import canonical_sha256

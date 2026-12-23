@@ -109,7 +109,7 @@ class MediaStore:
         documents = sorted(item.item_id for item in registry.approved_items if item.kind == "document")
         if documents:
             raise CorpusGovernanceError(
-                f"ASSET_SOURCE=mount serves approved videos only; an approved document cannot be served from the media store: {documents[0]}"
+                f"ASSET_SOURCE=mount serves approved videos only; an approved document cannot be served from the media store: {registry.shown(documents[0])}"
             )
         objects: dict[str, MediaObject] = {}
         missing: list[str] = []
@@ -120,7 +120,7 @@ class MediaStore:
             path = object_path(self.root, item.sha256)
             # The sha256 was validated as 64 lowercase hex characters at load, so the path cannot leave the root.
             if not path.resolve().is_relative_to(self.root):
-                raise CorpusGovernanceError(f"media object path leaves SOURCE_MEDIA_ROOT: {item.item_id}")
+                raise CorpusGovernanceError(f"media object path leaves SOURCE_MEDIA_ROOT: {registry.shown(item.item_id)}")
             if registry.is_withdrawn(item.asset_filenames[0]):
                 # PD-117: never served, whatever the bucket holds; app.main logs asset_store.withdrawn_approved for it.
                 state = WITHDRAWN
@@ -131,7 +131,7 @@ class MediaStore:
                 missing.append(item.item_id)
             else:
                 if path.stat().st_size != item.size_bytes:
-                    raise CorpusGovernanceError(f"media object size differs: {item.item_id}")
+                    raise CorpusGovernanceError(f"media object size differs: {registry.shown(item.item_id)}")
                 state = PRESENT
             filename = item.asset_filenames[0]
             objects[filename] = MediaObject(item.item_id, filename, item.sha256, item.size_bytes, path, state)

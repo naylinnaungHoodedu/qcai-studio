@@ -188,7 +188,7 @@ def _check_corpus_before_any_table() -> None:
     report = registry.drift_report(settings.project_root, settings.manifest_drift_check, settings=settings, media_store=media_store)
     STARTUP_DRIFT = report
     if report.drifted:
-        details = "; ".join(f"{item_id}: {reason}" for item_id, reason in report.drifted)
+        details = "; ".join(f"{registry.shown(item_id)}: {reason}" for item_id, reason in report.drifted)
         if settings.enforce_corpus_governance:
             raise CorpusGovernanceError(f"manifest drift: {details}")
         LOGGER.warning("Manifest drift in development", extra={FIELDS: {"event": "corpus.drift", "drifted": len(report.drifted), "details": details}})
@@ -196,7 +196,7 @@ def _check_corpus_before_any_table() -> None:
     # the p1-floor gate lose recall, so such a build does not start unless the owner override is set (and logged).
     stopped = p1_floor_recall_stop(registry, settings)
     if stopped:
-        details = f"{len(stopped)} document item(s) would be indexed under the p1-floor gate, for example {stopped[0]}"
+        details = f"{len(stopped)} document item(s) would be indexed under the p1-floor gate, for example {registry.shown(stopped[0])}"
         if not settings.allow_p1_floor_with_documents:
             raise CorpusGovernanceError(
                 f"recall stop (Phase 2 spec conflict 29): {details}; switch RETRIEVAL_GATE under D-05 or recalibrate first"

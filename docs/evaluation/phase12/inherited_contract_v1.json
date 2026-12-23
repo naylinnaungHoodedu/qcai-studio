@@ -452,6 +452,11 @@
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
       "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"
     },
+    "test_config_package.py": {
+      "test_gateway_package_check_problems": "1e46ecf03dc37ab43ad8a49587db32df86ddf1d791a16da3dab3c4a09fe33ae3",
+      "test_v9_refuses_a_real_provider_rate_above_60": "1678941dbd7c4833ddc5bdc13edce283867c1ef8ff33325995e1683bb397f98e",
+      "test_v9_refuses_a_table_xvii_id_outside_paper_value": "62efc5d7056569334ef0587ed638065500ede81bd3426b350aa47901e94461ff"
+    },
     "test_configuration_overrides.py": {
       "REFUSED_RELAXATIONS": "db7c7cab0ec7f2035e9e35dd81067c4257b874f9371f4e94d1ebaea4ea4b99c7",
       "SETTING_RELAXATIONS": "50e978e8fe52f5fb7630312428f92be514dca406574a7201ae8e1f8a62f05c85"
@@ -476,6 +481,12 @@
     },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
+    },
+    "test_response_ledger_provenance.py": {
+      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448"
+    },
+    "test_spans.py": {
+      "test_the_splitter_is_the_vendored_release_and_the_parser_is_read_through_importlib_metadata": "d67adbf5ef2efd450a6fb5455143a3778286322238bb013c7b0516f846d1b945"
     },
     "test_structured_logging.py": {
       "test_a_traceback_stays_inside_one_entry": "d6c6c32a678479aa9d6313be241c7e19f0c0051b84bcef625620f0c73cab2ef2",

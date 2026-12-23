@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from app.core.exception_text import read_problem
 from app.services.ehmf.vocabulary import LIBRARY_SCHEMA
 
 LIBRARY_NAME = "qcai-misconception-library"
@@ -55,7 +56,8 @@ def shares_long_run(paraphrase: str, span_text: str, *, max_shared: int = PARAPH
 
 def library_problems(raw: Any, *, store: Any = None, shipped: bool, max_chars: int = PARAPHRASE_MAX_CHARS,
                      max_shared_words: int = PARAPHRASE_MAX_SHARED_WORDS) -> list[str]:
-    """Every rule of spec 4.5 that the library breaks (an empty list when it keeps them all)."""
+    """Every rule of spec 4.5 that the library breaks (an empty list when it keeps them all). A refused start-up prints
+    them, so each names its entry by its place in the file, and nothing that the file holds."""
     if not isinstance(raw, Mapping):
         return ["the misconception library must be a JSON object"]
     problems = []
@@ -78,45 +80,44 @@ def library_problems(raw: Any, *, store: Any = None, shipped: bool, max_chars: i
     if not isinstance(entries, list):
         return [*problems, "entries must be a list"]
     seen: set[str] = set()
-    for entry in entries:
+    for index, entry in enumerate(entries):
         if not isinstance(entry, Mapping):
-            problems.append("every entry is an object")
+            problems.append(f"entries[{index}] must be an object")
             continue
         entry_id = entry.get("id")
-        name = entry_id if isinstance(entry_id, str) else "?"
         if not isinstance(entry_id, str) or not _ENTRY_ID.match(entry_id):
-            problems.append(f"entry {name}: id must match mc-<lowercase slug>")
+            problems.append(f"entries[{index}]: id must match mc-<lowercase slug>")
         elif entry_id in seen:
-            problems.append(f"entry {name} is listed twice")
+            problems.append(f"entries[{index}] has the id of an earlier entry")
         else:
             seen.add(entry_id)
         editor = entry.get("editor")
         if not (isinstance(editor, str) and (_EDITOR.match(editor) or (editor == "synthetic-test" and synthetic is True))):
-            problems.append(f"entry {name}: the editor must be content_owner or v3:<gold record hash> (plan task 2)")
+            problems.append(f"entries[{index}]: the editor must be content_owner or v3:<gold record hash> (plan task 2)")
         terms = entry.get("terms")
         if (not isinstance(terms, list) or len(terms) < 2 or not all(isinstance(term, str) and term and term == term.lower() for term in terms)
                 or terms != sorted(set(terms))):
-            problems.append(f"entry {name}: at least two terms, lowercase, sorted and unique")
+            problems.append(f"entries[{index}]: at least two terms, lowercase, sorted and unique")
         paraphrase = entry.get("paraphrase")
         if not isinstance(paraphrase, str) or not paraphrase.strip() or len(paraphrase) > max_chars:
-            problems.append(f"entry {name}: the paraphrase is non-empty and at most {max_chars} characters")
+            problems.append(f"entries[{index}]: the paraphrase is non-empty and at most {max_chars} characters")
             paraphrase = None
         span_ids = entry.get("span_ids")
         if not isinstance(span_ids, list) or not span_ids or not all(isinstance(span, str) and _SPAN_ID.match(span) for span in span_ids):
-            problems.append(f"entry {name}: span_ids are span ids")
+            problems.append(f"entries[{index}]: span_ids are span ids")
             span_ids = []
         edited = entry.get("edited")
         try:
             date.fromisoformat(edited) if isinstance(edited, str) else (_ for _ in ()).throw(ValueError())
         except ValueError:
-            problems.append(f"entry {name}: edited is an ISO date")
+            problems.append(f"entries[{index}]: edited is an ISO date")
         if store is not None:
-            for span_id in span_ids:
+            for number, span_id in enumerate(span_ids):
                 record = store.span_registry.get(span_id)
                 if record is None or getattr(record, "plane", "public") != "public":
-                    problems.append(f"entry {name}: span {span_id} does not resolve in the public corpus")
+                    problems.append(f"entries[{index}].span_ids[{number}] does not resolve in the public corpus")
                 elif paraphrase is not None and shares_long_run(paraphrase, record.text, max_shared=max_shared_words):
-                    problems.append(f"entry {name}: the paraphrase copies more than {max_shared_words} consecutive words of a cited span "
+                    problems.append(f"entries[{index}]: the paraphrase copies more than {max_shared_words} consecutive words of a cited span "
                                     "(never licensed text, E-95)")
     return problems
 
@@ -134,11 +135,11 @@ def read_library_file(path: Path, *, expected_sha256: str, shipped: bool, store:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        return None, [f"the misconception library at {Path(path).name} could not be read: {exc}"]
+        return None, [f"the misconception library could not be read: {read_problem(exc)}"]
     digest = canonical_sha256(raw)
     problems = []
     if digest != expected_sha256:
-        problems.append(f"the misconception library's sha256 {digest} differs from the package pin {expected_sha256}")
+        problems.append(f"the misconception library's sha256 {digest} differs from the package pin")
     sidecar = Path(str(path) + ".sha256")
     try:
         recorded = sidecar.read_text(encoding="utf-8").strip()

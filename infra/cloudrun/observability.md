@@ -14,7 +14,7 @@ Before this change the API configured no logging: INFO records were dropped, and
 
 The same holds for the messages of libraries and of uvicorn, for Python's warnings (logger `py.warnings`: place and category) and for what Python prints itself, such as the traceback of a job that ends uncaught. A migration that refuses still prints its reason (`Migration refused: ...`), which it writes for the operator from table names and counts.
 
-An API that refuses to start because of its configuration prints the reason on a line of its own, before the traceback (`Start-up refused: ...`, on stderr, not JSON). The application's own code writes these texts. They hold the rule, the setting's name, a switch's state, item ids, file names, versions, hashes and the list of problems, and no other value of a setting, not even a path:
+An API that refuses to start because of its configuration prints the reason on a line of its own, before the traceback (`Start-up refused: ...`, on stderr, not JSON). The application's own code writes these texts. They hold the rule, the setting's name, a switch's state, and the code's own names, versions and hashes. Of a refused file they give the place of the fault, never what the file holds: a field, a position (the first one is 0) or a line. No other value of a setting is printed, not even a path:
 - a rule of the settings, for example `Start-up refused: MODEL_GATEWAY=on needs V1_PIPELINE=enforce (...)`;
 - a `DATABASE_URL` without a database name or a user while `CLOUD_SQL_CONNECTION_NAME` is set;
 - the configuration package, the manifest, the withdrawals list, the media store or the course files and their spans, for example `Start-up refused: ConfigPackageError: v1 checks: ...`;
