@@ -19,7 +19,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 ## Mitigate
 
-- Roll back to the previous revision by digest ([deployment.md](../deployment.md), Rollback).
+- Roll the API back to the previous revision by name ([deployment.md](../deployment.md), Rollback).
 - If the line came from a configuration change, reload the previous package; never turn V1 off as a workaround (`V1_PIPELINE`, Phase 4 runbook).
 
 ## Verify

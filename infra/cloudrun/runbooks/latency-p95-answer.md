@@ -17,7 +17,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 
 ## Mitigate
 
-- A new revision: roll back by digest ([deployment.md](../deployment.md), Rollback).
+- A new revision: roll the API back by revision name ([deployment.md](../deployment.md), Rollback).
 - Load: scale the service (a cloud write, D-05) only with approval.
 
 ## Verify

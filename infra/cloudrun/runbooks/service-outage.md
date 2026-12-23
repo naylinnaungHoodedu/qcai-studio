@@ -18,7 +18,7 @@ SEV-1. An outage is SEV-1 (plan 13.8). It pages (`sev1-page`).
 
 ## Mitigate
 
-- A bad revision: roll back by digest ([deployment.md](../deployment.md), Rollback).
+- A bad revision: roll the API back by revision name, the frontend by name or by digest ([deployment.md](../deployment.md), Rollback).
 - A suspended or stopped database: never delete it; restore service by fixing its cause (billing, quota) and follow the disaster-recovery runbook only for data loss.
 
 ## Verify
