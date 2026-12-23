@@ -45,6 +45,7 @@ Record version 4 (PD-265). Without stage input the version-3 fields, checks and 
 The optional stage belongs to one service and carries both release identities, even at zero traffic.
 Exit 0 for valid evidence, 1 for a failed check and 2 for invalid arguments.
 An invalid stage file is a usage error. Only complete stage records may be published. A supported hold or rollback is a successful observation.
+Unlike the records above, a stage record is named by its UTC second alone, and a refused stage is printed and never written.
 
 Run: python scripts/deployment_record.py --commit <40-char commit> --backup-id <id> --provenance-result <path>
          --sbom-digest <service>=sha256:<hex> --sbom-ci-run <run id> [--write deploy/records]
