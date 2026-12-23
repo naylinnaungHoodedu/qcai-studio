@@ -35,7 +35,7 @@ test("builder, dashboard, and project workspaces label authored text fields", ()
 });
 
 test("builder slot names include the visible slot content and transcript segments use native list semantics", () => {
-  assert.match(BUILDER_SOURCE, /aria-label=\{`\$\{slot\.label\}\. \$\{slot\.description\}\. \$\{slotStatusText\}`\}/);
+  assert.match(BUILDER_SOURCE, /aria-label=\{`\$\{slot\.label\}\. \$\{slotDescription\} \$\{slotStatusText\}`\}/);
   assert.match(VIDEO_PANEL_SOURCE, /<ol className="transcript-list">/);
   assert.match(VIDEO_PANEL_SOURCE, /<li key=\{chapter\.id\}>/);
   assert.doesNotMatch(VIDEO_PANEL_SOURCE, /role="list"/);

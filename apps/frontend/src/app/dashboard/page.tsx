@@ -10,6 +10,7 @@ import {
   fetchSkillGapReport,
 } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
+import { newPageRead } from "@/lib/page-read";
 import { CourseProgress, LearningDashboard } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,7 @@ export default async function DashboardPage() {
       initialDashboard={sanitizeDashboardPayload(dashboard)}
       initialPath={adaptivePath}
       initialGapReport={gapReport}
+      pageRead={newPageRead()}
     />
   );
 }

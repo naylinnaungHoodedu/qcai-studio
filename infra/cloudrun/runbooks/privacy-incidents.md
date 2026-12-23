@@ -12,7 +12,7 @@ SEV-1. Any miss is an incident: it pages (`sev1-page`).
 
 ## First 15 minutes
 
-1. Contain: stop the flow that exposes the data (a rollback by digest, [deployment.md](../deployment.md)).
+1. Contain: stop the flow that exposes the data (a rollback: the API by revision name, the frontend by name or by digest; [deployment.md](../deployment.md), Rollback).
 2. Tell the Security Lead and the Product Owner (roles; `docs/operations/raci.md`).
 
 ## Mitigate

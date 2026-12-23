@@ -61,7 +61,7 @@ const ARENA_PLAYER: ArenaLeaderboardEntry = {
   win_rate_percent: 66.7,
   rank_label: "Explorer",
 };
-const PAGE_READ = { id: "visit-1", at: Date.now() };
+const PAGE_READ = { id: "visit-1", readAt: 0 };
 const arenaPanel = (initialStatus: ArenaStatus | null, initialLeaderboard: ArenaLeaderboardEntry[] | null = []) =>
   createElement(ArenaPanel, { apiBaseUrl: "http://api.test", initialLeaderboard, initialStatus, pageRead: PAGE_READ });
 // The arena page as the server makes it for one visit, with the answers of its two reads.
@@ -364,12 +364,6 @@ test("a return to the arena shows the page's own new read, not an older answer t
   await kept.fetchQuery({ queryKey: ["arena-leaderboard", pageRead.id], queryFn: () => [ARENA_PLAYER] });
   show(off, render(element, kept), "a later read that succeeds");
   show(on, await arenaPage(t, on[0], kept), "the visit after it");
-  // A page that the browser shows again from its history keeps the age of its read, so an old one is read again at once.
-  const old = new QueryClient();
-  render(createElement(ArenaPanel, { ...arenaPanel(null).props, initialStatus: ARENA_COUNTS, pageRead: { id: "old", at: 1 } }), old);
-  for (const key of ["arena-status", "arena-leaderboard"]) {
-    assert.equal(old.getQueryState([key, "old"])?.dataUpdatedAt, 1, key);
-  }
 });
 
 test("no page says that every past arena result stays visible", () => {
@@ -441,6 +435,7 @@ test("the dashboard says that rules write its feedback, and no page names an AI 
       },
       initialPath: { target_role: "Quantum ML Engineer", pace_mode: "balanced", adaptation_summary: "", steps: [] },
       initialGapReport: { target_role: "Quantum ML Engineer", role_summary: "", readiness_percent: 0, strengths: [], gaps: [], recommendations: [] },
+      pageRead: PAGE_READ,
     }),
   );
   const markup = dashboard(62, []);

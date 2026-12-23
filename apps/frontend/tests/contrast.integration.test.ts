@@ -99,8 +99,8 @@ function tokens(rules: Rule[], theme: Theme, scopes: string[] = []): Map<string,
       merged.set(key, value);
     }
   }
-  // A scope's light-theme rule is merged by declsOf; that is how the chat's evidence panel keeps the dark tokens in
-  // the light theme (Phase 3 spec 18.7 E17, 18.8 F9).
+  // A scope's light-theme rule is merged by declsOf; that is how the chat panel keeps the dark tokens in the light
+  // theme, and how its message field and secondary button take the light ones back (DI-51).
   for (const scope of scopes) {
     for (const [key, value] of declsOf(rules, scope, theme)) {
       if (key.startsWith("--")) {
@@ -119,6 +119,20 @@ function resolveVars(value: string, scope: Map<string, string>, depth = 0): stri
     return found;
   });
   return next === value ? value : resolveVars(next, scope, depth + 1);
+}
+
+// The value of every custom property an element computes: the page's own, then those set at each scope inside it. A var()
+// is resolved where it is declared, so an alias of the page keeps the page's value inside the chat.
+function computedTokens(css: string, theme: Theme, scopes: string[]): Map<string, string> {
+  const rules = parseCss(css);
+  const page = tokens(rules, theme);
+  let computed = new Map([...page].filter(([key]) => key.startsWith("--")).map(([key, value]) => [key, resolveVars(value, page)]));
+  for (const scope of scopes) {
+    const own = new Map([...declsOf(rules, scope, theme)].filter(([key]) => key.startsWith("--")));
+    const inside = new Map([...computed, ...own]);
+    computed = new Map([...inside].map(([key, value]) => [key, resolveVars(value, inside)]));
+  }
+  return computed;
 }
 
 function parseColor(raw: string): RGBA | null {
@@ -241,7 +255,9 @@ function minimumRatio(foreground: RGBA, surface: Surface): number {
 type PairResult = { ratio: number | null; problem: string | null; need: number };
 
 const CHAT_SCOPE = [".assistant-panel"];
-const EVIDENCE_SCOPE = [".assistant-panel", ".assistant-panel .assistant-evidence-panel", ".assistant-evidence-panel"];
+// The panel's two controls with a surface of their own in the light theme.
+const FIELD_SCOPE = [...CHAT_SCOPE, ".assistant-panel textarea"];
+const DISCARD_SCOPE = [...CHAT_SCOPE, ".assistant-panel .secondary-button"];
 
 function evaluate(css: string, theme: Theme): Map<string, PairResult> {
   const rules = parseCss(css);
@@ -253,12 +269,12 @@ function evaluate(css: string, theme: Theme): Map<string, PairResult> {
     return paint(value, under);
   };
   // The colour an element shows: the first selector in its chain (itself, then the ancestors it inherits from) that
-  // declares one.
+  // declares one. An inherited colour is computed where it is declared: the page's own never takes the chat's tokens.
   const colorOf = (chain: string[], scope: string[], property = "color"): RGBA | null => {
     for (const selector of chain) {
       const value = declsOf(rules, selector, theme).get(property);
       if (value) {
-        return parseColor(resolveVars(value, tokens(rules, theme, scope)));
+        return parseColor(resolveVars(value, tokens(rules, theme, selector === "body" ? [] : scope)));
       }
     }
     return null;
@@ -310,11 +326,12 @@ function evaluate(css: string, theme: Theme): Map<string, PairResult> {
   record("close icon on hover", 3, colorOf([".assistant-close-button:hover", ".assistant-close-button", ...inPanel], CHAT_SCOPE), closeHover, "no colour for the hovered close icon");
   record("footer note", 4.5, colorOf([".assistant-compose-note", ".muted", ".assistant-compose", ...inPanel], CHAT_SCOPE), compose, "no colour for the footer note");
   record("compose error", 4.5, colorOf([".assistant-compose-error", ".assistant-compose", ...inPanel], CHAT_SCOPE), compose, "no colour for the compose error");
-  record("compose text", 4.5, colorOf(theme === "light" ? ["textarea"] : [".assistant-compose textarea", "textarea"], CHAT_SCOPE), field, "no colour for the compose text");
-  record("placeholder", 4.5, colorOf([".assistant-compose textarea::placeholder"], CHAT_SCOPE), field, "no placeholder rule");
-  record("evidence labels", 4.5, colorOf([".assistant-evidence-labels", ".assistant-evidence-panel", ...inPanel], EVIDENCE_SCOPE), assistantBubble, "no colour for the evidence labels");
-  record("evidence links", 4.5, colorOf([".assistant-evidence-spans a"], EVIDENCE_SCOPE), assistantBubble, "no colour for the evidence links");
-  record("conflict notes", 4.5, colorOf([".assistant-evidence-conflicts", ".assistant-evidence-panel", ...inPanel], EVIDENCE_SCOPE), assistantBubble, "no colour for the conflict notes");
+  record("compose text", 4.5, colorOf(theme === "light" ? ["textarea"] : [".assistant-compose textarea", "textarea"], FIELD_SCOPE), field, "no colour for the compose text");
+  record("placeholder", 4.5, colorOf([".assistant-compose textarea::placeholder"], FIELD_SCOPE), field, "no placeholder rule");
+  record("evidence labels", 4.5, colorOf([".assistant-evidence-labels", ".assistant-evidence-panel", ...inPanel], CHAT_SCOPE), assistantBubble, "no colour for the evidence labels");
+  record("evidence links", 4.5, colorOf([".assistant-evidence-spans a"], CHAT_SCOPE), assistantBubble, "no colour for the evidence links");
+  record("evidence link on hover", 4.5, colorOf([".assistant-evidence-spans a:hover"], CHAT_SCOPE), assistantBubble, "no colour for the hovered evidence link");
+  record("conflict notes", 4.5, colorOf([".assistant-evidence-conflicts", ".assistant-evidence-panel", ...inPanel], CHAT_SCOPE), assistantBubble, "no colour for the conflict notes");
   // Focus rings inside the chat: the log's ring on the transcript surface, the close button's on the header, the text
   // field's box ring on the compose surface and on the box, a ring on a citation card and on the bubble.
   const logRing = ringOf(".assistant-transcript:focus-visible", CHAT_SCOPE);
@@ -326,7 +343,7 @@ function evaluate(css: string, theme: Theme): Map<string, PairResult> {
   record("ring: text field box on the box", 3, composeRing, composeBox, "the text field's box has no ring");
   record("ring: on a citation card", 3, buttonRing, citation, "no button ring");
   record("ring: on the assistant bubble", 3, buttonRing, assistantBubble, "no button ring");
-  record("ring: evidence link on the bubble", 3, ringOf(".assistant-evidence-spans a:focus-visible", EVIDENCE_SCOPE), assistantBubble, "no evidence link ring");
+  record("ring: evidence link on the bubble", 3, ringOf(".assistant-evidence-spans a:focus-visible", CHAT_SCOPE), assistantBubble, "no evidence link ring");
   // The page: its ring on the canvas and on a card, and the skip link.
   const pageRing = ringOf("a:focus-visible", []);
   record("ring: page canvas", 3, pageRing, page, "no page ring");
@@ -361,11 +378,35 @@ function evaluate(css: string, theme: Theme): Map<string, PairResult> {
   const selectField = [...paint(fieldLayers, page), ...paint(fieldLayers, card)];
   record("select text", 4.5, colorOf(theme === "light" ? [`${LIGHT} select`, "select"] : ["select"], []), selectField, "no colour for the select text");
   // Plan C10 (the computed contrast gate): the colours it changed, on the surfaces where the gate measured them.
-  const resolved = (selector: string, under: Surface): Surface => {
+  const resolved = (selector: string, under: Surface, scope: string[] = []): Surface => {
     const value = declsOf(rules, selector, theme).get("background");
     assert.ok(value, `a background for ${selector} (${theme})`);
-    return paint(resolveVars(value, tokens(rules, theme)), under);
+    return paint(resolveVars(value, tokens(rules, theme, scope)), under);
   };
+  // The chat's two buttons (DI-51). The send button is an icon on the accent gradient, inside the text field's box: its
+  // icon and its edge need 3:1. A hovered or focused one keeps these colours.
+  const sendIcon = colorOf([".primary-button"], CHAT_SCOPE);
+  const sendButton = resolved(".primary-button", composeBox, CHAT_SCOPE);
+  record("send icon", 3, sendIcon, sendButton, "no colour for the send icon");
+  record("send button on its box", 3, [...ends(composeBox)[1], 1], sendButton, "no surface under the send button");
+  if (theme === "light") {
+    // A disabled button is faded as a whole over its box. WCAG asks nothing of an inactive control; the light theme's
+    // meets 3:1 all the same. The dark theme's is 2.84:1 (icon) and 2.80:1 (edge), which DI-51 left as it was.
+    const opacity = Number(declsOf(rules, ".assistant-panel .primary-button:disabled", theme).get("opacity")
+      ?? declsOf(rules, ".primary-button:disabled", theme).get("opacity"));
+    assert.ok(sendIcon && opacity > 0 && opacity <= 1, "the disabled send button's opacity");
+    const faded = composeBox.flatMap((under) => sendButton.map((sample) => ({
+      under,
+      button: over([...sample, opacity], under),
+      icon: over([...over(sendIcon, sample), opacity], under),
+    })));
+    const lowest = (pairs: number[]) => ({ ratio: Math.min(...pairs), problem: null, need: 3 });
+    results.set("disabled send icon", lowest(faded.map(({ icon, button }) => ratio(icon, button))));
+    results.set("disabled send button on its box", lowest(faded.map(({ button, under }) => ratio(button, under))));
+  }
+  const discardText = colorOf([".secondary-button"], DISCARD_SCOPE);
+  record("discard button text", 4.5, discardText, resolved(".secondary-button", compose, DISCARD_SCOPE), "no colour for the discard button");
+  record("discard button text on hover", 4.5, discardText, resolved(".secondary-button:hover", compose, DISCARD_SCOPE), "no colour for the discard button");
   const hero = background(".hero", page);
   record("primary button text", 4.5, colorOf([".primary-button"], []), resolved(".primary-button", page), "no colour for the primary button");
   record("hero text on the hero", 4.5, colorOf([".hero-text", "body"], []), hero, "no colour for the hero text");
@@ -414,6 +455,8 @@ test("every computed pair (chat, rings, skip link, select field, the plan C10 co
 // The base values (main 739bf96), restored into the current CSS by replacing each changed declaration. Every
 // replacement must apply exactly once, so the control stays tied to the CSS it controls.
 const BASE_REPLACEMENTS: Array<[string, string]> = [
+  // The chat panel had no light-theme tokens of its own (DI-51).
+  [`${LIGHT} .assistant-panel {\n`, `${LIGHT} .assistant-panel-removed {\n`],
   ["  --focus-ring: #1bd4ff;\n", "  --focus-ring: rgba(15, 118, 110, 0.42);\n"],
   ["  --focus-ring: #0a6f8f;\n", "  --focus-ring: rgba(11, 143, 184, 0.45);\n"],
   ["  --accent: #0a6f8f;\n", "  --accent: #0b8fb8;\n"],
@@ -514,6 +557,53 @@ test("the chat tokens are theme-independent and no light-theme block redefines t
   assert.equal(root.get("--chat-ink"), "#f2f7ff");
   assert.equal(root.get("--chat-muted"), "#95acd1");
   assert.equal(root.get("--chat-ring"), "#1bd4ff");
+});
+
+test("in the light theme the chat panel keeps the dark theme's tokens, and its white controls the light theme's (DI-51)", () => {
+  const page = { dark: computedTokens(CSS, "dark", []), light: computedTokens(CSS, "light", []) };
+  const changed = [...page.dark].filter(([key, value]) => page.light.get(key) !== value).map(([key]) => key);
+  assert.ok(changed.length >= 15 && ["--ink", "--muted", "--accent", "--text-muted"].every((key) => changed.includes(key)));
+  // The whole panel, so a rule added to the chat later cannot take a light value by mistake.
+  assert.deepEqual([...computedTokens(CSS, "light", CHAT_SCOPE)].sort(), [...computedTokens(CSS, "dark", CHAT_SCOPE)].sort());
+  // The two controls with a white surface: every token that their light-theme rules, or the placeholder, use.
+  const rules = parseCss(CSS);
+  for (const [scope, selectors] of [
+    [FIELD_SCOPE, ["textarea", ".assistant-compose textarea::placeholder"]],
+    [DISCARD_SCOPE, [".secondary-button", ".secondary-button:hover"]],
+  ] as Array<[string[], string[]]>) {
+    const control = computedTokens(CSS, "light", scope);
+    const used = new Set(selectors.flatMap((selector) =>
+      [...declsOf(rules, selector, "light").values()].flatMap((value) => value.match(/--[a-z0-9-]+(?=\))/g) ?? [])));
+    assert.ok(used.has("--ink") || used.has("--muted"), scope.join(" "));
+    for (const key of used) {
+      assert.equal(control.get(key), page.light.get(key), `${scope.at(-1)}: ${key}`);
+    }
+  }
+});
+
+test("without the chat panel's own tokens, a chat rule that uses a shared token fails in the light theme (DI-51)", () => {
+  // The two rules that DI-51 names, on the shared tokens they first used: citation sources and message times.
+  const shared = CSS.replace(
+    ".assistant-citation span,\n.assistant-bubble-time {\n  color: var(--chat-muted);\n}",
+    ".assistant-citation span,\n.assistant-bubble-time {\n  color: var(--muted);\n}",
+  );
+  assert.notEqual(shared, CSS);
+  assert.deepEqual(failures(evaluate(shared, "light"), "light"), []);
+  const without = shared.replace(`${LIGHT} .assistant-panel {\n`, `${LIGHT} .assistant-panel-removed {\n`);
+  assert.notEqual(without, shared);
+  const failed = failures(evaluate(without, "light"), "light");
+  for (const name of ["citation source line", "assistant time", "evidence labels", "evidence links", "conflict notes"]) {
+    assert.ok(failed.some((line) => line.startsWith(`light ${name}: `)), `${name}: ${failed.join("; ")}`);
+  }
+  // A white control without its own tokens fails too: the panel's ink on white.
+  const controls = CSS.replace(`${LIGHT} .assistant-panel textarea,\n${LIGHT} .assistant-panel .secondary-button {`, ".removed {");
+  assert.notEqual(controls, CSS);
+  assert.deepEqual(failures(evaluate(controls, "light"), "light").map((line) => line.split(":")[0]), [
+    "light compose text",
+    "light placeholder",
+    "light discard button text",
+    "light discard button text on hover",
+  ]);
 });
 
 test("the learner's bubble holds no focusable element (a ring there is 2.66:1)", () => {

@@ -18,7 +18,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 ## Mitigate
 
-- Roll traffic back to the last revision with governance on, by digest ([deployment.md](../deployment.md), Rollback).
+- Roll traffic back to the last revision with governance on, by revision name: a digest brings no setting back ([deployment.md](../deployment.md), Rollback).
 - Correct the environment setting (by name, never by value) and redeploy under the freeze procedure.
 
 ## Verify

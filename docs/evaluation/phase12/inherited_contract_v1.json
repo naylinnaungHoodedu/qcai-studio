@@ -416,10 +416,31 @@
   ],
   "traced_originals": {
     "apps/frontend/tests/accessibility.integration.test.ts": {
+      "builder slot names include the visible slot content and transcript segments use native list semantics": "f718385770dbb15c36cfbc9146611bf8e9f47793c2e44bc3ed18649cf71d2fec",
       "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
+    },
+    "apps/frontend/tests/citation-cards.integration.test.ts": {
+      "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "841320e5a872d34cf077bc1fdd0c17f22e754b3175737c5fea09dc11b25e1677"
+    },
+    "apps/frontend/tests/contrast.integration.test.ts": {
+      "every computed pair (chat, rings, skip link, select field, the plan C10 colours) meets its contrast in both themes": "59b1dcff8a33cfad775d6b9c1e2c69d6cbf491640091550ae8affdc389cc6c69",
+      "in the light theme the chat panel keeps the dark theme's tokens, and its white controls the light theme's (DI-51)": null,
+      "module setup": "2705d310fb329c1acf5eb053ce53d8179706b4395ebfad1cf4594264cf2f3e9a",
+      "without the chat panel's own tokens, a chat rule that uses a shared token fails in the light theme (DI-51)": null
+    },
+    "apps/frontend/tests/evidence-panel.integration.test.ts": {
+      "the compose field keeps readable text in both themes": "4e0b8b206db92ae39c53947b019f98d59f1da499fe54def9d390fc0c59255447",
+      "the conflict notes keep at least 4.5:1 contrast on the panel in both themes": "0a379fef2a2cae257b17dafa730806c844c7fe3e35e706e867c38236436e40a6",
+      "the panel's links, labels and focus ring keep their contrast on the chat bubble in both themes": "b0ae83d59462bfb15e43baba3aa5f493cb93a86252f9749afa25cf8bf36a6663"
+    },
+    "apps/frontend/tests/layout-stability.integration.test.ts": {
+      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29"
     },
     "evaluation/tests/test_evaluation_runner.py": {
       "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "a7e31c9606a38efed2b663c36fe5abd1df480665858a8b157ae1c9f3cfbbd69d"
+    },
+    "test_api.py": {
+      "test_log_redaction_masks_urls_headers_secrets_and_tracebacks": "681063843d226bfa8973f2dbe876a46d187f170417adb87806f737a6f7db77a0"
     },
     "test_baseline_refresh.py": {
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5"
@@ -430,6 +451,11 @@
     "test_claude_tutor.py": {
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
       "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"
+    },
+    "test_config_package.py": {
+      "test_gateway_package_check_problems": "1e46ecf03dc37ab43ad8a49587db32df86ddf1d791a16da3dab3c4a09fe33ae3",
+      "test_v9_refuses_a_real_provider_rate_above_60": "1678941dbd7c4833ddc5bdc13edce283867c1ef8ff33325995e1683bb397f98e",
+      "test_v9_refuses_a_table_xvii_id_outside_paper_value": "62efc5d7056569334ef0587ed638065500ede81bd3426b350aa47901e94461ff"
     },
     "test_configuration_overrides.py": {
       "REFUSED_RELAXATIONS": "db7c7cab0ec7f2035e9e35dd81067c4257b874f9371f4e94d1ebaea4ea4b99c7",
@@ -456,8 +482,21 @@
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
     },
+    "test_response_ledger_provenance.py": {
+      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448"
+    },
+    "test_spans.py": {
+      "test_the_splitter_is_the_vendored_release_and_the_parser_is_read_through_importlib_metadata": "d67adbf5ef2efd450a6fb5455143a3778286322238bb013c7b0516f846d1b945"
+    },
+    "test_structured_logging.py": {
+      "test_a_traceback_stays_inside_one_entry": "d6c6c32a678479aa9d6313be241c7e19f0c0051b84bcef625620f0c73cab2ef2",
+      "test_secrets_are_masked_in_the_message_the_fields_and_the_traceback": "18dcc434bc8fb22477161510b7afb57e9c97105f69bf07a176ca10d380b90f0f"
+    },
     "test_supply_chain_pins.py": {
       "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
+    },
+    "test_tutor_warmup.py": {
+      "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc"
     }
   }
 }

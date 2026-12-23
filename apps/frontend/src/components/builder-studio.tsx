@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import {
   formatBuilderFeedAuthorLabel,
   isSeededAuditFixtureUserId,
@@ -20,10 +21,12 @@ import {
 } from "@/lib/seeded-demo";
 import { BuilderFeedItem, BuilderProfile, BuilderScenario, BuilderSubmissionResult } from "@/lib/types";
 
+// null: the server's read failed.
 type BuilderStudioProps = {
-  initialScenarios?: BuilderScenario[];
-  initialProfile?: BuilderProfile | null;
-  initialFeed?: BuilderFeedItem[];
+  initialScenarios: BuilderScenario[] | null;
+  initialProfile: BuilderProfile | null;
+  initialFeed: BuilderFeedItem[] | null;
+  pageRead: PageRead;
 };
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -38,11 +41,7 @@ function cx(...tokens: Array<string | false | null | undefined>): string {
   return tokens.filter(Boolean).join(" ");
 }
 
-export function BuilderStudio({
-  initialScenarios = [],
-  initialProfile = null,
-  initialFeed = [],
-}: BuilderStudioProps) {
+export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, pageRead }: BuilderStudioProps) {
   const queryClient = useQueryClient();
   const [selectedScenarioSlug, setSelectedScenarioSlug] = useState("");
   const [placements, setPlacements] = useState<Record<string, string>>({});
@@ -54,20 +53,24 @@ export function BuilderStudio({
     "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step's Place here button and press Enter or Space to place it.",
   );
 
+  // The page's own read has its own entries (lib/page-read.ts), the same ones for the hero's cards (BuilderMetrics).
   const scenariosQuery = useQuery({
-    queryKey: ["builder-scenarios"],
+    queryKey: ["builder-scenarios", pageRead.id],
     queryFn: fetchBuilderScenarios,
-    initialData: initialScenarios,
+    initialData: initialScenarios ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const profileQuery = useQuery({
-    queryKey: ["builder-profile"],
+    queryKey: ["builder-profile", pageRead.id],
     queryFn: fetchBuilderProfile,
     initialData: initialProfile ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const feedQuery = useQuery({
-    queryKey: ["builder-feed"],
+    queryKey: ["builder-feed", pageRead.id],
     queryFn: () => fetchBuilderFeed(),
-    initialData: initialFeed,
+    initialData: initialFeed ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const scenarios = useMemo(() => scenariosQuery.data ?? [], [scenariosQuery.data]);
@@ -77,7 +80,9 @@ export function BuilderStudio({
       ? selectedScenarioSlug
       : (scenarios.find((item) => item.unlocked && !item.completed) ?? scenarios[0])?.slug ?? "";
   const selectedScenario = scenarioMap.get(activeScenarioSlug) ?? scenarios[0];
-  const workbenchTitle = selectedScenario?.title ?? (scenarios.length ? scenarios[0].title : "No scenario available");
+  // Until the scenarios are known, the workbench says that it loads, as the page's own fallback does.
+  const workbenchTitle =
+    selectedScenario?.title ?? (scenariosQuery.isLoading ? "Loading the workbench..." : "No scenario available");
   const selectedNode =
     selectedNodeId && selectedScenario
       ? selectedScenario.nodes.find((node) => node.id === selectedNodeId) ?? null
@@ -327,12 +332,14 @@ export function BuilderStudio({
                             : selectedNode
                               ? `Tap to place ${selectedNode.label}.`
                               : "Drop a concept here.";
+                          // The scenarios' descriptions end with a full stop of their own; the name needs exactly one.
+                          const slotDescription = slot.description.replace(/\.?$/, ".");
                           // Plan C9 (F11): the slot is a named group, not a button, so no control sits inside a button.
                           // It holds one explicit "Place here" button (while it is empty or a concept is chosen) and,
                           // once filled, the placed concept, which removes it. A tap or a drop on the slot still places.
                           return (
                             <div
-                              aria-label={`${slot.label}. ${slot.description}. ${slotStatusText}`}
+                              aria-label={`${slot.label}. ${slotDescription} ${slotStatusText}`}
                               aria-describedby="builder-workbench-help builder-workbench-status"
                             className={cx(
                               "builder-slot",
@@ -399,7 +406,7 @@ export function BuilderStudio({
                         );
                       })}
                     </>
-                  ) : (
+                  ) : scenariosQuery.isLoading ? null : (
                     <article className="empty-state-card">
                       <strong>No scenario available yet</strong>
                       <p className="muted">
@@ -454,7 +461,7 @@ export function BuilderStudio({
                       <span>{node.description}</span>
                     </button>
                   ))}
-                  {!availableNodes.length ? <p className="muted">All concepts have been placed on the graph.</p> : null}
+                  {selectedScenario && !availableNodes.length ? <p className="muted">All concepts have been placed on the graph.</p> : null}
                 </div>
               </div>
 
@@ -578,23 +585,22 @@ export function BuilderStudio({
   );
 }
 
-type BuilderMetricsProps = {
-  initialScenarios?: BuilderScenario[];
-  initialProfile?: BuilderProfile | null;
-};
+type BuilderMetricsProps = Omit<BuilderStudioProps, "initialFeed">;
 
 // L81-2: the hero's cards. They stream in apart from the studio, inside the page's own Suspense boundary, and read the
 // studio's own queries, so a scored or shared map updates them as it did when the studio rendered them.
-export function BuilderMetrics({ initialScenarios = [], initialProfile = null }: BuilderMetricsProps) {
+export function BuilderMetrics({ initialScenarios, initialProfile, pageRead }: BuilderMetricsProps) {
   const profileQuery = useQuery({
-    queryKey: ["builder-profile"],
+    queryKey: ["builder-profile", pageRead.id],
     queryFn: fetchBuilderProfile,
     initialData: initialProfile ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const scenariosQuery = useQuery({
-    queryKey: ["builder-scenarios"],
+    queryKey: ["builder-scenarios", pageRead.id],
     queryFn: fetchBuilderScenarios,
-    initialData: initialScenarios,
+    initialData: initialScenarios ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const profile = profileQuery.data;
   return (

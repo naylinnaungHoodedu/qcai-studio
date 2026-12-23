@@ -54,7 +54,7 @@ export default function PrivacyPage() {
         </p>
 
         <h2>Retention schedule</h2>
-        <div className="panel-table-wrap">
+        <div className="panel-table-wrap" role="region" aria-label="Retention schedule" tabIndex={0}>
           <table className="governance-table">
             <thead>
               <tr>
@@ -83,7 +83,7 @@ export default function PrivacyPage() {
         </p>
 
         <h2>Cookie inventory</h2>
-        <div className="panel-table-wrap">
+        <div className="panel-table-wrap" role="region" aria-label="Cookie inventory" tabIndex={0}>
           <table className="governance-table">
             <thead>
               <tr>
@@ -110,7 +110,7 @@ export default function PrivacyPage() {
         <p>Current deployment status: the public site uses strictly necessary first-party cookies only.</p>
 
         <h2>Browser storage</h2>
-        <div className="panel-table-wrap">
+        <div className="panel-table-wrap" role="region" aria-label="Browser storage" tabIndex={0}>
           <table className="governance-table">
             <thead>
               <tr>

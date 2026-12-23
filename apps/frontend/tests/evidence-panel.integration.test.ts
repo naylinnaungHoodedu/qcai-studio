@@ -183,9 +183,9 @@ test("the panel's links, labels and focus ring keep their contrast on the chat b
   // The global ring the rule replaces: rgba(15, 118, 110, 0.42), about 1.5:1 on the bubble.
   assert.ok(contrast(over([15, 118, 110], 0.42, bubble), bubble) < 3);
   const darkRoot = css.match(/^:root \{([^}]*)\}/m);
-  // Spec 18.8 F9: the dark tokens apply to the chat's evidence panel only, not to the whole chat.
-  const lightChat = css.match(/:root\[data-theme="light"\] \.assistant-panel \.assistant-evidence-panel \{([^}]*)\}/);
-  assert.ok(darkRoot && lightChat, "the dark tokens, and the chat panel's evidence tokens in the light theme");
+  // DI-51: the dark tokens apply to the whole chat panel, the evidence panel in it included.
+  const lightChat = css.match(/:root\[data-theme="light"\] \.assistant-panel \{([^}]*)\}/);
+  assert.ok(darkRoot && lightChat, "the dark tokens, and the chat panel's tokens in the light theme");
   for (const block of [darkRoot[1], lightChat[1]]) {
     const accent = hexChannels(token(block, "accent"));
     const muted = hexChannels(token(block, "muted"));
@@ -197,8 +197,8 @@ test("the panel's links, labels and focus ring keep their contrast on the chat b
 });
 
 // Phase 3 spec 18.8 F9: E17's token override covered the whole chat, so in the opt-in light theme the compose field,
-// which keeps its white background, took --ink #f2f7ff (1.08:1). The override is now scoped to the evidence panel,
-// and the compose field keeps the light theme's own ink, as on main (17.3:1).
+// which keeps its white background, took --ink #f2f7ff (1.08:1). The override covers the whole chat again (DI-51),
+// so the compose field takes back the light theme's own ink (17.3:1).
 function blocks(css: string): Array<{ selector: string; body: string }> {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ selector: match[1].trim(), body: match[2] }));
 }
@@ -206,18 +206,18 @@ function blocks(css: string): Array<{ selector: string; body: string }> {
 test("the compose field keeps readable text in both themes", () => {
   const css = read("app/globals.css");
   const all = blocks(css);
-  // No light-theme rule redefines --ink for anything that contains the compose field.
-  for (const block of all.filter((item) => /--ink:/.test(item.body) && item.selector.includes('data-theme="light"'))) {
-    for (const selector of block.selector.split(",").map((part) => part.trim())) {
-      assert.ok(
-        selector === ':root[data-theme="light"]' || selector.endsWith(".assistant-evidence-panel"),
-        `a light-theme --ink override reaches beyond the evidence panel: ${selector}`,
-      );
-    }
-  }
+  // The light-theme rules that set --ink: the theme, the chat panel, and the panel's controls with a white surface.
+  const overrides = all.filter((item) => /--ink:/.test(item.body) && item.selector.includes('data-theme="light"'));
+  assert.deepEqual(overrides.map((block) => block.selector.replace(/\s+/g, " ")), [
+    ':root[data-theme="light"]',
+    ':root[data-theme="light"] .assistant-panel',
+    ':root[data-theme="light"] .assistant-panel textarea, :root[data-theme="light"] .assistant-panel .secondary-button',
+  ]);
   const lightRoot = css.match(/:root\[data-theme="light"\] \{([^}]*)\}/);
   assert.ok(lightRoot, "the light-theme tokens");
-  const lightInk = hexChannels(token(lightRoot[1], "ink"));
+  // The field's own ink, the light theme's.
+  assert.equal(token(overrides[2].body, "ink"), token(lightRoot[1], "ink"));
+  const lightInk = hexChannels(token(overrides[2].body, "ink"));
   const lightField = all.find((item) => item.selector.split(",").map((part) => part.trim()).includes(':root[data-theme="light"] textarea'));
   assert.ok(lightField, "the light-theme textarea rule");
   assert.match(lightField.body, /color: var\(--ink\)/);
@@ -290,7 +290,7 @@ test("the conflict notes keep at least 4.5:1 contrast on the panel in both theme
   assert.match(rule[1], /color: var\(--ink\)/);
   const bubble = over([42, 48, 61], 0.84, [5, 9, 21]);
   const darkRoot = css.match(/^:root \{([^}]*)\}/m);
-  const lightChat = css.match(/:root\[data-theme="light"\] \.assistant-panel \.assistant-evidence-panel \{([^}]*)\}/);
+  const lightChat = css.match(/:root\[data-theme="light"\] \.assistant-panel \{([^}]*)\}/);
   const lightRoot = css.match(/:root\[data-theme="light"\] \{([^}]*)\}/);
   assert.ok(darkRoot && lightChat && lightRoot);
   for (const block of [darkRoot[1], lightChat[1]]) {

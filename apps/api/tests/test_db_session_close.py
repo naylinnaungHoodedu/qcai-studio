@@ -277,7 +277,7 @@ def test_the_request_s_own_error_stays_the_visible_one(pool, caplog, own, dead):
     assert raised.value is own
     expected = {"event": DEAD, "error": "InterfaceError", "cause": "ConnectionResetError"} if dead else {"event": CLOSE_FAILED, "error": "ValueError"}
     assert _events(caplog, DEAD, CLOSE_FAILED) == [expected]
-    # The line names classes only. A traceback would carry the request's own error, whose text can hold learner text.
+    # The line names classes only. A traceback would name the request's own error, which is reported where it is caught.
     assert not any(record.exc_info for record in caplog.records) and str(own) not in caplog.text
     assert "private question" not in caplog.text and "Traceback" not in caplog.text
     assert len(_errors(caplog)) == (0 if dead else 1)

@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
-
 import type { Metadata } from "next";
 
 import { ArenaPanel } from "@/components/arena-panel";
 import { fetchArenaLeaderboard, fetchArenaStatus, getApiBaseUrl } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
+import { newPageRead } from "@/lib/page-read";
 import { ArenaLeaderboardEntry, ArenaStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +26,7 @@ async function readArena() {
     leaderboardResult.status === "fulfilled" ? leaderboardResult.value : null;
   const initialStatus: ArenaStatus | null =
     statusResult.status === "fulfilled" ? statusResult.value : null;
-  return { initialLeaderboard, initialStatus, pageRead: { id: randomUUID(), at: Date.now() } };
+  return { initialLeaderboard, initialStatus, pageRead: newPageRead() };
 }
 
 export default async function ArenaPage() {

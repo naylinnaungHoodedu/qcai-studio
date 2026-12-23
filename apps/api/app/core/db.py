@@ -14,6 +14,8 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
+from app.core.exception_text import SettingRefused
+from app.core.log_redaction import refusal_printed
 from app.core.structured_logging import FIELDS
 
 
@@ -336,7 +338,8 @@ if settings.cloud_sql_connection_name and settings.database_url.startswith(("pos
     database_name = parsed_url.database
     database_user = parsed_url.username
     if not database_name or not database_user:
-        raise ValueError("DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.")
+        with refusal_printed(SettingRefused):
+            raise SettingRefused("DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.")
 
     cloud_sql_connector = Connector(refresh_strategy="lazy")
     # Close the connector's HTTP session at exit; otherwise every run of a short job (the retention job)
@@ -405,8 +408,8 @@ class AppSession(Session):
         try:
             self.close()
         except Exception as exc:  # noqa: BLE001 - logged; the error that ended the block is the one to raise
-            # No traceback: it would carry the block's own error too, and the text of a database error holds the values
-            # of its statement, a learner's text among them.
+            # No traceback: it would name the block's own error too, as if that had failed here, and that error is
+            # reported where it is caught.
             LOGGER.error(
                 "Closing a database session failed after its block had already failed",
                 extra={FIELDS: {"event": "db.session.close_failed", "error": type(exc).__name__}},

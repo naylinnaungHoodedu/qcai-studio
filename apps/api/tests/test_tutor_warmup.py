@@ -75,7 +75,8 @@ def test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only(steps,
         tutor_warmup.finish(warmup, STORE)
     assert steps == ["import", "client", ("index", STORE)]
     (line,) = _lines(caplog)
-    assert set(line) == {"event", "status", "latency_ms", "import_ms", "client_ms", "index_ms"} and line["status"] == "ready"
+    assert set(line) == {"event", "status", "latency_ms", "import_ms", "import_cpu_ms", "client_ms", "index_ms"}
+    assert line["status"] == "ready"
     assert all(isinstance(value, int) and value >= 0 for name, value in line.items() if name not in ("event", "status"))
     assert set(line) - {"event"} <= log_events.EVENTS[tutor_warmup.EVENT]
     assert FAKE_KEY not in caplog.text

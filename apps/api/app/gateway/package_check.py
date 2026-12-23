@@ -48,9 +48,9 @@ def check_gateway_package(package: "ConfigPackage", *, structural: bool) -> list
     try:
         committed = json.loads(tool_contract_path(package).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        problems.append(f"tools: {tools.path} is missing or not JSON")
+        problems.append("tools: the contract file is missing or not JSON")
     if committed is not None and canonical_sha256(committed) != tools.sha256:
-        problems.append(f"tools: {tools.path} does not match its pinned sha256 (run scripts/config_package.py --rehash)")
+        problems.append("tools: the contract file does not match its pinned sha256 (run scripts/config_package.py --rehash)")
     if tools.version != TOOL_CONTRACT_VERSION or tuple(tools.servers) != SERVERS:
         problems.append("tools: the version or the servers differ from the code's")
     if v2.verifier_prompt_hash != verifier_prompt_hash() or v2.alignment_prompt_hash != alignment_prompt_hash():
@@ -62,15 +62,15 @@ def check_gateway_package(package: "ConfigPackage", *, structural: bool) -> list
                               ("tiers.rule", v2.tier_rule, TIER_RULE_ID), ("alignment.rule", v2.alignment_rule, ALIGNMENT_RULE_ID),
                               ("panel.max_members", v2.max_members, MAX_MEMBERS)):
         if value != code:
-            problems.append(f"v2.{name} in the package ({value}) differs from the code's ({code})")
+            problems.append(f"v2.{name} in the package differs from the code's ({code})")
     for name, members in gateway.registries.items():
-        for spec in members:
+        for index, spec in enumerate(members):
             if spec.provider == "fake" and spec.fake_rule not in WIRED_FAKE_RULES:
-                problems.append(f"gateway.registries.{name}: {spec.adapter_id} names a fake rule that is not wired")
+                problems.append(f"gateway.registries.{name}[{index}] names a fake rule that is not wired")
     if not set(WIRED_GENERATORS) <= set(v2.generator_families):
         problems.append("v2.generator_families does not name every wired generator")
     if tuple(gateway.retired_settings) != RETIRED_PROVIDER_SETTINGS:
         problems.append("gateway.retired_settings differ from the code's")
     if structural and committed is not None and committed != tool_contract_document():
-        problems.append(f"tools: {tools.path} differs from tool_contract_document() (run scripts/config_package.py --write-schemas)")
+        problems.append("tools: the contract file differs from tool_contract_document() (run scripts/config_package.py --write-schemas)")
     return problems

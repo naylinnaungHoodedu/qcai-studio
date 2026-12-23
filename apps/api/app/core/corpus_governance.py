@@ -29,16 +29,18 @@ import json
 import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
+import re
 from threading import Lock
 from typing import Any
 
 from fastapi import HTTPException, status
 
 from app.core import withdrawals as withdrawals_module
-from app.core.config import Settings
+from app.core.config import ALL_VIDEO_NAMES, SOURCE_DOCUMENT_NAMES, Settings
 from app.core.config_package import ConfigPackage, canonical_sha256, get_config_package
+from app.core.exception_text import read_problem
 from app.core.source_assets import source_asset_id, source_asset_kind
 
 SUPPORTED_SCHEMAS = ("1.0", "2.0")
@@ -50,7 +52,16 @@ AUTHORED_ITEM_ID = "authored-curriculum"
 
 
 class CorpusGovernanceError(RuntimeError):
-    """Raised when a production corpus has not passed the public-serving gate."""
+    """Raised when a production corpus has not passed the public-serving gate. A refused start-up prints the text
+    (P2-12-D-52), so it names a place in the manifest and what the application itself knows (its own source files, a
+    computed value), never anything else that the file holds."""
+
+
+@lru_cache(maxsize=1)
+def _own_item_ids() -> frozenset[str]:
+    """The ids of the items that the application names itself: the authored one and those of its source files."""
+    return frozenset({AUTHORED_ITEM_ID, *(source_asset_id(name, "document") for name in SOURCE_DOCUMENT_NAMES),
+                      *(source_asset_id(name, "video") for name in ALL_VIDEO_NAMES)})
 
 
 # The process's withdrawals list (PD-117): read once, at start-up (app.main calls current_withdrawals before the registry
@@ -168,7 +179,7 @@ class CorpusRegistry:
         try:
             payload: Any = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise CorpusGovernanceError(f"Could not load corpus manifest: {exc}") from exc
+            raise CorpusGovernanceError(f"Could not load corpus manifest: {read_problem(exc)}") from exc
         if not isinstance(payload, dict) or payload.get("schema_version") not in SUPPORTED_SCHEMAS:
             raise CorpusGovernanceError("Corpus manifest must declare schema_version 1.0 or 2.0.")
         self.schema_version = payload["schema_version"]
@@ -218,7 +229,7 @@ class CorpusRegistry:
             if not isinstance(item_id, str) or not item_id:
                 raise fail(index, "has no id")
             if item_id in seen_ids:
-                raise fail(index, f"repeats the id {item_id}")
+                raise fail(index, "repeats the id of an earlier item")
             seen_ids.add(item_id)
             if kind not in ITEM_KINDS or plane not in PLANES:
                 raise fail(index, "has an unknown kind or plane")
@@ -227,7 +238,7 @@ class CorpusRegistry:
                 raise fail(index, "has invalid asset_filenames")
             for name in filenames:
                 if name in seen_files:
-                    raise fail(index, f"lists {name}, which another item already lists")
+                    raise fail(index, "lists a file that is already listed")
                 seen_files.add(name)
             if kind == "authored":
                 if item_id != AUTHORED_ITEM_ID or filenames:
@@ -282,10 +293,17 @@ class CorpusRegistry:
         # The manifest records the governed value: the authored item plus the approved items (plan 11.1).
         computed = compute_corpus_version_v2(self._built(parsed, governed=True), self.span_scheme)
         if self.recorded_corpus_version != computed:
-            raise CorpusGovernanceError(
-                f"Corpus manifest corpus_version {self.recorded_corpus_version} does not match its items ({computed})."
-            )
+            recorded = self.recorded_corpus_version
+            known = recorded if recorded is None or re.fullmatch(r"corpus-[0-9a-f]{16}", str(recorded)) else "of another form"
+            raise CorpusGovernanceError(f"Corpus manifest corpus_version {known} does not match its items ({computed}).")
         return tuple(parsed)
+
+    def shown(self, item_id: str) -> str:
+        """An item in the text of a refusal: by its id when the application names that item itself, else by its place in
+        the manifest, where an id can be any text."""
+        if item_id in _own_item_ids():
+            return item_id
+        return next((f"item {index}" for index, item in enumerate(self.items) if item.item_id == item_id), "an item")
 
     def _built(self, items: Iterable[CorpusItem], *, governed: bool) -> list[CorpusItem]:
         """Plan 11.1 "built items": public-plane, bound items the build admits. A governed build admits the authored

@@ -169,7 +169,7 @@ test("the builder's slot is a named group with one explicit Place here button, a
   const builder = read("components/builder-studio.tsx");
   assert.doesNotMatch(builder, /role="button"/);
   const slot = builder.slice(builder.indexOf('role="group"') - 2000, builder.indexOf("</div>", builder.indexOf('role="group"')));
-  assert.ok(slot.includes("aria-label={`${slot.label}. ${slot.description}. ${slotStatusText}`}"), "the group's name");
+  assert.ok(slot.includes("aria-label={`${slot.label}. ${slotDescription} ${slotStatusText}`}"), "the group's name");
   // The help and the selection message send the keyboard to the slot's button.
   assert.match(builder, /then tab to a step&apos;s Place here button and\n\s+press Enter or Space to place it\./);
   assert.match(builder, /Move to a circuit step's Place here button and press Enter or Space to place it\./);
