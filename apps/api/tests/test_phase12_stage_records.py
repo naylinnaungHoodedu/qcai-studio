@@ -276,7 +276,7 @@ def _run_writer(tmp_path, monkeypatch, capsys, stage, seen, *, services=None, ch
     monkeypatch.setattr(writer, "_stage_now", lambda: datetime.fromisoformat(seen["recorded_utc"]))
     names = [service] if services is None else services
     args = ["--stage-input", str(work), "--repository", REPO, "--commit", seen["commit"],
-            "--backup-id", seen["backup_id"], "--sbom-digest", f"{service}={SBOM}",
+            "--backup-id", seen["backup_id"], "--sbom-digest", f"{names[0] if names else service}={SBOM}",
             "--sbom-ci-run", "123", "--write", str(directory)]
     for name in names:
         args.extend(["--service", f"{name}={dict(p.split('=') for p in writer.DEFAULT_SERVICES)[name]}"])
@@ -323,7 +323,9 @@ def test_ac_12_2_a_stage_record_names_both_digests(package, tmp_path, monkeypatc
 @pytest.mark.parametrize("choices", [[], [SERVICE, WEB], [WEB], [SERVICE, SERVICE]])
 def test_stage_needs_one_matching_service(package, tmp_path, monkeypatch, capsys, choices):
     stage = _example(package)
-    code, out, _, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage), services=choices)
+    code, out, err, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage), services=choices)
+    if choices == [WEB]:
+        assert "stage service or commit differs" in err
     assert (code, out, calls) == (2, "", [])
     assert not (tmp_path / "records").exists()
 
@@ -1246,7 +1248,7 @@ def test_missing_traffic_tells_the_operator_which_side(package, tmp_path, monkey
     stage = _example(package)
     seen = _observation(stage)
     seen["traffic"] = [r for r in seen["traffic"] if r["revision"] != stage[missing]["revision"]]
-    reason = missing + " missing from traffic"
+    reason = f"{missing} {stage[missing]['revision']} missing from traffic"
     with pytest.raises(records.StageRefused, match=reason):
         _build(package, stage, seen)
     code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
@@ -1536,3 +1538,46 @@ def test_version_four_names_distinguish_stages_from_ordinary_records(capture_sta
             changed[name.replace(".json", "_000001_0000.json")] = changed.pop(name)
         for result in (_cli(monkeypatch, capsys, changed), _cli_check(monkeypatch, capsys, changed)):
             assert result["problems"]
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("at_canary", [False, True])
+@pytest.mark.parametrize("change", ["digest-unread", "floating-same", "floating-settings"])
+def test_partial_ordinary_read_still_allows_a_true_rollback(service, at_canary, change, capture_stage, monkeypatch, capsys):
+    rows = [capture_stage(service, name, h) for name, h in zip(EARLY, (0, 0.25, 0.5), strict=True)]
+    if at_canary:
+        rows.append(capture_stage(service, "canary", 26))
+    replaced = change == "floating-settings"
+    previous = capture_stage(service, "canary" if at_canary and not replaced else "shadow", 27,
+                             settings=replaced, ordinary="full")
+    previous["ok"] = False
+    for route in previous["services"][0]["traffic"]:
+        if route["percent"]:
+            if change == "digest-unread":
+                route["image_digest"] = None
+            else:
+                route["latest_revision"] = True
+    rows.append(previous)
+    scope = rows[0]["services"][0]["stage"]
+    assert _order_for(rows, scope)["next_stage"] == ("shadow" if replaced else "production" if at_canary else "canary")
+    rollback = capture_stage(service, "canary", 28, outcome="rolled_back", settings=replaced)
+    assert not _cli_check(monkeypatch, capsys, _reader_packet([*rows, rollback]))["problems"]
+
+
+@pytest.mark.parametrize("service", [SERVICE, WEB])
+@pytest.mark.parametrize("change", ["unnamed", "incomplete", "other-image"])
+def test_partial_read_distinguishes_unread_from_a_known_contradiction(service, change, capture_stage):
+    rows = [capture_stage(service, name, h) for name, h in zip(EARLY, (0, 0.25, 0.5), strict=True)]
+    latest = capture_stage(service, "shadow", 2, ordinary="full")
+    routed = next(r for r in latest["services"][0]["traffic"] if r["percent"])
+    if change == "unnamed":
+        routed["revision"] = None
+    elif change == "incomplete":
+        routed["percent"] = 99
+    else:
+        routed["image_digest"] = f"{IMAGE_REGISTRY}/{service}@sha256:" + "e" * 64
+    rows.append(latest)
+    scope = rows[0]["services"][0]["stage"]
+    assert _order_for(rows, scope)["problems"]
+    rows.append(capture_stage(service, "canary", 26))
+    assert bool(_order_for(rows, scope)["problems"]) is (change == "other-image")

@@ -59,13 +59,40 @@ def _stage_entry(record, service, environment, candidate):
     return entry, True
 
 
-def _meanwhile(entry, service, serving, sides):
-    """What another record says of a running attempt: None when its routes are unread, True when they end the attempt."""
-    if entry.get("traffic") in (None, []):
+def observed_shares(entry, service, sides=()):
+    """Aggregate a historical snapshot by revision. A partial read must never invent a zero."""
+    rows = entry.get("traffic")
+    if rows is None:
         return None
-    routes = _traffic(entry["traffic"], service)
-    # A split of the attempt's own two sides is its canary, seen by an ordinary record.
-    return routes != serving and not (len(routes) == 2 and routes.keys() == sides)
+    if not isinstance(rows, list):
+        raise OrderRefused("invalid traffic snapshot")
+    known = dict(sides)
+    shares = {}
+    unnamed = False
+    for row in rows:
+        if not isinstance(row, dict):
+            raise OrderRefused("invalid traffic row")
+        name, percent, image = (row.get(k) for k in ("revision", "percent", "image_digest"))
+        if (type(percent) is not int or not 0 <= percent <= 100
+                or (name is not None and not isinstance(name, str))):
+            raise OrderRefused("invalid revision share")
+        if name in known and image is not None and image != f"{IMAGE_REGISTRY}/{service}@{known[name]}":
+            raise OrderRefused("a revision changed its image")
+        if percent:
+            if not name or not name.strip():
+                unnamed = True
+            else:
+                shares[name] = shares.get(name, 0) + percent
+    return shares if not unnamed and sum(shares.values()) == 100 else None
+
+
+def _meanwhile(entry, service, serving, sides):
+    """A floating route can still identify what served. Only the stage itself requires pinned images."""
+    routes = observed_shares(entry, service, sides)
+    if routes is None:
+        return None
+    previous = {name: share for (name, _), share in serving.items()}
+    return routes != previous and not (len(routes) == 2 and routes.keys() == dict(sides).keys())
 
 
 def _record_time(value):

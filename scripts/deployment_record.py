@@ -731,7 +731,7 @@ def _observed_traffic(stage, rows):
     for key in SIDES:
         side = stage[key]
         name = side["revision"]
-        _require(name in totals, f"{key} missing from traffic")
+        _require(name in totals, f"{key} {name} missing from traffic")
         _require(totals[name] == side["percent"], "traffic share differs from supplied observation")
     return observed
 
