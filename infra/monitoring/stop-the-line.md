@@ -2,7 +2,7 @@
 
 Plan L2380-2381 lists the triggers that stop the line, whatever the SLO window: "delivered V1 hard failure, unresolvable citation, learner state in an evidential prompt, licensed text or secret in logs, privacy incident, governance override, red main". Each trigger below is mapped to an event the code already logs. A trigger with no runtime event names its source, starting "Named source:". Every trigger is SEV-1 and pages (`sev1-page`), and each has a runbook. `python scripts/monitoring_config.py --check` reads this table. It fails when a trigger is missing or has more than one row, when a row is not SEV-1, when its alert is missing or is not SEV-1, when the runbook is missing or differs from the alert's, or when a trigger with no runtime event does not name its source.
 
-A stop means: hold every release and promotion, follow the runbook, and file a SEV-1 record in `docs/operations/incidents/INDEX.md` within 24 hours (`docs/operations/incident-process.md`; `infra/cloudrun/FREEZE.md`, emergency changes). **Not set up yet:** no alert policy for a stop exists, because creating one is a cloud write under D-05.
+A stop means: hold every release and promotion, follow the runbook, and file a SEV-1 record in `docs/operations/incidents/INDEX.md` within 24 hours (`docs/operations/incident-process.md`; `infra/cloudrun/FREEZE.md`, emergency changes). **Not set up yet:** no alert policy for a stop had been created on 2026-12-23, because creating one is a cloud write under D-05.
 
 | Trigger | Event or named source | Alert | Runbook | Severity |
 |---|---|---|---|---|

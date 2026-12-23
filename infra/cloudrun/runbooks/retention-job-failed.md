@@ -1,6 +1,6 @@
 # Runbook: retention-job-failed
 
-The retention job failed. Alert definition: `infra/monitoring/alerts/events.json` (`retention-job-failed`; infra/cloudrun/observability.md, Phase 1 filters). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is. Since 2026-12-01 a simpler alert, made by hand, sends an e-mail to the Platform Owner when an execution of the job fails; it does not replace this definition.
+The retention job failed. Alert definition: `infra/monitoring/alerts/events.json` (`retention-job-failed`; infra/cloudrun/observability.md, Phase 1 filters). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is. Since 2026-12-01 a simpler alert, made by hand, is configured to e-mail the Platform Owner when an execution of the job fails. No delivery test is recorded, and it does not replace this definition.
 
 ## Signal
 
