@@ -11,16 +11,16 @@
       "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
       "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-      "apps/api/app/core/exception_text.py": "601dd9cbd921f4e54b0f4651bf2d4462a36ed34fcddd2b02c975890970e39b65",
+      "apps/api/app/core/exception_text.py": "57e824c04c51944ccbb34ca2e8ef7f80711cce8c7f7a5f6f9f57472b7b85802e",
       "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-      "apps/api/app/core/log_redaction.py": "66b6f1f433be7989912ec33381bf1ecbeabcc6237081cd7fd4f2a704e6629dca",
+      "apps/api/app/core/log_redaction.py": "0f1e3d6e5f37ecf488b69dc747ea2c45ad5d08372bc2b9d3f0122a28432c05fb",
       "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
       "apps/api/app/core/phase12_settings.py": "ffdd1520b81f31bf6f04e3fa3ee6f0386ae209b1c6d0a35c9780ea87a0438c2a",
       "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
       "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
       "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
       "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
-      "apps/api/app/core/structured_logging.py": "c3aa163df3255db5cd450cbad90cfa1f52fe843ad4165b4054d88482a3b44dfb",
+      "apps/api/app/core/structured_logging.py": "f478faceaf98fbb1935f87b3d58c317a07549d6bf996ddbe6a5b577de87b2cfb",
       "apps/api/app/core/withdrawals.py": "db4133d3dd13e8b536ba3ff1fdffae4394fcb3346c4d9409cb333084232f1055",
       "apps/api/app/db_models.py": "b6c53cdf6a34502de02b0071b88c885fe98a61a88261ddca054b8016e1b179f3",
       "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
@@ -121,7 +121,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "8d0640c8bb8c1ede15c344b6c58e74bdbaa07be84b1a3f739fb48b5e596b4735"
+    "sha256": "752d10cfb04fb96d573793d14a22fa2c33ba7591044556b8b50335ddafaa949a"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
