@@ -336,7 +336,7 @@ function RoutingSandboxLab() {
     setSwapHistory([]);
   }
 
-  function runAiRoute() {
+  function showPreparedRoute() {
     let nextMapping = INITIAL_ROUTING_MAPPING;
     for (const swapId of AI_ROUTING_SEQUENCE) {
       nextMapping = applyRoutingSwap(nextMapping, swapId);
@@ -348,7 +348,7 @@ function RoutingSandboxLab() {
   return (
     <LabShell
       title="Qubit Routing Sandbox"
-      summary="Manual SWAP insertion shows how sparse coupling creates depth overhead; the AI router reveals a tighter path on the same topology."
+      summary="Manual SWAP insertion shows how sparse coupling creates depth overhead; a prepared route then shows a tighter path on the same topology."
       controls={
         <div className="stack">
           <div className="simulation-routing-grid">
@@ -367,8 +367,8 @@ function RoutingSandboxLab() {
             ))}
           </div>
           <div className="button-row">
-            <button className="primary-button" onClick={runAiRoute} type="button">
-              Run AI router
+            <button className="primary-button" onClick={showPreparedRoute} type="button">
+              Show the prepared route
             </button>
             <button className="secondary-button" onClick={reset} type="button">
               Reset mapping
@@ -387,7 +387,7 @@ function RoutingSandboxLab() {
             Missing interactions: {result.missingInteractions.length ? result.missingInteractions.join(", ") : "none"}.
           </p>
           <p className="muted">
-            The one-step AI route swaps B and E, satisfying all three required interactions on this IBM Heron-style sparse graph.
+            The prepared one-step route swaps B and E, satisfying all three required interactions on this IBM Heron-style sparse graph. No AI router runs in this lab.
           </p>
         </div>
       }

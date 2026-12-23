@@ -67,9 +67,6 @@ export type SimulationPhase = {
   priority: string;
 };
 
-export const SIMULATION_STATUS_NOTE =
-  "This page now includes browser-playable educational prototypes for all sixteen verified simulation concepts. They run live in the browser today, while session persistence, analytics, and lesson-embedded progression remain the next implementation layer.";
-
 export const SIMULATION_TIERS = [
   {
     title: "Tier 1 - Conceptual",
@@ -143,7 +140,7 @@ export const SIMULATION_MODULES: SimulationModule[] = [
         summary:
           "A logical circuit is mapped onto a sparse coupling graph that mimics IBM Heron heavy-hex topology or a generic sparse backend.",
         interaction:
-          "Learners manually insert SWAP operations, watch routing overhead accumulate, and compare their path with an AI-assisted router.",
+          "Learners manually insert SWAP operations, watch routing overhead accumulate, and compare their path with a prepared one-step route.",
         correction: "Corrected hardware reference from IBM Eagle to IBM Heron.",
       },
       {
@@ -348,6 +345,9 @@ export const SIMULATION_ROUTE_LASTMOD: Record<string, string> = Object.fromEntri
   SIMULATION_RECORDS.map((simulation) => [simulation.slug, "2026-03-30T00:00:00Z"]),
 );
 
+export const SIMULATION_STATUS_NOTE =
+  `The ${SIMULATION_RECORDS.length} course studios are browser-playable educational prototypes of the verified simulation concepts. They run live in the browser today, while session persistence, analytics, and lesson-embedded progression remain the next implementation layer.`;
+
 export function getSimulationBySlug(slug: string): SimulationRecord | null {
   return SIMULATION_RECORDS.find((simulation) => simulation.slug === slug) ?? null;
 }
@@ -416,7 +416,7 @@ export const SIMULATION_ARCHITECTURE_NOTES = [
   {
     title: "Current runtime foundation",
     bullets: [
-      "The live frontend already runs on Next.js 16.2.1, React 19.2.4, TypeScript, and App Router.",
+      "The live frontend already runs on Next.js with the App Router, React, and TypeScript.",
       "The backend already exposes FastAPI, SQLAlchemy, analytics, projects, arena, and search surfaces that a simulation program can extend rather than replace.",
       "Guest-mode browsing and structured public content already exist, which makes browser-first simulation demos a credible next step.",
     ],

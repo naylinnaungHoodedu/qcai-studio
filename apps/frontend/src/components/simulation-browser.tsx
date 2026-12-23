@@ -52,6 +52,7 @@ export function SimulationBrowser({
   }
 
   const firstSimulation = activeModule.concepts[0] ?? null;
+  const studioCount = modules.reduce((count, module) => count + module.simulationCount, 0);
 
   return (
     <div className="simulation-browser-shell">
@@ -60,8 +61,8 @@ export function SimulationBrowser({
           <p className="eyebrow">Simulation subjects</p>
           <h2>Six curriculum-aligned tracks</h2>
           <p>
-            Switch between modules to browse the full sixteen-lab simulation program without keeping
-            every lab open on one page.
+            Switch between modules to browse all {studioCount} course studios without keeping every lab open
+            on one page.
           </p>
         </div>
 

@@ -404,8 +404,8 @@ test("the builder's hero cards read the studio's own queries, and their placehol
   // One card grid. BuilderMetrics fills it from the queries the studio invalidates when a map is scored or shared.
   assert.equal(studio.split('className="builder-metric-grid"').length - 1, 1);
   const metrics = studio.match(/export function BuilderMetrics\([\s\S]*?\n\}\n/)?.[0] ?? "";
-  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-profile"\],\s*queryFn: fetchBuilderProfile,\s*initialData: initialProfile \?\? undefined,\s*\}\)/);
-  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-scenarios"\],\s*queryFn: fetchBuilderScenarios,\s*initialData: initialScenarios,\s*\}\)/);
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-profile", pageRead\.id\],\s*queryFn: fetchBuilderProfile,\s*initialData: initialProfile \?\? undefined,\s*initialDataUpdatedAt: firstShownAt\(pageRead\),\s*\}\)/);
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-scenarios", pageRead\.id\],\s*queryFn: fetchBuilderScenarios,\s*initialData: initialScenarios \?\? undefined,\s*initialDataUpdatedAt: firstShownAt\(pageRead\),\s*\}\)/);
   assert.match(metrics, /return \(\s*<BuilderMetricGrid\b/);
   const skeleton = (markup: string) => markup.replace(/>[^<]+</g, "><");
   const pending = renderToStaticMarkup(createElement(BuilderMetricGrid, {}));

@@ -74,7 +74,7 @@ export default function WhatsNewPage() {
           <article className="metric-card">
             <span className="eyebrow">Availability checks</span>
             <strong className="about-metric-value">{FEATURE_AVAILABILITY.length}</strong>
-            <p>Public feature states made explicit so visitors know what is live, fallback, or gated.</p>
+            <p>Public feature states made explicit so visitors know what is available, in guest mode, or offline.</p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Roadmap tracks</span>
@@ -104,7 +104,7 @@ export default function WhatsNewPage() {
       <section className="section-block analytics-hero">
         <div className="section-heading">
           <p className="eyebrow">Feature availability</p>
-          <h2>What is fully live, guest-first, or environment-gated</h2>
+          <h2>What is available, in guest mode, or offline</h2>
           <p>
             First-time visitors should not have to infer feature maturity from trial and error. The public deployment now describes that state directly.
           </p>
@@ -154,7 +154,7 @@ export default function WhatsNewPage() {
               ))}
             </ul>
             <p className="muted">
-              Community discussions, the first interactive simulator build, broader mobile testing, and external discoverability work remain active follow-up items rather than hidden promises.
+              Community discussions, broader mobile testing, and external discoverability work remain active follow-up items rather than hidden promises.
             </p>
           </article>
         </div>

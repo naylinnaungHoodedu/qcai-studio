@@ -62,19 +62,18 @@ def withdrawals_path() -> Path:
 
 def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
     """json.loads keeps a repeated key's last value: refuse the object instead, so no entry can hide behind another."""
-    keys = [key for key, _value in pairs]
-    repeated = sorted({key for key in keys if keys.count(key) > 1})
-    if repeated:
-        raise WithdrawalsError(f"an object repeats the key(s) {', '.join(repeated)}")
-    return dict(pairs)
+    values = dict(pairs)
+    if len(values) < len(pairs):
+        raise WithdrawalsError("an object repeats the key of an earlier value")
+    return values
 
 
 def _entry_problem(index: int, entry: object) -> str | None:
     if not isinstance(entry, dict):
         return f"entry {index} is not an object"
     if set(entry) != ENTRY_KEYS:
-        missing, extra = sorted(ENTRY_KEYS - set(entry)), sorted(set(entry) - ENTRY_KEYS)
-        return f"entry {index} must hold exactly item_id, sha256, basis and withdrawn_on (missing {missing}, extra {extra})"
+        missing, extra = sorted(ENTRY_KEYS - set(entry)), len(set(entry) - ENTRY_KEYS)
+        return f"entry {index} must hold exactly item_id, sha256, basis and withdrawn_on (missing {missing}, {extra} other)"
     item_id, sha256, basis, withdrawn_on = (entry[key] for key in ("item_id", "sha256", "basis", "withdrawn_on"))
     if not isinstance(item_id, str) or not ITEM_ID.fullmatch(item_id):
         return f"entry {index}: item_id must be a manifest id slug (lowercase letters, digits, '.', '_' and '-')"
@@ -97,7 +96,7 @@ def parse_withdrawals(payload: object) -> list[dict[str, str]]:
         raise WithdrawalsError('the withdrawals file must be an object holding exactly "schema_version" and "withdrawals"')
     version = payload["schema_version"]
     if not isinstance(version, str) or not SCHEMA_MAJOR.fullmatch(version):
-        raise WithdrawalsError(f"schema_version {version!r} is not a 1.x version this reader knows")
+        raise WithdrawalsError("schema_version is not a 1.x version this reader knows")
     entries = payload["withdrawals"]
     if not isinstance(entries, list):
         raise WithdrawalsError('"withdrawals" must be a list')

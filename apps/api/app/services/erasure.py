@@ -68,7 +68,8 @@ def _delete_children_first(db: Session, conditions: dict[str, ColumnElement[bool
             continue
         deleted = db.execute(delete(table).where(condition)).rowcount or 0
         if deleted:
-            counts[table.name] = deleted
+            # As plain text: SQLAlchemy's names are of a class of their own, and a log line would show that class only.
+            counts[str(table.name)] = deleted
     return counts
 
 

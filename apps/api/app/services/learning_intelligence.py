@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db_models import (
     AnalyticsEvent,
     ArenaProfile,
@@ -204,6 +205,29 @@ RESOURCE_MAP = {
         },
     ],
 }
+
+# Takes the place of an Arena resource while the Arena is offline. A submission to this project counts toward the
+# optimization level (PROJECT_SKILL_MAP); a builder run does not, so the builder would not close that gap.
+ARENA_OFFLINE_RESOURCE = {
+    "title": "Routing Rescue Playbook",
+    "summary": "Design a rescue plan for a logistics QUBO whose routing depth and graph size exceed the quantum budget.",
+    "href": "/projects",
+    "recommendation_type": "project",
+}
+
+
+def _arena_is_open() -> bool:
+    """Whether the Arena can be played now. It is offline outside development (Decision D-03). The switch is read on
+    each call, as api/routes/arena.py reads it."""
+    return bool(get_settings().arena_enabled)
+
+
+def _skill_resources(skill_id: str) -> list[dict[str, str]]:
+    """The learning resources for a skill. While the Arena is offline no resource names or links it."""
+    resources = RESOURCE_MAP.get(skill_id, [])
+    if _arena_is_open():
+        return resources
+    return [ARENA_OFFLINE_RESOURCE if resource["href"] == "/arena" else resource for resource in resources]
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -498,10 +522,22 @@ def _skill_levels(db: Session, user_id: str, profile: LearnerProfileRead) -> dic
     return {skill_id: round(_clamp(level, 1.0, 5.0), 1) for skill_id, level in levels.items()}
 
 
+def _skills_with_game_evidence(db: Session, user_id: str) -> set[str]:
+    """The skills whose gap evidence names games. While the Arena is offline these are the ones a game counts toward in
+    _skill_levels: the builder toward one, and a saved Arena profile toward two more."""
+    if _arena_is_open():
+        return set(SKILL_LABELS)
+    skills = {"hybrid_architecture"}
+    if db.scalars(select(ArenaProfile.id).where(ArenaProfile.player_id == user_id)).first() is not None:
+        skills |= {"optimization", "quantum_hardware"}
+    return skills
+
+
 def build_skill_gap_report(db: Session, user_id: str) -> SkillGapReportRead:
     profile = get_learner_profile(db, user_id)
     role = ROLE_PROFILES.get(profile.target_role, ROLE_PROFILES["Quantum ML Engineer"])
     skill_levels = _skill_levels(db, user_id, profile)
+    game_skills = _skills_with_game_evidence(db, user_id)
     gaps: list[SkillGapItem] = []
     strengths: list[str] = []
     for skill_id, target in role["targets"].items():
@@ -509,7 +545,8 @@ def build_skill_gap_report(db: Session, user_id: str) -> SkillGapReportRead:
         gap = round(max(0.0, target - current), 1)
         if gap <= 0.5:
             strengths.append(f"{SKILL_LABELS[skill_id]} is already close to the role target.")
-        gap_resources = RESOURCE_MAP.get(skill_id, [])[:2]
+        gap_resources = _skill_resources(skill_id)[:2]
+        games = "games, " if skill_id in game_skills else ""
         gaps.append(
             SkillGapItem(
                 skill_id=skill_id,
@@ -517,7 +554,7 @@ def build_skill_gap_report(db: Session, user_id: str) -> SkillGapReportRead:
                 current_level=current,
                 target_level=target,
                 gap=gap,
-                evidence=f"Current evidence blends your self-rating, tracked module mastery, games, and submitted project work for {SKILL_LABELS[skill_id].lower()}.",
+                evidence=f"Current evidence blends your self-rating, tracked module mastery, {games}and submitted project work for {SKILL_LABELS[skill_id].lower()}.",
                 recommended_actions=[resource["title"] for resource in gap_resources],
             )
         )
@@ -529,7 +566,7 @@ def build_skill_gap_report(db: Session, user_id: str) -> SkillGapReportRead:
     )
     recommendations: list[RecommendationCard] = []
     for gap in gaps[:3]:
-        for resource in RESOURCE_MAP.get(gap.skill_id, [])[:2]:
+        for resource in _skill_resources(gap.skill_id)[:2]:
             recommendations.append(
                 RecommendationCard(
                     title=resource["title"],
@@ -619,7 +656,8 @@ def build_adaptive_path(db: Session, user_id: str) -> AdaptivePathRead:
             reason=f"Hands-on work is the fastest way to turn the gap in {top_gap.label.lower()} into evidence.",
         )
     )
-    practice_href = "/arena" if top_gap.skill_id in {"optimization", "quantum_hardware"} else "/builder"
+    arena_practice = top_gap.skill_id in {"optimization", "quantum_hardware"} and _arena_is_open()
+    practice_href = "/arena" if arena_practice else "/builder"
     practice_title = "AI & Quantum Challenge Arena" if practice_href == "/arena" else "Microlearning Drag-and-Drop Builder"
     steps.append(
         AdaptivePathStep(
@@ -709,10 +747,11 @@ def _coach_feedback(db: Session, user_id: str) -> RealtimeFeedbackResponse:
     )
     if latest_blocker:
         summary += f" Latest blocker noted: {latest_blocker}."
+    retrieval_surface = "the arena or builder" if _arena_is_open() else "the builder"
     actions = [
         f"Complete the next path step: {path.steps[0].title}.",
         f"Use a 25-40 minute session focused on {top_gap.label.lower()} rather than broad review.",
-        "Finish with one retrieval activity in the arena or builder to lock in the concept boundary.",
+        f"Finish with one retrieval activity in {retrieval_surface} to lock in the concept boundary.",
     ]
     return RealtimeFeedbackResponse(
         summary=summary,
@@ -795,7 +834,9 @@ def generate_realtime_feedback(
     resources: list[RecommendationCard] = []
     actions: list[str] = []
     signal = "advance"
-    summary_parts = [f"Live {context_type.replace('_', ' ')} analysis is using your current role target and recent evidence."]
+    summary_parts = [
+        f"Feedback on your {context_type.replace('_', ' ')}: fixed rules checked the length of your text and the topic words in it."
+    ]
     if score is not None and score < 70:
         signal = "stabilize"
         summary_parts.append("Performance signal suggests reinforcement before adding more difficulty.")
@@ -828,14 +869,14 @@ def generate_realtime_feedback(
         matched_skills.add("hybrid_architecture")
 
     for skill_id in matched_skills:
-        for resource in RESOURCE_MAP.get(skill_id, [])[:1]:
+        for resource in _skill_resources(skill_id)[:1]:
             resources.append(
                 RecommendationCard(
                     title=resource["title"],
                     summary=resource["summary"],
                     href=resource["href"],
                     recommendation_type=resource["recommendation_type"],
-                    reason=f"Detected a live need for stronger {SKILL_LABELS[skill_id].lower()}.",
+                    reason=f"Related skill: {SKILL_LABELS[skill_id]}.",
                     urgency="high" if signal == "stabilize" else "medium",
                 )
             )

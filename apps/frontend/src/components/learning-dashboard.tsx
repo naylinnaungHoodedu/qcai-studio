@@ -12,6 +12,7 @@ import {
   requestRealtimeFeedback,
   updateLearnerProfile,
 } from "@/lib/api";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import {
   AdaptivePath,
   CourseOverview,
@@ -58,6 +59,7 @@ type LearningDashboardProps = {
   initialDashboard: LearningDashboard;
   initialPath: AdaptivePath;
   initialGapReport: SkillGapReport;
+  pageRead: PageRead;
 };
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -74,6 +76,7 @@ export function LearningDashboardView({
   initialDashboard,
   initialPath,
   initialGapReport,
+  pageRead,
 }: LearningDashboardProps) {
   const queryClient = useQueryClient();
   const [profileForm, setProfileForm] = useState(initialDashboard.profile);
@@ -89,20 +92,24 @@ export function LearningDashboardView({
   const [coachResult, setCoachResult] = useState<RealtimeFeedback | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
+  // The page's own read has its own entries (lib/page-read.ts).
   const dashboardQuery = useQuery({
-    queryKey: ["learning-dashboard"],
+    queryKey: ["learning-dashboard", pageRead.id],
     queryFn: fetchLearningDashboard,
     initialData: initialDashboard,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const pathQuery = useQuery({
-    queryKey: ["adaptive-path"],
+    queryKey: ["adaptive-path", pageRead.id],
     queryFn: fetchAdaptivePath,
     initialData: initialPath,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const gapQuery = useQuery({
-    queryKey: ["skill-gap"],
+    queryKey: ["skill-gap", pageRead.id],
     queryFn: fetchSkillGapReport,
     initialData: initialGapReport,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const saveProfileMutation = useMutation({
@@ -149,7 +156,7 @@ export function LearningDashboardView({
       setCoachResult(result);
     },
     onError: (error) => {
-      setFeedbackError(toErrorMessage(error, "Could not generate coaching right now."));
+      setFeedbackError(toErrorMessage(error, "Could not get feedback right now."));
     },
   });
 
@@ -185,9 +192,10 @@ export function LearningDashboardView({
           <p className="eyebrow">Learning Intelligence</p>
           <h1>Your learning dashboard</h1>
           <p>
-            Progress, motivation, focus, adaptive pacing, role-fit skill gaps, and AI coaching are all derived from your
-            real learning activity across lessons, games, and projects. Motivation, focus, and consistency are shown on a
-            0&ndash;100 scale; they start from sensible defaults and sharpen as you complete lessons, quizzes, and practice.
+            Fixed rules work out your progress, motivation, focus, pacing, skill gaps, and study feedback from your
+            lessons, games, projects, check-ins, and profile settings. Motivation, focus, and consistency are shown on a
+            0&ndash;100 scale. Motivation and focus start at default values and then follow your check-ins; consistency
+            counts your active days in the last seven days.
           </p>
         </div>
         <div className="analytics-metric-grid">
@@ -202,7 +210,11 @@ export function LearningDashboardView({
               {dashboard.metrics.motivation_score}
               <span className="metric-scale"> / 100</span>
             </strong>
-            <p>Momentum informed by your recent check-ins and completion rhythm.</p>
+            <p>
+              {dashboard.pulses.length
+                ? "Worked out from your recent check-ins."
+                : "A default value until your first check-in."}
+            </p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Focus</span>
@@ -401,7 +413,7 @@ export function LearningDashboardView({
           <div className="panel-header">
             <div>
               <p className="eyebrow">Adaptive learning path</p>
-              <h2>AI-personalized next steps</h2>
+              <h2>Your next steps</h2>
             </div>
             <span className="status-pill in_progress">{adaptivePath.pace_mode}</span>
           </div>
@@ -433,13 +445,14 @@ export function LearningDashboardView({
         <section className="panel">
           <div className="panel-header">
             <div>
-              <p className="eyebrow">AI coach</p>
-              <h2>Real-time feedback and recommendations</h2>
+              <p className="eyebrow">Study feedback</p>
+              <h2>Feedback and recommendations</h2>
             </div>
           </div>
+          <p className="muted">Fixed rules write this feedback. No AI model reads your text here.</p>
           <form className="stack" onSubmit={handleCoachSubmit}>
             <textarea
-              aria-label="Prompt for the AI coach"
+              aria-label="Describe your study question"
               className="note-input"
               rows={5}
               placeholder="Describe the concept, blocker, or draft plan you want feedback on."
@@ -447,13 +460,15 @@ export function LearningDashboardView({
               onChange={(event) => setCoachPrompt(event.target.value)}
             />
             <button className="secondary-button" disabled={coachMutation.isPending} type="submit">
-              {coachMutation.isPending ? "Analyzing..." : "Run AI coaching"}
+              {coachMutation.isPending ? "Checking..." : "Get feedback"}
             </button>
           </form>
           {feedbackError ? <p className="muted">{feedbackError}</p> : null}
           <article className="insight-card">
             <span className="eyebrow">{liveCoach.signal}</span>
-            <h3>{liveCoach.confidence_label} confidence</h3>
+            {/* The API's confidence_label follows the text's length or the skill gap. Nothing measures a confidence, so
+                none is shown. */}
+            <h3>Suggested next steps</h3>
             <p>{liveCoach.summary}</p>
             <ul className="goal-list">
               {liveCoach.recommended_actions.map((action) => (

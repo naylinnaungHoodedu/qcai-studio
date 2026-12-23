@@ -42,10 +42,10 @@ def check_v3_package(package: Any, *, structural: bool) -> list[str]:
         try:
             committed[name] = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            problems.append(f"v3.schemas: {pin.path} is missing or not JSON")
+            problems.append(f"v3.schemas.{name}: its file is missing or not JSON")
             continue
         if canonical_sha256(committed[name]) != pin.sha256:
-            problems.append(f"v3.schemas: {pin.path} does not match its pinned sha256 (run scripts/config_package.py --rehash)")
+            problems.append(f"v3.schemas.{name}: its file does not match its pinned sha256 (run scripts/config_package.py --rehash)")
     if set(v3.schemas) != set(V3_SCHEMA_MODELS):
         problems.append("v3.schemas does not name the V3 contracts")
     expected = {
@@ -61,7 +61,7 @@ def check_v3_package(package: Any, *, structural: bool) -> list[str]:
     }
     for name, (value, code) in expected.items():
         if value != code:
-            problems.append(f"v3.{name} in the package ({value}) differs from the code's ({code})")
+            problems.append(f"v3.{name} in the package differs from the code's ({code})")
     if structural:
         if v3.critical_registries.get("development"):
             try:

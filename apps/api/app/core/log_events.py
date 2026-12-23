@@ -8,9 +8,9 @@ metrics are built on these names (slice 11-A's monitoring as code), and nothing 
 
 apps/api/tests/test_log_events.py reads every logging call in apps/api/app from the source and fails on a message
 that is not a constant string, a field or discriminator value that is not registered here, a field in DENYLIST, or
-exception text as a field value (only its class, `type(exc).__name__`; a traceback that LOGGER.exception or
-exc_info=True appends to the message may still carry that text: DI-153). A commit that adds or changes a logging call
-registers its event and fields here in the same commit.
+exception text as a field value (only its class, `type(exc).__name__`). The traceback that LOGGER.exception or
+exc_info=True appends to the message carries no exception text either (core/exception_text.py; DI-153). A commit that
+adds or changes a logging call registers its event and fields here in the same commit.
 
 The fields every line carries from the formatter itself (severity, message, logger, time and the versions object) are
 not registered here. DENYLIST names fields that would carry a learner identifier, a digest of one, a network source
@@ -32,7 +32,8 @@ DENYLIST = frozenset(
 
 # event -> the fields a line with that event may carry besides "event" itself.
 EVENTS: dict[str, frozenset[str]] = {
-    # HTTP: one line per response (the route template; never the raw path, query or request id); the error handlers.
+    # HTTP: one line per response, the startup probe's 503 left out (the route template; never the raw path, query or
+    # request id); the error handlers.
     "http.request": frozenset({"latency_ms", "method", "route", "status"}),
     "http.unhandled_error": frozenset({"method", "request_id", "route"}),
     # /ready: a failed database or ledger-head read (the probe still answers; the line says which read failed).
@@ -44,6 +45,8 @@ EVENTS: dict[str, frozenset[str]] = {
     "db.pool.dead_connection_closed": frozenset({"cause", "error"}),
     "db.pool.dead_socket": frozenset({"error"}),
     "db.schema.web_vitals_deduplicated": frozenset({"deleted"}),
+    "db.session.close_failed": frozenset({"error"}),
+    "db.session.dead_connection": frozenset({"cause", "error"}),
     "db.value_refused": frozenset({"method", "request_id", "route", "sqlstate"}),
     # Web vitals (api/routes/analytics.py; design E6b-d): a refused legacy sample, a legacy path matching no route
     # template, a duplicate metric id, and a refused or unavailable budget request. Never the path, id or build.
@@ -131,7 +134,8 @@ EVENTS: dict[str, frozenset[str]] = {
     "claude_tutor.failed": frozenset({"reason", "error"}),
     # The start-up preparation (gateway/tutor_warmup.py): whether every step ran (ready, incomplete or failed), durations
     # and a failure's class only.
-    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_ms", "index_ms", "latency_ms", "status"}),
+    "claude_tutor.warmup": frozenset({"client_ms", "error", "import_cpu_ms", "import_ms", "index_ms", "latency_ms",
+        "status"}),
     # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
     "claude_tutor.settings_invalid": frozenset({"error"}),
     "gateway.stop_unread": frozenset(),

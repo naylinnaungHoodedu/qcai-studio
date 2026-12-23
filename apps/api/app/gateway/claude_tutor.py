@@ -63,7 +63,9 @@ token (a token is at least one byte) plus framing, and the full max_tokens of ou
 whole reservation. A call that fails, or whose deadline passes, before its stream is opened (a client build that fails
 or takes too long, a gate found closed after it, a fault of the learner's turn counter after the reservation, a fault
 of a gate read after the take) sent nothing and gives its reservation back, and the learner's turn with it; one whose
-stream was opened keeps both. The learner's turn is taken in one bounded atomic step (two requests at the last turn
+stream was opened keeps both, except that a request the API refused (HTTP 400 to 499) gives its reservation back. An
+error event inside an open stream is no refusal and keeps both.
+The learner's turn is taken in one bounded atomic step (two requests at the last turn
 never both pass, and the refused one counts nothing) under a token of this turn, so giving it back undoes exactly that
 take, once, and nothing when it never happened (a counter acknowledgement lost after the take included). A
 reported cost above the reservation is an accounting overrun: the excess is recorded on the
@@ -1059,8 +1061,10 @@ def _call(request, passages, *, audience_request, asks_percentage, claude, key, 
     except anthropic.NotFoundError:
         error, refund = "not_found", True
     except anthropic.APIStatusError as exc:
+        # The SDK raises an error event inside an open stream here too, whatever its type, with the stream's own status
+        # (200): tokens may have been billed, so it keeps its hold like a 5xx. Only a refused request (4xx) is given back.
         error = f"status_{exc.status_code}"
-        refund = exc.status_code < 500
+        refund = 400 <= exc.status_code < 500
     except anthropic.AnthropicError:
         error = "sdk_error"
     except Exception:  # noqa: BLE001 - a fake or an unexpected SDK fault is still today's path

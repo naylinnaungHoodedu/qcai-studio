@@ -120,10 +120,10 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
         try:
             committed = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            problems.append(f"schema {name}: {pin.path} is missing or not JSON")
+            problems.append(f"schema {name}: its file is missing or not JSON")
             continue
         if canonical_sha256(committed) != pin.sha256:
-            problems.append(f"schema {name}: {pin.path} does not match its pinned sha256")
+            problems.append(f"schema {name}: its file does not match its pinned sha256")
         if structural:
             problems.extend(structural_problems(name, committed))
     expected = {
@@ -133,7 +133,7 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
     }
     for name, (computed, pinned) in expected.items():
         if computed != pinned:
-            problems.append(f"the {name} prompt hash in the package ({pinned[:12]}) differs from the code's ({computed[:12]})")
+            problems.append(f"the {name} prompt hash in the package differs from the code's ({computed[:12]})")
     from app.services.claim_gate import SUBSET_CHECK_RULE
     from app.services.ledger import CHAIN, GENESIS_HASH, RECORD_HASH_RULE
     from app.services.tutor_pipeline.bind import BINDING_RULE
@@ -151,7 +151,7 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
         named = list(((package.raw.get("tutor_pipeline") or {}).get("ledger") or {}).get("entry_schemas") or [])
         expected = ["ledger-entry-v1", "ledger-entry-v2", *(["ledger-entry-v3"] if version >= 4 else []), *(["ledger-entry-v4"] if version >= EHMF_SCHEMA_VERSION else [])]
         if named != expected:
-            problems.append(f"tutor_pipeline.ledger.entry_schemas in the package ({', '.join(named)}) differ from the code's ({', '.join(expected)})")
+            problems.append(f"tutor_pipeline.ledger.entry_schemas in the package differ from the code's ({', '.join(expected)})")
     # The rule ids and names the package records must be the code's: a rule changed under its old id is a silent
     # change.
     rules = {
@@ -195,10 +195,10 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
     accepted = set(get_args(LedgerEntry.model_fields["pipeline"].annotation))
     for name, value in (("version", params.version), ("legacy.pipeline_version", params.legacy_pipeline_version)):
         if value not in accepted:
-            problems.append(f"tutor_pipeline.{name} in the package ({value}) is not a pipeline the LedgerEntry contract accepts")
+            problems.append(f"tutor_pipeline.{name} in the package is not a pipeline the LedgerEntry contract accepts")
     for name, (code_value, pinned) in rules.items():
         if code_value != pinned:
-            problems.append(f"tutor_pipeline.{name} in the package ({pinned}) differs from the code's ({code_value})")
+            problems.append(f"tutor_pipeline.{name} in the package differs from the code's ({code_value})")
     problems.extend(_plan_problems(params))
     if set(GENERATORS) != set(WIRED_GENERATORS):
         problems.append("the generator registry differs from WIRED_GENERATORS")
@@ -219,9 +219,9 @@ def _plan_problems(params) -> list[str]:
     plans = list(params.presentation_plans)
     if len(plans) != len(set(plans)) or set(plans) != set(PLANS_LAYOUT) or set(plans) != contract_plans:
         problems.append(
-            f"tutor_pipeline.pedagogical.presentation_plans in the package ({', '.join(plans)}) differ from the renderer's "
+            "tutor_pipeline.pedagogical.presentation_plans in the package differ from the renderer's "
             f"({', '.join(PLANS_LAYOUT)}) or the PresentationPlan contract's ({', '.join(sorted(contract_plans))})"
         )
     if params.default_plan not in PLANS_LAYOUT or params.default_plan not in contract_plans:
-        problems.append(f"tutor_pipeline.pedagogical.default_plan in the package ({params.default_plan}) is not a plan the renderer and the contract know")
+        problems.append("tutor_pipeline.pedagogical.default_plan in the package is not a plan the renderer and the contract know")
     return problems

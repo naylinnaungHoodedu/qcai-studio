@@ -8,6 +8,22 @@ The API and its jobs write one JSON object per line to stderr (`app/core/structu
 
 Before this change the API configured no logging: INFO records were dropped, and warnings reached stderr as bare text.
 
+**A traceback has no exception text**, because the text can hold data: a database error quotes its statement and parameters, a learner's question among them (`app/core/exception_text.py`, DI-153). It holds what finds a fault:
+- the chain of exceptions by class, the first one first, with the SQLSTATE of a database error (`sqlalchemy.exc.IntegrityError [SQLSTATE 23505]`; [the list of codes](https://www.postgresql.org/docs/current/errcodes-appendix.html)) or the name of a system error's number (`OSError [EIO]`; a class such as `FileNotFoundError` says it by itself);
+- the frames of each: file, line number and function. The last frame above a class is where it was raised; read that line at the line's `versions.commit`.
+
+The same holds for the messages of libraries and of uvicorn, for Python's warnings (logger `py.warnings`: place and category) and for what Python prints itself, such as the traceback of a job that ends uncaught. Of a logged value a line shows only what the logging code knows: text, numbers, dates, paths, ids, and lists, tuples, sets and dicts of these, item by item. An exception in one is named by its class, and so is every other object, because only its own code knows what its text prints: `<collections.UserList object>`. Only a rate limit, a migration's step and a request's retries keep their text, which holds names and numbers (their library classes are named in `app/core/log_redaction.py`). An object in a line that you need more of is a change of the logging call: it hands over the plain values. A container is withheld alone, with its reason, when it is inside itself, lies more than 20 levels deep or holds more items than its value may still show (10,000 in all): `[list withheld: it is inside itself]`. No value stops a line, and a line is always valid JSON: names become text, and a number that is not finite becomes `nan` or `inf` as text. The value of an entry named like a credential header (`authorization`, `x-api-key`) reads `[REDACTED]`. A migration that refuses still prints its reason (`Migration refused: ...`), which it writes for the operator from table names and counts.
+
+An API that refuses to start because of its configuration prints the reason on a line of its own, before the traceback (`Start-up refused: ...`, on stderr, not JSON). The application's own code writes these texts. They hold the rule, the setting's name, a switch's state, and the code's own names, versions and hashes. Of a refused file they give the place of the fault, never what the file holds: a field, a position (the first one is 0) or a line. No other value of a setting is printed, not even a path:
+- a rule of the settings, for example `Start-up refused: MODEL_GATEWAY=on needs V1_PIPELINE=enforce (...)`;
+- a `DATABASE_URL` without a database name or a user while `CLOUD_SQL_CONNECTION_NAME` is set;
+- the configuration package, the manifest, the withdrawals list, the media store or the course files and their spans, for example `Start-up refused: ConfigPackageError: v1 checks: ...`;
+- a missing or too short `GUEST_TOKEN_SECRET`.
+
+The line has no severity; `textPayload:"Start-up refused:"` finds it in Logs Explorer. A job or a migration prints it for the first two only; a job whose package or manifest is refused shows the class and the frames.
+
+A setting with a value of the wrong kind has no such line. The traceback names it, below the class, with pydantic's name for the reason: `setting V1_PIPELINE: literal_error`.
+
 **Not set up yet.** Creating log-based metrics and alert policies is a cloud write that needs the Platform Owner's approval. Nothing below has been run. The filters are written against the fields the code emits and the tests check. Check them in Logs Explorer against the first deployed revision's logs before creating anything.
 
 ## What is logged
@@ -16,6 +32,7 @@ Before this change the API configured no logging: INFO records were dropped, and
 | Each recorded security event (`logger` `qcai.security`) | `event_type`, `outcome`, `actor_role`, `seq`, `hash`, `details`. **No subject or source digest**, so no identifier of any kind. | INFO for `success`, WARNING otherwise |
 | A security event that could not be written to the database | `event_type`, `outcome`, `recorded: false`, plus the traceback in `message` | ERROR |
 | API start-up, once per instance (`qcai.api`) | `event: "startup"`, `environment`, `governance_enforced`, `corpus_version`, `commit` | INFO |
+| The grounded Claude tutor's preparation, once per instance that runs it (`qcai.gateway`; `deployment.md`, "The startup probe") | `event: "claude_tutor.warmup"`, `status` (`ready`, `incomplete` or `failed`), `latency_ms`, `import_ms`, `import_cpu_ms`, `client_ms`, `index_ms`, and `error` (a class name) after a failure. `import_cpu_ms` far below `import_ms` means that the import waited for CPU or for file reads | INFO |
 | Retention job (`qcai.worker`) | `job: "retention"`, `status`, `deleted`, `duration_ms` | INFO, or ERROR with the traceback |
 | Security-log verify job (`qcai.worker`) | `job: "security_log"`, `status`, `events`, `first_seq`, `last_seq`, `head_hash`, `problems`, `duration_ms` | INFO, or ERROR when broken |
 
@@ -299,7 +316,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Field or event | Meaning |
 |---|---|
 | `versions` | On every JSON line of the API, its workers and jobs: `commit`, `cloud_run_revision` (from `K_REVISION`), `schema_revision` (the Alembic revision the code expects), `config_package_version`, `config_package_sha256` and `corpus_version`. Set once at start-up; a field start-up cannot read is null. Filter one release with `jsonPayload.versions.commit` or `jsonPayload.versions.cloud_run_revision` |
-| `http.request` | One INFO line per response, the middleware's refusals included: `method`, `route` (the route template, or `unmatched`), `status` and `latency_ms`. It holds no raw path, query string, client address or request id. The SLO metrics and `slo_report.py` read it |
+| `http.request` | One INFO line per response, the middleware's refusals included and the startup probe's 503 (`/startup` while a new instance prepares) left out: `method`, `route` (the route template, or `unmatched`), `status` and `latency_ms`. It holds no raw path, query string, client address or request id. The SLO metrics and `slo_report.py` read it |
 | `db.schema.web_vitals_deduplicated` | Start-up's one-time de-duplication of `public_web_vitals` before its `metric_id` index becomes unique (`deployment.md`, the slice 11-A section): `deleted`, the number of later rows of a repeated metric id removed (at least 1). Logged only when a row was deleted: no line when no metric id repeated, so the step itself is confirmed by the unique index (`deployment.md`) |
 | `/ready` `revision` | The Cloud Run revision (`K_REVISION`), or null |
 | `/ready` `source_assets_approved` | The number of the application's source assets an approved, bound, public-plane manifest item lists. The synthetic probe requires it to equal `source_assets` (0 == 0 while no asset is approved, D-31) |
@@ -322,6 +339,8 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Spend at cap (AC-11-8) | `jsonPayload.event="gateway.budget_exhausted"` (`registry`, `window`, `provider`, `units`, `spent`), logged once per registry and window across instances: the alert `gateway-spend-cap`, together with the 80% event `gateway.budget_alert` |
 | The shared provider call rate | `jsonPayload.event="gateway.rate_limited"`: a counter by registry and provider. `gateway.rate_limit_unavailable` is in the alert `gateway-stop` |
 | Dead pool connections (DI-21) | `jsonPayload.event="db.pool.dead_connection_closed"` (`cause`, `error`): a counter (`db-dead-connections`) |
+| Sessions closed on a dead connection (LIVE-01) | `jsonPayload.event="db.session.dead_connection"` (`cause`, `error`): one WARNING per session whose connection was dead when it closed. The request is not affected and the pool replaces the connection. Search only, with no metric: the pool usually logs `db.pool.dead_connection_closed` for the same connection |
+| A session that did not close | `jsonPayload.event="db.session.close_failed"` (`error`): one ERROR when closing a session failed after the request or job that used it had already failed. That first error stays the visible one. The line has no traceback; the first error is reported where it is caught. Search only, with no metric |
 | Web-vitals ingest | `jsonPayload.event=("vitals.legacy_refused" OR "vitals.unmapped_path_rejected" OR "vitals.duplicate_metric_id")`: a counter by `metric_name` |
 | Stop-the-line | `infra/monitoring/stop-the-line.md` maps each trigger in plan L2380-2381 to an event or a named source, a SEV-1 alert and a runbook |
 | Uptime | The API and frontend `/ready` and the API `/health` (`infra/monitoring/uptime/checks.json`). A failing `/ready` for 5 minutes is the SEV-1 alert `service-outage` |

@@ -14,6 +14,8 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
+from app.core.exception_text import SettingRefused
+from app.core.log_redaction import refusal_printed
 from app.core.structured_logging import FIELDS
 
 
@@ -336,7 +338,8 @@ if settings.cloud_sql_connection_name and settings.database_url.startswith(("pos
     database_name = parsed_url.database
     database_user = parsed_url.username
     if not database_name or not database_user:
-        raise ValueError("DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.")
+        with refusal_printed(SettingRefused):
+            raise SettingRefused("DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.")
 
     cloud_sql_connector = Connector(refresh_strategy="lazy")
     # Close the connector's HTTP session at exit; otherwise every run of a short job (the retention job)
@@ -366,12 +369,58 @@ if settings.database_url.startswith("sqlite"):
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+class AppSession(Session):
+    """The application's session: closing it on a dead connection does not raise.
+
+    close() rolls back a transaction that is still open. When the connection has died by then (a reset or closed
+    socket), that rollback fails, although nothing is left to roll back: SQLAlchemy has classed the error as a
+    disconnect and discarded the connection, and the server ends the transaction without a commit. Raised from get_db,
+    the error reached a request whose response had already started (LIVE-01). It is one countable WARNING instead,
+    db.session.dead_connection. Any other error of close() still raises, and so does every other call on a dead
+    connection: a commit that failed is never taken for done.
+
+    Used as a context manager, it also keeps the error that ended the block the visible one: an error of close() is
+    then logged (db.session.close_failed) and never replaces it. A `with SessionLocal.begin()` block rolls back before
+    the session closes: the error of a failed rollback is raised there and replaces the block's own."""
+
+    def close(self) -> None:
+        transaction = self.get_transaction()
+        try:
+            super().close()
+        except sa_exc.DBAPIError as exc:
+            if transaction is None or not exc.connection_invalidated:
+                raise
+            # The driver's error, or the socket error it came from (none when the server closed the connection).
+            cause = getattr(exc.orig, "__cause__", None) or exc.orig
+            LOGGER.warning(
+                "A database session's connection was already dead when the session closed",
+                extra={FIELDS: {"event": "db.session.dead_connection", "error": type(exc).__name__, "cause": type(cause).__name__}},
+            )
+            # The failed rollback left the session's transaction half closed. With the connection gone, ending it sends
+            # nothing.
+            transaction.close()
+
+    def __exit__(self, type_: Any, value: Any, traceback: Any) -> None:
+        if value is None:
+            self.close()
+            return
+        try:
+            self.close()
+        except Exception as exc:  # noqa: BLE001 - logged; the error that ended the block is the one to raise
+            # No traceback: it would name the block's own error too, as if that had failed here, and that error is
+            # reported where it is caught.
+            LOGGER.error(
+                "Closing a database session failed after its block had already failed",
+                extra={FIELDS: {"event": "db.session.close_failed", "error": type(exc).__name__}},
+            )
+
+
+SessionLocal = sessionmaker(bind=engine, class_=AppSession, autoflush=False, autocommit=False)
 
 
 def get_db() -> Generator[Session, None, None]:
-    db = SessionLocal()
-    try:
+    """A request's session. FastAPI closes it after the whole response has been sent, background tasks included; a route
+    that sends a file depends on it with scope="function", which closes it before the response starts."""
+    with SessionLocal() as db:
         yield db
-    finally:
-        db.close()

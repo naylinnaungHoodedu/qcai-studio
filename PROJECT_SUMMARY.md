@@ -1,5 +1,7 @@
 # QC+AI Studio
 
+> **Dated snapshot of 2026-03-30.** This submission document is not kept current. For example, it names an upgrade to OpenAI when an API key is configured, but the product cannot use OpenAI for search or answers, whatever keys are set. For the present state, see the [README](README.md).
+
 ## One-Page Project Summary
 
 **Product owner:** Nay Linn Aung (`na27@hood.edu`)

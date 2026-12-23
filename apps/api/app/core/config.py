@@ -4,8 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.exception_text import SettingRefused
+from app.core.log_redaction import refusal_printed
 
 
 SOURCE_DOCUMENT_NAMES = [
@@ -309,9 +312,9 @@ class Settings(BaseSettings):
                 try:
                     parsed = json.loads(raw_value)
                 except ValueError as exc:
-                    raise ValueError("the list is not valid JSON") from exc
+                    raise SettingRefused("the list is not valid JSON") from exc
                 if not isinstance(parsed, list):
-                    raise ValueError("the list is not a JSON list")
+                    raise SettingRefused("the list is not a JSON list")
                 return [str(item).strip() for item in parsed if str(item).strip()]
             return [item.strip() for item in raw_value.split(",") if item.strip()]
         return value
@@ -321,9 +324,10 @@ class Settings(BaseSettings):
     def check_names(cls, value: list[str]) -> list[str]:
         import re
 
-        for item in value:
+        for number, item in enumerate(value, 1):
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", item):
-                raise ValueError(f"{item!r} is not a provider or adapter name ([a-z0-9][a-z0-9-]{{0,63}})")
+                # Not the entry itself: this text is printed, and a key may have been pasted into the wrong setting.
+                raise SettingRefused(f"entry {number} of the list is not a provider or adapter name ([a-z0-9][a-z0-9-]{{0,63}})")
         return value
 
     @field_validator("allowed_origins", mode="before")
@@ -355,12 +359,12 @@ class Settings(BaseSettings):
             # Design E14's rule, built ahead of slice 11-D as V-1 (P2-12-D-15): a governed build with an absolute
             # SOURCE_MEDIA_ROOT. Whether the root is a directory is checked at start-up (app.core.media_store).
             if not self.source_media_root or not Path(self.source_media_root).is_absolute():
-                raise ValueError("ASSET_SOURCE=mount needs SOURCE_MEDIA_ROOT, an absolute path to the read-only media mount.")
+                raise SettingRefused("ASSET_SOURCE=mount needs SOURCE_MEDIA_ROOT, an absolute path to the read-only media mount.")
             if not self.enforce_corpus_governance:
-                raise ValueError("ASSET_SOURCE=mount needs a governed build (ENFORCE_CORPUS_GOVERNANCE true).")
+                raise SettingRefused("ASSET_SOURCE=mount needs a governed build (ENFORCE_CORPUS_GOVERNANCE true).")
         if self.environment.lower() != "development" and self.rate_limit_storage == "memory" and not self.rate_limit_storage_override:
             # Design E22e, AC-11-8: shared limits never fall back to per-process counters silently.
-            raise ValueError("RATE_LIMIT_STORAGE=memory is refused outside development (the limits would be per process); "
+            raise SettingRefused("RATE_LIMIT_STORAGE=memory is refused outside development (the limits would be per process); "
                              "set RATE_LIMIT_STORAGE_OVERRIDE=1 as well to start with it, which logs config.override.")
         if self.arena_enabled is None:
             # Decision D-03 chose "disable": the Arena stays offline outside development. The socket now checks
@@ -383,13 +387,13 @@ class Settings(BaseSettings):
             self.v1_pipeline = V1_PIPELINE_DEFAULT_DEVELOPMENT if development else V1_PIPELINE_DEFAULT_ELSEWHERE
         if not development and self.v1_pipeline == "off":
             # The package is not read: off is refused whatever it says.
-            raise ValueError("V1_PIPELINE=off is refused outside development (plan 13.6: no flag may disable V1). Use shadow.")
+            raise SettingRefused("V1_PIPELINE=off is refused outside development (plan 13.6: no flag may disable V1). Use shadow.")
         if not development and self.v1_pipeline == "enforce":
             self._refuse_v1_enforce_before_phase_4_exit()
         if self.model_gateway is None:
             self.model_gateway = MODEL_GATEWAY_DEFAULT_DEVELOPMENT if development else MODEL_GATEWAY_DEFAULT_ELSEWHERE
         if self.model_gateway == "on" and self.v1_pipeline != "enforce":
-            raise ValueError("MODEL_GATEWAY=on needs V1_PIPELINE=enforce (V2 consults only the V1 track's own V1Passed)")
+            raise SettingRefused("MODEL_GATEWAY=on needs V1_PIPELINE=enforce (V2 consults only the V1 track's own V1Passed)")
         if not development and self.model_gateway == "on":
             self._refuse_model_gateway_on_before_phase_5_exit()
         if self.v3_queue is None:
@@ -405,19 +409,19 @@ class Settings(BaseSettings):
         if self.ranking == "on":
             self._refuse_ranking_on()
         if self.ranking_shadow_generation and not development:
-            raise ValueError("RANKING_SHADOW_GENERATION is development-only (Phase 9 spec 6; PD-58).")
+            raise SettingRefused("RANKING_SHADOW_GENERATION is development-only (Phase 9 spec 6; PD-58).")
         if self.arena_enabled and self.environment.lower() != "development":
-            raise ValueError("ARENA_ENABLED is not permitted outside development (Decision D-03).")
+            raise SettingRefused("ARENA_ENABLED is not permitted outside development (Decision D-03).")
         if self.guest_token_secret is None and self.environment.lower() == "development":
             self.guest_token_secret = DEVELOPMENT_GUEST_TOKEN_SECRET
         if self.guest_legacy_upgrade_until is not None and self.guest_legacy_upgrade_until.tzinfo is None:
-            raise ValueError("GUEST_LEGACY_UPGRADE_UNTIL must include a timezone, for example 2026-11-30T00:00:00Z.")
+            raise SettingRefused("GUEST_LEGACY_UPGRADE_UNTIL must include a timezone, for example 2026-11-30T00:00:00Z.")
         if self.environment.lower() != "development" and any(origin.strip() == "*" for origin in self.allowed_origins):
-            raise ValueError("Wildcard ALLOWED_ORIGINS is not permitted outside development.")
+            raise SettingRefused("Wildcard ALLOWED_ORIGINS is not permitted outside development.")
         if self.tutor_provider_attempts_cutover is not None and self.tutor_provider_attempts_cutover.utcoffset() is None:
-            raise ValueError("TUTOR_PROVIDER_ATTEMPTS_CUTOVER requires a timezone.")
+            raise SettingRefused("TUTOR_PROVIDER_ATTEMPTS_CUTOVER requires a timezone.")
         if self.tutor_provider_attempts_enabled and not development and self.tutor_provider_attempts_cutover is None:
-            raise ValueError("Set TUTOR_PROVIDER_ATTEMPTS_CUTOVER to the UTC boundary after unfenced paid writers drained.")
+            raise SettingRefused("Set TUTOR_PROVIDER_ATTEMPTS_CUTOVER to the UTC boundary after unfenced paid writers drained.")
         self.database_url = normalize_sqlite_database_url(self.database_url)
         return self
 
@@ -428,14 +432,14 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"TWO_PASS_TUTOR=on needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"TWO_PASS_TUTOR=on needs a valid configuration package: {exc}") from exc
         if not package.flag_policy.phase4_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "TWO_PASS_TUTOR=on is refused before the Phase 4 exit (configuration package flag_policy.phase4_exit_passed "
                 "is false; plan Phase 3 G, AC-3-6). Use off or shadow."
             )
         if not development and not (package.is_default_path and package.hash_verified):
-            raise ValueError("TWO_PASS_TUTOR=on outside development needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("TWO_PASS_TUTOR=on outside development needs the shipped, hash-verified configuration package.")
 
     def _refuse_v1_enforce_before_phase_4_exit(self) -> None:
         # Read lazily, as for TWO_PASS_TUTOR=on: no other construction of Settings depends on the package.
@@ -444,14 +448,14 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"V1_PIPELINE=enforce needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"V1_PIPELINE=enforce needs a valid configuration package: {exc}") from exc
         if not package.flag_policy.phase4_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "V1_PIPELINE=enforce is refused outside development before the Phase 4 exit (configuration package "
                 "flag_policy.phase4_exit_passed is false; plan Phase 4 G). Use shadow."
             )
         if not (package.is_default_path and package.hash_verified):
-            raise ValueError("V1_PIPELINE=enforce outside development needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("V1_PIPELINE=enforce outside development needs the shipped, hash-verified configuration package.")
 
     def _refuse_ehmf_on_before_phase_7_exit(self) -> None:
         # Read lazily, as for TWO_PASS_TUTOR=on: no other construction of Settings depends on the package.
@@ -460,14 +464,14 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"EHMF=on needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"EHMF=on needs a valid configuration package: {exc}") from exc
         if not package.flag_policy.phase7_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "EHMF=on is refused outside development before the Phase 7 exit (configuration package "
                 "flag_policy.phase7_exit_passed is false; plan Phase 7 L, P). Use off or shadow."
             )
         if not (package.is_default_path and package.hash_verified):
-            raise ValueError("EHMF=on outside development needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("EHMF=on outside development needs the shipped, hash-verified configuration package.")
 
     def _refuse_ranking_on(self) -> None:
         # Live routing (plan Phase 9 G "live routing only by flag after [Decision D-28]"; hold H11): refused in every
@@ -477,16 +481,16 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"RANKING=on needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"RANKING=on needs a valid configuration package: {exc}") from exc
         d28 = package.owner_decisions.get("D-28") if isinstance(package.owner_decisions, dict) else None
         d28_open = not isinstance(d28, dict) or d28.get("state") != "decided"
         if package.ranking is None or d28_open or not package.flag_policy.phase9_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "RANKING=on (live routing) is refused while D-28 is open, hold H11 holds and the Phase 9 exit is not passed "
                 "(configuration package flag_policy.phase9_exit_passed; plan Phase 9 G, P). Use off or shadow."
             )
         if not (package.is_default_path and package.hash_verified):
-            raise ValueError("RANKING=on needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("RANKING=on needs the shipped, hash-verified configuration package.")
 
     def _refuse_model_gateway_on_before_phase_5_exit(self) -> None:
         # Read lazily, as for TWO_PASS_TUTOR=on: no other construction of Settings depends on the package.
@@ -495,14 +499,14 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"MODEL_GATEWAY=on needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"MODEL_GATEWAY=on needs a valid configuration package: {exc}") from exc
         if not package.flag_policy.phase5_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "MODEL_GATEWAY=on is refused outside development before the Phase 5 exit (configuration package "
                 "flag_policy.phase5_exit_passed is false; plan Phase 5 G, P). Use off or shadow."
             )
         if not (package.is_default_path and package.hash_verified):
-            raise ValueError("MODEL_GATEWAY=on outside development needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("MODEL_GATEWAY=on outside development needs the shipped, hash-verified configuration package.")
 
     def _refuse_v3_queue_on_before_phase_6_exit(self) -> None:
         # Read lazily, as for TWO_PASS_TUTOR=on: no other construction of Settings depends on the package.
@@ -511,14 +515,14 @@ class Settings(BaseSettings):
         try:
             package = get_config_package(self)
         except ConfigPackageError as exc:
-            raise ValueError(f"V3_QUEUE=on needs a valid configuration package: {exc}") from exc
+            raise SettingRefused(f"V3_QUEUE=on needs a valid configuration package: {exc}") from exc
         if not package.flag_policy.phase6_exit_passed:
-            raise ValueError(
+            raise SettingRefused(
                 "V3_QUEUE=on is refused outside development before the Phase 6 exit (configuration package "
                 "flag_policy.phase6_exit_passed is false; plan Phase 6 L, P). Use off or shadow."
             )
         if not (package.is_default_path and package.hash_verified):
-            raise ValueError("V3_QUEUE=on outside development needs the shipped, hash-verified configuration package.")
+            raise SettingRefused("V3_QUEUE=on outside development needs the shipped, hash-verified configuration package.")
 
     @property
     def tutor_turns_route_enabled(self) -> bool:
@@ -630,4 +634,5 @@ RANKING_DEFAULT_ELSEWHERE = "off"
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    with refusal_printed(ValidationError):
+        return Settings()

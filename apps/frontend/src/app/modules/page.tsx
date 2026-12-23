@@ -97,7 +97,7 @@ function HubMetrics({ modules, lessons }: { modules: number | null; lessons: num
       <article className="metric-card">
         <span className="eyebrow">Access</span>
         <strong className="about-metric-value">Guest</strong>
-        <p>Public study flows work in-browser before persistent identity is configured.</p>
+        <p>Public study flows work in the browser without an account.</p>
       </article>
     </div>
   );

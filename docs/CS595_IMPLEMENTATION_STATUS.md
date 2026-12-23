@@ -1,5 +1,7 @@
 # CS595 implementation status
 
+> **Dated snapshot of 2026-08-27.** This page is not kept current, and later work is not listed here. For the present state, see the [test strategy](testing/test-strategy.md), the phase specifications in [`docs/architecture/`](architecture/) and the deployment records in [`deploy/records/`](../deploy/records/).
+
 **Updated:** 2026-08-27
 
 Implemented foundations in this change set:

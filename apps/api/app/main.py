@@ -1,3 +1,8 @@
+from app.core.log_redaction import install_log_redaction, refusal_printed
+
+# Before every other import: one that fails (a refused setting) ends the process, and Python would print its text (DI-153).
+install_log_redaction()
+
 import json
 import logging
 import re
@@ -26,7 +31,6 @@ from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
 from app.core.rate_limit import limiter
 from app.core.guest_tokens import require_guest_token_secret
-from app.core.log_redaction import install_log_redaction
 from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
 from app.core.structured_logging import FIELDS, configure_logging, set_log_versions, startup_versions
@@ -34,6 +38,7 @@ from app.services import provider_attempts
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
+from app.services.spans import SpanBuildError
 from app.services.store import get_course_store, get_retrieval_engine
 from app.services.tutor_pipeline import shadow as tutor_shadow
 from app.services.tutor_pipeline.metrics import snapshot as tutor_slis
@@ -57,6 +62,7 @@ LOGGER = logging.getLogger("qcai.api")
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
 # One line per HTTP response (design E18): its own logger, so a test of another logger's lines never counts it.
 HTTP_LOGGER = logging.getLogger("qcai.http")
+STARTUP_PROBE_PATH = "/startup"
 # Design E18: an inbound X-Request-ID is kept only in this form; anything else (10 kB of text, a path, an address)
 # is replaced by a fresh id, so a client cannot put an arbitrary value into the response or a log line.
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -182,7 +188,7 @@ def _check_corpus_before_any_table() -> None:
     report = registry.drift_report(settings.project_root, settings.manifest_drift_check, settings=settings, media_store=media_store)
     STARTUP_DRIFT = report
     if report.drifted:
-        details = "; ".join(f"{item_id}: {reason}" for item_id, reason in report.drifted)
+        details = "; ".join(f"{registry.shown(item_id)}: {reason}" for item_id, reason in report.drifted)
         if settings.enforce_corpus_governance:
             raise CorpusGovernanceError(f"manifest drift: {details}")
         LOGGER.warning("Manifest drift in development", extra={FIELDS: {"event": "corpus.drift", "drifted": len(report.drifted), "details": details}})
@@ -190,7 +196,7 @@ def _check_corpus_before_any_table() -> None:
     # the p1-floor gate lose recall, so such a build does not start unless the owner override is set (and logged).
     stopped = p1_floor_recall_stop(registry, settings)
     if stopped:
-        details = f"{len(stopped)} document item(s) would be indexed under the p1-floor gate, for example {stopped[0]}"
+        details = f"{len(stopped)} document item(s) would be indexed under the p1-floor gate, for example {registry.shown(stopped[0])}"
         if not settings.allow_p1_floor_with_documents:
             raise CorpusGovernanceError(
                 f"recall stop (Phase 2 spec conflict 29): {details}; switch RETRIEVAL_GATE under D-05 or recalibrate first"
@@ -376,7 +382,8 @@ def _check_v1_package(package) -> None:
 
 def _initialize_database() -> None:
     # Before the schema step, so a missing or invalid manifest stops start-up without creating or altering a table.
-    _check_corpus_before_any_table()
+    with refusal_printed(ConfigPackageError, CorpusGovernanceError):
+        _check_corpus_before_any_table()
     database_url = settings.database_url.lower()
     max_attempts = 8 if database_url.startswith(("postgresql", "postgres")) else 1
     last_error: OperationalError | None = None
@@ -429,13 +436,15 @@ def _warn_semantic_inactive() -> str | None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Before the database step, so a missing secret stops start-up without touching the schema.
-    require_guest_token_secret(settings)
+    with refusal_printed(RuntimeError):
+        require_guest_token_secret(settings)
     # Only when the grounded Claude tutor is configured; its first turn then finds the SDK ready (gateway/tutor_warmup.py).
     warmup = tutor_warmup.start(settings)
     _initialize_database()
     _warn_retired_provider_settings()
     _record_configuration_overrides()
-    store = get_course_store()
+    with refusal_printed(CorpusGovernanceError, SpanBuildError):
+        store = get_course_store()
     _warn_semantic_inactive()
     tutor_warmup.finish(warmup, store)
     # The governance_enforced SLI (plan Phase 1, item I): each instance says what it started with.
@@ -610,6 +619,8 @@ async def log_http_request(request: Request, call_next):
     # Design E18: one line per response, outermost, so a refusal by the middleware above is counted too. The route
     # template stands for the path (security_log.route_template over ROUTE_INDEX); no raw path, query string, client
     # address or request id is logged. A route that raises is logged with 500, the status the handler returns.
+    # The startup probe's "not yet" has no line: it is no failed request, and one a second at each cold start would spend
+    # the availability objective, which counts every 5xx line, and stop a staged release.
     started = time.perf_counter()
     # P2-12-D-18: when the API received the request, for a tutor turn's Claude deadline (claude_tutor.turn_clock).
     request.state.monotonic_started = time.monotonic()
@@ -619,11 +630,13 @@ async def log_http_request(request: Request, call_next):
         status = response.status_code
         return response
     finally:
-        HTTP_LOGGER.info(
-            "HTTP request",
-            extra={FIELDS: {"event": "http.request", "method": request.method, "route": route_template(request, ROUTE_INDEX),
-                            "status": status, "latency_ms": round((time.perf_counter() - started) * 1000, 3)}},
-        )
+        route = route_template(request, ROUTE_INDEX)
+        if (route, status) != (STARTUP_PROBE_PATH, 503):
+            HTTP_LOGGER.info(
+                "HTTP request",
+                extra={FIELDS: {"event": "http.request", "method": request.method, "route": route,
+                                "status": status, "latency_ms": round((time.perf_counter() - started) * 1000, 3)}},
+            )
 
 
 @app.exception_handler(RequestValidationError)
@@ -1084,6 +1097,15 @@ def _asset_store_sli(registry) -> dict:
         verify = "none"
     return {"mode": settings.asset_source, "verify": verify, "approved": len(names), "present": present,
             "missing": len(names) - len(withdrawn) - present, **hashes, "withdrawn": len(withdrawn)}
+
+
+@app.get(STARTUP_PROBE_PATH)
+async def startup_probe():
+    # For Cloud Run's startup probe (infra/cloudrun/deployment.md, "The startup probe"): 503 while this instance still
+    # prepares its tutor, so that it keeps its start-up CPU. It reads one flag, starts nothing and names no reason.
+    if tutor_warmup.holds_probe():
+        return JSONResponse(status_code=503, content={"status": "starting"})
+    return {"status": "started"}
 
 
 @app.get("/ready")

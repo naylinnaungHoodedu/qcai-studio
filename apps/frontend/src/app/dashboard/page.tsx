@@ -10,13 +10,14 @@ import {
   fetchSkillGapReport,
 } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
+import { newPageRead } from "@/lib/page-read";
 import { CourseProgress, LearningDashboard } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
   title: "Learning Dashboard",
   description:
-    "Private learner analytics workspace with progress, pacing, skill-gap, and coaching signals for QC+AI study.",
+    "Private learner analytics workspace with progress, pacing, skill gaps, and study feedback for QC+AI study.",
   path: "/dashboard",
   index: false,
 });
@@ -66,6 +67,7 @@ export default async function DashboardPage() {
       initialDashboard={sanitizeDashboardPayload(dashboard)}
       initialPath={adaptivePath}
       initialGapReport={gapReport}
+      pageRead={newPageRead()}
     />
   );
 }

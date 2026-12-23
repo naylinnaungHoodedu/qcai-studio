@@ -36,10 +36,11 @@ export const LEARNING_MODES: LearningMode[] = [
   {
     mode: "Play",
     surface: "Arena",
-    what: "Real-time quiz battles against rivals or an adaptive bot.",
-    when: "Come here to test recall under pressure and see where you rank.",
+    // The API refuses ARENA_ENABLED outside development (Decision D-03).
+    what: "Real-time quiz battles against rivals or an adaptive bot. Offline for now.",
+    when: "No match can start at present. The leaderboard remains available to view.",
     href: "/arena",
-    cta: "Enter the arena",
+    cta: "See the leaderboard",
   },
   {
     mode: "Build",

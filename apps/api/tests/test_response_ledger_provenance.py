@@ -90,7 +90,7 @@ def test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it():
                          ("legacy_generator_model_id", "extractive-other"), ("legacy_containment_rule_hash", "e" * 64)):
         changed = dataclasses.replace(PACKAGE, tutor_pipeline=dataclasses.replace(PARAMS, **{field: value}))
         problems = check_tutor_pipeline_package(changed, structural=False)
-        assert any(f"tutor_pipeline.legacy.{field.removeprefix('legacy_')} in the package ({value})" in problem for problem in problems), field
+        assert any(f"tutor_pipeline.legacy.{field.removeprefix('legacy_')} in the package " in problem and value not in problem for problem in problems), field
     unknown = dataclasses.replace(PACKAGE, tutor_pipeline=dataclasses.replace(PARAMS, legacy_pipeline_version="legacy-contained-v2"))
     assert any("not a pipeline the LedgerEntry contract accepts" in problem for problem in check_tutor_pipeline_package(unknown, structural=False))
     # The loader refuses a v2 package without the block, or with a malformed hash.

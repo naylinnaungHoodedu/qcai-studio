@@ -14,6 +14,7 @@ import {
   submitPeerReview,
 } from "@/lib/api";
 import { ListPlaceholder } from "@/components/page-state";
+import { firstShownAt, PageRead } from "@/lib/page-read";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
 
@@ -22,6 +23,7 @@ type ProjectsStudioProps = {
   initialCatalog: ProjectBrief[];
   initialSubmissions: ProjectSubmission[];
   initialQueue: ReviewQueueItem[];
+  pageRead: PageRead;
 };
 
 type ReviewDraft = {
@@ -40,7 +42,7 @@ function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
   };
 }
 
-export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue }: ProjectsStudioProps) {
+export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue, pageRead }: ProjectsStudioProps) {
   const queryClient = useQueryClient();
   const [selectedProjectSlug, setSelectedProjectSlug] = useState(initialCatalog[0]?.slug ?? "");
   const [submission, setSubmission] = useState({
@@ -53,20 +55,24 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
 
+  // The page's own read has its own entries (lib/page-read.ts).
   const catalogQuery = useQuery({
-    queryKey: ["project-catalog"],
+    queryKey: ["project-catalog", pageRead.id],
     queryFn: fetchProjectCatalog,
     initialData: initialCatalog,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const submissionsQuery = useQuery({
-    queryKey: ["project-submissions"],
+    queryKey: ["project-submissions", pageRead.id],
     queryFn: () => fetchMyProjectSubmissions(),
     initialData: initialSubmissions,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const queueQuery = useQuery({
-    queryKey: ["project-review-queue"],
+    queryKey: ["project-review-queue", pageRead.id],
     queryFn: () => fetchProjectReviewQueue(),
     initialData: initialQueue,
+    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];
@@ -180,7 +186,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <p className="eyebrow">Applied learning</p>
           <h1>Hands-on projects and peer-reviewed assignments</h1>
           <p>
-            Move beyond passive watching. Build design artifacts, get live AI feedback while drafting, and review peer
+            Move beyond passive watching. Build design artifacts, get automatic feedback while drafting, and review peer
             submissions against explicit technical rubrics.
           </p>
         </div>
@@ -319,7 +325,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
         <section className="panel">
           <div className="panel-header">
             <div>
-              <p className="eyebrow">Real-time AI feedback</p>
+              <p className="eyebrow">Automatic draft feedback</p>
               <h2>Draft coaching</h2>
             </div>
           </div>
@@ -327,7 +333,9 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             <div className="stack">
               <article className="insight-card">
                 <span className="eyebrow">{liveFeedback.signal}</span>
-                <h3>{liveFeedback.confidence_label} confidence</h3>
+                {/* The API's confidence_label follows the draft's length. Nothing measures a confidence, so none is
+                    shown. */}
+                <h3>Suggested next steps</h3>
                 <p>{liveFeedback.summary}</p>
                 <ul className="goal-list">
                   {liveFeedback.recommended_actions.map((action) => (
@@ -347,7 +355,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
               ))}
             </div>
           ) : (
-            <p className="muted">Start drafting the submission. Once the text is substantive, the AI coach will analyze it automatically.</p>
+            <p className="muted">Start drafting the submission. Once the text is substantive, it is checked automatically against simple rules.</p>
           )}
         </section>
       </div>
@@ -374,7 +382,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   <span className="score-pill">{item.average_peer_score ?? "No score yet"}</span>
                 </div>
                 <p>{item.solution_summary}</p>
-                {item.ai_feedback_summary ? <p className="muted">AI: {item.ai_feedback_summary}</p> : null}
+                {item.ai_feedback_summary ? <p className="muted">Automatic feedback: {item.ai_feedback_summary}</p> : null}
                 {item.ai_recommendations.length ? (
                   <ul className="goal-list">
                     {item.ai_recommendations.map((recommendation) => (

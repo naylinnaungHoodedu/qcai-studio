@@ -131,7 +131,7 @@ The flag shapes of these gcloud CLI commands are INFERRED until the first Tier C
 ## Downgrades
 
 - The downgrades of `20261122_phase5_gateway_controls` and `20260827_cs595_increment` drop their tables without a guard: never run them in a recovery.
-- The downgrade of `20261123_phase8_learner` refuses while any Phase 8 table holds a row, and it has no `allow_` flag: roll back by digest and keep the Phase 8 schema.
+- The downgrade of `20261123_phase8_learner` refuses while any Phase 8 table holds a row, and it has no `allow_` flag: roll the API back by revision name and keep the Phase 8 schema.
 - The downgrade of `20261128_phase11_operations` refuses while its tables hold values, unless `-x allow_phase11_drop=true` is given after they are recorded (`deployment.md`).
 
 ## Migrations in the image

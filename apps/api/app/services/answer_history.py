@@ -11,9 +11,11 @@ from datetime import UTC, datetime
 # The first contained build took 100% of API traffic at this moment (Cloud audit log, ReplaceService on
 # qcai-api, revision qcai-api-00038-sog). Every answer stored earlier came from the uncontained build.
 CONTAINMENT_STARTED_AT = datetime(2026, 11, 17, 12, 39, 18, tzinfo=UTC)
+# Shown in place of the stored answer in a tutor thread and in the Q&A history, which lists tutor turns too. It says
+# nothing about how answers are made now: that depends on the surface and on whether Claude answers are switched on.
 WITHDRAWN_ANSWER = (
     "This answer came from an earlier version of the assistant that generated text, so it has been withdrawn. "
-    "Answers now only quote approved course sources word for word, or say they cannot answer."
+    "Your question is kept, and you can ask it again."
 )
 
 

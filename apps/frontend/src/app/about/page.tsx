@@ -23,7 +23,7 @@ const ENGINEERING_SURFACES = [
     description:
       "The platform exposes a substantial API surface for lessons, contained Q&A, analytics, projects, and interactive practice modes.",
     bullets: [
-      "11 route groups cover content, auth, search, QA, analytics, assets, arena, builder, insights, projects, and admin flows.",
+      "Route groups cover content, auth, search, Q&A, the Teaching Assistant, learner records, analytics, assets, arena, builder, insights, projects, support, and admin flows.",
       "SQLAlchemy and Alembic support persistence across learner activity, notes, reviews, and progress data.",
       "Authenticated asset delivery includes byte-range streaming so MP4 playback and seeking work reliably.",
     ],
@@ -32,9 +32,9 @@ const ENGINEERING_SURFACES = [
     eyebrow: "AI and retrieval",
     title: "Quoted answers, and labelled AI answers when switched on",
     description:
-      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from the course lesson text, labelled \"Grounded AI response\" with that lesson text listed as its sources.",
+      "Q&A quotes approved course sources word for word, or says it cannot answer. The Teaching Assistant does the same; while AI answers are switched on it may instead give an answer written by Claude from course lessons and short readings, labelled \"Grounded AI response\" with those lessons and readings listed as its sources.",
     bullets: [
-      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the lesson text it was given, and is not verified either.",
+      "No answer is marked as checked. Quotations are matched to the question by retrieval and are not verified; an AI-generated answer is limited by its instructions to the course lessons and short readings it was given, and is not verified either.",
       "Search is lexical over the authored course text. Pinecone-backed hybrid retrieval exists in the code but is not enabled in production.",
       "Adaptive insights, skill-gap reporting, and next-step recommendations extend the platform beyond static content delivery.",
     ],
@@ -45,7 +45,7 @@ const ENGINEERING_SURFACES = [
     description:
       "The learner experience is built as a real web application with secure public and protected surfaces, not as a static microsite.",
     bullets: [
-      "Next.js 16.2.1, React 19.2.4, TypeScript, and App Router power the frontend experience.",
+      "Next.js with the App Router, React, and TypeScript power the frontend experience.",
       "Proxy-based guest auth and CSRF protection keep public study surfaces usable without weakening mutation safety.",
       "Docker, Cloud Run, Cloud SQL, GCS, Secret Manager, and Cloud DNS form the intended production deployment stack.",
     ],
@@ -153,6 +153,7 @@ export default async function AboutPage() {
             </Link>
             <a className="secondary-button" href={REPOSITORY_URL} rel="noreferrer" target="_blank">
               Inspect GitHub
+              <span className="sr-only"> (new tab)</span>
             </a>
           </div>
         </div>

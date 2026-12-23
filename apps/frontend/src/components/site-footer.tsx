@@ -47,6 +47,7 @@ export function SiteFooter() {
             <Link href="/about">About QC+AI Studio</Link>
             <a className="footer-link" href={REPOSITORY_URL} rel="noreferrer" target="_blank">
               GitHub repository
+              <span className="sr-only"> (new tab)</span>
             </a>
           </nav>
         </section>

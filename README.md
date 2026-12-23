@@ -48,8 +48,8 @@ Canonical fixture files:
 
 ## Structure
 
-- `apps/frontend`: Next.js learning interface deployed locally or via Vercel
-- `apps/api`: FastAPI backend with source ingestion, notes, search, and grounded QA endpoints
+- `apps/frontend`: Next.js learning interface, run locally or deployed on Cloud Run
+- `apps/api`: FastAPI backend with source ingestion, notes, search, tutor, and Q&A endpoints
 - `infra/k8s`: Kubernetes manifests aligned with the implementation blueprint
 - `docker-compose.yml`: root-level local orchestration for the API and frontend
 - Active source-asset discovery roots:
@@ -81,11 +81,11 @@ Canonical fixture files:
   - `Advanced_Programming_and_Software_Development_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4`
   - `Quantum_Finance_Programming_and_Optimization_for_Hardware-Constrained_Learning_for_Quantum_Computing_and_Artificial_Intelligence.mp4`
 
-The checked-in curriculum source set contains twelve DOCX files and twelve MP4 lesson assets, with the routing-and-optimization, hybrid-applications, representation-language, and thermodynamics lessons aligned to dedicated Module 2, Module 3, Module 4, and Module 6 source pairs under `update_data/`. They are **pre-review assets**, not automatically approved public corpus material: production service startup and public release packaging stay blocked until each item is entered into the reviewed corpus manifest and license register.
+The checked-in curriculum source set contains twelve DOCX files and twelve MP4 lesson assets, with the routing-and-optimization, hybrid-applications, representation-language, and thermodynamics lessons aligned to dedicated Module 2, Module 3, Module 4, and Module 6 source pairs under `update_data/`. They are **pre-review assets**, not automatically approved public corpus material: a production service serves an item only when the reviewed corpus manifest approves it, and a release package holds no media.
 
 ## Roadmap to Full Academy (v2-Q3 2026)
 
-- `Phase 1 (live)`: 11 modules, 12 lessons, 34 simulations, grounded search/Q&A, portfolio-style projects, peer review, labeled seeded demo activity, and audit-fixture transparency surfaces.
+- `Phase 1 (live)`: 11 modules, 12 lessons, 34 simulations, lexical search, Q&A that quotes approved sources, portfolio-style projects, peer review, labeled seeded demo activity, and audit-fixture transparency surfaces.
 - `Phase 2`: full 15-course transcript coverage, transcript-linked chapter panels, richer completion evidence, and exportable portfolio/certificate-style signals.
 - `Phase 3`: community contributions through pull-requested modules, deeper specialization tracks, expanded partner review workflows, and broader human-reviewed curriculum operations.
 
@@ -167,13 +167,13 @@ docker build -t qcai-frontend apps/frontend
 - Background workers are real Python entrypoints and can be invoked directly with `python -m app.workers.ingestion`, `python -m app.workers.rag`, `python -m app.workers.analytics`, and `python -m app.workers.seed_demo`.
 - Video chapters are currently driven by curated chapter metadata; transcript JSON files can be dropped into the repository-root `transcripts/` directory using the format documented in `transcripts/README.md`.
 - Seeded demo activity is deterministic, traceable, and opt-in. The `seed_demo` worker loads the canonical JSON fixtures under `seeds/demo/` and only upserts records for the stable `fixture-ac-xx` audit personas.
-- QA uses grounded lexical retrieval by default and upgrades to Pinecone-backed hybrid retrieval only when `OPENAI_API_KEY`, `PINECONE_API_KEY`, and `PINECONE_INDEX` are all configured.
+- Search and Q&A use lexical retrieval. A Pinecone-backed hybrid path exists in the code but cannot run, whatever keys are set: `SEMANTIC_RETRIEVAL_ENABLED` is off by default, and with it on the model gateway still gives the path no embedder. The gateway needs `openai-embeddings` in `MODEL_EGRESS_PROVIDERS` (empty by default) and closed provider decisions, and it never sends a learner's query to an embedding provider. `/ready` reports the effective state as `semantic_enabled`.
 - The current public Cloud Run deployment is running in `production` with `ENABLE_DEMO_AUTH=false`; open-demo learner access is provided through guest cookies and CSRF-protected same-site mutations rather than demo-header auth.
 - The frontend now proxies browser-side API requests and source-asset streaming through a same-origin Next.js route so deployed clients do not compile in a `localhost` API URL.
 - The frontend now exposes lightweight `/health` and `/ready` probe routes, while the API readiness route verifies both database reachability and assembled lesson availability.
 - Source assets now require authenticated or demo-authenticated access and video files support byte-range requests for reliable seeking.
 - Quiz attempts and learner interactions are wired into the existing backend persistence and analytics endpoints.
-- Learner progress is now aggregated through `/content/progress` and surfaced on the homepage and dashboard.
+- Learner progress is now aggregated through `/content/progress` and surfaced on the dashboard.
 - Auth defaults to demo learner headers for local development, while the API surface is prepared for Auth0-backed JWT validation in deployed environments.
 - The current production-oriented container and infrastructure scaffolding now includes non-root runtime containers, SHA-tagged Cloud Build outputs, Kubernetes startup/readiness/liveness probes, resource requests and limits, and PodDisruptionBudgets for the API and frontend.
 - `python tools/package_release.py` checks the corpus register, builds the code-only bundle (no media) of the committed tree under `dist/release/` with its CycloneDX SBOM and unsigned in-toto provenance statement, refuses any media file, unresolved import or boundary-scan finding, emits `SHA256SUMS.txt`, and writes release notes that describe the assets and the seeded-demo labeling.

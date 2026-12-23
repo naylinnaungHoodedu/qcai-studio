@@ -5,6 +5,7 @@ import { BuilderMetricGrid, BuilderMetrics, BuilderStudio } from "@/components/b
 import { ListPlaceholder } from "@/components/page-state";
 import { fetchBuilderFeed, fetchBuilderProfile, fetchBuilderScenarios } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
+import { newPageRead } from "@/lib/page-read";
 import { BuilderFeedItem, BuilderProfile, BuilderScenario } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -25,27 +26,29 @@ const loadBuilderData = cache(async () => {
     fetchBuilderProfile(),
     fetchBuilderFeed(),
   ]);
-  const initialScenarios: BuilderScenario[] =
-    scenariosResult.status === "fulfilled" ? scenariosResult.value : [];
+  // null, not an empty list: a failed read shows nothing about the scenarios or the feed, so the browser reads again.
+  const initialScenarios: BuilderScenario[] | null =
+    scenariosResult.status === "fulfilled" ? scenariosResult.value : null;
   const initialProfile: BuilderProfile | null =
     profileResult.status === "fulfilled" ? profileResult.value : null;
-  const initialFeed: BuilderFeedItem[] =
-    feedResult.status === "fulfilled" ? feedResult.value : [];
-  return { initialScenarios, initialProfile, initialFeed };
+  const initialFeed: BuilderFeedItem[] | null =
+    feedResult.status === "fulfilled" ? feedResult.value : null;
+  return { initialScenarios, initialProfile, initialFeed, pageRead: newPageRead() };
 });
 
 async function BuilderMetricsData() {
-  const { initialScenarios, initialProfile } = await loadBuilderData();
-  return <BuilderMetrics initialProfile={initialProfile} initialScenarios={initialScenarios} />;
+  const { initialScenarios, initialProfile, pageRead } = await loadBuilderData();
+  return <BuilderMetrics initialProfile={initialProfile} initialScenarios={initialScenarios} pageRead={pageRead} />;
 }
 
 async function BuilderStudioData() {
-  const { initialScenarios, initialProfile, initialFeed } = await loadBuilderData();
+  const { initialScenarios, initialProfile, initialFeed, pageRead } = await loadBuilderData();
   return (
     <BuilderStudio
       initialFeed={initialFeed}
       initialProfile={initialProfile}
       initialScenarios={initialScenarios}
+      pageRead={pageRead}
     />
   );
 }
