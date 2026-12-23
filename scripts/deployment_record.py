@@ -467,7 +467,7 @@ def _count(value):
 
 
 def _stamp(text):
-    _require(_matches(text, r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)"),
+    _require(_matches(text, r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"),
              "expected a UTC second")
     try:
         return datetime.fromisoformat(text)
@@ -728,8 +728,10 @@ def _observed_traffic(stage, rows):
                  "live image differs from stage evidence")
         totals[name] = totals.get(name, 0) + percent
         observed.append({**row, "image_digest": digest})
-    for name, side in by_name.items():
-        _require(name in totals, "candidate or incumbent missing from traffic")
+    for key in SIDES:
+        side = stage[key]
+        name = side["revision"]
+        _require(name in totals, f"{key} missing from traffic")
         _require(totals[name] == side["percent"], "traffic share differs from supplied observation")
     return observed
 
@@ -824,21 +826,38 @@ def _stage_package():
 def _publish_stage(directory, text, stamp):
     # One canonical name per second across writers. Hard-link publication cannot overwrite a concurrent winner.
     _require(not directory.is_symlink() and not directory.is_junction(), "unsafe stage output directory")
-    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise StageRefused("the stage output directory cannot be used") from None
     prefix = stamp.replace(":", "")
-    for existing in directory.glob(prefix + "_*.json"):
+    for existing in directory.iterdir():
+        if existing.suffix != ".json":
+            continue
         saved = _stage_document(existing)
         if any("stage" in row for row in saved.get("services", [])):
-            raise FileExistsError
-    pending = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, suffix=".tmp", delete=False)
+            earlier = _stamp(saved["recorded_utc"])
+            _require(earlier <= _stamp(stamp), "a later stage record exists: check the clock")
+            if earlier == _stamp(stamp):
+                raise FileExistsError
+    # One exclusive attempt. On Windows a denied directory can make NamedTemporaryFile retry indefinitely.
+    pending = directory / (".stage-" + os.urandom(16).hex() + ".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     try:
-        with pending:
-            pending.write(text + "\n")
-            pending.flush()
-            os.fsync(pending.fileno())
-        os.link(pending.name, directory / (prefix + ".json"))
+        fd = os.open(pending, flags, 0o600)
+    except OSError:
+        raise StageRefused("cannot create a temporary stage file") from None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(pending, directory / (prefix + ".json"))
     finally:
-        Path(pending.name).unlink(missing_ok=True)
+        try:
+            pending.unlink(missing_ok=True)
+        except OSError:
+            pass  # A scanner holding the temporary link cannot undo a completed publication.
 
 
 def _stage_document(path):
@@ -848,7 +867,7 @@ def _stage_document(path):
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     _require(len(data) <= limit, "stage file too large")
-    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_stage_fields)
+    return json.loads(data.decode("utf-8-sig"), object_pairs_hook=_unique_stage_fields)
 
 
 def _prepare_stage(args, parser, stamp):
@@ -865,6 +884,8 @@ def _prepare_stage(args, parser, stamp):
         stage = _stage_document(args.stage_input)
         primary = validate_stage(stage, package=package, repository=args.repository, recorded_utc=stamp)
         _require(stage["service"] == service and args.commit == primary["commit"], "stage service or commit differs")
+    except StageRefused as error:
+        parser.exit(2, f"deployment_record: {error}\n")  # only fixed diagnostics
     except Exception:  # no path, parser detail or raw evidence may reach the caller
         parser.error("stage input is unreadable, incomplete or contradictory")
     return stage, package
@@ -894,7 +915,18 @@ def _finish_stage(args, prepared, snapshot):
     except Exception:  # fail closed on a failed publication, preserving a fixed diagnostic
         print("record: failed to read or publish stage evidence", file=sys.stderr)
         return 1
-    print(text)
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        # A failed stdout copy after publication must never invite a second publication.
+        if __name__ == "__main__" and sys.stdout is sys.__stdout__:
+            try:
+                sys.stdout.close()  # prevent a second failed flush at interpreter shutdown
+            except (OSError, ValueError):
+                pass
+        if not args.write:
+            print("record: failed to output stage evidence", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -921,7 +953,7 @@ def _service_pair(value: str) -> tuple[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     supplied = sys.argv[1:] if argv is None else argv
-    if any(option.split("=", 1)[0] == "--stage-input" for option in supplied):
+    if any(option.startswith("--st") for option in supplied):
         # argparse can echo invalid option values before the evidence validator runs.
         def stage_error(_message):
             parser.exit(2, "deployment_record: invalid stage arguments or evidence\n")

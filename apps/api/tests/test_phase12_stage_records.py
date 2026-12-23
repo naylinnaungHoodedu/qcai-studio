@@ -1211,3 +1211,154 @@ def test_observed_environment_must_agree_with_stage(package, service, tmp_path, 
         assert code == 1 and not out and "private-marker" not in err and not (tmp_path / "records").exists()
     seen["health"]["environment"] = "development"
     assert _build(package, stage, seen)["ok"]
+
+
+def test_input_refusals_keep_the_fixed_reason_and_accept_a_bom(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+    observed = _observation(stage)
+    stage["reason"] = "private-marker"
+    code, out, error, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, observed)
+    assert code == 2 and not calls and not out
+    assert error.splitlines() == ["deployment_record: decision differs from stage evidence"]
+
+    def bom(_export, _descriptions, work):
+        work.write_bytes(b"\xef\xbb\xbf" + work.read_bytes())
+
+    stage["reason"] = "checks_passed"
+    code, out, error, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, observed, change=bom)
+    assert code == 0 and json.loads(out)["ok"] and not error
+
+
+@pytest.mark.parametrize("missing", SIDES)
+def test_missing_traffic_tells_the_operator_which_side(package, tmp_path, monkeypatch, capsys, missing):
+    from app.services.rollout import records
+
+    stage = _example(package)
+    seen = _observation(stage)
+    seen["traffic"] = [r for r in seen["traffic"] if r["revision"] != stage[missing]["revision"]]
+    reason = missing + " missing from traffic"
+    with pytest.raises(records.StageRefused, match=reason):
+        _build(package, stage, seen)
+    code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+    assert code == 1 and not out and err.splitlines() == ["record: " + reason]
+    assert not (tmp_path / "records").exists()
+
+
+def test_output_file_is_not_a_duplicate_second(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+    file = tmp_path / "records"
+    file.write_text("leave alone", encoding="utf-8")
+    code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 1 and not out and "output directory" in err and "second" not in err
+    assert file.read_text(encoding="utf-8") == "leave alone"
+
+
+@pytest.mark.parametrize("kind", ["is_symlink", "is_junction"])
+def test_link_in_place_of_the_output_directory_is_refused(package, tmp_path, monkeypatch, capsys, kind):
+    stage = _example(package)
+    directory = tmp_path / "records"
+    check = getattr(Path, kind)
+    monkeypatch.setattr(Path, kind, lambda path: path == directory or check(path))
+    code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 1 and not out and "unsafe stage output directory" in err
+    assert not directory.exists()
+
+
+def test_a_clock_behind_any_written_stage_refuses_without_writing(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+    directory = tmp_path / "records"
+    directory.mkdir()
+    future = NOW + timedelta(seconds=1)
+    record = _build(package, stage, _observation(stage, future))
+    file = directory / (_stamp(future).replace(":", "") + "_100_0000.json")
+    file.write_text(json.dumps(record), encoding="utf-8")
+    code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 1 and not out and "a later stage record exists: check the clock" in err
+    assert list(directory.iterdir()) == [file]
+
+
+@pytest.mark.parametrize("failure", ["cleanup", "pipe"])
+def test_successful_publication_is_final(package, monkeypatch, tmp_path, capsys, failure):
+    import builtins
+
+    stage = _example(package)
+    with monkeypatch.context() as patch:
+        if failure == "cleanup":
+            unlink = Path.unlink
+
+            def held(path, *args, **kwargs):
+                if path.suffix == ".tmp":
+                    raise PermissionError("private-marker")
+                return unlink(path, *args, **kwargs)
+
+            patch.setattr(Path, "unlink", held)
+        else:
+            def broken(*args, **kwargs):
+                raise BrokenPipeError("private-marker")
+
+            patch.setattr(builtins, "print", broken)
+        code, _, err, _ = _run_writer(tmp_path, patch, capsys, stage, _observation(stage))
+    assert code == 0 and "private-marker" not in err
+    file, = (tmp_path / "records").glob("*.json")
+    assert json.loads(file.read_bytes())["ok"]
+
+
+def test_only_one_exclusive_temp_creation_when_access_is_denied(package, tmp_path, monkeypatch, capsys):
+    stage = _example(package)
+    attempts = []
+    original = writer.os.open
+
+    def deny(path, flags, *args, **kwargs):
+        if Path(path).suffix == ".tmp":
+            attempts.append(flags)
+            if len(attempts) > 1:
+                raise AssertionError("must not spin")
+            raise PermissionError("private-marker")
+        return original(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(writer.os, "open", deny)
+    monkeypatch.setattr(writer.tempfile, "NamedTemporaryFile", lambda *a, **kw: pytest.fail("unbounded creation"))
+    code, out, err, _ = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 1 and not out and "private-marker" not in err
+    assert len(attempts) == 1 and attempts[0] & writer.os.O_EXCL and attempts[0] & writer.os.O_CREAT
+    assert not list((tmp_path / "records").iterdir())
+
+
+@pytest.mark.parametrize("option", ["--st", "--stage-in", "--stage-input"])
+def test_no_stage_abbreviation_or_repeated_option_can_reach_a_read(package, tmp_path, monkeypatch, capsys, option):
+    stage = _example(package)
+    real = writer.main
+
+    def replaced(argv):
+        argv = [option if item == "--stage-input" else item for item in argv]
+        if option == "--stage-input":
+            argv.extend(["--commit", stage["incumbent"]["commit"]])
+        return real(argv)
+
+    monkeypatch.setattr(writer, "main", replaced)
+    code, out, err, calls = _run_writer(tmp_path, monkeypatch, capsys, stage, _observation(stage))
+    assert code == 2 and not out and not calls and len(err.splitlines()) == 1
+    assert not (tmp_path / "records").exists()
+
+
+def test_abbreviated_stage_input_never_echoes_untrusted_option_values(capsys):
+    with pytest.raises(SystemExit) as refused:
+        writer.main(["--stage-in", "missing", "--commit", "0" * 40, "--private-marker"])
+    out, err = capsys.readouterr()
+    assert refused.value.code == 2 and not out and len(err.splitlines()) == 1 and "private-marker" not in err
+
+
+def test_timestamps_require_one_spelling_even_with_a_permissive_runtime(package, monkeypatch):
+    from app.services.rollout import records
+
+    class Lenient(datetime):
+        @classmethod
+        def fromisoformat(cls, raw):
+            return datetime.fromisoformat(raw.replace("T24:", "T00:"))
+
+    for impl in (writer, records):
+        monkeypatch.setattr(impl, "datetime", Lenient)
+        for stamp in ("2026-01-01T24:00:00Z", "2026-01-01T00:00:00+00:00"):
+            with pytest.raises(impl.StageRefused):
+                impl._stamp(stamp)
+        assert impl._stamp("2026-01-01T00:00:00Z") == START

@@ -7438,7 +7438,17 @@
       "test_healthy_incumbent_can_report_asset_loss": "6d9152e4e73160ead35914227720c42dccda7d9ab2e017d68abd0b4786544534",
       "test_missing_window_preserves_positive_rollback_evidence": "606d06f1a2a5d1234d360ad20d1ac8a7d66fb5a6f99ab85eb40e19ce14db3d6f",
       "test_early_hold_allows_only_the_decided_external_stops": "ede3902d992180c32eaef5eba5ff1fadc83503f740152f15b7f6c850a44b2f3d",
-      "test_observed_environment_must_agree_with_stage": "137c55097b01269b06b7bc4d4c3325df4d9350a26b31a7ed5879b95aa1711974"
+      "test_observed_environment_must_agree_with_stage": "137c55097b01269b06b7bc4d4c3325df4d9350a26b31a7ed5879b95aa1711974",
+      "test_input_refusals_keep_the_fixed_reason_and_accept_a_bom": "0ece7456b4f9cd042ffb4c5e5c1da1ab041ece7947ca0feaa15b714b8bc0438d",
+      "test_missing_traffic_tells_the_operator_which_side": "bf64d9db92c2b17c0f1a2d05bc9af2acfc9347ae34495594e2fdfe11a2d2a71c",
+      "test_output_file_is_not_a_duplicate_second": "7dd6e75c117fcb296e31064e813c22fdf586af8c6222622e87a93953882b4835",
+      "test_link_in_place_of_the_output_directory_is_refused": "b84149dc0ec0e0d7e74423f0a9fd5b3d02fe1d02f5d26ce355d3bb16429f291f",
+      "test_a_clock_behind_any_written_stage_refuses_without_writing": "5e9c13080ea170a1027eef07af3178aca844e0880019185a92136874b69a4a11",
+      "test_successful_publication_is_final": "4ec8bb9848f5d2bff30027bdf18a993b6a0fc2c41be494b15092cddfb7228b6f",
+      "test_only_one_exclusive_temp_creation_when_access_is_denied": "a01be4105aa6d1831568a7af5e0641300b691e25c18fd6c27dc69852b1b8e1cd",
+      "test_no_stage_abbreviation_or_repeated_option_can_reach_a_read": "f2f145f4d5e82ee61ee6240f8d3d7ae072655834532eaacbdcffe5235d2a5899",
+      "test_abbreviated_stage_input_never_echoes_untrusted_option_values": "ebb486acbeb43cda981a1b53ae25c22f59514bf1193773c34e1caa5e6bc7ee42",
+      "test_timestamps_require_one_spelling_even_with_a_permissive_runtime": "f5f4f57be589173ec8422f8ff74d1ffd23c32754f1a04e951c30ad64ecae9b91"
     }
   },
   "removed_on_main": [],

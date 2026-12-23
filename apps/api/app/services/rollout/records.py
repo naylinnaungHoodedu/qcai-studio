@@ -48,7 +48,7 @@ def _count(value):
 
 
 def _stamp(text):
-    _require(_matches(text, r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)"),
+    _require(_matches(text, r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"),
              "expected a UTC second")
     try:
         return datetime.fromisoformat(text)
@@ -309,8 +309,10 @@ def _observed_traffic(stage, rows):
                  "live image differs from stage evidence")
         totals[name] = totals.get(name, 0) + percent
         observed.append({**row, "image_digest": digest})
-    for name, side in by_name.items():
-        _require(name in totals, "candidate or incumbent missing from traffic")
+    for key in SIDES:
+        side = stage[key]
+        name = side["revision"]
+        _require(name in totals, f"{key} missing from traffic")
         _require(totals[name] == side["percent"], "traffic share differs from supplied observation")
     return observed
 
