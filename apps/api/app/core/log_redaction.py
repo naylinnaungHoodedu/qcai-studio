@@ -1,8 +1,10 @@
 """Scrub credentials and exception text from every log record (plan Action 24, AC-1-8; design E18, DI-153).
 
-Installed as the log-record factory, so it applies to every logger (httpx included) and to exception
-tracebacks, whatever handlers uvicorn or a worker configures. It masks key-like URL parameters,
-credential headers and the literal values of configured secrets.
+Installed as the log-record factory, so it applies to every logger (httpx included) and to exception tracebacks, whatever
+handlers uvicorn or a worker configures. It masks key-like URL parameters, credential headers and the literal values of
+configured secrets. Only a record that is filled after it was made passes the factory empty (logging.makeLogRecord, for
+records sent between processes), and a message that cuts a text itself ("%.9s") can show the start of a secret; nothing in
+the API or its libraries does either.
 
 The factory also drops the text of every exception (core/exception_text.py): it formats a record's traceback and stack
 itself, so a handler with a standard formatter prints those and formats none, and it cuts the text out of the library
@@ -10,12 +12,13 @@ messages that carry it.
 
 Of a message's arguments and of the JSON formatter's fields a line shows only what this module knows (by_class): text,
 numbers, dates, paths, ids, and Python's own containers of these, item by item. An exception appears as its class. So does
-any other object, because only its own code knows what its text prints, and that can be an exception which the object holds,
-reaches or makes at that moment. A class made from text or from a container is such an object too: its own text can hide
-what is in it, as the text of a database address hides the password. A line is made of values read once, so nothing that
-changes meanwhile gets into it.
+any other object, except those of the few library classes in _WRITTEN_BY_NAME, because only its own code knows what its text
+prints, and that can be an exception which the object holds, reaches or makes at that moment. A class made from text or from
+a container is such an object too: its own text can hide what is in it, as the text of a database address hides the
+password. A line is made of values read once, so nothing that changes meanwhile gets into it.
 install_log_redaction also replaces what Python itself prints to stderr for an exception, so an entry point (app.main,
-app.workers, alembic/env.py) calls it before its other imports, and again with its secrets once the settings are read.
+app.workers, alembic/env.py) calls it before its other imports. The API and the workers call it again with their secrets
+once the settings are read.
 
 A secret may be registered with an owner (install_log_redaction(values, owner="gateway")), and an owner may register a
 listener (add_secret_listener): whenever a record holds an owned secret's literal value, in what its line masks or in what
@@ -32,6 +35,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import partial
 from itertools import islice
+import json
 import logging
 from numbers import Integral, Real
 from pathlib import PosixPath, PurePosixPath, PureWindowsPath, WindowsPath
@@ -42,7 +46,7 @@ from uuid import UUID
 import weakref
 
 from app.core.exception_text import (
-    WITHHELD, class_name, describe_exception, every_exception, format_exception, format_stack, install_exception_hooks, message_text,
+    WITHHELD, class_name, class_names, describe_exception, every_exception, format_exception, format_stack, install_exception_hooks, message_text,
     refusal_reasons, write_line,
 )
 
@@ -59,8 +63,10 @@ _secrets: set[str] = set()
 # secret value -> owner, and owner -> listeners (callables, or weak references to them, taking the owner's name).
 _owners: dict[str, str] = {}
 _listeners: dict[str, list[Any]] = {}
-# On while report runs the code of objects in this thread: one whose text logs the object itself does not run it again.
-_searching = threading.local()
+# The objects whose texts report reads in this thread, one inside the other. Their code can log: such a line searches its own
+# values as any other does, except an object that is in this list, and none when the list is this long.
+_printing = threading.local()
+_MOST_NESTED = 3
 # Uvicorn's access formatter unpacks the record's arguments (client, method, path, version, status), so its
 # records keep their argument tuple, each string in it masked. Flattened like every other record, each
 # access line became a "--- Logging error ---" traceback instead (found on the Release R1 tagged revision).
@@ -73,12 +79,15 @@ _CONTAINERS = {id(kind): plain for kind, plain in (
     (dict, dict), (OrderedDict, dict), (defaultdict, dict), (Counter, dict),
     (list, list), (tuple, tuple), (set, set), (frozenset, frozenset),
 )}
-# Shown by their text: values of exactly these classes, and of the library classes that these modules define, whose text
-# an operator needs and which print names and numbers only (a migration's step, a rate limit, a request's retries left).
+# Shown by their text: values of exactly these classes, and of the library classes named here, whose text an operator needs
+# and which print names and numbers only (a migration's step, a rate limit, a request's retries left).
 _WRITTEN = frozenset(map(id, (datetime, date, time, timedelta, UUID, PosixPath, WindowsPath, PurePosixPath, PureWindowsPath)))
-_WRITTEN_FROM = frozenset({"alembic.runtime.migration", "limits.limits", "urllib3.util.retry"})
-# Bounds of one value: how many items it shows and how many containers deep. What it then shows stays near the 256 KB that
-# Cloud Logging takes, and a value that repeats its parts ends.
+_WRITTEN_BY_NAME = frozenset({
+    ("alembic.runtime.migration", "RevisionStep"), ("alembic.runtime.migration", "StampStep"), ("urllib3.util.retry", "Retry"),
+    *(("limits.limits", f"RateLimitItemPer{span}") for span in ("Second", "Minute", "Hour", "Day", "Month", "Year")),
+})
+# Bounds of one value: how many items it shows in all and how many containers deep, so that a value which repeats its parts
+# ends. They do not bound its characters: a line with long texts can exceed the 256 KB that Cloud Logging takes.
 _MOST_ITEMS = 10_000
 _DEEPEST = 20
 # How many parts of what a line leaves out are searched for a secret.
@@ -114,13 +123,9 @@ def report(left_out: Iterable[Any], texts: Iterable[str] = ()) -> None:
     if not _listeners or not _owners:
         return
     searched = [*texts]
-    if not getattr(_searching, "on", False):
-        _searching.on = True
-        try:
-            for text in _hidden_texts(left_out):
-                searched.append(text)
-        finally:
-            _searching.on = False
+    with suppress(Exception):  # whatever ends the search, what it has read is reported
+        for text in _hidden_texts(left_out):
+            searched.append(text)
     _report_secrets("\n".join(searched))
 
 
@@ -136,7 +141,7 @@ def _hidden_texts(values: Iterable[Any]) -> Iterator[str]:
     for error in every_exception(errors):
         yield from _texts(error)
         with suppress(Exception):
-            for note in _parts(error.__notes__):
+            for note in _parts([error.__notes__]):
                 yield from _texts(note)
 
 
@@ -153,21 +158,45 @@ def _parts(values: Iterable[Any]) -> Iterator[Any]:
         seen[id(value)] = value
         kind = type(value)
         base = next((base for base in (dict, list, tuple, set, frozenset) if issubclass(kind, base)), None)
-        if base is not kind:
+        if not _prints_only_items(kind, base):
             yield value
         room = max(0, _MOST_SEARCHED - len(waiting))
-        if base is dict:
-            waiting.extend(part for item in [*islice(dict.items(value), room)] for part in item)
-        elif base is not None:
-            waiting.extend([*islice(base.__iter__(value), room)])
+        with suppress(Exception):  # another thread changes it at this moment
+            if base is dict:
+                waiting.extend(part for item in [*islice(dict.items(value), room)] for part in item)
+            elif base is not None:
+                waiting.extend([*islice(base.__iter__(value), room)])
+
+
+def _prints_only_items(kind: type, base: type | None) -> bool:
+    """Whether a container's text is that of its base: its items, which are searched after it."""
+    with suppress(Exception):  # the class answers with the code of its metaclass
+        return base is not None and kind.__repr__ is base.__repr__ and kind.__str__ is object.__str__
+    return False
+
+
+def _repeats(value: Any) -> bool:
+    """Whether an exception's repr is long and adds nothing: a group's has the texts of its members, which are searched on
+    their own, and a coding error's its whole input."""
+    kind = type(value)
+    return issubclass(kind, BaseExceptionGroup) or issubclass(kind, UnicodeError) and len(getattr(value, "object", "")) > _MOST_SEARCHED
 
 
 def _texts(value: Any) -> list[str]:
     """Both texts of a value, of which a message prints one."""
-    texts = []
-    for written in (str, repr):
-        with suppress(Exception):
-            texts.append(written(value))
+    around = _printing.__dict__.setdefault("values", [])
+    texts: list[str] = []
+    if len(around) == _MOST_NESTED or any(value is other for other in around):
+        return texts
+    depth = len(around)
+    try:
+        around.append(value)
+        for written in (str, repr):
+            with suppress(BaseException):  # an exit too, as where Python itself prints an exception
+                if written is str or not _repeats(value):
+                    texts.append(written(value))
+    finally:
+        del around[depth:]
     return texts
 
 
@@ -199,6 +228,14 @@ def withheld(value: Any, why: str) -> str:
     return f"[{class_name(type(value))} withheld: {why}]"
 
 
+def _own_text(name: Any) -> str:
+    """A name's text, also where its class is only made from text (HTTP libraries have such names), read without its code."""
+    kind = type(name)
+    if issubclass(kind, str):
+        return str.__str__(name)
+    return next((base.decode(name, "latin-1") for base in (bytes, bytearray) if issubclass(kind, base)), "")
+
+
 class _Shown:
     """One value on its way into a line. left_out receives what the line does not show of it."""
 
@@ -217,8 +254,8 @@ class _Shown:
 
     def entry(self, name: Any, item: Any, around: tuple[int, ...] = ()) -> tuple[Any, Any]:
         """A name with its value, which stays out where the name is a credential header's."""
+        a_header = _own_text(name).rstrip("'\"").lower().endswith(_CREDENTIAL_HEADERS)
         name = self.show(name, around)
-        a_header = type(name) in (str, bytes) and str(name).rstrip("'\"").lower().endswith(_CREDENTIAL_HEADERS)
         if a_header and item is not None and type(item) is not bool:
             return name, self._instead(item, REDACTED)
         return name, self.show(item, around)
@@ -239,9 +276,9 @@ class _Shown:
             return self._instead(value, int(value))
         if issubclass(kind, Real):
             return self._instead(value, float(value))
-        module = kind.__module__
-        if id(kind) in _WRITTEN or type(module) is str and module in _WRITTEN_FROM:
-            return str.__str__(str(value))
+        names = class_names(kind)
+        if id(kind) in _WRITTEN or all(type(name) is str for name in names) and names in _WRITTEN_BY_NAME:
+            return self._instead(value, str.__str__(str(value)))  # its other text can say more: a time's has its zone
         return self._instead(value, f"<{class_name(kind)} object>")
 
     def _items(self, value: Any, plain: type, around: tuple[int, ...]) -> Any:
@@ -256,7 +293,10 @@ class _Shown:
         self.room -= len(items)
         around = (*around, id(value))
         if plain is dict:
-            return by_name(self.entry(*item, around) for item in items)
+            named = by_name(self.entry(*item, around) for item in items)
+            if len(named) < len(items):  # it withholds plain values
+                self.left_out.append(value)
+            return named
         if plain is tuple and len(items) == 2:  # a header can come as a pair
             return self.entry(*items, around)
         return plain(self.show(item, around) for item in items)
@@ -325,11 +365,14 @@ def _set_message(record: logging.LogRecord, message: Any, args: Any, left_out: l
     with suppress(Exception):  # an object says with its own code what it is
         by_names = len(values) == 1 and isinstance(values[0], Mapping)
     record.msg = by_class(message, left_out)
+    if by_names:
+        left_out.append(values[0])  # the message may not use all of its items
     record.args = _ByName(values[0], left_out) if by_names else tuple(by_class(value, left_out) for value in values)
     if record.name in _ARGUMENT_TUPLE_LOGGERS and not by_names:
-        texts += [str(value) for value in (record.msg, *record.args)]
-        record.msg = mask(str(record.msg))
-        record.args = tuple(mask(value) if isinstance(value, str) else value for value in record.args)
+        written = [str(value) for value in (record.msg, *record.args)]
+        texts += written
+        record.msg, *masked = map(mask, written)
+        record.args = tuple(value if text == before else text for value, before, text in zip(record.args, written[1:], masked))
         return
     texts.append(record.getMessage())
     record.msg, record.args = mask(message_text(record.name or "", texts[-1])), None
@@ -349,13 +392,18 @@ def refusal_printed(*kinds: type[Exception]) -> Iterator[None]:
         raise
 
 
+def _forms(secret: str) -> set[str]:
+    """The secret, and as Python writes it in a container, for %r and %a, as bytes and in JSON: with a backslash before some
+    characters. Before a single quotation mark there is one when the same text holds a double one too."""
+    raw = secret.encode("utf-8", "surrogatepass")
+    texts = {write(secret + more)[1:-1 - len(more)] for write in (repr, ascii) for more in ("", '"')}
+    return {secret, json.dumps(secret)[1:-1], *texts, *(repr(raw + more)[2:-1 - len(more)] for more in (b"", b'"'))}
+
+
 def install_log_redaction(secret_values: Iterable[str | None] = (), *, owner: str | None = None) -> None:
     """Register secret values to mask (each with its owner, when one is named) and install the redacting record
     factory and the exception hooks (idempotent)."""
-    values = [value.strip() for value in secret_values if value and len(value.strip()) >= _MIN_SECRET_LENGTH]
-    # Also as the text of a container writes a text in it, with a backslash before a backslash or a quotation mark.
-    escaped = [value.replace("\\", "\\\\") for value in values]
-    values += [*escaped, *(value.replace("'", "\\'") for value in escaped)]
+    values = {form for value in secret_values if value and len(value.strip()) >= _MIN_SECRET_LENGTH for form in _forms(value.strip())}
     _secrets.update(values)
     if owner is not None:
         _owners.update((value, owner) for value in values)

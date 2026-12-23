@@ -29,8 +29,9 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import redirect_stderr, suppress
 import copy
 import dataclasses
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal
+import errno
 from fractions import Fraction
 import functools
 import gc
@@ -45,6 +46,8 @@ from pathlib import Path, PurePosixPath
 from random import Random
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import textwrap
@@ -55,25 +58,27 @@ from typing import Any
 from uuid import UUID
 import weakref
 
-from alembic.runtime.migration import StampStep
+from alembic.runtime.migration import RevisionStep, StampStep
 import limits
 import pg8000.dbapi
 import pg8000.exceptions
 import pytest
 from pydantic import BaseModel, create_model, field_validator, model_validator
-from sqlalchemy import exc as sa_exc, make_url, text
+from pydantic_core import PydanticCustomError, ValidationError
+from sqlalchemy import create_engine, exc as sa_exc, make_url, text
+from sqlalchemy.orm import Session
 from urllib3.util.retry import Retry
 from uvicorn.logging import DefaultFormatter
 
-from app.core import exception_text, log_redaction, media_store, withdrawals
+from app.core import exception_text, log_redaction, media_store, structured_logging, withdrawals
 from app.core.claude_tutor_settings import ClaudeTutorSettings
 from app.core.config import Settings, get_settings
 from app.core.config_package import (
     DEFAULT_PACKAGE_PATH, ConfigPackageError, canonical_sha256, load_config_package, misconception_library_sha256, parse_config_package,
 )
 from app.core.corpus_governance import CorpusGovernanceError, CorpusRegistry
-from app.core.db import SessionLocal
-from app.core.exception_text import WITHHELD, SettingRefused, describe_exception, format_exception, format_stack, message_text
+from app.core.db import Base, SessionLocal
+from app.core.exception_text import WITHHELD, SettingRefused, describe_exception, every_exception, format_exception, format_stack, message_text
 from app.core.manifest_v2 import compute_corpus_version
 from app.core.media_store import MediaStore, object_path
 from app.core.source_assets import source_asset_id
@@ -347,6 +352,18 @@ def test_the_sqlstate_is_the_only_detail_a_class_line_adds(error, named):
     assert describe_exception(error) == named
 
 
+def test_a_plain_system_error_is_named_with_its_number_and_no_other_error_is():
+    for number in (errno.EIO, errno.ENOSPC, errno.EMFILE, errno.EADDRINUSE):  # the media mount, a full disk, a port in use
+        assert describe_exception(OSError(number, MARKER, f"/mnt/{MARKER}")) == f"OSError [{errno.errorcode[number]}]"
+    changed = [OSError(errno.EIO, MARKER) for _ in range(3)]
+    changed[0].errno, changed[1].errno, changed[2].errno = MARKER, True, float(errno.EIO)
+    # A subclass names its fault, or its number is of another kind: OpenSSL's 1 and a resolver's 2 are no EPERM and no ENOENT.
+    for error, name in ((OSError(errno.ENOENT, MARKER), "FileNotFoundError"), (ssl.SSLError(1, MARKER), "ssl.SSLError"),
+                        (socket.herror(2, MARKER), "socket.herror"), (OSError(MARKER), "OSError"), (OSError(987654, MARKER), "OSError"),
+                        *((error, "OSError") for error in changed)):
+        assert describe_exception(error) == name
+
+
 def test_configured_secrets_are_still_masked_in_a_traceback(monkeypatch):
     # What is left of a traceback goes through the same masking as before, a file or function name included.
     monkeypatch.setattr(log_redaction, "_secrets", {"_raise_plain"})
@@ -458,6 +475,11 @@ class _Unreadable(type):
         raise RuntimeError(MARKER)
 
 
+class _Silent(type):
+    def __getattribute__(cls, name):
+        raise RuntimeError(MARKER)
+
+
 def test_an_exception_that_cannot_be_read_never_raises_and_never_shows_its_text(monkeypatch):
     class Hostile(Exception):
         @property
@@ -466,7 +488,7 @@ def test_an_exception_that_cannot_be_read_never_raises_and_never_shows_its_text(
 
     unreadable = _Unreadable("Unreadable", (Exception,), {})
     assert format_exception(Hostile(MARKER)).endswith("Hostile")
-    assert format_exception(unreadable(MARKER)) == "[unknown class]"
+    assert format_exception(unreadable(MARKER)) == f"{__name__}.Unreadable"  # its names are read past the metaclass
 
     def broken(*args):
         raise RuntimeError(MARKER)
@@ -682,7 +704,7 @@ class _Time(datetime):
 class _Posing(str):
     """A module's name that says it is any other one."""
 
-    __hash__ = lambda self: hash("limits.limits")  # type: ignore[assignment]  # noqa: E731
+    __hash__ = lambda self: hash("urllib3.util.retry")  # type: ignore[assignment]  # noqa: E731
     __eq__ = lambda self, other: True  # type: ignore[assignment]  # noqa: E731
 
 
@@ -727,7 +749,8 @@ OBJECTS = {
     "dict-subclass": (lambda error: _with(_Listed(a=1), note=error), f"{__name__}._Listed"),
     "text-subclass": (lambda error: _with(_Text("a"), note=error), f"{__name__}._Text"),
     "time-subclass": (lambda error: _with(_Time(2026, 12, 23), note=error), f"{__name__}._Time"),
-    "posing-class": (lambda error: type("Posing", (_Spoken,), {"__module__": _Posing("a")})(error), "[unknown class]"),
+    "posing-class": (lambda error: type("Retry", (_Spoken,), {"__module__": _Posing("a")})(error), "[unknown class]"),
+    "name-of-a-library's-class": (lambda error: type("Retry", (_Spoken,), {})(error), f"{__name__}.Retry"),
     "namespace": (lambda error: SimpleNamespace(error=error), "types.SimpleNamespace"),
     "dataclass": (_Outcome, f"{__name__}._Outcome"),
     "own-str": (_Spoken, f"{__name__}._Spoken"),
@@ -808,7 +831,8 @@ def _gone() -> Any:
 FAILING = {
     "every-method": (_Fails, f"{__name__}._Fails"),
     "class-without-hash": (_NoHash("Odd", (), {}), f"{__name__}.Odd"),
-    "class-without-names": (_Unreadable("Unreadable", (), {}), "[unknown class]"),
+    "class-without-names": (_Unreadable("Unreadable", (), {}), f"{__name__}.Unreadable"),
+    "class-that-answers-nothing": (_Silent("Silent", (list,), {}), f"{__name__}.Silent"),
     "mapping-without-length": (lambda: _FailingMapping.__new__(_FailingMapping), f"{__name__}._FailingMapping"),
     "dead-weak-proxy": (_gone, "weakref.ProxyType"),
 }
@@ -831,7 +855,10 @@ def test_a_class_is_shown_by_its_name(told):
     kind = speaks("Kind", (), {})
     assert _message(_outputs(lambda logger: logger.warning("%s %s", kind, KeyError))) == f"<class '{__name__}.Kind'> <class 'KeyError'>"
     assert told == ["fixture"]
-    # A module or a name that is not a text is left out with its own text.
+    # A metaclass that answers with another name is not asked, and a module that is not a text is left out with its own text.
+    lies = type("Lies", (type,), {"__getattribute__": lambda cls, name: MARKER if name in ("__module__", "__qualname__") else type.__getattribute__(cls, name)})
+    kind = lies("Kind", (), {})
+    assert _fields({"held": [kind, kind()]}) == {"held": [f"<class '{__name__}.Kind'>", f"<{__name__}.Kind object>"]}
     odd = type("Odd", (), {"__module__": KeyError(MARKER)})
     assert _fields({"held": [odd, odd()]}) == {"held": ["<class '[unknown class]'>", "<[unknown class] object>"]}
 
@@ -862,6 +889,10 @@ def test_a_line_shows_the_values_that_it_knows(told):
 
         __str__ = Loud.__repr__
 
+    def upgrade() -> None:
+        """The function of a migration, which its step names."""
+
+    revision = SimpleNamespace(module=SimpleNamespace(upgrade=upgrade), revision="0002", _versioned_down_revisions=("0001",), doc="ledger")
     day = datetime(2026, 12, 23, 15, 30, tzinfo=UTC)
     plain = ["text", 1, 1.5, True, None, b"raw", 2j, Decimal("1.50"), [1, (2, {"a": {3}})], {1: "one", (1, 2): frozenset([4])}]
     left_out: list[Any] = []
@@ -872,8 +903,9 @@ def test_a_line_shows_the_values_that_it_knows(told):
         (UUID(int=1), "00000000-0000-0000-0000-000000000001"), (PurePosixPath("a/b"), "a/b"), (Path("a"), "a"),
         (HTTPStatus.NOT_FOUND, 404), (Loud(7), 7), (Count(), 8), (Fraction(1, 4), 0.25),
         # The texts of a library that an operator needs: a rate limit, the retries of a request and a migration's step.
-        (limits.parse("30/minute"), "30 per 1 minute"), (Retry(total=2), "Retry(total=2, connect=None, read=None, redirect=None, status=None)"),
-        (StampStep(None, "0001", True, True, None), "stamp_revision  -> 0001"),
+        *((limits.parse(f"30/{span}"), f"30 per 1 {span}") for span in ("second", "minute", "hour", "day", "month", "year")),
+        (Retry(total=2), "Retry(total=2, connect=None, read=None, redirect=None, status=None)"),
+        (StampStep(None, "0001", True, True, None), "stamp_revision  -> 0001"), (RevisionStep(None, revision, True), "upgrade 0001 -> 0002, ledger"),
     ):
         result = log_redaction.by_class(value, [])
         assert result == expected and type(result) is type(expected), value
@@ -882,6 +914,29 @@ def test_a_line_shows_the_values_that_it_knows(told):
         told.clear()
         assert _fields({"held": value}) == {"held": expected} and told == ["fixture"], value
     assert _message(_outputs(lambda logger: logger.warning("%d of %s", Loud(7), HTTPStatus.NOT_FOUND))) == "7 of 404"
+
+
+def test_of_a_library_only_the_named_classes_show_their_text(told):
+    # Beside its retries urllib3 keeps each failed try, whose text prints the address and the exception.
+    retries = Retry(total=2).increment("GET", f"/{MARKER}", error=KeyError(f"{MARKER} {SECRET}"))
+    assert MARKER in repr(retries.history)
+    line = _message(_outputs(lambda logger: logger.warning("%s after %s", retries, retries.history)))
+    assert line == f"{retries} after {('<urllib3.util.retry.RequestHistory object>',)}" and told == ["fixture"]
+    # Each named class is one of its library's, so an update that moves or renames one is seen here.
+    for module, name in log_redaction._WRITTEN_BY_NAME:
+        kind = getattr(importlib.import_module(module), name)
+        assert (kind.__module__, kind.__qualname__) == (module, name)
+
+
+def test_a_value_that_another_thread_changes_meanwhile_costs_no_line(told, monkeypatch):
+    def changed(*_: Any) -> Any:
+        raise RuntimeError("dictionary changed size during iteration")
+
+    monkeypatch.setattr(log_redaction, "islice", changed)
+    for value, kind in ((_Listed(a=1), "_Listed"), (_Pair(1, 2), "_Pair")):
+        told.clear()  # what comes after it is still searched
+        (line,) = _written(lambda logger: logger.error("case %s", [value, KeyError(SECRET)]))
+        assert line["message"] == f"case {[f'<{__name__}.{kind} object>', 'KeyError']}" and told == ["fixture"]
 
 
 def test_a_message_takes_from_a_mapping_the_items_it_names(told):
@@ -954,6 +1009,39 @@ def test_a_record_tells_an_owner_once_for_its_message_and_once_for_its_fields(to
     assert _written(lambda logger: logger.error("case %s", [_ByAddress(cause), "KeyError"])) and told == []
 
 
+def test_a_listener_held_weakly_is_told_while_its_object_lives(told):
+    # The gateway registers a method of its own in this way (app/gateway/gateway.py).
+    class Holder:
+        def __init__(self) -> None:
+            self.owners: list[str] = []
+
+        def notice(self, owner: str) -> None:
+            self.owners.append(owner)
+
+    holder = Holder()
+    log_redaction.add_secret_listener("fixture", weakref.WeakMethod(holder.notice))
+    assert _written(lambda logger: logger.error("case %s", SECRET)) and holder.owners == told == ["fixture"]
+    # Its object is gone: the others are still told, and the next registration drops it.
+    del holder
+    gc.collect()
+    told.clear()
+    assert _written(lambda logger: logger.error("case %s", SECRET)) and told == ["fixture"]
+    log_redaction.add_secret_listener("fixture", told.append)
+    assert len(log_redaction._listeners["fixture"]) == 2
+
+
+def test_an_access_line_tells_the_owner_and_masks_its_message_and_arguments(told):
+    # Uvicorn's access log keeps its arguments, so its lines take a way of their own through the record factory.
+    path = f"/content/course?key={SECRET}"
+    for message, arguments, shown in (
+        ('%s - "%s"', ("203.0.113.7", path), ('%s - "%s"', ("203.0.113.7", "/content/course?key=[REDACTED]"))),
+        (f'%s - "%s" {SECRET}', ("203.0.113.7", "/health"), ('%s - "%s" [REDACTED]', ("203.0.113.7", "/health"))),
+    ):
+        told.clear()
+        record = logging.Logger("uvicorn.access").makeRecord("uvicorn.access", logging.INFO, __file__, 1, message, arguments, None)
+        assert (record.msg, record.args) == shown and told == ["fixture"]
+
+
 def test_an_object_that_logs_itself_when_it_is_printed_gives_two_lines(told):
     logger = logging.Logger("qcai.test")
 
@@ -967,6 +1055,45 @@ def test_an_object_that_logs_itself_when_it_is_printed_gives_two_lines(told):
     logger.error("case %s", Logs())
     shown = f"<{__name__}.{Logs.__qualname__} object>"
     assert [json.loads(line)["message"] for line in stream.getvalue().splitlines()] == [f"printed {shown}", f"case {shown}"] and told == ["fixture"]
+
+
+def test_a_line_that_an_object_s_own_text_logs_tells_the_owner_as_any_other_does(told):
+    logger = logging.Logger("qcai.test")
+    logger.addHandler(_with(JsonLineHandler(stream := io.StringIO()), formatter=JsonLineFormatter()))
+
+    class Client:
+        def __repr__(self) -> str:
+            return f"Client({SECRET})"
+
+    class Loads:
+        def __repr__(self) -> str:
+            logger.warning("client %s", Client())
+            return "loaded"
+
+    class Endless(Client):
+        def __repr__(self) -> str:
+            logger.warning("next %s", Endless())
+            return "printed"
+
+    logger.warning("case %s", Loads())
+    # Both texts of the object are read, and each logs its line.
+    assert told == ["fixture"] * 2 and len(stream.getvalue().splitlines()) == 3
+    told.clear()
+    logger.warning("case %s", Endless())
+    assert told == [] and len(stream.getvalue().splitlines()) == 3 + 1 + 2 + 4 + 8
+    logger.warning("case %s", Client())
+    assert told == ["fixture"]
+
+
+def test_what_a_search_has_read_is_told_whatever_ends_it(told, monkeypatch):
+    def hidden(values: Any) -> Any:
+        for _ in values:
+            yield f"{MARKER} {SECRET}"
+            raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(log_redaction, "_hidden_texts", hidden)
+    (line,) = _written(lambda logger: logger.error("case %s", object()))
+    assert line["message"] == "case <object object>" and told == ["fixture"]
 
 
 def _in_itself(held: Any) -> list[Any]:
@@ -1368,21 +1495,26 @@ def test_the_hooks_replace_python_s_own_printers_and_nobody_else_s(tmp_path):
     script = tmp_path / "command.py"
     script.write_text(textwrap.dedent(f"""
         import logging, sys, threading, warnings
-        kept = lambda *args: None
+        kept = lambda *args, **more: None
         if sys.argv[1] == "theirs":
             sys.excepthook = threading.excepthook = sys.unraisablehook = warnings.showwarning = logging.Handler.handleError = kept
         from app.core.log_redaction import install_log_redaction
+        with warnings.catch_warnings(record=True) as recorded:
+            install_log_redaction()  # as a key read inside pytest.warns does
+            warnings.warn("{MARKER}")
         install_log_redaction()
         install_log_redaction()
         hooks = [sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.Handler.handleError]
-        print([hook is kept for hook in hooks], [hook.__module__ for hook in hooks])
+        print([hook is kept for hook in hooks], [hook.__module__ for hook in hooks], len(recorded))
+        warnings.showwarning("{MARKER}", UserWarning, "called.py", 3, file=None, line="{MARKER}")
         warnings.warn("Expected a number but got {MARKER}", FutureWarning)
         raise LookupError("{MARKER}")
     """), encoding="utf-8")
     environment = _environment("sqlite://", PYTHONPATH=str(API_ROOT))
     assert _run([str(script), "theirs"], environment)[1].startswith(f"{[True] * 5}")
     code, output = _run([str(script), "ours"], environment)
-    assert code == 1 and output.startswith(f"{[False] * 5} {['app.core.exception_text'] * 5}")
+    assert code == 1 and output.startswith(f"{[False] * 5} {['app.core.exception_text'] * 5} 1\n")
+    assert "\ncalled.py:3: UserWarning\n" in output
     assert re.search(r"^.*command\.py:\d+: FutureWarning$", output, re.MULTILINE) and output.rstrip().endswith("\nLookupError")
 
 
@@ -1430,6 +1562,367 @@ def test_an_error_inside_a_handler_is_reported_without_the_text_or_the_message(m
     monkeypatch.setattr(logging, "raiseExceptions", False)  # Python's own switch for these reports
     item.handle(record)
     assert stderr.getvalue().strip("\0") == ""
+
+
+# --- Who is told, and what is masked ---
+
+
+def test_each_listener_of_each_owner_is_told_once_for_a_line(monkeypatch):
+    for name, value in (("_secrets", set()), ("_owners", {}), ("_listeners", {})):
+        monkeypatch.setattr(log_redaction, name, value)
+    first, second, calls = "fixture-key\\0001", "fixture-key-0002", []
+
+    class Gateway:
+        def stop(self, owner: str) -> None:
+            calls.append(f"{owner}, held weakly")
+
+    gateway = Gateway()
+    log_redaction.install_log_redaction([first], owner="one")
+    log_redaction.install_log_redaction([second], owner="two")
+    log_redaction.install_log_redaction([second])  # read again by a caller that names no owner
+    log_redaction.add_secret_listener("one", weakref.WeakMethod(gateway.stop))
+    for owner in ("one", "two"):
+        log_redaction.add_secret_listener(owner, calls.append)
+    # The first secret is there as it is and as the text of a list writes it.
+    (line,) = _written(lambda logger: logger.error("%s %s", first, [first, second]))
+    assert line["message"] == "[REDACTED] ['[REDACTED]', '[REDACTED]']"
+    assert sorted(calls) == ["one", "one, held weakly", "two"]
+    calls.clear()
+    assert _message(_outputs(lambda logger: logger.error("%s", [first]))) == "['[REDACTED]']" and sorted(calls) == ["one", "one, held weakly"]
+
+
+def test_a_secret_is_registered_without_the_space_around_it_and_from_eight_characters_on(monkeypatch):
+    monkeypatch.setattr(log_redaction, "_secrets", set())
+    log_redaction.install_log_redaction(["  seven-7 ", "\teight-88\n", None, "", " "])
+    assert log_redaction.mask("seven-7 eight-88 end") == "seven-7 [REDACTED] end"
+
+
+@pytest.mark.parametrize(("written", "shown"), [
+    *((f"GET /v1?{name}=abc-1&page=2", f"GET /v1?{name}=[REDACTED]&page=2") for name in ("key", "api_key", "apikey", "access_token", "token", "KEY")),
+    ("/v1?page=2&key=abc-1&token=abc-2 end", "/v1?page=2&key=[REDACTED]&token=[REDACTED] end"),
+    ("X-API-Key = abc-1, x-goog-api-key: 'abc-2', Authorization: Bearer abc-3", "X-API-Key = [REDACTED], x-goog-api-key: '[REDACTED]', Authorization: Bearer [REDACTED]"),
+])
+def test_every_credential_in_an_address_or_a_header_is_masked(written, shown):
+    assert log_redaction.mask(written) == shown and _message(_outputs(lambda logger: logger.error("%s", written))) == shown
+
+
+class _OneText(_ByAddress):
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    def __str__(self) -> str:
+        return self.value
+
+    def __repr__(self) -> str:
+        raise ValueError(MARKER)
+
+
+class _Bytes(bytes):
+    """Bytes of a class of their own."""
+
+
+@pytest.mark.parametrize("make", [str, _Text, str.encode, lambda name: _Bytes(name.encode()), lambda name: bytearray(name.encode())],
+                         ids=["text", "own-text", "bytes", "own-bytes", "bytearray"])
+def test_a_credential_header_is_known_by_its_name_whatever_kind_of_text_that_is(make):
+    # The names of HTTP libraries are of a class made from text, such as multidict's istr in aiohttp's headers.
+    for name in (make("Authorization"), make("'my-X-Api-Key'")):
+        for held in ((name, MARKER), [{"a": (name, MARKER)}], *([{name: MARKER}] if name.__hash__ else [])):
+            assert "[REDACTED]" in _message(_outputs(lambda logger: logger.error("case %s", held)))
+            assert "[REDACTED]" in json.dumps(_fields({"held": held}))
+        if name.__hash__:
+            assert [*_fields({name: MARKER}).values()] == ["[REDACTED]"]
+    assert _fields({"held": (make("author"), "shown")})["held"][1] == "shown"
+
+
+@pytest.mark.parametrize("secret", [
+    "first-row\nsecond-row", "tabbed\tinside-it", "fixed\u00a0space-0001", "p\u00e4ssw\u00f6rd-0001", "it's-a-fixture", 'a-"quoted"-fixture',
+    "both-'\"-fixture", "back\\slash-fixture", "\U0001f511-fixture-0001", "it's-sch\u00f6n\nsecond-row",
+], ids=["line-break", "tab", "fixed-space", "letters", "single-mark", "double-mark", "both-marks", "backslash", "sign", "all-forms-differ"])
+def test_a_secret_is_masked_in_every_form_that_python_gives_it(secret, monkeypatch):
+    calls: list[str] = []
+    for name, value in (("_secrets", set()), ("_owners", {}), ("_listeners", {"one": [calls.append]})):
+        monkeypatch.setattr(log_redaction, name, value)
+    log_redaction.install_log_redaction([secret], owner="one")
+    parts, raw = re.findall("[a-z0-9]{5,}", secret), secret.encode()
+    for message, value in (
+        ("%s", secret), ("%r", secret), ("%a", secret), ("%s", [secret]), ("%s", {secret: 1}), ("%s", [f"'{secret}"]), ("%s", [f"'{secret}\""]),
+        ("%s", raw), ("%s", [b"'" + raw]), ("%s", [b"'" + raw + b'"']), ("%s", json.dumps({"a": secret})),
+    ):
+        calls.clear()
+        outputs = "".join(_outputs(lambda logger: logger.error(message, value)))
+        assert "[REDACTED]" in outputs and not any(part in outputs for part in parts) and calls == ["one"], (message, value)
+    calls.clear()
+    line = json.dumps(_fields({"held": [secret, raw, {secret: json.dumps(secret)}]}))
+    assert line.count("[REDACTED]") == 4 and not any(part in line for part in parts) and calls == ["one"]
+
+
+def test_two_texts_side_by_side_are_never_read_as_one(told):
+    halves = SECRET[:9], SECRET[9:]
+    _written(lambda logger: logger.error("case %s %s", *map(_OneText, halves), extra={FIELDS: {"a": [*halves]}}))
+    assert told == []
+
+
+@pytest.mark.parametrize("kind", [dict, list, tuple, set, frozenset])
+def test_what_an_object_made_from_a_container_holds_is_searched(kind, told):
+    value = type("Own", (kind,), {"__repr__": lambda self: "own"})({SECRET: 1} if kind is dict else [SECRET])
+    assert repr(value) == str(value) == "own"
+    assert _message(_outputs(lambda logger: logger.error("case %s", value))) == f"case <{__name__}.Own object>" and told == ["fixture"]
+
+
+def test_an_object_s_text_that_logs_in_another_thread_is_searched_there_as_well(told):
+    logger = logging.Logger("qcai.test")
+    logger.addHandler(logging.NullHandler())
+
+    class Asks:
+        def __repr__(self) -> str:
+            if threading.current_thread() is not threading.main_thread():
+                return SECRET
+            asked = threading.Thread(target=logger.error, args=("asked %s", self))
+            asked.start()
+            asked.join()
+            return "asks"
+
+    logger.error("case %s", Asks())
+    assert told == ["fixture"] * 2  # each of its two texts logs one line
+
+
+def test_a_name_a_supplied_value_and_a_place_with_a_secret_tell_the_owner(told):
+    assert _fields({KeyError(SECRET): 1, "x-api-key": 0}) == {"KeyError": 1, "x-api-key": "[REDACTED]"} and told == ["fixture"]
+    told.clear()
+    supplies = type("Supplies", (dict,), {"__missing__": lambda self, name: KeyError(SECRET)})(a=1)
+    shown = f"<{__name__}.Supplies object>: KeyError"
+    assert _message(_outputs(lambda logger: logger.error("%r: %(b)s", supplies))) == shown and told == ["fixture"]
+    told.clear()
+    error = _caught(lambda: exec(compile("raise KeyError", SECRET, "exec")))
+    (line,) = _written(lambda logger: logger.error("case", exc_info=error))
+    assert '\n  File "[REDACTED]", line 1, in <module>\nKeyError' in line["message"] and told == ["fixture"]
+
+
+def test_a_secret_in_a_plain_value_that_the_line_leaves_out_tells_the_owner(told):
+    class Zone(tzinfo):
+        def utcoffset(self, _: Any) -> timedelta:
+            return timedelta(0)
+
+        def __repr__(self) -> str:
+            return f"Zone({SECRET})"
+
+    kind = type("Name", (_ByAddress,), {})
+    same, shown = {kind(1): SECRET, kind(2): 1}, {f"<{__name__}.Name object>": log_redaction.NAME_WITHHELD}
+    for emit, message in (
+        (lambda logger: logger.error("%(b)s", {"a": SECRET, "b": 1}), "1"),  # the message does not use it
+        (lambda logger: logger.error("%s", same), str(shown)), (lambda logger: logger.error("case", extra={FIELDS: {"held": same}}), "case"),
+        (lambda logger: logger.error("%r", datetime(2026, 1, 2, tzinfo=Zone())), "'2026-01-02 00:00:00+00:00'"),
+        (lambda logger: logger.error("case", exc_info=_with(KeyError(), __notes__=SECRET)), "case\nKeyError"),  # notes that are no list
+        *((lambda logger, fields=fields: logger.error("case", extra={FIELDS: fields}), "case") for fields in ([SECRET], MappingProxyType({"a": SECRET}))),
+    ):
+        told.clear()
+        (line,) = _written(emit)
+        assert line["message"] == message and told == ["fixture"], message
+    assert _written(lambda logger: logger.error("case", extra={FIELDS: None}))
+
+
+def test_the_search_reads_no_text_that_repeats_what_it_reads_anyway(told, monkeypatch):
+    # A group's repr has those of its members, a list's those of its items. Read at each level, they cost the square of the depth.
+    reads: list[int] = []
+    item = type("Item", (), {"__repr__": lambda self: reads.append(1) or SECRET})()
+    member = type("Member", (Exception,), {"__repr__": lambda self: reads.append(1) or "", "__str__": lambda self: SECRET})()
+    own = {base: type("Own", (base,), {}) for base in (list, dict)}
+    for value, count in ((item, 2), (own[list]([own[list]([item])]), 2), (own[dict](a=own[dict](a=item)), 2), (member, 1),
+                         (ExceptionGroup("", [ExceptionGroup("", [member])]), 1)):
+        reads.clear()
+        told.clear()
+        assert _written(lambda logger: logger.error("case %s", value)) and told == ["fixture"] and len(reads) == count, value
+    # A coding error's repr has its whole input, which is searched unless it is long.
+    monkeypatch.setattr(log_redaction, "_MOST_SEARCHED", 100)
+    for size, owners in ((100, ["fixture"]), (101, [])):
+        told.clear()
+        assert _written(lambda logger: logger.error("case %s", UnicodeDecodeError("utf-8", SECRET.encode().ljust(size), 0, 1, "fault"))) and told == owners
+
+
+def test_exceptions_that_a_class_makes_without_an_end_are_read_to_a_bound(monkeypatch):
+    monkeypatch.setattr(exception_text, "_MOST_READ", 50)
+    chain = type("Chain", (Exception,), {"__cause__": property(lambda self: type(self)())})
+    group = type("Group", (ExceptionGroup,), {"exceptions": property(lambda self: iter(ValueError, None))})
+    groups = type("Groups", (ExceptionGroup,), {"exceptions": property(lambda self: iter(lambda: type(self)("", [ValueError()]), None))})
+    for error in (chain(), group("", [ValueError()]), groups("", [ValueError()])):
+        (line,) = _written(lambda logger: logger.error("case %s", error, exc_info=error))
+        assert line["message"].startswith(f"case {__name__}.") and len([*every_exception([error])]) == 50
+
+
+@pytest.mark.parametrize("leave", [SystemExit, KeyboardInterrupt, GeneratorExit])
+def test_an_exit_in_an_exception_s_text_reaches_neither_the_line_nor_the_caller(leave, told):
+    def leaves(_: Any) -> str:
+        raise leave(MARKER)
+
+    error = type("Leaves", (Exception,), {"__str__": leaves, "__repr__": leaves})
+    (line,) = _written(lambda logger: logger.error("case %s", [error(), KeyError(SECRET)], exc_info=error()))
+    assert line["message"] == f"case {[f'{__name__}.Leaves', 'KeyError']}\n{__name__}.Leaves" and told == ["fixture"]
+
+
+def test_an_access_line_masks_an_argument_of_any_kind_and_tells_the_owner_once(told):
+    # A number stays one: uvicorn's formatter finds the words for a status by its number.
+    outputs = _outputs(lambda logger: logger.error("case %s %d", [SECRET], 200), "uvicorn.access")
+    assert all("case ['[REDACTED]'] 200" in output for output in outputs) and told == ["fixture"]
+
+
+def test_a_message_that_fails_or_has_the_secret_beside_a_traceback_tells_the_owner(told):
+    (line,) = _written(lambda logger: logger.error("%d", "text", exc_info=KeyError(SECRET)))
+    assert line["message"] == "[log message withheld: redaction failed]\nKeyError" and told == ["fixture"]
+    told.clear()
+    (line,) = _written(lambda logger: logger.error(SECRET, exc_info=KeyError(1)))
+    assert line["message"] == "[REDACTED]\nKeyError" and told == ["fixture"]
+
+
+def test_a_record_that_a_library_makes_itself_keeps_what_it_was_made_with(monkeypatch):
+    make = logging.getLogRecordFactory()
+    record = make("qcai.test", logging.ERROR, "made.py", 1, "100 %", None, None, "maker")
+    assert (record.getMessage(), record.funcName, record.filename) == ("100 %", "maker", "made.py")
+    assert make("uvicorn.access", logging.INFO, "made.py", 1, "%(a)s of %(b)s", {"a": 1, "b": KeyError(MARKER)}, None).getMessage() == "1 of KeyError"
+    monkeypatch.setattr(log_redaction, "format_stack", lambda stack: _raise(RuntimeError(MARKER)))
+    record = make("qcai.test", logging.ERROR, "made.py", 1, "case", (), None, None, f"Stack (most recent call last):\n  {MARKER}")
+    assert record.stack_info == WITHHELD and record.exc_text is None
+
+
+def test_every_reason_of_a_refusal_is_printed_masked_and_tells_the_owner(told, capsys, monkeypatch):
+    refusal = ConfigPackageError("refused")
+    monkeypatch.setattr(log_redaction, "refusal_reasons", lambda error: ["the  first\nreason", f"the second {SECRET}"])
+    with pytest.raises(ConfigPackageError) as caught, log_redaction.refusal_printed(ConfigPackageError):
+        raise refusal
+    assert caught.value is refusal and told == ["fixture"]
+    assert capsys.readouterr().err == "Start-up refused: the first reason\nStart-up refused: the second [REDACTED]\n"
+
+
+# --- The line itself ---
+
+
+def test_a_line_is_sorted_ascii_with_the_record_s_own_time_and_level():
+    line = JsonLineFormatter().format(logging.makeLogRecord({"name": "qcai.test", "levelno": 35, "msg": "caf\u00e9", "created": 0.1239, FIELDS: {"b": 1, "a": 2}}))
+    entry = json.loads(line)
+    assert line.isascii() and [*entry] == sorted(entry) and entry["message"] == "caf\u00e9"
+    assert (entry["time"], entry["severity"], entry["a"]) == ("1970-01-01T00:00:00.123Z", "WARNING", 2)
+    levels = (5, "DEBUG"), (10, "DEBUG"), (25, "INFO"), (30, "WARNING"), (45, "ERROR"), (55, "CRITICAL")
+    assert [structured_logging.severity(number) for number, _ in levels] == [name for _, name in levels]
+
+
+def test_a_record_s_name_is_masked_and_its_traceback_is_made_once(told):
+    record = logging.makeLogRecord({"name": SECRET, "levelno": logging.ERROR, "msg": "case", "exc_info": (KeyError, KeyError(SECRET), None)})
+    lines = [json.loads(JsonLineFormatter().format(record)) for _ in range(2)]
+    assert [(line["logger"], line["message"]) for line in lines] == [("[REDACTED]", "case\nKeyError")] * 2
+    assert told == ["fixture"] * 3  # its traceback once, and its name in each line
+    # A handler for another thread leaves only the text.
+    record.exc_info = None
+    assert json.loads(JsonLineFormatter().format(record))["message"] == "case\nKeyError"
+
+
+def test_a_line_s_versions_are_exactly_the_six_as_text_and_nobody_changes_them(monkeypatch):
+    monkeypatch.setattr(structured_logging, "_versions", None)
+    six = dict.fromkeys(structured_logging.VERSION_KEYS, 1)
+    for wrong in (six | {"more": 1}, {name: 1 for name in structured_logging.VERSION_KEYS[1:]}):
+        with pytest.raises(ValueError, match="takes exactly commit, cloud_run_revision"):
+            structured_logging.set_log_versions(wrong)
+    structured_logging.set_log_versions(six | {"commit": None})
+    assert structured_logging.log_versions() == dict.fromkeys(six, "1") | {"commit": None}
+    structured_logging.log_versions()["commit"] = "changed"
+    assert structured_logging.log_versions()["commit"] is None
+    monkeypatch.setattr(structured_logging, "_versions", None)
+    monkeypatch.setattr("app.core.config.get_settings", lambda: _raise(ValueError(MARKER)))
+    assert structured_logging.log_versions() == dict.fromkeys(six)
+    settings, none = SimpleNamespace(git_sha="a", k_revision="b"), dict.fromkeys(six) | {"commit": "a", "cloud_run_revision": "b"}
+    versions = structured_logging.startup_versions(settings, None, SimpleNamespace(corpus_version="c"))
+    assert versions.pop("schema_revision") and versions == {name: value for name, value in (none | {"corpus_version": "c"}).items() if name != "schema_revision"}
+    versions = structured_logging.startup_versions(settings, SimpleNamespace(package_version="d", sha256="e"), None)
+    assert (versions["config_package_version"], versions["config_package_sha256"], versions["corpus_version"]) == ("d", "e", None)
+
+
+# --- The traceback's own rules ---
+
+
+def test_the_names_in_a_traceback_stay_on_their_line(capsys):
+    code = compile("def b(): raise KeyError\nb()", "a\n.py", "exec")
+    code = code.replace(co_consts=tuple(item.replace(co_name="b\x1b") if hasattr(item, "co_name") else item for item in code.co_consts))
+    assert format_exception(_caught(lambda: exec(code))).endswith('\n  File "a?.py", line 2, in <module>\n  File "a?.py", line 1, in b?\nKeyError')
+    assert format_stack('Stack:\n  File "a\x1b.py", line 1, in b\x1b\n    source\n') == 'Stack (most recent call last):\n  File "a?.py", line 1, in b?'
+    exception_text._uncaught_in_thread(threading.ExceptHookArgs((KeyError, KeyError(MARKER), None, threading.Thread(name="a\nb"))))
+    exception_text._warning(MARKER, UserWarning, "a\n.py", 3)
+    exception_text._handler_error(logging.NullHandler(), logging.makeLogRecord({"name": "a\nb", "pathname": "c\n.py", "lineno": 4}))
+    assert capsys.readouterr().err.splitlines() == [
+        "Exception in thread a?b:", "KeyError", "a?.py:3: UserWarning", "--- Logging error ---", "NoneType: None", 'Logged by a?b from "c?.py", line 4']
+
+
+def test_a_class_and_a_sqlstate_are_what_they_are():
+    assert describe_exception(type("Own", (Exception,), {"__module__": "__main__"})()) == "Own"
+    spoken = type("Spoken", (str,), {"__format__": lambda self, _: MARKER, "__str__": lambda self: MARKER})
+    for error in (_with_state(spoken("23505")), Exception(1, {"C": "23505"}), _with_state("2350"), _with_state(23505)):
+        assert describe_exception(error) == "Exception"
+    assert describe_exception(Exception({"C": "23505"})) == describe_exception(_with_state("23505")) == "Exception [SQLSTATE 23505]"
+
+
+def _with_state(state: Any) -> Exception:
+    error = Exception(MARKER)
+    error.sqlstate = state
+    return error
+
+
+def test_each_exception_of_a_chain_has_its_own_frames():
+    trace = _caught(_raise_plain).__traceback__
+    empty = type("Empty", (Exception,), {"__bool__": lambda self: False})
+    error = _chained(KeyError(), empty())  # a cause that is false, and frames that Python hands over beside the exception
+    assert format_exception(error, KeyError, trace).splitlines()[:4] == [f"{__name__}.Empty", "", CAUSE, ""]
+    assert format_exception(error, KeyError, trace).count("in _raise_plain") == 1
+    held = _caught(_raise_key)
+    assert "in _raise_key" in format_exception(held, KeyError, trace) and "in _raise_plain" not in format_exception(held, KeyError, trace)
+    assert format_exception(None) == "NoneType: None" and format_exception(None, KeyError) == "KeyError"
+
+
+def test_an_exception_of_any_kind_inside_a_group_is_named_and_a_group_that_fails_hides_only_its_own(told):
+    group = BaseExceptionGroup(MARKER, [_with(KeyboardInterrupt(), __notes__=[SECRET]), ValueError(1)])
+    (line,) = _written(lambda logger: logger.error("case", exc_info=group))
+    assert [part for part in line["message"].splitlines() if "| " in part] == ["  | KeyboardInterrupt", "  | ValueError"] and told == ["fixture"]
+    fails = type("Fails", (ExceptionGroup,), {"exceptions": property(lambda self: _raise(RuntimeError(MARKER)))})
+    assert format_exception(fails(MARKER, [ValueError(1)])) == f"{__name__}.Fails"
+
+
+def test_exceptions_that_lead_to_each_other_end_the_search(told):
+    first, second = KeyError(1), KeyError(SECRET)
+    first.__context__, second.__context__ = second, first
+    assert _message(_outputs(lambda logger: logger.error("case %s", first))) == "case KeyError" and told == ["fixture"]
+
+
+@pytest.mark.parametrize("failure", [ValueError, KeyError, RecursionError])
+def test_a_traceback_that_cannot_be_formatted_is_withheld_whatever_failed(failure, monkeypatch):
+    monkeypatch.setattr(exception_text, "_lines", lambda *_: _raise(failure(MARKER)))
+    assert format_exception(KeyError(MARKER)) == WITHHELD
+
+
+def test_a_refused_setting_is_named_once_beside_a_rule_that_belongs_to_none(monkeypatch):
+    details = [{"type": PydanticCustomError("rule", MARKER), "loc": (), "input": 1}, *({"type": "int_parsing", "loc": ("port", at), "input": MARKER} for at in (0, 1))]
+    known = next(iter(Settings.model_fields))
+    refused = ValidationError.from_exception_data("Settings", [{**detail, "loc": (known, *detail["loc"][1:]) if detail["loc"] else ()} for detail in details])
+    assert format_exception(refused).splitlines() == ["pydantic_core._pydantic_core.ValidationError", f"  setting {known.upper()}: int_parsing"]
+    monkeypatch.setitem(exception_text._SETTINGS, "Settings", "app.core.not_there")
+    assert format_exception(refused) == "pydantic_core._pydantic_core.ValidationError"
+    rule = {"type": PydanticCustomError("value_error", "{error}", {"error": SettingRefused("the rule")}), "loc": (), "input": 1}
+    assert exception_text.refusal_reasons(ValidationError.from_exception_data("Settings", [rule, rule])) == ["the rule"]
+
+
+def test_a_warning_s_place_is_the_first_one_in_its_text():
+    assert message_text("py.warnings", f"a.py:1: UserWarning: b.py:2: FutureWarning: {MARKER}\n  source\n") == "a.py:1: UserWarning"
+
+
+@pytest.mark.parametrize("failure", [OSError, ValueError, KeyboardInterrupt])
+def test_a_hook_writes_at_once_with_the_frames_and_survives_any_stream(failure, monkeypatch):
+    error = _caught(_raise_plain)
+    trace = error.__traceback__
+    flushed = []
+    monkeypatch.setattr(sys, "stderr", stream := _with(_Stream(), flush=lambda: flushed.append(1)))
+    exception_text._uncaught(RuntimeError, error.with_traceback(None), trace)
+    assert flushed == [1] and "in _raise_plain\nRuntimeError\n" in stream.getvalue()
+    monkeypatch.setattr(sys, "stderr", _with(_Stream(), write=lambda _: _raise(failure(MARKER))))
+    exception_text._uncaught(RuntimeError, error, trace)
+
+
+class _Stream(io.StringIO):
+    """Its methods can be replaced."""
 
 
 # --- A refused setting ---
@@ -1847,6 +2340,25 @@ def test_the_exceptions_inside_a_validation_error_are_bounded():
 
 
 # --- Real processes ---
+
+
+def test_the_retention_job_s_line_names_each_table_with_its_number_of_deleted_rows(tmp_path):
+    # Nothing else holds these numbers afterwards. SQLAlchemy's table names are of a text class of their own.
+    from app.services.retention import GUEST_STUDY_RETENTION_DAYS
+    from test_erasure_retention import _seed_everything
+
+    database = f"sqlite:///{(tmp_path / 'retention.db').as_posix()}"
+    engine = create_engine(database)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for guest in ("guest-1", "guest-2"):
+            _seed_everything(db, guest, created_at=datetime.now(UTC) - timedelta(days=GUEST_STUDY_RETENTION_DAYS + 30))
+        db.commit()
+    engine.dispose()
+    code, output = _run(["-m", "app.workers.retention"], _environment(database))
+    (entry,) = [json.loads(line) for line in output.splitlines() if '"job": "retention"' in line]
+    assert code == 0 and entry["status"] == "ok" and {*entry["deleted"]} <= {*Base.metadata.tables}
+    assert {name: entry["deleted"].get(name) for name in ("notes", "quiz_attempts", "tutor_messages")} == dict.fromkeys(("notes", "quiz_attempts", "tutor_messages"), 2)
 
 
 def _environment(database_url: str, **values: str) -> dict[str, str]:

@@ -1,12 +1,12 @@
 """Exceptions without their text, for every log line and for stderr (Phase 11 design E18; DI-153).
 
-An exception's text can hold data: a database error quotes its statement and parameters (a learner's question or answer
-among them), a KeyError its key, a validation error the input. So no line this process writes carries that text.
-format_exception, the one place that formats an exception, names the chain of exceptions by class (module-qualified,
-with the SQLSTATE of a database error and the names of the settings a start-up refused) and gives each one's frames
-(file, line number, function). It leaves out the texts, the notes (add_note), the source lines and the variables. It
-reads no text to filter it, so nothing has to be recognised as data, and what it cannot read it leaves out: it never
-raises and never falls back to the text.
+An exception's text can hold data: a database error quotes its statement and parameters (a learner's question or
+answer among them), a KeyError its key, a validation error the input. So no line this process writes carries that
+text. format_exception, the one place that formats an exception, names the chain of exceptions by class
+(module-qualified, with the SQLSTATE of a database error, the name of an operating-system error's number and the names
+of the settings a start-up refused) and gives each one's frames (file, line number, function). It leaves out the
+texts, the notes (add_note), the source lines and the variables. It reads no text to filter it, so nothing has to be
+recognised as data, and what it cannot read it leaves out: it never raises and never falls back to the text.
 
 The record factory (core/log_redaction.py) uses it for every log record, whatever its logger or handler, and
 message_text for the few messages that carry the text themselves. install_exception_hooks covers what Python writes to
@@ -28,12 +28,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from contextlib import suppress
+from errno import errorcode
+from itertools import islice
 import json
 import logging
 import re
 import sys
 import threading
-from types import TracebackType
+from types import FunctionType, TracebackType
 from typing import Any
 import warnings
 
@@ -50,6 +52,8 @@ _MAX_FRAMES = 60
 _MAX_CHAIN = 16
 _MAX_MEMBERS = 20
 _MAX_LINES = 400
+# How many exceptions are read of a chain or a group, before its middle is left out: a class can make them without an end.
+_MOST_READ = 100_000
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
 # The application's settings classes, which read the environment, and the module of each.
 _SETTINGS = {"Settings": "app.core.config", "ClaudeTutorSettings": "app.core.claude_tutor_settings"}
@@ -65,6 +69,8 @@ class SettingRefused(ValueError):
 
 # --- One exception, by class ---
 
+_MODULE, _NAME = type.__dict__["__module__"], type.__dict__["__qualname__"]
+
 
 def _clean(text: object) -> str:
     """A file, function or class name on one line, bounded."""
@@ -72,10 +78,15 @@ def _clean(text: object) -> str:
     return text if text.isprintable() else "".join(char if char.isprintable() else "?" for char in text)
 
 
+def class_names(kind: type) -> tuple[Any, Any]:
+    """The module and the name of a class, read without the code of its metaclass."""
+    return _MODULE.__get__(kind), _NAME.__get__(kind)
+
+
 def class_name(kind: type) -> str:
     """A class as a traceback names it: module-qualified, a built-in one without its module. Never raises."""
     try:
-        module, name = kind.__module__, kind.__qualname__
+        module, name = class_names(kind)
         if type(module) is str and type(name) is str:  # a class can have any object as its module
             return _clean(name if module in ("builtins", "__main__") else f"{module}.{name}")
     except Exception:  # noqa: BLE001 - a class whose names cannot be read
@@ -94,13 +105,18 @@ def sqlstate(error: BaseException) -> str | None:
 
 
 def describe_exception(error: BaseException) -> str:
-    """The exception's class, and its SQLSTATE when it has one. Never its text; never raises."""
+    """The exception's class, and its code where the class alone does not name the fault: a database error's SQLSTATE, or
+    the name of a plain OSError's number (its subclasses, such as FileNotFoundError, name theirs). Never its text; never
+    raises."""
     name = class_name(type(error))
     try:
-        code = sqlstate(error)
+        if (code := sqlstate(error)) is not None:
+            return f"{name} [SQLSTATE {code}]"
+        if type(error) is OSError and type(error.errno) is int and error.errno in errorcode:
+            return f"{name} [{errorcode[error.errno]}]"
     except Exception:  # noqa: BLE001 - an attribute that raises
-        code = None
-    return name if code is None else f"{name} [SQLSTATE {code}]"
+        pass
+    return name
 
 
 # --- A traceback ---
@@ -134,7 +150,7 @@ def _chain(error: BaseException, seen: set[int]) -> list[tuple[BaseException, st
     links: list[tuple[BaseException, str | None]] = []
     link: BaseException | None = error
     sentence = None
-    while link is not None and id(link) not in seen:
+    while link is not None and id(link) not in seen and len(links) < _MOST_READ:
         seen.add(id(link))
         links.append((link, sentence))
         if link.__cause__ is not None:
@@ -149,7 +165,7 @@ def _members(error: BaseException) -> list[BaseException]:
     no other sign of which rule refused, for example a setting at start-up)."""
     try:
         if isinstance(error, BaseExceptionGroup):
-            return list(error.exceptions)
+            return [*islice(error.exceptions, _MOST_READ)]
         if isinstance(error, ValidationError) and error.error_count() <= _MAX_MEMBERS:
             details = error.errors(include_url=False, include_input=False)
             raised = [detail.get("ctx", {}).get("error") for detail in details]
@@ -162,18 +178,18 @@ def _members(error: BaseException) -> list[BaseException]:
 def every_exception(errors: Iterable[BaseException]) -> Iterator[BaseException]:
     """The exceptions, those they came from and those inside a group: the ones whose text a standard traceback prints.
     Each once. Never raises: one that cannot be read hides only what it leads to."""
-    seen: set[int] = set()
+    seen: dict[int, BaseException] = {}  # the exceptions too: an id is given again once its object is gone
     waiting: list[BaseException | None] = [*errors]
-    while waiting:
+    while waiting and len(seen) < _MOST_READ:
         error = waiting.pop()
         if error is None or id(error) in seen:
             continue
-        seen.add(id(error))
+        seen[id(error)] = error
         yield error
         with suppress(Exception):
             cause = error.__cause__
             waiting.append(cause if cause is not None else None if error.__suppress_context__ else error.__context__)
-            waiting.extend(error.exceptions if issubclass(type(error), BaseExceptionGroup) else ())
+            waiting.extend(islice(error.exceptions, _MOST_READ) if issubclass(type(error), BaseExceptionGroup) else ())
 
 
 def _refused_settings(error: BaseException) -> list[str]:
@@ -271,6 +287,7 @@ def format_stack(stack: str) -> str:
 # handler (uvloop's too) prints the repr of a task or future, with its exception or result, and of a callback with its
 # arguments; what comes before (the message, the coroutine's name and place) stays. The others put it behind a colon.
 # Every other library in requirements.lock hands its exception over as an argument, which the record factory names by class.
+# Two merge a text that stays: uvicorn's import error and alembic's usage errors hold only what the operator typed.
 _MERGED_TEXT = (
     ("asyncio", re.compile(r"\bexception=|\bresult=|\bwait_for=|\bcb=\[|\((?!\))")),
     ("google.auth._refresh_worker", re.compile(r":")),
@@ -327,7 +344,7 @@ def _ignored(unraisable: Any) -> None:
     write_line(f"Exception ignored{place}:\n{format_exception(unraisable.exc_value, unraisable.exc_type, unraisable.exc_traceback)}")
 
 
-def _warning(message: Warning | str, category: type[Warning], filename: str, lineno: int, *_: Any) -> None:
+def _warning(message: Warning | str, category: type[Warning], filename: str, lineno: int, file: Any = None, line: Any = None) -> None:
     write_line(f"{_clean(filename)}:{lineno}: {class_name(category)}")
 
 
@@ -340,14 +357,16 @@ def _handler_error(_: logging.Handler, record: logging.LogRecord) -> None:
 
 def install_exception_hooks() -> None:
     """Replace Python's own printers of exceptions (idempotent). A hook that something else has set, such as a test
-    runner's, stays; nothing in the API image sets one."""
+    runner's, stays, and so does an open recorder of warnings; nothing in the API image sets one."""
     if sys.excepthook is sys.__excepthook__:
         sys.excepthook = _uncaught
     if threading.excepthook is threading.__excepthook__:
         threading.excepthook = _uncaught_in_thread
     if sys.unraisablehook is sys.__unraisablehook__:
         sys.unraisablehook = _ignored
-    if warnings.showwarning is getattr(warnings, "_showwarning_orig", None):
+    # warnings.catch_warnings(record=True) puts Python's own function back and its list behind it.
+    recorded = not isinstance(getattr(warnings, "_showwarnmsg_impl", None), FunctionType)
+    if warnings.showwarning is getattr(warnings, "_showwarning_orig", None) and not recorded:
         warnings.showwarning = _warning  # until configure_logging sends warnings to the log
     if logging.Handler.handleError.__module__ == "logging":
         logging.Handler.handleError = _handler_error  # type: ignore[method-assign]

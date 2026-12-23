@@ -6,12 +6,13 @@ handler (task 1.7, finding 2). Now each record is one line with `severity`, `mes
 plus any fields passed as `extra={"json_fields": {...}}`, which the platform keeps as queryable fields.
 The Phase 1 SLIs and the alert on overrides are built from those fields (`infra/cloudrun/observability.md`).
 A traceback stays inside its record's message, so a failure is one entry, not one entry per line. It names the chain of
-exceptions by class, with the SQLSTATE of a database error, and gives their frames (file, line number, function). It
+exceptions by class, with the code of a database or system error, and gives their frames (file, line number, function). It
 carries no exception text and no source line, as no field does (the log rule, apps/api/tests/test_log_events.py), because
 the text can hold data: a database error's holds its statement and parameters (core/exception_text.py; DI-153).
 Python's warnings become lines too, by place and category. A field shows plain values only, like an argument of a
-message, and any object as its class (core/log_redaction.py). Secrets are masked in each text before it becomes JSON, so
-a line stays valid, and a secret with a character that JSON writes in another way is masked too.
+message, and any object as its class, a few named library classes excepted (core/log_redaction.py). Secrets are masked in
+each text before it becomes JSON, so a line stays valid, and a secret with a character that JSON writes in another way is
+masked too.
 
 Phase 11 (design E18; plan 13.8, "JSON logs carrying 13.5 versions"): every line also carries a `versions` object, set
 once at start-up (set_log_versions): the code commit, the Cloud Run revision (`cloud_run_revision`, from K_REVISION; an
@@ -129,9 +130,10 @@ class JsonLineFormatter(logging.Formatter):
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             VERSIONS: log_versions(),
         }
-        left_out: list = []
         fields = getattr(record, FIELDS, None)
-        shown = [*fields_by_class(fields, left_out)] if issubclass(type(fields), dict) else []
+        a_dict = issubclass(type(fields), dict)
+        left_out: list = [] if a_dict or fields is None else [fields]  # of fields that are no dict the line has nothing
+        shown = [*fields_by_class(fields, left_out)] if a_dict else []
 
         def line(written: Callable[[str], str]) -> dict[str, object]:
             named = by_name((_name(name, written), _json(value, written)) for name, value in shown)
