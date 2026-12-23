@@ -109,17 +109,25 @@ def _history(records, service=SERVICE):
 
 
 def test_real_deployment_history_retains_all_known_versions():
+    from test_phase12_rollback_freeze import _expected_freeze, _through_full_release
+
     directory = ROOT / "deploy" / "records"
+    files = {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()
+             if path.suffix in (".json", ".freeze-clearance")}
+    complete = [(name, json.loads(source)) for name, source in sorted(files.items())]
     history = planner.load_records(directory)
     assert {1, 2, 3} <= {planner.record_version(name, row) for name, row in history}
     for name, row in history:
         assert planner.record_version(name, row) in (1, 2, 3, 4)
     for service, (latest, commit) in synthetic_probe.release_commits(directory).items():
         scoped = planner.scoped_records(history, service, writer.DEFAULT_PROJECT, writer.DEFAULT_REGION)
-        (current, row), (previous, old) = planner.release_pair(scoped, service)
+        (current, row), (previous, old) = planner.release_pair(_through_full_release(planner, scoped, service), service)
         assert latest == current and commit == planner.service_commit(current, row, service)
         assert previous != latest and planner.serving_digest(row, service) != planner.serving_digest(old, service)
-        assert rollback_freeze.assess_freeze(history, service)["frozen"] is False
+        count, trigger = _expected_freeze(files, service)
+        frozen = rollback_freeze.assess_freeze(complete, service)
+        assert frozen["frozen"] is (trigger is not None)
+        assert (frozen["consecutive_rollbacks"], frozen["trigger_record"]) == (count, trigger)
 
 
 @pytest.mark.parametrize("service", [SERVICE, WEB])
@@ -497,11 +505,11 @@ def _packet(rows):
     return files
 
 
-def _cli_check(monkeypatch, capsys, files, tree=None):
+def _cli_check(monkeypatch, capsys, files, tree=None, *, repository=REPO):
     from test_phase12_rollback_freeze import _pin
 
     monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files})))
-    code = rollout_stage.main(["--check", "--service", SERVICE, "--repository", REPO,
+    code = rollout_stage.main(["--check", "--service", SERVICE, "--repository", repository,
                                "--records-tree", tree or _pin(files)])
     output, error = capsys.readouterr()
     assert not error and "private-marker" not in output
@@ -530,8 +538,10 @@ def _ladder(package, service=SERVICE):
 
 def test_replay_real_committed_directory_and_synthetic_promotions(monkeypatch, capsys, package):
     from test_phase12_rollback_freeze import committed_records
+    from scripts.deploy_by_digest import source_repository
+
     tree, files = committed_records.__wrapped__()
-    assert not _cli_check(monkeypatch, capsys, files, tree)["problems"]
+    assert not _cli_check(monkeypatch, capsys, files, tree, repository=source_repository())["problems"]
     rows = _ladder(package)
     packet = _packet(rows)
     assert _cli_check(monkeypatch, capsys, packet)["checked_stages"] == len(rows)
