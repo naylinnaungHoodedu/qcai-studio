@@ -640,15 +640,17 @@ def test_phase12_authoritative_text_states_current_behavior():
 REFUSAL_PARAGRAPHS = {
     "spec section 4": (
         "W12-06 extends ordinary deployment records to version 4. DI-198 selects full releases separately per "
-        "service. The refusal procedure can leave a version-3 split record in history. It is not a Phase 12 stage "
-        "record. The readers skip a split for the affected service and never select a `refused_attempt` as a "
+        "service. During a canary the writer records a refusal as a version-4 `refused_attempt` with the split "
+        "and no `stage`. It is not a Phase 12 stage record. The readers skip a split for the affected service "
+        "and never select a `refused_attempt` as a "
         "release. The digest planner can still refuse a plan. The operator commits any stage under "
         "`deploy/records/` and records a Platform Owner clearance separately in a timestamped `.freeze-clearance` "
         "file under P2-12-D-44 amendment (7)."
     ),
     "the runbook's Phase 12 section": (
-        "The writer uses version 4. DI-198 selects full releases by service. A version-3 split record from the "
-        "refusal procedure stays readable. It is not a Phase 12 stage record. A split never qualifies as a "
+        "The writer uses version 4. DI-198 selects full releases by service. During a canary the writer records "
+        "a refusal as a version-4 `refused_attempt` with the split and no `stage`. It is not a Phase 12 stage "
+        "record. A split never qualifies as a "
         "release of the affected service. A `refused_attempt` never qualifies as a release. The digest planner "
         "can still refuse as described under “Rollback by digest”. Only the operator commits a stage record or a "
         "separate timestamped `.freeze-clearance` for a Platform Owner decision under P2-12-D-44 amendment (7)."
@@ -668,13 +670,24 @@ def test_slice_12_2_pins_the_version_4_writer_and_split_history():
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
     for name, text in zip(REFUSAL_PARAGRAPHS, (algorithms, runbook), strict=True):
         assert "DI-198" in text and "version 4" in text, name
-        assert ".freeze-clearance" in text and "version-3 split record" in text, name
-        assert "not a Phase 12 stage record" in text, name
+        assert ".freeze-clearance" in text and "version-4 `refused_attempt` with the split" in text, name
+        assert "and no `stage`. It is not a Phase 12 stage record" in text, name
         assert "No split, canary, stage or clearing record" not in text, name
         # Only the newlines around a paragraph are trimmed, so indenting it or adding trailing spaces is a change.
-        paragraphs = [part.strip("\n") for part in text.split("\n\n") if "version-3 split record" in part]
-        assert len(paragraphs) == 1, f"{name}: {len(paragraphs)} paragraphs name a version-3 split record, not one"
+        paragraphs = [part.strip("\n") for part in text.split("\n\n") if "version-4 `refused_attempt` with the split" in part]
+        assert len(paragraphs) == 1, f"{name}: {len(paragraphs)} paragraphs name a version-4 `refused_attempt` with the split, not one"
         assert paragraphs[0] == REFUSAL_PARAGRAPHS[name], f"{name}: the refusal-record paragraph differs from its pin"
+
+
+def test_stage_runbook_states_operator_boundaries():
+    from test_phase12_stage_records import test_replay_real_committed_directory_and_synthetic_promotions as replay
+
+    text = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("### Version 4 deployment evidence", 1)[1]
+    for phrase in ("#96", "incumbent whose `/ready` reports its commit", "first 12", "`-pa`", "`-t<number>`",
+                   "`-r<6 hex>`", "ordinary version-4", "symbolic link or junction", "before merging",
+                   replay.__name__, "comparison_package", "new clean soak", "one UTC second", "not_reported_by_service"):
+        assert phrase in text, phrase
+    assert "Links are refused." not in text and "Exit 0 means the supplied records are consistent." not in text
 
 
 def test_phase12_runbook_append_preserves_the_11a_heading_adjacency():

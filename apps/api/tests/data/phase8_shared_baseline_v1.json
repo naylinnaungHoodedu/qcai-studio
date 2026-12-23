@@ -7135,10 +7135,11 @@
       "_in_trace_order": "059745927dca56831bdddd6d3366c1087fbbc26f77524406648283cab4aa4bfa",
       "test_phase12_trace_rows_sort_in_code_point_order": "c133bc40dd382f812e1c33c28774b2a5e31a4d153287e4318cf213c6265871b9",
       "test_phase12_section_10_must_name_each_consumed_event_and_the_decision_event": "688c4460d1fe4e3e53396782543fe83325d0b0ca1ef8928487aeda60aa9c814e",
-      "REFUSAL_PARAGRAPHS": "735fd996b68fe411aa1e5d750312daf3a97d8841a2f4a3b160bd1dbf91ea169b",
+      "REFUSAL_PARAGRAPHS": "19e745068c96ea778c7be5c6e89ea550172bce265fdfe0792522704692b22b71",
       "test_phase12_claims_a_test_module_only_through_its_test_files_table": "7281acb03b364f13b3a285ac29549f8a8dbb144b109c539a2b8d8a10610f3581",
-      "test_slice_12_2_pins_the_version_4_writer_and_split_history": "503a6faaf61d87978010b70f8efd33f744245ba36e423a080e6cde34fb782f5a",
-      "test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies": "22370ce86c3c3d873d8582c8b18e9c1d87f6e7becd71e24b0de1cb2780f47afb"
+      "test_slice_12_2_pins_the_version_4_writer_and_split_history": "9f7870756e210e0c1a518b5610be1f75ac7abb7b94e02c8904f007e798b4a02d",
+      "test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies": "22370ce86c3c3d873d8582c8b18e9c1d87f6e7becd71e24b0de1cb2780f47afb",
+      "test_stage_runbook_states_operator_boundaries": "571802fba51473b0abdff5ea9684398b17cb57a457ea7ee0e6b33dbe5e699339"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
