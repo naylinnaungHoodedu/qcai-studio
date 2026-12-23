@@ -5,7 +5,7 @@ Stop the line: a V1 hard failure delivered. Alert definition: `infra/monitoring/
 ## Signal
 
 - `tutor.v1.run` with `final` deliver and `hard_fail` true: a V1 run whose candidate hard-failed was delivered, which the V1 composition never allows.
-- `tutor.v1.legacy_guard_withheld` with `check_id` V1.1 or V1.2: the legacy guard withheld a contained answer that failed V1 (an upstream defect; the learner got today's abstention).
+- `tutor.v1.legacy_guard_withheld` with `check_id` V1.1 or V1.2: the legacy guard withheld a contained answer that failed V1 (an upstream defect; the learner got today's abstention). A `reason_code` that starts with `claude_` is a Claude answer whose cited source failed the check: compare the corpus and commit of the line's `versions` with the release, and look for the turn's `claude_tutor.call` line.
 
 ## Severity
 
