@@ -424,6 +424,9 @@
     "test_baseline_refresh.py": {
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5"
     },
+    "test_check_sbom.py": {
+      "test_npm_sbom_fails_on_a_wrong_version": "6ad4872ce5cdb852f7f75b297081c0f1f296bd861bb1f144fcbbfa989bb1f7e5"
+    },
     "test_claude_tutor.py": {
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
       "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"

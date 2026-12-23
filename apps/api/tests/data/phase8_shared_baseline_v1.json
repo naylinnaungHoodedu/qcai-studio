@@ -5460,7 +5460,7 @@
       "_tree_without_lock": "6fd3b6e96f915fdf54b77c425bec3c2d580c85c64ef64846fce11853ef7e5b97",
       "test_python_sbom_accepts_pydantic_in_range_and_refuses_out_of_range": "38a40d6598ef5bf2510bebcc16af55938034fee02562156ecd7be5acfe933b1c",
       "test_npm_sbom_fails_on_a_dropped_required_package": "9aca31444568d4f12a5d2e2a62579658226ef3d156894790abf0f5fdcdd567b1",
-      "test_npm_sbom_fails_on_a_wrong_version": "6ad4872ce5cdb852f7f75b297081c0f1f296bd861bb1f144fcbbfa989bb1f7e5",
+      "test_npm_sbom_fails_on_a_wrong_version": "cffccdc6c473a00588b68258f950d52693d101c7e6511134cee47108ab3e1416",
       "test_npm_sbom_fails_on_an_extra_dev_component": "897bc2cb9c6c3d3908a7f73e9fcc23dc18ab1b3a79cfb023b13e4ca309924704",
       "test_npm_sbom_accepts_absent_optional_platform_binaries": "5dab0937a1a8b4fbd7cf584f03799b76903e1cded99cc258546f0c34d6765022",
       "test_sbom_rejects_a_non_cyclonedx_file": "265b98b67409cc7e3411175c066d02deffffc759be0c339e034125fcf81245ea",
