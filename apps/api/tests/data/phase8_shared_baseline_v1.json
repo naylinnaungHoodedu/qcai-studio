@@ -7360,7 +7360,7 @@
       "_DeadSocket": "4056cee981600fecb82bbaee586069c9b04797748023149f63add436de24f34f",
       "_DeadCursor": "4709157e5848ce56ae9969846096c76f44119e113105946b5142690c5d0ff158",
       "_Connection": "fcb29dfc56de411636ee83be7014686cfaf31c232431eea8dd1818cdc82361d1",
-      "pool": "7d29af68cb30a81e098ec9319cfeeebc1326c77665ef22b80cf6ad997a1fb66b",
+      "pool": "2ca41d3d7221d41d211317978ca02eb5c5bb66658ba94cf624ff56fa40034634",
       "_events": "2267f881f6472a364fbce4bb2b62fabd7d42caa9f25563e62c1032a388513d19",
       "_errors": "4f19d39f15f95ad9f9a9d7eab810bdd7360ab02b5a36f5141c2a0601ea1499cc",
       "_pool_is_usable": "64f3d0434a98cd17f2f05a2ded4b2dec8c7b65109d186562532df5fc9974572b",
@@ -7373,7 +7373,7 @@
       "test_the_request_s_own_error_stays_the_visible_one": "929df8a813f69ae0bce340de49573ee4322fd4796e6cefb5aafac2af695991fc",
       "_small_app": "b0ba15de030fca76504b385d21f81d79f3a9f4823630a1743a9ad36089ad8c93",
       "test_a_request_whose_connection_dies_ends_as_it_would_have": "39d2459e07c8ee46f4a070c3f80072121776c8a3f4175bb30665937a9829ff58",
-      "test_without_the_fix_the_same_request_fails_after_its_response_has_started": "e069114b83cb3c8bc2170459c61efadbe8af650a652ff4d47e4128654043c990",
+      "test_without_the_fix_the_same_request_fails_after_its_response_has_started": "8dd722cade89d15a336f2789c29f1aa0cdd9aa11046e94f2da8db68d1d90d958",
       "_sent": "1f7998e2756c0886ebc4613ab33269c1fbdad9fa0a25bc98c0a242462c0c11f4",
       "test_a_source_asset_is_sent_with_no_database_connection_held": "35faffcfbcb37d758cbed24225bf8cb71e14bc2b8c474ed7b7ab8e25d3ea610d",
       "test_a_begin_block_that_failed_raises_the_error_of_its_failed_rollback": "f63fd375d0ff7471053fe4203dcffd8bb0cc7d847161c5a47ea8a4c3923316a2"

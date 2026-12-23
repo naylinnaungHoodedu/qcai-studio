@@ -102,7 +102,7 @@ class _Connection:
 
 
 @pytest.fixture
-def pool(tmp_path, monkeypatch):
+def pool(tmp_path):
     """The application's sessions over a pool of one connection, which the next request needs back."""
     path = str(tmp_path / "pool.db")
     created: list[_Connection] = []
@@ -118,11 +118,16 @@ def pool(tmp_path, monkeypatch):
     filter_dead_connection_closes(engine)
     Base.metadata.create_all(engine, tables=[UserAccount.__table__, UserSession.__table__, LearnerSubject.__table__])
     sessions = sessionmaker(bind=engine, class_=AppSession, autoflush=False)
-    monkeypatch.setattr(db_module, "SessionLocal", sessions)  # get_db reads it for each request
     try:
-        yield SimpleNamespace(engine=engine, created=created, sessions=sessions,
-                              kill=lambda reset=True: setattr(created[-1], "socket", _DeadSocket(reset=reset)),
-                              fail=lambda error: setattr(created[-1], "failure", error))
+        # get_db reads SessionLocal for each request. A context of its own puts it back with this fixture: the test's
+        # monkeypatch may be older than conftest's guards, which count rows through SessionLocal after the test. It is
+        # whenever evaluation/tests runs in the same process, as in CI (its conftest's autouse fixture asks for it). A
+        # test that replaces SessionLocal again does so in the same context (pool.patch).
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(db_module, "SessionLocal", sessions)
+            yield SimpleNamespace(engine=engine, created=created, sessions=sessions, patch=patch,
+                                  kill=lambda reset=True: setattr(created[-1], "socket", _DeadSocket(reset=reset)),
+                                  fail=lambda error: setattr(created[-1], "failure", error))
     finally:
         engine.dispose()
         for connection in created:
@@ -331,8 +336,8 @@ def test_a_request_whose_connection_dies_ends_as_it_would_have(pool, caplog, tmp
 
 
 @pytest.mark.parametrize("path", ["/file", "/file-async", "/stream"])
-def test_without_the_fix_the_same_request_fails_after_its_response_has_started(pool, monkeypatch, tmp_path, path):
-    monkeypatch.setattr(db_module, "SessionLocal", sessionmaker(bind=pool.engine))
+def test_without_the_fix_the_same_request_fails_after_its_response_has_started(pool, tmp_path, path):
+    pool.patch.setattr(db_module, "SessionLocal", sessionmaker(bind=pool.engine))
     with TestClient(_small_app(pool, tmp_path)) as client, pytest.raises(RuntimeError, match="response already started"):
         client.get(path)
 
