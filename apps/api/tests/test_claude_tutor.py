@@ -53,7 +53,9 @@ FAKE_KEY = "fake-test-key-0123456789abcdef"
 # which alone the Claude path may send; the ungoverned development corpus retrieves document spans for QUESTION).
 OPEN = Settings(model_egress_providers=["anthropic"], enforce_corpus_governance=True, retrieval_gate="p1-floor",
                 corpus_manifest_path=str(REPO_ROOT / "corpus" / "public" / "manifest.json"))
-GROUNDED = ClaudeTutorSettings(mode="grounded")
+# Many tests go through the service, which reads the real clock, so this expiry lies far in the future. The default expiry
+# (2026-12-25, pinned below) would close the gate in all of them from that day on.
+GROUNDED = ClaudeTutorSettings(mode="grounded", expires_at=datetime(2100, 1, 1, tzinfo=UTC))
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
 
@@ -238,8 +240,8 @@ def test_default_off_makes_no_call_and_changes_nothing():
         (Settings(), GROUNDED, None, NOW, "egress_not_opted_in"),
         (Settings(model_egress_providers=["openai-embeddings"]), GROUNDED, None, NOW, "egress_not_opted_in"),
         (OPEN, GROUNDED, Secrets({}), NOW, "no_key"),
-        (OPEN, GROUNDED, None, datetime(2026, 12, 25, tzinfo=UTC), "expired"),
-        (OPEN, GROUNDED, None, datetime(2027, 1, 1, tzinfo=UTC), "expired"),
+        (OPEN, ClaudeTutorSettings(mode="grounded"), None, datetime(2026, 12, 25, tzinfo=UTC), "expired"),
+        (OPEN, ClaudeTutorSettings(mode="grounded"), None, datetime(2027, 1, 1, tzinfo=UTC), "expired"),
     ],
 )
 def test_each_closed_gate_makes_no_call(settings, claude, secrets, now, reason):

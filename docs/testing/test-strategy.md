@@ -903,6 +903,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | Test module | Declaration | Reason |
 |---|---|---|
 | `apps/api/tests/test_baseline_refresh.py` | `test_check_mode_reports_drift_and_writes_nothing` | The checkout check leaves out modules listed in `removed_on_main`, which `--check` refuses by design, so a traced removal of an inherited module passes (row 32). |
+| `apps/api/tests/test_claude_tutor.py` | `GROUNDED` | Give the shared grounded settings an expiry far in the future, because many tests go through the service, which reads the real clock: from the default expiry (2026-12-25T00:00:00Z) on, they would all find the gate closed (main track; module of P2-12-D-18). |
+| `apps/api/tests/test_claude_tutor.py` | `test_each_closed_gate_makes_no_call` | Its two expired rows now name the default settings themselves, so they still prove that the default expiry closes the gate (main track; module of P2-12-D-18). |
 | `apps/api/tests/test_configuration_overrides.py` | `REFUSED_RELAXATIONS` | Add five Phase 12 rollout values to the production refusal and startup override matrix (row 9). The existing Phase 8 trace remains pinned. |
 | `apps/api/tests/test_configuration_overrides.py` | `SETTING_RELAXATIONS` | The matrix also exercises the accepted retrieval stop and its production event (row 9, P2-12-D-44). |
 | `apps/api/tests/test_phase11_operations_docs.py` | `_phase11_python_test_modules` | A later phase now claims only the modules in the Test module column of its own test-files table, so a Phase 11 module that a later phase traces or mentions stays in the Phase 11 map check (row 32). |
