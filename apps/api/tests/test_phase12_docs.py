@@ -636,49 +636,39 @@ def test_phase12_authoritative_text_states_current_behavior():
     assert not NARRATIVE.search(STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1])
 
 
-# The refusal-record paragraph of spec section 4 and of the runbook's Phase 12 section, word for word. Together they
-# state what slice 12-1 commits under deploy/records/ and how the DI-198 readers and the rollback planner treat a
-# version-3 split record, so a rewording is a reviewed change to this pin.
+# Pin the distinction between a refusal, a split and a stage in both operator-facing paragraphs.
 REFUSAL_PARAGRAPHS = {
     "spec section 4": (
-        "Slice 12-1 reads existing deployment history and supplied fixtures. DI-198 now selects the latest "
-        "full release separately for each service. A split route does not qualify as a release of that "
-        "service. Slice 12-1 commits no Phase 12 stage record, canary stages included, and no clearing record "
-        "of its own under `deploy/records/` before the version-4 writer lands. The refusal procedure in "
-        "`infra/cloudrun/deployment.md` can still commit a version-3 split record, for example a refusal "
-        "recorded during a canary. The DI-198 readers never select that record as a release of any service it "
-        "splits, and never select a `refused_attempt` record as a release of either service. The rollback "
-        "planner can still stop on it, as the runbook's \"Rollback by digest\" paragraph describes. It is not a "
-        "Phase 12 stage record. The future clearance uses the timestamped `.freeze-clearance` form under "
-        "P2-12-D-44 amendment (7)."
+        "W12-06 extends ordinary deployment records to version 4. DI-198 selects full releases separately per "
+        "service. The refusal procedure can leave a version-3 split record in history. It is not a Phase 12 stage "
+        "record. The readers skip a split for the affected service and never select a `refused_attempt` as a "
+        "release. The digest planner can still refuse a plan. The operator commits any stage under "
+        "`deploy/records/` and records a Platform Owner clearance separately in a timestamped `.freeze-clearance` "
+        "file under P2-12-D-44 amendment (7)."
     ),
     "the runbook's Phase 12 section": (
-        "Deployment records remain at version 3 for slice 12-1. The DI-198 readers already select full "
-        "releases by service. Slice 12-1 commits no Phase 12 stage record, canary stages included, and no "
-        "clearing record of its own under `deploy/records/` before the version-4 writer lands. The refusal "
-        "procedure above (\"A refusal is recorded before any retry\") can still commit a version-3 split "
-        "record, for example a refusal recorded during a canary. Those readers never select it as a release "
-        "of any service it splits, and never select a `refused_attempt` record as a release of either "
-        "service. The rollback planner can still stop on it, as \"Rollback by digest\" above describes. It is "
-        "not a Phase 12 stage record. Clearance uses the separately named `.freeze-clearance` format approved "
-        "in P2-12-D-44 amendment (7)."
+        "The writer uses version 4. DI-198 selects full releases by service. A version-3 split record from the "
+        "refusal procedure stays readable. It is not a Phase 12 stage record. A split never qualifies as a "
+        "release of the affected service. A `refused_attempt` never qualifies as a release. The digest planner "
+        "can still refuse as described under “Rollback by digest”. Only the operator commits a stage record or a "
+        "separate timestamped `.freeze-clearance` for a Platform Owner decision under P2-12-D-44 amendment (7)."
     ),
 }
 
 
-def test_slice_12_1_keeps_the_version_3_writer_and_defers_stage_records():
+def test_slice_12_2_pins_the_version_4_writer_and_split_history():
     writer = ast.parse((ROOT / "scripts/deployment_record.py").read_bytes())
     version = [node.value.value for node in writer.body if isinstance(node, ast.Assign)
                and any(isinstance(target, ast.Name) and target.id == "RECORD_VERSION" for target in node.targets)]
-    assert version == [3]
+    assert version == [4]
     spec = SPEC.read_text(encoding="utf-8")
     state = spec.split("**Implementation state.**", 1)[1].split("\n\n", 1)[0]
-    assert "`RECORD_VERSION` at 3" in state and "writes nothing under `deploy/records/`" in state
+    assert "`RECORD_VERSION` at 4" in state and "writes nothing under `deploy/records/`" in state
     algorithms = spec.split("## 4. Algorithms\n", 1)[1].split("\n## ", 1)[0]
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("\n## Phase 12", 1)[1]
     for name, text in zip(REFUSAL_PARAGRAPHS, (algorithms, runbook), strict=True):
-        assert "DI-198" in text and "before the version-4 writer lands" in text, name
-        assert "clearing record of its own" in text and "version-3 split record" in text, name
+        assert "DI-198" in text and "version 4" in text, name
+        assert ".freeze-clearance" in text and "version-3 split record" in text, name
         assert "not a Phase 12 stage record" in text, name
         assert "No split, canary, stage or clearing record" not in text, name
         # Only the newlines around a paragraph are trimmed, so indenting it or adding trailing spaces is a change.
@@ -732,9 +722,9 @@ def test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits():
         assert "§0.1" in row
 
 
-def test_slice_12_1_tracks_the_stage_record_and_11d_reader_dependencies():
+def test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies():
     rows = {row[0]: row for row in _table(SPEC.read_text(encoding="utf-8"), "| # | Item | Who | State |")}
-    assert rows["DI-422"][3] == "Deferred" and "P2-12-D-44" in rows["DI-422"][1]
+    assert rows["DI-422"][3] == "Closed" and "P2-12-D-44" in rows["DI-422"][1]
     assert rows["DI-424"][3] == "Closed" and "37bbffc" in rows["DI-424"][1]
     assert all(term in rows["DI-424"][1] for term in ("DI-198", "stage-record PR"))
 

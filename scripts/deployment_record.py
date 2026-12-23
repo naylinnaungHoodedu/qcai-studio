@@ -41,6 +41,10 @@ verification result (M 5.8), from files the operator passes; it adds no gcloud r
   signatures verify (they are not verified while OD-3 is open). A record of an earlier version has none of these fields;
   a reader reads them as "not recorded", never as a failure (scripts/rollback_by_digest.py).
 
+Record version 4 (PD-265). Without stage input the version-3 fields, checks and exit codes are unchanged.
+The optional stage belongs to one service and carries both release identities, even at zero traffic.
+Only complete stage records may be published. A supported hold or rollback is a successful observation.
+
 Run: python scripts/deployment_record.py --commit <40-char commit> --backup-id <id> --provenance-result <path>
          --sbom-digest <service>=sha256:<hex> --sbom-ci-run <run id> [--write deploy/records]
 """
@@ -65,7 +69,7 @@ DEFAULT_REGION = "us-central1"
 DEFAULT_SERVICES = ("qcai-api=https://api.qantumlearn.academy", "qcai-frontend=https://qantumlearn.academy")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 DIGEST_PATTERN = re.compile(r".+@sha256:[0-9a-f]{64}")
-RECORD_VERSION = 3
+RECORD_VERSION = 4
 # The /ready fields a record keeps: versions and the AC-11-5 counts, never a URL, a count of learners or a ledger head.
 READY_VERSION_KEYS = (
     "status", "commit", "revision", "corpus_version", "config_package_version", "config_package_sha256",
@@ -327,7 +331,7 @@ def serving_digests(entry: dict) -> list[str]:
 
 
 def add_supply_chain(record: dict, results: list[dict], sbom_digests: dict[str, str], sbom_ci_run: str | None) -> dict:
-    """Slice 11-E's fields and checks (record version 3), from the operator's files only: no read of any kind. Pure."""
+    """Slice 11-E's fields and checks (record versions 3 and 4 without a stage), from the operator's files only: no read of any kind. Pure."""
     by_digest = {result["digest"]: result for result in results}
     served: set[str] = set()
     for entry in record["services"]:

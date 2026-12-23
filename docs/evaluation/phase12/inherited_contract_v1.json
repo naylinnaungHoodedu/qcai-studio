@@ -429,6 +429,9 @@
       "REFUSED_RELAXATIONS": "db7c7cab0ec7f2035e9e35dd81067c4257b874f9371f4e94d1ebaea4ea4b99c7",
       "SETTING_RELAXATIONS": "50e978e8fe52f5fb7630312428f92be514dca406574a7201ae8e1f8a62f05c85"
     },
+    "test_deployment_pipeline.py": {
+      "test_the_record_is_written_and_the_exit_code_follows_the_checks": "adcc997c1154ee9b4ebaf7777f125dfd92c65d16014a2f2527c505507b8da7c6"
+    },
     "test_phase11_media_delivery.py": {
       "_check_the_plan_at_the_current_images_release": null,
       "_check_the_rollback_outcome": null,
@@ -449,6 +452,9 @@
     },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
+    },
+    "test_rollback_by_digest.py": {
+      "test_records_the_writer_makes_of_unknown_traffic_plan_as_the_runbook_states": "244539b53267ff8cfd9072558776c3bf36ea70f17c52d72cce640a8936339f5b"
     },
     "test_supply_chain_pins.py": {
       "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
