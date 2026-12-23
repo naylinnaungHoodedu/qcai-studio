@@ -1,4 +1,8 @@
-"""Check supplied release evidence offline. Read the JSON evidence packet on standard input."""
+"""Check supplied release evidence offline. Read the JSON evidence packet on standard input.
+
+For --check, supply the trusted repository and records tree independently.
+Exit 0 for valid evidence, 1 for a failed check and 2 for invalid arguments.
+"""
 
 import argparse
 from datetime import date, datetime, timezone

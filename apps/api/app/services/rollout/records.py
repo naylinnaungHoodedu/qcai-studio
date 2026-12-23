@@ -80,7 +80,7 @@ def _validate_proof(side, repository):
     _fields(source, {"kind", "branch", "uri", "commit"})
     _require(_matches(repository, r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio")
              and source["kind"] == "git" and source["branch"] == "main" and source["commit"] == side["commit"]
-             and source["uri"] in {f"git+{repository}{suffix}" for suffix in ("", ".git", "@refs/heads/main",
+             and isinstance(source["uri"], str) and source["uri"] in {f"git+{repository}{suffix}" for suffix in ("", ".git", "@refs/heads/main",
                                                                                ".git@refs/heads/main")},
              "stage source is not the trusted repository and commit")
 

@@ -795,3 +795,79 @@ def test_each_reported_sli_replays_like_the_guard(package):
         stage.update(outcome="rolled_back", reason="smoke_failed")
         stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
         assert _build(package, stage)["ok"]
+
+
+def test_stage_file_is_bounded_regular_input(package, monkeypatch, tmp_path, capsys):
+    stage = _example(package)
+    seen = _observation(stage)
+
+    def link(_export, _descriptions, work):
+        original = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda path: path == work or original(path))
+
+    def directory(_export, _descriptions, work):
+        work.unlink()
+        work.mkdir()
+
+    def huge(_export, _descriptions, work):
+        with work.open("ab") as out:
+            out.write(b" " * (1024 * 1024))
+
+    def crlf(_export, _descriptions, work):
+        work.write_bytes(json.dumps(stage, indent=2).replace("\n", "\r\n").encode())
+
+    for change in (link, directory, huge, crlf):
+        folder = tmp_path / change.__name__
+        folder.mkdir()
+        with monkeypatch.context() as patch:
+            code, out, error, calls = _run_writer(folder, patch, capsys, stage, seen, change=change)
+        if change is crlf:
+            assert code == 0 and json.loads(out)["ok"] is True and not error
+        else:
+            assert code == 2 and not calls and not out and len(error.splitlines()) == 1
+            assert not (folder / "records").exists()
+
+
+def test_stage_error_boundary_reports_no_exception_text(package, monkeypatch, tmp_path, capsys):
+    stage = _example(package)
+    seen = _observation(stage)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("private-marker")
+
+    for name in ("_stage_package", "build_record", "_publish_stage"):
+        with monkeypatch.context() as patch:
+            patch.setattr(writer, name, fail)
+            code, out, error, _ = _run_writer(tmp_path, patch, capsys, stage, seen)
+        assert code == (2 if name == "_stage_package" else 1)
+        assert not out and len(error.splitlines()) == 1 and "private-marker" not in error
+        assert not (tmp_path / "records").exists()
+
+
+def test_closed_stage_field_sweep(package):
+    stage = _example(package)
+    seen = _observation(stage)
+
+    def positions(obj, path=()):
+        if isinstance(obj, dict):
+            for key in obj:
+                yield path, key
+                yield from positions(obj[key], (*path, key))
+
+    for path, key in positions(stage):
+        for bad in ([], None, float("nan"), "", "x"*2048, True):
+            copy = deepcopy(stage)
+            target = copy
+            for part in path:
+                target = target[part]
+            if bad is None and target[key] is None or bad is True and target[key] is True:
+                continue
+            target[key] = bad
+            _assert_rejected(copy, seen, package)
+
+
+def test_operator_interfaces_document_the_exit_codes():
+    rule = "Exit 0 for valid evidence, 1 for a failed check and 2 for invalid arguments."
+    for path in ("scripts/deployment_record.py", "scripts/rollout_stage.py",
+                 "docs/architecture/phase12-implementation-spec.md", "infra/cloudrun/deployment.md"):
+        assert rule in (ROOT / path).read_text(encoding="utf-8")

@@ -43,7 +43,8 @@ verification result (M 5.8), from files the operator passes; it adds no gcloud r
 
 Record version 4 (PD-265). Without stage input the version-3 fields, checks and exit codes are unchanged.
 The optional stage belongs to one service and carries both release identities, even at zero traffic.
-Only complete stage records may be published. A supported hold or rollback is a successful observation.
+Exit 0 for valid evidence, 1 for a failed check and 2 for invalid arguments.
+An invalid stage file is a usage error. Only complete stage records may be published. A supported hold or rollback is a successful observation.
 
 Run: python scripts/deployment_record.py --commit <40-char commit> --backup-id <id> --provenance-result <path>
          --sbom-digest <service>=sha256:<hex> --sbom-ci-run <run id> [--write deploy/records]
@@ -497,7 +498,7 @@ def _validate_proof(side, repository):
     _fields(source, {"kind", "branch", "uri", "commit"})
     _require(_matches(repository, r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio")
              and source["kind"] == "git" and source["branch"] == "main" and source["commit"] == side["commit"]
-             and source["uri"] in {f"git+{repository}{suffix}" for suffix in ("", ".git", "@refs/heads/main",
+             and isinstance(source["uri"], str) and source["uri"] in {f"git+{repository}{suffix}" for suffix in ("", ".git", "@refs/heads/main",
                                                                                ".git@refs/heads/main")},
              "stage source is not the trusted repository and commit")
 
@@ -783,10 +784,11 @@ def _stage_package():
 
 def _publish_stage(directory, text, stamp):
     # One canonical name per second across writers. Hard-link publication cannot overwrite a concurrent winner.
+    _require(not directory.is_symlink() and not directory.is_junction(), "unsafe stage output directory")
     directory.mkdir(parents=True, exist_ok=True)
     prefix = stamp.replace(":", "")
     for existing in directory.glob(prefix + "_*.json"):
-        saved = json.loads(existing.read_bytes(), object_pairs_hook=_unique_stage_fields)
+        saved = _stage_document(existing)
         if any("stage" in row for row in saved.get("services", [])):
             raise FileExistsError
     pending = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, suffix=".tmp", delete=False)
@@ -800,6 +802,16 @@ def _publish_stage(directory, text, stamp):
         Path(pending.name).unlink(missing_ok=True)
 
 
+def _stage_document(path):
+    # A record contains a fixed number of fields, with no raw log export. Open one bounded regular file.
+    _require(not path.is_symlink() and not path.is_junction() and path.is_file(), "expected one regular file")
+    limit = 1024 * 1024
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    _require(len(data) <= limit, "stage file too large")
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_stage_fields)
+
+
 def _prepare_stage(args, parser, stamp):
     if (not args.service or len(args.service) != 1 or args.provenance_result or not args.repository
             or len(args.sbom_digest) != 1 or not args.sbom_ci_run or not args.backup_id):
@@ -811,10 +823,10 @@ def _prepare_stage(args, parser, stamp):
         parser.error("invalid service, location, backup or SBOM for a stage")
     try:
         package = _stage_package()
-        stage = json.loads(args.stage_input.read_bytes(), object_pairs_hook=_unique_stage_fields)
+        stage = _stage_document(args.stage_input)
         primary = validate_stage(stage, package=package, repository=args.repository, recorded_utc=stamp)
         _require(stage["service"] == service and args.commit == primary["commit"], "stage service or commit differs")
-    except (ValueError, TypeError, AttributeError, KeyError, OSError, OverflowError, RecursionError):
+    except Exception:  # no path, parser detail or raw evidence may reach the caller
         parser.error("stage input is unreadable, incomplete or contradictory")
     return stage, package
 
@@ -840,8 +852,7 @@ def _finish_stage(args, prepared, snapshot):
     except StageRefused as error:
         print(f"record: {error}", file=sys.stderr)
         return 1
-    except (ValueError, TypeError, AttributeError, KeyError, OSError, OverflowError, RecursionError,
-            subprocess.SubprocessError):
+    except Exception:  # fail closed on a failed publication, preserving a fixed diagnostic
         print("record: failed to read or publish stage evidence", file=sys.stderr)
         return 1
     print(text)
@@ -933,7 +944,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         options = {"stage_read": True} if prepared else {}
         record = build_record(args.commit, args.project, args.region, services, now, args.backup_id, **options)
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, subprocess.SubprocessError):
+    except Exception:  # the legacy caller retains the original error
         if not prepared:
             raise
         print("record: service or revision observation failed", file=sys.stderr)

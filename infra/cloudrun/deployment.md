@@ -569,7 +569,7 @@ A failed or unreachable candidate must not erase a real hold or rollback. On the
 
 The rollback order is `stop_the_line` for a privacy incident, `eg_sli_miss`, `ot_sli_miss`, then `sample_deadline`. An independently observed `stop_the_line`, `cusum_alarm` or `smoke_failed` may also cause rollback. Holds use `shared_ot_miss`, `hold_sli_miss`, then `evidence_missing`. Use `cohort_held` only at the cohort step. `operator_decision` can tighten a pass to a hold or rollback and a hold to a rollback. It cannot replace a measured reason for that outcome.
 
-If one named side is absent from the live traffic list, fix the missing tag and repeat the observation. A malformed input exits 2. An inconsistent live observation or collision at the same UTC second exits 1. Nothing is published on refusal. Keep the diagnostic in the operator's private log. A valid hold or rollback is a successful record and counts in replay. Publish the completed JSON by PR. A stage uses the UTC second without a sequence suffix. Preserve the exact file bytes.
+Supply a regular UTF-8 stage file of at most 1 MiB. Links are refused. Exit 0 for valid evidence, 1 for a failed check and 2 for invalid arguments. If one named side is absent from the live traffic list, fix the missing tag and repeat the observation. A malformed input exits 2. An inconsistent live observation or collision at the same UTC second exits 1. Nothing is published on refusal. Keep the diagnostic in the operator's private log. A valid hold or rollback is a successful record and counts in replay. Publish the completed JSON by PR. A stage uses the UTC second without a sequence suffix. Preserve the exact file bytes.
 
 ### Verify the committed history offline
 
