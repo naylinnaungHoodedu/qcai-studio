@@ -5508,7 +5508,8 @@
       "_placeholder_pattern": "6eb723c4d4db1f5cb41c703ec5d9d76df1379147f7ddcc7c8d8a390b25d63b06",
       "_placeholder_problems": "7bf712fd489728df65844c9421e9402017195d9b66e3a1fed8866b46e254145a",
       "test_no_committed_file_keeps_a_pd_11_n_or_di_11_n_placeholder": "93b46dbf2ebd9f6fa88de2f82575d3e98a308ce565624a21d631b367ca0cbc05",
-      "test_deployment_md_section_1_builds_by_the_repository_triggers": "876783c712ba84a05ce49595c2705901765707c13c4e425ae65339ea19e20b14"
+      "test_deployment_md_section_1_builds_by_the_repository_triggers": "876783c712ba84a05ce49595c2705901765707c13c4e425ae65339ea19e20b14",
+      "test_deployment_md_settings_only_revision_agrees_with_the_scripts": "afeb44e56b22e94bfd70a197bcc218b973c2681026811469bf8c3778dabf03c7"
     },
     "test_supply_chain_pins.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6528,12 +6529,15 @@
       "test_pd123_keeps_an_object_only_the_previous_releases_own_manifest_approves": "100e5db8220ace860cf1c922c81315cf4cb1c3741b6caf2f5386d42daa5d0897",
       "test_pd123_keeps_only_the_items_corpus_governance_approves": "89012a7474a5759d47fdf03a83e7491c90ffeefdebf84bb9bc19591371eae98f",
       "test_the_rollback_planner_reads_the_target_manifest_through_corpus_governance": "a7136949878a41c31826408b16df3cce5378d0901829fdd0c223df37db37e8a0",
-      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0",
+      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "ab68210c169e58c41704546f6c01b7eaf649307384109c1db422d4b334a2bc9b",
       "test_the_rollback_planner_refuses_a_1_0_target_whose_governed_approval_is_withdrawn": "83136fb4f6ab4629d97762623053ab6e81770a533000b2672413a44e81f3d31a",
       "test_the_rollback_planner_reads_the_target_manifest_once": "2aaa36cb14d4f748ef7739c997a82da2eedabff2273a5e0f42820b0d7f20be24",
       "test_the_rollback_planner_refuses_an_unreadable_target_by_its_name_and_leaves_no_snapshot": "fbdfd2d9aedd9b55a75a820e68602fbd304d44c9f1cadbc9ced46a1bf885bfd5",
       "test_pd123_tools_read_each_manifest_once": "be387f36776a342e2d005a7f1acf015e8ce26bd7508793115bf817b5ef4f8dd8",
-      "test_a_snapshot_that_cannot_be_made_is_refused_by_the_inputs_name_and_leaves_no_snapshot": "961d48cab198701d6893cf298c9ac196304f3edf2ec4b5cec0fb47fa9b034013"
+      "test_a_snapshot_that_cannot_be_made_is_refused_by_the_inputs_name_and_leaves_no_snapshot": "961d48cab198701d6893cf298c9ac196304f3edf2ec4b5cec0fb47fa9b034013",
+      "_check_the_rollback_outcome": "2def96af6d2e51158e29b6511380153342ddce67f3f9b1c1b0b8cb317b820a3b",
+      "test_a_settings_only_record_gives_exactly_the_planners_refusal_and_any_other_history_a_plan": "19165f20d4fc0aac193063e0c4237c6242ca8a81ffe749d6c33fdf40b3f567e6",
+      "_check_the_plan_at_the_current_images_release": "a3dcbfb6a8282076786b17d6c92d6c9ec66efd8a59cfb8ccf5fc4bafe00b299e"
     },
     "test_phase11_media_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",

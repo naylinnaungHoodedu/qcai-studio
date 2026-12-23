@@ -236,6 +236,23 @@ def test_deployment_md_says_the_owner_exception_is_never_a_pass():
     assert f"`record_version` ({record.RECORD_VERSION}; a record without one is version 1)" in _flat(records)
 
 
+def test_deployment_md_settings_only_revision_agrees_with_the_scripts():
+    """The runbook's settings-only revision of the API: it is recorded for the API alone, because section 3's command reads
+    both services and the frontend may serve another commit; and an image release after a rollback by name inherits the
+    changed settings, because scripts/deploy_by_digest.py cannot set them, so the runbook says what to do before it."""
+    deploy, record = _deploy_module(), _record_module()
+    section = _text(DEPLOYMENT).split("### A settings-only revision of the API\n", 1)[1].split("\n## ", 1)[0]
+    make, keep, undo = [line for line in section.splitlines() if line.startswith("- **")]
+    assert make.startswith("- **Make it**") and keep.startswith("- **Record it**") and undo.startswith("- **Roll it back by revision name only**")
+    (service,) = re.findall(r"`--service ([^`]+)`", keep)
+    assert service.startswith("qcai-api=") and service in record.DEFAULT_SERVICES and len(record.DEFAULT_SERVICES) == 2
+    assert deploy.UPDATE_ENV_KEYS == ("CLOUD_SQL_CONNECTION_NAME",)
+    assert "`scripts/deploy_by_digest.py` sets no environment variable but `CLOUD_SQL_CONNECTION_NAME`" in make
+    assert "So before the next image release, make a settings-only revision that names each changed setting" in undo
+    assert '"a settings change that no record holds"' in (REPO_ROOT / "scripts" / "rollback_by_digest.py").read_text(encoding="utf-8")
+    assert "refuses every qcai-api plan (\"a settings change that no record holds\")" in undo
+
+
 def test_deployment_md_section_1_builds_by_the_repository_triggers():
     """P2-12-D-37: a release is built by the two manual triggers on main, run at once after the merge, each build checked
     against the merged commit; the archive build stays only as the owner-exception path, and it keeps the one clone

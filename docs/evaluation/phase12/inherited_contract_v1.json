@@ -429,10 +429,17 @@
       "REFUSED_RELAXATIONS": "db7c7cab0ec7f2035e9e35dd81067c4257b874f9371f4e94d1ebaea4ea4b99c7",
       "SETTING_RELAXATIONS": "50e978e8fe52f5fb7630312428f92be514dca406574a7201ae8e1f8a62f05c85"
     },
+    "test_phase11_media_delivery.py": {
+      "_check_the_plan_at_the_current_images_release": null,
+      "_check_the_rollback_outcome": null,
+      "test_a_settings_only_record_gives_exactly_the_planners_refusal_and_any_other_history_a_plan": null,
+      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0"
+    },
     "test_phase11_operations_docs.py": {
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72"
     },
     "test_phase11_supply_chain_docs.py": {
+      "test_deployment_md_settings_only_revision_agrees_with_the_scripts": null,
       "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52"
     },
     "test_provider_attempts.py": {
