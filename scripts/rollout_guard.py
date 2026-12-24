@@ -18,6 +18,7 @@ if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
 from app.core.config_package import ConfigPackageError, DEFAULT_PACKAGE_PATH, load_config_package
+from app.services.rollout.results import PACKET_LIMIT, decode_packet, duplicate_option
 from app.services.rollout.stages import SERVICES
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.stop_events import assess_stop_events
@@ -27,13 +28,6 @@ if __package__:
     from . import slo_report
 else:
     import slo_report
-
-
-def _unique_fields(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("duplicate field")
-    return obj
 
 
 def native_count_fields(package):
@@ -225,7 +219,9 @@ def _check_window(packet, package, scope, *, chart_only=False, now=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if duplicate_option(sys.argv[1:] if argv is None else argv):
+        parser.error("a rollout option was supplied more than once")
     checks = parser.add_mutually_exclusive_group(required=True)
     checks.add_argument("--check-metrics", action="store_true", help="compare the supplied Phase 11 SLO report")
     checks.add_argument("--check-canary-window", action="store_true", help="measure the supplied export and check the canary soak")
@@ -240,7 +236,7 @@ def main(argv=None):
     if not args.check_cusum and not all((args.incumbent_revision, args.incumbent_commit, args.incumbent_digest)):
         parser.error("the comparison requires both known releases")
     try:
-        report = json.load(sys.stdin, object_pairs_hook=_unique_fields)
+        report = decode_packet(getattr(sys.stdin, "buffer", sys.stdin).read(PACKET_LIMIT + 1))
         package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
     except (ConfigPackageError, OSError, ValueError, RecursionError):
         print(json.dumps({"decision": "hold", "promotion_authorized": False, "problems": ["invalid report or package"]}))

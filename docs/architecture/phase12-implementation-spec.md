@@ -316,6 +316,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_canary_cusum.py` exercises the bounded chart and both guard modes. It checks the Phase 9 projection of an actual synthetic shadow record and the Phase 6 writer and remaining-window calculation on disposable databases. It covers first and sustained alarms, replay across the soak boundary, conflicting identity, original versus duplicate appends, D-29 exclusions and independent alarm receipts.
 
+`apps/api/tests/test_phase12_rollback_plan.py` checks the offline tools through Windows-encoded pipes and verifies the byte limit, strict JSON and option handling.
 `apps/api/tests/test_phase12_rollback_freeze.py` checks real v1–v3 deployment records, v4 synthetic rollbacks, dated clearances and the two-service freeze.
 
 `apps/api/tests/test_phase12_canary_stops.py` checks attribution, preservation of confirmed stops and deduplication through the offline guard.

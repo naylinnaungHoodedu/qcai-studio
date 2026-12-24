@@ -19,9 +19,10 @@ API_ROOT = Path(__file__).resolve().parents[1] / "apps" / "api"
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+from app.services.rollout.results import PACKET_LIMIT, decode_packet, duplicate_option
 from app.services.rollout.stages import BUILD_CONDITIONS, SERVICES, candidate_build_problems
 from app.services.rollout.stage_order import STAGES, OrderRefused, assess_stage_order
-from app.services.rollout.rollback_freeze import ACTIONS, PROTECTED_STAGES, assess_freeze, committed_history, unique_fields
+from app.services.rollout.rollback_freeze import ACTIONS, PROTECTED_STAGES, assess_freeze, committed_history
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.schema_window import WindowRefused, check_schema_window, read_migrations
 from app.services.rollout.tutor_policy import assess_tutor_policy
@@ -53,7 +54,7 @@ def _check_records(args, parser):
         parser.error("--check needs --records-tree and --repository")
     result = {"conditions": ["records"], "promotion_authorized": False, "checked_stages": 0, "problems": []}
     try:
-        packet = json.load(sys.stdin, object_pairs_hook=unique_fields)
+        packet = decode_packet(getattr(sys.stdin, "buffer", sys.stdin).read(PACKET_LIMIT + 1))
         if not isinstance(packet, dict) or set(packet) != {"record_files"}:
             raise OrderRefused("invalid record packet")
         history = committed_history(packet["record_files"], args.records_tree, datetime.now(timezone.utc))
@@ -79,7 +80,9 @@ def _check_records(args, parser):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if duplicate_option(sys.argv[1:] if argv is None else argv):
+        parser.error("a rollout option was supplied more than once")
     checks = parser.add_mutually_exclusive_group(required=True)
     checks.add_argument("--check", action="store_true", help="recompute stage evidence in the trusted record tree")
     checks.add_argument("--check-build", action="store_true", help="check CI, tagged endpoints and build provenance")
@@ -132,8 +135,8 @@ def main(argv=None):
     result = {"conditions": conditions, "promotion_authorized": False}
     try:
         exempt = args.check_freeze and args.action not in PROTECTED_STAGES
-        evidence = {} if exempt else json.load(sys.stdin, object_pairs_hook=unique_fields)
-    except (ValueError, RecursionError):
+        evidence = {} if exempt else decode_packet(getattr(sys.stdin, "buffer", sys.stdin).read(PACKET_LIMIT + 1))
+    except (OSError, ValueError, RecursionError):
         problems = ["refused: malformed candidate evidence"]
     else:
         if args.check_freeze:

@@ -7980,6 +7980,17 @@
       "test_a_real_process_ends_quietly_when_its_reader_is_gone": "833254750b33d3c67b04a288674ad2e22115f7deaec38a05dc447e071a1e801a",
       "test_each_option_of_a_stage_is_given_once": "a0cf67bf58ecfad008d79a5ceff50403e5913fb0706f78659a8bb031344bba21",
       "test_check_follows_no_link_in_place_of_the_named_package": "d5e60558ee06b2ce1f52a1de4b5bde90c4087b68d427813a68d758462c99c05c"
+    },
+    "test_phase12_rollback_plan.py": {
+      "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
+      "_pipe": "8e1322efc7d43f4095d460651248dc9aa92ae5979333c3dc3ee4e36580669195",
+      "_stage_input": "3c741788272308c5f6d1d6c1b4be7c7f95c711f76df633838e472d6e8d7c5c67",
+      "_guard_args": "5dfc22c70e4a571fde3458faba3e464a6c54f2c49c8e6b7efff7f1b4e49bb943",
+      "test_history_uses_utf8_bytes_even_on_a_cp1252_pipe": "b0972eda1f399fce45e81feb8a59f4410d9754718b7240a8f69ec77807e45295",
+      "test_comparison_uses_utf8_bytes_even_on_a_cp1252_pipe": "ba5666fd894ae7f06b622a1b86b4e598b34cc11eed7614afdbcea5f81b22268a",
+      "test_ambiguous_rollout_check_options_are_usage_errors": "bf9e1a463dce6137160cd89ae4aa6049d2ba9527a2a694c5b6cafd4b43e8c3ff",
+      "test_ambiguous_or_nonfinite_packets_are_refused": "d5c51c0096a93cf5f4195640b050688a4bc1c2dc94a2ae7565f4d280c648abc3",
+      "test_the_packet_limit_counts_wire_bytes_including_bom": "404f2303b440f42c94cda3fa191eb67d1d75371414a6d092afbf07a21c15439c"
     }
   },
   "removed_on_main": [],
