@@ -351,3 +351,639 @@ def test_each_counter_and_age_is_required_even_if_a_scan_is_incomplete():
     data["licensed_text"] = {"not_measured": "no_private_fingerprints"}
     data["vulnerabilities"]["critical"] = 1
     assert _read(data).state == "failed"
+
+
+def _package():
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+
+    return load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+
+
+def _pair(stage="canary", *, service=SERVICE, same=False):
+    import json
+    import test_phase12_rollback_decision as d
+    from test_phase12_rollback_freeze import _pin
+    from test_phase12_stage_records import _packet
+
+    package = _package()
+    previous = {"internal": "shadow", "opt-in-cohort": "internal", "canary": "opt-in-cohort", "production": "canary"}[stage]
+    if stage == "production":
+        data, scope = d.passed_case(package)
+    else:
+        data, scope = d.full_case(package, step=previous)
+        base, _ = d.case(package, service, settings_only=same, split=False)
+        data.update(base)
+        history = d.release_rows(package, service, settings_only=same, split=False)
+        data["record_files"] = _packet(history[:("shadow", "internal", "opt-in-cohort").index(previous)+1])
+        scope.update(service=service, candidate=d.sides(service)[0], since=None, until=None)
+        data["traffic_intervals"] = MISSING
+        data["supplied_slis"].update(since=d.utc(d.END-timedelta(days=7)), until=d.utc(d.END))
+    scope.update(stage=stage, cohort_setting="on", cohort_fixture="opted-in")
+    current = json.loads(data["record_files"][max(data["record_files"])])["services"][0]["stage"]
+    data.update(provenance=current["candidate"]["provenance"], record_kind="deployment", image_scan=_scan(),
+                restore_drill=MISSING, mixed_ledger=_mixed(), tutor_policy={"not_measured": "mode_off"})
+    if service == SERVICE:
+        data["ready"]["body"].update(retrieval_gate=BINDING[2], threshold_version=BINDING[3])
+        old = current["incumbent"]
+        origin = data["live"]["service_export"]["status"]["traffic"][1]["url"]
+        data["incumbent_ready"] = {"url": origin+"/ready", "http_status": 200, "body": dict(
+            old["ready"], retrieval_gate=BINDING[2], threshold_version=BINDING[3])}
+        data["recommission"] = _recommission()
+        for name in ("candidate", "incumbent"):
+            side = current[name]
+            data["recommission"][name].update(commit=side["commit"], digest=side["digest"],
+                                                corpus_version=side["ready"]["corpus_version"])
+        if same:
+            data["mixed_ledger"] = MISSING
+            data["supplied_slis"]["incumbent"]["commit"] = NEW[1]
+    else:
+        data["record_files"]["2027-01-01T000000Z_000001_0000.json"] = json.dumps({
+            "recorded_utc": "2027-01-01T00:00:00Z", "record_version": 3, "kind": "deployment",
+            "services": [{"service": SERVICE, "traffic": [{"percent": 100, "revision": OLD[0]}],
+                          "health": {"commit": "7"*40}}]})
+        data.update(smoke=d.smoke(service, previous), recommission=MISSING, mixed_ledger=MISSING, supplied_slis=MISSING)
+        data["image_scan"]["service"] = service
+        data["operator_statement"].update(service=service, candidate=d.identity(scope["candidate"]))
+        data["export"]["lines"] = []
+    scope["records_tree"] = _pin(data["record_files"])
+    return data, scope
+
+
+def _schema():
+    from app.services.rollout.schema_window import history_fingerprint
+    sources = {"one.py": 'revision = "one"\ndown_revision = None\n'}
+    pin = history_fingerprint(sources)["sha256"]
+    return sources, dict(candidate="one", candidate_fingerprint=pin, incumbent="one", incumbent_fingerprint=pin)
+
+
+def _admit(data, scope, **changes):
+    import test_phase12_rollback_decision as d
+    from app.services.rollout import admission, decision
+    from scripts import rollout_guard
+
+    pkg = _package()
+    arguments = dict(reports=rollout_guard, default_package=pkg, package_for_major=lambda n: pkg if n == 11 else None,
+                     question_set=d.QUESTIONS, index=d.INDEX, manifest=("corpus-"+"e"*16, False),
+                     schema=_schema(), scanners=SCANNERS, utc_day=scope["now"].date())
+    return admission.admit(data, decision.Scope(**scope), **(arguments | changes))
+
+
+def _repin(data, scope, change):
+    import json
+    from test_phase12_rollback_freeze import _pin
+
+    for name, text in data["record_files"].items():
+        row = json.loads(text)
+        for service in row["services"]:
+            if "stage" in service:
+                change(service["stage"])
+        data["record_files"][name] = json.dumps(row)
+    scope["records_tree"] = _pin(data["record_files"])
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "canary", "production"])
+def test_complete_evidence_can_admit_each_step_once(stage):
+    data, scope = _pair(stage)
+    original = deepcopy(data)
+    answer = _admit(data, scope)
+    assert answer.decision == "admitted", answer.problems
+    assert not answer.problems and not answer.breached
+    assert data == original and answer.incumbent == OLD[0]
+    if stage in ("internal", "opt-in-cohort"):
+        assert answer.record is None
+    elif stage == "canary":
+        assert answer.record["name"] == "canary" and answer.record["outcome"] == "held"
+        assert answer.record["reason"] == "evidence_missing" and answer.record["share"] == 10
+        for key in ("window", "slis", "answer_requests", "timely_answer_requests"):
+            assert answer.record[key] == {"not_measured": "not_established"}
+    else:
+        assert answer.record["share"] == 100 and answer.record["outcome"] == "passed"
+        assert answer.record["name"] == "production" and answer.record["answer_requests"] == 200
+
+
+def test_admission_checks_exactly_the_numbered_conditions_of_pd_252():
+    from app.services.rollout.admission import CONDITIONS
+
+    assert CONDITIONS == (
+        "main_ci", "tagged_health_ready", "build_provenance", "image_scan", "restore_drill", "recommission",
+        "schema_window", "slo_catalogue", "escalation_share", "no_open_stop", "rollback_freeze")
+    _, scope = _pair()
+    denied = _admit({}, scope, schema=None, question_set=None, manifest=None)
+    assert denied.decision == "refused" and denied.record is None
+    assert denied.failed_conditions == list(CONDITIONS)
+    for item in ("refused: OD-3", "refused: OD-3 / unbound provenance", "refused: SLO catalogue missing",
+                 "refused: tagged endpoints not established",
+                 "refused: escalation share not reported", "refused: mixed_ledger: missing: mixed_ledger",
+                 "refused: smoke: missing: smoke", "refused: main_ci: missing: main_ci"):
+        assert item in denied.problems, denied.problems
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "canary", "production"])
+@pytest.mark.parametrize("fault,expected", [
+    ("red", "refused: stop: red_main"),
+    ("later", "refused: main_ci: failed: latest_run"),
+    ("trigger", "refused: stop: privacy_incident"),
+    ("smoke", "refused: smoke: failed: out_of_scope"),
+    ("index", "refused: operator_statement: missing: index"),
+])
+def test_an_open_stop_or_red_main_refuses_every_step_up(stage, fault, expected):
+    data, scope = _pair(stage)
+    changes = {}
+    if fault in ("red", "later"):
+        data["main_ci"]["candidate_run" if fault == "red" else "latest_run"]["conclusion"] = "failure"
+    elif fault == "trigger":
+        data["operator_statement"]["triggers"] = [
+            {"trigger": "privacy_incident", "attribution": "candidate", "incident": "INC-2027-01-12"}]
+    elif fault == "smoke":
+        data["smoke"]["out_of_scope"]["cited"] = 1
+    else:
+        changes["index"] = None
+    result = _admit(data, scope, **changes)
+    assert result.decision == "refused" and result.record is None
+    assert expected in result.problems, result.problems
+    assert "no_open_stop" in result.failed_conditions
+
+
+@pytest.mark.parametrize("name", ["record_kind", "provenance", "builder", "source", "digest"])
+def test_unbound_provenance_and_refused_attempts_never_admit(name):
+    data, scope = _pair()
+    if name == "record_kind":
+        data[name] = "refused_attempt"
+    elif name == "provenance":
+        data[name].update(binding="unbound_owner_exception", owner_exception="D-32")
+    elif name == "builder":
+        data["provenance"][name] = "untrusted"
+    elif name == "source":
+        data["provenance"][name]["branch"] = "staging"
+    else:
+        data["provenance"]["digest"] = OLD[2]
+    denied = _admit(data, scope)
+    assert denied.decision == "refused" and "build_provenance" in denied.failed_conditions
+    assert "refused: OD-3 / unbound provenance" in denied.problems
+
+
+@pytest.mark.parametrize("side", ["ready", "incumbent_ready"])
+@pytest.mark.parametrize("name", ["commit", "revision", "config_package_sha256", "corpus_version",
+                                  "threshold_version", "retrieval_gate", "url", "http_status", "status"])
+def test_recommission_cannot_supply_its_own_readiness_observation(side, name):
+    data, scope = _pair()
+    response = data[side]
+    if name == "url":
+        response["url"] = data["incumbent_ready" if side == "ready" else "ready"]["url"]
+    elif name == "http_status":
+        response[name] = 503
+    else:
+        response["body"][name] = {"commit": "8"*40, "revision": "qcai-api-22222-aaa", "config_package_sha256": "8"*64,
+                                  "corpus_version": "corpus-"+"4"*16}.get(name, "wrong")
+    result = _admit(data, scope)
+    assert result.decision == "refused" and "recommission" in result.failed_conditions
+    assert any("recommission:" in x and ("missing:" in x or "other_candidate:" in x) for x in result.problems)
+    assert result.record is None
+
+
+@pytest.mark.parametrize("side", ["ready", "incumbent_ready"])
+def test_a_gap_is_not_a_measurement_and_a_matched_gate_change_still_needs_w12_10(side):
+    data, scope = _pair()
+    data[side]["body"]["threshold_version"] = "altered"
+    data["recommission"]["candidate" if side == "ready" else "incumbent"]["threshold_version"] = "altered"
+    denied = _admit(data, scope)
+    assert "refused: recommission gate missing (W12-10)" in denied.problems
+    data[side] = {"not_measured": "unreachable"}
+    assert any("recommission: missing:" in x for x in _admit(data, scope).problems)
+
+
+@pytest.mark.parametrize("by", ["candidate", "incumbent"])
+@pytest.mark.parametrize("value,expected", [("10/100", None), ("11/100", "refused: escalation share above 10%"),
+                                            (None, "refused: escalation share not reported")])
+def test_the_escalation_share_is_reported_and_at_most_ten_percent(by, value, expected):
+    data, scope = _pair()
+    data["supplied_slis"]["rows"]["escalation-share"][by] = (
+        {"value": value, "observations": 100} if value else MISSING)
+    result = _admit(data, scope)
+    assert result.decision == ("refused" if expected else "admitted"), result.problems
+    if expected:
+        assert expected in result.problems and result.failed_conditions == ["escalation_share"]
+
+
+@pytest.mark.parametrize("span,age,ok", [(604800, 86400, True), (604800, 86399, True), (604800, 86401, False),
+                                         (604799, 86400, False), (604801, 86400, False), (604800, -1, False)])
+def test_the_pre_split_escalation_period_is_exactly_seven_days(span, age, ok):
+    data, scope = _pair()
+    data["supplied_slis"].update(since=_ago(span+age), until=_ago(age))
+    assert (_admit(data, scope).decision == "admitted") is ok
+
+
+def test_od3_is_a_hold_even_with_a_report_and_all_other_conditions_green():
+    data, scope = _pair()
+    denied = _admit(data, scope, scanners=frozenset())
+    assert denied.decision == "refused" and denied.failed_conditions == ["image_scan"]
+    assert "refused: OD-3" in denied.problems
+    for gap in (MISSING, {"not_measured": "od_3_open"}):
+        data["image_scan"] = gap
+        assert "refused: OD-3" in _admit(data, scope).problems
+
+
+def test_repeated_commit_does_not_exempt_revisions_from_the_tag_checks():
+    data, scope = _pair(same=True)
+    assert _admit(data, scope).decision == "admitted"
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[1]["url"] = rows[0]["url"]
+    assert _admit(data, scope).decision == "refused"
+
+
+def test_roll_back_to_the_incumbent_must_be_possible_after_the_proposed_split():
+    data, scope = _pair()
+    assert _admit(data, scope, manifest=None).decision == "refused"
+    assert _admit(data, scope, manifest=("corpus-"+"e"*16, True)).decision == "refused"
+    data["incumbent_ready"] = {"not_measured": "unreachable"}
+    assert _admit(data, scope).decision == "refused"
+    del data["live"]["service_export"]["status"]["traffic"][1]["tag"]
+    assert "refused: incumbent has no tag" in _admit(data, scope).problems
+
+
+def test_shadow_only_admission_and_the_verified_exit_are_independent_of_process_flags(monkeypatch):
+    from app.services.rollout import admission
+
+    monkeypatch.setenv("ROLLOUT_CONTROLLER", "plan")
+    assert admission.shadow("development", _package()).decision == "admitted"
+    for environment in ("preview", "production", "staging"):
+        result = admission.shadow(environment, _package())
+        assert result.decision == "refused"
+        assert "refused: ROLLOUT_CONTROLLER needs the verified Phase 12 exit (DI-400)" in result.problems
+
+
+def test_changed_head_or_fingerprint_refuses_even_when_both_commits_share_the_schema():
+    data, scope = _pair()
+    for field in _schema()[1]:
+        sources, pins = _schema()
+        pins[field] = "c"*64 if field.endswith("fingerprint") else "unknown"
+        result = _admit(data, scope, schema=(sources, pins))
+        assert result.decision == "refused" and result.failed_conditions == ["schema_window"]
+        assert not any("unknown" in x for x in result.problems)
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "canary", "production"])
+def test_a_changed_live_split_never_uses_the_earlier_snapshot(stage):
+    data, scope = _pair(stage)
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"] += 1
+    rows[1]["percent"] -= 1
+    answer = _admit(data, scope)
+    assert "refused: live: failed: traffic" in answer.problems and not answer.record
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "canary"])
+def test_no_web_admission_depends_on_api_only_files(stage):
+    data, scope = _pair(stage, service="qcai-frontend")
+    answer = _admit(data, scope, schema=None, manifest=None)
+    assert "incumbent_ready" not in data and not answer.failed_conditions, answer.problems
+    if stage == "canary":
+        assert answer.problems == ["refused: website canary has no evidence source (DI-426)"]
+        assert answer.decision == "refused" and not answer.record
+    else:
+        assert answer.decision == "admitted"
+    data["incumbent_ready"] = MISSING
+    assert "refused: packet: unexpected field" in _admit(data, scope).problems
+
+
+def test_an_owner_must_attest_to_the_current_day_for_recorded_or_live_grounding():
+    data, scope = _pair()
+    data["health"]["body"]["claude_tutor"] = "grounded"
+    data["recommission"]["claude_tutor"] = "not_covered"
+    original = deepcopy(data["smoke"])
+    data["smoke"].update(tutor_mode="grounded", tutor_scope={
+        "excluded_from": ["recommissioning", "CUSUM", "X6"], "no_claude_evidence_for": ["AC-12-4", "AC-12-5"],
+        "claude_answer_verification": "unverified"})
+    data["smoke"]["in_scope"].update(generated=1, abstained=4)
+    missing = "refused: grounded tutor owner decision P2-12-D-29 missing"
+    assert missing in _admit(data, scope).problems
+    data["tutor_policy"] = {
+        "owner_decision": "P2-12-D-29",
+        "limits": {"revision": NEW[0], "daily_micro_usd": 7_000_000, "principal_daily_turns": 30},
+        "budget_day": {"registry": "claude-tutor", "day": NOW.date().isoformat(), "spent": 7_000_000},
+        "scope": {"models": "claude_tutor_and_fallbacks", "excluded_from": ["recommissioning", "CUSUM", "X6"],
+                  "no_claude_evidence_for": ["AC-12-4", "AC-12-5"]},
+    }
+    result = _admit(data, scope)
+    assert result.decision == "admitted", result.problems
+    assert _admit(data, scope, utc_day=NOW.date()-timedelta(days=1)).decision == "refused"
+    data["tutor_policy"]["budget_day"]["spent"] += 1
+    assert _admit(data, scope).decision == "refused"
+    data["smoke"] = original
+    del data["health"]["body"]["claude_tutor"]
+    data["recommission"]["claude_tutor"] = "off"
+    data["tutor_policy"] = MISSING
+    _repin(data, scope, lambda stage: stage["candidate"]["health"].update(claude_tutor="grounded"))
+    assert missing in _admit(data, scope).problems
+
+
+def test_the_service_freeze_never_suppresses_an_independent_stop():
+    from app.services.rollout import admission
+
+    data, scope = _pair()
+    data["smoke"]["out_of_scope"]["cited"] = 1
+    with pytest.MonkeyPatch.context() as monkey:
+        def frozen(history, service):
+            assert history and service == SERVICE
+            return {"problems": ["service frozen after consecutive canary rollbacks"]}
+        monkey.setattr(admission, "assess_freeze", frozen)
+        denied = _admit(data, scope)
+        assert "rollback_freeze" in denied.failed_conditions and "smoke_failed" in denied.causes
+        for step in ("internal", "opt-in-cohort"):
+            assert _admit(*_pair(step)).decision == "admitted"
+
+
+def test_the_development_cohort_is_held_until_an_anonymous_opt_in():
+    data, scope = _pair("opt-in-cohort")
+    for setting, fixture, reason in (("off", None, "cohort disabled"), ("on", "declined", "no synthetic product opt-in")):
+        scope.update(cohort_setting=setting, cohort_fixture=fixture)
+        answer = _admit(data, scope)
+        assert answer.decision == "refused" and "refused: cohort held: "+reason in answer.problems
+        assert answer.record["name"] == "opt-in-cohort" and answer.record["outcome"] == "held"
+        assert answer.record["reason"] == "cohort_held" and answer.record["share"] == 0
+
+
+def test_production_requires_both_sample_and_window_even_beside_a_passing_record():
+    import test_phase12_rollback_decision as d
+
+    data, scope = _pair("production")
+    data["export"]["lines"].remove(next(line for line in data["export"]["lines"]
+                                         if line["event"] == "http.request" and line["method"] == "POST"))
+    assert "refused: observation interval or sample requirement unmet" in _admit(data, scope).problems
+    data, scope = _pair("production")
+    data["traffic_intervals"][0]["since"] = d.utc(scope["since"] + timedelta(seconds=1))
+    assert "refused: observation interval or sample requirement unmet" in _admit(data, scope).problems
+    scope["since"] += timedelta(seconds=1)
+    data["supplied_slis"]["since"] = d.utc(scope["since"])
+    assert _admit(data, scope).decision == "refused"
+    data, scope = _pair("production")
+    data["supplied_slis"]["rows"]["correct-abstention"]["candidate"]["value"] = "1/1"
+    answer = _admit(data, scope)
+    assert answer.decision == "refused" and any("trial record" in p for p in answer.problems)
+
+
+def _tail_case():
+    import test_phase12_rollback_decision as d
+
+    data, scope = _pair("production")
+    data["export"]["until"] = data["operator_statement"]["covers"]["until"] = d.utc(NOW)
+    return data, scope
+
+
+@pytest.mark.parametrize("event,values,cause", [
+    ("http.request", dict(method="GET", route="/search", status=200, latency_ms=1), None),
+    ("http.request", dict(method="PROPFIND", route="/search", status=405, latency_ms=5), None),
+    ("http.request", dict(method=None, route="/search", status=500, latency_ms=1), "ot_sli_miss"),
+    ("http.request", dict(method="GET", route="/search", status=200, latency_ms=None), "evidence_missing"),
+    ("tutor.v2.run", dict(passed_v1=True, completed=False), "eg_sli_miss"),
+    ("citations.unresolved_on_read", {}, "stop_the_line"),
+    ("tutor.ledger.attempted", dict(decision=None), "evidence_missing"),
+    ("v3.status", dict(queue={"open": 0, "age_p90_s": None}), None),
+])
+@pytest.mark.parametrize("offset", [0, 1799])
+def test_the_export_tail_is_not_an_extension_of_the_soak(event, values, cause, offset):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    data["export"]["lines"].append(d.log(_package(), NEW, d.END+timedelta(seconds=offset), event, **values))
+    result = _admit(data, scope)
+    assert result.decision == ("refused" if cause else "admitted"), result.problems
+    if cause:
+        assert cause in result.causes and not result.record
+    else:
+        assert result.record["window"]["until"] == d.utc(d.END) and result.record["answer_requests"] == 200
+    assert any("outside" in w and "--until" in w for w in result.warnings)
+
+
+def test_quiet_tail_is_allowed_but_an_open_chart_or_out_of_bounds_line_is_not():
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    assert _admit(data, scope).decision == "admitted"
+    data["export"]["lines"].append(d.log(_package(), NEW, NOW, "citations.unresolved_on_read"))
+    assert _admit(data, scope).decision == "refused"
+    data, scope = _tail_case()
+    pkg = _package()
+    data["ready"]["body"].update(ranking_mode="shadow", ranking_setting="shadow",
+                                  ranking={"parameters_sha256": pkg.ranking.parameters_sha256, "available": True},
+                                  gateway={"registry": "development"})
+    for seq in range(10, 14):
+        data["export"]["lines"].append(d.log(pkg, NEW, d.END + timedelta(seconds=seq),
+            "tutor.ledger.appended", seq=seq, record_hash=f"{seq:064x}", duplicate=False, delivery="delivered"))
+        data["ranking_rows"].append({"kind": "outcome", "ledger_seq": seq, "record_hash": f"{seq:064x}",
+                                     "model": pkg.ranking.static_models[0], "y": 0})
+    decision = _admit(data, scope)
+    assert "cusum_alarm" in decision.causes and decision.decision == "refused"
+    data["ranking_rows"].pop()
+    assert "refused: chart: incomplete replay or open X5 window" in _admit(data, scope).problems
+
+
+def test_a_failed_mixed_rehearsal_remains_visible_beside_a_missing_recommission_report():
+    data, scope = _pair()
+    data["mixed_ledger"]["incumbent_answered_last"] = False
+    data["recommission"] = MISSING
+    data["incumbent_ready"] = {"not_measured": "unreachable"}
+    result = _admit(data, scope)
+    assert "refused: mixed_ledger: failed: incumbent_answered_last" in result.problems
+    assert "refused: recommission: missing: recommission" in result.problems
+
+
+def test_data_cannot_supply_a_private_fixture_a_scanner_or_an_exit():
+    data, scope = _pair()
+    for key in ("scanners", "question_set", "cohort_fixture", "phase12_exit_passed", "recorded_tutor_modes"):
+        denied = _admit(data | {key: "lqs/private-marker"}, scope)
+        assert denied.decision == "refused" and "refused: packet: unexpected field" in denied.problems
+        assert "private-marker" not in repr(denied)
+
+
+def _frozen(service):
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as t
+
+    pkg = _package()
+    rows = []
+    for _ in range(2):
+        for name in (*t.EARLY, "canary"):
+            stage = t._example(pkg, name, service=service)
+            if name == "canary":
+                stage.update(outcome="rolled_back", reason="smoke_failed", stop_basis=t._basis("smoke_failed"))
+                stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
+                for field in ("window", "slis", "answer_requests", "timely_answer_requests"):
+                    stage[field] = {"not_measured": "not_established"}
+            when = d.START - timedelta(days=3) + timedelta(seconds=len(rows))
+            rows.append(t._build(pkg, stage, t._observation(stage, when)))
+    return t._packet(rows)
+
+
+@pytest.mark.parametrize("requested", ["internal", "opt-in-cohort", "canary", "production"])
+@pytest.mark.parametrize("service", [SERVICE, "qcai-frontend"])
+def test_a_freeze_is_per_service_and_only_blocks_canary_or_production(service, requested):
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = _pair(requested)
+    data["record_files"].update(_frozen(service))
+    scope["records_tree"] = _pin(data["record_files"])
+    got = _admit(data, scope)
+    if service == SERVICE and requested in ("canary", "production"):
+        assert got.failed_conditions == ["rollback_freeze"], got.problems
+        assert got.problems == ["refused: service frozen after consecutive canary rollbacks"]
+    else:
+        assert got.decision == "admitted", got.problems
+
+
+def test_a_production_verdict_is_never_reused_without_the_exact_history():
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = _pair("production")
+    scope["records_tree"] = "a"*40
+    assert _admit(data, scope).decision == "refused"
+    files = data["record_files"]
+    del files[max(files)]
+    scope["records_tree"] = _pin(files)
+    denied = _admit(data, scope)
+    assert not denied.record and "refused: passed canary record missing" in denied.problems
+
+
+def test_a_canary_opening_requires_measured_modes_and_a_way_back():
+    import json
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = _pair()
+    data["health"]["body"]["tutor_submission_keys"] = "replay-only"
+    result = _admit(data, scope)
+    assert result.decision == "refused" and not result.record
+    assert any("incumbent mode" in message for message in result.problems)
+    data, scope = _pair()
+    files = data["record_files"]
+    row = json.loads(files[max(files)])
+    row["services"][0]["stage"]["candidate"]["commit"] = OLD[1]
+    files[max(files)] = json.dumps(row)
+    scope["records_tree"] = _pin(files)
+    assert _admit(data, scope).decision == "refused"
+
+
+@pytest.mark.parametrize("step", ["internal", "opt-in-cohort", "canary", "production"])
+def test_fresh_snapshot_cannot_precede_the_newest_stage_record(step):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _pair(step)
+    # The canary pass is END+1s. An earlier capture held a different history.
+    if step == "production":
+        data["live"]["observed_utc"] = d.utc(d.END)
+    else:
+        from test_phase12_rollback_freeze import _pin
+        import json
+        files = data["record_files"]
+        row = json.loads(files.pop(max(files)))
+        row["recorded_utc"] = d.utc(d.END+timedelta(seconds=1))
+        files["2027-01-13T103001Z.json"] = json.dumps(row)
+        scope["records_tree"] = _pin(files)
+    result = _admit(data, scope)
+    assert result.decision == "refused" and not result.record and "refused: live: stale: observed_utc" in result.problems
+
+
+@pytest.mark.parametrize("change", ["corpus", "package", "tag", "duplicate", "third"])
+def test_a_ready_pair_cannot_rebind_both_sides_to_a_different_release(change):
+    data, scope = _pair(same=True)
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    if change in ("corpus", "package"):
+        field = "corpus_version" if change == "corpus" else "config_package_sha256"
+        for key, name in (("ready", "candidate"), ("incumbent_ready", "incumbent")):
+            data[key]["body"][field] = data["recommission"][name][field] = (
+                "corpus-"+"1"*16 if change == "corpus" else "9"*64)
+    elif change == "tag":
+        data["incumbent_ready"]["url"] = rows[0]["url"] + "/ready"
+    elif change == "duplicate":
+        rows.append(dict(rows[1], percent=0))
+    else:
+        rows.append(dict(rows[1], revisionName="qcai-api-00111-zzz", percent=0))
+        rows[1].pop("tag")
+        rows[1].pop("url")
+    assert _admit(data, scope).decision == "refused"
+
+
+def test_website_and_api_both_refuse_missing_catalogue_or_missing_stage_proof():
+    for service in (SERVICE, "qcai-frontend"):
+        data, scope = _pair("internal", service=service)
+        result = _admit(data, scope, package_for_major=lambda _: None)
+        assert "refused: SLO catalogue missing" in result.problems
+        data["record_files"] = []
+        assert _admit(data, scope).decision == "refused"
+
+
+def test_no_scanner_or_observation_can_substitute_for_the_drill_outside_development():
+    data, scope = _pair("internal")
+    scope["environment"] = data["health"]["body"]["environment"] = "production"
+    data["operator_statement"]["environment"] = data["smoke"]["environment"] = "production"
+    data["recommission"]["environment"] = "production"
+    _repin(data, scope, lambda stage: stage.update(environment="production"))
+    result = _admit(data, scope)
+    assert "refused: restore-drill record missing (DI-154)" in result.problems
+    assert "refused: ROLLOUT_CONTROLLER needs the verified Phase 12 exit (DI-400)" in result.problems
+    assert "refused: OD-3" in result.problems
+    assert not result.record
+
+
+@pytest.mark.parametrize("key", ["record_files", "live", "health", "ready", "incumbent_ready", "smoke", "export",
+                                 "main_ci", "operator_statement", "supplied_slis", "image_scan", "recommission",
+                                 "provenance", "record_kind", "mixed_ledger", "ranking_rows", "x5_closures"])
+def test_damaged_parts_do_not_hide_an_unrelated_trigger_or_repeat_text(key):
+    data, scope = _pair()
+    if key == "main_ci":
+        data["smoke"]["out_of_scope"]["cited"] = 1
+    else:
+        data["main_ci"]["candidate_run"]["conclusion"] = "failure"
+    for value in (["private-marker"], {"opaque": "private-marker"}):
+        data[key] = value
+        answer = _admit(data, scope)
+        assert answer.decision == "refused" and "private-marker" not in repr(answer)
+        assert ("smoke_failed" if key == "main_ci" else "stop_the_line") in answer.causes
+
+
+def test_an_operational_stop_cannot_consume_the_cohort_policy_hold():
+    data, scope = _pair("opt-in-cohort")
+    scope.update(cohort_setting="off", cohort_fixture=None)
+    data["smoke"]["out_of_scope"]["cited"] = 1
+    result = _admit(data, scope)
+    assert "smoke_failed" in result.causes and result.record is None
+    assert "refused: cohort held: cohort disabled" in result.problems
+
+
+def test_private_provenance_and_invalid_packet_keys_are_never_in_a_diagnostic():
+    data, scope = _pair()
+    data["provenance"]["private-marker"] = "private-marker"
+    refused = _admit(data, scope)
+    assert "refused: OD-3 / unbound provenance" in refused.problems
+    assert "private-marker" not in repr(refused)
+
+
+def test_the_second_record_of_a_consumed_step_cannot_be_admitted_again():
+    for requested, other in (("internal", "opt-in-cohort"), ("opt-in-cohort", "internal"),
+                             ("opt-in-cohort", "canary"), ("canary", "internal")):
+        data, scope = _pair(other)
+        scope["stage"] = requested
+        data["smoke"]["stage"] = {"internal": "shadow", "opt-in-cohort": "internal",
+                                    "canary": "opt-in-cohort"}[requested]
+        answer = _admit(data, scope)
+        assert "refused: requested stage is not next for this service and candidate" in answer.problems
+        assert answer.record is None
+
+
+def test_canary_cannot_admit_a_revision_after_the_split_has_already_started():
+    from test_phase12_rollback_freeze import _pin
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as t
+
+    data, scope = _pair()
+    data["record_files"] = t._packet(d.release_rows(_package()))
+    scope["records_tree"] = _pin(data["record_files"])
+    data["live"] = d.live()
+    denied = _admit(data, scope)
+    assert "refused: live share differs from stage" in denied.problems and denied.record is None
+
+
+def test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_split():
+    data, scope = _pair()
+    data["live"]["incumbent_export"] = {"not_measured": "absent"}
+    answer = _admit(data, scope)
+    assert answer.record is None and "refused: live: failed: incumbent_export" in answer.problems
