@@ -8527,7 +8527,7 @@
       "test_phase12_smoke_and_its_reader_import_no_process_and_no_network_module": "a7969c264701843f1beaf2b3943ececf2b978e3d9b51222a756e83f2063c0797",
       "test_phase12_smoke_prints_no_question_and_no_input_value": "57c9817473108e94acad34f93582f2b6ae0784096ce37a590bb0739c22dec861",
       "test_phase12_smoke_states_its_exit_codes": "5d2aa1582742184e4e049737608c975cc1a2d63562b67f964d453ce480cc01d3",
-      "test_phase12_smoke_fixed_texts_and_exit_codes_stand_in_the_specification_and_the_runbook": "74ce916eec015cc2577182ad6a032c1216c2536057977923fb414662878248dc",
+      "test_phase12_smoke_fixed_texts_and_exit_codes_stand_in_the_specification_and_the_runbook": "6138a7a393172a9ad3a37df93dd5074bea9413da951abdde1002ba963930c4f5",
       "_place": "1bd474eafb87690747115ce37ca77da74674be47cca1dbcc541c795c4fcd469e",
       "test_phase12_packet_decode_refuses_what_is_not_one_strict_value": "513edbef11a590a7a7e91b6640a15531e86787774218066ae4efd804c0b1b2d6",
       "test_phase12_packet_decode_accepts_strict_utf8_with_or_without_a_mark": "31477fe3d062969add14d52b66a566dd717aa582b9894759c807c31d91360bdc",
@@ -8545,7 +8545,15 @@
       "_Stream": "ae4cfdbf820b828a0cb572ff1d3d31cdb4ba75b635932c10c5d74aa79551849b",
       "test_phase12_packet_output_is_written_in_full_or_never_a_success": "4a55bb8fa23c79a5ecce211987522dfbf94aa86c1cb8884c2a453bbde95df2d4",
       "test_phase12_packet_emit_refuses_a_value_that_is_not_finite": "071e255fc3f217ed4725426bb92d31da5cfb714f000b9a52e5bd447ed81a3489",
-      "test_phase12_packet_committed_files_are_compared_by_bytes_and_never_overwritten": "a44eb111486877d7da28b1d0c0619deb5573d4b3775d73977d65cf12de08fd78"
+      "test_phase12_packet_committed_files_are_compared_by_bytes_and_never_overwritten": "a44eb111486877d7da28b1d0c0619deb5573d4b3775d73977d65cf12de08fd78",
+      "SUFFIXES": "8922b45230a203a38d69afe1a5282a3ecbe84af21fe2b550c541c56484c9abea",
+      "_retag": "767ceaa09dc46e2d75d3eadfb9c2b8c4a36ffb9978cc6fb61f55b0410f42f00f",
+      "test_phase12_smoke_of_a_settings_only_release_keeps_its_own_tag": "58e17adce0319c5148b037d0f74c6d4c4fbe93e5c6ab542bbb6cacf8a573d6b8",
+      "test_phase12_smoke_refuses_a_revision_created_after_a_look": "8279461b29ce61a4e810c258064f430ac9aeb26c229dfd53baa3eed7518852c1",
+      "POLICY_PLACES": "5d20a5fbd90c2832289d5dd4cfcb687bc5ae6bba4a25b6d2ba80f13c4fd7ef76",
+      "test_phase12_smoke_policy_takes_no_other_field": "119e6686515331b954940124f6c6dadfb612066cd172c13fa822bc2c0b2db0ae",
+      "test_phase12_smoke_a_missing_policy_field_hides_no_failure": "4e05f0095280ce4556e7f0b19f4a81182ee569321c3f8651071df063f701ac21",
+      "test_phase12_smoke_collect_saves_the_named_policy_fields_only": "533de6db223cd313075c7f6d8fed02c2c8e7823bb1b20a294e8cfaabadc11b83"
     },
     "test_phase12_x6_audit.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
@@ -8606,7 +8614,7 @@
       "X6_PAST": "57f7fa056ec0a6c321bce94fe32b8865e7df02b3529d94535caff6e6874d736c",
       "X5_LAST": "57f7fa056ec0a6c321bce94fe32b8865e7df02b3529d94535caff6e6874d736c",
       "X5_PAST": "57f7fa056ec0a6c321bce94fe32b8865e7df02b3529d94535caff6e6874d736c",
-      "CASES": "af2264919d9f783e5883e7a63815d685b47acf9d28aabe429475b30aa551aec0",
+      "CASES": "17060c2def223d0e27956f10efda418d7a77c090018415df8b28fe9dadbe4b89",
       "judged": "bb934621c8b1ee7f0a56c653dbb5b138cfbf97ac1998025d444c9fa42d2251a2",
       "test_each_problem_code_has_its_condition": "96246403770d54c8d8e12fafeb06d25a4e37167e9515a31af57a59fa127c4dab",
       "test_each_problem_code_has_an_accepted_neighbour": "4dd3558d8b51083562d2812e4cf92fecf8a6a74bb533fa288bef47b9f4448ec1",
@@ -8631,7 +8639,7 @@
       "test_the_tree_of_the_committed_records_is_the_tree_of_git": "f623daee7edd368361b3424e82c08bddb5dcdfe6703eb5ae9a34cb7c7883399d",
       "test_a_records_folder_is_flat_and_readable": "28423525070b06f69bbd8f44b4ff99153e28108c98f3e6463bdeb42bbd805e85",
       "test_an_unreadable_record_is_named_without_its_value": "d055e953e7c7c3bfc496b9e928b6bd17eb5bce60e8f6bbb82d5b81ed7db25f52",
-      "BAD": "60b6812e6c87c0a998dc96aba8d3da009b90804ee4c4bb790bff0b1405fd7489",
+      "BAD": "9da08f0576e39fd5725640b14d99763cc7b543746eed009a70e8a8b142d47458",
       "test_a_malformed_field_is_named_and_its_value_is_not": "eb02192771046c99cfcc724f19022475f37a0299fd86a40a9031586ae002457e",
       "test_a_changed_package_is_an_unreadable_input_and_no_variable_chooses_the_package": "42cacfa51e9f13afd27242269570f8dade68552e636f2722938e5ddb265ac9f0",
       "ARGUMENTS": "0b888ac0e38140b56dce4099609a0b80e800f3a97eb3767ce99d780d55cae961",
@@ -8645,7 +8653,11 @@
       "test_an_application_that_does_not_load_is_an_unreadable_input": "5000fe154c226a69b27a0df376d067d66dc102679087f24a6084ebd0aa29c09b",
       "PROBE": "0245889bdc5ed6dbd15e78188ee69ade617956a5b32e0c347934e2c56b28c75e",
       "test_the_program_chooses_its_database_before_the_first_app_import_and_connects_nowhere": "9c898eb5006481e96073bac4c66f943ed2c6417808e2a25e68fec437d73107a1",
-      "test_the_script_imports_no_process_network_or_loader_module": "41e25c80aa38738537e00e988c5a49ecac47f6d8ed4fe756b79fe674c418236d"
+      "test_the_script_imports_no_process_network_or_loader_module": "41e25c80aa38738537e00e988c5a49ecac47f6d8ed4fe756b79fe674c418236d",
+      "rounds": "78291440fcdde38192132597f21fb705ac59ab9ab145faca47aa7a0870a4b0c6",
+      "test_a_review_has_at_most_the_three_rounds_of_the_queue": "33ec0edb403fccf600a1df5f3cf600b9be2c789a0c51636d869de61a8b84058f",
+      "ROUND_1": "d3b147fa58c827ab41e072e7edba299f05ec56554c819b526aa3190fbf25010f",
+      "BEFORE_ROUND_1": "e19f3f8de87bff4dc557ef9e464741ec22753f868b6ca63f7b3bf244792a4642"
     },
     "test_phase12_corpus_refresh.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
@@ -8675,8 +8687,8 @@
       "NEW": "cdef4cc120675609713e2870633fcb201c8c9c69978ac9c07c19a3f1c1610daf",
       "OTHER_SCHEME": "c4f9646b2e2bbcd9ed82b1d53ae8d4e8cfcc94c730e1b97fbd8dbc0fdac83efa",
       "REGISTER_HEAD": "249f2084debd9a9034e2bc8408aa6ad99870b7744afefd06004d335b385314a3",
-      "resolution": "0e72fa95f19997e054c0ab635d75f0ff24b013dfb73743572600afaeec53be51",
-      "evidence": "0cf91585f585995af904a70a3777e8f002b05c27a04e3323d40652ef0b7f733d",
+      "resolution": "0945b06f04da5620cf1f8e0dfbe632f493ae6c699b194603b914b286de0ed866",
+      "evidence": "76fa11f7e758490332b37322cdbb5c40f96906d567f01e326c524ca4cfa8108e",
       "judged": "1bd9af6e1f3175da57cb246759c44cf477df5a8f214450ae071500b7be6dfafa",
       "lesson_builds": "74dd6a1827668ac26204a93d1c44ae5c9544a3fff25411441e6cc17ba8d6183a",
       "manifest_of": "0eddb34e4d49c6228961f93ac49dc07eea6f2b0a7934a905d61ded811d9c9bc0",
@@ -8713,7 +8725,7 @@
       "new_build": "0cb62ca879eb1aa4495102d99d566d8e04714d2aa5bde511b7da1898ceaae68d",
       "no_stored": "bd0f71f63abf4ff373a752f9c879495ab3cc21f13ce1651e99810e2a8384f30e",
       "swapped": "f79994e1e10b4f3688351c3fbad443712020c379635391034634441babfa0eb7",
-      "REFRESH_CASES": "bdee33e547cd8de7aaa201be542c83b6f4135009c0613d2ff32ad986f1f5c32f",
+      "REFRESH_CASES": "11d7bbdae865aab11eeb427a39edf214b9ab20ae911d359e2cf7118b1227c231",
       "test_each_refresh_code_has_a_refused_case_and_an_accepted_neighbour": "4c2ae01ea3f93bb4cf673d9d4ec15c2a5e2b93f7f196482aba5d7618f2e6f6cd",
       "test_each_time_of_the_packet_is_compared_with_the_clock": "1220c8c8e71aaca4a14da0bbc9b23df53109c7f0049579821ef309cfe6b3bca2",
       "test_the_record_command_uses_the_clock_of_the_process": "f820cc6212dace3e5b11b2ba13328e904bba1c648eeb070fbb4e786a6ee2befd",
@@ -8753,7 +8765,8 @@
       "test_an_active_rollout_variable_does_not_stop_a_program": "dd425bcb6462eed578cd3f6d966d247d741a8a4d0540ee918848cbd118602499",
       "test_hostile_bytes_through_a_real_pipe_give_one_object_and_no_echo": "eb913b08eb7a48f8bfaa0d2160fbfb63e2f1c717646282677d7f85a6a4d6792f",
       "test_a_closed_output_is_never_exit_0": "2519a874d94b3dc95d10ca38756a9275e7a6e4a755d45324109c41ec27d725ce",
-      "test_the_codes_and_fixed_texts_stand_in_the_specification_and_the_runbook": "a93de9d614c7262ab2927762a0b99ddc785a3cd85144e7c2ef2c82de87250b8c"
+      "test_the_codes_and_fixed_texts_stand_in_the_specification_and_the_runbook": "5f8b72fa80de95fff0b448c0a91bb2851834dc7b0ab97c26198f36b766c4a4de",
+      "test_resolved_citations_need_a_build_with_spans": "282c9f1bc26d8be1ad5c4066e6b46db5c813f3a2693250f40f16f35674ad2d0e"
     },
     "test_phase12_rollout_adr.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",

@@ -318,9 +318,9 @@ The four offline tools below share one strict reader, `scripts/phase12_packet.py
 
 **The question set.** `docs/evaluation/phase12/smoke_set_v1.json` holds the ten `out_of_scope` cases of `docs/evaluation/phase4/v1_adversarial_fixtures_v1.json` and the questions at positions 0, 9, 16, 43 and 139 of `in_domain` in `apps/api/tests/data/score_floor_queries.json`. Its `canonical_sha256` is `e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a`. Hashes are over the parsed files, so line ends do not change them. Both source paths are constants. `--check` makes the file again and compares the bytes. `--write` writes it only when it does not exist. pytest runs `--check`; there is no CI step for it.
 
-**The transcript.** `qcai-smoke-transcript` holds two looks at the candidate, `before` and `after` the questions, one row for each question, the tutor modes of the relevant stage records and the D-29 inputs. A look has the platform exports, `/health` and `/ready` of the tagged address and, for the website, the export and the `/health` of the API behind it. The traffic shares of each service export add up to 100; a row without `percent` has the share 0. A row of `answers` has the status, known words and two counts. The transcript holds no question, answer, cookie or key. Questions go out once each, the out-of-scope ones first, at least 8 seconds apart, never with a thread id. A fresh `Idempotency-Key` goes with each question when `/health` says `tutor_submission_keys` `uuidv7`. Nothing is asked when the first look is not readable or the answering API gives no usable `/health`. After the first question an error of the caller's functions loses no answer: a question that could not be sent is a row without an answer, and `after` is null when the last look failed. The judge does not read such a transcript until a new last look is added.
+**The transcript.** `qcai-smoke-transcript` holds two looks at the candidate, `before` and `after` the questions, one row for each question, the tutor modes of the relevant stage records and the D-29 inputs. A look has the platform exports, `/health` and `/ready` of the tagged address and, for the website, the export and the `/health` of the API behind it. The traffic shares of each service export add up to 100; a row without `percent` has the share 0. A row of `answers` has the status, known words and two counts. The transcript holds no question, answer, cookie or key. Of the D-29 inputs it takes the named fields only: `collect` leaves every other field out, and another field in a transcript is unreadable input. A missing field stays a D-29 problem, so it hides no failure. Questions go out once each, the out-of-scope ones first, at least 8 seconds apart, never with a thread id. A fresh `Idempotency-Key` goes with each question when `/health` says `tutor_submission_keys` `uuidv7`. Nothing is asked when the first look is not readable or the answering API gives no usable `/health`. After the first question an error of the caller's functions loses no answer: a question that could not be sent is a row without an answer, and `after` is null when the last look failed. The judge does not read such a transcript until a new last look is added.
 
-**Identity.** The service, environment, stage, revision, commit and digest come from the arguments, never from the transcript. The website also needs `--api-revision`, the API revision that serves 100%. The first look must pass the tagged readiness check of the stage tools, and the candidate must have the traffic share of its stage.
+**Identity.** The service, environment, stage, revision, commit and digest come from the arguments, never from the transcript. The website also needs `--api-revision`, the API revision that serves 100%. The first look must pass the tagged readiness check of the stage tools. It accepts the tag `c-<first 12 characters of the commit>` with or without a permitted suffix of a settings-only release. The last look must show the same tag with the same address and revision. The candidate must have the traffic share of its stage in both looks.
 
 **Counts.** Each half has `asked` and `abstained`, `server_error` and `no_reply`; the out-of-scope half also `cited`, the in-scope half also `verified` and `generated`.
 - `abstained`: status 200, decision `abstain`, provider `none`; in scope also without a citation.
@@ -353,7 +353,7 @@ A refusal is one object with `report`, `format_version`, `state` `refused` and `
 - `answers: <id>: run fault`: status 401, 403, 409, 410 or 422, a replayed answer, or a submission word that is not expected
 - `a grounded smoke crosses the UTC day`
 - `time in the future`
-- `times reversed`
+- `times reversed`: the last look is before the first, or the revision was created after the second of a look
 - `the observation is not of today` (only `--plan`)
 - `the API is split` (only `--plan`)
 - `smoke_set_v1.json differs from its sources`
@@ -366,6 +366,8 @@ The refusals of the D-29 check are printed unchanged.
 #### W12-12 quarterly X6 audit
 
 **Quarterly X6 audit (W12-12).** `scripts/x6_quarterly_audit.py --environment E --quarter 2027-Q1 --statement FILE --records DIR --records-tree ID` judges one UTC calendar quarter offline. It reads the snapshot of `scripts/export_x6_audit_snapshot.py` on standard input, the owner's statement of people, release authors and release approvers, and a copy of `deploy/records` with its trusted Git tree id. `--environment` has no default. The ledger's time decides the quarter, start included and end excluded. The tool sends nothing and starts no process. The application's settings, the `ROLLOUT_*` settings among them, do not change its result, whether they stand in the process environment or in a settings file. Only `DATABASE_URL` and `TEST_DATABASE_URL` are read, and a target that is not disposable is refused with exit 2 before anything else.
+
+The rounds of a review are numbered from 1 without a gap, up to 3. Another number is unreadable input (`input: snapshot.reviews.rounds.round`). An erased reviewer leaves the round in place.
 
 It draws again from each exported draw value, the X5 mark and the rates of the packages that the snapshot names. Only without a delivery and a package does it use the rates of the checkout. X5 rows stand apart and never count as X6 (plan L2708 is open). Claude answers are counted as `delivered, not drawn (DI-190)`. The report always says `The draw covers the considered deliveries only.`
 
@@ -380,10 +382,10 @@ Outside development `reviewer_admitted` decides. While the package says that the
 | `time_in_the_future` | any time after the clock |
 | `quarter_not_over` | exported_utc before the quarter's end |
 | `ledger_check_failed` | status not ok, first_seq not 1, or records not last_seq |
-| `ledger_check_too_short` | ledger_check.last_seq is below ledger.last_seq |
+| `ledger_check_too_short` | ledger_check.last_seq is below ledger.last_seq or draw.scanned_to_seq |
 | `empty_quarter_with_records` | gap no_records beside a class count or delivery |
-| `quarter_cut_at_the_start` | before_utc lies inside the quarter, is null although first_seq is above 1, or is a time although first_seq is 1 |
-| `quarter_cut_at_the_end` | after_utc lies inside the quarter, is null although ledger_check.last_seq is above last_seq, or is a time although both are equal |
+| `quarter_cut_at_the_start` | before_utc lies inside the quarter or after exported_utc, is null although first_seq is above 1, or is a time although first_seq is 1 |
+| `quarter_cut_at_the_end` | after_utc lies inside the quarter or after exported_utc, is null although ledger_check.last_seq is above last_seq, or is a time although both are equal |
 | `class_counts_do_not_sum` | sum of classes is not last - first + 1 |
 | `considered_count_differs` | classes.considered is not the number of rows |
 | `delivery_listed_twice` | one seq stands in two rows |
@@ -398,14 +400,14 @@ Outside development `reviewer_admitted` decides. While the package says that the
 | `deliveries_without_a_record` | non_auditable.lost_records is above 0 |
 | `exported_too_early` | non_auditable.pending is above 0 |
 | `records_differ_from_their_tree` | the computed tree of the folder is not --records-tree |
-| `releases_do_not_match_the_records` | releases does not name each record of the quarter exactly once, or a release has no author or no approver |
+| `releases_do_not_match_the_records` | releases does not name each record of the quarter exactly once, a release has no author or no approver, or stated_utc is before one of them |
 | `person_listed_twice` | one key stands twice in people |
 | `reviewer_not_shown` | the key of a round is the gap erased, or is not in people |
 | `reviewer_not_independent` | a reviewer has the kind model, or is an author or approver in releases |
 | `reviewer_kind_not_admitted` | a reviewer's kind is neither the admitted one nor model: synthetic in development, person elsewhere |
 | `reviewer_role_missing` | role is not reviewer |
 | `one_reviewer_in_two_rounds` | one key stands in two rounds of the same review |
-| `review_time_impossible` | adjudicated_utc before delivered_utc or after exported_utc |
+| `review_time_impossible` | adjudicated_utc before delivered_utc, before the round above it, or after exported_utc |
 
 The committed sample `docs/evaluation/phase12/x6_quarterly_audit_v1.json` is synthetic. `--check` makes its expected report again with the sample's own clock and compares the bytes (`refused: x6_quarterly_audit_v1.json differs from its sources`). `--write` reads a sample without `expected` on standard input and never overwrites (`refused: x6_quarterly_audit_v1.json exists`). A package with other rates leaves the sample valid; a package that staffs the reviewer pool changes `independence`, so the sample is then made again.
 
@@ -439,7 +441,7 @@ Limits. Two keys are not two people. A false export that agrees with itself stay
 | `approval_of_another_manifest` | An approval does not name the new `manifest_sha256` |
 | `approved_before_the_review` | An approval is earlier than the preparation or a review. The same second is allowed |
 | `citation_checks_of_different_exports` | `export_sha256` or `exported_utc` differs |
-| `citation_check_of_another_build` | `old_build` or `new_build` does not name the old or new manifest |
+| `citation_check_of_another_build` | `old_build` or `new_build` does not name the old or new manifest, or its number of spans is not that of the manifest's built items |
 | `citation_export_too_old` | The export is more than seven days before the first approval, or after it |
 | `stored_citation_not_resolvable` | A check has a problem, a lost citation, no stored citation, or counts that contradict each other or, for the same export, the other check |
 
@@ -738,7 +740,7 @@ On 2026-12-24 UTC the decision checks at `fcaeb861` and the CLI checks at `ae82b
 
 On 2026-12-24 UTC hosted run 51584348658 at `0da63afa` passed 8616 SQLite and evaluation tests, 7969 tests with each PostgreSQL driver and 402 frontend tests, and the local SQLite and evaluation run passed 8615 including 11 isolated checks. This was the reviewed head before the native measurement and second review corrections.
 
-On 2026-12-24 UTC the offline tools of slice 12-4 used synthetic inputs and an in-memory database. Their first versions were `fbc7126c` (smoke), `56582435` (audit) and `fd646e91` (refresh and citations). After the review corrections the modules passed 419 tests at `a38b5de4`, 232 at `eadc9874` and 214 at `18b477ad`. The smoke set gave an abstention for all 15 questions over the governed corpus with the tutor off. No question went to a public host, no real export was read and no real audit or refresh was made. AC-12-5 and AC-12-6 have repository mechanisms only; DI-406, DI-410 and DI-412 stay deferred.
+On 2026-12-24 UTC the offline tools of slice 12-4 used synthetic inputs and an in-memory database. Their first versions were `fbc7126c` (smoke), `56582435` (audit) and `fd646e91` (refresh and citations). After the review corrections the modules passed 419 tests at `a38b5de4`, 232 at `eadc9874` and 214 at `18b477ad`. The first complete version of the slice was `539dcf8b`; the independent review of it had ten findings. The smoke set gave an abstention for all 15 questions over the governed corpus with the tutor off. No question went to a public host, no real export was read and no real audit or refresh was made. AC-12-5 and AC-12-6 have repository mechanisms only; DI-406, DI-410 and DI-412 stay deferred.
 
 ### 17.2 Hand-back fields
 
@@ -778,3 +780,4 @@ On 2026-12-24 UTC the offline tools of slice 12-4 used synthetic inputs and an i
 | Slice 12-3 P1 review | 2026-12-24 UTC. Reviewed `0917d062`, corrections `6fbfda69`, `60b9020c`, `d3cb4acf`, `12827f76`, `aea96d31`, merge `0293d64d` | `test_phase12_rollback_decision.py` covers P1-01 log bounds, P1-03 independent stops, P1-04 outside measurements with an unusable export, P1-12 conflicting copies and P1-16 the unjudged interval. Together with `test_phase12_rollback_plan.py` it covers P1-06 decision and target mutations. The plan tests cover P1-02 zero share, P1-05 cohort evidence, P1-08 initial shadow, P1-09 refusal text, P1-10 no record on exit 4, P1-11 manifest scope and P1-13 loaders. `test_phase12_docs.py` covers P1-07 record fields, P1-14 stop mappings and P1-15 documentation corrections. |
 | Slice 12-3 P1 recheck | 2026-12-24 UTC. Reviewed `0da63afa` | `856eb112` implements D-58 in `test_phase12_canary_metrics.py` and `test_phase12_rollback_decision.py`. At `50367144`, `test_phase12_rollback_plan.py` covers P1B-01 outside evidence with a missing revision, P1B-02 a damaged incident index, P1B-03 shadow identity, P1B-04 contradictory revision copies and P1B-05 an earlier zero snapshot. `test_phase12_canary_stops.py` checks both guard commands for P1B-04. `test_phase12_docs.py` covers P1B-06 review history and the export selection. |
 | Slice 12-4 lead review | 2026-12-24 UTC. Reviewed `fbc7126c`, `56582435`, `fd646e91`. Corrections `a38b5de4`, `eadc9874`, `18b477ad` | `test_phase12_post_release_smoke.py` covers A-R1 answers lost by an error of the caller, A-R2 a citation beside a run fault, A-R3 the share of each stage, A-R7 incomplete traffic shares and A-R8 a tag without an address. `test_phase12_x6_audit.py` covers B-R1 and B-R2 settings of the process, B-R3 to B-R10 missing conditions, B-R12 one reviewer in two rounds. `test_phase12_corpus_refresh.py` covers C-R1 rollout variables, C-R3 unknown manifest fields, C-R4 contradictory counts and C-R5 to C-R8 missing conditions. The shared reader covers B-R13 an argument repeated in a message. |
+| Slice 12-4 Codex review | 2026-12-24 UTC. Reviewed `539dcf8b` | `test_phase12_post_release_smoke.py` covers R124-01 the tag of a settings-only release, R124-02 a revision created after a look and R124-03 unknown D-29 fields. `test_phase12_x6_audit.py` covers R124-04 gaps and the order of review rounds, R124-05 a scan beyond the checked ledger and a neighbour after the export, and R124-06 a statement older than its releases. `test_phase12_corpus_refresh.py` covers R124-07 the span count of each build. ADR-014 states the priority of R124-08. The runbook has the commands of R124-09, and the codes and texts of R124-10 are compared with it by the three test modules. |

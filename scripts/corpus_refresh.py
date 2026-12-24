@@ -38,7 +38,8 @@ Codes in `problems`, each with the condition that sets it:
   approval_of_another_manifest              an approval does not name the new manifest_sha256
   approved_before_the_review                an approval before prepared_utc or a reviewed_utc; the same second is allowed
   citation_checks_of_different_exports      export_sha256 or exported_utc differs
-  citation_check_of_another_build           old_build or new_build does not name the old or new manifest
+  citation_check_of_another_build           old_build or new_build does not name the old or new manifest, or its number of
+                                            spans is not that of the manifest's built items
   citation_export_too_old                   more than 7 days before the first approval, or after it
   stored_citation_not_resolvable            a check has a problem, a lost citation, no stored one, or counts that disagree
 Two fixed texts belong to the sample: `refused: corpus_refresh_v1.json differs from its sources` and
@@ -163,9 +164,14 @@ def _decision(item: dict | None, registry: CorpusRegistry) -> str:
     return "approved" if item["id"] in {approved.item_id for approved in registry.approved_items} else "not_approved"
 
 
-def compare(old_raw: bytes, new_raw: bytes) -> tuple[CorpusRegistry, dict[str, Any], list[str]]:
-    """The two sides and each changed item, and the codes that forbid a plan."""
-    _, old_side, old_value = _manifest(old_raw, "from_manifest")
+def _built_spans(registry: CorpusRegistry) -> int:
+    """What check_citations_resolvable.py counts in a build that agrees with this manifest."""
+    return sum(item.spans_count for item in registry.built_items if item.kind != "video")
+
+
+def compare(old_raw: bytes, new_raw: bytes) -> tuple[tuple[CorpusRegistry, CorpusRegistry], dict[str, Any], list[str]]:
+    """The two registries, the two sides with each changed item, and the codes that forbid a plan."""
+    old_registry, old_side, old_value = _manifest(old_raw, "from_manifest")
     registry, new_side, new_value = _manifest(new_raw, "to_manifest")
     old, new = ({item["id"]: item for item in value["items"]} for value in (old_value, new_value))
     changed, unknown = [], not set(_differing(old_value, new_value)) <= FREE_FIELDS
@@ -186,7 +192,7 @@ def compare(old_raw: bytes, new_raw: bytes) -> tuple[CorpusRegistry, dict[str, A
             "version_from": before and before["version"], "version_to": after and after["version"],
             "spans_from": _spans(before, "from_manifest"), "spans_to": _spans(after, "to_manifest"), "decision": _decision(after, registry)})
     judged = (("manifest_field_unknown", unknown), ("manifest_unchanged", old_side["manifest_sha256"] == new_side["manifest_sha256"]))
-    return registry, {"from": old_side, "to": new_side, "changed": changed}, [code for code, found in judged if found]
+    return (old_registry, registry), {"from": old_side, "to": new_side, "changed": changed}, [code for code, found in judged if found]
 
 
 def plan(old_raw: bytes, new_raw: bytes) -> tuple[int, dict[str, Any]]:
@@ -279,7 +285,7 @@ def person_digest(manifest_sha256: str, key: str) -> str:
     return sha256(f"qcai-corpus-refresh-v1|{manifest_sha256}|{key}".encode()).hexdigest()
 
 
-def _judge(compared: dict[str, Any], registry: CorpusRegistry, register: list[dict[str, str]], packet: dict[str, Any], *,
+def _judge(compared: dict[str, Any], registries: tuple[CorpusRegistry, CorpusRegistry], register: list[dict[str, str]], packet: dict[str, Any], *,
            environment: str, now: datetime) -> list[str]:
     new_sha = compared["to"]["manifest_sha256"]
     planned = {row["item_id"]: row for row in compared["changed"]}
@@ -296,7 +302,7 @@ def _judge(compared: dict[str, Any], registry: CorpusRegistry, register: list[di
         ("outside_development_d18_d02", environment != "development"),
         ("other_environment", any(row["environment"] != environment for row in (packet, *checks))),
         ("time_in_the_future", any(when > now for when in (prepared, *reviewed, *approved, *exported))),
-        ("approved_catalogue_not_reviewed", bool(review_problems(registry, register, [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES]))),
+        ("approved_catalogue_not_reviewed", bool(review_problems(registries[1], register, [*SOURCE_DOCUMENT_NAMES, *ALL_VIDEO_NAMES]))),
         ("rights_reviews_do_not_match_the_changes", sorted(row["item_id"] for row in reviews) != sorted(planned)),
         ("review_of_another_version", any(row["version"] != (item["version_to"] or item["version_from"]) for row, item in matched)),
         ("review_decision_differs_from_the_manifest", any(row["decision"] != item["decision"] for row, item in matched)),
@@ -310,8 +316,9 @@ def _judge(compared: dict[str, Any], registry: CorpusRegistry, register: list[di
         ("approval_of_another_manifest", any(row["manifest_sha256"] != new_sha for row in approvals)),
         ("approved_before_the_review", first is not None and first < max([prepared, *reviewed])),
         ("citation_checks_of_different_exports", any(old_check[name] != new_check[name] for name in ("export_sha256", "exported_utc"))),
-        ("citation_check_of_another_build", any(check["build"][name] != compared[side][name] for check, side in ((old_check, "from"), (new_check, "to"))
-                                                for name in ("manifest_sha256", "corpus_version"))),
+        ("citation_check_of_another_build", any(check["build"] != {**{name: compared[side][name] for name in ("manifest_sha256", "corpus_version")},
+                                                                   "spans": _built_spans(registry)}
+                                                for check, side, registry in zip(checks, ("from", "to"), registries, strict=True))),
         ("citation_export_too_old", first is not None and any(not first - EXPORT_AGE <= when <= first for when in exported)),
         ("stored_citation_not_resolvable", any(_not_resolvable(check) for check in checks) or _export_counts_differ(*checks)),
     )
@@ -322,10 +329,10 @@ def record(old_raw: bytes, new_raw: bytes, register_raw: bytes, packet: Any, *, 
     head = _head(RECORD, environment=environment)
     register, packet = read_register(register_raw), read_packet(packet)
     try:
-        registry, compared, problems = compare(old_raw, new_raw)
+        registries, compared, problems = compare(old_raw, new_raw)
     except Stopped as stop:
         return _refused(head, [str(stop)])
-    problems += _judge(compared, registry, register, packet, environment=environment, now=now)
+    problems += _judge(compared, registries, register, packet, environment=environment, now=now)
     if problems:
         return _refused(head, problems)
     new_sha = compared["to"]["manifest_sha256"]

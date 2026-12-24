@@ -368,6 +368,92 @@ def _changed(index, **fields):
     return value
 
 
+SUFFIXES = ("-pa", "-t42", "-rabcdef")
+
+
+def _retag(value, suffix):
+    """A release of settings alone: the candidate has a suffix at its tag, the incumbent of the same commit has the plain one."""
+    for look in (value["before"], value["after"]):
+        candidate, incumbent = look["service_export"]["status"]["traffic"]
+        plain, marked = candidate["url"], candidate["url"].replace("---", suffix + "---")
+        incumbent.update(tag=candidate["tag"], url=plain)
+        candidate.update(tag=candidate["tag"] + suffix, url=marked)
+        for name in ("health", "ready", "api_health"):
+            if look[name]:
+                look[name]["url"] = look[name]["url"].replace(plain, marked)
+    return value
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("suffix", SUFFIXES)
+def test_phase12_smoke_of_a_settings_only_release_keeps_its_own_tag(run, service, suffix):
+    options = _options(service)
+    assert run(_retag(_transcript(service), suffix), *options)[0] == 0
+    cited = _retag(_transcript(service), suffix)
+    cited["answers"][0].update(QUOTED)
+    code, report = run(cited, *options)
+    assert (code, report["out_of_scope"]["cited"]) == (3, 1)
+    # The candidate's own tag moved to the incumbent, or lost its address: no failure can be charged to the candidate.
+    for change in ({"revisionName": f"{service}-00109-def"}, {"url": "https://c-111111111111-x---other.run.app"}):
+        moved = _retag(_transcript(service), suffix)
+        moved["answers"][0].update(QUOTED)
+        moved["after"]["service_export"]["status"]["traffic"][0].update(change)
+        assert run(moved, *options) == (1, _refused("refused: candidate identity not established after the questions"))
+    # The plain tag belongs to the incumbent, and its way is not the candidate's.
+    other = _retag(_transcript(service), suffix)
+    other["after"]["service_export"]["status"]["traffic"][1]["url"] = "https://elsewhere.run.app"
+    assert run(other, *options)[0] == 0
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_phase12_smoke_refuses_a_revision_created_after_a_look(run, service):
+    def made(when):
+        value = _transcript(service)
+        for look in (value["before"], value["after"]):
+            look["revision_export"]["metadata"]["creationTimestamp"] = when
+        return run(value, *_options(service))
+
+    reversed_times, future = ((1, _refused(f"refused: {text}")) for text in ("times reversed", "time in the future"))
+    # Looks are written in whole seconds, so a creation within the second of the first look is not later than it.
+    assert made("2027-01-12T10:05:00.999999999Z")[0] == 0
+    for when in ("2027-01-12T10:05:01Z", "2027-01-12T11:59:00Z", "2027-01-12T12:00:00.999999999Z"):
+        assert made(when) == reversed_times
+    assert made("2027-01-12T12:00:01Z") == future
+
+
+POLICY_PLACES = [((), ""), (("limits",), ".limits"), (("budget_day",), ".budget_day"), (("scope",), ".scope")]
+
+
+@pytest.mark.parametrize("path,place", POLICY_PLACES)
+@pytest.mark.parametrize("mode", ["--plan", "--judge"])
+def test_phase12_smoke_policy_takes_no_other_field(run, path, place, mode):
+    value = _grounded()
+    if mode == "--plan":
+        value.update(answers=[], after=None)
+    assert run(value, mode=mode)[0] == 0
+    _set(value["tutor_policy"], (*path, "marker"), "marker")
+    assert run(value, mode=mode) == (5, _refused("input: transcript.tutor_policy" + place, report="qcai-smoke-plan" if mode == "--plan" else "qcai-smoke"))
+
+
+@pytest.mark.parametrize("path", [("owner_decision",), ("limits",), ("budget_day",), ("scope",), ("limits", "revision"), ("budget_day", "spent"), ("scope", "models")])
+def test_phase12_smoke_a_missing_policy_field_hides_no_failure(run, path):
+    value = _grounded()
+    _set(value["tutor_policy"], path, KeyError)
+    code, report = run(value)
+    assert code == 1 and all("grounded tutor" in problem for problem in report["problems"])
+    value["answers"][0].update(QUOTED)
+    assert run(value)[0] == 3
+
+
+def test_phase12_smoke_collect_saves_the_named_policy_fields_only():
+    given = _policy()
+    for part in (given, given["limits"], given["budget_day"], given["scope"]):
+        part["marker"] = "marker"
+    assert _collect(object(), tutor_policy=given)["tutor_policy"] == _policy()
+    assert smoke._policy_fields({"limits": "marker", "scope": {"models": "x"}}) == {"scope": {"models": "x"}}
+    assert smoke._policy_fields({"not_measured": "mode_off", "marker": 1}) == {"not_measured": "mode_off"}
+
+
 def _split_api(value):
     value["after"]["api_service_export"]["status"]["traffic"] = [
         {"revisionName": "qcai-api-00109-def", "percent": 50}, {"revisionName": "qcai-api-00108-old", "percent": 50}]
@@ -1247,6 +1333,8 @@ def test_phase12_smoke_fixed_texts_and_exit_codes_stand_in_the_specification_and
     assert listed == [*smoke.TEXTS.values(), "smoke_set_v1.json differs from its sources", "smoke_set_v1.json exists"]
     runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
     steps = runbook.split("\n### Public smoke of a candidate (W12-08)\n", 1)[1].split("\n### ", 1)[0]
+    remedies = re.findall(r"^\| `([^`]+)` \| \S", steps, re.MULTILINE)
+    assert remedies == listed
     for text in (part, steps):
         assert re.findall(r"^\| (\d) \| ", text, re.MULTILINE) == ["0", "1", "2", "3", "5"]
 

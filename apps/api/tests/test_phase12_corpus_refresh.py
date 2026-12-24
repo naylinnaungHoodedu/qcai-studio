@@ -104,11 +104,11 @@ OTHER_SCHEME = compute_corpus_version([CLIP, LESSONS, READING], "span-v9")
 REGISTER_HEAD = "item_id,version,source,license,permitted_use,public_service,library_confirmation,asset_filenames,reviewed_by,reviewed_at,notes\n"
 
 
-def resolution(side: dict, *, current: int = 2, registered: int = 0) -> dict:
+def resolution(side: dict, spans: int, *, current: int = 2, registered: int = 0) -> dict:
     """What the citation check prints for a build, with the same counts in each of the three places."""
     row = {**dict.fromkeys(citations.COUNTERS, 0), "stored": current + registered, "resolved_current": current, "resolved_registered": registered}
     return {"report": "qcai-citation-resolution", "format_version": 1, "environment": "development", "exported_utc": "2027-01-10T08:00:00Z",
-            "export_sha256": "6" * 64, "build": {"manifest_sha256": side["manifest_sha256"], "corpus_version": side["corpus_version"], "spans": 3},
+            "export_sha256": "6" * 64, "build": {"manifest_sha256": side["manifest_sha256"], "corpus_version": side["corpus_version"], "spans": spans},
             **{name: 3 * count for name, count in row.items()}, "by_place": {place: dict(row) for place in (QA, TURNS, CLAIMS)},
             "not_covered": ["response_ledger.entry", "v3_gold_labels.entry", "tutor_turn_idempotency.response_body", "evidential_cache_entries.value"],
             "problems": []}
@@ -116,7 +116,8 @@ def resolution(side: dict, *, current: int = 2, registered: int = 0) -> dict:
 
 def evidence(old: bytes, new: bytes) -> dict:
     """A complete packet for this pair of manifests."""
-    _, compared, _ = refresh.compare(old, new)
+    registries, compared, _ = refresh.compare(old, new)
+    spans = [refresh._built_spans(registry) for registry in registries]
     basis = {"own_text": "P2-12-D-22", "removed": "PD-263", "withdrawn": "PD-116", "not_approved": "D-31"}
     return {
         "report": "qcai-corpus-refresh-packet", "format_version": 1, "environment": "development", "prepared_utc": "2027-01-10T09:00:00Z",
@@ -126,7 +127,7 @@ def evidence(old: bytes, new: bytes) -> dict:
                             "reviewed_utc": "2027-01-10T10:00:00Z"} for row in compared["changed"]],
         "approvals": [{"role": role, "person": key(role), "kind": "synthetic", "manifest_sha256": compared["to"]["manifest_sha256"], "approved_utc": when}
                       for role, when in (("Product Owner", "2027-01-10T11:00:00Z"), ("PI", "2027-01-10T12:00:00Z"))],
-        "citation_checks": {"old_build": resolution(compared["from"]), "new_build": resolution(compared["to"], current=1, registered=1)}}
+        "citation_checks": {"old_build": resolution(compared["from"], spans[0]), "new_build": resolution(compared["to"], spans[1], current=1, registered=1)}}
 
 
 def judged(change=None, *, old: bytes = OLD, new: bytes = NEW, register: str = REGISTER_HEAD, environment: str = "development") -> list[str]:
@@ -519,7 +520,9 @@ REFRESH_CASES = [
     ("stored_citation_not_resolvable", (lost("legacy_unresolved"), {}), (None, {})),
     ("stored_citation_not_resolvable", (one_stored, {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("withheld", 3), {}), (lost("withheld", 2), {})),
-    ("stored_citation_not_resolvable", (new_build(spans=0), {}), (new_build(spans=1), {})),
+    *(("citation_check_of_another_build", (new_build(spans=number), {}), (new_build(spans=4), {})) for number in (1, 3, 5, 99999)),
+    *(("citation_check_of_another_build", (lambda p, number=number: p["citation_checks"]["old_build"]["build"].update(spans=number), {}), (None, {}))
+      for number in (1, 2, 4, 99999)),
     ("stored_citation_not_resolvable", (lambda p: p["citation_checks"]["old_build"].update(problems=["unresolved"]), {}), (None, {})),
     ("stored_citation_not_resolvable", (no_stored, {}), (None, {})),
 ]
@@ -1034,6 +1037,14 @@ def test_the_codes_and_fixed_texts_stand_in_the_specification_and_the_runbook():
     steps = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
     steps = steps.split("\n### Corpus refresh and stored citations (W12-13, PD-263)\n", 1)[1].split("\n### ", 1)[0]
     assert "refused: corpus_refresh_v1.json differs from its sources" in part and "refused: corpus_refresh_v1.json exists" in part
-    for text in ("refused: corpus_refresh_v1.json exists", "`manifest_refused`", "`outside_development_d18_d02`", "`manifest_field_unknown`",
-                 "`stored_citation_not_resolvable`", "`build_differs_from_its_manifest`", "`input: environment.CONFIG_PACKAGE_PATH`"):
+    remedies = [code for row in re.findall(r"^\| (`[a-z].*?`) \| \S", steps, re.MULTILINE) for code in re.findall(r"`([a-z0-9_]+)`", row)]
+    assert remedies == [*REFRESH_CODES, *(code for code in CITATION_CODES if code != "time_in_the_future")]
+    for text in ("refused: corpus_refresh_v1.json differs from its sources", "refused: corpus_refresh_v1.json exists", "`input: environment.CONFIG_PACKAGE_PATH`"):
         assert text in steps
+
+
+def test_resolved_citations_need_a_build_with_spans():
+    check = resolution({"manifest_sha256": "0" * 64, "corpus_version": "corpus-" + "0" * 16}, 1)
+    assert not refresh._not_resolvable(check)
+    check["build"]["spans"] = 0
+    assert refresh._not_resolvable(check)

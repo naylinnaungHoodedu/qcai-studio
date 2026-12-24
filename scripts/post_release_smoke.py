@@ -106,6 +106,9 @@ SUBMISSIONS = ("refresh-required", "replay-only", "new-submission-required")
 OTHER = "other"
 ROW_KEYS = ("id", "http_status", "decision", "provider", "reason", "citations", "resolved", "submission", "replayed")
 RUN_FAULT_STATUSES = (401, 403, 409, 410, 422)
+# The D-29 inputs that a transcript may hold: each name, and the names below it.
+POLICY = {"owner_decision": (), "limits": ("revision", "daily_micro_usd", "principal_daily_turns"),
+          "budget_day": ("registry", "day", "spent"), "scope": ("models", "excluded_from", "no_claude_evidence_for")}
 
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 FRACTION = re.compile(r"\.[0-9]{1,9}(?=Z\Z)")
@@ -138,10 +141,6 @@ class Candidate:
     commit: str
     digest: str
     api_revision: str | None = None
-
-    @property
-    def tag(self) -> str:
-        return "c-" + self.commit[:12]
 
 
 # ------------------------------------------------------------------------------------------------- question set
@@ -257,6 +256,15 @@ def _observe(client: Any, service: str, origin: str, exports: Callable[[], Mappi
             "api_service_export": shown.get("api_service_export"), "api_health": api_health}
 
 
+def _policy_fields(given: Mapping[str, Any]) -> dict[str, Any]:
+    """The named D-29 inputs and nothing else, because the transcript is saved. The D-29 check judges what is missing."""
+    kept = {name: given[name] for name in ("not_measured", "owner_decision") if name in given}
+    for name, fields in POLICY.items():
+        if fields and isinstance(given.get(name), Mapping):
+            kept[name] = {field: given[name][field] for field in fields if field in given[name]}
+    return kept
+
+
 def collect(client: Any, questions: Mapping[str, Any], *, service: str, origin: str,
             exports: Callable[[], Mapping[str, Any]], headers: Callable[[str], Mapping[str, str]],
             new_key: Callable[[], str], pause: Callable[[float], None], clock: Callable[[], datetime],
@@ -269,7 +277,7 @@ def collect(client: Any, questions: Mapping[str, Any], *, service: str, origin: 
     and nothing is asked when the answering API does not say what it is or the first look is not readable. After the
     first question no error of the caller's functions loses an answer: a question that could not be sent is a row without
     an answer, and `after` is None when the last look failed."""
-    given = {"recorded_tutor_modes": list(recorded_tutor_modes), "tutor_policy": dict(tutor_policy)}
+    given = {"recorded_tutor_modes": list(recorded_tutor_modes), "tutor_policy": _policy_fields(dict(tutor_policy))}
     before = _observe(client, service, origin, exports, clock, last=False)
     _check_observation(before, service, "transcript.before")
     answering = before["api_health" if service == WEBSITE else "health"].get("body")
@@ -375,6 +383,17 @@ def _check_observation(value: Any, service: str, place: str) -> list[datetime]:
     return [observed] if created is None else [observed, created]
 
 
+def _check_policy(value: Any, place: str) -> None:
+    """No unknown name. A missing or wrong input stays readable: it is a D-29 problem and hides no failure of the smoke."""
+    packet.need(isinstance(value, dict), place)
+    if packet.gap(value, ("mode_off",), place):
+        return
+    packet.keys(value, (), place, optional=POLICY)
+    for name, fields in POLICY.items():
+        if fields and isinstance(value.get(name), dict):
+            packet.keys(value[name], (), f"{place}.{name}", optional=fields)
+
+
 def _check_answer(value: Any, place: str) -> None:
     packet.keys(value, ROW_KEYS, place)
     packet.need(isinstance(value["id"], str), f"{place}.id")
@@ -447,7 +466,10 @@ def _before(value: Mapping[str, Any], transcript: Mapping[str, Any], who: Candid
 def _after(value: Mapping[str, Any], first: Mapping[str, Any], known: _Before, who: Candidate) -> tuple[list[str], bool]:
     """What the end of the run leaves open, and whether the same API answered alone. Another identity is refused."""
     website = who.service == WEBSITE
-    rows = [entry for entry in value["service_export"]["status"]["traffic"] if entry.get("tag") == who.tag]
+    # A settings-only release has a suffix at its tag, so the tag is the one whose address the first look used.
+    tags = {entry["tag"] for entry in first["service_export"]["status"]["traffic"]
+            if "tag" in entry and entry["revisionName"] == who.revision and entry.get("url") == known.origin}
+    rows = [entry for entry in value["service_export"]["status"]["traffic"] if entry.get("tag") in tags]
     # A missing address is an incomplete look; only another address is another identity.
     moved = [entry for entry in rows if entry["revisionName"] != who.revision or entry.get("url", known.origin) != known.origin]
     gone = "not_measured" in value["revision_export"]
@@ -554,15 +576,15 @@ def _read(value: Any, who: Candidate, *, complete: bool) -> tuple[dict[str, Any]
         packet.need(not answers, "transcript.answers")
         packet.need(value["after"] is None, "transcript.after")
     packet.items(value["recorded_tutor_modes"], "transcript.recorded_tutor_modes")
-    packet.need(isinstance(value["tutor_policy"], dict), "transcript.tutor_policy")
-    packet.gap(value["tutor_policy"], ("mode_off",), "transcript.tutor_policy")
+    _check_policy(value["tutor_policy"], "transcript.tutor_policy")
     if value["question_set_sha256"] != SET_SHA256:
         raise _refused("other_set")
     now = packet.now()
     if any(when > now for times in seen for when in times):
         raise _refused("future")
     observed = [times[0] for times in seen]
-    if observed != sorted(observed):
+    # Each time is cut to its second, so a revision made in the second of a look is not later than that look.
+    if observed != sorted(observed) or any(when > times[0] for times in seen for when in times):
         raise _refused("reversed")
     return value, observed
 

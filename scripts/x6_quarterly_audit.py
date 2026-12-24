@@ -28,12 +28,12 @@ Problem codes:
   time_in_the_future                   any time after the clock
   quarter_not_over                     exported_utc before the quarter's end
   ledger_check_failed                  status not ok, first_seq not 1, or records not last_seq
-  ledger_check_too_short               ledger_check.last_seq is below ledger.last_seq
+  ledger_check_too_short               ledger_check.last_seq is below ledger.last_seq or draw.scanned_to_seq
   empty_quarter_with_records           gap no_records beside a class count or delivery
-  quarter_cut_at_the_start             before_utc lies inside the quarter, is null although first_seq is above 1, or is a
-                                       time although first_seq is 1
-  quarter_cut_at_the_end               after_utc lies inside the quarter, is null although ledger_check.last_seq is above
-                                       last_seq, or is a time although both are equal
+  quarter_cut_at_the_start             before_utc lies inside the quarter or after exported_utc, is null although first_seq
+                                       is above 1, or is a time although first_seq is 1
+  quarter_cut_at_the_end               after_utc lies inside the quarter or after exported_utc, is null although
+                                       ledger_check.last_seq is above last_seq, or is a time although both are equal
   class_counts_do_not_sum              sum of classes is not last - first + 1
   considered_count_differs             classes.considered is not the number of rows
   delivery_listed_twice                one seq stands in two rows
@@ -48,8 +48,8 @@ Problem codes:
   deliveries_without_a_record          non_auditable.lost_records is above 0
   exported_too_early                   non_auditable.pending is above 0
   records_differ_from_their_tree       the computed tree of the folder is not --records-tree
-  releases_do_not_match_the_records    releases does not name each record of the quarter exactly once, or a release has no
-                                       author or no approver
+  releases_do_not_match_the_records    releases does not name each record of the quarter exactly once, a release has no
+                                       author or no approver, or stated_utc is before one of them
   person_listed_twice                  one key stands twice in people
   reviewer_not_shown                   the key of a round is the gap erased, or is not in people
   reviewer_not_independent             a reviewer has the kind model, or is an author or approver in releases
@@ -57,7 +57,7 @@ Problem codes:
                                        person elsewhere
   reviewer_role_missing                role is not reviewer
   one_reviewer_in_two_rounds           one key stands in two rounds of the same review
-  review_time_impossible               adjudicated_utc before delivered_utc or after exported_utc
+  review_time_impossible               adjudicated_utc before delivered_utc, before the round above it, or after exported_utc
 
 Limits: two keys are not two people. A false export that agrees with itself stays unseen. The draw value is a
 public hash of the response id, so whoever holds that id can find its row: keep real snapshots outside the repository and
@@ -116,6 +116,7 @@ PERSON = re.compile(r"p-[0-9a-f]{32}")
 AUTHOR = re.compile(r"agent|p-[0-9a-f]{32}")
 DRAW_VALUE = re.compile(r"[0-9a-f]{16}")
 PLAIN = re.compile(r"[ -~]{1,200}")
+MAX_ROUNDS = 3  # of app.services.v3.rules; a constant here, so that a reader works when the application does not load
 CLASSES = ("considered", "not_drawn_di190", "shadow", "not_scanned", "other_quarter")
 NON_AUDITABLE = ("tutor_turns", "qa_before_ledger", "ledger_disabled", "lost_records", "pending")
 NOT_DRAWN_TEXT = "delivered, not drawn (DI-190)"
@@ -181,10 +182,10 @@ def _reviews(rows, times):
         packet.keys(row, ("seq", "state", "rounds"), place)
         packet.count(row["seq"], f"{place}.seq", minimum=1)
         packet.word(row["state"], ("closed", "open", "not_reviewable"), f"{place}.state")
-        last = 0
-        for item in packet.items(row["rounds"], f"{place}.rounds"):
+        # The queue counts its rounds from 1 without a gap. An erased reviewer leaves the round in place.
+        for number, item in enumerate(packet.items(row["rounds"], f"{place}.rounds"), start=1):
             packet.keys(item, ("round", "reviewer", "adjudicated_utc"), f"{place}.rounds")
-            last = packet.count(item["round"], f"{place}.rounds.round", minimum=last + 1)
+            packet.need(packet.count(item["round"], f"{place}.rounds.round") == number <= MAX_ROUNDS, f"{place}.rounds.round")
             if not packet.gap(item["reviewer"], ("erased",), f"{place}.rounds.reviewer"):
                 packet.text(item["reviewer"], PERSON, f"{place}.rounds.reviewer")
             times.read(item["adjudicated_utc"], f"{place}.rounds.adjudicated_utc")
@@ -314,14 +315,17 @@ def _check_ledger(problems, snapshot, inside, times):
     ledger, check, classes, rows = (snapshot[name] for name in ("ledger", "ledger_check", "classes", "deliveries"))
     seqs = [row["seq"] for row in rows]
     empty = "not_measured" in ledger
-    first, last = (None, None) if empty else (ledger["first_seq"], ledger["last_seq"])
+    first, last = (None, 0) if empty else (ledger["first_seq"], ledger["last_seq"])
+    exported = times[snapshot["exported_utc"]]
     problems.check(check["status"] == "ok" and check["first_seq"] == 1 and check["records"] == check["last_seq"], "ledger_check_failed")
-    problems.check(empty or check["last_seq"] >= last, "ledger_check_too_short")
+    problems.check(check["last_seq"] >= max(last, snapshot["draw"].get("scanned_to_seq", 0)), "ledger_check_too_short")
     problems.check(not empty or not (any(classes.values()) or rows), "empty_quarter_with_records")
     if not empty:
         before, after = ledger["before_utc"], ledger["after_utc"]
-        problems.check(first == 1 if before is None else first > 1 and not inside(times[before]), "quarter_cut_at_the_start")
-        problems.check(check["last_seq"] <= last if after is None else check["last_seq"] != last and not inside(times[after]),
+        problems.check(first == 1 if before is None else first > 1 and not inside(times[before]) and times[before] <= exported,
+                       "quarter_cut_at_the_start")
+        problems.check(check["last_seq"] <= last if after is None
+                       else check["last_seq"] != last and not inside(times[after]) and times[after] <= exported,
                        "quarter_cut_at_the_end")
         problems.check(sum(classes.values()) == last - first + 1, "class_counts_do_not_sum")
     problems.check(classes["considered"] == len(rows), "considered_count_differs")
@@ -372,7 +376,9 @@ def _check_reviewers(problems, snapshot, statement, times, *, wanted_kind, relea
     given = [[item["reviewer"] for item in review["rounds"] if isinstance(item["reviewer"], str)] for review in snapshot["reviews"]]
     once = problems.check(all(len(set(keys_of)) == len(keys_of) for keys_of in given), "one_reviewer_in_two_rounds")
     judged = [(delivered.get(seq), times[item["adjudicated_utc"]]) for seq, item in rounds]
-    problems.check(all(when <= exported and (start is None or start <= when) for start, when in judged), "review_time_impossible")
+    orders = [[times[item["adjudicated_utc"]] for item in review["rounds"]] for review in snapshot["reviews"]]
+    problems.check(all(when <= exported and (start is None or start <= when) for start, when in judged)
+                   and all(order == sorted(order) for order in orders), "review_time_impossible")
     # Without the whole list of releases nobody knows that a reviewer is not among their authors and approvers.
     proven = shown and releases_shown
     return {"auditor_role": REVIEWER_ROLE if shown and role else None,
@@ -408,7 +414,9 @@ def audit(snapshot, statement, files, tree, *, environment, quarter, now):
     problems.check(lost["pending"] == 0, "exported_too_early")
     same_tree = problems.check(records_tree(files) == tree, "records_differ_from_their_tree")
     releases = statement["releases"]
-    named = Counter(row["record"] for row in releases) == Counter(name for name, when in recorded.items() if inside(when))
+    released = {name: when for name, when in recorded.items() if inside(when)}
+    named = (Counter(row["record"] for row in releases) == Counter(list(released))
+             and all(when <= times[statement["stated_utc"]] for when in released.values()))
     named = problems.check(named and all(row["authors"] and row["approvers"] for row in releases), "releases_do_not_match_the_records")
     kind = "synthetic" if environment == "development" else "person"
     words = _check_reviewers(problems, snapshot, statement, times, wanted_kind=kind, releases_shown=same_tree and named)

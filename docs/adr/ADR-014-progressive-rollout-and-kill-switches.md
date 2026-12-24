@@ -27,8 +27,10 @@ mechanisms; it is no evidence for any acceptance criterion.
    hours and at least 200 answer requests, whichever comes later. After 7 days without enough requests the candidate goes
    back.
 4. **A closed list of triggers** (PD-256, PD-257, PD-260). A stop-the-line event, a CUSUM alarm, a missed service level, a
-   failed smoke, the sample deadline or the operator's own decision sends a candidate back. A miss that both revisions
-   share holds. A missing measurement holds and is never read as a pass.
+   failed smoke, the sample deadline or the operator's own decision sends a candidate back. Only an operational target
+   (OT) that both revisions miss in the same window holds instead. An evidence gate (EG) sends the candidate back also
+   when both miss it. A missing measurement holds and is never read as a pass. Each cause for going back comes before a
+   missing measurement and before a shared OT miss.
 5. **"Automatic" means one printed command that a person runs** (DI-404). The decision tool names the recorded incumbent
    and prints at most one traffic command. It never runs it.
 6. **The API goes back by revision name.** Two revisions can share one image and still differ in settings, so a digest

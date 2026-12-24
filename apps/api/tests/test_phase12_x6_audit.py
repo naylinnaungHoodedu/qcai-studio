@@ -29,6 +29,7 @@ from app.core.config import Settings
 from app.db_models import V3Event
 from app.services.v3 import queue
 from app.services.v3.draw import draw_trigger, u64
+from app.services.v3.rules import MAX_ROUNDS
 from app.services.v3.scan import scan_until_done
 from scripts import export_x6_audit_snapshot as exporter, phase12_packet as packet, read_only_export, rollback_by_digest, x6_quarterly_audit as command
 from test_cloud_write_gate import imported_process_uses
@@ -304,6 +305,23 @@ def another_person(**values):
     return lambda x: x.statement["people"].append({"person": OWNER, "role": "reviewer", "kind": "synthetic", **values})
 
 
+def rounds(count: int):
+    """The first review with so many rounds, each by another reviewer, all in the same second."""
+    def change(x):
+        first = x.snapshot["reviews"][0]["rounds"][0]
+        x.snapshot["reviews"][0]["rounds"] = [{**first, "round": number, "reviewer": f"p-{number:032x}"} for number in range(1, count + 1)]
+        x.statement["people"] += [{**x.statement["people"][0], "person": f"p-{number:032x}"} for number in range(1, count + 1)]
+    return change
+
+
+def test_a_review_has_at_most_the_three_rounds_of_the_queue(monkeypatch):
+    assert command.MAX_ROUNDS == MAX_ROUNDS == 3
+    assert judged(monkeypatch, rounds(3))[0] == 0
+    # An erased first reviewer leaves the round in place; the audit is then not covered, whoever did the second round.
+    code, report = judged(monkeypatch, snap("reviews", 1, "rounds", 0, "reviewer", ERASED))
+    assert code == 1 and report["problems"] == ["reviewer_not_shown"]
+
+
 def crlf(x) -> None:
     x.records = {name: value.replace("\n", "\r\n") for name, value in x.records.items()}
 
@@ -324,25 +342,30 @@ ROUND = ("reviews", 0, "rounds", 0)
 LONE, X6_LAST, X6_PAST, X5_LAST, X5_PAST = (("deliveries", 1), "0ccccccccccccccc", "0ccccccccccccccd", "3333333333333333", "3333333333333334")
 
 # code -> (faults, accepted neighbours). A fault gives exactly this code, or this code and the ones named beside it.
+ROUND_1 = SAMPLE["inputs"]["snapshot"]["reviews"][1]["rounds"][0]["adjudicated_utc"]
+BEFORE_ROUND_1 = "2027-03-24T00:00:00Z"
 CASES = {
     "other_environment_or_quarter": ([snap("quarter", "2026-Q4"), stated("quarter", "2027-Q2")], [nothing]),
     "reviewer_pool_unstaffed": ([both(option("environment", "production"), snap("environment", "production"), stated("environment", "production"))], [nothing]),
-    "time_in_the_future": ([option("now", utc("2027-04-02T08:59:59")), snap("ledger", "after_utc", "2027-04-02T10:00:01Z"),
+    "time_in_the_future": ([option("now", utc("2027-04-02T08:59:59")), (snap("ledger", "after_utc", "2027-04-02T10:00:01Z"), ["quarter_cut_at_the_end"]),
                             recorded("2027-04-02T10:00:01Z")],
-                           [option("now", utc("2027-04-02T09:00:00")), snap("ledger", "after_utc", "2027-04-02T10:00:00Z"),
+                           [option("now", utc("2027-04-02T09:00:00")), both(snap("ledger", "after_utc", "2027-04-02T10:00:00Z"), snap("exported_utc", "2027-04-02T10:00:00Z")),
                             recorded("2027-04-02T10:00:00Z")]),
-    "quarter_not_over": ([snap("exported_utc", "2027-03-31T23:59:59Z")], [snap("exported_utc", "2027-04-01T00:00:00Z")]),
+    "quarter_not_over": ([(snap("exported_utc", "2027-03-31T23:59:59Z"), ["quarter_cut_at_the_end"])], [snap("exported_utc", "2027-04-01T00:00:00Z")]),
     "ledger_check_failed": ([snap("ledger_check", "status", "broken"), snap("ledger_check", "first_seq", 2), snap("ledger_check", "records", 209),
                              snap("ledger_check", "records", 211)],
                             [check_ends_at(211)]),
-    "ledger_check_too_short": ([check_ends_at(208)], [both(check_ends_at(209), snap("ledger", "after_utc", None))]),
+    "ledger_check_too_short": ([check_ends_at(208), snap("draw", "scanned_to_seq", 211), both(empty, snap("draw", "scanned_to_seq", 211))],
+                               [both(check_ends_at(209), snap("ledger", "after_utc", None), snap("draw", "scanned_to_seq", 209)), snap("draw", "scanned_to_seq", 210)]),
     "empty_quarter_with_records": ([both(empty, snap("classes", "shadow", 1)), (snap("ledger", {"not_measured": "no_records"}), []),
                                     (both(snap("ledger", {"not_measured": "no_records"}), snap("classes", dict.fromkeys(command.CLASSES, 0))),
                                      ["considered_count_differs"])], [empty]),
-    "quarter_cut_at_the_start": ([snap("ledger", "before_utc", "2027-01-01T00:00:00Z"), snap("ledger", "before_utc", None), from_one],
-                                 [snap("ledger", "before_utc", "2026-12-31T23:59:59Z"), both(from_one, snap("ledger", "before_utc", None))]),
-    "quarter_cut_at_the_end": ([snap("ledger", "after_utc", "2027-03-31T23:59:59Z"), snap("ledger", "after_utc", None), check_ends_at(209)],
-                               [snap("ledger", "after_utc", "2027-04-01T00:00:01Z"), both(check_ends_at(209), snap("ledger", "after_utc", None))]),
+    "quarter_cut_at_the_start": ([snap("ledger", "before_utc", "2027-01-01T00:00:00Z"), snap("ledger", "before_utc", "2027-04-02T08:00:01Z"), snap("ledger", "before_utc", None), from_one],
+                                 [snap("ledger", "before_utc", "2026-12-31T23:59:59Z"), snap("ledger", "before_utc", "2027-04-02T08:00:00Z"), both(from_one, snap("ledger", "before_utc", None))]),
+    "quarter_cut_at_the_end": ([snap("ledger", "after_utc", "2027-03-31T23:59:59Z"), snap("ledger", "after_utc", "2027-04-02T08:00:01Z"), snap("ledger", "after_utc", None),
+                                both(check_ends_at(209), snap("draw", "scanned_to_seq", 209))],
+                               [snap("ledger", "after_utc", "2027-04-01T00:00:01Z"), snap("ledger", "after_utc", "2027-04-02T08:00:00Z"),
+                                both(check_ends_at(209), snap("ledger", "after_utc", None), snap("draw", "scanned_to_seq", 209))]),
     "class_counts_do_not_sum": ([snap("classes", "shadow", 2), snap("classes", "shadow", 0)], [both(snap("classes", "shadow", 2), snap("classes", "other_quarter", 0))]),
     "considered_count_differs": ([both(snap("classes", "considered", 5), snap("classes", "shadow", 2))], [without_a_row]),
     "delivery_listed_twice": ([snap(*LONE, "seq", 205)], [snap(*LONE, "seq", 206)]),
@@ -368,8 +391,8 @@ CASES = {
     "records_differ_from_their_tree": ([lambda x: x.records.pop(OLD), lambda x: x.records.pop(CLEARANCE), option("tree", "0" * 40),
                                         lambda x: x.records.update({"notes.txt": "synthetic"})], [crlf]),
     "releases_do_not_match_the_records": ([stated("releases", []), release(), release(record=REFUSED), release(record=OLD), release(record=CLEARANCE),
-                                           stated("releases", 0, "authors", []), stated("releases", 0, "approvers", [])],
-                                          [stated("releases", 0, "authors", ["agent", OWNER])]),
+                                           stated("releases", 0, "authors", []), stated("releases", 0, "approvers", []), stated("stated_utc", "2027-01-12T07:59:59Z")],
+                                          [stated("releases", 0, "authors", ["agent", OWNER]), stated("stated_utc", "2027-01-12T08:00:00Z")]),
     "person_listed_twice": ([lambda x: x.statement["people"].append(dict(x.statement["people"][0])),
                              (lambda x: x.statement["people"].insert(0, {**x.statement["people"][0], "kind": "model"}), ["reviewer_not_independent"])],
                             [another_person()]),
@@ -380,8 +403,10 @@ CASES = {
     "reviewer_kind_not_admitted": ([stated("people", 0, "kind", "person")], [another_person(kind="person")]),
     "reviewer_role_missing": ([stated("people", 1, "role", "learner"), stated("people", 0, "role", "Reviewer")], [another_person(role="learner")]),
     "one_reviewer_in_two_rounds": ([snap("reviews", 1, "rounds", 1, "reviewer", B)], [snap(*ROUND, "reviewer", B)]),
-    "review_time_impossible": ([snap(*ROUND, "adjudicated_utc", "2026-12-31T23:59:59Z"), snap(*ROUND, "adjudicated_utc", "2027-04-02T08:00:01Z")],
-                               [snap(*ROUND, "adjudicated_utc", "2027-01-01T00:00:00Z"), snap(*ROUND, "adjudicated_utc", "2027-04-02T08:00:00Z")]),
+    "review_time_impossible": ([snap(*ROUND, "adjudicated_utc", "2026-12-31T23:59:59Z"), snap(*ROUND, "adjudicated_utc", "2027-04-02T08:00:01Z"),
+                                snap("reviews", 1, "rounds", 1, "adjudicated_utc", BEFORE_ROUND_1)],
+                               [snap(*ROUND, "adjudicated_utc", "2027-01-01T00:00:00Z"), snap(*ROUND, "adjudicated_utc", "2027-04-02T08:00:00Z"),
+                                snap("reviews", 1, "rounds", 1, "adjudicated_utc", ROUND_1)]),
 }
 
 
@@ -687,6 +712,8 @@ BAD = [
     (snap(*LONE, "drawn", "X1"), "snapshot.deliveries.drawn"), (snap(*LONE, "decision", None), "snapshot.deliveries.decision"),
     (snap("reviews", 0, "seq", "201"), "snapshot.reviews.seq"), (snap("reviews", 0, "state", ["closed"]), "snapshot.reviews.state"),
     (snap("reviews", 0, "rounds", None), "snapshot.reviews.rounds"), (snap("reviews", 1, "rounds", 1, "round", 1), "snapshot.reviews.rounds.round"),
+    *((snap(*ROUND, "round", number), "snapshot.reviews.rounds.round") for number in (0, 2, 4, 999)),
+    (lambda x: x.snapshot["reviews"][1]["rounds"].pop(0), "snapshot.reviews.rounds.round"), (rounds(4), "snapshot.reviews.rounds.round"),
     (snap(*ROUND, "reviewer", "marker@example.test"), "snapshot.reviews.rounds.reviewer"), (snap(*ROUND, "verdict", "marker"), "snapshot.reviews.rounds"),
     (snap(*ROUND, "adjudicated_utc", ""), "snapshot.reviews.rounds.adjudicated_utc"),
     (stated("report", "qcai-x6-audit-snapshot"), "statement.report"), (stated("environment", None), "statement.environment"),
