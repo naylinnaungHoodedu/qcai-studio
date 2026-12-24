@@ -902,7 +902,8 @@ def test_cohort_stop_does_not_complete_the_policy_hold(package, service, cause, 
         stage = _example(package, name, service=service)
         stage["environment"] = "production"
         if name == "opt-in-cohort":
-            stage.update(outcome="held", reason=reason, cohort=cohort_observation("production", "off", None))
+            stage.update(outcome="held", reason=reason, stop_basis=t._basis(reason),
+                         cohort=cohort_observation("production", "off", None))
         if name == "canary":
             stage["window"] = {"since": _stamp(START + timedelta(hours=1)), "until": _stamp(START + timedelta(hours=25))}
         return accept(package, stage, _observation(stage, START + timedelta(minutes=minute)))
@@ -955,3 +956,89 @@ def test_original_soak_can_be_cited_again_without_a_new_measurement(package, ser
     changed["services"][0]["stage"].update(answer_requests=201, timely_answer_requests=201)
     with pytest.raises(records.StageRefused):
         t._recheck(package, [*rows, changed])
+
+
+# D-54. These literal expectations exercise the standalone writer and the replay validator independently.
+LOG_TRIGGERS = ("corpus_governance_override", "delivered_v1_hard_failure", "learner_state_in_prompt",
+                "secret_in_logs", "unresolvable_citation")
+BASIS_PAIRS = (
+    *(("stop_the_line", trigger, source) for trigger in LOG_TRIGGERS for source in ("log_export", "statement")),
+    ("stop_the_line", "sustained_cusum_alarm", "log_export"),
+    ("stop_the_line", "licensed_text_in_logs", "statement"),
+    ("stop_the_line", "privacy_incident", "statement"),
+    ("stop_the_line", "red_main", "result"),
+    ("cusum_alarm", "cusum_alarm", "log_export"),
+    ("smoke_failed", "smoke_failed", "result"),
+    ("sample_deadline", "sample_deadline", "log_export"),
+    ("operator_decision", "operator_decision", "operator"),
+    ("operator_decision", "sample_deadline", "log_export"),
+)
+
+
+@pytest.mark.parametrize("reason,trigger,basis", BASIS_PAIRS)
+def test_each_stop_basis_requires_the_exact_trigger_source_and_reason(package, reason, trigger, basis):
+    stage = _example(package, outcome="rolled_back", reason=reason)
+    if reason == "sample_deadline":
+        stage["window"]["until"] = _stamp(START + timedelta(days=7))
+        stage.update(answer_requests=199, timely_answer_requests=199)
+    pair = {"trigger": trigger, "basis": basis}
+    stage["stop_basis"] = [pair]
+    saved = accept(package, stage)
+    assert saved["services"][0]["stage"]["stop_basis"] == [pair]
+    for source in ("statement", "log_export", "operator", "result", "other"):
+        if (reason, trigger, source) not in BASIS_PAIRS:
+            refuse(package, dict(stage, stop_basis=[dict(pair, basis=source)]))
+    for other in ("stop_the_line", "cusum_alarm", "smoke_failed", "operator_decision"):
+        if (other, trigger, basis) not in BASIS_PAIRS:
+            refuse(package, dict(stage, reason=other))
+    for bad in (None, False, {}, [pair, pair], [pair, {}], ["bad"], [dict(pair, extra=True)],
+                [dict(pair, trigger=[])], [dict(pair, basis={})], [dict(pair, trigger="unknown")]):
+        refuse(package, dict(stage, stop_basis=bad))
+    if reason != "operator_decision":
+        refuse(package, dict(stage, stop_basis=[]))
+    del stage["stop_basis"]
+    refuse(package, stage)
+
+
+def test_stop_basis_is_strictly_ordered_and_does_not_authorize_a_hold(package):
+    stage = _example(package, outcome="rolled_back", reason="stop_the_line")
+    pairs = [{"trigger": "secret_in_logs", "basis": "log_export"},
+             {"trigger": "secret_in_logs", "basis": "statement"},
+             {"trigger": "unresolvable_citation", "basis": "log_export"}]
+    accept(package, dict(stage, stop_basis=pairs))
+    for entries in (pairs[::-1], [pairs[1], pairs[0]], [pairs[0], pairs[1], pairs[0]]):
+        refuse(package, dict(stage, stop_basis=entries))
+    action = [{"trigger": "operator_decision", "basis": "operator"}]
+    operator = _example(package, outcome="rolled_back", reason="operator_decision")
+    accept(package, dict(operator, stop_basis=action + [{"trigger": "sample_deadline", "basis": "log_export"}]))
+    for outcome, reason in (("held", "operator_decision"), ("passed", "checks_passed")):
+        quiet = _example(package, outcome=outcome, reason=reason)
+        accept(package, dict(quiet, stop_basis=[]))
+        for bad in (action, pairs):
+            refuse(package, dict(quiet, stop_basis=bad))
+
+
+def test_unattributed_incident_has_exactly_two_legal_shapes_and_never_passes(package):
+    gap = {"not_measured": "incident_not_attributed"}
+    stage = _example(package, outcome="held", reason="evidence_missing", percent=10)
+    values = stage["slis"]
+    values["privacy-incidents"] = dict.fromkeys(SIDES, gap)
+    accept(package, stage)
+    refuse(package, dict(stage, outcome="passed", reason="checks_passed"))
+    for name in values.keys() - {"privacy-incidents"}:
+        changed = deepcopy(stage)
+        changed["slis"][name] = dict.fromkeys(SIDES, gap)
+        refuse(package, changed)
+    for bad in (("0/1", gap), ("1/2", gap), (gap, "0/1"), (gap, "1/1"), (GAP["not_established"], gap),
+                (gap, GAP["not_established"])):
+        values["privacy-incidents"] = dict(zip(SIDES, bad, strict=True))
+        refuse(package, stage)
+    values["privacy-incidents"] = {"candidate": "2/1", "incumbent": gap}
+    refuse(package, stage)
+    back = _example(package, outcome="rolled_back", reason="stop_the_line")
+    back["slis"] = values
+    back["stop_basis"] = [{"trigger": "privacy_incident", "basis": "statement"}]
+    accept(package, back)
+    for invalid in ("0/1", "1/2", "3/2", GAP["not_established"]):
+        values["privacy-incidents"]["candidate"] = invalid
+        refuse(package, back)

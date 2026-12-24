@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts"
-ENTRY_POINTS = ("check_schema_window.py", "rollout_guard.py", "rollout_stage.py")
+ENTRY_POINTS = ("check_schema_window.py", "rollout_guard.py", "rollout_plan.py", "rollout_stage.py")
 MEMORY = "sqlite:///:memory:"
 
 
@@ -77,6 +77,7 @@ def _probe_cli(tmp_path, entry, database, test_database, expected):
     args = {
         "check_schema_window.py": ["fingerprint"],
         "rollout_guard.py": ["--help"],
+        "rollout_plan.py": ["--help"],
         "rollout_stage.py": ["--check-stage-order", "--service", "qcai-api", "--revision", "qcai-api-00001-new",
                              "--commit", "a"*40, "--digest", "sha256:" + "b"*64, "--environment", "development"],
     }[entry]

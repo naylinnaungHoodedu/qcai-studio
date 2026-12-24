@@ -186,7 +186,8 @@ def _phase12_override_keys():
 
 def test_phase12_event_fields_are_documented_in_spec_section_10():
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
-    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
+    from app.services.rollout.stop_events import STOP_EVENTS, STOP_EVENT_TYPE
+    from scripts.rollout_guard import CHART_EVENTS
 
     inherited = json.loads(INHERITED.read_bytes())
     registered_keys = SECURITY_EVENT_TYPES["config.override"]
@@ -203,7 +204,7 @@ def test_phase12_event_fields_are_documented_in_spec_section_10():
                               "for Phase 12; declare them in this module and name them in spec section 10, or rename them")
     assert "reason" in EVENTS["retrieval.decision"]
     section = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
-    consumed = {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    consumed = {*CHART_EVENTS, *STOP_EVENTS, STOP_EVENT_TYPE, "retrieval.decision"}
     missing = sorted(name for name in phase12_keys | PHASE12_EVENTS | consumed if f"`{name}`" not in section)
     assert not missing, f"spec section 10 does not name {missing}"
 
@@ -270,14 +271,16 @@ def test_phase12_documentation_guard_catches_an_undeclared_or_undocumented_phase
 # The chart and stop events the offline guard (scripts/rollout_guard.py) consumes, and retrieval.decision, which keeps its
 # reason field (spec section 13.3); spec section 10 names each.
 CONSUMED_EVENTS = ("citations.unresolved_on_read", "config.override", "ranking.alarm", "ranking.sustained_alarm",
-                   "retrieval.decision", "tutor.ledger.appended", "v3.x5_event")
+                   "retrieval.decision", "tutor.ledger.appended", "v3.x5_event", "startup", "gateway.stopped",
+                   "tutor.v1.run", "tutor.v1.legacy_guard_withheld")
 
 
 @pytest.mark.parametrize("name", CONSUMED_EVENTS)
 def test_phase12_section_10_must_name_each_consumed_event_and_the_decision_event(monkeypatch, name):
-    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
+    from app.services.rollout.stop_events import STOP_EVENTS, STOP_EVENT_TYPE
+    from scripts.rollout_guard import CHART_EVENTS
 
-    assert set(CONSUMED_EVENTS) == {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    assert set(CONSUMED_EVENTS) == {*CHART_EVENTS, *STOP_EVENTS, STOP_EVENT_TYPE, "retrieval.decision"}
     read_text = Path.read_text
 
     def unnamed(path, *args, **kwargs):
@@ -893,3 +896,101 @@ def test_phase12_removed_inherited_module_needs_one_removal_row(monkeypatch):
     monkeypatch.setitem(_inherited_test_changes.__globals__, "_module_source", lambda _: source)
     with pytest.raises(AssertionError, match="traced as removed but still exists"):
         _inherited_test_changes(contract_for(REMOVED))
+
+
+def test_decision_documents_keep_the_offline_and_live_boundaries():
+    spec = SPEC.read_text(encoding="utf-8")
+    runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("## Phase 12:", 1)[1]
+    rows = {r[0]: r for r in _table(spec, "| # | Item | Who | State |")}
+    assert rows["DI-426"][3] == "Open" and "frontend" in rows["DI-426"][1]
+    assert "tutor.v1.legacy_guard_withheld" in rows["DI-427"][1]
+    assert "PD-250..PD-267" in rows["DI-402"][1]
+    assert "DI-403" in rows["DI-400"][1] and "DI-400" in rows["DI-403"][1]
+    assert "PD-267" in {r[0] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
+    for text in (spec, runbook):
+        assert "rollout_plan.py --decide" in text and "promotion_authorized" in text
+        for field in ("incident_not_attributed", "stop_basis", "operator_statement", "supplied_slis",
+                      "main_ci", "--candidate-digest", "sample_deadline"):
+            assert field in text, field
+        assert "PD-251" in text and "DI-426" in text
+    assert "checkout whose default package matches the candidate" in runbook
+    phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
+    assert "`PLAN_ONLY` in `test_cloud_write_gate.py`" in phase8
+    assert "two registered stop signals" not in spec and "print no traffic plan in this slice" not in spec
+
+
+def test_runbook_record_table_covers_the_writer_and_every_permitted_basis():
+    from app.services.rollout.records import OPERATOR_SOURCES, STAGE_KEYS, STOP_SOURCES
+
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("## Phase 12:", 1)[1]
+    selection, = [line for line in book.splitlines() if line.startswith("3. Supply `export`")]
+    for term in ("every line of the API service", "`jsonPayload.versions` exists", "whole interval",
+                 "no other filter", "null commit", "`textPayload`", "`operator_statement`",
+                 "website", "no lines", "DI-426"):
+        assert term in selection, term
+    rows = _table(book, "| Field | Operator evidence |")
+    assert {name for key, _ in rows if not key.startswith("Each ")
+            for name in re.findall(r"`(\w+)`", key)} == STAGE_KEYS | {"cohort"}
+    basis, = [details for key, details in rows if key == "`stop_basis`"]
+    assert all(word in basis for word in ("every stage", "[]", "opening", "sorted", "once"))
+    assert any("incident_not_attributed" in note for field, note in rows if "`slis`" in field)
+    pairs = _table(book, "| Trigger | Basis | Record reason |")
+    expected = {(trigger, source, reason) for reason, allowed in STOP_SOURCES.items()
+                for trigger, source in allowed}
+    expected.update((trigger, source, "operator_decision") for trigger, source in OPERATOR_SOURCES)
+    assert len(pairs) == len(expected)
+    assert {tuple(cell.strip("`") for cell in row) for row in pairs} == expected
+    section = SPEC.read_text(encoding="utf-8").split("#### W12-06 stage records", 1)[1].split("\n## ", 1)[0]
+    assert "`stop_basis`" in section and "`incident_not_attributed`" in section
+
+
+def test_every_operator_stop_has_an_explicit_trigger_and_evidence_source():
+    from app.services.rollout.records import STOP_SOURCES
+
+    names = {
+        "delivered V1 hard failure": {"delivered_v1_hard_failure"},
+        "unresolvable citation": {"unresolvable_citation"},
+        "learner state in an evidential prompt": {"learner_state_in_prompt"},
+        "licensed text or secret in logs": {"licensed_text_in_logs", "secret_in_logs"},
+        "privacy incident": {"privacy_incident"},
+        "governance override": {"corpus_governance_override"},
+        "red main": {"red_main"},
+        "sustained CUSUM alarm (plan L2381-2383, a recommendation stricter than the paper)": {"sustained_cusum_alarm"},
+    }
+    text = (ROOT / "infra/monitoring/stop-the-line.md").read_text(encoding="utf-8")
+    header, = [line for line in text.splitlines() if line.startswith("| Trigger |")]
+    triggers = [row[0] for row in _table(text, header)]
+    assert len(triggers) == len(names) == 8 and set(triggers) == names.keys()
+    assert {trigger for label in triggers for trigger in names[label]} == {
+        trigger for trigger, _ in STOP_SOURCES["stop_the_line"]}
+
+
+def test_strategy_covers_current_stops_and_the_decision_evidence():
+    text = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
+    spec = SPEC.read_text(encoding="utf-8")
+    stops, = [s for s in text.splitlines() if s.startswith("| `apps/api/tests/test_phase12_canary_stops.py`")]
+    for word in ("citation", "governance", "V1", "learner state", "secret", "sustained", "chart", "startup"):
+        assert word in stops
+    for source in (text, spec):
+        row, = [s for s in source.splitlines() if s.startswith(("| `apps/api/tests/test_phase12_rollback_decision.py`",
+                                                               "`apps/api/tests/test_phase12_rollback_decision.py`"))]
+        for word in ("order of causes", "target", "seven-day clocks", "opening", "chart", "trial"):
+            assert word in row
+    phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
+    assert "under amendment (13), the two P2-12-D-44 version assertions" in phase8
+
+
+def test_review_history_records_both_decision_rounds_and_the_verified_head():
+    spec = SPEC.read_text(encoding="utf-8")
+    review = spec.split("## 18. Review history", 1)[1]
+    assert "Independent review is pending." not in review
+    for commit in ("0917d062", "6fbfda69", "60b9020c", "d3cb4acf", "12827f76", "aea96d31", "0293d64d", "0da63afa"):
+        assert f"`{commit}`" in review
+    for label, count in (("P1", 16), ("P1B", 6)):
+        for number in range(1, count+1):
+            assert f"{label}-{number:02d}" in review
+    evidence = spec.split("### 17.1 ", 1)[1].split("### 17.2 ", 1)[0]
+    for value in ("0da63afa", "51584348658", "8616", "7969", "8615", "402"):
+        assert value in evidence
+    assert "132 single faults" in spec.split("## 13. Tests", 1)[1].split("## 14. ", 1)[0]
+    assert "P2-12-D-58" in spec and "`unreadable`" in spec

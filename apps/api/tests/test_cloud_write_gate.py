@@ -43,7 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_ROOT = REPO_ROOT / "scripts"
 APP_PARENT = REPO_ROOT / "apps" / "api"
 
-PLAN_ONLY = ("rollback_by_digest.py", "monitoring_config.py", "synthetic_probe.py", "stage_assets.py")
+PLAN_ONLY = ("rollback_by_digest.py", "monitoring_config.py", "synthetic_probe.py", "stage_assets.py", "rollout_plan.py")
 RESTORE_DRILL = "restore_drill.py"
 PG_TOOLS = frozenset({"pg_dump", "pg_restore"})
 CLOUD_CLIS = frozenset({"gcloud", "gsutil"})

@@ -584,8 +584,33 @@ For the frontend substitute `qcai-frontend=https://qantumlearn.academy` and `qca
 | Each `health` | Keep `status` and `commit`. On the API include `tutor_submission_keys` (`uuidv7` or `replay-only`) and `claude_tutor` when reported. |
 | Each `ready` | Keep `status`, `commit`, `revision`, `config_package_sha256` and `corpus_version`. The API adds `config_package_version`, `asset_source`, `governance_enforced`, `source_assets` and `source_assets_approved`. The frontend adds `api_status` and uses `{"not_measured":"not_reported_by_service"}` for its two unavailable version fields. |
 | `cohort` | Only at the cohort step. Copy the result of the offline cohort check, including the fixture, disposition and eligibility reason. An ineligible cohort cannot pass. |
-| `window`, `answer_requests`, `timely_answer_requests`, `slis` | Before canary set each to `{"not_measured":"no_split"}`. For canary give UTC `since` inclusive and `until` exclusive, as whole seconds. Count all candidate answer requests and those strictly before day seven. For each shipped SLI id give `{"candidate":"N/D","incumbent":"N/D"}` for that same window, using the reporter's exact fractions. On promotion copy all four fields from the passed canary unless a measured production hold invalidated that soak as described below. |
+| `window`, `answer_requests`, `timely_answer_requests`, `slis` | Before canary set each to `{"not_measured":"no_split"}`. For canary give UTC `since` inclusive and `until` exclusive, as whole seconds. Count all candidate answer requests and those strictly before day seven. Only for the incident-record SLI, use `{"not_measured":"incident_not_attributed"}` on both sides for unresolved attribution, or on the incumbent alone beside a confirmed positive candidate incident count. For other measured pairs give `{"candidate":"N/D","incumbent":"N/D"}` for that same window, using the reporter's exact fractions. On promotion copy all four fields from the passed canary unless a measured production hold invalidated that soak as described below. |
 | `outcome`, `reason` | Use `passed` only with `checks_passed`. A `held` record retains the previous share, also allowing 10% while canary remains live. A `rolled_back` record must show 0% on the candidate. Use the measured cause in the order below. |
+| `stop_basis` | Required at every stage. Use `[]` when no stop reason applies, including the opening record. Otherwise supply a list of objects with `trigger` and `basis`, sorted by trigger then basis. Include each pair once. |
+
+Choose the evidence for the recorded reason only. A stop, chart alarm, failed smoke or measured deadline requires at least one corresponding pair. For a rollback recorded as `operator_decision`, include the operator pair only when the operator requested the return. Use the deadline pair when the record cannot represent the expired clock. A hold with that reason has an empty list.
+
+| Trigger | Basis | Record reason |
+|---|---|---|
+| `corpus_governance_override` | `log_export` | `stop_the_line` |
+| `corpus_governance_override` | `statement` | `stop_the_line` |
+| `delivered_v1_hard_failure` | `log_export` | `stop_the_line` |
+| `delivered_v1_hard_failure` | `statement` | `stop_the_line` |
+| `learner_state_in_prompt` | `log_export` | `stop_the_line` |
+| `learner_state_in_prompt` | `statement` | `stop_the_line` |
+| `licensed_text_in_logs` | `statement` | `stop_the_line` |
+| `privacy_incident` | `statement` | `stop_the_line` |
+| `red_main` | `result` | `stop_the_line` |
+| `secret_in_logs` | `log_export` | `stop_the_line` |
+| `secret_in_logs` | `statement` | `stop_the_line` |
+| `sustained_cusum_alarm` | `log_export` | `stop_the_line` |
+| `unresolvable_citation` | `log_export` | `stop_the_line` |
+| `unresolvable_citation` | `statement` | `stop_the_line` |
+| `cusum_alarm` | `log_export` | `cusum_alarm` |
+| `smoke_failed` | `result` | `smoke_failed` |
+| `sample_deadline` | `log_export` | `sample_deadline` |
+| `operator_decision` | `operator` | `operator_decision` |
+| `sample_deadline` | `log_export` | `operator_decision` |
 
 A failed or unreachable candidate must not erase a real hold or rollback. For a hold or rollback, mark each unreachable candidate endpoint independently with `{"not_measured":"unreachable"}`. Keep the other endpoint as measured, including the API paid mode. Keep `ok` for health and the observed readiness status (`ready`, `degraded` or API `building`). Record differing asset counts and a false governance flag as observed. Use `{"not_measured":"not_reported_by_service"}` for an absent measurement within a reported endpoint. Reported commits and revisions must match. The incumbent must be healthy, ready and on its own commit even when its asset counts differ. A candidate pass still requires matching counts and governance on. A public health environment must match the stage. If the observation export cannot establish the window, use `{"not_measured":"not_established"}` for it and both counts. Keep measured SLIs even without a window. An established rollback cause still decides. With a known window, use this marker for the two unavailable counts together, the map or individual unmeasured side values. A measured zero remains zero. Each release identity and provenance result and the incumbent's endpoint evidence remain mandatory.
 
@@ -606,3 +631,32 @@ python scripts/rollout_stage.py --check --repository "$TRUSTED_REPOSITORY" --rec
 Run `--check` on the proposed record branch before merging the PR. Correct a refusal there. Once merged, the history is append-only. Hosted test `test_phase12_stage_records.py::test_replay_real_committed_directory_and_synthetic_promotions` checks the committed directory.
 
 Exit 0 means the supplied stage records are consistent. The tree binds an ordinary version-4 record too, but this command does not compare its contents against deployment observations. The result never authorizes promotion. The check binds the packet to the tree, validates both proofs and service observations, replays the ordered stages and verifies the promoted soak. Only the trusted tree can detect a well-formed change that no other field or record contradicts. Examples include the backup id, SBOM run and digest, run URL, a tag, a creation time or the counts of a hold. Arrival times, independent incident signals and the truth of a tagged export require the operator's private evidence. Keep the original evidence for review. Use `--check-freeze` separately before any new canary or promotion.
+
+### Decide the current stage offline
+
+Use a reviewed checkout and independently obtained candidate identity, repository URL and Git tree for the deployment records. Keep the evidence packet outside the checkout. Run `python scripts/rollout_plan.py --decide STAGE` with `--service`, `--environment`, `--candidate-revision`, `--candidate-commit`, `--candidate-digest`, `--repository` and `--records-tree`. Pipe one UTF-8 JSON object to standard input. For a canary add `--since` and `--until` as UTC timestamps to whole seconds. For the API, supply `--incumbent-manifest FILE` with the incumbent's governed corpus manifest when available. Omitting it still gives a decision. If the rollback needs that manifest, its absence refuses the command with exit 4 and leaves the record null. Omit the option for the frontend. Use `--operator-rollback` for an independent operator decision.
+
+Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a safe plan or nothing to move,
+4 for rollback without a safe target and 5 for unreadable or oversized input or closed output.
+
+Inspect the entire result. A stage pass grants no permission to change traffic. On exit 3 an empty plan means the candidate serves zero traffic. On exit 4 follow the named refusal before considering the documented by-name procedure. On exit 5 obtain a readable packet and a writable output channel. If the packet exceeds 64 MiB, supply `{"not_measured":"not_supplied"}` for `export` and repeat. Missing evidence blocks a stage pass.
+
+#### Collect the packet
+
+1. Supply `record_files` with the exact text of every committed record and clearance. Obtain the trusted tree ID separately. Use the latest stage for this service, environment and candidate. Do not choose an incumbent by image alone. Two revisions can share one image.
+2. Take the live export again after every traffic change, directly before the decision. A zero observed at or before a positive-share record cannot confirm that traffic returned. Obtain the `live` service and revision exports and the tagged `health` and `ready` reports. Match the URL origin of both observations. Use the tag on the correct revision even when another revision has the same commit. Sum the shares across all traffic rows. A discrepancy prevents a pass. A serving third revision needs its own deployment record.
+3. Supply `export` from creation or earlier, `traffic_intervals` for a canary, `ranking_rows` and `x5_closures`. Take every line of the API service for which `jsonPayload.versions` exists over the whole interval, with no other filter. Include the candidate's API startup line. Keep a line with a null commit because it prevents a pass. Report any stop found in crash text (`textPayload`) through `operator_statement`. The website may emit no lines, and its logs cannot establish either revision, so a real website canary holds under DI-426. A confirmed stop before the review window still counts. Keep the original export. A partial export cannot prove a clean stage. Inspect each `counts.unreadable` in the service-level report. An incomplete measurement holds unless the objective is missed even with every unreadable observation treated as good. Independent stops still apply.
+4. Supply `main_ci` for the candidate and latest main run, `operator_statement` covering the export and bound to the incident index, and `supplied_slis` for the five outside measurements in the specification. Keep observed times within one hour for live traffic, export end, CI and statement. Resolve unfiled incidents. Preserve the `incident_not_attributed` gap for an incident with other or unknown attribution.
+5. Provide the stage's `smoke` report bound to the pinned set and release. With the tutor grounded, check the D-29 decision and daily cap. The Claude model stays outside re-commissioning, CUSUM and X6. Until the pinned smoke set and its report are available a pass is unavailable. The frontend lacks canary evidence under DI-426. Missing staging alone refuses no stage under PD-251.
+
+#### Interpret the decision and preserve evidence
+
+For the first shadow, establish zero candidate traffic and a consistent history. A pass with no earlier stage for the candidate emits a warning and no projected record. Prepare the first `shadow` stage file from the operator evidence table. Record `passed`, `checks_passed`, an empty `stop_basis`, the 0/100 shares, both release identities and observations, the candidate package and the `no_split` gaps. Use the stage writer and check the resulting history before continuing.
+
+Only the cohort decision accepts `--cohort-setting on --cohort-fixture opted-in` for an eligible development fixture. Setting off is the default. A declined or missing opt-in holds. Outside development the cohort stays held by H10 and D-27. Do not reuse a previous opt-in.
+
+At 10% first commit a held opening record with both sides measured. Use reason `evidence_missing` and `not_established` for the window, both counts and SLIs. Start the smoke after that record. Finish it at least one minute and at most seven days before the canary window starts. When moving the window, repeat its recorded start or start at or after its end. Check whether the smoke still qualifies. Fewer than 200 measured candidate requests by day seven of either the split or the review window trigger `sample_deadline`. A new window cannot reset the split clock. At zero or full share omit the window options and complete the smoke within the seven days ending at the export end.
+
+Read `cause` first, then inspect every entry in `causes`, `breached`, `warnings` and `problems`. A confirmed stop can outweigh missing evidence. A line outside the export interval prevents a pass even when the line is otherwise valid. Check the clock and request a consistent export. If the export ends after `--until`, the decision warns that later service levels have not been judged. The warning grants no further authority. Keep `promotion_authorized` false. No freeze blocks rollback. A plan can propose only 100% to the named incumbent. Before any separately approved change, verify that containment on the candidate also applies to the incumbent. For an API refusal verify equal paid-request modes, the incumbent's corpus version and the current withdrawals list. A mode that the candidate cannot report needs prior recorded evidence. Never substitute a different full release because it shares a digest.
+
+Write a record from a checkout whose default package matches the candidate. Use the proposed `record` fields including `stop_basis` with the two measured release identities, endpoint observations and provenance. Preserve both digests even on a side receiving zero traffic. Recheck the resulting record branch with `rollout_stage.py --check` and confirm the service's freeze count. If the record is null, investigate the reported reason. A valid rollback command may remain when the projected record is refused. Never invent a record or use a decision as evidence that traffic moved.
