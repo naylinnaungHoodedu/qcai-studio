@@ -923,6 +923,11 @@ def test_runbook_record_table_covers_the_writer_and_every_permitted_basis():
     from app.services.rollout.records import OPERATOR_SOURCES, STAGE_KEYS, STOP_SOURCES
 
     book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("## Phase 12:", 1)[1]
+    selection, = [line for line in book.splitlines() if line.startswith("3. Supply `export`")]
+    for term in ("every line of the API service", "`jsonPayload.versions` exists", "whole interval",
+                 "no other filter", "null commit", "`textPayload`", "`operator_statement`",
+                 "website", "no lines", "DI-426"):
+        assert term in selection, term
     rows = _table(book, "| Field | Operator evidence |")
     assert {name for key, _ in rows if not key.startswith("Each ")
             for name in re.findall(r"`(\w+)`", key)} == STAGE_KEYS | {"cohort"}
@@ -973,3 +978,19 @@ def test_strategy_covers_current_stops_and_the_decision_evidence():
             assert word in row
     phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
     assert "under amendment (13), the two P2-12-D-44 version assertions" in phase8
+
+
+def test_review_history_records_both_decision_rounds_and_the_verified_head():
+    spec = SPEC.read_text(encoding="utf-8")
+    review = spec.split("## 18. Review history", 1)[1]
+    assert "Independent review is pending." not in review
+    for commit in ("0917d062", "6fbfda69", "60b9020c", "d3cb4acf", "12827f76", "aea96d31", "0293d64d", "0da63afa"):
+        assert f"`{commit}`" in review
+    for label, count in (("P1", 16), ("P1B", 6)):
+        for number in range(1, count+1):
+            assert f"{label}-{number:02d}" in review
+    evidence = spec.split("### 17.1 ", 1)[1].split("### 17.2 ", 1)[0]
+    for value in ("0da63afa", "51584348658", "8616", "7969", "8615", "402"):
+        assert value in evidence
+    assert "132 single faults" in spec.split("## 13. Tests", 1)[1].split("## 14. ", 1)[0]
+    assert "P2-12-D-58" in spec and "`unreadable`" in spec
