@@ -8116,7 +8116,7 @@
       "test_a_row_written_during_the_export_is_not_in_it": "9ae87f1bf4b3839f5e79c963aa6130dcd70c58bd5b1c66e4217236c187e3cbee",
       "test_the_snapshot_starts_before_the_export_takes_its_time": "75d8f2b0e5e46f80fc7d9c66b6943a6232c6d7aae51b8e1c42039370556fb723",
       "test_the_session_refuses_a_write_and_leaves_the_connection_as_it_was": "08f4ee4e910ba51283a63d78c903854649414ee79abb31d519ef864e8cd08eed",
-      "test_each_statement_of_an_export_only_reads": "50c2e234a9aad69daf841a5c5756340e44cd3a0ccbe7e74040609a05ab417b70",
+      "test_each_statement_of_an_export_only_reads": "9ba0113a9435972eee997869b9168d0e13359bd41c3c47dff8c49df4a1251e66",
       "PostgresStub": "5c33ce6604437337ce5a32c6301d7c233ce9c53479c835df8812855aa2900819",
       "test_postgresql_is_asked_for_one_read_only_snapshot_before_any_row_is_read": "e1bbd4718dc42d83cbf7009a3e17fe4a93260b0ca78e8bbcc627f5ec674e6562",
       "test_a_postgresql_server_that_does_not_confirm_the_snapshot_is_refused": "20e07ba7dc5e4f4271610a758223c3721d0b38a5021aed2910f18a4886d86bdf",
@@ -8140,7 +8140,13 @@
       "test_a_part_that_a_broken_standard_output_keeps_is_named_in_the_docstrings": "1f4ab9734d145b4fa963a7fcdeef30ff543ed61b8b6fee7b526a764e725d9e4f",
       "test_a_stored_time_of_any_zone_is_written_in_utc": "2d0f2bb6820fe12dd3833bb7a1f26444ddc043b31a4ab65e83825c84f571c9a7",
       "test_the_new_file_is_for_its_owner_and_an_existing_one_stops_before_the_database": "6d6897fdcfe59a860f129baeda75af95581910ca7bd4ecadc95afa2fbd5622de",
-      "replaced": "e0c05f93e25222d7e0cc681ed98953879e9192aee91cf4e01ee6ad0b5ad83f5d"
+      "replaced": "e0c05f93e25222d7e0cc681ed98953879e9192aee91cf4e01ee6ad0b5ad83f5d",
+      "test_a_pooled_connection_keeps_the_restriction_that_it_had": "ce8f4fe0b4b454a9c5f02464c9bbf74f1ea7cb73044ba2c4adab7cd6963ff9c6",
+      "test_a_connection_that_cannot_be_put_back_leaves_the_pool": "857f5e42baafc907c3cfca35f50dd952c5345a9ebbf4a17ca0e09df2d8463278",
+      "test_a_file_address_is_refused_before_it_can_create_a_database": "9c4729dbcedcfebd8ce020d4c8f6c816e954acc5eeb29c338204cef918ca5070",
+      "Stream": "321428c43f3d27687963e14d15e236a758665fb0deb6ad249068bcf455de279d",
+      "test_a_stream_that_takes_a_part_gets_the_rest": "a67334caa9c73de1bb4f59f081af55a9855f727a34831239fc2fd1475793b44b",
+      "test_a_stream_that_takes_nothing_is_a_failed_output": "7a27f52beab22505eee6610c24cd7bf812a069e0792996ac4dd8cc603d19bbc1"
     }
   },
   "removed_on_main": [],

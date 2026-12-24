@@ -21,7 +21,7 @@ evidential_cache_entries.value. Run the citation migration first: it decides whi
 The database is read in one read-only transaction with one snapshot (scripts/read_only_export.py).
 Exit codes: 0 the whole object was written; 1 the database was read and cannot give the export (export_too_large,
 stored_value_refused); 2 wrong arguments, or nothing could be judged (database_not_named, other_environment,
-settings_refused, database_not_found, database_not_read_only, database_failed, output_exists, output_not_allowed,
+settings_refused, database_not_found, database_uri_refused, database_not_read_only, database_failed, output_exists, output_not_allowed,
 output_failed, failed). A refusal prints its code on standard error and nothing on standard output, except
 output_failed, which can leave a part of the object there: use the exit code or --output.
 """

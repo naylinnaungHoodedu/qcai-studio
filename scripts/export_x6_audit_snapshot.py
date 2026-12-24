@@ -33,7 +33,7 @@ The database is read in one read-only transaction with one snapshot (scripts/rea
 Exit codes: 0 the whole object was written; 1 the database was read and cannot give the snapshot (export_too_large,
 stored_value_refused, quarter_not_over, ledger_empty, ledger_not_walkable, draw_not_known, x6_without_a_review,
 reviewer_without_a_key, review_rounds_disagree); 2 wrong arguments, or nothing could be judged (governance_off,
-reviewers_unreadable, database_not_named, other_environment, settings_refused, database_not_found,
+reviewers_unreadable, database_not_named, other_environment, settings_refused, database_not_found, database_uri_refused,
 database_not_read_only, database_failed, output_exists, output_not_allowed, output_failed, failed). A refusal prints its
 code on standard error and nothing on standard output, except output_failed, which can leave a part of the object there:
 use the exit code or --output.

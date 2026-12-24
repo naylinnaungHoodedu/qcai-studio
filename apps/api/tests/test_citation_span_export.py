@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 from datetime import UTC, datetime, timedelta, timezone
 import io
 import json
@@ -15,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import types
+from typing import Any
 
 import pytest
 from sqlalchemy import create_engine, event, insert, select, text
@@ -314,9 +316,43 @@ def test_each_statement_of_an_export_only_reads(filled, which):
             assert audit.main(["--environment", "development", "--quarter", "2027-Q1"], engine=engine, stdout=io.BytesIO()) == 0
     finally:
         event.remove(engine, "before_cursor_execute", listener)
-    assert seen[:2] == ["PRAGMA query_only=ON", "BEGIN"] and seen[-1] == "PRAGMA query_only=OFF" and len(seen) > 6
-    rest = [statement for statement in seen[2:-1] if statement != "PRAGMA query_only"]
+    assert seen[:3] == ["PRAGMA query_only", "PRAGMA query_only=ON", "BEGIN"] and seen[-1] == "PRAGMA query_only=0" and len(seen) > 7
+    rest = [statement for statement in seen[3:-1] if statement != "PRAGMA query_only"]
     assert all(statement.startswith("SELECT ") and "FOR UPDATE" not in statement for statement in rest), rest
+
+
+@pytest.mark.parametrize("before", [0, 1])
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_pooled_connection_keeps_the_restriction_that_it_had(database, before, fails):
+    engine = database[1]
+    with engine.connect() as connection:
+        connection.exec_driver_sql(f"PRAGMA query_only={before}")
+    try:
+        with pytest.raises(LookupError) if fails else contextlib.nullcontext():
+            with shared.read_only_session(engine) as db:
+                assert db.scalar(text("PRAGMA query_only")) == 1
+                if fails:
+                    raise LookupError
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA query_only").scalar() == before
+    finally:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA query_only=0")
+
+
+def test_a_connection_that_cannot_be_put_back_leaves_the_pool(file_engine):
+    dropped = []
+    event.listen(file_engine, "invalidate", lambda *given: dropped.append(1))
+
+    @event.listens_for(file_engine, "before_cursor_execute")
+    def fail(conn, cursor, statement, *rest):
+        if statement == "PRAGMA query_only=0":
+            raise RuntimeError("marker")
+
+    with pytest.raises(RuntimeError):
+        with shared.read_only_session(file_engine):
+            pass
+    assert dropped == [1]
 
 
 class PostgresStub:
@@ -368,6 +404,18 @@ def test_postgresql_itself_refuses_a_write_in_the_export_s_session():
             assert db.execute(select(QAInteraction.id).limit(1)).all() is not None
             add_answer(db, [])
     assert export(suite_engine)[0] == 0
+
+
+@pytest.mark.parametrize("scheme", ["file", "FILE"])
+def test_a_file_address_is_refused_before_it_can_create_a_database(capsys, tmp_path, scheme):
+    path = tmp_path / "marker-absent.db"
+    engine = create_engine(f"sqlite+pysqlite:///{scheme}:{path.as_posix()}?uri=true")
+    try:
+        assert export(engine) == (2, b"")
+        assert capsys.readouterr().err == f"refused: database_uri_refused: {command.REFUSALS['database_uri_refused'][1]}\n"
+    finally:
+        engine.dispose()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_another_database_and_a_failing_one_are_refused(database, capsys, tmp_path):
@@ -588,6 +636,32 @@ def test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_
         assert export(object(), "--output", str(path)) == (2, b""), path
         assert capsys.readouterr().err.startswith("refused: output_not_allowed: ")
         assert not path.exists()
+
+
+class Stream(io.RawIOBase):
+    """A raw stream that takes at most `most` bytes of a block, or answers `says`."""
+
+    def __init__(self, most: int, says: Any = "count") -> None:
+        self.most, self.says, self.held, self.calls = most, says, b"", 0
+
+    def write(self, block) -> Any:
+        self.calls += 1
+        assert self.calls < 1000, "the export writes without an end"
+        self.held += bytes(block[:self.most])
+        return min(self.most, len(block)) if self.says == "count" else self.says
+
+
+def test_a_stream_that_takes_a_part_gets_the_rest(filled):
+    whole, stream = export(filled[1])[1], Stream(7)
+    assert command.main(["--environment", "development"], engine=filled[1], stdout=stream) == 0
+    assert stream.held == whole and stream.calls == -(-len(whole) // 7) and json.loads(stream.held)
+
+
+@pytest.mark.parametrize("says", [None, 0, -1, True, 10**9])
+def test_a_stream_that_takes_nothing_is_a_failed_output(filled, capsys, says):
+    stream = Stream(0, says)
+    assert command.main(["--environment", "development"], engine=filled[1], stdout=stream) == 2
+    assert stream.calls == 1 and capsys.readouterr().err.startswith("refused: output_failed: ")
 
 
 def test_a_write_that_fails_leaves_no_file(filled, tmp_path, monkeypatch, capsys):

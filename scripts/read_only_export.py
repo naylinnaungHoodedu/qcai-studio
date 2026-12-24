@@ -54,6 +54,7 @@ COMMON_REFUSALS: dict[str, tuple[int, str]] = {
     "other_environment": (EXIT_USAGE, "--environment differs from the ENVIRONMENT of this process"),
     "settings_refused": (EXIT_USAGE, "the application's settings do not load"),
     "database_not_found": (EXIT_USAGE, "the SQLite file does not exist; it is not created"),
+    "database_uri_refused": (EXIT_USAGE, "name a SQLite file by its path, not by a file: address, which can create it"),
     "database_not_read_only": (EXIT_USAGE, "the database does not confirm one read-only snapshot"),
     "database_failed": (EXIT_USAGE, "the database cannot be reached or read"),
     "output_exists": (EXIT_USAGE, "the output file exists; it is not overwritten"),
@@ -132,7 +133,9 @@ def read_only_session(engine: Any) -> Iterator[Any]:
     dialect = engine.dialect.name
     if dialect == "sqlite":
         name = engine.url.database
-        if name and name != ":memory:" and not name.startswith("file:") and not Path(name).is_file():
+        if name and name.lower().startswith("file:"):
+            raise Refused("database_uri_refused")
+        if name and name != ":memory:" and not Path(name).is_file():
             raise Refused("database_not_found")
     elif dialect != "postgresql":
         raise Refused("database_not_read_only")
@@ -140,8 +143,10 @@ def read_only_session(engine: Any) -> Iterator[Any]:
         connection = engine.connect()
     except Exception as exc:  # noqa: BLE001 - the Cloud SQL connector raises errors of its own; their text can name an account
         raise Refused("database_failed") from exc
+    restricted = None
     try:
         if dialect == "sqlite":
+            restricted = connection.exec_driver_sql("PRAGMA query_only").scalar()
             connection.exec_driver_sql("PRAGMA query_only=ON")
             connection.exec_driver_sql("BEGIN")
             confirmed = connection.exec_driver_sql("PRAGMA query_only").scalar() == 1
@@ -161,9 +166,13 @@ def read_only_session(engine: Any) -> Iterator[Any]:
     finally:
         try:
             connection.rollback()
-            if dialect == "sqlite":
-                connection.exec_driver_sql("PRAGMA query_only=OFF")
+            if restricted is not None:
+                # As the pool gave it: a connection that its owner had restricted stays so.
+                connection.exec_driver_sql(f"PRAGMA query_only={int(restricted)}")
                 connection.rollback()
+        except BaseException:
+            connection.invalidate()  # its state is unknown, so it does not go back to the pool
+            raise
         finally:
             connection.close()
 
@@ -259,13 +268,23 @@ def check_output(path: Path | None) -> None:
         raise Refused("output_not_allowed") from exc
 
 
+def _write_all(target: IO[bytes], block: bytes) -> None:
+    """A raw stream may take a part of a block, or nothing (None), without an error."""
+    rest = memoryview(block)
+    while rest:
+        taken = target.write(rest)
+        if type(taken) is not int or not 0 < taken <= len(rest):
+            raise OSError("the stream did not take the block")
+        rest = rest[taken:]
+
+
 def deliver(source: IO[bytes], path: Path | None, stdout: IO[bytes] | None) -> None:
     if path is None:
         if stdout is None:
             raise Refused("output_failed")
         try:
             for block in _blocks(source):
-                stdout.write(block)
+                _write_all(stdout, block)
             stdout.flush()
         except (OSError, ValueError) as exc:
             raise Refused("output_failed") from exc
@@ -279,7 +298,7 @@ def deliver(source: IO[bytes], path: Path | None, stdout: IO[bytes] | None) -> N
     try:
         with os.fdopen(handle, "wb") as file:
             for block in _blocks(source):
-                file.write(block)
+                _write_all(file, block)
             file.flush()
             os.fsync(file.fileno())
     except BaseException as exc:
