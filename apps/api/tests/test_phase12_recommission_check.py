@@ -503,3 +503,224 @@ def test_offline_check_has_no_cloud_word_or_process_import_even_transitively():
     assert not any(name in source for name in ("gcloud", "gsutil", "importlib", "from scripts.", "import scripts."))
     assert not guard.imported_process_uses(path.name, source, path=path)
     assert guard.imported_process_uses(path.name, source + "\nimport run_golden_set\n", path=path)
+
+
+def _observe_change(factory, old, candidate):
+    from decimal import Decimal
+    from sqlalchemy import select
+    from app.db_models import V3Draw
+    from app.services.ranking.selection import ensure_models, live_rating
+    from app.services.ranking.state import params_of
+    from app.services.v3.scan import open_windows, run_scan
+    from ranking_fakes import FIXED_NOW, commission_candidate, commission_static, ranking_settings, scan, stored_state
+    from v3_fakes import append_all, synthetic_deliveries
+
+    settings = ranking_settings(_env_file=None)
+    commission_static(factory, settings=settings, package=old)
+    commission_candidate(factory, checks.DELTA, settings=settings, package=old, clean=200)
+    before = stored_state(factory)["models"][checks.DELTA]["prior"]
+    scan(factory, settings=settings, package=candidate)
+    changed = stored_state(factory)
+    current = changed["models"][checks.DELTA]
+    assert current["capped"]
+    for factor in ("alpha", "beta"):
+        assert Decimal(current["prior"][factor]) == Decimal(before[factor]) * Decimal("0.3")
+    context = "unscoped|explanation|2"
+    params = params_of(changed)
+    ensure_models(changed, params, context)
+    assert live_rating(changed, params, context, checks.DELTA) == "C"
+    with factory() as db:
+        assert any(remaining > 0 for _, remaining in open_windows(db))
+    append_all(factory, synthetic_deliveries(1))
+    run_scan(settings=settings, package=candidate, session_factory=factory, now=FIXED_NOW)
+    with factory() as db:
+        draw = db.execute(select(V3Draw)).scalars().one()
+        assert (draw.rate_numerator, draw.rate_denominator, draw.x5_active) == (1, 5, True)
+
+
+def _fifty(monkeypatch, path, run):
+    """Extend only the in-memory fixture. No extra real queries or shipped golden items exist."""
+    for index in range(40, 50):
+        run["outcomes"].append(dict(run["outcomes"][0], id=f"synthetic-{index}"))
+    run["pins"]["golden_set"]["items"] = 50
+    monkeypatch.setattr(ladder, "_committed_golden", lambda: deepcopy(run))
+    path.write_text(json.dumps(run), encoding="utf-8")
+
+
+def test_ac_12_4_a_simulated_model_version_change_blocks_promotion_of_every_stage_until_the_recommission_passes(
+        tmp_path, monkeypatch, capsys):
+    from app.services.ranking.replay import load_log
+    from app.services.ranking.scan import append_inputs
+    from ranking_fakes import FIXED_NOW, ranking_settings
+    from v2_fakes import fresh_gateway
+    from v3_fakes import fresh_v3_sessions
+    import test_phase12_ladder_plan as plans
+
+    candidate = checks._size(evidence._package(), 50)
+    old = checks._release(candidate, "internal")[2]["package_for_major"](10)
+    version = gate.identities(candidate, "development")[checks.DELTA].version
+    with fresh_v3_sessions() as (factory, _):
+        _observe_change(factory, old, candidate)
+        with factory() as db:
+            capped = load_log(db)
+            payload = dict(adapter_id=checks.DELTA, version=version, clean=50, failed=0,
+                           generated=50, run_sha256="6"*64)
+            append_inputs(db, [("recommission_pass", payload)], package=candidate, now=FIXED_NOW,
+                          settings=ranking_settings(_env_file=None), gateway=fresh_gateway())
+            db.commit()
+        with factory() as db:
+            clear = load_log(db)
+
+    for stage in checks.STAGES:
+        with monkeypatch.context() as patch:
+            data, scope, _, args, path, run = _setup(patch, tmp_path, stage, model=True, package=candidate)
+            _fifty(patch, path, run)
+            ranking = tmp_path / "log.json"
+            args += ["--ranking-log", str(ranking)]
+            patch.setattr(ladder, "_rollback_observation", lambda _: ("corpus-"+"e"*16, False))
+            for expected, (events, state) in ((1, capped), (0, clear)):
+                log = dict(report="qcai-ranking-log", format_version=1, environment="development",
+                           exported_utc=scope["now"].strftime("%Y-%m-%dT%H:%M:%SZ"), events=events, stored_state=state)
+                ranking.write_text(json.dumps(log), encoding="utf-8")
+                code, value = _command(patch, capsys, args, data, now=scope["now"])
+                report = data["recommission"] = value["recommission"]
+                assert report["capped_models"] == expected and code == expected, value["problems"]
+                if not expected:
+                    complete = report["models"][0]
+                    assert complete["generated"] == 50 and complete["run_sha256"] == "6"*64
+                rc, verdict = plans._command(patch, capsys, plans._args(scope, stage), data,
+                                             now=scope["now"], manifest=True)
+                assert rc == expected, verdict["problems"]
+                if expected:
+                    assert "refused: recommission: failed: capped_models" in verdict["problems"]
+                    assert not verdict["plan"] and not verdict["record"]
+                else:
+                    assert verdict["decision"] == "admitted"
+                    report["capped_models"] = 1
+                    rc, denied = plans._command(patch, capsys, plans._args(scope, stage), data,
+                                                now=scope["now"], manifest=True)
+                    assert rc == 1 and "refused: recommission: failed: capped_models" in denied["problems"]
+
+
+@pytest.mark.parametrize("change", ["package", "model", "corpus", "gate"])
+def test_decide_and_rollback_never_read_or_require_external_recommission_evidence(
+        tmp_path, monkeypatch, capsys, change):
+    from app.services.rollout import admission, results
+    from test_phase12_rollback_freeze import _pin
+    from test_phase12_rollback_plan import _bound_api, _plan_args, _expected_command
+    import test_phase12_rollback_decision as cases
+
+    data, scope, manifest = _bound_api(tmp_path)
+    current = evidence._package()
+    previous = replace(current, package_version="10.0.0", sha256="7"*64)
+    if change == "model":
+        previous = checks._member(previous, model_version="previous")
+    monkeypatch.setattr(ladder, "_package", {10: previous, 11: current}.get)
+    for name, text in data["record_files"].items():
+        record = json.loads(text)
+        for service in record["services"]:
+            if "stage" not in service:
+                continue
+            for target in (service, *[service["stage"][side] for side in ("candidate", "incumbent")]):
+                ready = target.get("ready", {})
+                if ready.get("revision") == evidence.OLD[0] and change in ("package", "model"):
+                    ready.update(config_package_sha256=previous.sha256, config_package_version=previous.package_version)
+                if ready.get("revision") == evidence.NEW[0] and change == "corpus":
+                    ready.update(corpus_version="corpus-"+"2"*16)
+        data["record_files"][name] = json.dumps(record)
+    scope["records_tree"] = _pin(data["record_files"])
+    if change == "corpus":
+        data["ready"]["body"]["corpus_version"] = "corpus-"+"2"*16
+    if change == "gate":
+        data["ready"]["body"].update(retrieval_gate="p1-floor", threshold_version="replacement")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("the path back consulted a forward gate")
+
+    for module, name in ((gate, "bind"), (admission, "measure_pair"), (results, "read_recommission"),
+                         (ladder, "recommission_files"), (ladder, "_committed_golden")):
+        monkeypatch.setattr(module, name, forbidden)
+    monkeypatch.setattr(ladder, "_now", lambda: scope["now"])
+    monkeypatch.setattr(ladder, "_index", lambda: cases.INDEX)
+    monkeypatch.setattr(ladder, "_question_set", lambda: cases.QUESTIONS)
+    monkeypatch.chdir(tmp_path)
+
+    def decide(packet, operator):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(packet)))
+        rc = ladder.main(_plan_args(scope, manifest) + (["--operator-rollback"] if operator else []))
+        raw = capsys.readouterr()
+        assert not raw.err
+        return rc, raw.out.encode()
+
+    before = [decide(data, flag) for flag in (False, True)]
+    (tmp_path / "recommission.json").write_text('{"bad":"private-marker"}', encoding="utf-8")
+    assert [decide(data, flag) for flag in (False, True)] == before
+    code, rendering = before[1]
+    result = json.loads(rendering)
+    assert code == 3 and result["plan"] == [_expected_command(cases.API, evidence.OLD[0])]
+    code, extra = decide(data | dict(recommission={"bad": "private-marker"}), False)
+    assert code == 1 and "refused: packet: unexpected field" in json.loads(extra)["problems"]
+
+
+def test_five_thousand_seeded_reports_agree_with_the_admission_reader(monkeypatch, tmp_path):
+    """Vary evidence before the builder runs. Only replace file reads and the fixed synthetic package lookup."""
+    import random
+    from scripts import recommission_check as cli
+
+    rng = random.Random(125016)
+    candidate = checks._size(evidence._package(), 50)
+    monkeypatch.setattr(evidence, "_package", lambda: candidate)
+    data, scope, options, argv, path, run = _setup(monkeypatch, tmp_path, model=True, package=candidate)
+    _fifty(monkeypatch, path, run)
+    cli_args = cli._arguments(argv + ["--ranking-log", str(tmp_path/"log.json"),
+                                     "--refresh-record", str(tmp_path/"refresh.json")])
+    old = options["package_for_major"](10)
+    changed = old
+    unchanged = replace(candidate, package_version=old.package_version, sha256=old.sha256)
+    inputs = _inputs(old)
+    version = gate.identities(candidate, "development")[checks.DELTA].version
+    change = ("model_change", dict(adapter_id=checks.DELTA, from_version="previous",
+                                   to_version=version, source="registry"))
+    passed = ("recommission_pass", dict(adapter_id=checks.DELTA, version=version, generated=50,
+                                       clean=50, failed=0, run_sha256="3"*64))
+    logs = [_history([*inputs, change, passed]), _history([*inputs, change]),
+            _history([*inputs, change, passed, ("recommission_fail", passed[1])]), None]
+    base_files = options["files"]
+    changed_files = replace(base_files, candidate=(base_files.candidate[0], "7"*64))
+    refresh = {"report": "qcai-corpus-refresh", "format_version": 1, "environment": "development",
+               "from": dict(zip(("corpus_version", "manifest_sha256"), changed_files.incumbent)),
+               "to": dict(zip(("corpus_version", "manifest_sha256"), changed_files.candidate)),
+               "state": "valid", "problems": []}
+    runs = [run, run | {"commit": "5"*40}, run | {"inputs": {}}, None]
+    bad_ci = deepcopy(data["main_ci"])
+    bad_ci["candidate_run"]["conclusion"] = "failure"
+    valid_ci = data["main_ci"]
+    packages = {11: candidate, 10: old}
+    monkeypatch.setattr(ladder, "_package", packages.get)
+    monkeypatch.setattr(ladder, "_read_packet", lambda: data)
+    supplied = {}
+    monkeypatch.setattr(cli, "_input", lambda name, package: supplied.get(name))
+    totals = {0: 0, 1: 0}
+    for _ in range(5000):
+        packages[10] = rng.choice([changed, unchanged])
+        options["files"] = rng.choice([changed_files, base_files])
+        ready = data["ready"]["body"]
+        ranking = rng.choice(["shadow", "shadow", "off", "on"])
+        ready.update(ranking_mode=ranking, ranking_setting=ranking, model_gateway=rng.choice(["off", "shadow", "on"]),
+                     retrieval_gate=rng.choice(["bm25f-v1", "bm25f-v1", "p1-floor"]),
+                     threshold_version=rng.choice(["next", evidence.BINDING[-1]]))
+        data["health"]["body"]["claude_tutor"] = rng.choice(["off", "grounded"])
+        data["main_ci"] = rng.choice([valid_ci, valid_ci, bad_ci])
+        supplied[cli_args.golden_run] = rng.choice(runs)
+        supplied[cli_args.ranking_log] = rng.choice(logs)
+        supplied[cli_args.refresh_record] = rng.choice([refresh, None])
+        code, value = cli._report(cli_args, scope["now"])
+        totals[code] += 1
+        assert value["recommission"] is not None
+        submitted = data | {"recommission": json.loads(json.dumps(value["recommission"]))}
+        answer = evidence._admit(submitted, scope, files=options["files"], package_for_major=packages.get)
+        assert ("recommission" in answer.failed_conditions) == bool(code)
+        refusals = [p for p in answer.problems if p.startswith("refused: recommission:")]
+        assert all(p in value["problems"] for p in refusals)
+        assert (gate.TUTOR_WARNING in value["warnings"]) == (gate.TUTOR_WARNING in answer.warnings)
+    assert sum(totals.values()) == 5000 and min(totals.values()) > 10

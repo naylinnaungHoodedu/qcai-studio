@@ -9002,7 +9002,12 @@
       "test_unusable_ranking_inputs_never_conceal_an_unmet_model_or_gate": "58294010e5c31c0e78532f3ecca3d490562a55e9d5805ab4e2255e1dea2d481e",
       "test_a_later_result_for_another_version_is_not_this_versions_latest_verdict": "de6ef17bbb24115b33009deee3a3e3a46c03bf0d041691f52c5d6365bc0f5f3f",
       "test_standalone_plan_and_report_accept_a_real_utf8_pipe": "5555e3b13d20c31a61c4d7aa106b97047fc001ab42a5e820f6b6c02ee3d4a8c0",
-      "test_offline_check_has_no_cloud_word_or_process_import_even_transitively": "114ae10ca1ce64f42564e69a56a62e02089d3178e2a1cb2a719d1840deb02a6f"
+      "test_offline_check_has_no_cloud_word_or_process_import_even_transitively": "114ae10ca1ce64f42564e69a56a62e02089d3178e2a1cb2a719d1840deb02a6f",
+      "_observe_change": "1daddf6daff7016b5b1967fddf7308b5a59ffcb78a625dc1980c04e8ef41ec3e",
+      "_fifty": "2f5253e740fea7cb9b764b3e788c498d44988a05c32082cd8eedbdb4f2b4d1c5",
+      "test_ac_12_4_a_simulated_model_version_change_blocks_promotion_of_every_stage_until_the_recommission_passes": "94806129f465f233a8065d4065fc807f9ab3b3ad13a33ef5e0f495809906d342",
+      "test_decide_and_rollback_never_read_or_require_external_recommission_evidence": "5f10aaafd3023137861445632df6d2b5d69d0b44e23563dc3dc04611b4beea1a",
+      "test_five_thousand_seeded_reports_agree_with_the_admission_reader": "fcaf3a41fec790e56cb9ddd9d41ca18991aaa163b74199a4fadbe16f0f5d81dd"
     }
   },
   "removed_on_main": [],
