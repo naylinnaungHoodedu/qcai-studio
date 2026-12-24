@@ -8480,7 +8480,10 @@
       "test_private_provenance_and_invalid_packet_keys_are_never_in_a_diagnostic": "7b319772791d54f6c5094ffc040c6ecc79cc9c7aab6df3c7414dd3f9bb25fe83",
       "test_the_second_record_of_a_consumed_step_cannot_be_admitted_again": "c084cc087b47d9dc9bf827ecd56188a1f9e113fc571d5637e78ef1a3c7a7960c",
       "test_canary_cannot_admit_a_revision_after_the_split_has_already_started": "72cbf87179449a990f290c34973932f70f5ede993da6efc5b61c9753f772824a",
-      "test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_split": "53b0a48b0f0c0c441b8a4b52d1c0f41460bade6348fd39adc03bdd31125abd30"
+      "test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_split": "53b0a48b0f0c0c441b8a4b52d1c0f41460bade6348fd39adc03bdd31125abd30",
+      "test_tier_c_takes_the_six_unmodified_cli_step_reports": "cd99d0645acac937fad4144a862f488485b299f61bc5d9bfc22e63948054881c",
+      "test_tier_c_accepts_either_utc_suffix_only_for_drill_times": "97843e65e4c69b829d169fa7e27cc2b5add8170762bdb647590aef3581ab5bce",
+      "test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing": "aa29323f36aad9cab0e135b2d48e4286d207ff1ea14805c07768fed1719cd31f"
     },
     "test_phase12_ladder_plan.py": {
       "STEPS": "2c02ae3843bf73e4ea60353c1314a3b788f79b9f01d8811d8b1e56634afeb050",

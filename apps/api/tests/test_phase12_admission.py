@@ -987,3 +987,70 @@ def test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_
     data["live"]["incumbent_export"] = {"not_measured": "absent"}
     answer = _admit(data, scope)
     assert answer.record is None and "refused: live: failed: incumbent_export" in answer.problems
+
+
+def test_tier_c_takes_the_six_unmodified_cli_step_reports(tmp_path, monkeypatch):
+    import json
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from test_restore_drill import RD, _tier_c_report
+
+    url = "sqlite:///" + (tmp_path / "drill.db").as_posix()
+    monkeypatch.setattr(RD, "_AMBIENT_URL", url)
+    engine = create_engine(url)
+    try:
+        RD.build_source(engine)
+        RD.seed_synthetic_rows(sessionmaker(bind=engine), now=NOW)
+    finally:
+        engine.dispose()
+
+    report = _tier_c_report()
+    for step, mode in (("source", "counts"), ("target", "counts"), ("backup_target", "counts"),
+                       ("compare", "compare"), ("verify", "verify"), ("backup_verify", "verify")):
+        path = tmp_path / (step + ".json")
+        files = [str(tmp_path / name) for name in ("source.json", "target.json")] if mode == "compare" else []
+        assert RD.main([mode, *files, "--report", str(path)]) == 0
+        report[step] = json.loads(path.read_text(encoding="utf-8"))
+        assert report[step]["report"] == "restore-drill-" + mode
+    head, = report["target"]["alembic_revision"]
+    assert RD.report_problems(report) == []
+    assert _drill(report, head=head).state == "passed"
+    for step in ("source", "target", "backup_target", "compare", "verify", "backup_verify"):
+        for extra in ({"report": None}, {"report": "wrong"}, {"unexpected": 1}):
+            bad = report | {step: report[step] | extra}
+            assert _drill(bad, head=head).state == "malformed", (step, extra)
+    for name in ("source_tables", "target_tables"):
+        expected = report["compare"][name]
+        for wrong in (expected + 1, float(expected), True):
+            assert _drill(report | {"compare": report["compare"] | {name: wrong}}, head=head).state == "malformed"
+
+
+@pytest.mark.parametrize("key", ["started_utc", "restore_started_utc", "verified_utc", "finished_utc"])
+def test_tier_c_accepts_either_utc_suffix_only_for_drill_times(key):
+    from test_restore_drill import RD, _tier_c_report
+
+    report = _tier_c_report()
+    prefix = report[key].removesuffix("Z")
+    report[key] = prefix + "+00:00"
+    assert RD.report_problems(report) == []
+    assert _drill(report).state == "passed"
+    for suffix in ("+01:00", "-00:00", "", "Z+00:00"):
+        assert _drill(report | {key: prefix + suffix}).state == "malformed"
+    assert _read(_recommission() | {"checked_utc": _ago(5).replace("Z", "+00:00")}).state == "malformed"
+
+
+@pytest.mark.parametrize("part", ["compare", "verify", "backup_verify"])
+def test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing(part):
+    from test_restore_drill import RD, _counts, _failed_compare, _ranking, _tier_c_report
+
+    report = _tier_c_report()
+    if part == "compare":
+        report.update(target=_counts(security_events=3, rate_limit_counters=4), compare=_failed_compare())
+    else:
+        report[part].update(ok=False, ranking=_ranking(False))
+    assert RD.report_problems(report)
+    assert _drill(report).state == "malformed"
+    report["ok"] = False
+    assert RD.report_problems(report) == []
+    assert _drill(report).state == "failed"

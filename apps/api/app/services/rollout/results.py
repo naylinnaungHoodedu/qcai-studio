@@ -691,7 +691,9 @@ def _drill_text(value):
 
 
 def _drill_counts(side, field):
-    _keys(side, "tables rows alembic_revision counts", field)
+    _keys(side, "tables rows alembic_revision counts", field, optional="report")
+    if "report" in side:
+        _need(side["report"] == "restore-drill-counts", field)
     counts = side["counts"]
     _need(isinstance(counts, dict) and counts, field)
     for name, number in counts.items():
@@ -708,7 +710,9 @@ def _drill_counts(side, field):
 
 
 def _drill_verify(part, counts, field):
-    _keys(part, "ok ledger security_log ranking", field)
+    _keys(part, "ok ledger security_log ranking", field, optional="report")
+    if "report" in part:
+        _need(part["report"] == "restore-drill-verify", field)
     for key, column, table in (("ledger", "records", "response_ledger"), ("security_log", "events", "security_events")):
         row = part[key]
         _keys(row, "ok last_seq head_hash problem_count " + column, field)
@@ -739,7 +743,12 @@ def _drill_parts(data, dr):
             and all(abs(source[k] - target[k]) <= dr.row_count_tolerance for k in source)
             and data["source"]["alembic_revision"] == data["target"]["alembic_revision"])
     comparison = data["compare"]
-    _keys(comparison, "ok problems", "compare")
+    _keys(comparison, "ok problems", "compare", optional="report source_tables target_tables")
+    if "report" in comparison:
+        _need(comparison["report"] == "restore-drill-compare", "compare")
+    for name, counts in (("source_tables", source), ("target_tables", target)):
+        if name in comparison:
+            _need(_count(comparison[name], "compare") == len(counts), "compare")
     issues = comparison["problems"]
     _need(comparison["ok"] is same and isinstance(issues, list) and all(map(_drill_text, issues))
           and bool(issues) != same, "compare")
@@ -757,9 +766,14 @@ def _drill_parts(data, dr):
 
 
 def _drill_time(data, now, dr):
-    start, restore, verified, end = (
-        _stamp(data[key], key, now, fractional=True)
-        for key in ("started_utc", "restore_started_utc", "verified_utc", "finished_utc"))
+    def utc_time(key):
+        value = data[key]
+        if isinstance(value, str) and value.endswith("+00:00"):
+            value = value[:-6] + "Z"
+        return _stamp(value, key, now, fractional=True)
+
+    start, restore, verified, end = map(utc_time, (
+        "started_utc", "restore_started_utc", "verified_utc", "finished_utc"))
     _need(start <= restore <= verified <= end, "finished_utc")
     for field in ("lifetime_s", "restore_to_verified_s", "rto_s", "repoint_s"):
         value = data[field]
