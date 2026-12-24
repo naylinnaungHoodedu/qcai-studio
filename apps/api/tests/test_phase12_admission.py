@@ -57,13 +57,28 @@ def _mixed():
     }
 
 
+def _files(candidate="corpus-"+"e"*16, incumbent="corpus-"+"e"*16):
+    from app.services.rollout.recommission_gate import Files
+
+    return Files((incumbent, "e"*64), (candidate, "e"*64), {}, "bm25f-v1")
+
+
 def _read(data, **changes):
     arguments = {"now": NOW, "environment": "development", "service": SERVICE}
     if data["report"] == "qcai-image-scan":
         return results.read_image_scan(data, **(arguments | dict(digest=NEW[2], scanners=SCANNERS) | changes))
     if data["report"] == "qcai-recommission":
-        return results.read_recommission(data, **(arguments | dict(candidate=NEW+BINDING, incumbent=OLD+BINDING,
-                                                                  tutor_mode="off", ranking_mode="off") | changes))
+        from app.services.rollout import recommission_gate
+
+        controls = arguments | dict(candidate=NEW+BINDING, incumbent=OLD+BINDING,
+                                    tutor_mode="off", ranking_mode="off") | changes
+        if "binding" not in controls:
+            new, old = controls["candidate"], controls["incumbent"]
+            package = _package()
+            controls["binding"] = recommission_gate.bind(
+                candidate=new, incumbent=old, package=package, previous=package, environment=controls["environment"],
+                gateway="off", ci_passed=True, files=_files(new and new[4], old and old[4]))
+        return results.read_recommission(data, **controls)
     return results.read_mixed_ledger(data, **(dict(now=NOW, candidate=(NEW[1], VERSION),
                                                    incumbent=(OLD[1], VERSION)) | changes))
 
@@ -154,7 +169,8 @@ def test_recommission_binds_both_observed_identities(side, name, value):
     if name in ("retrieval_gate", "threshold_version", "config_package_sha256", "corpus_version"):
         identity = list((NEW if side == "candidate" else OLD)+BINDING)
         identity[list(data[side]).index(name)] = value
-        assert _read(data, **{side: tuple(identity)}).state == "failed"
+        state = "missing" if name == "config_package_sha256" else "no_verdict"
+        assert _read(data, **{side: tuple(identity)}).state == state
     assert _read(data, **{side: None}).state == "missing"
 
 
@@ -424,7 +440,7 @@ def _admit(data, scope, **changes):
     pkg = _package()
     arguments = dict(reports=rollout_guard, default_package=pkg, package_for_major=lambda n: pkg if n == 11 else None,
                      question_set=d.QUESTIONS, index=d.INDEX, manifest=("corpus-"+"e"*16, False),
-                     schema=_schema(), scanners=SCANNERS, utc_day=scope["now"].date())
+                     schema=_schema(), scanners=SCANNERS, utc_day=scope["now"].date(), files=_files())
     return admission.admit(data, decision.Scope(**scope), **(arguments | changes))
 
 
@@ -547,7 +563,7 @@ def test_a_gap_is_not_a_measurement_and_a_matched_gate_change_still_needs_w12_10
     data[side]["body"]["threshold_version"] = "altered"
     data["recommission"]["candidate" if side == "ready" else "incumbent"]["threshold_version"] = "altered"
     denied = _admit(data, scope)
-    assert "refused: recommission gate missing (W12-10)" in denied.problems
+    assert "refused: recommission: no_verdict: golden_run" in denied.problems
     data[side] = {"not_measured": "unreachable"}
     assert any("recommission: missing:" in x for x in _admit(data, scope).problems)
 

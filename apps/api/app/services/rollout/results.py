@@ -576,47 +576,100 @@ def _observed_release(result, name, side, expected):
             result.match(side[field] == measured, name + "." + field)
 
 
-def _change_evidence(result, data):
-    """A report of a change cannot stand in for the W12-10 gate, even with good counters."""
-    golden = data["golden_run"]
-    if golden != _NO_CHANGE:
-        _keys(golden, "commit record_sha256 golden_set_sha256 retrieval_gate items unmet citations citations_resolved",
-              "golden_run")
-        _text(golden["commit"], COMMIT, "golden_run.commit")
-        result.match(golden["commit"] == data["candidate"]["commit"], "golden_run.commit")
-        _text(golden["retrieval_gate"], _VERSION_WORD, "golden_run.retrieval_gate")
-        result.match(golden["retrieval_gate"] == data["candidate"]["retrieval_gate"], "golden_run.retrieval_gate")
-        for field in ("record_sha256", "golden_set_sha256"):
-            _text(golden[field], SHA256, "golden_run." + field)
-        for field in ("items", "unmet", "citations", "citations_resolved"):
-            _count(golden[field], "golden_run." + field)
+_MISSING_EVIDENCE = {"not_measured": "missing"}
+_PASS_FIELDS = ("generated", "failed", "skipped", "run_sha256", "recommission_pass_sha256")
+
+
+def _golden_evidence(result, golden, candidate, binding):
+    needed = binding and binding.required and binding.required.needs_golden
+    if golden in (_NO_CHANGE, _MISSING_EVIDENCE):
+        if needed or golden == _MISSING_EVIDENCE:
+            result.mark("no_verdict", "golden_run")
+        return
+    _keys(golden, "commit record_sha256 golden_set_sha256 retrieval_gate items unmet citations citations_resolved",
+          "golden_run")
+    _text(golden["commit"], COMMIT, "golden_run.commit")
+    _text(golden["retrieval_gate"], _VERSION_WORD, "golden_run.retrieval_gate")
+    for field in ("record_sha256", "golden_set_sha256"):
+        _text(golden[field], SHA256, "golden_run." + field)
+    for field in ("items", "unmet", "citations", "citations_resolved"):
+        _count(golden[field], "golden_run." + field)
+    if not needed:
         result.mark("failed", "golden_run")
-    models = data["models"]
+        return
+    result.match(golden["commit"] == candidate[1], "golden_run.commit")
+    result.match(golden["golden_set_sha256"] == binding.golden_set_sha256, "golden_run.golden_set_sha256")
+    if golden["unmet"]:
+        result.mark("failed", "golden_run.unmet")
+    if golden["citations_resolved"] != golden["citations"]:
+        result.mark("failed", "golden_run.citations_resolved")
+    if golden["items"] != binding.items:
+        result.mark("failed", "golden_run.items")
+    if not golden["citations"]:
+        result.mark("no_verdict", "golden_run.citations")
+    if not golden["retrieval_gate"] == candidate[5] == binding.golden_gate:
+        result.mark("no_verdict", "golden_run.retrieval_gate")
+
+
+def _model_evidence(result, models, binding, ranking_mode):
     _need(isinstance(models, list), "models")
     for model in models:
         _keys(model, "adapter_id from_version to_version generated failed skipped run_sha256 recommission_pass_sha256",
               "models")
         for field in ("adapter_id", "from_version", "to_version"):
             _text(model[field], _VERSION_WORD, "models." + field)
+        if all(model[field] == _MISSING_EVIDENCE for field in _PASS_FIELDS):
+            continue
         for field in ("generated", "failed", "skipped"):
             _count(model[field], "models." + field)
         for field in ("run_sha256", "recommission_pass_sha256"):
             _text(model[field], SHA256, "models." + field)
+    expected = binding.required.models if binding and binding.required else ()
+    if models and not expected:
         result.mark("failed", "models")
-    _keys(data["steps"], " ".join(_RECOMMISSION_STEPS), "steps")
+        return
+    actual = [(m["adapter_id"], m["from_version"], m["to_version"]) for m in models]
+    if actual != [(m.adapter_id, m.from_version, m.version) for m in expected]:
+        result.mark("other_candidate", "models")
+        return
+    for model, change in zip(models, expected, strict=True):
+        if model["generated"] == _MISSING_EVIDENCE:
+            result.mark("no_verdict", "models.recommission_pass_sha256")
+            continue
+        if model["failed"]:
+            result.mark("failed", "models.failed")
+        if model["skipped"]:
+            result.mark("failed", "models.skipped")
+        if model["generated"] != binding.items:
+            result.mark("failed", "models.generated")
+        if not change.can_pass or ranking_mode not in ("shadow", "on"):
+            result.mark("no_verdict", "models.recommission_pass_sha256")
+
+
+def _step_evidence(result, steps, binding, environment):
+    _keys(steps, " ".join(_RECOMMISSION_STEPS), "steps")
+    required = binding.required.steps if binding and binding.required else ()
     for name in _RECOMMISSION_STEPS:
-        step = data["steps"][name]
-        if step == {"not_measured": "missing"}:
-            result.mark("no_verdict", "steps." + name)
+        step, field = steps[name], "steps." + name
+        if step == _MISSING_EVIDENCE or (name in required and step == _NO_CHANGE):
+            result.mark("no_verdict", field)
         elif step != _NO_CHANGE:
-            _text(step, SHA256, "steps." + name)
-            result.mark("failed", "steps." + name)
+            _text(step, SHA256, field)
+            if name not in required:
+                result.mark("failed", field)
+            elif name == "corpus_release":
+                if environment != "development":
+                    result.mark("no_verdict", field)
+            elif name not in binding.hashes:
+                result.mark("no_verdict", field)
+            else:
+                result.match(step == binding.hashes[name], field)
 
 
 @_report("recommission", "service environment checked_utc candidate incumbent golden_run models capped_models "
          "claude_tutor steps")
-def read_recommission(result, data, *, now, service, environment, candidate, incumbent, tutor_mode, ranking_mode):
-    """Only the no-change case qualifies. Bind the report to both independently observed releases."""
+def read_recommission(result, data, *, now, service, environment, candidate, incumbent, tutor_mode, ranking_mode, binding):
+    """Judge only requirements derived from independently observed releases (PD-262)."""
     checked = _stamp(data["checked_utc"], "checked_utc", now)
     _need(data["service"] in SERVICES, "service")
     _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
@@ -624,22 +677,27 @@ def read_recommission(result, data, *, now, service, environment, candidate, inc
     result.match(data["environment"] == environment, "environment")
     _observed_release(result, "candidate", data["candidate"], candidate)
     _observed_release(result, "incumbent", data["incumbent"], incumbent)
-    for field in _BUILD_FIELDS:
-        if data["candidate"][field] != data["incumbent"][field]:
-            result.mark("failed", field)
+    if not binding or binding.missing:
+        result.mark("missing", binding.missing if binding else "release")
     _need(data["claude_tutor"] in ("off", "not_covered"), "claude_tutor")
     if tutor_mode not in ("off", "grounded"):
         result.mark("missing", "claude_tutor")
     else:
         result.match(data["claude_tutor"] == ("off" if tutor_mode == "off" else "not_covered"), "claude_tutor")
-    _change_evidence(result, data)
-    if data["capped_models"] == {"not_measured": "ranking_off"}:
+    _golden_evidence(result, data["golden_run"], candidate, binding)
+    _model_evidence(result, data["models"], binding, ranking_mode)
+    _step_evidence(result, data["steps"], binding, environment)
+    if data["capped_models"] == _MISSING_EVIDENCE:
+        result.mark("no_verdict", "capped_models")
+    elif data["capped_models"] == {"not_measured": "ranking_off"}:
         if ranking_mode != "off":
             result.mark("no_verdict", "capped_models")
     else:
         _count(data["capped_models"], "capped_models")
         if data["capped_models"]:
             result.mark("failed", "capped_models")
+        elif ranking_mode not in ("off", "shadow", "on"):
+            result.mark("no_verdict", "capped_models")
     if now - checked > timedelta(days=1):
         result.mark("stale", "checked_utc")
 
