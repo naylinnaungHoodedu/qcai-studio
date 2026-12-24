@@ -207,11 +207,11 @@ def test_a_new_production_soak_keeps_the_comparison_package(package, tmp_path, m
     def production(which, hour, since, until, **k):
         stage = _example(which, "production", service=WEB, **k)
         window(at(since), at(until))(stage)
-        if stage["reason"] == "hold_sli_miss":
-            stage["slis"]["escalation-share"]["candidate"] = "11/100"
+        if stage["reason"] == "shared_ot_miss":
+            stage["slis"]["website-request-success"] = dict.fromkeys(SIDES, "198/200")
         return accept(which, stage, _observation(stage, at(hour)))
 
-    rows = [*_ladder(before, WEB)[:4], production(before, 60, 25, 52, outcome="held", reason="hold_sli_miss", percent=10)]
+    rows = [*_ladder(before, WEB)[:4], production(before, 60, 25, 52, outcome="held", reason="shared_ot_miss", percent=10)]
 
     def check(last):
         packages = {11: before.raw, 12: later.raw}

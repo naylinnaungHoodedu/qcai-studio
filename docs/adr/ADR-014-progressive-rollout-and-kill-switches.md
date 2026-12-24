@@ -57,7 +57,8 @@ mechanisms; it is no evidence for any acceptance criterion.
 
 - A person is needed for every change of traffic. The time from a trigger to the way back depends on that person (DI-404).
 - At low traffic a canary can last several days, and a deadline can end a healthy one.
-- The website writes no log line that names its version, so its canary has no measurement of its own and holds (DI-426).
+- The website writes no log line that names its version. Its canary is judged from the platform's request log, which counts
+  server errors for each revision and does not judge a page that is missing (PD-268, DI-426).
 - A switch acts only after a new revision serves. Work that is already running is not interrupted (DI-417).
 - Two approver keys, two roles and an owner's statement show what was stated. They do not prove two people.
 - Real stages, smokes, audits and refreshes stay deferred: DI-403, DI-412, DI-406 and DI-410.

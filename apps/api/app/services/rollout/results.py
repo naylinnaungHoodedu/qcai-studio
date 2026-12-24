@@ -18,6 +18,7 @@ from app.services.rollout.tutor_policy import EXCLUDED_FROM, NO_CLAUDE_EVIDENCE_
 
 
 PACKET_LIMIT = 64 * 1024 * 1024
+REQUEST_READ_LIMIT = 256 * 1024 * 1024  # One read of the platform request log, from the split on.
 
 
 def _finite_number(text):
@@ -27,11 +28,11 @@ def _finite_number(text):
     return value
 
 
-def decode_packet(data):
+def decode_packet(data, limit=None):
     """Decode one bounded UTF-8 packet, including byte-order marks from Windows producers."""
     if isinstance(data, str):  # In-process callers may supply a text stream.
         data = data.encode("utf-8")
-    if not isinstance(data, bytes) or len(data) > PACKET_LIMIT:
+    if not isinstance(data, bytes) or len(data) > (PACKET_LIMIT if limit is None else limit):
         raise ValueError("invalid packet size")
     return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_fields,
                       parse_float=_finite_number, parse_constant=_finite_number)
@@ -47,6 +48,10 @@ def duplicate_option(arguments):
 STATES = ("missing", "malformed", "other_candidate", "failed", "no_verdict", "stale", "passed")
 SUPPLIED_SLIS = ("frontend-ready-availability", "correct-abstention", "escalation-share",
                  "residual-error", "panel-availability")
+WEBSITE_SUPPLIED = ("frontend-ready-availability",)
+REQUEST_CLASSES = ("1xx", "2xx", "3xx", "4xx", "5xx", "unreadable")
+REQUEST_PARTS = ("split", "window", "window_timely", "after")
+SILENCE_LIMIT_S = 3 * 60 * 60  # P2-12-D-62. A longer gap means that lines may be missing.
 STATEMENT_TRIGGERS = frozenset(name for name, source in STOP_SOURCES["stop_the_line"] if source == "statement")
 HOUR = timedelta(hours=1)
 WEEK = timedelta(days=7)
@@ -462,7 +467,8 @@ def read_operator_statement(result, data, *, now, service, environment, candidat
 
 
 @_report("supplied_slis", "since until candidate incumbent rows")
-def read_supplied_slis(result, data, *, now, candidate, incumbent, package, since, until, before_canary=False):
+def read_supplied_slis(result, data, *, now, candidate, incumbent, package, since, until, before_canary=False,
+                       names=SUPPLIED_SLIS):
     begin = _stamp(data["since"], "since", now)
     end = _stamp(data["until"], "until", now)
     _need(begin < end, "until")
@@ -486,7 +492,7 @@ def read_supplied_slis(result, data, *, now, candidate, incumbent, package, sinc
         _need(name in catalogue, name)
         pair = rows[name]
         _keys(pair, "candidate incumbent", name)
-        counted = not before_canary or name == "escalation-share"
+        counted = name in names and (not before_canary or name == "escalation-share")
         valid = {}
         for side, entry in pair.items():
             if entry == {"not_measured": "not_supplied"}:
@@ -503,6 +509,94 @@ def read_supplied_slis(result, data, *, now, candidate, incumbent, package, sinc
             accepted[name] = valid
     if result.state in ("passed", "no_verdict"):
         result.values["rows"] = accepted
+
+
+def request_borders(split, since, until, read_until):
+    """The four half-open parts of one read. Exporter and reader use this same rule."""
+    return {"split": (split, min(split + WEEK, read_until)), "window": (since, until),
+            "window_timely": (since, min(since + WEEK, until)), "after": (until, read_until)}
+
+
+def _request_side(data, field, begin, end):
+    _keys(data, " ".join(("lines", *REQUEST_CLASSES, "first", "last")), field)
+    classes = [_count(data[name], field) for name in REQUEST_CLASSES]
+    _need(_count(data["lines"], field) == sum(classes), field)
+    if data["lines"]:
+        first, last = (_stamp(data[name], field, end) for name in ("first", "last"))
+        _need(begin <= first <= last < end, field)
+    else:
+        _need(data["first"] is None and data["last"] is None, field)
+
+
+def _request_part(data, field, begin, end):
+    _keys(data, "since until candidate incumbent other_revisions unattributed longest_silence_s", field)
+    _need(_stamp(data["since"], field, end) == begin and _stamp(data["until"], field, end) == end, field)
+    for side in ("candidate", "incumbent"):
+        _request_side(data[side], field + "." + side, begin, end)
+    lines = (data["candidate"]["lines"] + data["incumbent"]["lines"]
+             + _count(data["other_revisions"], field) + _count(data["unattributed"], field))
+    seconds = int((end - begin).total_seconds())
+    _need(_count(data["longest_silence_s"], field) <= seconds
+          and (seconds > 0 or not lines) and (lines > 0 or data["longest_silence_s"] == seconds), field)
+
+
+def _within(inner, outer):
+    """A part cannot hold more lines of any kind than a part that contains it."""
+    return (all(inner[side][name] <= outer[side][name] for side in ("candidate", "incumbent")
+                for name in ("lines", *REQUEST_CLASSES))
+            and all(inner[name] <= outer[name] for name in ("other_revisions", "unattributed")))
+
+
+@_report("request_counts", "service read candidate incumbent parts")
+def read_request_counts(result, data, *, now, candidate, incumbent, since, until, split, export_end):
+    """Counts from the platform's request log. The log knows a revision name, never a commit or digest."""
+    _need(data["service"] in SERVICES, "service")
+    for side in ("candidate", "incumbent"):
+        _text(data[side], REVISION, side)
+    _keys(data["read"], "since until", "read")
+    _keys(data["parts"], " ".join(REQUEST_PARTS), "parts")
+    parts = data["parts"]
+    _keys(parts["window"], "since until candidate incumbent other_revisions unattributed longest_silence_s", "window")
+    first, last = _stamp(data["read"]["since"], "read.since", now), _stamp(data["read"]["until"], "read.until", now)
+    begin, end = (_stamp(parts["window"][name], "window", now) for name in ("since", "until"))
+    _need(first <= begin < end <= last, "window")
+    borders = request_borders(first, begin, end, last)
+    for name in REQUEST_PARTS:
+        _request_part(parts[name], name, *borders[name])
+    for inner in REQUEST_PARTS:
+        for outer in REQUEST_PARTS:
+            if borders[outer][0] <= borders[inner][0] and borders[inner][1] <= borders[outer][1]:
+                _need(_within(parts[inner], parts[outer]), inner)
+                _need(borders[inner] != borders[outer] or parts[inner] == parts[outer], inner)
+
+    result.match(data["service"] == "qcai-frontend", "service")
+    for side, expected in (("candidate", candidate), ("incumbent", incumbent)):
+        if expected is None:
+            result.mark("missing", side)
+        else:
+            result.match(data[side] == expected[0], side)
+    result.match(begin == since, "window.since")
+    result.match(end == until, "window.until")
+    result.match(first == split, "read.since")
+    result.match(last == export_end, "read.until")
+    window = parts["window"]
+    for name in ("window", "after"):
+        if parts[name]["other_revisions"]:
+            result.mark("failed", name + ".other_revisions")
+    if window["unattributed"]:
+        result.mark("no_verdict", "window.unattributed")
+    for side in ("candidate", "incumbent"):
+        if window[side]["unreadable"]:
+            result.mark("no_verdict", f"window.{side}.unreadable")
+        if not window[side]["lines"]:
+            result.mark("no_verdict", f"window.{side}.lines")
+    if window["longest_silence_s"] > SILENCE_LIMIT_S:
+        result.mark("no_verdict", "window.longest_silence_s")
+    if now - last > HOUR:
+        result.mark("stale", "read.until")
+    # A confirmed miss stays readable in an incomplete report, never in one about something else.
+    if result.state not in ("missing", "other_candidate"):
+        result.values["parts"] = parts
 
 
 # Admission inputs describe observations only. The scanner set, measured identities and clock

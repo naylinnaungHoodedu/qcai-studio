@@ -202,6 +202,21 @@ def compare_slos(report, package, *, native_count_fields, service, candidate, in
     return result
 
 
+def continuous_split(intervals, *, service, candidate, incumbent, since, until):
+    """The observed traffic covers the whole window without a gap, at exactly 10/90 on both releases."""
+    cursor = since
+    if not isinstance(intervals, list):
+        return False
+    for interval in intervals:
+        if not observed_canary_split(interval, service, candidate, incumbent):
+            return False
+        start, end = instant(interval.get("since")), instant(interval.get("until"))
+        if start != cursor or end is None or not cursor < end <= until:
+            return False
+        cursor = end
+    return cursor == until
+
+
 def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumbent, since, until, now=None):
     """Count response log lines on the candidate in a trusted full-window export. The end is exclusive."""
     result = {"decision": "hold", "condition": "canary_soak", "promotion_authorized": False,
@@ -213,17 +228,7 @@ def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumben
                        for side in (candidate, incumbent)) or candidate[0] == incumbent[0]):
         return result
     result["reason"] = "continuous canary split not established"
-    cursor = since
-    if not isinstance(intervals, list):
-        return result
-    for interval in intervals:
-        if not observed_canary_split(interval, service, candidate, incumbent):
-            return result
-        start, end = instant(interval.get("since")), instant(interval.get("until"))
-        if start != cursor or end is None or not cursor < end <= until:
-            return result
-        cursor = end
-    if cursor != until:
+    if not continuous_split(intervals, service=service, candidate=candidate, incumbent=incumbent, since=since, until=until):
         return result
 
     result["reason"] = "canary request volume not established"

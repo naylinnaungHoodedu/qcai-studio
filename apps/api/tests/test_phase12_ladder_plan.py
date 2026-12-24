@@ -437,7 +437,7 @@ def test_admission_documentation_matches_the_conditions_and_operator_limits():
             assert name in section, name
         assert "Exit 0 for admitted, 1 for refused." in section
     for refusal in (admission.NO_GATE, admission.NO_SHARE, admission.HIGH_SHARE, admission.EXIT_REQUIRED,
-                    admission.WEBSITE_LIMIT, admission.NO_TAG, "refused: OD-3 / unbound provenance",
+                    admission.NO_TAG, "refused: OD-3 / unbound provenance",
                     "refused: restore-drill record missing (DI-154)", "refused: SLO catalogue missing"):
         assert refusal in book
     for flag in ("--incumbent-manifest", "--candidate-head", "--incumbent-head", "--candidate-fingerprint",

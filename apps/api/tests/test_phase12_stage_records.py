@@ -80,6 +80,10 @@ def _example(package, name="canary", *, service=SERVICE, outcome="passed", reaso
                  candidate=_side(package, service, "2", percent), incumbent=_side(package, service, "1", 100-percent),
                  window={"since": _stamp(START), "until": _stamp(START + timedelta(days=1))},
                  answer_requests=200, timely_answer_requests=200, slis=slis)
+    if service == WEB:
+        for metric in slis.keys() - {"frontend-ready-availability", "privacy-incidents"}:
+            slis[metric] = dict.fromkeys(SIDES, {"not_measured": "not_applicable"})
+        slis["website-request-success"] = {"candidate": "199/200", "incumbent": "1998/1998"}
     if name in EARLY:
         for key in ("window", "answer_requests", "timely_answer_requests", "slis"):
             stage[key] = {"not_measured": "no_split"}
