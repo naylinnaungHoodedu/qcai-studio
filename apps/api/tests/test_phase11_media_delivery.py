@@ -964,7 +964,7 @@ def test_pd123_tools_read_each_manifest_once(media, capsys, monkeypatch, script,
 
 def _check_the_rollback_outcome(rollback, records, manifest: Path, capsys, *options: str) -> list[str]:
     """Run the rollback planner for qcai-api with the target's own manifest and check its whole outcome over `records`,
-    the scoped records its options select. Two outcomes are right, and the records decide which (the planner's own helpers
+    the scoped records its options select. The records decide the expected outcome (the planner's own helpers
     read them: release_pair, serving_digest, serving_route):
 
       - from the target on, every record of one image names one revision, or no record names a tutor_submission_keys mode (a
@@ -977,18 +977,31 @@ def _check_the_rollback_outcome(rollback, records, manifest: Path, capsys, *opti
     A refused attempt counts as such a record, because it shows what served (the planner's rule). The reasons and the advice
     are worded here, never taken from the planner. In a protected history the records from the target on must show one
     verified mode: /health ok and /ready ready, with one full commit, and /ready with the revision that serves. The planner
-    refuses any other for a reason of its own, and this check fails on it before it runs the planner. A record of split
-    traffic (a canary) is one of these: the first one needs its expectation here.
+    refuses a split after the target because it cannot verify one serving revision. Expect that exact refusal,
+    including the evidence for each record. Other unverified full releases still fail this check.
     Returns the reasons expected, none for a plan."""
     (current_name, _current), (target_name, target) = rollback.release_pair(records, "qcai-api")
     entries = [next(entry for entry in record["services"] if entry["service"] == "qcai-api") for _name, record in records]
     since = [name for name, _record in records].index(target_name)
     first, reasons, modes = {}, [], []
+    observations, splits = [], []
     for (name, record), entry in zip(records[since:], entries[since:]):
         image, health, ready = rollback.serving_digest(record, "qcai-api"), entry.get("health") or {}, entry.get("ready") or {}
         if image is None:
-            if rollback.record_kind(name, record) == "deployment" or any(route.get("percent") for route in entry.get("traffic", [])):
-                modes.append(f"{name}: split traffic")
+            refusal = rollback.record_kind(name, record) == "refused_attempt"
+            if refusal and not any(route.get("percent") for route in entry.get("traffic", [])):
+                continue
+            # A single 90% route is incomplete evidence, not a canary with two measured sides.
+            positive = [r for r in entry.get("traffic", []) if r.get("percent")]
+            assert (rollback.is_split(record, "qcai-api") and sum(r["percent"] for r in positive) == 100
+                    and len({r["revision"] for r in positive}) >= 2), f"{name} needs an expectation of its own"
+            if refusal:
+                splits.append(f"{name} (a refused attempt) shows qcai-api traffic that is not one revision serving 100%, "
+                              "so it cannot confirm the mode that served")
+            mode = health.get("tutor_submission_keys")
+            assert mode in (None, "uuidv7", "replay-only")
+            why = (f"{mode}, not verified (its /health, /ready and serving revision do not agree)" if mode else "no mode")
+            observations.append(f"{name}: {why}")
             continue
         revision = rollback.serving_route(record, "qcai-api")["revision"]
         commit = health.get("commit")
@@ -996,12 +1009,17 @@ def _check_the_rollback_outcome(rollback, records, manifest: Path, capsys, *opti
                  and isinstance(revision, str) and revision.strip() == revision != "" and revision == ready.get("revision")
                  and (health.get("status"), ready.get("status")) == ("ok", "ready"))
         modes.append(health.get("tutor_submission_keys") if agree else f"{name}: not verified")
+        observations.append(f"{name}: {modes[-1]}")
         first_name, first_revision = first.setdefault(image, (name, revision))
         if revision != first_revision:
             reasons.append(f"{name} serves the image of {first_name} under a new revision ({first_revision} to {revision}), a "
                            "settings change that no record holds")
     if any("tutor_submission_keys" in (entry.get("health") or {}) for entry in entries):
         assert set(modes) in ({"uuidv7"}, {"replay-only"}), f"this history needs an expectation of its own: {modes}"
+        if len(observations) > len(modes):
+            mismatch = ("the records from the target on do not show one verified paid-request protection mode ("
+                        + "; ".join(observations) + ")")
+            reasons = [*splits, mismatch, *reasons]
     else:
         reasons = []
     code = rollback.main(["--service", "qcai-api", "--manifest", str(manifest), *options])
@@ -1061,7 +1079,11 @@ def _check_the_plan_at_the_current_images_release(rollback, records, source: Pat
     for name, _record in released:
         shutil.copy(source / name, directory / name)
     assert rollback.release_pair(released, "qcai-api")[1][0] == target_name
-    assert _check_the_rollback_outcome(rollback, released, manifest, capsys, "--records", str(directory), *options) == []
+    reasons = _check_the_rollback_outcome(rollback, released, manifest, capsys, "--records", str(directory), *options)
+    if reasons:
+        # This helper removes settings-only changes. Only a recorded split may still prevent this plan.
+        assert len(reasons) == 1 and reasons[0].startswith("the records from the target on do not show one verified")
+        assert any(rollback.is_split(row, "qcai-api") for _, row in released[since:])
     return [name for name, _record in released]
 
 
@@ -1202,8 +1224,8 @@ def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollb
     # is a release of qcai-api (one route serving 100%) and names its corpus_version: that commit's manifest, read from git,
     # passes corpus governance with the recorded corpus_version, as PD-123's tools and the planner read it. The planner's
     # outcome over all records, with the target's own manifest, is the one that they call for: a plan, or exactly the
-    # refusal of a settings-only revision (_check_the_rollback_outcome). Over the deployment records up to the current image's
-    # first one there is no such revision, and the planner plans the same committed rollback target
+    # refusal of a settings change or an intervening canary (_check_the_rollback_outcome). At the first release of
+    # the current image a settings change is absent, but the split still blocks a protected digest plan
     # (_check_the_plan_at_the_current_images_release). The commits need the history: a depth-1 checkout (the Postgres jobs)
     # skips, and with QCAI_REQUIRE_BASE_COMPARISON=1 (the api-and-evaluation job, which checks out the whole history) a
     # missing commit fails.
@@ -1237,10 +1259,25 @@ def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollb
         assert stage.governed_manifest(manifest, "previous").corpus_version == version, name
         checked[name] = version
     assert len(checked) >= 12, checked
+    source = rollback.DEFAULT_RECORDS
+    deployments = [(i, name, row) for i, (name, row) in enumerate(records)
+                   if rollback.record_kind(name, row) == "deployment"]
+    _, newest, row = deployments[-1]
+    if rollback.is_split(row, "qcai-api"):
+        assert rollback.main(["--service", "qcai-api", "--records", str(source)]) == 1
+        out, err = capsys.readouterr()
+        assert not out and err == (f"Rollback refused: the current release is ambiguous: {newest}, the newest deployment "
+                                   "record, has no single serving digest for qcai-api\n")
+        end = next(i for i, _, row in reversed(deployments) if rollback.serving_route(row, "qcai-api"))
+        records = records[:end + 1]
+        source = tmp_path / "last-full"
+        source.mkdir()
+        for name, _ in records:
+            shutil.copy(rollback.DEFAULT_RECORDS / name, source / name)
     _current, (target_name, target) = rollback.release_pair(records, "qcai-api")
     manifest = committed_manifest(rollback.service_commit(target_name, target, "qcai-api"))
-    _check_the_rollback_outcome(rollback, records, manifest, capsys)
-    _check_the_plan_at_the_current_images_release(rollback, records, rollback.DEFAULT_RECORDS, tmp_path / "records", manifest, capsys)
+    _check_the_rollback_outcome(rollback, records, manifest, capsys, "--records", str(source))
+    _check_the_plan_at_the_current_images_release(rollback, records, source, tmp_path / "records", manifest, capsys)
 
 
 # --- C4: withdrawals in governance, the media store and the validator (PD-117; SC-11D-4, SC-11D-9, SC-11D-20, SC-11D-23) ---

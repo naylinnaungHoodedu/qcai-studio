@@ -28,6 +28,12 @@ def _git_id(kind, content):
     return sha1(header + content).digest()
 
 
+def _staged(record):
+    """The writer gives only a stage record the short name, so a record that lost its stage cannot pass as an ordinary one."""
+    rows = record.get("services")
+    return isinstance(rows, list) and any(isinstance(row, dict) and "stage" in row for row in rows)
+
+
 def committed_history(files, tree, now):
     """Verify the complete flat Git tree against a separately supplied trusted deploy/records tree ID."""
     if not isinstance(tree, str) or not re.fullmatch("[0-9a-f]{40}", tree):
@@ -54,6 +60,8 @@ def committed_history(files, tree, now):
         last_order = order
         if (match[4] == "freeze-clearance") != (record.get("kind") == "canary_freeze_clearance"):
             raise OrderRefused("clearance and deployment record types differ")
+        if record.get("record_version") == 4 and match[4] == "json" and _staged(record) != (match[2] is None):
+            raise OrderRefused("stage and ordinary record names differ")
         history.append((name, record))
     if _git_id(b"tree", bytes(entries)).hex() != tree:
         raise OrderRefused("deployment history differs from the trusted records tree")

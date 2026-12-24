@@ -232,21 +232,44 @@ def current_record(records: list[tuple[str, dict]], service: str) -> tuple[int, 
     raise RollbackRefused(f"the current release is ambiguous: no deployment record of {service}")
 
 
+def _stage_pair(record: dict, service: str) -> frozenset[str]:
+    """Only a verified version-4 stage can explain both digests when a side has returned to zero."""
+    if record.get("record_version") != 4 or record.get("kind") != "deployment" or record.get("ok") is not True:
+        return frozenset()
+    entry = _entry(record, service) or {}
+    stage = entry.get("stage")
+    if not isinstance(stage, dict) or stage.get("service") != service:
+        return frozenset()
+    digests = set()
+    for key in ("candidate", "incumbent"):
+        side = stage.get(key)
+        if not isinstance(side, dict) or not isinstance(side.get("revision"), str):
+            return frozenset()
+        found = {row["image_digest"] for row in entry.get("traffic", [])
+                 if row.get("revision") == side["revision"] and isinstance(row.get("image_digest"), str)}
+        if len(found) != 1 or next(iter(found)).rpartition("@")[2] != side.get("digest"):
+            return frozenset()
+        digests.update(found)
+    return frozenset(digests) if len(digests) == 2 else frozenset()
+
+
 def previous_record(records: list[tuple[str, dict]], service: str) -> tuple[str, dict]:
     """The newest deployment record before the current release (current_record) whose serving digest for `service` differs
     from it, skipping each refused_attempt record (it records a refusal, not a release) and each deployment record that is
     a true split of the service (is_split: a canary is not a release, DI-198). A skipped split's candidate served beside
     the incumbent and was never released, so a refused attempt whose snapshot shows exactly a skipped split's digests is
-    explained by that split; any other digest an attempt shows besides the current and the target needs a record of its
+    explained by that split. A stage also establishes both images after one returned to zero traffic. Any other digest
+    an attempt shows besides the current and the target needs a record of its
     own. A record whose traffic was not read, or with nothing serving, is no split: it stays a candidate target."""
     current, current_digest = current_record(records, service)
     attempts: list[tuple[str, frozenset[str]]] = []
-    splits: set[frozenset[str]] = set()
+    splits = {_stage_pair(records[current][1], service)}
     for name, record in reversed(records[:current]):
         record_version(name, record)
         if record_kind(name, record) == "refused_attempt":
             attempts.append((name, frozenset(snapshot_digests(record, service))))
             continue
+        splits.add(_stage_pair(record, service))
         if is_split(record, service):
             splits.add(frozenset(snapshot_digests(record, service)))
             continue
@@ -536,8 +559,14 @@ def plan(
     image, digest = SERVING_DIGEST.fullmatch(digest_ref).group("image", "digest")
     revision = serving_route(target, service).get("revision")
     ready = (_entry(target, service) or {}).get("ready") or {}
-    corpus_version = ready.get("corpus_version")
-    config_sha = ready.get("config_package_sha256")
+    def shown(key):
+        value = ready.get(key)
+        if value == {"not_measured": "not_reported_by_service"}:
+            return "not_reported_by_service"
+        return value
+
+    corpus_version = shown("corpus_version")
+    config_sha = shown("config_package_sha256")
 
     lines = [
         f"Rollback plan for {service}: target {target_name} (the latest is {current_name}).",
