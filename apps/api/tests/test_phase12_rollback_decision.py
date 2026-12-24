@@ -3,6 +3,7 @@
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+import json
 from pathlib import Path
 
 import pytest
@@ -431,3 +432,686 @@ def test_incident_index_rejects_a_damaged_table():
     for bad in (INDEX+row+row, INDEX+row.replace("privacy", ""), INDEX+row.replace("SEV-1", "bad"),
                 INDEX+row.replace("2027-01-13 (", "2027-01-12 ("), INDEX+row.replace("2027-01-13", "2027-02-30")):
         assert read_statement(statement(bad), bad).state == "malformed"
+
+
+# Decision tests supply their own revision identities and build the record bytes through the v4 writer.
+def release_rows(package, service=API, *, settings_only=False, split=True, incumbent_mode="uuidv7"):
+    import test_phase12_stage_records as t
+    from test_phase12_stage_rules import rename
+
+    new, old = sides(service)
+    if settings_only:
+        old = (old[0], *new[1:])
+    records = []
+    steps = (*t.EARLY, "canary") if split else t.EARLY
+    for no, name in enumerate(steps):
+        stage = t._example(package, name, service=service)
+        for side, (rev, commit, digest) in zip(t.SIDES, (new, old), strict=True):
+            rename(stage[side], commit, digest, rev)
+        if service == API:
+            stage["incumbent"]["health"]["tutor_submission_keys"] = incumbent_mode
+        if name == "canary":
+            stage.update(outcome="held", reason="evidence_missing")
+            for field in ("window", "slis", "answer_requests", "timely_answer_requests"):
+                stage[field] = {"not_measured": "not_established"}
+        seen = t._observation(stage, OPENED - timedelta(minutes=3-no))
+        if settings_only:
+            seen["traffic"][1]["tag"] += "-pa"
+        records.append(t.writer.build_stage_record(stage, seen, package=package.raw, repository=REPO))
+    assert t._recheck(package, records) == len(records)
+    return records
+
+
+def case(package, service=API, *, settings_only=False, split=True, incumbent_mode="uuidv7"):
+    from test_phase12_stage_records import _packet
+    from test_phase12_rollback_freeze import _pin
+
+    rows = release_rows(package, service, settings_only=settings_only, split=split, incumbent_mode=incumbent_mode)
+    files = _packet(rows)
+    snapshot = live(service, 10 if split else 0)
+    if settings_only:
+        traffic = snapshot["service_export"]["status"]["traffic"]
+        traffic[1]["tag"] = traffic[0]["tag"] + "-pa"
+        traffic[1]["url"] = traffic[0]["url"].replace(traffic[0]["tag"], traffic[1]["tag"])
+        snapshot["incumbent_export"]["status"] = snapshot["candidate_export"]["status"].copy()
+    origin = snapshot["service_export"]["status"]["traffic"][0]["url"]
+    side = rows[-1]["services"][0]["stage"]["candidate"]
+    health = dict(side["health"], environment="production" if service == WEB else "development")
+    ready = dict(side["ready"], ranking_mode="off", ranking_setting="off")
+    if service == WEB:
+        for name in ("revision", "corpus_version", "config_package_sha256"):
+            ready.pop(name, None)
+    packet = {"record_files": files, "live": snapshot,
+              "health": {"url": origin+"/health", "http_status": 200, "body": health},
+              "ready": {"url": origin+"/ready", "http_status": 200, "body": ready}}
+    scope = dict(now=NOW, environment="development", service=service, candidate=sides(service)[0],
+                 records_tree=_pin(files), repository=REPO, stage="canary" if split else "internal",
+                 since=START if split else None, until=END if split else None)
+    return packet, scope
+
+
+def load_context(packet, scope, package):
+    from app.services.rollout import decision
+
+    by_major = lambda major: package if major == 11 else None
+    return decision.context(packet, decision.Scope(**scope), package_for_major=by_major, default_package=package)
+
+
+def target(packet, scope, package, manifest=("corpus-" + "e"*16, False)):
+    from app.services.rollout import decision
+
+    return decision.rollback_target(load_context(packet, scope, package), manifest)
+
+
+def alter_latest(packet, scope, edit):
+    from test_phase12_rollback_freeze import _pin
+
+    files = packet["record_files"]
+    key = max(files)
+    row = json.loads(files[key])
+    edit(row["services"][0]["stage"])
+    files[key] = json.dumps(row)
+    scope["records_tree"] = _pin(files)
+
+
+@pytest.mark.parametrize("service", [API, WEB])
+@pytest.mark.parametrize("same_image", [True, False])
+def test_only_the_recorded_live_incumbent_can_be_the_target(package, service, same_image):
+    packet, scope = case(package, service, settings_only=same_image)
+    ctx = load_context(packet, scope, package)
+    assert ctx.history_ok and ctx.opening == OPENED and ctx.current_share == 10
+    assert ctx.package.sha256 == package.sha256
+    assert ctx.incumbent[0] == sides(service)[1][0]
+    assert ctx.incumbent[2] == sides(service)[int(not same_image)][2]
+    answer = target(packet, scope, package)
+    assert (answer.code, answer.revision, answer.problem) == (3, sides(service)[1][0], None)
+    packet["live"]["incumbent_export"] = {"not_measured": "absent"}
+    refused = target(packet, scope, package)
+    assert (refused.code, refused.revision) == (4, None)
+    text = "refused: incumbent revision absent"
+    if service == WEB:
+        text += "; a full rollback by digest is the operator's (scripts/rollback_by_digest.py); it refuses until a full release is recorded"
+    assert refused.problem == text
+
+
+def test_target_order_and_discrepant_shares(package):
+    packet, scope = case(package)
+    rows = packet["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"], rows[1]["percent"] = 5, 95
+    answer = target(packet, scope, package)
+    assert answer.code == 3 and answer.revision == sides()[1][0]
+    assert any("5%" in item and "10%" in item for item in answer.warnings)
+    rows[1]["percent"] = 85
+    rows.append({"revisionName": "qcai-api-00999-new", "percent": 10})
+    assert target(packet, scope, package).problem == "refused: a third revision serves: qcai-api-00999-new"
+    scope["records_tree"] = "0"*40
+    assert target(packet, scope, package).problem == (
+        "refused: deployment history not established; use the by-name rollback of the runbook")
+    rows[0]["percent"], rows[1]["percent"], rows[2]["percent"] = 0, 0, 100
+    answer = target(packet, scope, package)
+    assert (answer.code, answer.revision) == (3, None)
+    assert any("qcai-api-00999-new" in item for item in answer.warnings)
+    packet["live"]["observed_utc"] = utc(NOW-timedelta(hours=2))
+    assert target(packet, scope, package).problem == "refused: live traffic not established"
+
+
+def test_api_paid_modes_and_manifest_are_independent_refusals(package):
+    packet, scope = case(package, settings_only=True, incumbent_mode="replay-only")
+    assert target(packet, scope, package).problem == "refused: incumbent mode replay-only differs from the candidate's uuidv7"
+    packet, scope = case(package)
+    assert target(packet, scope, package, None).problem == "refused: the incumbent's manifest not established"
+    assert target(packet, scope, package, ("corpus-"+"f"*16, False)).problem == "refused: the incumbent's manifest not established"
+    assert target(packet, scope, package, ("corpus-"+"e"*16, True)).problem == (
+        "refused: the incumbent's manifest approves a withdrawn item")
+    packet["health"] = {"not_measured": "unreachable"}
+    alter_latest(packet, scope, lambda s: s["candidate"].update(health={"not_measured": "unreachable"}))
+    assert target(packet, scope, package).revision == sides()[1][0]
+    alter_latest(packet, scope, lambda s: s["incumbent"]["health"].pop("tutor_submission_keys"))
+    assert target(packet, scope, package).problem == "refused: incumbent paid-request mode not recorded"
+
+
+def test_invalid_target_is_not_replaced_by_an_older_stage(package):
+    packet, scope = case(package)
+    alter_latest(packet, scope, lambda s: s.update(reason="private-marker"))
+    answer = target(packet, scope, package)
+    assert (answer.code, answer.revision, answer.problem) == (4, None, "refused: stage record of the candidate invalid")
+    assert "private-marker" not in str(answer)
+    packet, scope = case(package)
+    alter_latest(packet, scope, lambda s: s["incumbent"].update(revision="unsafe --bad"))
+    answer = target(packet, scope, package)
+    assert answer.code == 4 and "unsafe" not in str(answer)
+
+
+def test_rollback_does_not_depend_on_a_different_records_content(package):
+    packet, scope = case(package)
+    from test_phase12_rollback_freeze import _pin
+
+    packet["record_files"]["2026-01-01T000000Z.json"] = json.dumps({
+        "recorded_utc": "2026-01-01T00:00:00Z", "services": False})
+    scope["records_tree"] = _pin(packet["record_files"])
+    ctx = load_context(packet, scope, package)
+    assert not ctx.history_ok
+    answer = target(packet, scope, package)
+    assert answer.code == 3 and answer.revision == sides()[1][0] and answer.warnings
+
+
+def test_another_service_stage_never_supplies_the_rollback_target(package):
+    packet, scope = case(package)
+    other, other_scope = case(package, WEB)
+    other["record_files"] = packet["record_files"]
+    other_scope["records_tree"] = scope["records_tree"]
+    assert target(other, other_scope, package).problem == "refused: stage record of the candidate missing"
+    other["live"]["service_export"]["status"]["traffic"][0]["percent"] = 90
+    assert target(other, other_scope, package).problem == "refused: live traffic not established"
+
+
+def test_the_literal_priority_of_the_decision_causes():
+    from app.services.rollout.decision import CAUSES
+
+    assert CAUSES == ("stop_the_line", "cusum_alarm", "eg_sli_miss", "ot_sli_miss", "smoke_failed", "sample_deadline",
+                      "operator_decision", "shared_ot_miss", "hold_sli_miss", "evidence_missing", "checks_passed")
+
+
+def log(package, who, when, event, **values):
+    return {"time": utc(when), "versions": {"commit": who[1], "cloud_run_revision": who[0],
+            "config_package_sha256": package.sha256}, "event": event, **values}
+
+
+def full_case(package, *, total=200, step="canary"):
+    packet, args = case(package, split=step == "canary")
+    new, old = sides()
+    lines = [log(package, new, START-timedelta(hours=2), "startup", governance_enforced=True)]
+    for side in (new, old):
+        for i in range(total if side == new else 5):
+            lines.append(log(package, side, START+timedelta(seconds=i), "http.request",
+                             method="POST", route="/assistant/chat", status=200, latency_ms=500))
+        for route in ("/search", "/health"):
+            lines.append(log(package, side, START, "http.request", method="GET", route=route, status=200, latency_ms=100))
+        lines.extend([log(package, side, START, "tutor.v2.run", passed_v1=True, completed=True, cost_units=1),
+                      log(package, side, START, "tutor.ledger.attempted", decision="answer"),
+                      log(package, side, START, "tutor.ledger.appended", delivery="legacy",
+                          seq=1 if side == new else 2, record_hash="d"*64, duplicate=False),
+                      log(package, side, START, "v3.status", queue={"age_p90_s": 40}),
+                      log(package, side, START, "v3.scan", drawn_x6=1, deliveries=20)])
+    start = utc(START-timedelta(hours=2))
+    interval = {"service": API, "since": utc(START), "until": utc(END),
+                "candidate": identity(new), "incumbent": identity(old),
+                "traffic": [{"revision": who[0], "image_digest": f"{REGISTRY}/{API}@{who[2]}",
+                             "latest_revision": False, "percent": pct} for who, pct in ((new, 10), (old, 90))]}
+    attestation = statement()
+    attestation["covers"]["since"] = start
+    packet.update(export={"since": start, "until": utc(END), "lines": lines}, traffic_intervals=[interval],
+                  ranking_rows=[], x5_closures=[], main_ci=main_ci(), operator_statement=attestation,
+                  supplied_slis=supplied(), smoke=dict(smoke(stage=step), config_package_sha256=package.sha256))
+    args["stage"] = step
+    return packet, args
+
+
+def assess(packet, args, package, *, index=INDEX, operator=False, manifest=("corpus-"+"e"*16, False), load=None):
+    from app.services.rollout import decision
+    from scripts import rollout_guard
+
+    return decision.decide(packet, decision.Scope(**args, operator_rollback=operator), reports=rollout_guard,
+                           package_for_major=load or (lambda major: package if major == 11 else None),
+                           default_package=package, question_set=QUESTIONS, index=index, manifest=manifest)
+
+
+def test_the_full_window_is_one_decision_with_no_execution_authority(package):
+    data, scope = full_case(package)
+    snapshot = deepcopy(data)
+    answer = assess(data, scope, package)
+    assert answer.decision == "promote", (answer.causes, answer.problems)
+    assert answer.causes == ["checks_passed"] and not answer.problems
+    assert answer.record["outcome"] == "passed" and answer.record["answer_requests"] == 200
+    assert answer.record["slis"]["escalation-share"] == {"candidate": "3/50", "incumbent": "3/50"}
+    assert answer.record["slis"]["privacy-incidents"] == {"candidate": "0/1", "incumbent": "0/1"}
+    assert answer.record["stop_basis"] == []
+    assert data == snapshot
+
+
+def test_no_promotion_without_a_real_opening_record(package):
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = full_case(package)
+    del data["record_files"][max(data["record_files"])]
+    scope["records_tree"] = _pin(data["record_files"])
+    result = assess(data, scope, package)
+    assert result.decision == "hold" and "evidence_missing" in result.causes
+    assert "refused: opening record missing" in result.problems
+    data["main_ci"]["candidate_run"]["conclusion"] = "failure"
+    stopped = assess(data, scope, package)
+    assert stopped.decision == "rollback" and stopped.target.revision == sides()[1][0]
+
+
+@pytest.mark.parametrize("cause", ["log", "smoke", "statement", "red", "operator"])
+def test_an_independent_stop_overrides_missing_or_bad_measurements(package, cause):
+    data, scope = full_case(package)
+    data["export"]["lines"].append({"event": "http.request", "status": []})
+    data["supplied_slis"] = {"bogus": "private-marker"}
+    data.pop("ranking_rows")
+    data["private-marker"] = None
+    trigger = {"log": "learner_state_in_prompt", "smoke": "smoke_failed", "statement": "licensed_text_in_logs",
+               "red": "red_main", "operator": "operator_decision"}[cause]
+    if cause == "log":
+        data["export"]["lines"].append(log(package, sides()[0], OPENED, "gateway.stopped",
+                                            origin="instance", reason="payload_violation"))
+    elif cause == "smoke":
+        data["smoke"]["out_of_scope"]["cited"] = 1
+    elif cause == "statement":
+        data["operator_statement"]["triggers"] = [{"trigger": trigger, "attribution": "candidate",
+                                                   "incident": "INC-2027-01-12"}]
+    elif cause == "red":
+        data["main_ci"]["candidate_run"]["conclusion"] = "timed_out"
+    answer = assess(data, scope, package, operator=cause == "operator")
+    assert answer.decision == "rollback" and answer.target.code == 3
+    assert answer.causes == [{"smoke": "smoke_failed", "operator": "operator_decision"}.get(cause, "stop_the_line"),
+                             "evidence_missing"]
+    assert answer.record["stop_basis"] == [{"trigger": trigger, "basis": {
+        "log": "log_export", "smoke": "result", "red": "result", "statement": "statement",
+        "operator": "operator"}[cause]}]
+    assert "private-marker" not in str(answer.problems)
+
+
+def test_absent_candidate_package_still_counts_a_verified_event(package):
+    data, scope = full_case(package)
+    data["export"]["lines"].append(log(package, sides()[0], OPENED, "tutor.v1.legacy_guard_withheld", check_id="V1.1"))
+    answer = assess(data, scope, package, load=lambda _: None)
+    assert answer.decision == "rollback" and answer.causes[0] == "stop_the_line"
+    assert answer.record is None and answer.target.code == 4
+
+
+@pytest.mark.parametrize("which", ["shared", "missing", "incumbent_good"])
+@pytest.mark.parametrize("name", ["api-availability", "latency-p95-read", "latency-p95-search", "latency-p95-answer",
+                                  "answer-rate", "v3-queue-age", "frontend-ready-availability", "correct-abstention",
+                                  "panel-availability"])
+def test_ac_12_2_a_candidate_ot_breach_never_yields_promote(package, which, name):
+    data, scope = full_case(package)
+    for i, side in enumerate(sides()):
+        if i and which == "incumbent_good":
+            continue
+        missing = bool(i and which == "missing")
+        if name in data["supplied_slis"]["rows"]:
+            data["supplied_slis"]["rows"][name]["incumbent" if i else "candidate"] = (
+                MISSING if missing else {"observations": 30, "value": "0/1"})
+            continue
+        for line in data["export"]["lines"]:
+            if line["versions"]["cloud_run_revision"] != side[0]:
+                continue
+            if name == "api-availability" and line["event"] == "http.request":
+                line["status"] = 404 if missing else 500
+            if name == "answer-rate" and line["event"] == "tutor.ledger.attempted":
+                line.update(event="other" if missing else line["event"], decision="abstain")
+            if name == "v3-queue-age" and line["event"] == "v3.status":
+                line["queue"] = {} if missing else {"age_p90_s": 300000}
+            if name.startswith("latency-") and line.get("route") == {
+                    "latency-p95-answer": "/assistant/chat", "latency-p95-search": "/search",
+                    "latency-p95-read": "/health"}[name]:
+                line["latency_ms"] = None if missing else 10000
+    answer = assess(data, scope, package)
+    cause = "shared_ot_miss" if which == "shared" else "ot_sli_miss"
+    assert answer.decision == ("hold" if which == "shared" else "rollback")
+    assert answer.causes[0] == cause and answer.breached[cause] == [name]
+    assert answer.record["reason"] == cause
+
+
+def test_unattributed_privacy_row_keeps_an_attributed_candidate_stop(package):
+    index = INDEX + incident("2027-01-12") + incident("2027-01-13")
+    data, scope = full_case(package)
+    data["operator_statement"]["index_sha256"] = sha256(index.encode()).hexdigest()
+    hold = assess(data, scope, package, index=index)
+    gap = {"not_measured": "incident_not_attributed"}
+    assert hold.decision == "hold" and hold.record["slis"]["privacy-incidents"] == dict.fromkeys(
+        ("candidate", "incumbent"), gap)
+    data["operator_statement"]["triggers"] = [
+        {"trigger": "privacy_incident", "incident": "INC-2027-01-13", "attribution": "candidate"}]
+    answer = assess(data, scope, package, index=index)
+    assert answer.decision == "rollback"
+    assert answer.record["slis"]["privacy-incidents"] == {"candidate": "1/1", "incumbent": gap}
+    assert answer.record["stop_basis"] == [{"trigger": "privacy_incident", "basis": "statement"}]
+
+
+def test_plan_j_a_failed_smoke_is_a_rollback_trigger(package):
+    data, scope = full_case(package)
+    for change in (MISSING, dict(data["smoke"], stage="internal"),
+                   dict(data["smoke"], finished_utc=utc(START))):
+        assert assess(dict(data, smoke=change), scope, package).decision == "hold"
+    data["smoke"]["out_of_scope"]["cited"] = 1
+    answer = assess(data, scope, package)
+    assert answer.causes[0] == "smoke_failed" and answer.record["reason"] == "smoke_failed"
+
+
+@pytest.mark.parametrize("sustained", [False, True])
+def test_alarm_before_soak_or_after_measured_window_is_not_hidden(package, sustained):
+    for when in (OPENED + timedelta(seconds=2), END + timedelta(seconds=1)):
+        data, scope = full_case(package)
+        data["export"]["until"] = data["operator_statement"]["covers"]["until"] = utc(NOW)
+        data["export"]["lines"].append(log(package, sides()[0], when,
+            "ranking.sustained_alarm" if sustained else "ranking.alarm",
+            stream="canary:qcai-api:"+sides()[0][0], sustained=sustained, observations=4, statistic="4.3"))
+        result = assess(data, scope, package)
+        assert result.decision == "rollback"
+        assert result.causes[0] == ("stop_the_line" if sustained else "cusum_alarm")
+
+
+@pytest.mark.parametrize("field", ["record_files", "live", "export", "health", "ready", "traffic_intervals",
+                                   "main_ci", "smoke", "supplied_slis", "operator_statement", "ranking_rows",
+                                   "x5_closures"])
+def test_partial_evidence_neither_promotes_nor_swallows_independent_stops(package, field):
+    packet, scope = full_case(package)
+    for bad in (None, {"private-marker": False}, MISSING, "private-marker"):
+        sample = deepcopy(packet)
+        if bad is None:
+            sample.pop(field)
+        else:
+            sample[field] = bad
+        result = assess(sample, scope, package)
+        assert result.decision == "hold", (field, bad)
+        assert "private-marker" not in str(result.problems)
+        if field == "main_ci":
+            sample["export"]["lines"].append(log(package, sides()[0], START, "citations.unresolved_on_read"))
+        else:
+            sample["main_ci"]["candidate_run"]["conclusion"] = "failure"
+        answer = assess(sample, scope, package)
+        assert answer.decision == "rollback" and answer.causes[0] == "stop_the_line"
+        assert "private-marker" not in str(answer.problems)
+
+
+def age_window(packet, args, end):
+    args.update(now=end+timedelta(seconds=60), until=end)
+    packet["main_ci"]["observed_utc"] = packet["live"]["observed_utc"] = utc(end)
+    packet["operator_statement"]["stated_utc"] = utc(end)
+    packet["operator_statement"]["covers"]["until"] = packet["export"]["until"] = utc(end)
+    packet["supplied_slis"]["until"] = packet["traffic_intervals"][0]["until"] = utc(end)
+
+
+@pytest.mark.parametrize("seconds,total,smokes,state", [(-1, 199, 0, "hold"), (0, 199, 0, "rollback"),
+                                                        (0, 185, 15, "rollback"), (0, 200, 0, "promote")])
+def test_plan_j_a_low_traffic_canary_that_misses_its_sample_by_the_deadline_rolls_back(package, seconds, total, smokes, state):
+    packet, args = full_case(package, total=total)
+    end = OPENED + timedelta(days=7, seconds=seconds)
+    age_window(packet, args, end)
+    for i in range(smokes):
+        packet["export"]["lines"].append(log(package, sides()[0], OPENED + timedelta(seconds=i+2),
+            "http.request", method="POST", route="/assistant/chat", status=200, latency_ms=50))
+    result = assess(packet, args, package)
+    assert result.decision == state
+    if state == "rollback":
+        assert result.causes[0] == "sample_deadline"
+        assert result.record["reason"] == "operator_decision"
+        assert result.record["stop_basis"] == [{"trigger": "sample_deadline", "basis": "log_export"}]
+
+
+def test_window_deadline_and_measured_zero_have_their_own_evidence(package):
+    data, args = full_case(package, total=199)
+    age_window(data, args, START + timedelta(days=7))
+    # A request after the smoke but before --since makes the split clock pass, but not the window clock.
+    data["export"]["lines"].append(log(package, sides()[0], START-timedelta(seconds=1),
+                                      "http.request", method="POST", route="/qa/ask", status=200))
+    answer = assess(data, args, package)
+    assert answer.causes[0] == "sample_deadline" and answer.record["reason"] == "sample_deadline"
+    assert answer.record["timely_answer_requests"] == 199
+    data["export"]["lines"] = [line for line in data["export"]["lines"]
+                               if line["versions"]["cloud_run_revision"] == sides()[1][0]]
+    assert assess(data, args, package).causes[0] == "sample_deadline"
+    data["operator_statement"] = MISSING
+    assert assess(data, args, package).decision == "hold"
+
+
+def test_a_late_reassessment_cannot_restart_an_expired_split(package):
+    data, args = full_case(package)
+    first = START + timedelta(days=7)
+    age_window(data, args, first + timedelta(days=1))
+    args["since"] = first
+    data["traffic_intervals"][0]["since"] = data["supplied_slis"]["since"] = utc(first)
+    data["smoke"]["started_utc"] = utc(first-timedelta(minutes=3))
+    data["smoke"]["finished_utc"] = utc(first-timedelta(minutes=2))
+    for row in data["export"]["lines"]:
+        if row["event"] != "startup":
+            row["time"] = utc(datetime.fromisoformat(row["time"])+timedelta(days=7))
+    result = assess(data, args, package)
+    assert result.decision == "rollback" and result.causes[0] == "sample_deadline"
+    assert result.record["answer_requests"] == 200 and result.record["reason"] == "operator_decision"
+
+
+def test_measured_incident_alarm_eg_ot_smoke_and_operator_are_all_visible(package):
+    data, args = full_case(package)
+    new = sides()[0]
+    lines = data["export"]["lines"]
+    lines.extend([log(package, new, START, "gateway.stopped", origin="instance", reason="secret_in_logs"),
+                  log(package, new, START, "ranking.alarm", stream=f"canary:{API}:{new[0]}",
+                      sustained=False, observations=4, statistic="4.4")])
+    for row in lines:
+        if row["versions"]["cloud_run_revision"] != new[0]:
+            continue
+        if row["event"] == "tutor.v2.run":
+            row["completed"] = False
+        elif row["event"] == "http.request":
+            row["status"] = 500
+    data["smoke"]["out_of_scope"]["cited"] = 1
+    report = assess(data, args, package, operator=True)
+    assert report.causes[:5] == ["stop_the_line", "cusum_alarm", "eg_sli_miss", "ot_sli_miss", "smoke_failed"]
+    assert "operator_decision" in report.causes and "checks_passed" not in report.causes
+    assert report.breached["eg_sli_miss"] == ["verification-completion"]
+    assert report.breached["ot_sli_miss"] == ["api-availability"]
+    assert report.record["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "log_export"}]
+
+
+def test_a_rollback_without_a_safe_target_keeps_the_decision(package):
+    data, scope = full_case(package)
+    answer = assess(data, scope, package, manifest=None, operator=True)
+    assert answer.decision == "rollback" and answer.target.code == 4 and answer.target.revision is None
+    assert answer.target.problem == "refused: the incumbent's manifest not established"
+
+
+@pytest.mark.parametrize("step", ["internal", "production"])
+def test_zero_and_full_share_need_no_new_ledger_append_or_measurement_window(package, step):
+    from test_phase12_rollback_freeze import _pin
+    from test_phase12_stage_records import _packet, _example, _build, _observation
+    from test_phase12_stage_rules import rename
+
+    packet, args = full_case(package, step=step)
+    rows = release_rows(package, split=step == "production")
+    if step == "internal":
+        rows = rows[:1]
+    else:
+        # Complete a measured canary with both identities and an unchanged, repeated soak.
+        for n, stage_name in enumerate(("canary", "production")):
+            stage = _example(package, stage_name)
+            for key, who in zip(("candidate", "incumbent"), sides(), strict=True):
+                rename(stage[key], who[1], who[2], who[0])
+            stage["window"] = {"since": utc(START), "until": utc(END)}
+            rows.append(_build(package, stage, _observation(stage, END + timedelta(seconds=n+1))))
+        packet["live"] = live(percent=100)
+        packet["live"]["observed_utc"] = utc(NOW)
+        packet["smoke"]["started_utc"] = utc(END+timedelta(minutes=1))
+        packet["smoke"]["finished_utc"] = utc(END+timedelta(minutes=3))
+    packet["record_files"] = _packet(rows)
+    args["records_tree"] = _pin(packet["record_files"])
+    packet["export"]["until"] = packet["operator_statement"]["covers"]["until"] = utc(NOW)
+    packet["export"]["lines"] = packet["export"]["lines"][:1]
+    packet.update(traffic_intervals=MISSING, supplied_slis=MISSING)
+    result = assess(packet, args, package)
+    assert result.decision == "promote", result.problems
+    assert (result.record is None) == (step == "production")
+    if step == "internal":
+        assert result.record["name"] == "internal" and result.record["share"] == 0
+    packet["health"] = {"not_measured": "unreachable"}
+    hold = assess(packet, args, package)
+    assert hold.decision == "hold" and hold.record is None and hold.problems
+
+
+@pytest.mark.parametrize("count", [4, 8])
+@pytest.mark.parametrize("after", [False, True])
+def test_chart_replay_detects_alarms_on_either_side_of_review_window(package, count, after):
+    data, args = full_case(package)
+    data["ready"]["body"].update(ranking_mode="shadow", ranking_setting="shadow",
+                                ranking={"parameters_sha256": package.ranking.parameters_sha256, "available": True},
+                                gateway={"registry": "development"})
+    data["export"]["until"] = data["operator_statement"]["covers"]["until"] = utc(NOW)
+    for row in data["export"]["lines"]:
+        if row["event"] == "tutor.ledger.appended" and not after:
+            row["seq"] += 20
+    for i in range(count):
+        seq = (10 if after else 1) + i
+        at = (END if after else OPENED) + timedelta(seconds=i+1)
+        data["export"]["lines"].append(log(package, sides()[0], at, "tutor.ledger.appended",
+                                           seq=seq, record_hash=f"{seq:064x}", duplicate=False, delivery="delivered"))
+        data["ranking_rows"].append({"kind": "outcome", "ledger_seq": seq, "record_hash": f"{seq:064x}",
+                                     "model": package.ranking.static_models[0], "y": 0})
+    answer = assess(data, args, package)
+    assert answer.decision == "rollback"
+    assert answer.causes[0] == ("stop_the_line" if count == 8 else "cusum_alarm")
+
+
+def test_a_passed_canary_requires_a_production_trial_and_an_existing_share(package):
+    from test_phase12_stage_records import _example, _build, _observation
+    from test_phase12_stage_rules import rename
+    from test_phase12_rollback_freeze import _pin
+
+    packet, scope = full_case(package)
+    first = assess(packet, scope, package)
+    stage = _example(package)
+    for key, who in zip(("candidate", "incumbent"), sides(), strict=True):
+        rename(stage[key], who[1], who[2], who[0])
+    stage.update({key: first.record[key] for key in first.measurements})
+    row = _build(package, stage, _observation(stage, END + timedelta(seconds=1)))
+    packet["record_files"]["2027-01-13T103001Z.json"] = json.dumps(row)
+    scope["records_tree"] = _pin(packet["record_files"])
+    packet["live"]["observed_utc"] = utc(NOW)
+    result = assess(packet, scope, package)
+    assert result.decision == "promote"
+    assert result.record["name"] == "production" and result.record["share"] == 100
+    packet["supplied_slis"]["rows"]["correct-abstention"]["candidate"]["value"] = "20/20"
+    result = assess(packet, scope, package)
+    assert result.decision == "hold" and result.record is None and result.problems
+
+
+def test_only_the_current_attempt_controls_the_deadline(package):
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = full_case(package, total=199)
+    age_window(data, scope, START+timedelta(days=7))
+    prior = release_rows(package)
+    earlier = deepcopy(prior[-1])
+    stage = earlier["services"][0]["stage"]
+    stage.update(name="canary", outcome="passed")
+    earlier["recorded_utc"] = utc(OPENED - timedelta(days=5))
+    data["record_files"]["2027-01-07T095000Z.json"] = json.dumps(earlier)
+    scope["records_tree"] = _pin(data["record_files"])
+    assert "sample_deadline" in assess(data, scope, package).causes
+
+
+def test_live_snapshot_older_than_recorded_opening_cannot_establish_the_stage(package):
+    packet, scope = full_case(package)
+    packet["live"]["observed_utc"] = utc(OPENED - timedelta(seconds=1))
+    packet["live"]["service_export"]["status"]["traffic"][1]["percent"] = 90
+    assert assess(packet, scope, package).decision == "hold"
+
+
+def test_an_earlier_measurement_does_not_erase_an_attributed_stop_with_a_damaged_window(package):
+    packet, scope = full_case(package)
+    packet["export"]["lines"].append(log(package, sides()[0], START, "gateway.stopped",
+                                          origin="instance", reason="secret_in_logs"))
+    packet["export"]["since"] = "not-a-date"
+    result = assess(packet, scope, package)
+    assert result.decision == "rollback" and result.causes[0] == "stop_the_line"
+    assert result.record["window"] == {"not_measured": "not_established"}
+
+
+def test_wrong_stage_does_not_silently_skip_production_or_soak(package):
+    packet, scope = full_case(package)
+    for stage in ("shadow", "production", "internal"):
+        result = assess(packet, dict(scope, stage=stage, since=None, until=None), package)
+        assert result.decision == "hold" and result.record is None
+        assert "refused: live share differs from stage" in result.problems
+
+
+def test_discrepant_shares_warn_both_on_a_hold_and_a_rollback(package):
+    data, args = full_case(package)
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"], rows[1]["percent"] = 5, 95
+    for operator in (False, True):
+        result = assess(data, args, package, operator=operator)
+        assert result.decision == ("rollback" if operator else "hold")
+        assert sum("5%" in msg and "10%" in msg for msg in result.warnings) == 1
+
+
+def test_canary_requires_a_current_candidate_health_mode(package):
+    data, args = full_case(package)
+    data["health"]["body"].pop("tutor_submission_keys")
+    assert assess(data, args, package).decision == "hold"
+    data["health"]["body"]["tutor_submission_keys"] = "replay-only"
+    result = assess(data, args, package, operator=True)
+    assert result.target.problem == "refused: incumbent mode uuidv7 differs from the candidate's replay-only"
+
+
+def test_no_commitment_to_an_interval_after_the_export_or_before_creation(package):
+    data, args = full_case(package)
+    data["export"]["until"] = utc(END-timedelta(seconds=1))
+    assert assess(data, args, package).decision == "hold"
+    data, args = full_case(package)
+    data["export"]["since"] = utc(OPENED)
+    assert assess(data, args, package).decision == "hold"
+
+
+def test_the_recorded_package_controls_measurements_and_chart_even_if_checkout_is_newer(tmp_path, monkeypatch):
+    from test_phase12_stage_records import _two_packages
+
+    before, later = _two_packages(tmp_path, monkeypatch, add_sli=True)
+    packet, args = full_case(before)
+    load = {11: before, 12: later}.get
+    result = assess(packet, args, later, load=load)
+    assert result.decision == "promote"
+    assert result.record["comparison_package"] == {"version": "11.0.0", "sha256": before.sha256}
+    assert "another-indicator" not in result.record["slis"]
+    packet["export"]["lines"].append(log(before, sides()[0], START, "ranking.sustained_alarm",
+                                           stream="canary:qcai-api:"+sides()[0][0], observations=4,
+                                           statistic="4.3", sustained=True))
+    alarm = assess(packet, args, later, load=load)
+    assert alarm.record["stop_basis"] == [{"trigger": "sustained_cusum_alarm", "basis": "log_export"}]
+
+
+def test_a_refused_governed_package_does_not_erase_a_confirmed_stop(package):
+    from app.core.config_package import ConfigPackageError
+
+    def refused(major):
+        raise ConfigPackageError("private-marker")
+
+    packet, args = full_case(package)
+    packet["export"]["lines"].append(log(package, sides()[0], START, "tutor.v1.run", hard_fail=True, final="deliver"))
+    answer = assess(packet, args, package, load=refused)
+    assert answer.decision == "rollback" and answer.causes[0] == "stop_the_line"
+    assert answer.target.code == 4 and answer.record is None and "private-marker" not in str(answer.problems)
+
+
+def test_a_known_and_a_conflicting_mode_never_give_a_safe_target(package):
+    data, args = full_case(package)
+    data["health"]["body"]["tutor_submission_keys"] = "other"
+    result = assess(data, args, package, operator=True)
+    assert result.target.code == 4 and result.target.problem == "refused: candidate paid-request mode not recorded"
+
+
+@pytest.mark.parametrize("field", ["asset_source", "status", "commit", "tutor_submission_keys"])
+def test_opening_requires_both_sides_measured(package, field):
+    data, args = full_case(package)
+    def damage(stage):
+        key = "ready" if field == "asset_source" else "health"
+        stage["candidate"][key][field] = {"not_measured": "not_reported_by_service"}
+    alter_latest(data, args, damage)
+    assert assess(data, args, package).decision == "hold"
+
+
+def test_a_broken_metrics_report_keeps_the_soak_and_the_confirmed_stop(package, monkeypatch):
+    from scripts import rollout_guard
+
+    def unavailable(*a, **kw):
+        raise RuntimeError("private-marker")
+
+    monkeypatch.setattr(rollout_guard.slo_report, "report", unavailable)
+    data, args = full_case(package)
+    data["export"]["lines"].append(log(package, sides()[0], START, "gateway.stopped",
+                                       reason="secret_in_logs", origin="instance"))
+    answer = assess(data, args, package)
+    assert answer.decision == "rollback" and answer.target.code == 3
+    assert answer.record["answer_requests"] == 200 and answer.record["slis"] == {"not_measured": "not_established"}
+    assert "private-marker" not in str(answer.problems)
