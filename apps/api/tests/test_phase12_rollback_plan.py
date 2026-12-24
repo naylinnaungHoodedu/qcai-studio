@@ -243,6 +243,8 @@ def _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report):
     files = data["record_files"].copy()
     stage = json.loads(files[max(files)])["services"][0]["stage"]
     assert fields["incumbent"] == stage["incumbent"]["revision"]
+    if fields["name"] != "opt-in-cohort":
+        stage.pop("cohort", None)  # Admission carries the two sides forward, never a prior stage's extra fields.
     stage.update({key: value for key, value in fields.items() if key not in ("share", "incumbent")})
     stage["candidate"]["percent"] = fields["share"]
     stage["incumbent"]["percent"] = 100 - fields["share"]
@@ -828,8 +830,6 @@ def test_decision_uses_the_real_tracked_index_for_its_statement(tmp_path, monkey
 def test_real_smoke_set_is_loadable_once_the_smoke_slice_lands():
     from scripts import rollout_plan
 
-    if not rollout_plan.SMOKE_SET.exists():
-        pytest.skip("Waiting for the Phase 12 smoke set in slice 12-4 S1")
     assert rollout_plan._question_set() is not None
 
 
