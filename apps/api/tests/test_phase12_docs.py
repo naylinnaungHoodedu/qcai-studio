@@ -896,3 +896,24 @@ def test_phase12_removed_inherited_module_needs_one_removal_row(monkeypatch):
     monkeypatch.setitem(_inherited_test_changes.__globals__, "_module_source", lambda _: source)
     with pytest.raises(AssertionError, match="traced as removed but still exists"):
         _inherited_test_changes(contract_for(REMOVED))
+
+
+def test_decision_documents_keep_the_offline_and_live_boundaries():
+    spec = SPEC.read_text(encoding="utf-8")
+    runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("## Phase 12:", 1)[1]
+    rows = {r[0]: r for r in _table(spec, "| # | Item | Who | State |")}
+    assert rows["DI-426"][3] == "Open" and "frontend" in rows["DI-426"][1]
+    assert "tutor.v1.legacy_guard_withheld" in rows["DI-427"][1]
+    assert "PD-250..PD-267" in rows["DI-402"][1]
+    assert "DI-403" in rows["DI-400"][1] and "DI-400" in rows["DI-403"][1]
+    assert "PD-267" in {r[0] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
+    for text in (spec, runbook):
+        assert "rollout_plan.py --decide" in text and "promotion_authorized" in text
+        for field in ("incident_not_attributed", "stop_basis", "operator_statement", "supplied_slis",
+                      "main_ci", "--candidate-digest", "sample_deadline"):
+            assert field in text, field
+        assert "PD-251" in text and "DI-426" in text
+    assert "checkout whose default package matches the candidate" in runbook
+    phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
+    assert "`PLAN_ONLY` in `test_cloud_write_gate.py`" in phase8
+    assert "two registered stop signals" not in spec and "print no traffic plan in this slice" not in spec

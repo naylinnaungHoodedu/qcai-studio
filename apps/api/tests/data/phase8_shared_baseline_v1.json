@@ -7150,7 +7150,8 @@
       "test_phase12_claims_a_test_module_only_through_its_test_files_table": "7281acb03b364f13b3a285ac29549f8a8dbb144b109c539a2b8d8a10610f3581",
       "test_slice_12_2_pins_the_version_4_writer_and_split_history": "9f7870756e210e0c1a518b5610be1f75ac7abb7b94e02c8904f007e798b4a02d",
       "test_stage_runbook_states_operator_boundaries": "571802fba51473b0abdff5ea9684398b17cb57a457ea7ee0e6b33dbe5e699339",
-      "test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies": "22370ce86c3c3d873d8582c8b18e9c1d87f6e7becd71e24b0de1cb2780f47afb"
+      "test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies": "22370ce86c3c3d873d8582c8b18e9c1d87f6e7becd71e24b0de1cb2780f47afb",
+      "test_decision_documents_keep_the_offline_and_live_boundaries": "a5e9d910ce997427d9cce42e0d7ad9f22b2b0fd8d5bb0f663ce52d078c27697a"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
