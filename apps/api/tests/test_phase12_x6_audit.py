@@ -8,12 +8,14 @@ import ast
 from copy import deepcopy
 import dataclasses
 from datetime import UTC, datetime
+from fractions import Fraction
 from functools import cache
 import io
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from textwrap import dedent
@@ -306,6 +308,14 @@ def crlf(x) -> None:
     x.records = {name: value.replace("\n", "\r\n") for name, value in x.records.items()}
 
 
+def recorded(when: str):
+    """One more deployment record, in the folder and in its tree."""
+    def change(x):
+        x.records["later.json"] = json.dumps({"recorded_utc": when})
+        x.tree = command.records_tree({name: value.encode() for name, value in x.records.items()})
+    return change
+
+
 def release(**values):
     return lambda x: x.statement["releases"].append({"record": RELEASE, "authors": ["agent"], "approvers": [OWNER], **values})
 
@@ -317,13 +327,18 @@ LONE, X6_LAST, X6_PAST, X5_LAST, X5_PAST = (("deliveries", 1), "0ccccccccccccccc
 CASES = {
     "other_environment_or_quarter": ([snap("quarter", "2026-Q4"), stated("quarter", "2027-Q2")], [nothing]),
     "reviewer_pool_unstaffed": ([both(option("environment", "production"), snap("environment", "production"), stated("environment", "production"))], [nothing]),
-    "time_in_the_future": ([option("now", utc("2027-04-02T08:59:59")), snap("ledger", "after_utc", "2027-04-02T10:00:01Z")],
-                           [option("now", utc("2027-04-02T09:00:00")), snap("ledger", "after_utc", "2027-04-02T10:00:00Z")]),
+    "time_in_the_future": ([option("now", utc("2027-04-02T08:59:59")), snap("ledger", "after_utc", "2027-04-02T10:00:01Z"),
+                            recorded("2027-04-02T10:00:01Z")],
+                           [option("now", utc("2027-04-02T09:00:00")), snap("ledger", "after_utc", "2027-04-02T10:00:00Z"),
+                            recorded("2027-04-02T10:00:00Z")]),
     "quarter_not_over": ([snap("exported_utc", "2027-03-31T23:59:59Z")], [snap("exported_utc", "2027-04-01T00:00:00Z")]),
-    "ledger_check_failed": ([snap("ledger_check", "status", "broken"), snap("ledger_check", "first_seq", 2), snap("ledger_check", "records", 209)],
+    "ledger_check_failed": ([snap("ledger_check", "status", "broken"), snap("ledger_check", "first_seq", 2), snap("ledger_check", "records", 209),
+                             snap("ledger_check", "records", 211)],
                             [check_ends_at(211)]),
     "ledger_check_too_short": ([check_ends_at(208)], [both(check_ends_at(209), snap("ledger", "after_utc", None))]),
-    "empty_quarter_with_records": ([both(empty, snap("classes", "shadow", 1)), (snap("ledger", {"not_measured": "no_records"}), [])], [empty]),
+    "empty_quarter_with_records": ([both(empty, snap("classes", "shadow", 1)), (snap("ledger", {"not_measured": "no_records"}), []),
+                                    (both(snap("ledger", {"not_measured": "no_records"}), snap("classes", dict.fromkeys(command.CLASSES, 0))),
+                                     ["considered_count_differs"])], [empty]),
     "quarter_cut_at_the_start": ([snap("ledger", "before_utc", "2027-01-01T00:00:00Z"), snap("ledger", "before_utc", None), from_one],
                                  [snap("ledger", "before_utc", "2026-12-31T23:59:59Z"), both(from_one, snap("ledger", "before_utc", None))]),
     "quarter_cut_at_the_end": ([snap("ledger", "after_utc", "2027-03-31T23:59:59Z"), snap("ledger", "after_utc", None), check_ends_at(209)],
@@ -355,7 +370,9 @@ CASES = {
     "releases_do_not_match_the_records": ([stated("releases", []), release(), release(record=REFUSED), release(record=OLD), release(record=CLEARANCE),
                                            stated("releases", 0, "authors", []), stated("releases", 0, "approvers", [])],
                                           [stated("releases", 0, "authors", ["agent", OWNER])]),
-    "person_listed_twice": ([lambda x: x.statement["people"].append(dict(x.statement["people"][0]))], [another_person()]),
+    "person_listed_twice": ([lambda x: x.statement["people"].append(dict(x.statement["people"][0])),
+                             (lambda x: x.statement["people"].insert(0, {**x.statement["people"][0], "kind": "model"}), ["reviewer_not_independent"])],
+                            [another_person()]),
     "reviewer_not_shown": ([snap(*ROUND, "reviewer", ERASED), snap(*ROUND, "reviewer", "p-" + "0" * 32), lambda x: x.statement["people"].pop()],
                            [snap(*ROUND, "reviewer", B)]),
     "reviewer_not_independent": ([stated("people", 0, "kind", "model"), stated("releases", 0, "authors", ["agent", A]),
@@ -404,6 +421,25 @@ def test_the_codes_stand_once_in_the_code_and_in_order_in_the_docstring():
 def test_several_problems_stand_in_the_order_of_the_list(monkeypatch):
     _, report = judged(monkeypatch, both(stated("releases", []), snap("ledger_check", "status", "broken"), snap("quarter", "2027-Q2"), snap(*ROUND, "reviewer", ERASED)))
     assert report["problems"] == ["other_environment_or_quarter", "ledger_check_failed", "releases_do_not_match_the_records", "reviewer_not_shown"]
+
+
+def test_a_failed_report_shows_the_numbers_as_exported_and_the_lowest_known_rate(monkeypatch):
+    _, report = judged(monkeypatch, both(snap("classes", "considered", 5), snap("classes", "shadow", 2)))
+    assert (report["considered"], report["x6"]["share"]) == (5, "2/6")
+    _, report = judged(monkeypatch, packages((2, 1)))
+    assert (report["problems"], report["x6"]["rate"]) == (["draw_rates_changed"], "1/20")
+
+
+def test_the_report_tells_shadow_records_and_records_of_another_quarter_apart(monkeypatch):
+    code, report = judged(monkeypatch, both(snap("classes", "shadow", 2), snap("classes", "other_quarter", 0)))
+    assert (code, report["not_deliveries"]) == (0, {"shadow": 2, "other_quarter": 0})
+
+
+@pytest.mark.parametrize("quarter,start,end", [
+    ("2027-Q1", "2027-01-01", "2027-04-01"), ("2027-Q2", "2027-04-01", "2027-07-01"), ("2027-Q3", "2027-07-01", "2027-10-01"),
+    ("2027-Q4", "2027-10-01", "2028-01-01"), ("2028-Q1", "2028-01-01", "2028-04-01")])
+def test_a_quarter_is_three_utc_calendar_months(quarter, start, end):
+    assert command.borders(quarter) == (utc(start), utc(end))
 
 
 # ------------------------------------------------------------------------------------------------------- the reviewer
@@ -465,7 +501,12 @@ def test_ac_12_5_outside_development_the_audit_refuses_while_d_18_is_open(enviro
     assert run(monkeypatch, capsys, x, tmp_path) == (1, {**head, "problems": ["reviewer_pool_unstaffed"]})
     # The option does not open a snapshot of another environment.
     x.environment = "development"
-    assert run(monkeypatch, capsys, x, tmp_path) == (1, {**head, "environment": "development", "problems": ["other_environment_or_quarter"]})
+    refused = (1, {**head, "environment": "development", "problems": ["other_environment_or_quarter"]})
+    assert run(monkeypatch, capsys, x, tmp_path) == refused
+    for part in ("snapshot", "statement"):
+        one = inputs()
+        getattr(one, part)["environment"] = environment
+        assert run(monkeypatch, capsys, one, tmp_path) == refused, part
 
 
 def test_outside_development_a_staffed_pool_needs_persons(staffed):
@@ -537,10 +578,12 @@ def test_the_committed_sample_is_what_its_inputs_give(capsys):
 
 
 @pytest.mark.usefixtures("real_packages")
-def test_a_new_package_with_other_rates_leaves_the_sample_valid(monkeypatch, capsys):
-    newer = dataclasses.replace(PACKAGE, sha256="0" * 64, v3=dataclasses.replace(PACKAGE.v3, draw_rate=PACKAGE.v3.draw_rate * 2, draw_seed="another"))
+@pytest.mark.parametrize("name,times", [("draw_rate", 2), ("draw_rate", Fraction(1, 20)), ("x5_rate", 4), ("x5_rate", Fraction(1, 20))])
+def test_a_new_package_with_other_rates_leaves_the_sample_valid(name, times, monkeypatch, capsys):
+    rate = getattr(PACKAGE.v3, name) * times
+    newer = dataclasses.replace(PACKAGE, sha256="0" * 64, v3=dataclasses.replace(PACKAGE.v3, draw_seed="another", **{name: rate}))
     monkeypatch.setattr(config_package, "get_config_package", lambda settings=None: newer)
-    assert command.package_facts("development")[0].draw_rate == newer.v3.draw_rate
+    assert getattr(command.package_facts("development")[0], name) == rate
     assert command.main(["--check"]) == 0
 
 
@@ -578,15 +621,21 @@ def test_the_tree_of_the_committed_records_is_the_tree_of_git():
     folder = command.record_folder(ROOT / "deploy" / "records")
     files = {name: folder[name] for name in listed}
     assert command.records_tree(files) == tree != command.records_tree(dict(list(files.items())[1:]))
+    assert command.records_tree(dict(sorted(files.items()))) == command.records_tree(dict(sorted(files.items(), reverse=True))) == tree
     times = command.Times()
     expected = {name: record["recorded_utc"] for name, record in rollback_by_digest.load_records(ROOT / "deploy" / "records")
                 if name in files and record.get("kind") != "refused_attempt"}
     assert expected and {name: packet.stamp(when) for name, when in command.releases_of(files, times).items()} == expected
 
 
-def test_a_records_folder_is_flat_and_readable(tmp_path):
+def test_a_records_folder_is_flat_and_readable(tmp_path, monkeypatch):
     (tmp_path / "a.json").write_bytes(b"{}")
     assert command.record_folder(tmp_path) == {"a.json": b"{}"}
+    with monkeypatch.context() as linked:        # not every Windows account may make a real link
+        linked.setattr(Path, "is_symlink", lambda path: path.name == "a.json")
+        with pytest.raises(packet.Unreadable) as refused:
+            command.record_folder(tmp_path)
+        assert refused.value.place == "records"
     (tmp_path / "folder").mkdir()
     for place in (tmp_path, tmp_path / "absent", tmp_path / "a.json"):
         with pytest.raises(packet.Unreadable) as refused:
@@ -648,10 +697,18 @@ def test_a_malformed_field_is_named_and_its_value_is_not(number, tmp_path, monke
 
 
 @pytest.mark.usefixtures("real_packages")
-def test_settings_that_do_not_load_are_an_unreadable_input_and_no_variable_chooses_the_package(monkeypatch):
+@pytest.mark.parametrize("name", ["v11.json", "v5.json"])
+def test_a_changed_package_is_an_unreadable_input_and_no_variable_chooses_the_package(name, tmp_path, monkeypatch):
     monkeypatch.setenv("CONFIG_PACKAGE_PATH", "marker.json")
     assert command.package_facts("development")[0] == PACKAGE.v3
-    monkeypatch.setenv("RATE_LIMIT_STORAGE", "marker")
+    folder = tmp_path / "config_package"
+    shutil.copytree(config_package.DEFAULT_PACKAGE_PATH.parent, folder)
+    monkeypatch.setattr(config_package, "DEFAULT_PACKAGE_PATH", folder / config_package.DEFAULT_PACKAGE_PATH.name)
+    assert command.package_facts("development")[2] == _facts("development")[2]
+    changed = json.loads((folder / name).read_bytes())
+    changed["v3"]["draw_seed"] = "marker"
+    (folder / name).write_text(json.dumps(changed), encoding="utf-8")
+    config_package.clear_config_package_cache()
     with pytest.raises(packet.Unreadable) as refused:
         command.package_facts("development")
     assert refused.value.place == "settings"
@@ -663,7 +720,8 @@ ARGUMENTS = ["--environment", "development", "--quarter", "2027-Q1", "--statemen
 @pytest.mark.parametrize("argv", [
     [], ARGUMENTS[2:], ARGUMENTS[:-2], [*ARGUMENTS, "--check"], ["--check", "--write"], ["--check", "--quarter", "2027-Q1"], [*ARGUMENTS, "--quarter", "2027-Q2"],
     [*ARGUMENTS[:2], "--quart", *ARGUMENTS[3:]], ["--environment", "marker", *ARGUMENTS[2:]], [*ARGUMENTS[:3], "2027-Q5", *ARGUMENTS[4:]],
-    [*ARGUMENTS[:-1], "marker"]])
+    [*ARGUMENTS[:-1], "marker"], [*ARGUMENTS, "marker"], [*ARGUMENTS, "--marker"], [*ARGUMENTS, "--marker=marker"], ["--check", "marker"], ["--check=marker"],
+    ["--write=marker"], ["--help=marker"], ["-hmarker"], ["--check", "--", "marker"]])
 def test_wrong_arguments_end_with_code_2_before_any_input(argv, capsys):
     with pytest.raises(SystemExit) as stop:
         command.main(argv)
@@ -675,8 +733,8 @@ def test_wrong_arguments_end_with_code_2_before_any_input(argv, capsys):
 # ------------------------------------------------------------------------------------------------- a fresh process
 
 
-def process(argv, folder: Path, *, stdin: bytes = b"", stdout=subprocess.PIPE, program=None) -> subprocess.CompletedProcess:
-    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "DATABASE_URL": "sqlite:///:memory:", "TEST_DATABASE_URL": "sqlite:///:memory:"}
+def process(argv, folder: Path, *, stdin: bytes = b"", stdout=subprocess.PIPE, program=None, variables=None) -> subprocess.CompletedProcess:
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "DATABASE_URL": "sqlite:///:memory:", "TEST_DATABASE_URL": "sqlite:///:memory:", **(variables or {})}
     return subprocess.run([sys.executable, "-B", *(program or [str(SCRIPT)]), *argv], input=stdin, stdout=stdout, stderr=subprocess.PIPE, cwd=folder, env=env, timeout=90)
 
 
@@ -716,6 +774,61 @@ def test_a_closed_output_is_never_exit_0(tmp_path):
     assert (done.returncode, done.stderr) == (2, b"")
 
 
+def test_no_setting_of_the_process_changes_or_stops_the_audit(tmp_path):
+    """The operator can have the settings of the serving revision, or settings that the application refuses, in the same shell."""
+    x = inputs()
+    x.snapshot["environment"] = x.statement["environment"] = "production"
+    argv = ["--environment", "production", *on_disk(tmp_path, x)[2:]]
+    data = json.dumps(x.snapshot).encode()
+
+    def said(**variables):
+        done = process(argv, tmp_path, stdin=data, variables=variables)
+        return done.returncode, json.loads(done.stdout), done.stderr
+
+    expected = (1, {"report": "qcai-x6-quarterly-audit", "format_version": 1, "environment": "production", "quarter": "2027-Q1", "state": "refused",
+                    "problems": ["reviewer_pool_unstaffed"]}, b"")
+    assert said() == expected
+    names = ("ROLLOUT_CONTROLLER", "ROLLOUT_COHORT", "ROLLOUT_SMOKE", "ROLLOUT_AUDIT", "ROLLOUT_REFRESH")
+    assert said(**dict.fromkeys(names, "on")) == expected
+    for name in names:
+        assert said(**{name: "on"}, ENVIRONMENT="production") == expected, name
+    assert said(ENVIRONMENT="production", RATE_LIMIT_STORAGE="memory", GUEST_TOKEN_SECRET="synthetic-marker") == expected
+    assert said(ENVIRONMENT="marker", TWO_PASS_TUTOR="marker", ENFORCE_CORPUS_GOVERNANCE="marker", CONFIG_PACKAGE_PATH="marker.json") == expected
+    done = process(["--check"], tmp_path, variables={"ENVIRONMENT": "production", "RATE_LIMIT_STORAGE": "memory"})
+    assert (done.returncode, done.stderr) == (0, b"")
+
+
+BROKEN = dedent("""
+    import runpy, sys
+    class Broken:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname == "app.core.db":
+                raise RuntimeError("synthetic-marker")
+    sys.meta_path.insert(0, Broken())
+    path = sys.argv.pop(1)
+    sys.argv[0] = path
+    if sys.argv[1:] == ["import"]:
+        sys.path.insert(0, path.rpartition("/")[0])
+        try:
+            import x6_quarterly_audit
+        except RuntimeError:
+            raise SystemExit(7)
+    runpy.run_path(path, run_name="__main__")
+""")
+
+
+def test_an_application_that_does_not_load_is_an_unreadable_input(tmp_path):
+    x = inputs()
+    argv, program = on_disk(tmp_path, x), ["-c", BROKEN, SCRIPT.as_posix()]
+    sample = {"report": "qcai-x6-audit-sample", "format_version": 1}
+    audit = {"report": "qcai-x6-quarterly-audit", "format_version": 1, "environment": "development", "quarter": "2027-Q1"}
+    for arguments, head in ((["--check"], sample), (argv, audit)):
+        done = process(arguments, tmp_path, stdin=json.dumps(x.snapshot).encode(), program=program)
+        assert (done.returncode, done.stderr, done.stdout.count(b"\n")) == (2, b"", 1)
+        assert json.loads(done.stdout) == {**head, "state": "refused", "problems": ["input: settings"]}
+    assert process(["import"], tmp_path, program=program).returncode == 7        # an importing module still sees the error
+
+
 PROBE = dedent("""
     import os, runpy, sys
     path, tests, expected = sys.argv[1:4]
@@ -728,6 +841,8 @@ PROBE = dedent("""
             if fullname == "app" or fullname.startswith("app."):
                 assert os.environ.get("DATABASE_URL") == os.environ.get("TEST_DATABASE_URL") == expected, "database not chosen before the app import"
                 seen.append(fullname)
+            if fullname == "app.core.db":
+                assert sys.modules["app.core.config"].Settings.model_config["env_file"] is None, "a settings file could be read"
     sys.meta_path.insert(0, CheckBeforeImport())
     sys.argv = [path, "--check"]
     try:
@@ -757,7 +872,7 @@ def test_the_program_chooses_its_database_before_the_first_app_import_and_connec
 
 
 def test_the_script_imports_no_process_network_or_loader_module():
-    allowed = {"argparse", "collections", "datetime", "hashlib", "pathlib", "re", "sys", "phase12_harness_db", "phase12_packet", "rollback_by_digest", "",
+    allowed = {"argparse", "collections", "datetime", "hashlib", "os", "pathlib", "re", "sys", "phase12_harness_db", "phase12_packet", "rollback_by_digest", "",
                "app.core", "app.core.config", "app.core.reviewer_access", "app.services.v3.rules"}
     source = SCRIPT.read_text(encoding="utf-8")
     found = set()

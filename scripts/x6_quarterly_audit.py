@@ -10,7 +10,9 @@ statement of people, release authors and release approvers. DIR is a copy of dep
 --write reads such a sample without `expected` on standard input and writes that file; it never overwrites.
 
 A quarter is a UTC calendar quarter by the ledger's time, start included, end excluded. The tool draws again from each
-row's draw value. X5 is listed apart and never counts as X6. Each command prints one JSON object.
+row's draw value. X5 is listed apart and never counts as X6. Each command prints one JSON object. The application's
+settings, from the process environment or a settings file, do not change the result. Only DATABASE_URL and
+TEST_DATABASE_URL are read, and a target that is not disposable is refused before anything else (phase12_harness_db.py).
 
 States, the first that fits:
   refused        no reviewer is admitted, an input names another environment, or an input is unreadable; no numbers
@@ -56,9 +58,10 @@ Problem codes:
   reviewer_role_missing                role is not reviewer
   review_time_impossible               adjudicated_utc before delivered_utc or after exported_utc
 
-Limits: two keys are not two people. A false export that agrees with itself stays unseen. The draw value is a public hash
-of the response id, so whoever holds that id can find its row: keep real snapshots outside the repository and delete them
-on the date set for them. Smoke and probe answers are among the considered deliveries and are not told apart.
+Limits: two keys are not two people. One key in two rounds of a review is no problem code, so a covered quarter does not
+show that a second round had a second reviewer. A false export that agrees with itself stays unseen. The draw value is a
+public hash of the response id, so whoever holds that id can find its row: keep real snapshots outside the repository and
+delete them on the date set for them. Smoke and probe answers are among the considered deliveries and are not told apart.
 
 Exit codes: 0 covered, or the sample is as its sources give it; 1 everything else that could be judged; 2 wrong
 arguments, an unreadable input (`input: <part>.<field>`, never a value) or a closed output.
@@ -68,6 +71,7 @@ import argparse
 from collections import Counter
 from datetime import UTC, datetime
 import hashlib
+import os
 from pathlib import Path
 import re
 import sys
@@ -82,16 +86,27 @@ API_ROOT = REPO_ROOT / "apps" / "api"
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
-from app.core import config_package
-from app.core.config import Settings
-from app.core.reviewer_access import REVIEWER_ROLE, reviewer_admitted
-from app.services.v3.rules import DRAW_RULE
-
 if __package__:
     from . import phase12_packet as packet, rollback_by_digest
 else:
     import phase12_packet as packet
     import rollback_by_digest
+
+try:
+    from app.core.config import Settings
+    if __name__ == "__main__":
+        # app.core.db builds the application's settings when it is imported. This tool needs none of them, so no variable
+        # and no settings file may change or stop it. Only the database address stays, as prepare_or_exit left it.
+        Settings.model_config["env_file"] = None
+        for name in [name for name in os.environ if name.lower() in Settings.model_fields and name != "DATABASE_URL"]:
+            del os.environ[name]
+    from app.core import config_package
+    from app.core.reviewer_access import REVIEWER_ROLE, reviewer_admitted
+    from app.services.v3.rules import DRAW_RULE
+except Exception:  # noqa: BLE001 - its text can hold a setting's value
+    if __name__ != "__main__":
+        raise
+    Settings = None  # package_facts then says that the settings are unreadable
 
 SAMPLE = REPO_ROOT / "docs" / "evaluation" / "phase12" / "x6_quarterly_audit_v1.json"
 REPORT, SAMPLE_REPORT = "qcai-x6-quarterly-audit", "qcai-x6-audit-sample"
@@ -264,6 +279,7 @@ def releases_of(files, times):
 def package_facts(environment):
     """What the checkout says: its package's v3 block, whether a reviewer is admitted, and the v3 block of each shipped
     package. No environment variable can choose another package."""
+    packet.need(Settings is not None, "settings")
     try:
         settings = Settings(_env_file=None, environment=environment, config_package_path=None, enforce_corpus_governance=True)
         folder = config_package.DEFAULT_PACKAGE_PATH.parent
@@ -470,10 +486,20 @@ def arguments(argv):
         parser.add_argument("--statement", type=Path, help="the owner's statement of people and releases"),
         parser.add_argument("--records", type=Path, help="a copy of the folder deploy/records"),
         parser.add_argument("--records-tree", type=_form(packet.COMMIT, "a Git tree id"), help="the trusted Git tree id of that folder")]
-    args = parser.parse_args(argv)
+    valued = [option.option_strings[0] for option in options]
+    # argparse repeats an unknown argument, and the value of an option that takes none, in its own message.
+    for text in sys.argv[1:] if argv is None else argv:
+        name, sign, _ = text.partition("=")
+        if name.startswith("-") and name not in (*valued, "--check", "--write", "-h", "--help"):
+            parser.error("unknown argument")
+        if sign and name.startswith("-") and name not in valued:
+            parser.error(f"{name} takes no value")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        parser.error("unknown argument")
     given = [getattr(args, option.dest) is not None for option in options]
     if args.check + args.write + any(given) != 1 or (any(given) and not all(given)):
-        parser.error("give --check, --write, or all of " + ", ".join(option.option_strings[0] for option in options))
+        parser.error("give --check, --write, or all of " + ", ".join(valued))
     return args
 
 
