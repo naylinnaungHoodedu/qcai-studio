@@ -7,6 +7,7 @@ import ast
 from datetime import UTC, datetime
 import json
 from pathlib import Path
+import types
 
 import pytest
 from sqlalchemy import create_engine, event, insert, text
@@ -105,12 +106,41 @@ def test_a_malformed_row_is_refused_without_its_value(scanned, tmp_path, capsys,
 @pytest.mark.parametrize("change", [{"seq": "1"}, {"seq": True}, {"kind": "marker"}, {"payload": None}, {"payload": b"{}"}, {"sha256": None},
                                     {"sha256": "1" * 64 + "\n"}])
 def test_each_field_has_its_form(change):
-    import types
-
     row = {"seq": 1, "kind": "tick", "payload": "{}", "prev_sha256": "0" * 64, "sha256": "1" * 64}
     assert command._event(types.SimpleNamespace(**row)) == row
     with pytest.raises(shared.Refused, match="stored_value_refused"):
         command._event(types.SimpleNamespace(**{**row, **change}))
+
+
+@pytest.mark.parametrize("payload", [b"marker", 7])
+def test_a_malformed_state_is_refused_without_its_value(scanned, tmp_path, capsys, monkeypatch, payload):
+    """SQLite keeps a value of another type in a text column; the read is replaced where the suite runs on PostgreSQL."""
+    factory, engine = scanned
+    if engine.dialect.name == "sqlite" and isinstance(payload, bytes):
+        with factory() as db:
+            db.execute(text("UPDATE ranking_states SET payload = :value WHERE state_key = :key"), {"value": payload, "key": STATE_KEY})
+            db.commit()
+    else:
+        rows = types.SimpleNamespace(one_or_none=lambda: types.SimpleNamespace(payload=payload))
+        real = command.stored_state
+        monkeypatch.setattr(command, "stored_state", lambda db: real(types.SimpleNamespace(execute=lambda query: rows)))
+    assert export(engine, tmp_path) == (1, None)
+    said = capsys.readouterr()
+    assert said.out == "" and said.err == f"refused: stored_value_refused: {command.REFUSALS['stored_value_refused'][1]}\n"
+
+
+def test_stored_text_is_copied_word_for_word_and_not_redacted(scanned, tmp_path, capsys):
+    """The boundary of the privacy claim: the ranking code stores no question, and this command does not look for one."""
+    factory, engine = scanned
+    body, state = '{"at":"x","question":"synthetic marker"}', '{"question":"synthetic marker"}'
+    with factory() as db:
+        db.execute(insert(RankingEvent).values(kind="tick", payload=body, prev_sha256="0" * 64, sha256="1" * 64, observed_at=NOW))
+        db.get(RankingState, STATE_KEY).payload = state
+        db.commit()
+    code, data = export(engine, tmp_path)
+    value = json.loads(data)
+    assert code == 0 and value["events"][-1]["payload"] == body and value["stored_state"] == state and capsys.readouterr() == ("", "")
+    assert "it copies the stored text word for word" in " ".join(command.__doc__.split())
 
 
 def test_only_the_controller_state_is_exported(scanned, tmp_path):
@@ -171,6 +201,21 @@ def test_the_log_is_never_printed(capsys):
         with pytest.raises(SystemExit) as stopped:
             command.main(arguments, engine=object())
         assert stopped.value.code == 2 and capsys.readouterr().out == ""
+
+
+def test_the_help_offers_no_standard_output(capsys):
+    from scripts import export_citation_spans
+
+    said = []
+    for module in (command, export_citation_spans):
+        with pytest.raises(SystemExit) as stopped:
+            module.main(["--help"], engine=object())
+        assert stopped.value.code == 0
+        said.append(" ".join(capsys.readouterr().out.split()))
+    own, other = said
+    assert " --output OUTPUT " in own.split("Export the", 1)[0] + " " and "[--output" not in own
+    assert "a new private file outside any Git checkout" in own and "default: standard output" not in own
+    assert "[--output OUTPUT]" in other and "(default: standard output)" in other
 
 
 def test_an_existing_file_or_one_in_a_checkout_stops_before_the_database(tmp_path, monkeypatch, capsys):

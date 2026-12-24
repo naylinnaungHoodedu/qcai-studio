@@ -149,7 +149,7 @@ A settings-only revision runs the image that already serves, with changed settin
 
 **Export the ranking log (W12-10, read only).** `python scripts/export_ranking_log.py --environment production --output <new file>` writes what the re-commission check reads: every row of `ranking_events` in order, and the stored controller state.
 - The rules of the citation export apply: a checkout of the serving commit, the settings in the process environment, one read-only snapshot, a new file outside any Git checkout, and the same exit codes. A production read needs its own approval and a database role that can only read.
-- The file is private and is never printed. It holds model names and versions, topic clusters, scores, costs, times and ledger row numbers. It holds no learner id, question or answer.
+- The file is private and is never printed. The ranking code stores model names and versions, topic clusters, scores, costs, times and ledger row numbers, and no learner id, question or answer. The command does not check that: it copies the stored text word for word and redacts nothing, because a changed text would break the replay.
 - The command judges nothing. It copies a broken chain or an empty log as it is, and the check decides.
 
 **Stop conditions:**

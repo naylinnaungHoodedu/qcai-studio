@@ -9047,7 +9047,7 @@
       "test_an_empty_log_is_an_empty_export_and_no_pass": "f39f4c31728ee4a46205df2a54cb196399cb70880c2c62b72c50efe5feb6b34c",
       "test_a_broken_chain_is_copied_for_the_reader_to_find": "9233a846d4b6dd4547f596d800e1e8ecaebccf49800b0ae48af00d2716a1b47c",
       "test_a_malformed_row_is_refused_without_its_value": "b0e75f8454cf78360652161bc3615370d68d4ca6ba84131125112dd30a6eebcc",
-      "test_each_field_has_its_form": "dd7a3b6f693f7f0e34c8dc256db5451a966631adedb12caed697a374c3a07bd6",
+      "test_each_field_has_its_form": "4e114f6b7d35c7e491b9345e49b41eb9ca9a7d602476ff944726566e39492529",
       "test_only_the_controller_state_is_exported": "ffeb0339ce4234cf45719677cd17d8e6dd4b7bee8017af71fe60ae4059037835",
       "test_a_row_written_during_the_export_is_not_in_it": "e6d572711ec9dc387fa0fde52da9bd1d69ebbfb74c9278dd25b49f8e4c5ca91f",
       "test_every_statement_only_reads": "632dc5249f3866790874ead4eefc87bcfac8a4701c3c362f96179cc62af092e2",
@@ -9056,7 +9056,10 @@
       "test_the_size_limit_leaves_no_file": "0c65c88e19c9c89e9f68bb308cb33e8a213291c5496f05a0197bb6517a16c4a6",
       "test_the_script_names_no_write_and_its_docstring_names_every_refusal": "fac5b52f51f6ad12bd94e634771eed529a649dc6a28c9ca96c06c764c89b124c",
       "test_the_runbook_names_the_command": "0713eb8d6b1ee98dec1f821f93043b7aacf036978dec3e73d9643f46f00af82f",
-      "test_the_database_itself_refuses_a_write": "68b47148b9aa3376362aefc9012ca058a46573f01b0b8cbf23b6285e92366c1a"
+      "test_the_database_itself_refuses_a_write": "68b47148b9aa3376362aefc9012ca058a46573f01b0b8cbf23b6285e92366c1a",
+      "test_a_malformed_state_is_refused_without_its_value": "07dc304a411933d5bf63feb0aa2717af69831330dbc999dce848133236a1a6c8",
+      "test_stored_text_is_copied_word_for_word_and_not_redacted": "508721e98d175756bfa37324d1447bc0b674217bc220c15b14949db9ec9fe7ae",
+      "test_the_help_offers_no_standard_output": "e86cfe42931397a776c4a03dce8a6e0e1061a2648a68ddbcb38a3ad84fffa8ca"
     }
   },
   "removed_on_main": [],

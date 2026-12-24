@@ -5,9 +5,10 @@ Run from a checkout of the serving commit:
 
 It writes one JSON object, `qcai-ranking-log`, that scripts/recommission_check.py reads. The object holds every row of
 ranking_events in the order of seq (seq, kind, payload, prev_sha256, sha256) and the stored controller state, each as
-its stored text, because the reader checks the hash chain and replays the log byte for byte. It holds model ids and
-versions, topic clusters, scores, costs, times of outcomes and ledger row numbers. It holds no learner or account id, no
-question and no answer. The file is private, so --output is required and nothing goes to standard output.
+its stored text, because the reader checks the hash chain and replays the log byte for byte. The ranking code writes model
+ids and versions, topic clusters, scores, costs, times of outcomes and ledger row numbers there, and no learner or
+account id, no question and no answer. This command does not check that: it copies the stored text word for word, and it
+neither inspects nor redacts it. The file is private, so --output is required and nothing goes to standard output.
 
 This command judges nothing: it copies a log with a broken chain or a stop as it is, and the reader decides. An empty
 log gives an empty `events` and a null `stored_state`. A value that does not have the form of its field is refused.
@@ -68,12 +69,16 @@ def events(db: Any, target: Rows) -> None:
 
 
 def stored_state(db: Any) -> str | None:
+    """The stored text of the controller state; None when no scan has stored one."""
     from sqlalchemy import select
 
     from app.db_models import RankingState
     from app.services.ranking.vocabulary import STATE_KEY
 
-    return db.scalar(select(RankingState.payload).where(RankingState.state_key == STATE_KEY))
+    row = db.execute(select(RankingState.payload).where(RankingState.state_key == STATE_KEY)).one_or_none()
+    if row is not None and not isinstance(row.payload, str):
+        raise Refused("stored_value_refused")
+    return None if row is None else row.payload
 
 
 def build(db: Any, target: IO[bytes], *, environment: str) -> None:
@@ -85,10 +90,7 @@ def build(db: Any, target: IO[bytes], *, environment: str) -> None:
 
 
 def main(argv: list[str] | None = None, *, engine: Any = None) -> int:
-    parser = shared.base_parser(__doc__)
-    args = parser.parse_args(argv)
-    if args.output is None:
-        parser.error("--output is required: the log is private and is never printed")
+    args = shared.base_parser(__doc__, private=True).parse_args(argv)
     return shared.run(args, lambda db, target: build(db, target, environment=args.environment), refusals=REFUSALS, engine=engine)
 
 

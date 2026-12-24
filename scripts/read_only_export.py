@@ -1,6 +1,6 @@
 """What the read-only export commands share: one read-only database snapshot, one JSON object, one set of refusals.
 
-export_x6_audit_snapshot.py and export_citation_spans.py use it. It has no command of its own.
+export_x6_audit_snapshot.py, export_citation_spans.py and export_ranking_log.py use it. It has no command of its own.
 
 The database. read_only_session opens one transaction that sees one snapshot and that the database itself keeps from
 writing; it always ends with a rollback:
@@ -41,7 +41,7 @@ API_ROOT = REPO_ROOT / "apps" / "api"
 
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE = 0, 1, 2
 ENVIRONMENTS = ("development", "staging", "preview", "production")
-# The tools that read the two exports refuse a larger input.
+# The tools that read the exports refuse a larger input.
 MAX_BYTES = 64 * 1024 * 1024
 SPOOL_BYTES = 1024 * 1024
 BATCH = 500
@@ -85,13 +85,15 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def base_parser(description: str | None) -> argparse.ArgumentParser:
+def base_parser(description: str | None, *, private: bool = False) -> argparse.ArgumentParser:
+    """The options of every export. A private one names its new file and never goes to standard output."""
     if sys.stderr is None:
         # A closed standard error: print() and argparse would then write their messages to standard output.
         sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     parser.add_argument("--environment", action=_Once, required=True, choices=ENVIRONMENTS, help="the environment of the database")
-    parser.add_argument("--output", action=_Once, type=Path, default=None, help="a new file outside any Git checkout (default: standard output)")
+    where = "a new private file outside any Git checkout" if private else "a new file outside any Git checkout (default: standard output)"
+    parser.add_argument("--output", action=_Once, type=Path, required=private, default=None, help=where)
     return parser
 
 
