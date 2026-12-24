@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from app.services.rollout import records, results, stages
 from app.services.rollout.rollback_freeze import committed_history
+from app.services.rollout.stage_order import OrderRefused
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.stop_events import assess_stop_events
@@ -44,6 +45,8 @@ class Scope:
     since: datetime | None = None
     until: datetime | None = None
     operator_rollback: bool = False
+    cohort_setting: str = "off"
+    cohort_fixture: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.candidate, tuple) or len(self.candidate) != 3
@@ -313,6 +316,10 @@ def rollback_target(ctx, manifest):
     old = ctx.incumbent[0] if ctx.incumbent else None
     others = sorted(r for r, n in ctx.live.values["shares"].items() if n and r not in (new, old))
     if not ctx.current_share:
+        # An older zero cannot prove a later recorded split has ended.
+        if (ctx.latest and type(ctx.recorded_share) is int and ctx.recorded_share > 0
+                and ctx.live.values["observed"] <= instant(ctx.latest["recorded_utc"])):
+            return refuse(NO_TRAFFIC)
         if others:
             warnings.append(f"warning: serving revision {others[0]} needs its own deployment record")
         return Target(3, warnings=tuple(warnings))
@@ -767,10 +774,9 @@ def _trial_stage(ctx, answer, *, omit_window=False):
     stage = deepcopy(ctx.stage)
     name = "production" if ctx.canary_pass is not None else scope.stage
     stage.update(name=name, outcome={"rollback": "rolled_back", "promote": "passed", "hold": "held"}[answer.decision])
-    if name != "opt-in-cohort":
-        stage.pop("cohort", None)
-    elif "cohort" not in stage:
-        stage["cohort"] = cohort_observation(scope.environment, "off", None)
+    stage.pop("cohort", None)
+    if name == "opt-in-cohort":
+        stage["cohort"] = cohort_observation(scope.environment, scope.cohort_setting, scope.cohort_fixture)
     share = (0 if answer.decision == "rollback" else ctx.current_share if answer.decision == "hold"
              else records.STAGE_PERCENT[name])
     new, old = stage["candidate"], stage["incumbent"]
@@ -841,7 +847,16 @@ def _trial(ctx, answer, load, *, omit_window=False):
     return result
 
 
+def _first_shadow(ctx):
+    return ctx.scope.stage == "shadow" and ctx.history_ok and ctx.latest is None and ctx.current_share == 0
+
+
 def _record_decision(ctx, answer, load):
+    if answer.target and answer.target.code == 4:
+        return  # No safe command, so there are no resulting shares to record.
+    if answer.decision == "promote" and _first_shadow(ctx):
+        answer.warnings.append("warning: no stage record of the candidate; write the first shadow record by the runbook")
+        return
     if ((ctx.scope.stage == "production" and answer.decision != "rollback")
             or (ctx.scope.stage != "canary" and answer.decision == "hold")):
         return
@@ -856,10 +871,15 @@ def _record_decision(ctx, answer, load):
         try:
             answer.record = _trial(ctx, answer, load, omit_window=omit)
             return
-        except BAD_EVIDENCE:
-            if answer.decision != "rollback":
-                break
-    answer.hold("refused: trial record inconsistent with stage evidence or history")
+        except BAD_EVIDENCE as exc:
+            # Only the two closed validators expose diagnostics. A failed
+            # second attempt supplies its own refusal, never the first one's.
+            if answer.decision != "rollback" or omit:
+                if type(exc) in (records.StageRefused, OrderRefused):
+                    answer.hold("refused: trial record: " + str(exc))
+                else:
+                    answer.hold("refused: trial record inconsistent with stage evidence or history")
+                return
 
 
 def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest):
@@ -874,7 +894,12 @@ def decide(packet, scope, *, reports, package_for_major, default_package, questi
         if name not in packet:
             answer.hold(f"refused: packet: missing {name}")
     for problem in ctx.problems:
-        answer.hold(problem)
+        if problem != NO_STAGE or not _first_shadow(ctx):
+            answer.hold(problem)
+    if scope.stage == "opt-in-cohort":
+        cohort = cohort_observation(scope.environment, scope.cohort_setting, scope.cohort_fixture)
+        if cohort["disposition"] == "held":
+            answer.hold("refused: cohort held: " + cohort["reason"])
     for name in ("ranking_rows", "x5_closures"):
         rows = packet.get(name)
         if (not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows)

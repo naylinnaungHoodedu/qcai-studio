@@ -64,13 +64,17 @@ def _arguments(argv, now):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--since")
     parser.add_argument("--until")
-    parser.add_argument("--incumbent-manifest", type=Path)
+    parser.add_argument("--incumbent-manifest", type=Path, help="governed API incumbent manifest for rollback")
+    parser.add_argument("--cohort-setting", choices=("on", "off"), help="development fixture switch")
+    parser.add_argument("--cohort-fixture", choices=("opted-in", "declined"), help="anonymous synthetic development case")
     parser.add_argument("--operator-rollback", action="store_true")
     if results.duplicate_option(argv):
         raise _Usage("refused: arguments: repeated option")
     args = parser.parse_args(argv)
-    if (args.incumbent_manifest is not None) != (args.service == "qcai-api"):
-        raise _Usage("refused: arguments: --incumbent-manifest required only for API")
+    if args.incumbent_manifest is not None and args.service != "qcai-api":
+        raise _Usage("refused: arguments: --incumbent-manifest applies only to API")
+    if args.decide != "opt-in-cohort" and (args.cohort_setting is not None or args.cohort_fixture is not None):
+        raise _Usage("refused: arguments: cohort options apply only to opt-in-cohort")
     if not re.fullmatch("[0-9a-f]{40}", args.records_tree):
         raise _Usage("refused: arguments: --records-tree")
     since = until = None
@@ -85,7 +89,7 @@ def _arguments(argv, now):
     identity = (args.candidate_revision, args.candidate_commit, args.candidate_digest)
     try:
         scope = Scope(args.service, args.environment, args.decide, identity, args.records_tree, args.repository,
-                      now, since, until, args.operator_rollback)
+                      now, since, until, args.operator_rollback, args.cohort_setting or "off", args.cohort_fixture)
     except ValueError:
         raise _Usage("refused: arguments: environment, candidate or repository") from None
     return scope, args.incumbent_manifest
@@ -145,7 +149,7 @@ def _assess(scope, manifest, packet):
     default = by_major(int(DEFAULT_PACKAGE_PATH.stem[1:])) if scope.service == "qcai-frontend" else None
     answer = decide(packet, scope, reports=rollout_guard, package_for_major=by_major, default_package=default,
                     question_set=_question_set(), index=_index(),
-                    manifest=_manifest(manifest) if scope.service == "qcai-api" else None)
+                    manifest=_manifest(manifest) if manifest is not None else None)
     plan = []
     warnings = list(answer.warnings)
     code = 0 if answer.decision == "promote" else 1

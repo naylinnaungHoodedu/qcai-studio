@@ -112,7 +112,7 @@ def _plan_args(scope, manifest):
             "--repository", scope["repository"], "--records-tree", scope["records_tree"]]
     for key, value in zip(("revision", "commit", "digest"), scope["candidate"], strict=True):
         args.extend(["--candidate-" + key, value])
-    if scope["service"] == d.API:
+    if scope["service"] == d.API and manifest is not None:
         args.extend(["--incumbent-manifest", str(manifest)])
     if scope["stage"] == "canary":
         args.extend(["--since", d.utc(scope["since"]), "--until", d.utc(scope["until"])])
@@ -160,6 +160,8 @@ def _call_plan(monkeypatch, capsys, packet, scope, manifest, *, operator=False, 
     assert result["cause"] == next(iter(result["causes"]), None)
     assert code in {"promote": (0,), "hold": (1,), "rollback": (3, 4), None: (2, 5)}[result["decision"]]
     assert not result["plan"] or code == 3
+    if code == 4:
+        assert result["record"] is None and not any("trial record" in item for item in result["problems"])
     return code, result
 
 
@@ -286,6 +288,8 @@ def test_ac_12_2_an_injected_sli_breach_yields_a_rollback_to_the_incumbent_and_a
     assert code == 3 and report["decision"] == "rollback", report["problems"]
     assert report["cause"] == ("ot_sli_miss" if service == d.API else "smoke_failed")
     assert report["plan"] == [_expected_command(service, old[0])]
+    if service == d.WEB:
+        assert not any("containment" in item for item in report["warnings"])
     assert report["record"] and report["record"]["outcome"] == "rolled_back", report["problems"]
     files = _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)
     # In the interval between a recorded rollback and observed traffic recovery the plan remains available.
@@ -293,6 +297,7 @@ def test_ac_12_2_an_injected_sli_breach_yields_a_rollback_to_the_incumbent_and_a
     scope.update(records_tree=_pin(files), now=scope["now"]+d.timedelta(seconds=3))
     code, repeat = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
     assert code == 3 and repeat["record"] is None and repeat["plan"] == report["plan"]
+    assert "refused: trial record: invalid stage sequence" in repeat["problems"]
 
 
 @pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
@@ -436,8 +441,6 @@ def test_only_the_pinned_question_set_can_establish_a_smoke(tmp_path, monkeypatc
 
     assert rollout_plan.SMOKE_SET == ROOT / "docs/evaluation/phase12/smoke_set_v1.json"
     assert rollout_plan.SMOKE_SHA256 == "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a"
-    if rollout_plan.SMOKE_SET.exists():
-        assert rollout_plan._question_set() is not None
     path = tmp_path / "questions.json"
     monkeypatch.setattr(rollout_plan, "SMOKE_SET", path)
     assert rollout_plan._question_set() is None
@@ -497,7 +500,7 @@ def test_hostile_plan_inputs_leave_no_command_or_untrusted_text(tmp_path, monkey
     monkeypatch.setattr(rollout_plan, "_now", lambda: scope["now"])
     good = _plan_args(scope, manifest)
     for args in (good + ["--execute"], good + ["--operator-rollback"]*2, good + ["--repository=private-marker"],
-                 ["--dec", *good[1:]], good[:-2], good[:good.index("--incumbent-manifest")]+good[-4:]):
+                 ["--dec", *good[1:]], good[:-2], [*good[:-1], "2027-01-13T11:00:01Z"]):
         assert rollout_plan.main(args) == 2
         out, err = capsys.readouterr()
         assert not err and "private-marker" not in out and json.loads(out)["decision"] is None
@@ -608,3 +611,246 @@ def test_the_writer_can_use_a_printed_hold_or_pass(tmp_path, monkeypatch, capsys
     code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
     assert code == int(outcome == "held") and report["record"]["outcome"] == outcome
     assert _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)
+
+
+@pytest.mark.parametrize("offset,share,code", [(-1, 0, 4), (0, 0, 4), (1, 0, 3), (-60, 10, 3)])
+def test_zero_share_must_postdate_the_recorded_split(tmp_path, monkeypatch, capsys, offset, share, code):
+    from datetime import timedelta
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    files = data["record_files"]
+    latest = json.loads(files.pop(max(files)))
+    split = scope["now"] - timedelta(minutes=20)
+    latest["recorded_utc"] = d.utc(split)
+    files[d.utc(split).replace(":", "")+".json"] = json.dumps(latest)
+    scope["records_tree"] = _pin(files)
+    data["live"]["observed_utc"] = d.utc(split+timedelta(seconds=offset))
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"], rows[1]["percent"] = share, 100-share
+    actual, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert actual == code and result["decision"] == "rollback"
+    assert result["plan"] == ([_expected_command(d.API, d.sides()[1][0])] if share else [])
+    assert ("refused: live traffic not established" in result["problems"]) is (code == 4)
+    if not share:
+        scope["records_tree"] = "0"*40
+        actual, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+        assert actual == 3 and not result["plan"]
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("side,field", [("incumbent", "name"), ("incumbent", "digest"), ("incumbent", "registry"),
+                                         ("candidate", "digest"), ("candidate", "registry")])
+def test_a_different_image_or_revision_refuses_before_the_command(
+        tmp_path, monkeypatch, capsys, service, side, field):
+    data, scope, manifest = _split_case(tmp_path, service)
+    image = data["live"][side+"_export"]
+    if field == "name":
+        image["metadata"]["name"] = service+"-00444-def"
+    elif field == "digest":
+        image["status"]["imageDigest"] = image["status"]["imageDigest"].split("@")[0]+"@sha256:"+"f"*64
+    else:
+        image["status"]["imageDigest"] = "other.example/repo/"+service+"@"+image["status"]["imageDigest"].split("@")[1]
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    expected = "refused: stage record of the candidate invalid" if side == "candidate" else "refused: incumbent revision absent"
+    if service == "qcai-frontend" and side == "incumbent":
+        expected += "; a full rollback by digest is the operator's (scripts/rollback_by_digest.py); it refuses until a full release is recorded"
+    assert code == 4 and result["decision"] == "rollback"
+    assert expected in result["problems"] and all("trial record" not in p for p in result["problems"])
+
+
+def test_no_trial_runs_for_a_rejected_target(tmp_path, monkeypatch, capsys):
+    from app.services.rollout import decision
+
+    data, scope, manifest = _bound_api(tmp_path)
+    monkeypatch.setattr(decision, "_trial", lambda *a, **kw: pytest.fail("unsafe target reached record construction"))
+    for change, expected in (("manifest", "the incumbent's manifest not established"),
+                             ("no_stage", "stage record of the candidate missing"),
+                             ("tree", "deployment history not established; use the by-name rollback of the runbook")):
+        if change == "no_stage":
+            data["record_files"] = {"2027-01-01T000000Z.json": json.dumps(
+                {"kind": "deployment", "recorded_utc": "2027-01-01T00:00:00Z", "services": []})}
+            scope["records_tree"] = _pin(data["record_files"])
+        if change == "tree":
+            scope["records_tree"] = "0"*40
+        code, result = _call_plan(monkeypatch, capsys, data, scope, tmp_path/"absent.json", operator=True)
+        assert code == 4 and "refused: "+expected in result["problems"]
+        assert not any("trial record" in p for p in result["problems"])
+        if change == "manifest":
+            assert result["problems"] == ["refused: the incumbent's manifest not established"]
+
+
+def _before_split(step, *, environment="development", earlier=None):
+    import test_phase12_rollback_decision as d
+    from test_phase12_stage_records import _packet
+
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    data, scope = d.full_case(package, step=step)
+    scope["environment"] = environment
+    data["health"]["body"]["environment"] = environment
+    data["operator_statement"]["environment"] = data["smoke"]["environment"] = environment
+    if earlier is None:
+        earlier = {"shadow": 0, "internal": 1, "opt-in-cohort": 2}[step]
+    rows = d.release_rows(package, split=False)[:earlier]
+    for row in rows:
+        row["services"][0]["stage"]["environment"] = environment
+    files = _packet(rows)
+    if not files:
+        previous = {"kind": "deployment", "record_version": 3, "recorded_utc": "2027-01-01T00:00:00Z",
+                    "services": [{"service": d.API, "traffic": [{"percent": 100, "revision": d.sides()[1][0]}]}]}
+        files["2027-01-01T000000Z_000001_0000.json"] = json.dumps(previous)
+    data.update(record_files=files, traffic_intervals=d.MISSING, supplied_slis=d.MISSING)
+    scope["records_tree"] = _pin(files)
+    return data, scope
+
+
+def test_first_shadow_can_pass_without_pretending_to_have_a_stage_record(monkeypatch, capsys):
+    data, scope = _before_split("shadow")
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 0 and report["decision"] == "promote" and report["record"] is None
+    assert report["warnings"] == [
+        "warning: no stage record of the candidate; write the first shadow record by the runbook"]
+    assert report["problems"] == []
+    files = data["record_files"]
+    files[max(files)] = files[max(files)].replace('"record_version": 3', '"record_version": 45')
+    scope["records_tree"] = _pin(files)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 1 and "refused: deployment history inconsistent" in report["problems"]
+    data, scope = _before_split("internal", earlier=0)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 1 and "refused: stage record of the candidate missing" in report["problems"]
+
+
+def test_dev_opt_in_is_judged_from_current_evidence_and_passes_both_readers(tmp_path, monkeypatch, capsys):
+    data, scope = _before_split("opt-in-cohort")
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None,
+                              extra=["--cohort-setting", "on", "--cohort-fixture", "opted-in"])
+    assert code == 0 and report["decision"] == "promote", report["problems"]
+    assert report["record"]["cohort"] == {"setting": "on", "fixture": "opted-in", "product_opt_in": True,
+                                           "disposition": "eligible", "reason": "synthetic product opt-in"}
+    assert _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)
+
+
+@pytest.mark.parametrize("environment,options,reason", [
+    ("development", [], "cohort disabled"),
+    ("development", ["--cohort-setting", "off", "--cohort-fixture", "opted-in"], "cohort disabled"),
+    ("development", ["--cohort-setting", "on", "--cohort-fixture", "declined"], "no synthetic product opt-in"),
+    ("staging", ["--cohort-setting", "on", "--cohort-fixture", "opted-in"], "H10, D-27"),
+])
+def test_a_held_cohort_never_reuses_an_old_opt_in(monkeypatch, capsys, environment, options, reason):
+    data, scope = _before_split("opt-in-cohort", environment=environment)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, extra=options)
+    assert code == 1 and report["causes"] == ["evidence_missing"] and report["record"] is None
+    assert report["problems"] == ["refused: cohort held: "+reason]
+
+
+def test_cohort_options_and_window_bounds_are_exclusive_to_their_stages(monkeypatch, capsys):
+    data, scope = _before_split("internal")
+    for name, value in (("--cohort-setting", "off"), ("--cohort-fixture", "declined"),
+                        ("--since", "2027-01-12T10:30:00Z"), ("--until", "2027-01-13T10:30:00Z")):
+        code, report = _call_plan(monkeypatch, capsys, data, scope, None, extra=[name, value])
+        assert code == 2 and report["decision"] is None
+    data, scope = _before_split("opt-in-cohort")
+    for key in ("--cohort-setting", "--cohort-fixture"):
+        code, report = _call_plan(monkeypatch, capsys, data, scope, None, extra=[key, "private-marker"])
+        assert code == 2 and not report["plan"]
+
+
+def test_the_manifest_is_optional_evidence_only_for_api_rollback(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    data, scope, _ = _bound_api(tmp_path)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 0 and not report["problems"]
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, operator=True)
+    assert code == 4 and report["problems"] == ["refused: the incumbent's manifest not established"]
+    data["live"] = d.MISSING
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, operator=True)
+    assert code == 4 and "refused: live traffic not established" in report["problems"]
+    assert "refused: the incumbent's manifest not established" not in report["problems"]
+    data, scope, _ = _split_case(tmp_path, d.WEB)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, extra=["--incumbent-manifest", "private-marker"])
+    assert code == 2 and report["decision"] is None
+
+
+def test_a_repeated_stage_explains_why_the_trial_was_refused(monkeypatch, capsys):
+    data, scope = _before_split("internal", earlier=2)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 1 and report["record"] is None
+    assert "refused: trial record: invalid stage sequence" in report["problems"]
+
+
+def test_trial_diagnostics_never_include_unknown_exception_text(tmp_path, monkeypatch, capsys):
+    from app.services.rollout import decision
+    from app.services.rollout.stage_order import OrderRefused
+
+    data, scope, manifest = _bound_api(tmp_path)
+    for exc, expected in ((OrderRefused("invalid stage time"), "refused: trial record: invalid stage time"),
+                          (ValueError("private-marker"), "refused: trial record inconsistent with stage evidence or history")):
+        def reject(*a, **kw):
+            raise exc
+        monkeypatch.setattr(decision, "_trial", reject)
+        code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+        assert code == 1 and report["record"] is None and report["problems"] == [expected]
+
+
+def test_decision_uses_the_real_tracked_index_for_its_statement(tmp_path, monkeypatch, capsys):
+    import io
+    import test_phase12_rollback_decision as d
+    from scripts import rollout_plan
+
+    expected = (ROOT / "docs/operations/incidents/INDEX.md").read_text(encoding="utf-8")
+    assert rollout_plan.INCIDENTS == ROOT / "docs/operations/incidents/INDEX.md"
+    assert rollout_plan._index() == expected
+    data, scope, manifest = _bound_api(tmp_path)
+    data["operator_statement"]["index_sha256"] = d.sha256(expected.encode()).hexdigest()
+    monkeypatch.setattr(rollout_plan, "_now", lambda: scope["now"])
+    monkeypatch.setattr(rollout_plan, "_question_set", lambda: d.QUESTIONS)
+    for change in (False, True):
+        if change:
+            digest = data["operator_statement"]["index_sha256"]
+            data["operator_statement"]["index_sha256"] = ("a" if digest[0] != "a" else "b") + digest[1:]
+        monkeypatch.setattr(sys, "stdin", io.BytesIO(json.dumps(data).encode()))
+        code = rollout_plan.main(_plan_args(scope, manifest))
+        out, err = capsys.readouterr()
+        report = json.loads(out)
+        assert not err and code in (0, 1)
+        assert ("refused: operator_statement: other_candidate: index_sha256" in report["problems"]) is change
+        assert all("missing: index" not in msg and "malformed: index" not in msg for msg in report["problems"])
+
+
+def test_real_smoke_set_is_loadable_once_the_smoke_slice_lands():
+    from scripts import rollout_plan
+
+    if not rollout_plan.SMOKE_SET.exists():
+        pytest.skip("Waiting for the Phase 12 smoke set in slice 12-4 S1")
+    assert rollout_plan._question_set() is not None
+
+
+def test_wrong_package_policy_or_a_junction_prevents_a_bound_rollback(tmp_path, monkeypatch, capsys):
+    from scripts import rollout_plan
+
+    data, scope, manifest = _bound_api(tmp_path)
+    real = rollout_plan.load_config_package
+    flags = []
+
+    def capture(path, *, governed):
+        flags.append(governed)
+        return real(path, governed=governed)
+
+    monkeypatch.setattr(rollout_plan, "load_config_package", capture)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and flags == [True]
+    monkeypatch.setattr(Path, "is_junction", lambda path: path == manifest)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and report["problems"] == ["refused: the incumbent's manifest not established"]
+
+
+def test_operational_stop_beats_a_held_cohort_and_uses_no_historical_opt_in(monkeypatch, capsys):
+    data, scope = _before_split("opt-in-cohort", earlier=3)
+    data["main_ci"]["candidate_run"]["conclusion"] = "failure"
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert code == 3 and report["cause"] == "stop_the_line" and not report["plan"]
+    assert "refused: cohort held: cohort disabled" in report["problems"]
+    assert report["record"]["cohort"] == {"setting": "off", "fixture": None, "product_opt_in": False,
+                                           "disposition": "held", "reason": "cohort disabled"}

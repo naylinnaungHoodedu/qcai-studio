@@ -1008,9 +1008,23 @@ def test_only_the_current_attempt_controls_the_deadline(package):
 
 def test_live_snapshot_older_than_recorded_opening_cannot_establish_the_stage(package):
     packet, scope = full_case(package)
-    packet["live"]["observed_utc"] = utc(OPENED - timedelta(seconds=1))
-    packet["live"]["service_export"]["status"]["traffic"][1]["percent"] = 90
-    assert assess(packet, scope, package).decision == "hold"
+    from test_phase12_rollback_freeze import _pin
+
+    files = packet["record_files"]
+    latest = json.loads(files.pop(max(files)))
+    when = NOW - timedelta(minutes=20)
+    latest["recorded_utc"] = utc(when)
+    files[utc(when).replace(":", "")+".json"] = json.dumps(latest)
+    scope["records_tree"] = _pin(files)
+    rows = packet["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"], rows[1]["percent"] = 0, 100
+    for offset, expected in ((-1, 4), (0, 4), (1, 3)):
+        packet["live"]["observed_utc"] = utc(when+timedelta(seconds=offset))
+        answer = assess(packet, scope, package, operator=True)
+        assert answer.decision == "rollback" and answer.target.code == expected
+        assert ("refused: live traffic not established" in answer.problems) is (expected == 4)
+        if expected == 4:
+            assert answer.record is None
 
 
 def test_an_earlier_measurement_does_not_erase_an_attributed_stop_with_a_damaged_window(package):
@@ -1056,7 +1070,10 @@ def test_no_commitment_to_an_interval_after_the_export_or_before_creation(packag
     assert assess(data, args, package).decision == "hold"
     data, args = full_case(package)
     data["export"]["since"] = utc(OPENED)
-    assert assess(data, args, package).decision == "hold"
+    data["export"]["lines"][0]["time"] = utc(OPENED)
+    result = assess(data, args, package)
+    assert result.decision == "hold"
+    assert result.problems == ["refused: export: candidate lifetime not established"]
 
 
 def test_the_recorded_package_controls_measurements_and_chart_even_if_checkout_is_newer(tmp_path, monkeypatch):
