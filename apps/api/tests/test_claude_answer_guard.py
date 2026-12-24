@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.log_events import EVENTS
-from app.core.structured_logging import FIELDS
+from app.core.structured_logging import FIELDS, JsonLineFormatter
 from app.core.db import SessionLocal
 from app.db_models import TutorTurn
 from app.gateway import claude_tutor
@@ -33,6 +33,12 @@ from test_claude_tutor import GROUNDED, OPEN, QUESTION, FakeAnthropicClient, _se
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EVENT = "tutor.v1.legacy_guard_withheld"
 GHOST = "span-" + "e" * 64
+# Written out, not read from CLAUDE_CODES: the check decides which runbook line and alert an operator sees.
+CHECKS = {
+    "claude_empty_answer": "V1.2", "claude_unbound": "V1.2", "claude_not_cited": "V1.2",
+    "claude_video_source": "V1.1", "claude_unresolvable": "V1.1", "claude_content_hash_mismatch": "V1.1",
+    "claude_not_public": "V1.1",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -114,15 +120,22 @@ def test_a_withheld_claude_answer_is_todays_abstention_and_leaves_one_stop_line(
         "none", EXTRACTIVE_MODE, "abstain", ABSTENTION, [])
     assert turn == ("none", "abstain", "claude_citation_unresolved")
     # Exactly the registered fields: no question, no answer, no id.
-    fields = {"event": EVENT, "check_id": CLAUDE_CODES[reason], "reason_code": reason, "surface": "tutor"}
+    fields = {"event": EVENT, "check_id": CHECKS[reason], "reason_code": reason, "surface": "tutor"}
     assert _lines(caplog) == [(logging.WARNING, "qcai.tutor", fields)] and set(fields) - {"event"} == EVENTS[EVENT]
+    # The written line as well: a constant message, and none of the question, the answer or a citation.
+    (record,) = [record for record in caplog.records if getattr(record, FIELDS, {}).get("event") == EVENT]
+    assert record.getMessage() == "The legacy guard withheld a Claude answer"
+    written = JsonLineFormatter().format(record)
+    private = [QUESTION, candidate.answer.strip(), *(value for citation in candidate.citations
+                                                     for value in (citation.span_id, citation.content_hash))]
+    assert [value for value in private if value and value in written] == []
     guard = _guard()
     assert (guard["checked"], guard["withheld"]) == ({"tutor": 1, "qa": 0}, {"tutor": 1, "qa": 0})
-    assert guard["by_check"][CLAUDE_CODES[reason]] == 1 and sum(guard["by_check"].values()) == 1
+    assert guard["by_check"][CHECKS[reason]] == 1 and sum(guard["by_check"].values()) == 1
 
 
 def test_every_reason_code_has_a_case():
-    assert set(WITHHELD) == set(CLAUDE_CODES) and set(CLAUDE_CODES.values()) == {"V1.1", "V1.2"}
+    assert set(WITHHELD) == set(CLAUDE_CODES) and CLAUDE_CODES == CHECKS
 
 
 def test_a_delivered_claude_answer_is_counted_and_leaves_no_line(caplog):
@@ -169,14 +182,17 @@ def test_the_first_failure_in_citation_order_names_the_reason():
 def test_the_alert_and_the_runbooks_cover_a_withheld_claude_answer():
     alerts = json.loads((REPO_ROOT / "infra/monitoring/alerts/events.json").read_text(encoding="utf-8"))["alerts"]
     (condition,) = [condition for alert in alerts for condition in alert["conditions"] if EVENT in condition.get("filter", "")]
-    assert set(re.findall(r"V1\.\d", condition["filter"])) == set(CLAUDE_CODES.values())
+    assert condition["filter"] == f'jsonPayload.event="{EVENT}" AND jsonPayload.check_id=("V1.1" OR "V1.2")'
 
     def text(path, start):
         (line,) = [line for line in (REPO_ROOT / path).read_text(encoding="utf-8").splitlines() if line.startswith(start)]
         return line
 
     row = text("infra/cloudrun/observability.md", f"| `{EVENT}` |")
-    assert all(f"`{code}`" in row for code in CLAUDE_CODES) and "`claude_citation_unresolved`" in row
+    (listed,) = re.findall(r"`surface` `tutor`: V1\.1 with (.+?), V1\.2 with (.+?);", row)
+    assert [set(re.findall(r"`(claude_\w+)`", codes)) for codes in listed] == [
+        {code for code, check in CHECKS.items() if check == wanted} for wanted in ("V1.1", "V1.2")]
+    assert "`claude_citation_unresolved`" in row
     for path, start in [("infra/cloudrun/runbooks/delivered-v1-hard-failure.md", f"- `{EVENT}`"),
                         ("infra/monitoring/stop-the-line.md", "| delivered V1 hard failure |"),
                         ("docs/architecture/phase4-implementation-spec.md", f"| `{EVENT}` |")]:
