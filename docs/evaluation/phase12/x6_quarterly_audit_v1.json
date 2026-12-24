@@ -1,0 +1,232 @@
+{
+  "report": "qcai-x6-audit-sample",
+  "format_version": 1,
+  "now_utc": "2027-04-02T10:00:00Z",
+  "inputs": {
+    "snapshot": {
+      "report": "qcai-x6-audit-snapshot",
+      "format_version": 1,
+      "environment": "development",
+      "quarter": "2027-Q1",
+      "exported_utc": "2027-04-02T08:00:00Z",
+      "ledger": {
+        "first_seq": 201,
+        "last_seq": 209,
+        "before_utc": "2026-12-31T23:59:58Z",
+        "after_utc": "2027-04-01T00:00:00Z"
+      },
+      "ledger_check": {
+        "status": "ok",
+        "records": 210,
+        "first_seq": 1,
+        "last_seq": 210,
+        "head_hash": "5555555555555555555555555555555555555555555555555555555555555555"
+      },
+      "draw": {
+        "rule": "seeded-sha256-bernoulli-v1",
+        "packages": [
+          "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+        ],
+        "scanned_to_seq": 210,
+        "counts": {
+          "considered": 6,
+          "x6": 2,
+          "x5": 1
+        }
+      },
+      "classes": {
+        "considered": 6,
+        "not_drawn_di190": 1,
+        "shadow": 1,
+        "not_scanned": 0,
+        "other_quarter": 1
+      },
+      "non_auditable": {
+        "tutor_turns": 0,
+        "qa_before_ledger": 0,
+        "ledger_disabled": 0,
+        "lost_records": 0,
+        "pending": 0
+      },
+      "deliveries": [
+        {
+          "seq": 201,
+          "delivered_utc": "2027-01-01T00:00:00Z",
+          "draw_value": "0a3f5c7e9b1d2468",
+          "x5_active": false,
+          "drawn": "X6",
+          "decision": "answer"
+        },
+        {
+          "seq": 203,
+          "delivered_utc": "2027-01-04T10:15:07Z",
+          "draw_value": "9c41d2e8f0736a5b",
+          "x5_active": false,
+          "drawn": null,
+          "decision": "abstain"
+        },
+        {
+          "seq": 204,
+          "delivered_utc": "2027-02-10T18:00:31Z",
+          "draw_value": "1e240e2487f3b1c9",
+          "x5_active": true,
+          "drawn": "X5",
+          "decision": "abstain"
+        },
+        {
+          "seq": 205,
+          "delivered_utc": "2027-02-10T18:02:12Z",
+          "draw_value": "7b3cf1a05e6d4892",
+          "x5_active": true,
+          "drawn": null,
+          "decision": "answer"
+        },
+        {
+          "seq": 208,
+          "delivered_utc": "2027-03-20T07:41:55Z",
+          "draw_value": "00ce5b17a9f42d36",
+          "x5_active": false,
+          "drawn": "X6",
+          "decision": "abstain"
+        },
+        {
+          "seq": 209,
+          "delivered_utc": "2027-03-31T23:59:59Z",
+          "draw_value": "c5d6e7f8091a2b3c",
+          "x5_active": false,
+          "drawn": null,
+          "decision": "abstain"
+        }
+      ],
+      "reviews": [
+        {
+          "seq": 201,
+          "state": "closed",
+          "rounds": [
+            {
+              "round": 1,
+              "reviewer": "p-a5e28f468eee9448864f9ceabb1bf5c2",
+              "adjudicated_utc": "2027-01-08T09:00:00Z"
+            }
+          ]
+        },
+        {
+          "seq": 208,
+          "state": "closed",
+          "rounds": [
+            {
+              "round": 1,
+              "reviewer": "p-aebb15cbefc378426ab6093626347a67",
+              "adjudicated_utc": "2027-03-25T09:00:00Z"
+            },
+            {
+              "round": 2,
+              "reviewer": "p-a5e28f468eee9448864f9ceabb1bf5c2",
+              "adjudicated_utc": "2027-03-26T09:00:00Z"
+            }
+          ]
+        }
+      ]
+    },
+    "statement": {
+      "report": "qcai-x6-audit-statement",
+      "format_version": 1,
+      "environment": "development",
+      "quarter": "2027-Q1",
+      "stated_utc": "2027-04-02T09:00:00Z",
+      "people": [
+        {
+          "person": "p-a5e28f468eee9448864f9ceabb1bf5c2",
+          "role": "reviewer",
+          "kind": "synthetic"
+        },
+        {
+          "person": "p-aebb15cbefc378426ab6093626347a67",
+          "role": "reviewer",
+          "kind": "synthetic"
+        }
+      ],
+      "releases": [
+        {
+          "record": "2027-01-12T080000Z_000001_0000.json",
+          "authors": [
+            "agent"
+          ],
+          "approvers": [
+            "p-dc0aca5e81cccf3f43411c454bfb644c"
+          ]
+        }
+      ]
+    },
+    "records": {
+      "2026-12-30T090000Z_000001_0000.json": "{\n  \"record_version\": 4,\n  \"kind\": \"deployment\",\n  \"recorded_utc\": \"2026-12-30T09:00:00Z\",\n  \"services\": [\n    {\n      \"service\": \"qcai-api\",\n      \"traffic\": [\n        {\n          \"revision\": \"qcai-api-00109-def\",\n          \"percent\": 100\n        }\n      ]\n    }\n  ]\n}\n",
+      "2027-01-12T080000Z_000001_0000.json": "{\n  \"record_version\": 4,\n  \"kind\": \"deployment\",\n  \"recorded_utc\": \"2027-01-12T08:00:00Z\",\n  \"services\": [\n    {\n      \"service\": \"qcai-api\",\n      \"traffic\": [\n        {\n          \"revision\": \"qcai-api-00110-abc\",\n          \"percent\": 10\n        },\n        {\n          \"revision\": \"qcai-api-00109-def\",\n          \"percent\": 90\n        }\n      ]\n    }\n  ]\n}\n",
+      "2027-02-03T101500Z_000001_0000.json": "{\n  \"record_version\": 4,\n  \"kind\": \"refused_attempt\",\n  \"recorded_utc\": \"2027-02-03T10:15:00Z\",\n  \"services\": [\n    {\n      \"service\": \"qcai-api\",\n      \"traffic\": [\n        {\n          \"revision\": \"qcai-api-00109-def\",\n          \"percent\": 100\n        }\n      ]\n    }\n  ]\n}\n",
+      "2027-02-04T120000Z.freeze-clearance": "{\n  \"kind\": \"canary_freeze_clearance\",\n  \"recorded_utc\": \"2027-02-04T12:00:00Z\"\n}\n"
+    },
+    "records_tree": "6b98deb714a47f0e1ea024481ff5d39fd2655308"
+  },
+  "expected": {
+    "report": "qcai-x6-quarterly-audit",
+    "format_version": 1,
+    "environment": "development",
+    "quarter": "2027-Q1",
+    "from_utc": "2027-01-01T00:00:00Z",
+    "until_utc": "2027-04-01T00:00:00Z",
+    "snapshot_sha256": "7788b97a500b125caf4e7a525d3d2ee632cec9d96258d1d972cfe26005332755",
+    "statement_sha256": "2a10254c2f684a6e73847ee70a8011c7110a3a01f8604eeddfdfd3f60a804735",
+    "packages": [
+      "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+    ],
+    "evidence": "synthetic",
+    "state": "covered",
+    "problems": [],
+    "auditor_role": "reviewer",
+    "independence": "UNSTAFFED (D-18)",
+    "reviewer_check": {
+      "kind": "synthetic",
+      "passed": true
+    },
+    "considered": 6,
+    "not_drawn": {
+      "count": 1,
+      "text": "delivered, not drawn (DI-190)"
+    },
+    "not_deliveries": {
+      "shadow": 1,
+      "other_quarter": 1
+    },
+    "non_auditable": {
+      "tutor_turns": 0,
+      "qa_before_ledger": 0,
+      "ledger_disabled": 0,
+      "lost_records": 0,
+      "pending": 0
+    },
+    "x6": {
+      "rate": "1/20",
+      "drawn": 2,
+      "share": "2/6",
+      "decisions": {
+        "answer": 1,
+        "abstain": 1
+      },
+      "closed": 2,
+      "open": 0,
+      "not_reviewable": 0,
+      "seqs": [
+        201,
+        208
+      ]
+    },
+    "x5": {
+      "drawn": 1,
+      "seqs": [
+        204
+      ],
+      "text": "listed apart, not counted as X6; plan L2708 is open"
+    },
+    "text": "The draw covers the considered deliveries only.",
+    "promotion_authorized": false
+  }
+}
