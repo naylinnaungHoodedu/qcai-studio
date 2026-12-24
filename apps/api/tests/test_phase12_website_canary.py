@@ -10,6 +10,7 @@ import pytest
 
 import test_phase12_rollback_decision as d
 import test_phase12_stage_records as t
+from app.core.config_package import canonical_sha256
 from app.services.rollout import decision, records, results
 from scripts import export_request_counts as exporter
 
@@ -380,12 +381,62 @@ def test_the_parts_agree_on_unnamed_lines(field):
     assert read(data).problem == f"refused: request_counts: malformed: parts.{field}"
 
 
+def _seal(data):
+    """The same report as if the exporter had made it, so that only the rules about its content can refuse it."""
+    data["sha256"] = canonical_sha256({name: value for name, value in data.items() if name != "sha256"})
+    return data
+
+
+def test_an_edited_report_measures_nothing():
+    data = counted(traffic(bad=1))
+    assert read(data).state == "passed"
+    for name in results.REQUEST_PARTS[:3]:
+        data["parts"][name]["candidate"].update({"2xx": 200, "5xx": 0})
+    assert read(data).problem == "refused: request_counts: malformed: sha256"
+    assert read(_seal(data)).state == "passed"
+    del data["sha256"]
+    assert read(data).problem == "refused: request_counts: malformed: sha256"
+
+
+SECONDS = timedelta(seconds=1)
+HALF = timedelta(hours=12)
+
+
+@pytest.mark.parametrize("lines,real", [
+    # First all requests of one side, much later all of the other.
+    ([(d.START + SECONDS*i, 0) for i in range(200)] + [(d.END - SECONDS*(1800-i), 1) for i in range(1800)], 84401),
+    # One side inside the other, whose two lines are already its first and last.
+    ([(d.START + HALF + SECONDS*i, 0) for i in range(200)] + [(d.START, 1), (d.END - SECONDS, 1)], 43200),
+    # Ten free lines cannot fill two long gaps around a busy hour, although either gap alone could be filled.
+    ([(d.START, 0), *((d.START + timedelta(minutes=i), 0) for i in range(1, 11)), (d.END - SECONDS, 0)]
+     + [(d.START + HALF + SECONDS*i, 1) for i in range(1800)], 42600),
+])
+def test_no_silence_is_accepted_where_no_line_can_be(package, lines, real):
+    data = counted([entry(at, (NEW, OLD)[side][0]) for at, side in lines] + [entry(d.OPENED, OLD[0], 404)])
+    window = data["parts"]["window"]
+    assert window["longest_silence_s"] == real and read(data).state == "no_verdict"
+    _everywhere("longest_silence_s", 5400)(data)
+    assert read(_seal(data)).problem == "refused: request_counts: malformed: parts.longest_silence_s"
+    assert judge(package, change=_report(data)).decision == "hold"
+
+
+def test_a_silence_before_the_window_cannot_be_hidden(package):
+    until = d.OPENED + WEEK
+    since = until - timedelta(days=2)
+    lines = [entry(d.OPENED + timedelta(seconds=60))] + [entry(since + timedelta(minutes=5*i), OLD[0]) for i in range(576)]
+    data = counted(lines, since=since, until=until)
+    scope = dict(since=since, until=until, now=until, export_end=until)
+    assert data["parts"]["split"]["longest_silence_s"] == 431940 and read(data, **scope).values
+    data["parts"]["split"]["longest_silence_s"] = 10800
+    assert read(_seal(data), **scope).problem == "refused: request_counts: malformed: parts.longest_silence_s"
+
+
 def _swap(new, old, *names):
     """A report with some parts of an older read."""
     data = deepcopy(new)
     for name in names:
         data["parts"][name] = deepcopy(old["parts"][name])
-    return data
+    return _seal(data)
 
 
 def _report(data):
@@ -462,7 +513,7 @@ def test_the_silence_fits_the_first_and_last_lines(silence, problem):
     data = counted(lines, until=until)
     assert data["parts"]["split"]["longest_silence_s"] == 3600
     data["parts"]["split"]["longest_silence_s"] = silence
-    got = read(data, until=until, now=until, export_end=until)
+    got = read(_seal(data), until=until, now=until, export_end=until)
     assert (got.problem or "").endswith(problem or "") and bool(got.values) == (problem is None)
 
 
@@ -491,7 +542,7 @@ def test_a_report_never_counts_more_lines_than_a_read_can_hold(package, extra):
     lines = results.REQUEST_READ_LIMIT + extra - data["parts"]["split"]["incumbent"]["lines"]
     for name in results.REQUEST_PARTS[:3]:
         data["parts"][name]["candidate"].update(lines=lines, **{"2xx": 0, "5xx": lines})
-    answer = judge(package, change=_report(data))
+    answer = judge(package, change=_report(_seal(data)))
     if extra:
         assert answer.decision == "hold" and "refused: request_counts: malformed: split" in answer.problems
         # An independent stop still counts beside the damaged report.
@@ -522,7 +573,7 @@ def test_a_report_about_something_else_measures_nothing(scope, field):
     assert got.problem == f"refused: request_counts: other_candidate: {field}" and not got.values
     assert read(data, incumbent=None).state == "missing" and not read(data, incumbent=None).values
     data["service"] = d.API
-    assert read(data).problem == "refused: request_counts: other_candidate: service"
+    assert read(_seal(data)).problem == "refused: request_counts: other_candidate: service"
 
 
 @pytest.mark.parametrize("extra,problem", [

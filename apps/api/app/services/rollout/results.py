@@ -550,46 +550,82 @@ def _request_part(data, field, begin, end):
             _need(max(times[1] - begin, end - times[-2]).total_seconds() <= silence, field)
 
 
-def _one_log(spans):
-    """Can one log hold all these counts? Each span is (begin, end, least, most) lines. Overlaps may be partial."""
-    edges = [(end, begin, -least) for begin, end, least, _ in spans]
-    edges += [(begin, end, most) for begin, end, _, most in spans if most is not None]
-    points = sorted({point for span in spans for point in span[:2]})
-    edges += [(later, earlier, 0) for earlier, later in zip(points, points[1:])]
-    # Lines before each point: a system of difference constraints. It has a solution if no cycle is negative.
-    before = dict.fromkeys(points, 0)
-    for _ in range(len(points) + 1):
-        changed = False
-        for start, stop, limit in edges:
-            if before[start] + limit < before[stop]:
-                before[stop], changed = before[start] + limit, True
-        if not changed:
-            return True
-    return False
+def _most_lines(spans, points):
+    """The most lines that one log can hold between any two points, or None if no log fits every span.
+
+    A span is (begin, end, least, most) lines, and spans may overlap in part. The number of lines before each point is
+    then a system of difference constraints, and its shortest paths are the exact upper bounds.
+    """
+    order = {point: i for i, point in enumerate(points)}
+    most = [[0 if later <= earlier else math.inf for later in range(len(points))] for earlier in range(len(points))]
+    for begin, end, least, limit in spans:
+        i, j = order[begin], order[end]
+        most[i][j] = min(most[i][j], limit)
+        most[j][i] = min(most[j][i], -least)
+    for middle in range(len(points)):
+        through = most[middle]
+        for i, row in enumerate(most):
+            if row[middle] < math.inf:
+                most[i] = [min(direct, row[middle] + rest) for direct, rest in zip(row, through)]
+    return None if any(most[i][i] < 0 for i in range(len(points))) else most
 
 
 def _request_overlaps(parts, borders):
     """The parts overlap, so an old part beside a new one contradicts it. No part may hide what another part shows."""
-    for name in ("other_revisions", "unattributed"):
-        _need(_one_log([(*borders[part], parts[part][name], parts[part][name]) for part in REQUEST_PARTS]), "parts." + name)
-    for side in ("candidate", "incumbent"):
-        empty, present = [], []
+    second = timedelta(seconds=1)
+    sides, unnamed = ("candidate", "incumbent"), ("other_revisions", "unattributed")
+    seen = {side: {_stamp(parts[part][side][name], side, borders[part][1]) for part in REQUEST_PARTS
+                   if parts[part][side]["lines"] for name in ("first", "last")} for side in sides}
+    points = sorted({at for pair in borders.values() for at in pair}
+                    | {edge for times in seen.values() for at in times for edge in (at, at + second)})
+
+    def exactly(read):
+        return [(*borders[part], read(parts[part]), read(parts[part])) for part in REQUEST_PARTS]
+
+    most = {}
+    for name in unnamed:
+        most[name] = _most_lines(exactly(lambda part: part[name]), points)
+        _need(most[name], "parts." + name)
+    for side in sides:
+        empty = []
         for part in REQUEST_PARTS:
             row, (begin, end) = parts[part][side], borders[part]
             if row["lines"]:
-                first, last = (_stamp(row[name], side, end) for name in ("first", "last"))
-                empty += [(begin, first, 0, 0), (last + timedelta(seconds=1), end, 0, 0)]
-                present += [(at, at + timedelta(seconds=1), 1, None) for at in (first, last)]
-        for name in ("lines", *REQUEST_CLASSES):
-            counts = [(*borders[part], parts[part][side][name], parts[part][side][name]) for part in REQUEST_PARTS]
-            _need(_one_log(counts + empty + (present if name == "lines" else [])), "parts." + side)
+                empty += [(begin, _stamp(row["first"], side, end), 0, 0), (_stamp(row["last"], side, end) + second, end, 0, 0)]
+        for name in REQUEST_CLASSES:
+            _need(_most_lines(exactly(lambda part: part[side][name]) + empty, points), "parts." + side)
+        present = [(at, at + second, 1, math.inf) for at in seen[side]]
+        most[side] = _most_lines(exactly(lambda part: part[side]["lines"]) + empty + present, points)
+        _need(most[side], "parts." + side)
+    for part in REQUEST_PARTS:
+        begin, end = borders[part]
+        counts = {name: parts[part][name] for name in unnamed}
+        # The seconds of the first and last lines each keep one line, which can break no other gap.
+        counts.update({side: parts[part][side]["lines"] - sum(begin <= at < end for at in seen[side]) for side in sides})
+        _request_gaps(parts[part]["longest_silence_s"], points, points.index(begin), points.index(end), most, counts)
     for inner in REQUEST_PARTS:
         for outer in REQUEST_PARTS:
             if borders[outer][0] <= borders[inner][0] and borders[inner][1] <= borders[outer][1]:
                 _need(parts[inner]["longest_silence_s"] <= parts[outer]["longest_silence_s"], "parts.longest_silence_s")
 
 
-@_report("request_counts", "service read candidate incumbent parts")
+def _request_gaps(silence, points, begin, end, most, counts):
+    """Can the lines be where the silence needs them? k lines cut a time into k + 1 gaps, and one is at least the mean."""
+    def needed(i, j):
+        return -(-int((points[j] - points[i]).total_seconds()) // max(silence, 1)) - 1
+
+    for i in range(begin, end):
+        for j in range(i + 1, end + 1):
+            _need(needed(i, j) <= sum(row[i][j] for row in most.values()), "parts.longest_silence_s")
+    # The same line cannot serve two places. Look at the places that only some kinds of lines can reach.
+    places = [(needed(i, i + 1), {name for name, row in most.items() if row[i][i + 1]}) for i in range(begin, end)]
+    for kinds in range(1 << len(counts)):
+        chosen = {name for i, name in enumerate(counts) if kinds >> i & 1}
+        _need(sum(need for need, able in places if able <= chosen) <= sum(counts[name] for name in chosen),
+              "parts.longest_silence_s")
+
+
+@_report("request_counts", "service read candidate incumbent parts sha256")
 def read_request_counts(result, data, *, now, candidate, incumbent, since, until, split, export_end):
     """Counts from the platform's request log. The log knows a revision name, never a commit or digest."""
     _need(data["service"] in SERVICES, "service")
@@ -606,6 +642,8 @@ def read_request_counts(result, data, *, now, candidate, incumbent, since, until
     for name in REQUEST_PARTS:
         _request_part(parts[name], name, *borders[name])
     _request_overlaps(parts, borders)
+    # The hash shows an edit or a damaged file. It is no signature: it cannot prove who made the report.
+    _need(data["sha256"] == canonical_sha256({name: value for name, value in data.items() if name != "sha256"}), "sha256")
 
     result.match(data["service"] == "qcai-frontend", "service")
     for side, expected in (("candidate", candidate), ("incumbent", incumbent)):

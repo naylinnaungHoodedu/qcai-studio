@@ -19,6 +19,7 @@ API_ROOT = Path(__file__).resolve().parents[1] / "apps" / "api"
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+from app.core.config_package import canonical_sha256  # noqa: E402
 from app.services.rollout.results import (  # noqa: E402
     REQUEST_CLASSES, REQUEST_READ_LIMIT, REVISION, SECOND, decode_packet, duplicate_option, request_borders)
 from app.services.rollout.triggers import instant  # noqa: E402
@@ -117,9 +118,10 @@ def build_report(rows, *, candidate, incumbent, split, since, until, read_until)
                for name, pair in request_borders(split, since, until, read_until).items()}
     split, read_until = borders["split"][0], borders["after"][1]
     lines = read_lines(rows, split, read_until)
-    return {"report": "qcai-request-counts", "format_version": 1, "service": SERVICE,
+    report = {"report": "qcai-request-counts", "format_version": 1, "service": SERVICE,
             "read": {"since": _utc(split), "until": _utc(read_until)}, "candidate": candidate, "incumbent": incumbent,
             "parts": {name: count_part(lines, *pair, candidate, incumbent) for name, pair in borders.items()}}
+    return report | {"sha256": canonical_sha256(report)}
 
 
 def _arguments(argv):
