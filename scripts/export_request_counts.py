@@ -5,7 +5,7 @@ Any other field is refused, so an address, a path, an agent or a query never ent
 """
 
 import argparse
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import sys
@@ -26,10 +26,18 @@ from app.services.rollout.triggers import instant  # noqa: E402
 
 SERVICE = "qcai-frontend"
 LOG = "/logs/run.googleapis.com%2Frequests"
+SECOND_NS = 10**9
 
 
 class Refused(ValueError):
     """The message is one fixed code, never a value of the input."""
+
+
+def _ns(value):
+    """Nanoseconds since 1970. The log gives nine digits, and a datetime would cut them to six."""
+    match = SECOND.fullmatch(value) if isinstance(value, str) else None
+    when = instant(match[1] + "Z") if match else None
+    return None if when is None else int(when.timestamp()) * SECOND_NS + int((match[2] or ".")[1:].ljust(9, "0"))
 
 
 def _object(value, allowed, *, optional=False):
@@ -51,7 +59,7 @@ def _line(line, begin, end):
         raise Refused("other_log")
     if labels.get("service_name") != SERVICE:
         raise Refused("other_service")
-    when = instant(stamp) if isinstance(stamp, str) and SECOND.fullmatch(stamp) else None
+    when = _ns(stamp)
     if when is None or not isinstance(delivery, str) or not delivery:
         raise Refused("line_without_time")
     if not begin <= when < end:
@@ -81,7 +89,7 @@ def read_lines(rows, begin, end):
 
 
 def _utc(when):
-    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(when // SECOND_NS, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _side(rows):
@@ -101,15 +109,17 @@ def count_part(lines, begin, end, candidate, incumbent):
             "incumbent": _side([line for line in rows if line[1] == incumbent]),
             "other_revisions": sum(line[1] not in (candidate, incumbent, None) for line in rows),
             "unattributed": sum(line[1] is None for line in rows),
-            "longest_silence_s": -(-max(b - a for a, b in zip(times, times[1:])) // timedelta(seconds=1))}
+            "longest_silence_s": -(-max(b - a for a, b in zip(times, times[1:])) // SECOND_NS)}
 
 
 def build_report(rows, *, candidate, incumbent, split, since, until, read_until):
+    borders = {name: [int(at.timestamp()) * SECOND_NS for at in pair]
+               for name, pair in request_borders(split, since, until, read_until).items()}
+    split, read_until = borders["split"][0], borders["after"][1]
     lines = read_lines(rows, split, read_until)
     return {"report": "qcai-request-counts", "format_version": 1, "service": SERVICE,
             "read": {"since": _utc(split), "until": _utc(read_until)}, "candidate": candidate, "incumbent": incumbent,
-            "parts": {name: count_part(lines, *borders, candidate, incumbent)
-                      for name, borders in request_borders(split, since, until, read_until).items()}}
+            "parts": {name: count_part(lines, *pair, candidate, incumbent) for name, pair in borders.items()}}
 
 
 def _arguments(argv):

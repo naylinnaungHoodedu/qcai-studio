@@ -536,15 +536,57 @@ def _request_part(data, field, begin, end):
     lines = (data["candidate"]["lines"] + data["incumbent"]["lines"]
              + _count(data["other_revisions"], field) + _count(data["unattributed"], field))
     seconds = int((end - begin).total_seconds())
-    _need(_count(data["longest_silence_s"], field) <= seconds
-          and (seconds > 0 or not lines) and (lines > 0 or data["longest_silence_s"] == seconds), field)
+    silence = _count(data["longest_silence_s"], field)
+    # Every line takes more than one byte of the bounded read, and n lines leave at most n + 1 gaps.
+    _need(lines <= REQUEST_READ_LIMIT and (seconds > 0 or not lines)
+          and -(-seconds // (lines + 1)) <= silence <= seconds, field)
+    seen = [_stamp(data[side][name], field, end) for side in ("candidate", "incumbent") if data[side]["lines"]
+            for name in ("first", "last")]
+    if seen:
+        times = [begin, *sorted(seen), end]
+        # The times are rounded down and the silence up, so a real gap can look one second shorter than it is.
+        _need(silence <= max(b - a for a, b in zip(times, times[1:])).total_seconds() + 1, field)
+        if not data["other_revisions"] and not data["unattributed"]:
+            _need(max(times[1] - begin, end - times[-2]).total_seconds() <= silence, field)
 
 
-def _within(inner, outer):
-    """A part cannot hold more lines of any kind than a part that contains it."""
-    return (all(inner[side][name] <= outer[side][name] for side in ("candidate", "incumbent")
-                for name in ("lines", *REQUEST_CLASSES))
-            and all(inner[name] <= outer[name] for name in ("other_revisions", "unattributed")))
+def _one_log(spans):
+    """Can one log hold all these counts? Each span is (begin, end, least, most) lines. Overlaps may be partial."""
+    edges = [(end, begin, -least) for begin, end, least, _ in spans]
+    edges += [(begin, end, most) for begin, end, _, most in spans if most is not None]
+    points = sorted({point for span in spans for point in span[:2]})
+    edges += [(later, earlier, 0) for earlier, later in zip(points, points[1:])]
+    # Lines before each point: a system of difference constraints. It has a solution if no cycle is negative.
+    before = dict.fromkeys(points, 0)
+    for _ in range(len(points) + 1):
+        changed = False
+        for start, stop, limit in edges:
+            if before[start] + limit < before[stop]:
+                before[stop], changed = before[start] + limit, True
+        if not changed:
+            return True
+    return False
+
+
+def _request_overlaps(parts, borders):
+    """The parts overlap, so an old part beside a new one contradicts it. No part may hide what another part shows."""
+    for name in ("other_revisions", "unattributed"):
+        _need(_one_log([(*borders[part], parts[part][name], parts[part][name]) for part in REQUEST_PARTS]), "parts." + name)
+    for side in ("candidate", "incumbent"):
+        empty, present = [], []
+        for part in REQUEST_PARTS:
+            row, (begin, end) = parts[part][side], borders[part]
+            if row["lines"]:
+                first, last = (_stamp(row[name], side, end) for name in ("first", "last"))
+                empty += [(begin, first, 0, 0), (last + timedelta(seconds=1), end, 0, 0)]
+                present += [(at, at + timedelta(seconds=1), 1, None) for at in (first, last)]
+        for name in ("lines", *REQUEST_CLASSES):
+            counts = [(*borders[part], parts[part][side][name], parts[part][side][name]) for part in REQUEST_PARTS]
+            _need(_one_log(counts + empty + (present if name == "lines" else [])), "parts." + side)
+    for inner in REQUEST_PARTS:
+        for outer in REQUEST_PARTS:
+            if borders[outer][0] <= borders[inner][0] and borders[inner][1] <= borders[outer][1]:
+                _need(parts[inner]["longest_silence_s"] <= parts[outer]["longest_silence_s"], "parts.longest_silence_s")
 
 
 @_report("request_counts", "service read candidate incumbent parts")
@@ -563,11 +605,7 @@ def read_request_counts(result, data, *, now, candidate, incumbent, since, until
     borders = request_borders(first, begin, end, last)
     for name in REQUEST_PARTS:
         _request_part(parts[name], name, *borders[name])
-    for inner in REQUEST_PARTS:
-        for outer in REQUEST_PARTS:
-            if borders[outer][0] <= borders[inner][0] and borders[inner][1] <= borders[outer][1]:
-                _need(_within(parts[inner], parts[outer]), inner)
-                _need(borders[inner] != borders[outer] or parts[inner] == parts[outer], inner)
+    _request_overlaps(parts, borders)
 
     result.match(data["service"] == "qcai-frontend", "service")
     for side, expected in (("candidate", candidate), ("incumbent", incumbent)):

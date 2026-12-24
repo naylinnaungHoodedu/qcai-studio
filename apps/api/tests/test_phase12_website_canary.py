@@ -184,7 +184,7 @@ def test_an_identical_copy_counts_once_and_a_different_copy_refuses(monkeypatch,
     line = _early(insertId="same")
     code, seen = _run(monkeypatch, capsys, json.dumps([line, deepcopy(line)]).encode())
     assert code == 0 and json.loads(seen.out)["parts"]["window"]["candidate"]["lines"] == 1
-    for copy in (line | {"httpRequest": {"status": 500}}, line | {"timestamp": line["timestamp"].replace("789Z", "Z")}):
+    for copy in (line | {"httpRequest": {"status": 500}}, line | {"logName": LOG, "resource": {"labels": {"service_name": WEB, "revision_name": OLD[0]}}}):
         code, seen = _run(monkeypatch, capsys, json.dumps([line, copy]).encode())
         assert (code, seen.out, seen.err) == (1, "", "refused: conflicting_copies\n")
 
@@ -193,12 +193,21 @@ def test_one_delivery_name_at_two_times_is_two_requests():
     first, second = entry(d.START), entry(d.START + timedelta(minutes=1))
     second["insertId"] = first["insertId"]
     assert counted([first, second])["parts"]["window"]["candidate"]["lines"] == 2
+    # One nanosecond is enough. Two spellings of one time are one delivery, and their contents differ.
+    for time, lines in ((".000000001Z", 2), (".0Z", None)):
+        second["timestamp"] = first["timestamp"].replace("Z", time)
+        if lines:
+            assert counted([first, second])["parts"]["window"]["candidate"]["lines"] == lines
+        else:
+            with pytest.raises(exporter.Refused, match="conflicting_copies"):
+                counted([first, second])
 
 
-@pytest.mark.parametrize("extra,silence", [(0, 3*3600), (900000, 3*3600 + 1)])
+@pytest.mark.parametrize("extra,silence", [("Z", 3*3600), (".000000001Z", 3*3600 + 1), (".9Z", 3*3600 + 1)])
 def test_the_silence_is_rounded_up(extra, silence):
     until = d.START + timedelta(hours=4)
-    lines = [entry(d.START), entry(d.START + timedelta(hours=3, microseconds=extra))]
+    lines = [entry(d.START), entry(d.START + timedelta(hours=3))]
+    lines[1]["timestamp"] = lines[1]["timestamp"].replace("Z", extra)
     assert counted(lines, until=until)["parts"]["window"]["longest_silence_s"] == silence
 
 
@@ -264,9 +273,9 @@ def test_wrong_arguments_are_refused_without_repeating_them(monkeypatch, capsys,
 def test_the_reader_accepts_the_exporters_report_in_any_window():
     assert read(counted(traffic())).state == "passed"
     rng = random.Random(426)
-    for _ in range(40):
+    for _ in range(300):
         until = d.START + timedelta(hours=rng.randint(1, 240))
-        end = until + timedelta(minutes=rng.choice((0, 10, 300)))
+        end = until + timedelta(minutes=rng.choice((0, 10, 300, 20000)))
         lines = [entry(d.OPENED + (end-d.OPENED)*rng.random(), rng.choice((NEW[0], OLD[0], None, "qcai-frontend-00001-x")),
                        rng.choice((200, 302, 404, 500, None))) for _ in range(rng.randint(0, 60))]
         got = read(counted(lines, until=until, read_until=end), until=until, export_end=end, now=end)
@@ -316,7 +325,8 @@ def _everywhere(field, value, *, names=results.REQUEST_PARTS[:3]):
     (_everywhere("longest_silence_s", 88801), "split"),
     (_set("parts.after.candidate.first", d.utc(d.END)), "after.candidate"),
     (_set("parts.after.other_revisions", 1), "after"),
-    (_set("parts.window_timely.longest_silence_s", 7), "window"),
+    (_set("parts.window_timely.longest_silence_s", 7), "window_timely"),
+    (_everywhere("candidate.first", d.utc(d.END - timedelta(minutes=1))), "split.candidate"),
     (_set("read.since", d.utc(d.START + timedelta(seconds=1))), "window"),
 ])
 def test_each_part_is_checked_on_its_own(change, field):
@@ -368,14 +378,126 @@ def test_a_third_revision_after_the_window_holds_too(package):
 def test_the_parts_agree_on_unnamed_lines(field):
     data = counted(traffic())
     _everywhere(field, 1, names=("window", "window_timely"))(data)
-    assert read(data).problem == "refused: request_counts: malformed: window"
+    assert read(data).problem == f"refused: request_counts: malformed: parts.{field}"
+
+
+def _swap(new, old, *names):
+    """A report with some parts of an older read."""
+    data = deepcopy(new)
+    for name in names:
+        data["parts"][name] = deepcopy(old["parts"][name])
+    return data
+
+
+def _report(data):
+    return lambda packet, _scope: packet.update(request_counts=data)
+
+
+def test_an_old_window_cannot_hide_a_second_failure(package):
+    lines = traffic(201, bad=2)
+    assert judge(package, lines).decision == "rollback"
+    hidden = [line for line in lines if line is not lines[0]]
+    assert lines[0]["httpRequest"]["status"] == 503
+    for names in (("window", "window_timely"), ("window",), ("window_timely",)):
+        answer = judge(package, lines, change=_report(_swap(counted(lines), counted(hidden), *names)))
+        assert answer.decision == "hold" and any("malformed: parts.candidate" in text for text in answer.problems)
+
+
+def test_an_empty_tail_cannot_hide_failures_after_the_window(package):
+    end = d.END + timedelta(minutes=10)
+    lines = traffic()
+    late = [entry(d.END + timedelta(minutes=i), status=503) for i in (1, 2)]
+    new, old = (counted(rows, read_until=end) for rows in (lines + late, lines))
+    scope = dict(now=end, export_end=end)
+    assert read(new, **scope).values and read(old, **scope).values
+    assert read(_swap(new, old, "after"), **scope).problem == "refused: request_counts: malformed: parts.candidate"
+    # The same part of another revision or an unnamed one is seen as well.
+    for revision, field in ((OLD[0], "incumbent"), (None, "unattributed"), ("qcai-frontend-00001-xyz", "other_revisions")):
+        new = counted([*lines, entry(d.END + timedelta(minutes=1), revision)], read_until=end)
+        if revision == OLD[0]:
+            assert read(_swap(new, old, "after"), **scope).problem == f"refused: request_counts: malformed: parts.{field}"
+        else:
+            assert read(_swap(old, new, "after"), **scope).problem == f"refused: request_counts: malformed: parts.{field}"
+
+
+def test_requests_before_the_window_are_no_contradiction(package):
+    early = [entry(d.OPENED + timedelta(minutes=i), status=status) for i, status in ((2, 503), (3, 200), (4, 404))]
+    data = counted(traffic(extra=early))
+    assert read(data).state == "passed" and data["parts"]["split"]["candidate"]["lines"] == 203
+    # They must have been there: the split cannot hold them if its first line lies in the window.
+    data["parts"]["split"]["candidate"]["first"] = data["parts"]["window"]["candidate"]["first"]
+    assert read(data).problem == "refused: request_counts: malformed: parts.candidate"
+
+
+def test_parts_that_overlap_only_in_part_are_compared_too():
+    """The split part ends seven days after the split, inside a longer window."""
+    until = d.START + timedelta(days=9)
+    lines = traffic(300, 2700, end=until)
+    data = counted(lines, until=until)
+    assert read(data, until=until, now=until, export_end=until).values
+    assert data["parts"]["split"]["until"] < data["parts"]["window_timely"]["until"] < data["parts"]["window"]["until"]
+    cut = d.utc(d.OPENED + WEEK)
+    first_week = sum(line["timestamp"] < cut for line in lines if line["resource"]["labels"]["revision_name"] == NEW[0])
+    row = data["parts"]["split"]["candidate"]
+    assert row["lines"] == first_week
+    row.update(lines=first_week + 80, **{"2xx": first_week + 80})
+    assert read(data, until=until, now=until, export_end=until).problem == "refused: request_counts: malformed: parts.candidate"
+
+
+def test_one_line_cannot_break_a_week_of_silence(package):
+    until = d.OPENED + WEEK
+    lines = [entry(d.START + timedelta(minutes=1), OLD[0])]
+    assert judge(package, lines, until=until).decision == "hold"
+    data = counted(lines, until=until)
+    data["parts"]["split"]["longest_silence_s"] = 10800
+    answer = judge(package, change=_report(data), until=until)
+    assert answer.decision == "hold" and "refused: request_counts: malformed: split" in answer.problems
+    assert "sample_deadline" not in answer.causes
+
+
+@pytest.mark.parametrize("silence,problem", [(3600, None), (3599, "malformed: split"), (3601, None), (3602, "malformed: split")])
+def test_the_silence_fits_the_first_and_last_lines(silence, problem):
+    """100 lines in the last minutes: enough lines for short gaps, but the first one shows a long wait."""
+    lines = [entry(d.OPENED + timedelta(hours=1, seconds=i)) for i in range(2400)]
+    until = d.OPENED + timedelta(hours=1, seconds=2400)
+    data = counted(lines, until=until)
+    assert data["parts"]["split"]["longest_silence_s"] == 3600
+    data["parts"]["split"]["longest_silence_s"] = silence
+    got = read(data, until=until, now=until, export_end=until)
+    assert (got.problem or "").endswith(problem or "") and bool(got.values) == (problem is None)
+
+
+def test_the_silence_of_a_part_is_never_longer_than_around_it():
+    data = counted(traffic())
+    data["parts"]["split"]["longest_silence_s"] -= 1
+    data["parts"]["window"]["longest_silence_s"] = data["parts"]["window_timely"]["longest_silence_s"] = \
+        data["parts"]["split"]["longest_silence_s"] + 1
+    assert read(data).state == "malformed"
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_a_report_never_counts_more_lines_than_a_read_can_hold(package, extra):
+    data = counted(traffic())
+    lines = results.REQUEST_READ_LIMIT + extra - data["parts"]["split"]["incumbent"]["lines"]
+    for name in results.REQUEST_PARTS[:3]:
+        data["parts"][name]["candidate"].update(lines=lines, **{"2xx": 0, "5xx": lines})
+    answer = judge(package, change=_report(data))
+    if extra:
+        assert answer.decision == "hold" and "refused: request_counts: malformed: split" in answer.problems
+        # An independent stop still counts beside the damaged report.
+        def both(packet, scope):
+            _report(data)(packet, scope)
+            packet["main_ci"]["candidate_run"]["conclusion"] = "failure"
+        assert judge(package, change=both).decision == "rollback"
+    else:
+        assert answer.decision == "rollback" and answer.record["reason"] == "ot_sli_miss", answer.problems
 
 
 def test_a_part_never_holds_more_than_the_part_around_it():
     data = counted(traffic())
     for side in ("window", "window_timely"):
         data["parts"][side]["candidate"].update({"5xx": 1, "2xx": 199})
-    assert read(data).problem == "refused: request_counts: malformed: window"
+    assert read(data).problem == "refused: request_counts: malformed: parts.candidate"
 
 
 @pytest.mark.parametrize("scope,field", [
