@@ -173,3 +173,48 @@ def test_phase12_cli_refuses_unreadable_or_ambiguous_evidence_without_echoing_it
     result = json.loads(capsys.readouterr().out)
     assert result["problems"] in (["refused: malformed candidate evidence"], ["refused: missing candidate evidence"])
     assert result["promotion_authorized"] is False
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("suffix", ["", "-pa", "-t0", "-t123456", "-r10abcf"])
+def test_build_uses_the_endpoint_origin_among_same_commit_revisions_and_tags(service, suffix):
+    from app.services.rollout.stages import tagged_ready_body
+
+    packet = _packet(service)
+    identity = (service + "-00001-new", phase11.COMMIT, phase11.DIGEST)
+    rows = packet["service_export"]["status"]["traffic"]
+    original = rows[0]
+
+    def tagged_traffic(ending, **fields):
+        tag = original["tag"] + ending
+        url = original["url"].replace(original["tag"], tag)
+        return dict(original, tag=tag, url=url, **fields)
+
+    selected = tagged_traffic(suffix, percent=7)
+    extra = tagged_traffic("-t8", percent=3)
+    previous = tagged_traffic("-t9" if not suffix else "", revisionName=service + "-00002-old", percent=90)
+    rows[:] = [previous, extra, selected]
+    for path in ("health", "ready"):
+        packet[path]["url"] = selected["url"] + "/" + path
+    assert _check(packet, service) == []
+    assert tagged_ready_body(packet, service, identity) == packet["ready"]["body"]
+    rows.reverse()
+    assert _check(packet, service) == []
+    for other in (previous, extra):
+        packet["health"]["url"] = other["url"] + "/health"
+        assert _check(packet, service)
+        assert tagged_ready_body(packet, service, identity) is None
+    packet["health"]["url"] = selected["url"] + "/health"
+    rows.append(dict(selected, revisionName=previous["revisionName"], percent=0))
+    assert _check(packet, service) and tagged_ready_body(packet, service, identity) is None
+
+
+@pytest.mark.parametrize("suffix", ["-pa-x", "-rABCDEF", "-r12345", "-r1234567", "-t", "-t1234567", "-t\u0663"])
+def test_invalid_build_tag_never_passes_even_with_two_matching_urls(suffix):
+    packet = _packet("qcai-api")
+    row = packet["service_export"]["status"]["traffic"][0]
+    row["url"] = row["url"].replace(row["tag"], row["tag"] + suffix)
+    row["tag"] += suffix
+    for endpoint in ("health", "ready"):
+        packet[endpoint]["url"] = row["url"] + "/" + endpoint
+    assert _check(packet) == ["refused: candidate tag or revision unconfirmed"]

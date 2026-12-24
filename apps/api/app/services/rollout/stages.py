@@ -2,6 +2,7 @@
 
 import re
 
+from app.services.rollout.records import valid_stage_tag
 from app.services.rollout.provenance import COMMIT_PATTERN, RESULT_DIGEST_PATTERN, stage_provenance_problems
 
 
@@ -27,25 +28,40 @@ def _main_ci_matches(run, commit, repository):
     )
 
 
-def _candidate_origin(export, service, revision, commit):
+def _candidate_origin(evidence, service, revision, commit):
+    """Identify the observed tag by revision and both response URLs, including settings-only releases."""
+    export = evidence.get("service_export")
     if not isinstance(export, dict):
         return None
     metadata, status = export.get("metadata"), export.get("status")
     if not isinstance(metadata, dict) or metadata.get("name") != service or not isinstance(status, dict):
         return None
     traffic = status.get("traffic")
-    if not isinstance(traffic, list) or not all(isinstance(row, dict) for row in traffic):
+    if not isinstance(traffic, list):
         return None
-    tag = "c-" + commit[:12]
-    matches = [row for row in traffic if row.get("tag") == tag]
-    if len(matches) != 1:
-        return None
-    row = matches[0]
-    if row.get("revisionName") != revision or row.get("latestRevision", False) is not False:
-        return None
-    origin = row.get("url")
-    if isinstance(origin, str) and re.fullmatch(rf"https://{tag}---[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", origin):
-        return origin
+    tags, origins = set(), []
+    for row in traffic:
+        if not isinstance(row, dict):
+            return None
+        tag = row.get("tag")
+        if tag is None:
+            continue
+        if not isinstance(tag, str) or tag in tags:
+            return None
+        tags.add(tag)
+        if (row.get("revisionName") != revision or row.get("latestRevision", False) is not False
+                or not valid_stage_tag(tag, commit)):
+            continue
+        origin = row.get("url")
+        if isinstance(origin, str) and re.fullmatch(rf"https://{tag}---[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", origin):
+            origins.append(origin)
+    if len(origins) == 1:
+        # The caller checks both URLs and can give its existing endpoint-specific diagnostic.
+        return origins[0]
+    for origin in origins:
+        if all(isinstance(evidence.get(path), dict) and evidence[path].get("url") == f"{origin}/{path}"
+               for path in ("health", "ready")):
+            return origin
     return None
 
 
@@ -84,7 +100,7 @@ def tagged_ready_body(evidence, service, identity):
     revision, commit, digest = identity
     if not isinstance(evidence, dict) or not valid_release_identity(service, revision, commit, digest):
         return None
-    origin = _candidate_origin(evidence.get("service_export"), service, revision, commit)
+    origin = _candidate_origin(evidence, service, revision, commit)
     if origin is None or not _revision_matches(evidence.get("revision_export"), service, revision, digest):
         return None
     for endpoint in ("health", "ready"):
@@ -106,7 +122,7 @@ def candidate_build_problems(evidence: object, *, service: str, revision: str, c
         problems.append("refused: green main CI not established for the candidate")
     if not _revision_matches(evidence.get("revision_export"), service, revision, digest):
         problems.append("refused: revision export does not establish the candidate image digest")
-    origin = _candidate_origin(evidence.get("service_export"), service, revision, commit)
+    origin = _candidate_origin(evidence, service, revision, commit)
     if origin is None:
         problems.append("refused: candidate tag or revision unconfirmed")
     else:

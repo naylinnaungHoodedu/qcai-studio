@@ -1,8 +1,8 @@
 {
  "report": "qcai-ranking-replay",
  "format_version": 1,
- "created_at": "2026-12-24T07:01:41Z",
- "commit": "adab6420d88189f6307418cb6811f6ee508b0ae1",
+ "created_at": "2026-12-24T15:17:40Z",
+ "commit": "b5e5c422897b5cddfff63ea2e491dc5356ee403e",
  "evidence_class": "engineering measurement on synthetic streams, not E4 results (invariant 9; Table XVII MR-1..MR-3 not asserted)",
  "pins": {
   "config_package": {
