@@ -437,7 +437,7 @@ def governed_registry(path: Path):
     from app.core.config import Settings
     from app.core.corpus_governance import CorpusRegistry
 
-    return CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True,
+    return CorpusRegistry(Settings(_env_file=None, environment="production", enforce_corpus_governance=True, config_package_path=None,
                                    corpus_manifest_path=str(path)))
 
 
