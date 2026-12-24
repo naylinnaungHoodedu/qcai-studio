@@ -564,6 +564,214 @@ The writer uses version 4. DI-198 selects full releases by service. During a can
 
 With `RETRIEVAL_KILL_SWITCH=abstain_only`, new tutor submissions are held and the startup override event records containment outside development. Completed Slice A replays keep their stored response under a valid key. Older API revisions lack the retrieval setting, so rolling back by revision name to an earlier release makes the switch inert.
 
+### Public smoke of a candidate (W12-08)
+
+`scripts/post_release_smoke.py` prints a plan and judges a transcript. It sends nothing. A run against a real host needs the owner's approval of the step (DI-412) and the operator's private helper. Use a checkout of the repository that holds the committed question set. Keep transcripts and reports outside the repository: a report in `deploy/records/` makes the freeze check refuse the whole history.
+
+1. **Check the question set.** `python scripts/post_release_smoke.py --check` must exit 0. `refused: smoke_set_v1.json differs from its sources` means that the file or one of its two sources was changed. Stop and restore them.
+2. **Take the first look.** Export the service as `metadata.name` and `status.traffic`, and the candidate revision as `metadata.name`, `metadata.creationTimestamp` and `status.imageDigest`. Keep every traffic row, because the shares must add up to 100, and add no other field. Read `/health` and `/ready` at the candidate's tagged address. The tag is `c-<first 12 characters of the commit>`. A release of settings alone has a suffix at it: `-pa`, `-t<number>` or `-r<6 hex>`. Use the address that the export shows for the candidate's own tag, because the tag without a suffix can belong to the revision before it. For the website also export the traffic of `qcai-api` and read `/api/backend/health` at the website's tagged address: that is the API as the website reaches it. These are cloud and network reads by the operator, not by this script.
+3. **Supply the D-29 inputs.** `recorded_tutor_modes` lists the tutor modes of the relevant stage records, or `[]`. If `/health` says `claude_tutor` `grounded`, or a recorded stage was grounded, `tutor_policy` holds the owner decision P2-12-D-29, the limits of the answering API revision, the `claude-tutor` budget row of this UTC day and the coverage limits. Otherwise it is `{"not_measured":"mode_off"}`.
+4. **Print the plan.** Put the look into a transcript of today with `answers` `[]` and `after` null:
+
+   ```json
+   {"report": "qcai-smoke-transcript", "format_version": 1, "question_set_sha256": "<the hash that --check prints>",
+    "before": {"observed_utc": "<YYYY-MM-DDTHH:MM:SSZ>",
+      "service_export": {"metadata": {"name": "qcai-api"}, "status": {"traffic": [
+        {"revisionName": "<revision>", "percent": 10, "tag": "<tag>", "url": "<tagged address>"},
+        {"revisionName": "<incumbent revision>", "percent": 90}]}},
+      "revision_export": {"metadata": {"name": "<revision>", "creationTimestamp": "<time>"}, "status": {"imageDigest": "<image>@sha256:<...>"}},
+      "health": {"url": "<tagged address>/health", "http_status": 200, "body": {"status": "ok", "environment": "<environment>", "commit": "<commit>"}},
+      "ready": {"url": "<tagged address>/ready", "http_status": 200, "body": {"status": "ready", "commit": "<commit>", "revision": "<revision>",
+        "config_package_sha256": "<...>", "governance_enforced": true, "source_assets": 14, "source_assets_approved": 14}},
+      "api_service_export": null, "api_health": null},
+    "answers": [], "after": null, "recorded_tutor_modes": [], "tutor_policy": {"not_measured": "mode_off"}}
+   ```
+
+   Take over `claude_tutor` and `tutor_submission_keys` in the body of the API's `/health` when they are served, and no other field.
+
+   ```bash
+   python scripts/post_release_smoke.py --plan --service qcai-api --environment <environment> --stage canary \
+     --candidate-revision <revision> --candidate-commit <commit> --candidate-digest <sha256:...> < look.json
+   ```
+
+   For the website every candidate option names the website's own release, and one option more names the API behind it:
+
+   ```bash
+   python scripts/post_release_smoke.py --plan --service qcai-frontend --environment <environment> --stage canary \
+     --candidate-revision <website revision> --candidate-commit <commit of the website image> --candidate-digest <digest of the website image> \
+     --api-revision <API revision that serves 100%> < look.json
+   ```
+
+   In its look `service_export` is the export of `qcai-frontend`. The body of `/health` has `status` and `commit`, that of `/ready` has `status`, `commit` and `api_status`. `api_service_export` is the export of `qcai-api`, and `api_health` is the answer of `<tagged address of the website>/api/backend/health`, with the fields of the API's `/health`.
+
+   The plan names each address, the order, the pause and the header names. With a grounded tutor it warns of up to 6 paid answers. Correct every refusal before you go on.
+5. **Wait for the tutor.** With a grounded tutor, wait until the candidate's log line `claude_tutor.warmup` has the status `ready`. Leave enough time before midnight UTC: 15 questions need about two minutes or more, and a grounded run may not cross the UTC day.
+6. **Ask the questions.** The private helper calls `collect` from `scripts/post_release_smoke.py` and saves the returned transcript at once. Use one fresh guest session for each run. Do not print or keep its cookie, CSRF value or keys. Do not ask a question a second time in the same run. Change no traffic during the run. At canary the order is: split, opening record, smoke, one minute, start of the canary window.
+   - If `collect` stops with `transcript.before.<field>`, the first look has another form. No question was sent. Correct the export and start again.
+   - If `after` is null, the last look failed or was not readable. The answers are kept. Take the look of step 2 again at once, with its present time in `observed_utc`, and put it into `after`. Do not ask the questions again.
+7. **Judge the transcript.** Run the command of step 4 with `--judge` instead of `--plan`, and the complete transcript on standard input. Write the output to a file outside the repository.
+
+| Exit code | What to do |
+|---|---|
+| 0 | Nothing failed. Keep the report for the rollout decision. |
+| 1 | Refused, or no verdict. Read `problems`; without `problems` read the counts and `api_commit`. Correct the cause and make a new run. Do not go to the next stage. |
+| 2 | Wrong arguments. Correct the command. |
+| 3 | The smoke failed. This is a rollback trigger (PD-256). Keep the report and go to the rollback decision. |
+| 5 | The transcript cannot be read, or the output was closed. `input: transcript.<field>` names the place. Correct that part and judge the same transcript again: its answers can hold a failure. |
+
+Each text of a refusal stands after `refused: ` in `problems`:
+
+| Text | What to do |
+|---|---|
+| `the transcript names another question set` | Use the hash that `--check` prints, in the checkout that also asks the questions |
+| `candidate identity not established before the questions` | Compare the options with the export: tag, address, revision, commit, digest and both answers must belong to one release. Correct the look, or wait until the revision is ready |
+| `candidate identity not established after the questions` | The last look is not complete, it shows another release, or two rows of the export name the candidate's address. Take the last look again at once. If the traffic or a tag was moved, make a new run |
+| `candidate share is not that of the stage before the questions` | Set the share of the stage first, or correct `--stage` |
+| `candidate share is not that of the stage after the questions` | Somebody moved traffic during the run. Find out who, then make a new run |
+| `<field> changed during the run` | `environment`, `config_package_sha256` or `tutor_mode` is another one now. Do not promote. Find the cause, then make a new run |
+| `environment differs from the argument` | Correct `--environment`, or use the address of that environment |
+| `answers: ids are not those of the set` | The helper left a question out or changed the order. Correct the helper and make a new run |
+| `answers: <id>: run fault` | See below. Correct the session or the key and make a new run |
+| `a grounded smoke crosses the UTC day` | Make a new run that ends before midnight UTC |
+| `time in the future` | Check the clock of the workstation |
+| `times reversed` | The looks are exchanged, or the revision was created after a look. Correct the time only if it is wrong |
+| `the observation is not of today` | Only `--plan`. Take the first look again |
+| `the API is split` | Only `--plan`. Finish the step of the API first |
+| `smoke_set_v1.json differs from its sources` | See step 1 |
+| `smoke_set_v1.json exists` | `--write` never overwrites. Move the old file away in a reviewed branch |
+
+A text about the grounded tutor comes from the D-29 check. Supply the input of step 3 that it names.
+
+- **No verdict with a grounded tutor.** `generated` 0 means that Claude gave no answer. The cause is in the log event `claude_tutor.call`: the daily cap, the turn limit, a provider refusal or an abstention. A kill switch writes no such line. A grounded candidate in `replay-only` mode gets no Claude answer; turn its tutor mode off before the smoke.
+- **`answers: <id>: run fault`.** Status 401 or 403 points to the guest session, 409, 410 or 422 to the submission key. These say nothing about the candidate. An out-of-scope answer with a citation is still a failure, also beside such a fault.
+- **`input: transcript.<look>.<export>.status.traffic`.** The shares of this export do not add up to 100, or its rows are not a list. Export the service again.
+- **`api_split`.** The API behind the website did not serve one revision at 100% during the whole run. Finish the API step first, then repeat the smoke of the website.
+- **What the smoke does not show.** With the tutor off every question abstains over the governed corpus, so the in-scope half shows only that no server error occurred. The smoke does not judge the content of an answer. Its answers are stored and count among the considered deliveries of the quarterly audit.
+
+The JSON file of the question set must keep LF line ends in every checkout (`.gitattributes`).
+
+### Quarterly X6 audit (W12-12, AC-12-5)
+
+The tool is offline and changes nothing. While the reviewer pool is unstaffed (D-18) it refuses outside development, so a real audit is not possible yet (DI-406). Do these steps in the operator's private workspace, outside every Git checkout.
+
+1. Wait until the quarter is over in UTC, the V3 scan has reached its last delivery and the X6 reviews are closed. Finish open X6 reviews before a corpus refresh: an open review whose cited span left the build can no longer be done.
+2. Export the snapshot. `DATABASE_URL` and `ENVIRONMENT` must be set for this command ("Export the X6 audit snapshot of a quarter"). `$REVIEWERS` is the owner's private file of accounts and person keys. It is needed as soon as one round of the quarter has a reviewer; without a round leave the option out.
+
+```bash
+python scripts/export_x6_audit_snapshot.py --environment production --quarter 2027-Q1 --reviewers "$REVIEWERS" --output "$SNAPSHOT"
+```
+
+   Set a deletion date for the file. Its draw value is a public hash of the response id: whoever holds that id can find its row.
+3. The owner writes the statement: `report` `qcai-x6-audit-statement`, `format_version` 1, `environment`, `quarter`, `stated_utc`, `people` (rows with `person`, `role` and `kind`; `person` holds the key) and `releases` (rows with `record`, the file name, and the lists `authors` and `approvers`). A complete example is `inputs.statement` in `docs/evaluation/phase12/x6_quarterly_audit_v1.json`. `stated_utc` may not be earlier than a release that the statement names. Use the same person keys as the exporter's `--reviewers` file, and never a name. Give one person one key, also when the person has two accounts. The kind is `synthetic` in development and `person` elsewhere. An AI author is `agent`. Name each deployment record whose `recorded_utc` lies in the quarter exactly once, splits included. Leave out refused attempts and freeze clearances.
+4. Take the records and their tree id from the reviewed `main`: `git rev-parse <reviewed main commit>:deploy/records`. Copy only the files of that folder. Windows line ends do not matter.
+5. Run in Git Bash from a checkout of the serving commit. The exporter needs `DATABASE_URL` of the real database; the audit refuses it (`Phase 12 harness refused: ...`, exit 2, no JSON object), so the command takes it away. Other settings in the shell do not change the result.
+
+```bash
+env -u DATABASE_URL -u TEST_DATABASE_URL python scripts/x6_quarterly_audit.py --environment production --quarter 2027-Q1 --statement "$STATEMENT" --records "$RECORDS" --records-tree "$TREE" < "$SNAPSHOT"
+```
+
+6. Read the one JSON object and the exit code. 0: the state is `covered`. 1: the quarter was judged and is not covered, or the audit was refused. 2: wrong arguments, an unreadable input or a closed output; `input: <part>.<field>` names the place, never the value. `input: settings` means that the application or a configuration package of this checkout does not load: use a clean checkout.
+7. Keep the report with the private evidence. Never put it into `deploy/records/`: the freeze reader then refuses the whole history. Delete the snapshot on its date.
+
+| State or code | What to do |
+|---|---|
+| `refused` with `reviewer_pool_unstaffed` | Stop. The pool needs the owner decision D-18 |
+| `other_environment_or_quarter` | Use the snapshot and the statement of this environment and quarter. Another environment gives `refused` without numbers |
+| `no_draw`, `deliveries_not_scanned` | Run the V3 scan, then export again |
+| `nothing_drawn` | The quarter has no X6 draw. It is not covered |
+| `open` | Finish the reviews, then export again. `not_reviewable` counts reviews that nobody can finish |
+| `quarter_not_over`, `exported_too_early`, `time_in_the_future` | Check the clock, wait, then export or state again |
+| `ledger_check_failed`, `ledger_check_too_short`, `deliveries_without_a_record` | Treat it as a ledger incident. Do not repeat the export until it is explained |
+| `empty_quarter_with_records`, `quarter_cut_at_the_start`, `quarter_cut_at_the_end`, `class_counts_do_not_sum`, `considered_count_differs`, `delivery_listed_twice`, `delivery_outside_the_range`, `delivery_outside_the_quarter`, `draw_differs_from_the_rule`, `draw_counts_differ`, `reviews_do_not_match_the_draw`, `review_time_impossible` | The export does not agree with itself. Export again; if it stays, report a fault. Never edit the snapshot |
+| `unknown_draw_package` | Use a checkout that ships the packages of the quarter |
+| `draw_rates_changed` | The quarter has two draw rates. The tool gives no covered result for it; ask the Platform Owner |
+| `records_differ_from_their_tree`, `releases_do_not_match_the_records` | Copy the folder again from the reviewed commit, then correct the statement. If it was stated before a release of the quarter, the owner states it again |
+| `person_listed_twice`, `reviewer_not_shown`, `reviewer_kind_not_admitted`, `reviewer_role_missing` | Correct the statement only if it is wrong. An erased reviewer cannot be shown again |
+| `reviewer_not_independent`, `one_reviewer_in_two_rounds` | Another independent reviewer is needed. Do not change the statement to reach a result |
+
+`python scripts/x6_quarterly_audit.py --check` compares the committed synthetic sample with its sources (`refused: x6_quarterly_audit_v1.json differs from its sources`). To make a new one, move the old file away and give the sample without `expected` to `--write` on standard input; it never overwrites (`refused: x6_quarterly_audit_v1.json exists`).
+
+Limits: two keys are not two people; a false export that agrees with itself stays unseen; smoke and probe answers are among the considered deliveries and are not told apart.
+
+### Corpus refresh and stored citations (W12-13, PD-263)
+
+Both tools are offline. They send nothing and change nothing, and their result never authorizes a promotion. Outside development `corpus_refresh.py` always refuses with `outside_development_d18_d02` until the owner decisions of DI-410 are made. `check_citations_resolvable.py` refuses no environment and can be used on its own. Both tools ignore the `ROLLOUT_*` variables of the shell.
+
+Use Git Bash for every step that writes a manifest or export file. Windows PowerShell 5.1 can add a byte order mark, and a manifest with one is refused with `manifest_refused`. Keep all exports and packets in the operator's private workspace, outside the repository. Do not put a plan or record into `deploy/records/`: the history check refuses the whole folder then.
+
+**Before the refresh, with the old build in service**
+
+1. Finish open X6 reviews. A review that cites a removed span cannot be finished later.
+2. Run the citation migration, if it has not run yet. The export counts every citation that is not resolved as `legacy_unresolved`.
+3. Run `register_spans --apply` in the old build. Spans that an answer used as evidence but did not cite are lost otherwise (DI-27). In production this is a database write and needs the Platform Owner's approval (D-05).
+4. From a checkout of the serving commit, on a workstation with approved read access to the database, make the export. `DATABASE_URL` and `ENVIRONMENT` must be set for this command.
+
+```bash
+python scripts/export_citation_spans.py --environment "$ENVIRONMENT_NAME" --output "$WORK/citations.json"
+```
+
+**Check the stored citations in both builds, from the same export**
+
+5. Unset `DATABASE_URL`, `TEST_DATABASE_URL` and `CONFIG_PACKAGE_PATH`. The tools use a database in memory and refuse another target.
+6. Run the check once in a checkout of the old commit and once in a checkout of the new commit. Both checkouts must contain the script.
+
+```bash
+python scripts/check_citations_resolvable.py --environment "$ENVIRONMENT_NAME" < "$WORK/citations.json" > "$WORK/old_build.json"   # in the old checkout
+python scripts/check_citations_resolvable.py --environment "$ENVIRONMENT_NAME" < "$WORK/citations.json" > "$WORK/new_build.json"   # in the new checkout
+```
+
+7. Continue only if both commands end with 0. `build_differs_from_its_manifest` means the wrong checkout or a manifest that was not generated again. `unresolved` or `original_version_missing` means that a learner's citation lost its original text version: stop the refresh and look for the missing span rows. `withheld` and `legacy_unresolved` alone do not stop it. `stored`, `legacy_unresolved` and `unreadable` must be equal in both outputs for each place; the record refuses a difference with `stored_citation_not_resolvable`. The stores in `not_covered` are not checked.
+
+**Plan, review and record, in the checkout of the new commit**
+
+8. Write the two manifests and print the plan.
+
+```bash
+git show "$OLD_COMMIT:corpus/public/manifest.json" > "$WORK/from.json"
+git show "$NEW_COMMIT:corpus/public/manifest.json" > "$WORK/to.json"
+python scripts/corpus_refresh.py --plan --from-manifest "$WORK/from.json" --to-manifest "$WORK/to.json"
+```
+
+   An empty `changed` list means that only `manifest_status`, `generator` or the order of the items differ; no rights review is needed then. `manifest_field_unknown` means a changed field that the tool does not know, for example `span_scheme`: stop, and have the tool's table of fields reviewed before the refresh.
+9. The Content Owner reviews every item in `changed`, also one with a change of `media` or `metadata` only. Each review names the new version (for a removed item the old one), the plan's `decision`, and a basis: `license-register:<item id>` for `approved`, else a decision id.
+10. Two people approve the new `manifest_sha256` after the last review. The first approval may come at most seven days after the export; the second one may come later. The preparer and both approvers have three different roles and three different keys. The Product Owner makes the keys (`p-` and 32 lower-case hexadecimal digits) and keeps the list of people outside the repository. Two different keys do not prove two people; the Product Owner is responsible for that.
+11. Put the reviews, the approvals and the two outputs of step 6 (as `old_build` and `new_build`) into the packet, and make the record. A complete packet stands in `inputs.packet` of `docs/evaluation/phase12/corpus_refresh_v1.json`.
+
+```bash
+python scripts/corpus_refresh.py --record --environment "$ENVIRONMENT_NAME" --from-manifest "$WORK/from.json" --to-manifest "$WORK/to.json" < "$WORK/packet.json" > "$WORK/record.json"
+```
+
+12. Keep the record with the release evidence. The canonical SHA-256 of the record (`app.core.config_package.canonical_sha256`) is the evidence of the `corpus_release` step. Old and new span ids must both resolve until the next promotion. The span table is append-only: never remove rows from it.
+
+| Exit code | Meaning | Action |
+|---|---|---|
+| 0 | Plan, valid record, equal sample, or every checked citation resolves | Continue |
+| 1 | Judged and refused; the codes stand in `problems` (table below) | Correct the cause. Never edit an output |
+| 2 | Wrong arguments, unreadable input or closed output | Correct the named part. `input: environment.CONFIG_PACKAGE_PATH`: unset that variable. `input: environment`: the application's settings refuse another variable of the shell; a `ROLLOUT_*` variable is never the cause. `input: export.environment`: the export is of another environment |
+
+| Code | What to do |
+|---|---|
+| `manifest_field_unknown` | Stop. Have the tool's table of fields reviewed (step 8) |
+| `manifest_unchanged` | Both files have the same `manifest_sha256`. Take the right two commits; without a change there is no refresh |
+| `manifest_refused` | Corpus governance refuses a manifest. Write both files again with `git show` in Git Bash; if it stays, correct the manifest in the repository |
+| `outside_development_d18_d02` | Stop. The owner decisions of DI-410 are missing |
+| `other_environment` | Use the packet and the citation checks of this environment |
+| `time_in_the_future` | Check the clock and the times of the packet or of the export |
+| `approved_catalogue_not_reviewed` | The licence register and the new manifest do not agree. Finish the review of the register |
+| `rights_reviews_do_not_match_the_changes`, `review_of_another_version`, `review_decision_differs_from_the_manifest` | Compare the reviews with the plan of step 8. The Content Owner reviews again what is missing or different |
+| `review_role`, `review_basis` | The Content Owner reviews, with the basis of step 9 |
+| `two_approvals_needed`, `same_person_twice`, `same_role_twice`, `unknown_role`, `approver_kind_not_admitted` | Get the approvals of step 10 from other people. Never change a key, role or kind to reach a result |
+| `approval_of_another_manifest`, `approved_before_the_review` | Both approvers approve the present manifest again, after the last review |
+| `citation_checks_of_different_exports`, `citation_check_of_another_build` | Repeat step 6 with one export, once in each checkout |
+| `citation_export_too_old` | Make a new export, repeat step 6, then get both approvals again |
+| `stored_citation_not_resolvable` | Read `problems` of both outputs of step 6. Stop the refresh until every stored citation resolves |
+| `build_differs_from_its_manifest` | Only the citation check. Use the right checkout, or generate the manifest again |
+| `unresolved`, `original_version_missing` | Only the citation check. Stop the refresh and look for the missing span rows |
+| `unreadable` | Only the citation check. Stored citations have no readable form. Report a fault; the refresh waits |
+| `no_stored_citation` | Only the citation check. The export holds no citation. Check the database and the environment of the export |
+
+The committed sample is checked with `python scripts/corpus_refresh.py --check` (`refused: corpus_refresh_v1.json differs from its sources`). If it differs after an intended change of the tool, remove the file in a reviewed branch and make it again: give the old file without its key `expected` to `python scripts/corpus_refresh.py --write` on standard input. `refused: corpus_refresh_v1.json exists` means that the old file is still there.
+
 ### Version 4 deployment evidence (W12-06)
 
 The ordinary command in section 3 retains the version-3 payload and exit codes apart from the version number. A refusal still uses that command. For an observed stage, prepare one JSON file for one service in the operator's private workspace. Keep a tag on each revision from shadow until after recording promotion or rollback. Use `c-` followed by the first 12 hexadecimal characters of that revision's commit. The only permitted suffixes are `-pa`, `-t<number>` (one to six digits) and `-r<6 hex>` (lowercase). A frontend stage requires an incumbent whose `/ready` reports its commit. The frontend release after #96 is the first eligible incumbent under DI-421. Before then, do not start a frontend stage. Keep the cutover marker and check the API modes before any rollback by name. This command reads the existing service and positive-traffic revisions and the public health and readiness endpoints. It never moves traffic.
