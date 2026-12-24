@@ -573,8 +573,33 @@ For the frontend substitute `qcai-frontend=https://qantumlearn.academy` and `qca
 | Each `health` | Keep `status` and `commit`. On the API include `tutor_submission_keys` (`uuidv7` or `replay-only`) and `claude_tutor` when reported. |
 | Each `ready` | Keep `status`, `commit`, `revision`, `config_package_sha256` and `corpus_version`. The API adds `config_package_version`, `asset_source`, `governance_enforced`, `source_assets` and `source_assets_approved`. The frontend adds `api_status` and uses `{"not_measured":"not_reported_by_service"}` for its two unavailable version fields. |
 | `cohort` | Only at the cohort step. Copy the result of the offline cohort check, including the fixture, disposition and eligibility reason. An ineligible cohort cannot pass. |
-| `window`, `answer_requests`, `timely_answer_requests`, `slis` | Before canary set each to `{"not_measured":"no_split"}`. For canary give UTC `since` inclusive and `until` exclusive, as whole seconds. Count all candidate answer requests and those strictly before day seven. For each shipped SLI id give `{"candidate":"N/D","incumbent":"N/D"}` for that same window, using the reporter's exact fractions. On promotion copy all four fields from the passed canary unless a measured production hold invalidated that soak as described below. |
+| `window`, `answer_requests`, `timely_answer_requests`, `slis` | Before canary set each to `{"not_measured":"no_split"}`. For canary give UTC `since` inclusive and `until` exclusive, as whole seconds. Count all candidate answer requests and those strictly before day seven. Only for the incident-record SLI, use `{"not_measured":"incident_not_attributed"}` on both sides for unresolved attribution, or on the incumbent alone beside a confirmed positive candidate incident count. For other measured pairs give `{"candidate":"N/D","incumbent":"N/D"}` for that same window, using the reporter's exact fractions. On promotion copy all four fields from the passed canary unless a measured production hold invalidated that soak as described below. |
 | `outcome`, `reason` | Use `passed` only with `checks_passed`. A `held` record retains the previous share, also allowing 10% while canary remains live. A `rolled_back` record must show 0% on the candidate. Use the measured cause in the order below. |
+| `stop_basis` | Required at every stage. Use `[]` when no stop reason applies, including the opening record. Otherwise supply a list of objects with `trigger` and `basis`, sorted by trigger then basis. Include each pair once. |
+
+Choose the evidence for the recorded reason only. A stop, chart alarm, failed smoke or measured deadline requires at least one corresponding pair. For a rollback recorded as `operator_decision`, include the operator pair only when the operator requested the return. Use the deadline pair when the record cannot represent the expired clock. A hold with that reason has an empty list.
+
+| Trigger | Basis | Record reason |
+|---|---|---|
+| `corpus_governance_override` | `log_export` | `stop_the_line` |
+| `corpus_governance_override` | `statement` | `stop_the_line` |
+| `delivered_v1_hard_failure` | `log_export` | `stop_the_line` |
+| `delivered_v1_hard_failure` | `statement` | `stop_the_line` |
+| `learner_state_in_prompt` | `log_export` | `stop_the_line` |
+| `learner_state_in_prompt` | `statement` | `stop_the_line` |
+| `licensed_text_in_logs` | `statement` | `stop_the_line` |
+| `privacy_incident` | `statement` | `stop_the_line` |
+| `red_main` | `result` | `stop_the_line` |
+| `secret_in_logs` | `log_export` | `stop_the_line` |
+| `secret_in_logs` | `statement` | `stop_the_line` |
+| `sustained_cusum_alarm` | `log_export` | `stop_the_line` |
+| `unresolvable_citation` | `log_export` | `stop_the_line` |
+| `unresolvable_citation` | `statement` | `stop_the_line` |
+| `cusum_alarm` | `log_export` | `cusum_alarm` |
+| `smoke_failed` | `result` | `smoke_failed` |
+| `sample_deadline` | `log_export` | `sample_deadline` |
+| `operator_decision` | `operator` | `operator_decision` |
+| `sample_deadline` | `log_export` | `operator_decision` |
 
 A failed or unreachable candidate must not erase a real hold or rollback. For a hold or rollback, mark each unreachable candidate endpoint independently with `{"not_measured":"unreachable"}`. Keep the other endpoint as measured, including the API paid mode. Keep `ok` for health and the observed readiness status (`ready`, `degraded` or API `building`). Record differing asset counts and a false governance flag as observed. Use `{"not_measured":"not_reported_by_service"}` for an absent measurement within a reported endpoint. Reported commits and revisions must match. The incumbent must be healthy, ready and on its own commit even when its asset counts differ. A candidate pass still requires matching counts and governance on. A public health environment must match the stage. If the observation export cannot establish the window, use `{"not_measured":"not_established"}` for it and both counts. Keep measured SLIs even without a window. An established rollback cause still decides. With a known window, use this marker for the two unavailable counts together, the map or individual unmeasured side values. A measured zero remains zero. Each release identity and provenance result and the incumbent's endpoint evidence remain mandatory.
 

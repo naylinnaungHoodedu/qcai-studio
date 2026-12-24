@@ -917,3 +917,59 @@ def test_decision_documents_keep_the_offline_and_live_boundaries():
     phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
     assert "`PLAN_ONLY` in `test_cloud_write_gate.py`" in phase8
     assert "two registered stop signals" not in spec and "print no traffic plan in this slice" not in spec
+
+
+def test_runbook_record_table_covers_the_writer_and_every_permitted_basis():
+    from app.services.rollout.records import OPERATOR_SOURCES, STAGE_KEYS, STOP_SOURCES
+
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8").split("## Phase 12:", 1)[1]
+    rows = _table(book, "| Field | Operator evidence |")
+    assert {name for key, _ in rows if not key.startswith("Each ")
+            for name in re.findall(r"`(\w+)`", key)} == STAGE_KEYS | {"cohort"}
+    basis, = [details for key, details in rows if key == "`stop_basis`"]
+    assert all(word in basis for word in ("every stage", "[]", "opening", "sorted", "once"))
+    assert any("incident_not_attributed" in note for field, note in rows if "`slis`" in field)
+    pairs = _table(book, "| Trigger | Basis | Record reason |")
+    expected = {(trigger, source, reason) for reason, allowed in STOP_SOURCES.items()
+                for trigger, source in allowed}
+    expected.update((trigger, source, "operator_decision") for trigger, source in OPERATOR_SOURCES)
+    assert len(pairs) == len(expected)
+    assert {tuple(cell.strip("`") for cell in row) for row in pairs} == expected
+    section = SPEC.read_text(encoding="utf-8").split("#### W12-06 stage records", 1)[1].split("\n## ", 1)[0]
+    assert "`stop_basis`" in section and "`incident_not_attributed`" in section
+
+
+def test_every_operator_stop_has_an_explicit_trigger_and_evidence_source():
+    from app.services.rollout.records import STOP_SOURCES
+
+    names = {
+        "delivered V1 hard failure": {"delivered_v1_hard_failure"},
+        "unresolvable citation": {"unresolvable_citation"},
+        "learner state in an evidential prompt": {"learner_state_in_prompt"},
+        "licensed text or secret in logs": {"licensed_text_in_logs", "secret_in_logs"},
+        "privacy incident": {"privacy_incident"},
+        "governance override": {"corpus_governance_override"},
+        "red main": {"red_main"},
+        "sustained CUSUM alarm (plan L2381-2383, a recommendation stricter than the paper)": {"sustained_cusum_alarm"},
+    }
+    text = (ROOT / "infra/monitoring/stop-the-line.md").read_text(encoding="utf-8")
+    header, = [line for line in text.splitlines() if line.startswith("| Trigger |")]
+    triggers = [row[0] for row in _table(text, header)]
+    assert len(triggers) == len(names) == 8 and set(triggers) == names.keys()
+    assert {trigger for label in triggers for trigger in names[label]} == {
+        trigger for trigger, _ in STOP_SOURCES["stop_the_line"]}
+
+
+def test_strategy_covers_current_stops_and_the_decision_evidence():
+    text = STRATEGY.read_text(encoding="utf-8").split(STRATEGY_HEADING, 1)[1]
+    spec = SPEC.read_text(encoding="utf-8")
+    stops, = [s for s in text.splitlines() if s.startswith("| `apps/api/tests/test_phase12_canary_stops.py`")]
+    for word in ("citation", "governance", "V1", "learner state", "secret", "sustained", "chart", "startup"):
+        assert word in stops
+    for source in (text, spec):
+        row, = [s for s in source.splitlines() if s.startswith(("| `apps/api/tests/test_phase12_rollback_decision.py`",
+                                                               "`apps/api/tests/test_phase12_rollback_decision.py`"))]
+        for word in ("order of causes", "target", "seven-day clocks", "opening", "chart", "trial"):
+            assert word in row
+    phase8 = (ROOT / "docs/architecture/phase8-implementation-spec.md").read_text(encoding="utf-8")
+    assert "under amendment (13), the two P2-12-D-44 version assertions" in phase8

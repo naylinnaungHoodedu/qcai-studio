@@ -7152,7 +7152,10 @@
       "test_slice_12_2_pins_the_version_4_writer_and_split_history": "9f7870756e210e0c1a518b5610be1f75ac7abb7b94e02c8904f007e798b4a02d",
       "test_stage_runbook_states_operator_boundaries": "571802fba51473b0abdff5ea9684398b17cb57a457ea7ee0e6b33dbe5e699339",
       "test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies": "22370ce86c3c3d873d8582c8b18e9c1d87f6e7becd71e24b0de1cb2780f47afb",
-      "test_decision_documents_keep_the_offline_and_live_boundaries": "a5e9d910ce997427d9cce42e0d7ad9f22b2b0fd8d5bb0f663ce52d078c27697a"
+      "test_decision_documents_keep_the_offline_and_live_boundaries": "a5e9d910ce997427d9cce42e0d7ad9f22b2b0fd8d5bb0f663ce52d078c27697a",
+      "test_runbook_record_table_covers_the_writer_and_every_permitted_basis": "e29ebe7ccbf69667a833152e196acaef713e3f2244edab7472bdd114a58bd902",
+      "test_every_operator_stop_has_an_explicit_trigger_and_evidence_source": "5fbc4ac99a2a032cd0d66444369603ae6f76d021309fe9a993979f1df7a4429d",
+      "test_strategy_covers_current_stops_and_the_decision_evidence": "ff1928f635e86d8afe5f985aa74458d976373a2c9d249168c01030d0a830fd3e"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
