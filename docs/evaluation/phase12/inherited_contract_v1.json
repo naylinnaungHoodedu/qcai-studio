@@ -419,6 +419,9 @@
       "builder slot names include the visible slot content and transcript segments use native list semantics": "f718385770dbb15c36cfbc9146611bf8e9f47793c2e44bc3ed18649cf71d2fec",
       "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
     },
+    "apps/frontend/tests/audit-tooling.integration.test.ts": {
+      "the walk presses no key on another control before the opened chat has moved focus to its message field": null
+    },
     "apps/frontend/tests/citation-cards.integration.test.ts": {
       "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "841320e5a872d34cf077bc1fdd0c17f22e754b3175737c5fea09dc11b25e1677"
     },
