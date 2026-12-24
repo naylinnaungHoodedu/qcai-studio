@@ -9019,7 +9019,7 @@
       "test_parts_that_overlap_only_in_part_are_compared_too": "21716fecc39ecc849e34158c604d64453d6647f94155b2890fe9b0d8dba0a396",
       "test_one_line_cannot_break_a_week_of_silence": "c4aa04b9ee99ce0725fb5f7db0300fdcac318b784eeba481cee589133ccda9e9",
       "test_the_silence_fits_the_first_and_last_lines": "661c11ac03f7ec9c731638899385e83b99bcdbd4b7dc4c8f310a09eb392fd5cf",
-      "test_the_silence_of_a_part_is_never_longer_than_around_it": "c70dcbe6e870f1ece086553122b6b7e5d957f02205ff0cdd3aef2f67d8ab4cdd",
+      "test_the_silence_of_a_part_is_never_longer_than_around_it": "3bef6f7f89cce0b878c363bad725abdd0ad81e46d58ee65e42fec6d2a4c9c538",
       "test_a_report_never_counts_more_lines_than_a_read_can_hold": "5cbe8eaec89c3be58f1e4fb07f1b66148c9d56443eed7a77a1f84798b9f14388",
       "test_few_lines_leave_a_long_gap_wherever_they_are": "32fda7c94dc8e681d757fe7fe772b41d863e0b1be855de110e80067203abe422",
       "_seal": "52d47a57000f061b0cdec8294fd1def9c01e7c49524bfe952398ed404950ec1d",
@@ -9027,7 +9027,11 @@
       "SECONDS": "3291c282ab0fb6d2ccc202e1a289c54827ab6a65105559cbbe4bb9806dcab84f",
       "HALF": "6a3774aa5ab598da7b869de645679a8d65eec18da1d035ee872cd3acdd9b90f2",
       "test_no_silence_is_accepted_where_no_line_can_be": "a2607c231526ee915719e10b968f35a4870994c09f9798172a6aa1ccd68efbe6",
-      "test_a_silence_before_the_window_cannot_be_hidden": "adbdccd97612bfe0a6ee16149554b621cfd660c3e11571276ec3d23fa11c0941"
+      "test_a_silence_before_the_window_cannot_be_hidden": "adbdccd97612bfe0a6ee16149554b621cfd660c3e11571276ec3d23fa11c0941",
+      "_spread": "5efe9d1ef0059757a6a2c6b1bf3e4349999010e0d0b35c58047c978c25235a4e",
+      "test_every_line_can_fill_only_one_gap": "0d2a2b3be643009de4c5e5fffb93382453cbbaa4d0d5329c63f238e074f0306b",
+      "test_a_silence_across_the_start_of_the_window_is_seen": "428f9097c91b4205e4c0df102a2285e4bda63a2a1ead119070baa27bcc31e607",
+      "test_a_class_is_compared_where_two_parts_hold_the_same_lines": "750246c744c7057f407193f8935b87fab17695c41b7ee362e766ec205b4bacbc"
     }
   },
   "removed_on_main": [],

@@ -420,6 +420,51 @@ def test_no_silence_is_accepted_where_no_line_can_be(package, lines, real):
     assert judge(package, change=_report(data)).decision == "hold"
 
 
+def _spread(first, last, total):
+    """A first and a last line, and the others directly after the first."""
+    return [first, *(first + SECONDS*(i + 1) for i in range(total - 2)), last]
+
+
+@pytest.mark.parametrize("new,old,possible", [
+    # The two long gaps need five lines each. The first and the last line of a side can fill neither.
+    (_spread(d.START, d.END - SECONDS, 12), [d.START + HALF + SECONDS*i for i in range(1800)], True),
+    (_spread(d.START, d.END - SECONDS, 11), [d.START + HALF + SECONDS*i for i in range(1800)], False),
+    # Only the new side reaches the first gap. Both reach the second one, and each line serves once.
+    (_spread(d.START, d.END - SECONDS, 7), _spread(d.START + HALF, d.END - SECONDS, 7), True),
+    (_spread(d.START, d.END - SECONDS, 7), _spread(d.START + HALF, d.END - SECONDS, 6), False),
+])
+def test_every_line_can_fill_only_one_gap(new, old, possible):
+    data = counted([entry(at) for at in new] + [entry(at, OLD[0]) for at in old] + [entry(d.OPENED, OLD[0], 404)])
+    _everywhere("longest_silence_s", 7200)(data)
+    problem = read(_seal(data)).problem
+    assert problem == (None if possible else "refused: request_counts: malformed: parts.longest_silence_s")
+
+
+def test_a_silence_across_the_start_of_the_window_is_seen(package):
+    gap = [line for line in traffic() if not d.utc(d.START) <= line["timestamp"] < d.utc(d.START + timedelta(hours=2))]
+    split = d.START - timedelta(hours=2)
+    lines = gap + [entry(split, OLD[0])]
+    lines = [line for line in lines if line["timestamp"] != d.utc(d.OPENED)]
+    data = counted(lines, split=split)
+    real = data["parts"]["split"]["longest_silence_s"]
+    assert 4*3600 <= real < 5*3600 and read(data, split=split).values
+    # Neither side of the border is silent for three hours. Together they are.
+    data["parts"]["split"]["longest_silence_s"] = 10800
+    assert read(_seal(data), split=split).problem == "refused: request_counts: malformed: parts.longest_silence_s"
+
+
+def test_a_class_is_compared_where_two_parts_hold_the_same_lines():
+    """All lines lie in the time that the split part and the longer window share."""
+    until = d.START + timedelta(days=9)
+    data = counted(traffic(end=d.START + timedelta(days=3))[:-1], until=until)
+    scope = dict(until=until, now=until, export_end=until)
+    assert read(data, **scope).values
+    row = data["parts"]["split"]["candidate"]
+    assert row["lines"] == data["parts"]["window"]["candidate"]["lines"]
+    row.update({"2xx": row["2xx"] - 1, "5xx": 1})
+    assert read(_seal(data), **scope).problem == "refused: request_counts: malformed: parts.candidate"
+
+
 def test_a_silence_before_the_window_cannot_be_hidden(package):
     until = d.OPENED + WEEK
     since = until - timedelta(days=2)
@@ -533,7 +578,7 @@ def test_the_silence_of_a_part_is_never_longer_than_around_it():
     data["parts"]["split"]["longest_silence_s"] -= 1
     data["parts"]["window"]["longest_silence_s"] = data["parts"]["window_timely"]["longest_silence_s"] = \
         data["parts"]["split"]["longest_silence_s"] + 1
-    assert read(data).state == "malformed"
+    assert read(_seal(data)).problem == "refused: request_counts: malformed: parts.longest_silence_s"
 
 
 @pytest.mark.parametrize("extra", [0, 1])
