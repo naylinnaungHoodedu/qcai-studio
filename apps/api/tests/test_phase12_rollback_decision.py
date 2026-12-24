@@ -1115,3 +1115,110 @@ def test_a_broken_metrics_report_keeps_the_soak_and_the_confirmed_stop(package, 
     assert answer.decision == "rollback" and answer.target.code == 3
     assert answer.record["answer_requests"] == 200 and answer.record["slis"] == {"not_measured": "not_established"}
     assert "private-marker" not in str(answer.problems)
+
+
+@pytest.mark.parametrize("when, outside", [
+    (END - timedelta(seconds=1), False), (END, True), (END + timedelta(minutes=1), True),
+    (START - timedelta(hours=2, seconds=1), True), (NOW, True),
+])
+def test_stop_evidence_survives_a_contradictory_export_boundary(package, when, outside):
+    data, scope = full_case(package)
+    data["export"]["lines"].append(log(package, sides()[0], when, "gateway.stopped",
+                                       origin="instance", reason="secret_in_logs"))
+    result = assess(data, scope, package)
+    assert result.decision == "rollback" and result.causes[0] == "stop_the_line"
+    assert result.target.code == 3
+    assert result.record["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "log_export"}]
+    assert ("refused: export: line outside its bounds" in result.problems) is outside
+
+
+@pytest.mark.parametrize("sustained", [False, True])
+def test_exported_alarm_immediately_after_the_declared_export(package, sustained):
+    data, scope = full_case(package)
+    new = sides()[0]
+    data["export"]["lines"].append(log(package, new, END+timedelta(seconds=5),
+        "ranking.sustained_alarm" if sustained else "ranking.alarm",
+        stream=f"canary:{API}:{new[0]}", observations=4, sustained=sustained, statistic="4.3"))
+    result = assess(data, scope, package)
+    assert result.decision == "rollback" and result.causes[0] == ("stop_the_line" if sustained else "cusum_alarm")
+    assert "refused: export: line outside its bounds" in result.problems
+
+
+@pytest.mark.parametrize("breach", [False, True])
+def test_outside_request_cannot_hide_a_measured_miss_or_enter_the_denominator(package, breach):
+    data, scope = full_case(package)
+    new = sides()[0]
+    if breach:
+        for row in data["export"]["lines"]:
+            if row["event"] == "http.request" and row["versions"]["cloud_run_revision"] == new[0]:
+                row["status"] = 503
+    data["export"]["lines"].append(log(package, new, END, "http.request",
+                                       status=503, route="/assistant/chat", method="POST", latency_ms=9999))
+    result = assess(data, scope, package)
+    assert result.decision == ("rollback" if breach else "hold")
+    assert result.causes[0] == ("ot_sli_miss" if breach else "evidence_missing")
+    assert "refused: export: line outside its bounds" in result.problems
+    assert result.record["answer_requests"] == 200
+
+
+@pytest.mark.parametrize("change, keep", [("extra", True), ("wrong_commit", False), ("unknown", False),
+                                          ("other_stop", False), ("ordinary", False)])
+def test_conflicting_identity_requires_every_copy_to_confirm_the_same_trigger(package, change, keep):
+    data, scope = full_case(package)
+    first = log(package, sides()[0], START, "gateway.stopped", origin="instance", reason="secret_in_logs")
+    conflicting = dict(first, extra="synthetic")
+    if change == "wrong_commit":
+        conflicting["versions"] = dict(first["versions"], commit="a"*40)
+    elif change == "unknown":
+        conflicting["origin"] = "unknown"
+    elif change == "other_stop":
+        conflicting["reason"] = "payload_violation"
+    elif change == "ordinary":
+        conflicting["event"] = "v3.status"
+    delivery = {"logName": "fixture", "insertId": "duplicate", "timestamp": utc(START)}
+    data["export"]["lines"].extend(dict(delivery, jsonPayload=p) for p in (first, conflicting, first))
+    result = assess(data, scope, package)
+    assert "refused: export: inconsistent observations" in result.problems
+    assert result.decision == ("rollback" if keep else "hold")
+    assert ("stop_the_line" in result.causes) is keep
+    if keep:
+        assert result.record["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "log_export"}]
+
+
+def test_future_lines_cannot_trigger_an_out_of_bounds_stop(package):
+    data, scope = full_case(package)
+    data["export"]["lines"].append(log(package, sides()[0], NOW+timedelta(seconds=1),
+                                       "gateway.stopped", origin="instance", reason="secret_in_logs"))
+    result = assess(data, scope, package)
+    assert result.decision == "hold" and "stop_the_line" not in result.causes
+
+
+def test_later_service_levels_are_not_judged_and_the_operator_is_warned(package):
+    data, scope = full_case(package)
+    warning = "warning: service levels after --until are not judged"
+    assert warning not in assess(data, scope, package).warnings
+    data["export"]["until"] = data["operator_statement"]["covers"]["until"] = utc(NOW)
+    data["export"]["lines"].extend(log(package, sides()[0], END+timedelta(seconds=i),
+        "http.request", method="POST", route="/assistant/chat", status=503, latency_ms=50) for i in range(500))
+    result = assess(data, scope, package)
+    assert result.decision == "promote" and result.warnings == [warning]
+    assert result.record["answer_requests"] == 200
+
+
+@pytest.mark.parametrize("second, keep", [("same", True), ("wrong_commit", False), ("ordinary", False)])
+def test_two_copies_of_an_exported_alarm_must_agree_on_the_trigger(package, second, keep):
+    data, scope = full_case(package)
+    first = log(package, sides()[0], START, "ranking.sustained_alarm",
+                stream=f"canary:{API}:{sides()[0][0]}", observations=4, sustained=True, statistic="4.1")
+    other = dict(first, extra=True)
+    if second == "wrong_commit":
+        other["versions"] = dict(first["versions"], commit="a"*40)
+    elif second == "ordinary":
+        other.update(event="http.request", status=[])
+    for payload in (first, other):
+        data["export"]["lines"].append(dict(logName="fixture", insertId="same", timestamp=utc(START),
+                                              jsonPayload=payload))
+    result = assess(data, scope, package)
+    assert "refused: export: inconsistent observations" in result.problems
+    assert result.decision == ("rollback" if keep else "hold")
+    assert ("stop_the_line" in result.causes) is keep

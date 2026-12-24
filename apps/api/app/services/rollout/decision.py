@@ -404,6 +404,8 @@ class Export:
     stops: list = field(default_factory=list, repr=False)
     chart: list = field(default_factory=list, repr=False)
     measured: bool = False
+    signal_start: datetime | None = None
+    signal_end: datetime | None = None
 
 
 def _export(packet, ctx, reports, answer):
@@ -430,15 +432,39 @@ def _export(packet, ctx, reports, answer):
     new = ctx.live.values.get("candidate")
     if not new or start > new["created"] or end <= new["created"]:
         answer.hold("refused: export: candidate lifetime not established")
+    if scope.until is not None and export.end and export.end > scope.until:
+        answer.warnings.append("warning: service levels after --until are not judged")
+    outside = False
+    if export.start is not None:
+        for line in data["lines"]:
+            try:
+                stamp = instant(reports.slo_report.normalise(line)["time"])
+            except BAD_EVIDENCE:
+                continue  # The normal measurement parser rejects malformed lines.
+            if stamp is not None and stamp <= scope.now and not start <= stamp < end:
+                outside = True
+                answer.hold("refused: export: line outside its bounds")
+                break
     try:
         export.raw, export.lines = reports._export_lines(data["lines"], start, end, scope.now)
         export.chart = export.stops = export.lines
         export.measured = export.start is not None
     except BAD_EVIDENCE:
         answer.hold("refused: export: inconsistent observations")
+    if outside or not export.measured:
+        # Keep denominators constrained to the requested window. Independently
+        # attributed stops may reach back before it or through the present instant.
+        if outside or export.start is None:
+            export.signal_start = start = datetime.min.replace(tzinfo=UTC)
+            export.signal_end = end = scope.now + timedelta(microseconds=1)
         chart, stops = reports._canary_signals(data["lines"])
-        export.chart, _ = reports._signal_lines(chart, start, end)
-        export.stops, _ = reports._signal_lines(stops, start, end, candidate_revision=scope.candidate[0])
+        export.chart, _ = reports._chart_lines(chart, ctx.package, since=start, until=end,
+                                                candidate=scope.candidate, service=scope.service)
+        export.stops, problems = reports._stop_lines(stops, SimpleNamespace(sha256=ctx.package_hash),
+                                                      since=start, until=end, candidate=scope.candidate,
+                                                      service=scope.service)
+        for problem in problems:
+            answer.hold("refused: export: " + problem)
     return export
 
 
@@ -468,8 +494,8 @@ def _chart(packet, ctx, export, start, end, created, answer):
 
 def _check_signals(packet, ctx, export, answer):
     scope = ctx.scope
-    start = export.start or datetime.min.replace(tzinfo=UTC)
-    end = export.end or scope.now
+    start = export.signal_start or export.start or datetime.min.replace(tzinfo=UTC)
+    end = export.signal_end or export.end or scope.now
     boundary = scope.since if scope.stage == "canary" else end-timedelta(days=1)
     if boundary is None or boundary > end:
         boundary = start

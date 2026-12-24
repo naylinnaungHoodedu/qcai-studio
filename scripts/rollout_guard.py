@@ -45,7 +45,7 @@ def native_count_fields(package):
 EXPORT_ERRORS = (TypeError, ValueError, AttributeError, OverflowError, RecursionError)
 
 
-def _export_entry(line, since, until, *, now=None):
+def _export_entry(line, since, until, *, now=None, signals_only=False):
     if not isinstance(line, dict):
         raise ValueError("invalid export entry")
     entry = slo_report.normalise(line)
@@ -55,7 +55,7 @@ def _export_entry(line, since, until, *, now=None):
     if when is not None and not since <= when < until:
         return None
     payload = entry["payload"]
-    if payload.get("event") == "http.request":
+    if not signals_only and payload.get("event") == "http.request":
         status = payload.get("status")
         if type(status) is not int or not 100 <= status <= 599:
             raise ValueError("invalid HTTP observation")
@@ -100,12 +100,12 @@ def _export_lines(raw_lines, since, until, now):
     return unique, normalised
 
 
-def _signal_lines(raw_lines, since, until, *, candidate_revision=None):
+def _signal_lines(raw_lines, since, until, *, candidate_revision=None, confirm=None):
     """Keep independent in-window confirmations from an unusable measurement export."""
     retained, identities, conflicts, problems = [], {}, set(), set()
     for line in raw_lines:
         try:
-            parsed = _export_entry(line, since, until)
+            parsed = _export_entry(line, since, until, signals_only=True)
             if parsed is None:
                 continue
             entry, fingerprint, identity = parsed
@@ -123,10 +123,20 @@ def _signal_lines(raw_lines, since, until, *, candidate_revision=None):
             retained.append(parsed)
         except EXPORT_ERRORS:
             problems.add("malformed event export entry")
+    # Conflicting copies never establish a denominator. A stop survives only
+    # when each distinct payload independently confirms that very same stop.
+    verdicts = {}
+    if conflicts and confirm:
+        for entry, _, identity in retained:
+            if identity in conflicts:
+                verdicts.setdefault(identity, set()).add(confirm(entry))
+    unanimous = {key for key, kinds in verdicts.items() if len(kinds) == 1 and None not in kinds}
     unique = {}
     for entry, fingerprint, identity in retained:
         if identity in conflicts:
-            continue
+            if identity not in unanimous:
+                continue
+            unanimous.remove(identity)
         if fingerprint in unique:
             problems.add("repeated event observation")
         unique.setdefault(fingerprint, entry)
@@ -148,7 +158,42 @@ def _canary_signals(lines):
             chart.append(line)
         if is_stop_event(payload):
             stops.append(line)
+    # A second copy can be an ordinary event. Keep it in the agreement
+    # check even if its own type would not have selected it.
+    def delivery(line):
+        key = line.get("logName"), line.get("insertId")
+        return key if all(isinstance(item, str) and item for item in key) else None
+
+    for selected in (chart, stops):
+        keys = {delivery(line) for line in selected} - {None}
+        if keys:
+            known = {id(line) for line in selected}
+            selected.extend(line for line in lines if isinstance(line, dict)
+                            and id(line) not in known and delivery(line) in keys)
     return chart, stops
+
+
+def _chart_lines(lines, package, *, since, until, candidate, service):
+    def confirm(entry):
+        if not package:
+            return None
+        result = {"decision": "hold", "state": "unreported", "stop_the_line": False, "problems": []}
+        apply_exported_alarms(result, [entry], package, since=since, until=until,
+                              service=service, candidate=candidate)
+        if result["alarm_observed"]:
+            return "sustained_cusum_alarm" if result["stop_the_line"] else "cusum_alarm"
+        return None
+
+    return _signal_lines(lines, since, until, confirm=confirm)
+
+
+def _stop_lines(lines, package, *, since, until, candidate, service):
+    def confirm(entry):
+        result = assess_stop_events([entry], package, service=service, candidate=candidate,
+                                    since=since, until=until)
+        return next((key for key, count in result["counts"].items() if count), None)
+
+    return _signal_lines(lines, since, until, candidate_revision=candidate[0], confirm=confirm)
 
 
 def _check_window(packet, package, scope, *, chart_only=False, now=None):
@@ -169,8 +214,10 @@ def _check_window(packet, package, scope, *, chart_only=False, now=None):
     except EXPORT_ERRORS:
         export_problem = True
         chart_export, stop_export = _canary_signals(packet["lines"])
-        chart_lines, chart_problems = _signal_lines(chart_export, since, until)
-        stop_lines, stop_problems = _signal_lines(stop_export, since, until, candidate_revision=scope["candidate"][0])
+        chart_lines, chart_problems = _chart_lines(chart_export, package, since=since, until=until,
+                                                    service=scope["service"], candidate=scope["candidate"])
+        stop_lines, stop_problems = _stop_lines(stop_export, package, since=since, until=until,
+                                                service=scope["service"], candidate=scope["candidate"])
     evidence = packet.get("canary_chart")
     if isinstance(evidence, dict) and isinstance(evidence.get("earlier_lines"), list):
         start = instant(evidence.get("history_since"))

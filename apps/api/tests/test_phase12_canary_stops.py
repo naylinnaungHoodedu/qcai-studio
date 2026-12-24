@@ -278,3 +278,22 @@ def test_a_bare_stop_with_a_non_object_wrapper_matches_the_reporter_in_both_path
     for packet in (_packet(line), _packet(line, {"event": "http.request", "status": False})):
         result = _assess(packet, monkeypatch, capsys)
         assert result["decision"] == "rollback" and result["stop_events"]["counts"]["secret_in_logs"] == 1
+
+
+@pytest.mark.parametrize("last", ["matching", "different", "unconfirmed"])
+def test_duplicate_delivery_keeps_exactly_one_unanimous_stop(package, last, monkeypatch, capsys):
+    one = _line(package, {"event": "citations.unresolved_on_read"})
+    another = dict(one, detail="second")
+    final = dict(one, detail="third")
+    if last == "different":
+        final.update(event="gateway.stopped", origin="instance", reason="payload_violation")
+    if last == "unconfirmed":
+        final["versions"] = dict(one["versions"], commit="c"*40)
+    delivery = {"insertId": "conflict", "logName": "fixture", "timestamp": one["time"]}
+    rows = [dict(delivery, jsonPayload=value) for value in (one, another, final, one)]
+    result = _assess(_packet(*rows), monkeypatch, capsys)
+    stops = result["stop_events"]
+    assert sum(stops["counts"].values()) == int(last == "matching")
+    assert stops["counts"]["unresolvable_citation"] == int(last == "matching")
+    assert stops["problems"] == ["conflicting event export identity"]
+    assert result["decision"] == ("rollback" if last == "matching" else "hold")
