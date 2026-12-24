@@ -7295,7 +7295,9 @@
       "test_phase12_ties_the_provenance_digest_to_the_revision_serving_the_tag": "6905b19fcaf0bf6411bfaf7ac0848db81b9a6dc6982f23749104e14ab19af13a",
       "test_phase12_missing_evidence_never_passes": "cbb185828a421d8b1c89f4db4f17c16fa11de5cb75eb685f019bb5f2a0751fef",
       "test_phase12_offline_build_check_cli_reports_its_scope_and_fails_on_a_bad_digest": "5561311c465369b5a88a025bb7b7ec23607198fbd292176cb5a5e71c76608bd7",
-      "test_phase12_cli_refuses_unreadable_or_ambiguous_evidence_without_echoing_it": "82fe26ef947b5a937ee4f4f498238eb5bb5ef04cb6f8e6210eb299c33dbeacc4"
+      "test_phase12_cli_refuses_unreadable_or_ambiguous_evidence_without_echoing_it": "82fe26ef947b5a937ee4f4f498238eb5bb5ef04cb6f8e6210eb299c33dbeacc4",
+      "test_build_uses_the_endpoint_origin_among_same_commit_revisions_and_tags": "0544606c91d25c8da526f0a93976e4e1e322e298f8c0edb342cd6a0f07f9e773",
+      "test_invalid_build_tag_never_passes_even_with_two_matching_urls": "18b4e21e88e08428c8969e2d4f62451556fe8178fbae26429d9803f4a796c4ed"
     },
     "test_phase12_stage_order.py": {
       "SERVICE": "5ed245d68a22baccd0efcec1a08e910f5d36cff88f2906ded5d0b976819c0b87",

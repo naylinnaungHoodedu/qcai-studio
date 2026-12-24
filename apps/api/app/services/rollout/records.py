@@ -277,6 +277,11 @@ def validate_stage(stage, *, package, repository, recorded_utc):
     return new if new["percent"] == 100 else old
 
 
+def valid_stage_tag(tag, commit):
+    """The exact build tag or one of the three documented revision suffixes."""
+    return _matches(commit, r"[0-9a-f]{40}") and _matches(tag, "c-" + commit[:12] + r"(?:-pa|-t[0-9]{1,6}|-r[0-9a-f]{6})?")
+
+
 def _observed_traffic(stage, rows):
     service = stage["service"]
     _require(isinstance(rows, list), "stage traffic missing")
@@ -292,8 +297,7 @@ def _observed_traffic(stage, rows):
             continue  # unrelated dormant tags are not part of this evidence
         side = by_name[name]
         if tag is not None:
-            _require(_matches(tag, "c-" + side["commit"][:12] + r"(?:-pa|-t[0-9]{1,6}|-r[0-9a-f]{6})?")
-                     and tag not in tags, "invalid traffic tag")
+            _require(valid_stage_tag(tag, side["commit"]) and tag not in tags, "invalid traffic tag")
             tags.add(tag)
         if row["created_utc"] is not None:
             _require(_matches(row["created_utc"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"),
