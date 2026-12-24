@@ -6748,7 +6748,8 @@
       "a run's document status is the final URL's own Document response; a stylesheet alone is no document and fails the run (R81-01)": "e211f7ed1b58d753c6bbcc7237a80ded37968e0d4a332f3409d4c5bf65ab7792",
       "the assessment line counts each bound of the runs with a value and the first paint of the runs counted (the pre-push review, assess-2)": "786d88905a1402349227bed90ec07d10361f836804676f543e0f5e0ba81f0dc3",
       "the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)": "6742ee0d50ec382745b51cb79a15f624f078152223ff91ca3b91f5cb5ab7cd51",
-      "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25"
+      "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25",
+      "the walk presses no key on another control before the opened chat has moved focus to its message field": "4573b8a40ecf29895c56fae10e65e331e71091ef08271d0548778e24519eb688"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
