@@ -80,10 +80,12 @@ OPEN_ITEMS = {
     "AC-11-1": ("DI-157", "DI-158", "DI-181", "DI-182", "DI-183"),
     "AC-11-2": ("DI-184", "DI-185", "DI-186", "DI-187"),
 }
-OTHER_OPEN_11C = ("DI-188", "DI-189", "DI-191", "DI-192")
+OTHER_OPEN_11C = ("DI-188", "DI-191", "DI-192")
 # R81-03 closed DI-199 (the lesson renders in one go; the owner's P2-12-D-47): section 2's table still names it, its
 # section 12.2 row says Closed, and section 11 says 11-C closes it.
 CLOSED_11C = ("DI-199",)
+# The main track closed DI-189 after the slice, with the audit record of the released repair.
+CLOSED_AFTER_11C = ("DI-189",)
 DI_158_STATE = "payload built; needs the build serving"
 
 
@@ -420,12 +422,12 @@ def _open_item_problems(spec: str, strategy: str) -> list[str]:
             problems.append(f"spec section 2, the 11-C table: {item} missing")
         if not deferred.get(item, "").rstrip().endswith("| Open |"):
             problems.append(f"spec section 12.2: {item} is not an open row")
-    for item in CLOSED_11C:
+    for item in (*CLOSED_11C, *CLOSED_AFTER_11C):
         if item not in re.findall(r"\bDI-\d+\b", table):
             problems.append(f"spec section 2, the 11-C table: {item} missing")
         if not re.search(r"\| Closed \([^|]*\) \|$", deferred.get(item, "").rstrip()):
             problems.append(f"spec section 12.2: {item} is not a closed row")
-        if f"R81-03 closes {item}" not in _spec_section(spec, "## 11. "):
+        if item in CLOSED_11C and f"R81-03 closes {item}" not in _spec_section(spec, "## 11. "):
             problems.append(f"spec section 11: 11-C does not say it closes {item}")
     if DI_158_STATE not in deferred.get("DI-158", ""):
         problems.append("spec section 12.2: DI-158 does not say the payload is built and needs the build serving")
@@ -455,6 +457,10 @@ def test_the_acceptance_rows_name_the_open_items():
     di_199 = next(line for line in spec.splitlines() if line.startswith("| DI-199 |"))
     reopened = spec.replace(di_199, di_199.rsplit("| Closed (", 1)[0] + "| Open |")
     assert "spec section 12.2: DI-199 is not a closed row" in _open_item_problems(reopened, strategy)
+    di_189 = next(line for line in spec.splitlines() if line.startswith("| DI-189 |"))
+    assert "docs/accessibility/audits/2026-12-23_a7905e2_ci.json" in di_189
+    reopened = spec.replace(di_189, di_189.rsplit("| Closed (", 1)[0] + "| Open |")
+    assert "spec section 12.2: DI-189 is not a closed row" in _open_item_problems(reopened, strategy)
     # Control (the writer's sixth round, TS-5): DI-199 dropped from section 2's 11-C table is found.
     unnamed = spec
     for row in rows.values():

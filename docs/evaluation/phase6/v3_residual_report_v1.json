@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-24T08:57:57+00:00",
- "commit": "0c73e539b5d4c47dae5bf428d76004f5b368ef72",
+ "created_at": "2026-12-24T07:01:55+00:00",
+ "commit": "adab6420d88189f6307418cb6811f6ee508b0ae1",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -165,9 +165,9 @@
    "apps/api/app/services/tutor_pipeline/retrieve.py": "ba49590036813559da98f6b9a083ba37701f83797fb00fcfc8c0ce26ed8462a8",
    "apps/api/app/services/tutor_pipeline/text.py": "f0cba778cbd9c2a16d23d220aa4342d3426a38ff0cc6bf8acd52701713ab7869",
    "apps/api/app/services/v1_checks/__init__.py": "f48f42b7e185a4d8b16aef4661d5f7a2ae33c083e7fd9c92d7dc421c7ef4140d",
-   "apps/api/app/services/v1_checks/legacy_guard.py": "a92e676a6141ec89368587067731080c235c58b8a5b01a4b9d88eaabe56cd29a",
+   "apps/api/app/services/v1_checks/legacy_guard.py": "799573fec7ae224b8ec55b781e8b8d776259fff38af23baa362a95f6d65df20e",
    "apps/api/app/services/v1_checks/lexicon.py": "65a5e1d63a11262eb9264240c1dc230cce457083b49dfb334a593498804b90a8",
-   "apps/api/app/services/v1_checks/metrics.py": "23b69babb82d883e58b93cbf2cb046b2343ed5f3ad1d7229692f8c714eb71083",
+   "apps/api/app/services/v1_checks/metrics.py": "c91d5efbf610c247c10c47c9db8a12fea274023ce9e53c454e15d9f11fc6b597",
    "apps/api/app/services/v1_checks/results.py": "e8ee833e645c37bdae2cb573945fb660a22640db4ec2a37562cde3fd8483c5b2",
    "apps/api/app/services/v1_checks/rules.py": "cde0927e58dfb3ff624d305f9da45796cfd447bbc97eb1e77db50c3c363a66da",
    "apps/api/app/services/v1_checks/v1_5_abstention.py": "901d306aaa727063cea0b056a14ae83eb106c98eaa72125f1069f8469dce7a56",
@@ -189,6 +189,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "920e03f99285c3086e9cb8ac15bc26ef7fa3afe75bc018eba1cfa7cf9f2ad4c9"
+  "sha256": "4a155b92ec21fed1d41000217964533ec964892767322ea0dd7b89c6b46468a9"
  }
 }
