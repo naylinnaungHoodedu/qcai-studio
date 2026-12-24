@@ -615,7 +615,7 @@ def _change_evidence(result, data):
 
 @_report("recommission", "service environment checked_utc candidate incumbent golden_run models capped_models "
          "claude_tutor steps")
-def read_recommission(result, data, *, now, service, environment, candidate, incumbent, tutor_mode):
+def read_recommission(result, data, *, now, service, environment, candidate, incumbent, tutor_mode, ranking_mode):
     """Only the no-change case qualifies. Bind the report to both independently observed releases."""
     checked = _stamp(data["checked_utc"], "checked_utc", now)
     _need(data["service"] in SERVICES, "service")
@@ -633,7 +633,10 @@ def read_recommission(result, data, *, now, service, environment, candidate, inc
     else:
         result.match(data["claude_tutor"] == ("off" if tutor_mode == "off" else "not_covered"), "claude_tutor")
     _change_evidence(result, data)
-    if data["capped_models"] != {"not_measured": "ranking_off"}:
+    if data["capped_models"] == {"not_measured": "ranking_off"}:
+        if ranking_mode != "off":
+            result.mark("no_verdict", "capped_models")
+    else:
         _count(data["capped_models"], "capped_models")
         if data["capped_models"]:
             result.mark("failed", "capped_models")

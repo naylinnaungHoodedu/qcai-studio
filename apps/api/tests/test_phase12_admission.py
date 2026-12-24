@@ -63,7 +63,7 @@ def _read(data, **changes):
         return results.read_image_scan(data, **(arguments | dict(digest=NEW[2], scanners=SCANNERS) | changes))
     if data["report"] == "qcai-recommission":
         return results.read_recommission(data, **(arguments | dict(candidate=NEW+BINDING, incumbent=OLD+BINDING,
-                                                                  tutor_mode="off") | changes))
+                                                                  tutor_mode="off", ranking_mode="off") | changes))
     return results.read_mixed_ledger(data, **(dict(now=NOW, candidate=(NEW[1], VERSION),
                                                    incumbent=(OLD[1], VERSION)) | changes))
 
@@ -1054,3 +1054,206 @@ def test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing(part):
     report["ok"] = False
     assert RD.report_problems(report) == []
     assert _drill(report).state == "failed"
+
+
+@pytest.mark.parametrize("side", ["candidate", "incumbent", None])
+@pytest.mark.parametrize("attempt", ["current", "previous", "unrelated"])
+def test_grounding_is_scoped_to_the_candidate_across_all_attempts(attempt, side):
+    import json
+
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as t
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = _pair()
+    rows = [json.loads(data["record_files"][name]) for name in sorted(data["record_files"])]
+    shadow = rows[0]["services"][0]["stage"]
+    if attempt == "current":
+        if side:
+            shadow[side]["health"]["claude_tutor"] = "grounded"
+            rows[0]["services"][0]["health"] = deepcopy(shadow["incumbent"]["health"])
+    else:
+        package = _package()
+        earlier = []
+        for i, name in enumerate(("shadow", "internal")):
+            stage = t._example(package, name)
+            for key in ("candidate", "incumbent"):
+                stage[key] = deepcopy(shadow[key])
+            if attempt == "unrelated":
+                stage["candidate"]["revision"] = "qcai-api-00108-zzz"
+                stage["candidate"]["ready"]["revision"] = stage["candidate"]["revision"]
+            if side and name == "shadow":
+                stage[side]["health"]["claude_tutor"] = "grounded"
+            if name == "internal":
+                stage.update(outcome="rolled_back", reason="smoke_failed", stop_basis=t._basis("smoke_failed"))
+            earlier.append(t._build(package, stage, t._observation(stage, d.OPENED - timedelta(minutes=20-i))))
+        rows = earlier + rows
+    data["record_files"] = t._packet(rows)
+    scope["records_tree"] = _pin(data["record_files"])
+    result = _admit(data, scope)
+    if side and attempt != "unrelated":
+        assert "refused: grounded tutor owner decision P2-12-D-29 missing" in result.problems
+        assert result.decision == "refused" and result.record is None
+        assert all("grounded tutor" in p for p in result.problems), result.problems
+    else:
+        assert result.decision == "admitted", result.problems
+
+
+@pytest.mark.parametrize("offset", [-5, 5])
+@pytest.mark.parametrize("event", ["startup", "http.request"])
+def test_a_dormant_third_revision_is_outside_the_measured_pair(offset, event):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    third = ("qcai-api-00108-zzz", "8"*40, "sha256:"+"8"*64)
+    traffic = data["live"]["service_export"]["status"]["traffic"]
+    traffic.append({"revisionName": third[0], "tag": "c-"+"8"*12,
+                    "url": traffic[1]["url"].replace("3"*12, "8"*12)})
+    fields = (dict(governance_enforced=True) if event == "startup" else
+              dict(method="GET", route="/ready", status=200, latency_ms=3))
+    data["export"]["lines"].append(d.log(_package(), third, d.END+timedelta(seconds=offset), event, **fields))
+    answer = _admit(data, scope)
+    assert answer.decision == "admitted" and answer.causes == ["checks_passed"], answer.problems
+
+
+@pytest.mark.parametrize("revision", [NEW[0], OLD[0], None, "unknown"])
+def test_tail_requires_the_expected_commit_and_a_known_revision(revision):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    line = d.log(_package(), (revision, "9"*40), d.END+timedelta(seconds=5), "startup", governance_enforced=True)
+    data["export"]["lines"].append(line)
+    answer = _admit(data, scope)
+    assert "refused: revision after --until not established" in answer.problems
+    assert answer.decision == "refused" and answer.record is None
+
+
+def test_shared_and_held_misses_are_each_a_reason_to_refuse_production():
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    for side in (NEW, OLD):
+        data["export"]["lines"].append(d.log(_package(), side, d.END+timedelta(seconds=5),
+            "http.request", method="GET", route="/search", status=500, latency_ms=2))
+    shared = _admit(data, scope)
+    assert "refused: shared_ot_miss" in shared.problems and "shared_ot_miss" in shared.causes
+    assert shared.decision == "refused" and shared.record is None
+    data, scope = _tail_case()
+    data["supplied_slis"]["rows"]["escalation-share"]["candidate"] = {"value": "11/100", "observations": 100}
+    held = _admit(data, scope)
+    assert "refused: hold_sli_miss" in held.problems and "hold_sli_miss" in held.causes
+    assert held.decision == "refused" and held.record is None
+
+
+@pytest.mark.parametrize("mode", ["off", "shadow"])
+@pytest.mark.parametrize("capped", [{"not_measured": "ranking_off"}, 0, 2])
+def test_the_ranking_gap_requires_observed_ranking_off(mode, capped):
+    data, scope = _pair()
+    data["ready"]["body"].update(ranking_mode=mode, ranking_setting=mode)
+    data["recommission"]["capped_models"] = capped
+    answer = _admit(data, scope)
+    if capped == 2:
+        assert "refused: recommission: failed: capped_models" in answer.problems
+    elif capped and mode != "off":
+        assert "refused: recommission: no_verdict: capped_models" in answer.problems
+    else:
+        assert answer.decision == "admitted", answer.problems
+
+
+@pytest.mark.parametrize("fault", ["stale", "foreign", "missing", "malformed"])
+def test_no_share_is_reserved_for_an_absent_measurement(fault):
+    data, scope = _pair()
+    if fault == "stale":
+        data["supplied_slis"].update(since=_ago(604800+90000), until=_ago(90000))
+    elif fault == "foreign":
+        data["supplied_slis"]["candidate"]["commit"] = "9"*40
+    else:
+        data["supplied_slis"] = MISSING if fault == "missing" else {}
+    answer = _admit(data, scope)
+    assert "escalation_share" in answer.failed_conditions
+    assert ("refused: escalation share not reported" in answer.problems) is (fault == "missing")
+
+
+@pytest.mark.parametrize("key", ["live", "record_files"])
+def test_a_missing_input_cannot_establish_that_a_tag_is_absent(key):
+    data, scope = _pair()
+    data[key] = MISSING
+    result = _admit(data, scope)
+    assert result.decision == "refused" and "refused: incumbent has no tag" not in result.problems
+    assert "recommission" in result.failed_conditions
+
+
+@pytest.mark.parametrize("enabled,assets,approved,allowed", [
+    (True, 14, 14, True), (True, 0, 0, True), (False, 14, 14, False), (1, 14, 14, False),
+    (True, 14, 13, False), (True, -1, -1, False), (True, None, None, False),
+    (True, True, 1, False), (True, 1, True, False), (True, 1.0, 1, False), (True, 1, 1.0, False),
+])
+def test_canary_requires_governed_incumbent_assets(enabled, assets, approved, allowed):
+    data, scope = _pair()
+    data["incumbent_ready"]["body"].update(governance_enforced=enabled, source_assets=assets,
+                                            source_assets_approved=approved)
+    result = _admit(data, scope)
+    if allowed:
+        assert result.decision == "admitted", result.problems
+    else:
+        assert "refused: incumbent /ready service checks failed" in result.problems
+        assert result.record is None and "tagged_health_ready" in result.failed_conditions
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+@pytest.mark.parametrize("case", ["good", "wrong_head", "missing", "passed", "held", "unreadable", "inconsistent"])
+def test_drill_requires_the_serving_schema_and_known_production_history(environment, case, monkeypatch):
+    from app.services.rollout import decision
+    from app.services.rollout.schema_window import history_fingerprint
+    from test_restore_drill import _tier_c_report
+
+    data, scope = _pair("internal")
+    scope["environment"] = data["health"]["body"]["environment"] = environment
+    for key in ("operator_statement", "smoke", "recommission"):
+        data[key]["environment"] = environment
+    _repin(data, scope, lambda row: row.update(environment=environment))
+    report = _tier_c_report()
+    serving, = report["target"]["alembic_revision"]
+    files = {"old.py": f'revision = "{serving}"\ndown_revision = None\n'}
+    old_pin = history_fingerprint(files)["sha256"]
+    files["next.py"] = f'revision = "next"\ndown_revision = "{serving}"\ndef upgrade():\n    pass\n'
+    schema = files, dict(incumbent=serving, incumbent_fingerprint=old_pin, candidate="next",
+                         candidate_fingerprint=history_fingerprint(files)["sha256"])
+    data["restore_drill"] = report
+    expected = None
+    if case == "wrong_head":
+        for name in ("source", "target"):
+            report[name]["alembic_revision"] = ["next"]
+        expected = "refused: restore_drill: other_candidate: alembic_revision"
+    if case == "missing":
+        data["restore_drill"] = MISSING
+        expected = "refused: restore-drill record missing (DI-154)"
+    if case in ("passed", "held"):
+        # No real opt-in outside development yet. Supply a prior production outcome at the
+        # context boundary, after validating the actual packet, to exercise the age comparison.
+        original = decision.context
+
+        def prior_release(*args, **kwargs):
+            ctx = original(*args, **kwargs)
+            assert ctx.history_ok
+            stage = {"name": "production", "environment": environment, "outcome": case}
+            row = {"kind": "deployment", "recorded_utc": "2027-01-02T12:00:00Z",
+                   "services": [{"service": SERVICE, "stage": stage}]}
+            ctx.history.insert(0, ("2027-01-02T120000Z.json", row))
+            return ctx
+
+        monkeypatch.setattr(decision, "context", prior_release)
+        if case == "passed":
+            expected = "refused: restore_drill: stale: finished_utc"
+    if case in ("unreadable", "inconsistent"):
+        if case == "unreadable":
+            scope["records_tree"] = "0"*40
+        else:
+            _repin(data, scope, lambda row: row.update(name="invalid"))
+        expected = "refused: last production record not established"
+
+    answer = _admit(data, scope, schema=schema)
+    assert "refused: OD-3" in answer.problems
+    assert ("restore_drill" in answer.failed_conditions) is bool(expected), answer.problems
+    if expected:
+        assert expected in answer.problems

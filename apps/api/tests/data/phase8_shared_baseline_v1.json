@@ -8418,7 +8418,7 @@
       "_scan": "08a93eecc3b56a90a1f8ee8ba1500edb6af1e0ca4451f22879b2c9ac3799521e",
       "_recommission": "dfe68d6857ff1567f2b99f853fc96474cf5d26eaa2d748f77b36fdd288a64ecd",
       "_mixed": "73a9a438fc9eb2308ff3553110d11cf332f30ee51ef58f62e1901f84f24c3461",
-      "_read": "023d52120a1e50d678011dad530c4954c9958425f45a2c12ff139757946a145e",
+      "_read": "03cc7e8db884512324d93d4b86216efb19b1325d6a16c9c9055a82224b274a10",
       "test_admission_readers_validate_the_entire_envelope": "a4545569d6dfc95857db849d9b6993d991c0574cbf7806c5fddbfa18d8c944a8",
       "test_image_scan_explains_each_refusal": "b2a21161165e42e959b117f6fa003df74118c53606229aa9b424f916a43c733e",
       "test_od3_never_accepts_an_injected_scanner_outside_development": "e9a43165621a998c9ff0edef52b30ef9648f3e0766a33ad7f540e242a9bc995d",
@@ -8483,7 +8483,16 @@
       "test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_split": "53b0a48b0f0c0c441b8a4b52d1c0f41460bade6348fd39adc03bdd31125abd30",
       "test_tier_c_takes_the_six_unmodified_cli_step_reports": "cd99d0645acac937fad4144a862f488485b299f61bc5d9bfc22e63948054881c",
       "test_tier_c_accepts_either_utc_suffix_only_for_drill_times": "97843e65e4c69b829d169fa7e27cc2b5add8170762bdb647590aef3581ab5bce",
-      "test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing": "aa29323f36aad9cab0e135b2d48e4286d207ff1ea14805c07768fed1719cd31f"
+      "test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing": "aa29323f36aad9cab0e135b2d48e4286d207ff1ea14805c07768fed1719cd31f",
+      "test_grounding_is_scoped_to_the_candidate_across_all_attempts": "ff6f86ea38d994c62979a8b54d649e771b9265950e58c07d9152ab0809f50d0e",
+      "test_a_dormant_third_revision_is_outside_the_measured_pair": "b67a39fd1c765621e0273cabeb551ff2777f23d7dc4952e96f9af75db095d1bb",
+      "test_tail_requires_the_expected_commit_and_a_known_revision": "b14b4f92d3396a0ac622c9d2c3daa4244a300a5d8bae359a2fa1e7e9b27aee34",
+      "test_shared_and_held_misses_are_each_a_reason_to_refuse_production": "14a1e84c781bce088a0085cfa039de2eab45b4402a4af74270c3dc91b221fe87",
+      "test_the_ranking_gap_requires_observed_ranking_off": "83289acddfeee3409cd7bea6baac95e549aff1df5799703a72d25b36ae12d39d",
+      "test_no_share_is_reserved_for_an_absent_measurement": "a84bf8b38da938466060c5a28feadf7b8c784ceb3e87fb66c49b2a5e13b63bc7",
+      "test_a_missing_input_cannot_establish_that_a_tag_is_absent": "ec89d05107d4d7ca40df77c9ba6e15f802e077822c11f62f494472acaab4c602",
+      "test_canary_requires_governed_incumbent_assets": "8e5b0722a1d26c0f25a434d050729432dc0ed467f204bc9044d600a60a2b0634",
+      "test_drill_requires_the_serving_schema_and_known_production_history": "c3cb929b0c0d4066d3eec670a8b0e6462ee7286cf5ad49ca116aa529de21310c"
     },
     "test_phase12_ladder_plan.py": {
       "STEPS": "2c02ae3843bf73e4ea60353c1314a3b788f79b9f01d8811d8b1e56634afeb050",
@@ -8514,7 +8523,8 @@
       "_capture": "29a2d6362ff13c83d1a9c265a67d0bbf33ab7d9ef5802fdb348a67dfa434db39",
       "_production_pair": "88df6fc9f0834540d25af8006b998ffdc28decb79d19b080142a35f5f7b620d3",
       "test_one_complete_synthetic_path_reaches_production": "963aeaa6043b3e7d98a17d9e427f8f19fe4b8a40ff375616d8fa99ffae81a08f",
-      "test_admission_documentation_matches_the_conditions_and_operator_limits": "26b0fb869c8a6602aad1e933bb51d49c8699c714a84f3d60923fd66cfacd88e9"
+      "test_admission_documentation_matches_the_conditions_and_operator_limits": "26b0fb869c8a6602aad1e933bb51d49c8699c714a84f3d60923fd66cfacd88e9",
+      "test_damaged_incumbent_keeps_the_confirmed_stop_in_the_cli": "d0a41a387d6c58eadfa3401afb6c6a94e290abd29a49db485eb7a8e599645121"
     }
   },
   "removed_on_main": [],

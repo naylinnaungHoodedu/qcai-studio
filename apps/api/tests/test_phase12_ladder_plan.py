@@ -444,3 +444,25 @@ def test_admission_documentation_matches_the_conditions_and_operator_limits():
         assert flag in book.split("Admission to the next stage (W12-05)", 1)[1], flag
     assert "Admission and the ladder remain pending" not in spec
     assert "Only `rollout_plan.py --decide` can print" not in spec
+
+
+@pytest.mark.parametrize("stage", ["internal", "canary", "production"])
+@pytest.mark.parametrize("damage", ["missing", "list", "null"])
+def test_damaged_incumbent_keeps_the_confirmed_stop_in_the_cli(stage, damage, monkeypatch, capsys):
+    data, scope = gates._pair(stage)
+    data["operator_statement"]["triggers"] = [
+        {"trigger": "privacy_incident", "attribution": "candidate", "incident": "INC-2027-01-12"}]
+
+    def break_side(row):
+        if damage == "missing":
+            del row["incumbent"]
+        else:
+            row["incumbent"] = [] if damage == "list" else None
+
+    gates._repin(data, scope, break_side)
+    data["image_scan"] = gates.MISSING
+    code, result = _command(monkeypatch, capsys, _args(scope, stage), data)
+    assert code == 1 and result["cause"] == "stop_the_line"
+    assert "refused: deployment history inconsistent" in result["problems"]
+    assert "refused: stop: privacy_incident" in result["problems"]
+    assert "refused: OD-3" in result["problems"]

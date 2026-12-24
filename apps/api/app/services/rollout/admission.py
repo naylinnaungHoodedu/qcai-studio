@@ -138,8 +138,11 @@ def _restore_and_schema(data, ctx, answer, schema, ci):
             answer.refuse("refused: restore drill requires green main CI in development", "restore_drill")
     else:
         operations = ctx.package.operations if ctx.package else None
+        if not ctx.history_ok:
+            answer.refuse("refused: last production record not established", "restore_drill")
         drill = results.read_restore_drill(data.get("restore_drill", decision.MISSING), now=ctx.scope.now,
-                                           incumbent_head=pins.get("incumbent"), last_release=_last_production(ctx),
+                                           incumbent_head=pins.get("incumbent"),
+                                           last_release=_last_production(ctx) if ctx.history_ok else None,
                                            dr=operations.dr if operations else None)
         if drill.state == "missing":
             answer.refuse("refused: restore-drill record missing (DI-154)", "restore_drill")
@@ -154,12 +157,11 @@ def _restore_and_schema(data, ctx, answer, schema, ci):
 
 
 def _incumbent_ready(data, ctx, answer):
-    if not ctx.incumbent:
-        answer.refuse(NO_TAG, "recommission")
+    if not ctx.incumbent or not ctx.live.values:
         return None
     revision, commit, _ = ctx.incumbent
     live = data.get("live")
-    rows = live["service_export"]["status"]["traffic"] if ctx.live.values else ()
+    rows = live["service_export"]["status"]["traffic"]
     origins = {row["url"] for row in rows if row["revisionName"] == revision and "url" in row
                and records.valid_stage_tag(row.get("tag"), commit)}
     if not origins:
@@ -186,16 +188,22 @@ def _measured(side, ready, identity):
             ready.get("retrieval_gate"), ready.get("threshold_version"))
 
 
-def _recommission(data, ctx, answer):
+def _recommission(data, ctx, answer, requested):
     scope = ctx.scope
     stage = ctx.stage if ctx.latest_valid else {}
     old_ready = _incumbent_ready(data, ctx, answer)
+    if requested == "canary" and isinstance(old_ready, dict):
+        served, approved = old_ready.get("source_assets"), old_ready.get("source_assets_approved")
+        if (old_ready.get("governance_enforced") is not True or type(served) is not int
+                or type(approved) is not int or served < 0 or served != approved):
+            answer.refuse("refused: incumbent /ready service checks failed", "tagged_health_ready")
     new = _measured(stage.get("candidate"), ctx.ready, scope.candidate)
     old = _measured(stage.get("incumbent"), old_ready, ctx.incumbent)
     mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
     observed = results.read_recommission(data.get("recommission", decision.MISSING), now=scope.now,
                                           service=scope.service, environment=scope.environment, candidate=new,
-                                          incumbent=old, tutor_mode=mode)
+                                          incumbent=old, tutor_mode=mode,
+                                          ranking_mode=ctx.ready.get("ranking_mode") if ctx.ready else None)
     if observed.problem:
         answer.refuse(observed.problem, "recommission")
     if observed.state == "failed" or (new and old and new[3:] != old[3:]):
@@ -228,6 +236,10 @@ def _escalation(data, ctx, answer):
                                         since=scope.since, until=scope.until, before_canary=scope.stage != "canary")
     if report.problem:
         answer.refuse(report.problem, "escalation_share")
+    if report.state not in ("passed", "no_verdict"):
+        if report.state == "missing" and report.field == "supplied_slis":
+            answer.refuse(NO_SHARE, "escalation_share")
+        return
     pair = report.values.get("rows", {}).get("escalation-share", {})
     for side in records.SIDES:
         if side not in pair:
@@ -239,10 +251,14 @@ def _escalation(data, ctx, answer):
 def _grounded(data, ctx, answer):
     scope = ctx.scope
     modes = []
-    for _, row in ctx.attempt:
+    # A retry does not erase an earlier grounded observation of this candidate.
+    for _, row in ctx.history or ():
         stage = decision._own_stage(row, scope)
+        if stage is None:
+            continue
         for name in records.SIDES:
-            health = stage[name].get("health")
+            side = stage.get(name)
+            health = side.get("health") if isinstance(side, dict) else None
             if isinstance(health, dict) and health.get("status") == "ok":
                 modes.append(health.get("claude_tutor", "off"))
     status = assess_tutor_policy({"health": data.get("health"), "recorded_tutor_modes": modes,
@@ -266,7 +282,10 @@ def _after_window(ctx, export, reports, signals):
     # compare_slos expects a complete window. Here only rows with an actual sample are required.
     expected = {new[0]: new[1], old[0]: old[1]}
     for row in report["revisions"]:
-        if row["revision"] not in expected or row["commits"] != [expected[row["revision"]]]:
+        revision = row["revision"]
+        if revision not in expected and revision != "unknown":
+            continue
+        if revision == "unknown" or row["commits"] != [expected[revision]]:
             signals.hold("refused: revision after --until not established")
             continue
         label = "canary" if row["revision"] == new[0] else "incumbent"
@@ -414,7 +433,7 @@ def admit(packet, scope, *, reports, package_for_major, default_package, questio
     ci = _build(data, ctx, answer, scanners)
     if scope.service == "qcai-api":
         _restore_and_schema(data, ctx, answer, schema, ci)
-        _recommission(data, ctx, answer)
+        _recommission(data, ctx, answer, requested)
         _grounded(data, ctx, answer)
         if requested == "canary":
             _mixed_ledger(data, ctx, answer)
