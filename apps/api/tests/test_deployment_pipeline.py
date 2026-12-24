@@ -198,8 +198,8 @@ def test_the_record_is_written_and_the_exit_code_follows_the_checks(monkeypatch,
     saved = json.loads(written.read_text(encoding="utf-8"))
     assert saved["ok"] is True and saved["commit"] == COMMIT
     assert saved["services"][0]["traffic"][0]["image_digest"] == f"{IMAGE}@{DIGEST}"
-    # Record version 3 (design C3, E17f): the /ready versions, without what a record does not keep, and the backup id.
-    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (3, "1764000000000", [])
+    # Record version 4 (PD-265, design C3, E17f): the /ready versions, without what a record does not keep, and the backup id.
+    assert (saved["record_version"], saved["backup_id"], saved["problems"]) == (4, "1764000000000", [])
     assert saved["services"][0]["ready"] == {key: value for key, value in READY.items() if key not in ("lessons", "ledger")}
 
     monkeypatch.setattr(record, "fetch_health", lambda url: {"status": "ok"})

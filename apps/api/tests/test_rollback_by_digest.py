@@ -489,7 +489,7 @@ def test_records_the_writer_makes_of_unknown_traffic_plan_as_the_runbook_states(
             names = _written_history(directory, monkeypatch, capsys, [*release, middle, (later, [(later, 100)], later)])
             records = rollback.load_records(directory / "records")
             written = records[2][1]
-            assert (written["kind"], written["record_version"], written["ok"]) == ("deployment", 3, False), name
+            assert (written["kind"], written["record_version"], written["ok"]) == ("deployment", 4, False), name
             assert rollback.serving_digest(written, "qcai-api") is None and written["attempts"] == [], name
             (directory / "withdrawals.json").write_text(EMPTY_FILE_TEXT, encoding="utf-8")
             target = 0 if later == 1 else 1

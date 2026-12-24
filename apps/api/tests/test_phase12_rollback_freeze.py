@@ -284,14 +284,71 @@ def committed_records():
     return tree, files
 
 
+def _expected_freeze(files, service):
+    """Independent count of completed attempts since the last pass or applicable clearance."""
+    streak, trigger = [], None
+    completed, exposed = set(), set()
+    for name, text in sorted(files.items()):
+        record = json.loads(text)
+        if record.get("kind") == "canary_freeze_clearance":
+            if record.get("service") == service and trigger and record.get("clears") == trigger:
+                streak.clear()
+                trigger = None
+            continue
+        for row in record.get("services", []):
+            if row.get("service") != service or "stage" not in row:
+                continue
+            stage = row["stage"]
+            step, outcome, candidate = stage["name"], stage["outcome"], stage["candidate"]
+            revision = candidate["revision"]
+            if step == "shadow" and outcome == "passed":
+                completed.discard(revision)
+                exposed.discard(revision)
+            if step == "canary" and candidate["percent"] == 10:
+                exposed.add(revision)
+                completed.discard(revision)
+            if revision in completed:
+                continue
+            if outcome == "rolled_back" and (step in ("canary", "production") or revision in exposed):
+                streak.append(name)
+                if len(streak) >= 2:
+                    trigger = name
+            elif step == "production" and outcome == "passed":
+                if not trigger:
+                    streak.clear()
+            else:
+                continue
+            completed.add(revision)
+            exposed.discard(revision)
+    return len(streak), trigger
+
+
+def _through_full_release(rollback, records, service):
+    """Prove the planner refuses a live split before exercising its last complete release."""
+    deployments = [(i, name, row) for i, (name, row) in enumerate(records)
+                   if rollback.record_kind(name, row) == "deployment"]
+    _, name, newest = deployments[-1]
+    if not rollback.is_split(newest, service):
+        return records
+    with pytest.raises(rollback.RollbackRefused) as refused:
+        rollback.release_pair(records, service)
+    assert str(refused.value) == (f"the current release is ambiguous: {name}, the newest deployment record, "
+                                  f"has no single serving digest for {service}")
+    end = next(i for i, _, row in reversed(deployments) if rollback.serving_route(row, service))
+    return records[:end + 1]
+
+
 @pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
 def test_phase12_readers_accept_the_committed_v1_to_v3_records(monkeypatch, capsys, committed_records, service):
     from scripts import rollout_stage
 
     tree, files = committed_records
+    count, trigger = _expected_freeze(files, service)
     for stage in ("canary", "production"):
         result = _cli(monkeypatch, capsys, files, pin=tree, service=service, action=stage)
-        assert not result["problems"] and result["frozen"] is False
+        assert result["consecutive_rollbacks"] == count and result["trigger_record"] == trigger
+        assert result["frozen"] is (trigger is not None)
+        assert result["problems"] == (["service frozen after consecutive canary rollbacks"] if trigger else [])
     monkeypatch.setattr(sys, "stdin", StringIO(json.dumps({"record_files": files})))
     args = ["--check-stage-order", "--stage", "shadow", "--environment", "development", "--service", service,
             "--revision", f"{service}-00123-test", "--commit", TARGET["commit"], "--digest", TARGET["digest"],
@@ -342,7 +399,7 @@ def _release_pairs(directory):
     pairs = {}
     for service in rollback.SERVICES:
         scoped = rollback.scoped_records(records, service, rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION)
-        pairs[service] = rollback.release_pair(scoped, service)
+        pairs[service] = rollback.release_pair(_through_full_release(rollback, scoped, service), service)
     return records, pairs
 
 
@@ -389,8 +446,19 @@ def test_pd123_readers_ignore_the_phase12_clearance(release_directory, tmp_path,
 
     from scripts import check_asset_store, rollback_by_digest as rollback, stage_assets
 
-    _, pairs = _release_pairs(release_directory)
-    releases = (release_directory, rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION)
+    import shutil
+
+    history, pairs = _release_pairs(release_directory)
+    scope = rollback.DEFAULT_PROJECT, rollback.DEFAULT_REGION
+    scoped = rollback.scoped_records(history, "qcai-api", *scope)
+    prefix = _through_full_release(rollback, scoped, "qcai-api")
+    directory = release_directory
+    if len(prefix) < len(scoped):
+        directory = tmp_path / "last-full"
+        directory.mkdir()
+        for name, _ in prefix:
+            shutil.copyfile(release_directory / name, directory / name)
+    releases = (directory, *scope)
     paths = []
     for name, record in pairs["qcai-api"]:
         commit = rollback.service_commit(name, record, "qcai-api")
@@ -417,7 +485,7 @@ def test_pd123_readers_ignore_the_phase12_clearance(release_directory, tmp_path,
         return lines, report
 
     before = read()
-    _add_clearance(release_directory, monkeypatch)
+    _add_clearance(directory, monkeypatch)
     assert read() == before
 
 
