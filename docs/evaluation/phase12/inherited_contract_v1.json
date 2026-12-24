@@ -465,7 +465,8 @@
       "SETTING_RELAXATIONS": "50e978e8fe52f5fb7630312428f92be514dca406574a7201ae8e1f8a62f05c85"
     },
     "test_deployment_pipeline.py": {
-      "test_the_record_is_written_and_the_exit_code_follows_the_checks": "adcc997c1154ee9b4ebaf7777f125dfd92c65d16014a2f2527c505507b8da7c6"
+      "test_the_record_is_written_and_the_exit_code_follows_the_checks": "adcc997c1154ee9b4ebaf7777f125dfd92c65d16014a2f2527c505507b8da7c6",
+      "test_the_rollback_plan_keeps_the_selected_project_and_region": "ee4e1a337d20044c93d328fdde4e4e0c09064fd566fa0d554405d4e66e9bedea"
     },
     "test_phase11_media_delivery.py": {
       "_check_the_plan_at_the_current_images_release": null,
@@ -499,6 +500,7 @@
       "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448"
     },
     "test_rollback_by_digest.py": {
+      "test_an_api_plan_has_the_check_of_the_startup_probe_before_the_digest_deploy": null,
       "test_records_the_writer_makes_of_unknown_traffic_plan_as_the_runbook_states": "244539b53267ff8cfd9072558776c3bf36ea70f17c52d72cce640a8936339f5b"
     },
     "test_spans.py": {
