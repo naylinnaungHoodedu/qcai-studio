@@ -96,9 +96,16 @@ def _measurement(entry, row, lines, native_fields):
     counts = row.get("counts")
     if not isinstance(counts, dict):
         return None
+    gaps = None
     if native_fields is None:
         # A row absent from the log reporter needs a measured sample from its declared source.
         if set(counts) != {"observations"} or not _same_json(row.get("observation_source"), entry.source):
+            return None
+    elif "unreadable" in counts:
+        # A partial native row can attest only to a miss even under the best case.
+        gaps = counts["unreadable"]
+        if (set(counts) != native_fields | {"unreadable"} or not _count(gaps) or not 0 < gaps <= lines
+                or row["meets"] is not False or entry.slo_class == "report"):
             return None
     elif set(counts) != native_fields:
         return None
@@ -109,6 +116,23 @@ def _measurement(entry, row, lines, native_fields):
     if ((entry.objective["unit"] == "share" and value > 1)
             or not _has_sample(row.get("counts"), value, lines)):
         return None
+    if gaps is not None:
+        # _has_sample checked the native types, totals and fractions. The good counts
+        # must also include every gap. The queue counts only actual age samples.
+        good = {"api-availability": "good", "answer-rate": "answers", "verification-completion": "completed",
+                "provenance": "appended"}.get(entry.id)
+        if good:
+            if counts[good] < gaps:
+                return None
+        elif entry.id.startswith("latency-p95-"):
+            n = counts["requests"]
+            if not n // 20 < counts["over_objective"] <= n - gaps:
+                return None
+        elif entry.id == "v3-queue-age":
+            if counts["status_lines"] + gaps > lines or value.denominator != 1:
+                return None
+        else:
+            return None
     op, target = entry.objective["comparator"], entry.objective["target"]
     if op == "report_only":
         return "reported" if target is None and row["meets"] is None else None

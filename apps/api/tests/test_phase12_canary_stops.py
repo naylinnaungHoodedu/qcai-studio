@@ -100,7 +100,11 @@ def test_bad_http_lines_cannot_erase_a_confirmed_citation_stop(package, fault, m
     packet = _packet(signal, http) if fault == "string-status" else _packet(http, signal, http)
     result = _assess(packet, monkeypatch, capsys)
     assert result["decision"] == "rollback" and result["stop_the_line"] is True
-    assert result["stop_events"]["counts"]["unresolvable_citation"] == 1 and result["problems"]
+    assert result["stop_events"]["counts"]["unresolvable_citation"] == 1
+    if fault == "string-status":
+        assert "api-availability" in result["metrics"]["not_reported"]["canary"]
+    else:
+        assert result["problems"] == ["incomplete or malformed observation window"]
 
 @pytest.mark.parametrize("fault", ["future-incumbent", "repeat-incumbent", "repeat-candidate", "mixed-citation"])
 def test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line(package, fault, monkeypatch, capsys):
@@ -158,7 +162,8 @@ def test_each_registered_stop_survives_a_broken_measurement_export(package, payl
     signal = _line(package, payload)
     lines = [{"jsonPayload": signal, "timestamp": signal["time"]}]
     if broken:
-        lines.insert(0, _line(package, {"event": "http.request", "status": "200"}))
+        # An attributed unreadable status is now measured per row. Force the fallback with no timestamp.
+        lines.insert(0, {"event": "http.request", "status": "200"})
     answer = _assess(_packet(*lines), monkeypatch, capsys)
     assert answer["decision"] == "rollback" and answer["stop_the_line"] is True
     counts = answer["stop_events"]["counts"]

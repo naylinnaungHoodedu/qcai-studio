@@ -210,3 +210,290 @@ def test_phase12_canary_guard_imports_no_process_capability_and_refuses_ambiguou
             "--incumbent-digest", PREVIOUS[2], "--since", START.isoformat(), "--until", END.isoformat()]
     assert rollout_guard.main(args) == 1
     assert json.loads(capsys.readouterr().out)["decision"] == "hold"
+
+
+def test_complete_native_reports_retain_the_pre_d58_bytes():
+    from hashlib import sha256
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+    from test_slo_report import _line
+
+    # Frozen on 0da63afa with the then-shipped v11. Include both shapes and every computed row.
+    package = load_config_package(DEFAULT_PACKAGE_PATH.with_name("v11.json"), governed=True)
+    lines = _requests(CANARY, CANARY_COMMIT, ok=3, server_errors=1, not_found=1)
+    for row in (
+        dict(event="http.request", method="GET", route="/search", status=200, latency_ms=501.125),
+        dict(event="http.request", method="POST", route="/qa/ask", status=200, latency_ms=42),
+        dict(event="tutor.v2.run", passed_v1=False, completed=False, cost_units=0, panel_mode=None),
+        dict(event="tutor.v2.run", passed_v1=True, completed=True, cost_units=7, alignment=None),
+        dict(event="tutor.v2.run", passed_v1=True, completed=False, cost_units=1),
+        dict(event="tutor.ledger.attempted", decision="abstain"),
+        dict(event="tutor.ledger.attempted", decision="answer"),
+        dict(event="citations.unresolved_on_read"),
+        dict(event="tutor.ledger.appended", delivery="legacy"),
+        dict(event="tutor.ledger.append_failed", delivery="legacy"),
+        dict(event="tutor.ledger.appended", delivery="delivered"),
+        dict(event="tutor.ledger.appended", delivery="shadow"),
+        dict(event="v3.status", queue={"open": 0, "age_p90_s": None}),
+        dict(event="v3.status", queue={"open": 4, "age_p90_s": 271000}),
+        dict(event="v3.scan", drawn_x6=1, deliveries=20),
+        dict(event="v3.scan", drawn_x6=0, deliveries=0),
+    ):
+        lines.append({"jsonPayload": _line(CANARY, CANARY_COMMIT, len(lines), **row)})
+    lines.extend(_requests(INCUMBENT, INCUMBENT_COMMIT, ok=4))
+    report = SR.report(lines, package, since=START, until=END, canary=CANARY, incumbent=INCUMBENT)
+    wire = json.dumps(report, sort_keys=True, indent=2).encode()
+    assert sha256(wire).hexdigest() == "d064e4ca1aaf65f68a9755061d2be6452fe4e8cf2af8227afd021baa2017e137"
+
+
+def _native_row(package, name, events):
+    entry = next(row for row in package.operations.slo if row.id == name)
+    return SR.compute_sli(entry, [{"payload": payload} for payload in events], Fraction(14))
+
+
+def _unknown_native(row, count=1):
+    assert row["counts"]["unreadable"] == count
+    assert row["computed"] and row["meets"] is None and row["value"] is None
+    assert not row["flagged"] and "burn_rate" not in row and "page_burn" not in row
+
+
+def _request(**changes):
+    return dict(event="http.request", status=200, method="GET", route="/health", latency_ms=20) | changes
+
+
+@pytest.mark.parametrize("name,damaged,near,miss,best,counts", [
+    ("api-availability", _request(status=None), [_request()]*198 + [_request(status=500)],
+     [_request()]*197 + [_request(status=500)], "198/199", {"eligible": 199, "good": 198, "server_errors": 1}),
+    ("answer-rate", dict(event="tutor.ledger.attempted", decision=None),
+     [dict(event="tutor.ledger.attempted", decision="abstain")],
+     [dict(event="tutor.ledger.attempted", decision="abstain")]*2, "1/3", {"attempted": 3, "answers": 1}),
+    ("verification-completion", dict(event="tutor.v2.run", passed_v1=True, completed=None),
+     [dict(event="tutor.v2.run", passed_v1=True, completed=True)],
+     [dict(event="tutor.v2.run", passed_v1=True, completed=False)], "1/2", {"passed_v1": 2, "completed": 1, "misses": 1}),
+    ("provenance", dict(event="tutor.ledger.append_failed", delivery=[]),
+     [dict(event="tutor.ledger.appended", delivery="legacy")],
+     [dict(event="tutor.ledger.append_failed", delivery="legacy")], "1/2", {"appended": 1, "append_failed": 1}),
+    ("v3-queue-age", dict(event="v3.status", queue={"open": 1, "age_p90_s": None}),
+     [dict(event="v3.status", queue={"age_p90_s": 259200})],
+     [dict(event="v3.status", queue={"age_p90_s": 259201})], "259201/1", {"status_lines": 1}),
+])
+def test_one_unknown_cannot_create_or_mask_a_confirmed_native_miss(package, name, damaged, near, miss, best, counts):
+    _unknown_native(_native_row(package, name, [damaged]))
+    _unknown_native(_native_row(package, name, [*near, damaged]))
+    result = _native_row(package, name, [damaged, *miss])
+    assert result["value"] == best and result["counts"] == dict(counts, unreadable=1)
+    assert result["meets"] is False and result["flagged"]
+    report = _complete_fixture(package)
+    _row(report, "canary", name).update(result)
+    decision = _assess(package, report)
+    assert decision["decision"] == "rollback" and decision["rollback_slis"] == [name]
+
+
+@pytest.mark.parametrize("kind,method,route,limit", [
+    ("read", "GET", "unmatched", 800), ("search", "GET", "/search", 500),
+    ("answer", "POST", "/assistant/chat", 6000),
+])
+def test_latency_best_case_keeps_unknowns_in_the_rank_but_out_of_the_excess_count(package, kind, method, route, limit):
+    name = "latency-p95-" + kind
+    gap = _request(method=method, route=route, latency_ms=None)
+    fast, slow = dict(gap, latency_ms=limit), dict(gap, latency_ms=limit+1)
+    _unknown_native(_native_row(package, name, [gap]))
+    _unknown_native(_native_row(package, name, [fast]*18 + [slow, gap]))
+    miss = _native_row(package, name, [fast]*17 + [slow, gap])
+    assert miss["counts"] == {"requests": 19, "over_objective": 1, "unreadable": 1}
+    assert miss["value"] == f"{limit+1}/1" and miss["meets"] is False
+    assert miss["burn_rate"] == "20/19" and miss["flagged"] and not miss["page_burn"]
+    report = _complete_fixture(package)
+    _row(report, "canary", name).update(miss)
+    assert _assess(package, report)["rollback_slis"] == [name]
+
+
+@pytest.mark.parametrize("change,affected", [
+    ({"method": None, "route": None}, {"read", "search", "answer"}),
+    ({"method": []}, {"search"}),
+    ({"method": "invalid", "route": "/assistant/chat"}, {"read", "answer"}),
+    ({"route": {}}, {"read", "search"}),
+    ({"route": None, "method": "POST"}, {"answer"}),
+    ({"route": "/health", "status": "200"}, {"read"}),
+    ({"status": False}, {"search"}),
+    ({"status": []}, {"search"}),
+    ({"method": "POST", "route": "/qa/ask", "status": 600}, {"answer"}),
+])
+def test_ambiguous_http_membership_covers_only_possible_latency_classes(package, change, affected):
+    event = _request(route="/search") | change
+    for kind in ("read", "search", "answer"):
+        row = _native_row(package, "latency-p95-" + kind, [event])
+        if kind in affected:
+            _unknown_native(row)
+        else:
+            assert row["counts"] == {"requests": 0, "over_objective": 0}
+    if "status" in change:
+        _unknown_native(_native_row(package, "api-availability", [event]))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("status", -1), ("status", 99), ("status", 600), ("status", 200.0), ("status", True),
+    ("latency_ms", "12.5"), ("latency_ms", -1), ("latency_ms", False),
+    ("latency_ms", float("nan")), ("latency_ms", float("inf")), ("latency_ms", []),
+    ("latency_ms", "1e5"),
+])
+def test_only_http_numbers_of_the_emitted_type_and_range_measure_latency(package, field, value):
+    bad = _request(**{field: value})
+    missing = _request()
+    del missing[field]
+    for event in (bad, missing):
+        _unknown_native(_native_row(package, "latency-p95-read", [event]))
+        if field == "status":
+            _unknown_native(_native_row(package, "api-availability", [event]))
+
+
+@pytest.mark.parametrize("metric,payload", [
+    ("answer-rate", dict(event="tutor.ledger.attempted")),
+    ("answer-rate", dict(event="tutor.ledger.attempted", decision="unknown")),
+    ("verification-completion", dict(event="tutor.v2.run", completed=True)),
+    ("verification-completion", dict(event="tutor.v2.run", passed_v1=0, completed=False)),
+    ("verification-completion", dict(event="tutor.v2.run", passed_v1=True, completed=0)),
+    ("provenance", dict(event="tutor.ledger.appended", delivery="unknown")),
+    ("provenance", dict(event="tutor.ledger.append_failed")),
+    ("v3-queue-age", dict(event="v3.status", queue=True)),
+    ("v3-queue-age", dict(event="v3.status", queue={"open": False, "age_p90_s": None})),
+    ("v3-queue-age", dict(event="v3.status", queue={"open": 0})),
+    ("v3-queue-age", dict(event="v3.status", queue={"age_p90_s": "30"})),
+    ("v3-queue-age", dict(event="v3.status", queue={"age_p90_s": -1})),
+])
+def test_wrong_typed_native_fields_do_not_raise_or_become_zero(package, metric, payload):
+    _unknown_native(_native_row(package, metric, [payload, payload]), count=2)
+
+
+@pytest.mark.parametrize("change", [
+    {"deliveries": None}, {"deliveries": -5}, {"drawn_x6": 21}, {"drawn_x6": []},
+    {"drawn_x6": 0.5}, {"drawn_x6": False}, {"deliveries": "20"}, {"deliveries": {}},
+])
+def test_coverage_requires_both_counts_on_every_scan(package, change):
+    scan = dict(event="v3.scan", drawn_x6=1, deliveries=20)
+    for others in ([], [scan], [dict(scan, drawn_x6=0)]):
+        _unknown_native(_native_row(package, "audit-coverage", others + [scan | change]))
+
+
+@pytest.mark.parametrize("change", [
+    {"cost_units": None}, {"cost_units": "7"}, {"cost_units": -1}, {"cost_units": True},
+    {"cost_units": 1.5}, {"completed": []}, {"completed": None},
+])
+def test_a_missing_cost_or_completion_cannot_become_a_reported_average(package, change):
+    good = dict(event="tutor.v2.run", completed=True, passed_v1=True, cost_units=3)
+    for other in ([], [good]):
+        _unknown_native(_native_row(package, "cost-per-verified-answer", other + [good | change]))
+
+
+def test_empty_queue_unrun_panel_and_nonlegacy_deliveries_are_not_corrupt_samples(package):
+    empty = dict(event="v3.status", queue={"open": 0, "age_p90_s": None})
+    assert _native_row(package, "v3-queue-age", [empty])["counts"] == {"status_lines": 0}
+    assert _native_row(package, "v3-queue-age", [empty, dict(empty, queue={"age_p90_s": 0})])["value"] == "0/1"
+    assert _native_row(package, "verification-completion", [])["value"] is None
+    skipped = dict(event="tutor.v2.run", passed_v1=False, completed=False, alignment=None, panel_mode=None)
+    assert _native_row(package, "verification-completion", [skipped])["counts"] == {"passed_v1": 0, "completed": 0, "misses": 0}
+    assert _native_row(package, "cost-per-verified-answer", [skipped])["counts"] == {"verified_answers": 0, "cost_units": "0"}
+    others = [dict(event="tutor.ledger.append_failed", delivery=label) for label in ("delivered", "shadow")]
+    assert _native_row(package, "provenance", others)["counts"] == {"appended": 0, "append_failed": 0}
+    cited = _native_row(package, "citation-resolution", [dict(event="citations.unresolved_on_read")])
+    assert cited["counts"] == {"misses": 1} and cited["meets"] is False
+
+
+@pytest.mark.parametrize("gap", [0, -1, True, 1.5, "1", None, [], {}, 401])
+def test_an_unreadable_count_must_be_a_positive_bounded_integer(package, gap):
+    report = _report(package, errors=40)
+    row = _row(report, "canary", "api-availability")
+    row["counts"]["unreadable"] = gap
+    result = _assess(package, report)
+    assert "api-availability" in result["not_reported"]["canary"] and not result["rollback_slis"]
+
+
+@pytest.mark.parametrize("name", [
+    "api-availability", "latency-p95-read", "latency-p95-search", "latency-p95-answer",
+    "answer-rate", "verification-completion", "provenance", "v3-queue-age",
+    "citation-resolution", "audit-coverage", "cost-per-verified-answer", "frontend-ready-availability",
+])
+def test_a_native_gap_is_never_a_pass_or_an_outside_observation(package, name):
+    report = _complete_fixture(package)
+    row = _row(report, "canary", name)
+    row["counts"]["unreadable"] = 1
+    result = _assess(package, report)
+    assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+
+
+@pytest.mark.parametrize("name,value,counts,change", [
+    ("api-availability", "1/3", {"eligible": 3, "good": 1, "server_errors": 2}, {"unreadable": 2}),
+    ("answer-rate", "1/3", {"attempted": 3, "answers": 1}, {"unreadable": 2}),
+    ("verification-completion", "1/2", {"passed_v1": 2, "completed": 1, "misses": 1}, {"unreadable": 2}),
+    ("provenance", "1/2", {"appended": 1, "append_failed": 1}, {"unreadable": 2}),
+    ("v3-queue-age", "259201/1", {"status_lines": 1}, {"unreadable": 400}),
+    ("latency-p95-read", "801/1", {"requests": 20, "over_objective": 2}, {"over_objective": 1}),
+    ("latency-p95-search", "501/1", {"requests": 20, "over_objective": 2}, {"over_objective": 20}),
+    ("latency-p95-answer", "6001/1", {"requests": 20, "over_objective": 2}, {"unreadable": 19}),
+])
+def test_only_feasible_best_case_counts_can_confirm_a_miss(package, name, value, counts, change):
+    report = _complete_fixture(package)
+    row = _row(report, "canary", name)
+    row.update(value=value, meets=False, counts=dict(counts, unreadable=1))
+    assert _assess(package, report)["rollback_slis"] == [name]
+    for altered in (change, {"unexpected": 1}):
+        row["counts"] = dict(counts, unreadable=1) | altered
+        result = _assess(package, report)
+        assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+
+
+@pytest.mark.parametrize("name,value,counts", [
+    ("citation-resolution", "0/1", {"misses": 1}),
+    ("audit-coverage", "0/1", {"drawn_x6": 0, "deliveries": 20}),
+    ("frontend-ready-availability", "1/2", {"observations": 2}),
+])
+def test_an_unsupported_gap_cannot_confirm_even_a_miss(package, name, value, counts):
+    report = _complete_fixture(package)
+    row = _row(report, "canary", name)
+    row.update(value=value, meets=False, counts=dict(counts, unreadable=1))
+    result = _assess(package, report)
+    assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+
+
+@pytest.mark.parametrize("bad", [[], {"bad": True}, 4, True])
+def test_broken_export_metadata_cannot_throw_or_bind_to_a_release(package, bad):
+    from test_slo_report import _line
+
+    known = _line(CANARY, CANARY_COMMIT, 0, **_request())
+    malformed = dict(known, resource=bad)
+    malformed["versions"] = {"cloud_run_revision": bad, "commit": bad}
+    second = dict(malformed, resource={"labels": bad})
+    result = SR.report([known, malformed, second], package, since=START, until=END, canary=CANARY, incumbent=INCUMBENT)
+    assert result["comparison"]["canary"]["lines"] == 1
+    assert {row["revision"] for row in result["revisions"]} == {CANARY, "unknown"}
+
+
+@pytest.mark.parametrize("field", ["revision", "time", "commit", "identity"])
+def test_unattributed_http_gaps_cannot_enter_a_denominator(package, field):
+    from scripts import rollout_guard
+    from test_slo_report import _line
+
+    line = _line(CANARY, CANARY_COMMIT, 0, **_request(status=[]))
+    if field == "time":
+        del line["time"]
+    elif field == "identity":
+        line.update(logName="synthetic", insertId=[])
+    else:
+        line["versions"]["cloud_run_revision" if field == "revision" else field] = None
+    with pytest.raises(ValueError):
+        rollout_guard._export_lines([line], START, END, END)
+
+
+def test_partial_http_export_preserves_confirmed_metrics_in_the_combined_guard(package):
+    from scripts import rollout_guard
+    from test_slo_report import _line
+
+    lines = _requests(CANARY, CANARY_COMMIT, ok=197, server_errors=1)
+    lines.append(_line(CANARY, CANARY_COMMIT, 198, **_request(status="500")))
+    lines += _requests(INCUMBENT, INCUMBENT_COMMIT, ok=200)
+    packet = {"log_window": {"since": START.isoformat(), "until": END.isoformat()}, "lines": lines}
+    result = rollout_guard._check_window(packet, package, dict(service="qcai-api", candidate=CANDIDATE,
+                                         incumbent=PREVIOUS, since=START, until=END), now=END)
+    assert result["decision"] == "rollback"
+    assert result["metrics"]["rollback_slis"] == ["api-availability"]
+    assert result["metrics"]["measurements"]["api-availability"]["canary"] == "198/199"
+    assert "latency-p95-read" in result["metrics"]["not_reported"]["canary"]

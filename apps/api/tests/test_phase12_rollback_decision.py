@@ -1784,3 +1784,59 @@ def test_the_opening_tag_binds_all_twelve_commit_characters(package):
     result = assess(data, scope, package, operator=True)
     assert result.decision == "rollback" and result.target.code == 4
     assert "refused: stage record of the candidate invalid" in result.problems
+
+
+@pytest.mark.parametrize("event,field,name", [
+    ("http.request", "latency_ms", "latency-p95-answer"),
+    ("http.request", "status", "api-availability"),
+    ("tutor.ledger.attempted", "decision", "answer-rate"),
+    ("tutor.v2.run", "completed", "verification-completion"),
+    ("tutor.v2.run", "cost_units", "cost-per-verified-answer"),
+    ("v3.status", "queue", "v3-queue-age"),
+    ("tutor.ledger.appended", "delivery", "provenance"),
+    ("v3.scan", "deliveries", "audit-coverage"),
+])
+def test_unreadable_native_evidence_holds_without_erasing_the_window_or_an_independent_stop(package, event, field, name):
+    data, scope = full_case(package)
+    lines = data["export"]["lines"]
+    selected = [row for row in lines if row["event"] == event and row["versions"]["cloud_run_revision"] == sides()[0][0]]
+    for row in selected[:12 if field == "latency_ms" else 1]:
+        row[field] = None
+    result = assess(data, scope, package)
+    assert result.decision == "hold" and result.causes == ["evidence_missing"]
+    assert "refused: service levels not fully measured" in result.problems
+    assert result.record["outcome"] == "held" and result.record["answer_requests"] == 200
+    assert result.record["slis"][name]["candidate"] == {"not_measured": "not_established"}
+    assert result.record["slis"][name]["incumbent"] != {"not_measured": "not_established"}
+    lines.append(log(package, sides()[0], START, "gateway.stopped", origin="instance", reason="secret_in_logs"))
+    stopped = assess(data, scope, package)
+    assert stopped.decision == "rollback" and stopped.causes == ["stop_the_line", "evidence_missing"]
+    assert stopped.target.code == 3 and stopped.record["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "log_export"}]
+
+
+@pytest.mark.parametrize("field,errors,expected", [("latency_ms", 10, "hold"), ("latency_ms", 11, "rollback"),
+                                                   ("status", 1, "hold"), ("status", 2, "rollback")])
+def test_worst_readable_requests_still_need_a_best_case_miss_to_rollback(package, field, errors, expected):
+    data, scope = full_case(package)
+    lines = data["export"]["lines"]
+    for row in lines[1:errors+1]:
+        row[field] = 30000 if field == "latency_ms" else 500
+    for row in lines[errors+1:errors+13]:
+        row[field] = None
+    result = assess(data, scope, package)
+    assert result.decision == expected and result.record["answer_requests"] == 200
+    name = "latency-p95-answer" if field == "latency_ms" else "api-availability"
+    if expected == "rollback":
+        assert result.causes[0] == "ot_sli_miss" and result.breached["ot_sli_miss"] == [name]
+        assert result.record["slis"][name]["candidate"] == ("30000/1" if field == "latency_ms" else "100/101")
+    else:
+        assert not result.breached and result.record["slis"][name]["candidate"] == {"not_measured": "not_established"}
+
+
+def test_an_unreadable_status_cannot_swallow_a_different_native_miss(package):
+    data, scope = full_case(package)
+    data["export"]["lines"][1]["status"] = []
+    next(line for line in data["export"]["lines"] if line["event"] == "tutor.ledger.attempted")["decision"] = "abstain"
+    result = assess(data, scope, package)
+    assert result.decision == "rollback" and result.breached == {"ot_sli_miss": ["answer-rate"]}
+    assert result.record["answer_requests"] == 200 and "evidence_missing" in result.causes

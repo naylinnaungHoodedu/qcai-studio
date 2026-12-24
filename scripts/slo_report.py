@@ -93,9 +93,15 @@ def normalise(entry: dict[str, Any]) -> dict[str, Any]:
     """One line's payload, revision, commit and time, from either shape."""
     payload = entry.get("jsonPayload") if isinstance(entry.get("jsonPayload"), dict) else entry
     versions = payload.get("versions") if isinstance(payload.get("versions"), dict) else {}
-    labels = (entry.get("resource") or {}).get("labels") or {}
-    return {"payload": payload, "revision": versions.get("cloud_run_revision") or labels.get("revision_name") or "unknown",
-            "commit": versions.get("commit") or "unknown", "time": _when(payload.get("time")) or _when(entry.get("timestamp"))}
+    resource = entry.get("resource")
+    labels = resource.get("labels") if isinstance(resource, dict) else None
+    revision = versions.get("cloud_run_revision")
+    if revision in (None, "") and isinstance(labels, dict):
+        revision = labels.get("revision_name")
+    commit = versions.get("commit")
+    return {"payload": payload, "revision": revision if isinstance(revision, str) and revision else "unknown",
+            "commit": commit if isinstance(commit, str) and commit else "unknown",
+            "time": _when(payload.get("time")) or _when(entry.get("timestamp"))}
 
 
 def _share_text(value: Fraction | None) -> str | None:
@@ -126,13 +132,43 @@ def _events(lines: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
     return [line["payload"] for line in lines if line["payload"].get("event") == name]
 
 
-def _number(value: Any) -> Fraction | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return None
-    try:
-        return Fraction(str(value))
-    except (ValueError, ZeroDivisionError):
-        return None
+def _counter(value: Any) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _status(line: dict) -> int | None:
+    status = line.get("status")
+    return status if type(status) is int and 100 <= status <= 599 else None
+
+
+def _method(line: dict) -> str | None:
+    method = line.get("method")
+    return method if method in ("GET", "POST", "DELETE", "HEAD", "OPTIONS", "PUT", "PATCH", "CONNECT", "TRACE") else None
+
+
+def _latencies(requests: list[dict], name: str) -> tuple[list[Fraction], int]:
+    """Apply the route predicate even when just one of its two inputs is known."""
+    latencies, unreadable = [], 0
+    for line in requests:
+        method, route = _method(line), line.get("route")
+        if method is not None and method != ("POST" if name == "latency-p95-answer" else "GET"):
+            continue
+        known = isinstance(route, str) and (route.startswith("/") or route == "unmatched")
+        if known:
+            if name == "latency-p95-answer" and route not in ANSWER_ROUTES:
+                continue
+            if name == "latency-p95-search" and route != SEARCH_ROUTE:
+                continue
+            if name == "latency-p95-read" and route == SEARCH_ROUTE:
+                continue
+        elapsed = line.get("latency_ms")
+        if (method is None or not known or _status(line) is None
+                or not (_counter(elapsed) or (type(elapsed) is float and math.isfinite(elapsed) and elapsed >= 0))):
+            unreadable += 1
+            latencies.append(Fraction(0))
+        else:
+            latencies.append(Fraction(str(elapsed)))
+    return latencies, unreadable
 
 
 def _share(good: int, total: int) -> Fraction | None:
@@ -140,7 +176,16 @@ def _share(good: int, total: int) -> Fraction | None:
 
 
 def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict[str, Any]:
-    """One SLO row over one revision's lines."""
+    """One SLO row over one revision's lines (P2-12-D-58).
+
+    A gap cannot prove success. Count each unreadable line once in the best-case denominators
+    requests, eligible, attempted and passed_v1. For p95 it contributes zero, never over_objective.
+    Only a miss even in that best case is measured. No burn rate is inferred for an unknown row.
+
+    A null decision after a failed preparation means the outcome is unknown, not an abstention.
+    No V2 run means no observation. Null panel_mode or alignment does not change the Boolean outcomes.
+    A null age with zero open items means an empty queue and supplies no age sample.
+    """
     out: dict[str, Any] = {"objective": json.loads(json.dumps(entry.objective)), "burn_policy": entry.burn_policy, "severity": entry.severity}
     if entry.id in NOT_COMPUTED:
         return out | {"computed": False, "reason": NOT_COMPUTED[entry.id]}
@@ -150,63 +195,112 @@ def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict
     bad_share: Fraction | None = None
     allowance: Fraction | None = None
     counts: dict[str, Any] = {}
+    unreadable = 0
     if entry.id == "api-availability":
-        eligible = [line for line in _events(lines, "http.request") if not 400 <= int(line.get("status", 0)) < 500]
-        good = sum(1 for line in eligible if int(line.get("status", 0)) < 500)
-        counts = {"eligible": len(eligible), "good": good, "server_errors": len(eligible) - good}
-        value = _share(good, len(eligible))
+        eligible = good = 0
+        for line in _events(lines, "http.request"):
+            status = _status(line)
+            if status is not None and 400 <= status < 500:
+                continue
+            eligible += 1
+            if status is None or _method(line) is None:
+                unreadable += 1
+                good += 1
+            elif status < 500:
+                good += 1
+        counts = {"eligible": eligible, "good": good, "server_errors": eligible - good}
+        value = _share(good, eligible)
         bad_share, allowance = (None if value is None else 1 - value), (None if target is None else 1 - target)
     elif entry.id.startswith("latency-p95-"):
-        requests = _events(lines, "http.request")
-        if entry.id == "latency-p95-read":
-            chosen = [line for line in requests if line.get("method") == "GET" and line.get("route") != SEARCH_ROUTE]
-        elif entry.id == "latency-p95-search":
-            chosen = [line for line in requests if line.get("method") == "GET" and line.get("route") == SEARCH_ROUTE]
-        else:
-            chosen = [line for line in requests if line.get("method") == "POST" and line.get("route") in ANSWER_ROUTES]
-        latencies = [number for number in (_number(line.get("latency_ms")) for line in chosen) if number is not None]
+        latencies, unreadable = _latencies(_events(lines, "http.request"), entry.id)
         value = nearest_rank(latencies, Fraction(95, 100))
         over = sum(1 for latency in latencies if target is not None and latency > target)
         counts = {"requests": len(latencies), "over_objective": over}
         bad_share, allowance = _share(over, len(latencies)), Fraction(1, 20)
     elif entry.id == "answer-rate":
         attempted = _events(lines, "tutor.ledger.attempted")
-        answers = sum(1 for line in attempted if line.get("decision") == "answer")
+        unreadable = sum(line.get("decision") not in ("answer", "abstain") for line in attempted)
+        answers = unreadable + sum(line.get("decision") == "answer" for line in attempted)
         counts = {"attempted": len(attempted), "answers": answers}
         value = _share(answers, len(attempted))
     elif entry.id == "verification-completion":
-        passed = [line for line in _events(lines, "tutor.v2.run") if line.get("passed_v1") is True]
-        completed = sum(1 for line in passed if line.get("completed") is True)
-        counts = {"passed_v1": len(passed), "completed": completed, "misses": len(passed) - completed}
-        value = _share(completed, len(passed))
+        passed = misses = 0
+        for line in _events(lines, "tutor.v2.run"):
+            if line.get("passed_v1") is False:
+                continue
+            passed += 1
+            if line.get("passed_v1") is not True or type(line.get("completed")) is not bool:
+                unreadable += 1
+            elif not line["completed"]:
+                misses += 1
+        counts = {"passed_v1": passed, "completed": passed - misses, "misses": misses}
+        value = _share(passed - misses, passed)
     elif entry.id == "citation-resolution":
         misses = len(_events(lines, "citations.unresolved_on_read"))
         counts = {"misses": misses}
         value = Fraction(1) if misses == 0 else Fraction(0)
     elif entry.id == "provenance":
-        appended = sum(1 for line in _events(lines, "tutor.ledger.appended") if line.get("delivery") == "legacy")
-        failed = sum(1 for line in _events(lines, "tutor.ledger.append_failed") if line.get("delivery") == "legacy")
+        appended = failed = 0
+        for event in ("tutor.ledger.appended", "tutor.ledger.append_failed"):
+            for line in _events(lines, event):
+                delivery = line.get("delivery")
+                if delivery in ("delivered", "shadow"):
+                    continue
+                if delivery != "legacy":
+                    unreadable += 1
+                    appended += 1
+                elif event == "tutor.ledger.appended":
+                    appended += 1
+                else:
+                    failed += 1
         counts = {"appended": appended, "append_failed": failed}
         value = _share(appended, appended + failed)
     elif entry.id == "v3-queue-age":
-        ages = [number for number in (_number((line.get("queue") or {}).get("age_p90_s")) for line in _events(lines, "v3.status"))
-                if number is not None]
+        ages = []
+        for line in _events(lines, "v3.status"):
+            queue = line.get("queue")
+            if isinstance(queue, dict):
+                age = queue.get("age_p90_s")
+                if _counter(age):
+                    ages.append(age)
+                    continue
+                if ("age_p90_s" in queue and age is None and _counter(queue.get("open")) and queue["open"] == 0):
+                    continue
+            unreadable += 1
         counts = {"status_lines": len(ages)}
-        value = max(ages) if ages else None
+        value = Fraction(max(ages)) if ages else None
     elif entry.id == "audit-coverage":
-        scans = _events(lines, "v3.scan")
-        drawn = sum(int(line.get("drawn_x6") or 0) for line in scans)
-        deliveries = sum(int(line.get("deliveries") or 0) for line in scans)
+        drawn = deliveries = 0
+        for line in _events(lines, "v3.scan"):
+            sample, total = line.get("drawn_x6"), line.get("deliveries")
+            if not _counter(sample) or not _counter(total) or sample > total:
+                unreadable += 1
+                continue
+            drawn += sample
+            deliveries += total
         counts = {"drawn_x6": drawn, "deliveries": deliveries}
-        value = _share(drawn, deliveries)
+        # A scan stands for a batch, not one delivery. Never assume a missing batch size or draw count.
+        value = None if unreadable else _share(drawn, deliveries)
     elif entry.id == "cost-per-verified-answer":
-        completed = [line for line in _events(lines, "tutor.v2.run") if line.get("completed") is True]
-        units = sum((_number(line.get("cost_units")) or Fraction(0)) for line in completed)
-        counts = {"verified_answers": len(completed), "cost_units": str(units)}
-        value = None if not completed else units / len(completed)
+        units = completed = 0
+        for line in _events(lines, "tutor.v2.run"):
+            if line.get("completed") is False:
+                continue
+            if line.get("completed") is not True or not _counter(line.get("cost_units")):
+                unreadable += 1
+                continue
+            completed += 1
+            units += line["cost_units"]
+        counts = {"verified_answers": completed, "cost_units": str(units)}
+        value = _share(units, completed)
     else:
         return out | {"computed": False, "reason": "no counting rule in this report"}
-    result = out | {"computed": True, "counts": counts, "value": _share_text(value), "meets": _meets(value, comparator, target)}
+    meets = _meets(value, comparator, target)
+    if unreadable:
+        counts["unreadable"] = unreadable
+        if meets is not False:
+            value = meets = bad_share = None
+    result = out | {"computed": True, "counts": counts, "value": _share_text(value), "meets": meets}
     if bad_share is not None and allowance:
         burn = bad_share / allowance
         result["burn_rate"] = _share_text(burn)

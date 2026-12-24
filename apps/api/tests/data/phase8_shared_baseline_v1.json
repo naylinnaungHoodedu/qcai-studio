@@ -7042,7 +7042,26 @@
       "test_phase12_citation_counts_cannot_stand_in_for_ledger_coverage": "d15e1c465799b8948bb615f3d5c0c7d24a7c002a719f83c593ce95528aaddeb1",
       "test_phase12_supplemental_measurement_requires_its_declared_source": "3acede4e28d30fd03b4c0bbb053f5c8f13b41a3f791641aa6a40712f9d88923c",
       "test_phase12_cli_returns_the_report_outcome_without_emitting_a_traffic_plan": "b580595ae5f291a0e916d4221c2dc9b1c8fd5ff612fa0a424521a68f657a225b",
-      "test_phase12_canary_guard_imports_no_process_capability_and_refuses_ambiguous_json": "57bc0cbb899d3131ad552a7b3aa3cdc33cdbb569d516f1a8ecb33447bf130d78"
+      "test_phase12_canary_guard_imports_no_process_capability_and_refuses_ambiguous_json": "57bc0cbb899d3131ad552a7b3aa3cdc33cdbb569d516f1a8ecb33447bf130d78",
+      "_native_row": "2cb67b654275cfdaff0a820fc41c3194ab3c859cb436912dafda98e5e08ad855",
+      "_unknown_native": "fec02febfa29c05f1d62eb92a2e9996a6a40d5688aa9d2fd36acc01f084016b8",
+      "_request": "29c56933a2c1e3b1ad8227525b16c589cbe2c61fe70b93d45d6270c4da8fbb57",
+      "test_complete_native_reports_retain_the_pre_d58_bytes": "1a6cf21af1197d5def2bb7eb22e191a3640a25c5ef657b5c265d0889abd3ce04",
+      "test_one_unknown_cannot_create_or_mask_a_confirmed_native_miss": "88cf38f42a94a74647ff598320fae7d69aae817f6638a59b4acf538f54685ece",
+      "test_latency_best_case_keeps_unknowns_in_the_rank_but_out_of_the_excess_count": "800b684b7a4ff947c527178518ecdd99bf68d30e0d34ffb22d0dc6498b05d884",
+      "test_ambiguous_http_membership_covers_only_possible_latency_classes": "a75b1733e3b5aa82bc0c2df649a8f020ec4a85aa6437ad92b1209f06bd965768",
+      "test_only_http_numbers_of_the_emitted_type_and_range_measure_latency": "8d746c23321fa97df48b6d3f73b602ef2932eff369407e1c863e4d7bc05a604d",
+      "test_wrong_typed_native_fields_do_not_raise_or_become_zero": "e683268f899950350c6b7713d02f952ae6831d7108b73d5af13deb2682b8d042",
+      "test_coverage_requires_both_counts_on_every_scan": "213fe108c4d8f8d3d4692c08286bb390899c5739666ea7d214273e2fe5b77d14",
+      "test_a_missing_cost_or_completion_cannot_become_a_reported_average": "81d51377e6c825694430efc909d6ad8b9339de5297abadcbbec5d8293e8d138a",
+      "test_empty_queue_unrun_panel_and_nonlegacy_deliveries_are_not_corrupt_samples": "e2ccbbefe034dc722dc72caef8c8b14bd94a5e25c71037e5f68d0bc9ce002a90",
+      "test_an_unreadable_count_must_be_a_positive_bounded_integer": "b90bf0bc3087ed95d636381f3b9fec44baf61a7f8e80acea2bb7cc87576a3328",
+      "test_a_native_gap_is_never_a_pass_or_an_outside_observation": "08ea0d16e678190b2aa3b343c498685d4f3a4cfa5b9fb87533cb51cf391f436f",
+      "test_only_feasible_best_case_counts_can_confirm_a_miss": "74610bde345004b2a64ff59e8329a47eeea33ddfc7e0a13bfe513070e2ee8803",
+      "test_an_unsupported_gap_cannot_confirm_even_a_miss": "9a76f5fac0eddf8fec18783776bb451a0c95e74f215998b5e5060fd234498a34",
+      "test_broken_export_metadata_cannot_throw_or_bind_to_a_release": "58a7836123d53813a67b9966b63c86ec8107752c3800e7b0d247b1302e528782",
+      "test_unattributed_http_gaps_cannot_enter_a_denominator": "479ba640311af37f525cd1ab6ea7fd2ab0c3e635e18a31e7fa8300bbbd37f63b",
+      "test_partial_http_export_preserves_confirmed_metrics_in_the_combined_guard": "72a8f1490a44d8d90a2a6216eac732ab5197cccd0f1f55ebf222a629a694e3b0"
     },
     "test_phase12_canary_soak.py": {
       "_interval": "7ee825a55a47813d9eb95880c762d7b5d3199bafe85bce3ea32243f3c840a636",
@@ -7069,7 +7088,7 @@
       "test_unattributed_events_hold_the_stop_check_without_confirming_a_stop": "202ff8e529888094fa4160e98fb1834921764d6c07f0f6bf7a5f38c798a014e0",
       "test_a_confirmed_stop_survives_report_failure_and_malformed_second_event": "d2c653a562611a53c50bc2f5b60f08ccbf2363d214d77350e0b8ac1c89e9a3c9",
       "test_repeated_cloud_log_delivery_counts_one_stop_event": "bb2d58bc99dd88e941ba3953e8983dccf19582100703a238b00cf8e34e96bc6e",
-      "test_bad_http_lines_cannot_erase_a_confirmed_citation_stop": "0fd8000f1eba6ea15c574e0d0cff3419785f35d1eaa48caabe18275df79f7538",
+      "test_bad_http_lines_cannot_erase_a_confirmed_citation_stop": "daa0bc26a678cd9d812a9b1777f1eb5479e8a84a312e6bef976f9b919d0c67e2",
       "test_stop_export_keeps_one_confirmed_citation_despite_another_bad_line": "36dd799485bc00f663ab3fcf16da2a068c78d4748027e4d9643403c695c2617d",
       "test_conflicting_export_identity_never_confirms_a_citation_stop": "51997c50e9bc613e1648074238b314dc7497e76405b3a9eca57d564720ac0bf8",
       "STOP_CASES": "98cd57a556c8ca73fe9c35f142e3583a13478574418d4d9e0c9803dd1119e6d0",
@@ -7079,7 +7098,7 @@
       "test_confirmations_cover_the_export_but_uncertainty_only_holds_the_current_window": "57e571e02e90b28896574acd257a7b017f140c3a3591fbb0ac1fa9ef8bda53f0",
       "test_contradictory_startup_versions_do_not_establish_a_stop_or_a_clean_start": "1611c4fdc005670fa321e4de7bdb414ce5e8cee39e9a2fd3caa8e52089121a44",
       "test_duplicate_delivery_keeps_exactly_one_unanimous_stop": "8e8238c162d60d271f021735e4d577558258577afa163a450ed9abfece1091cb",
-      "test_each_registered_stop_survives_a_broken_measurement_export": "eff8b238b225eb2986e6afaff72365a9d68a0f3d1a41b0206314adb08bb1b0be",
+      "test_each_registered_stop_survives_a_broken_measurement_export": "d4512591dc3ca16d9bbc7a7dabc728a2bc4b240cc09cb8d23a043743b16edf12",
       "test_no_silence_without_an_attributed_candidate_startup": "c3c0a43211f86959ae3d5ee70128a08102c4b0088ff6fc1625e574bc244c2ad1",
       "test_stop_reader_agrees_with_the_registered_alert_filters": "55689c8b0a01129d46db839b64768d1b2f6e228b2fdef3af6a1e5247123057f4"
     },
@@ -8159,7 +8178,10 @@
       "test_production_needs_the_committed_promotion_even_after_a_passed_canary": "19829d879fd00157c272c43c1168692cdeac734fd3189a946f06ffb3ab949aae",
       "test_a_missing_endpoint_cannot_supply_a_trial_even_if_the_first_decision_passed": "5b402ba0cacf9c8871565e94f8b0536afd59e17ee19278485831a86aba0680e4",
       "test_first_alarm_between_earlier_since_and_recorded_opening_is_in_the_split": "653d14156bec2b0720c0134b3866470bf54aaf212a40247dc12c9157187aabe5",
-      "test_the_opening_tag_binds_all_twelve_commit_characters": "0c00f4c7c6064edb8dc58f7a5a088cb715c690eba57f886d54ef29241db521a5"
+      "test_the_opening_tag_binds_all_twelve_commit_characters": "0c00f4c7c6064edb8dc58f7a5a088cb715c690eba57f886d54ef29241db521a5",
+      "test_unreadable_native_evidence_holds_without_erasing_the_window_or_an_independent_stop": "0cdf1f47921a362a158e8f9d908b9f279c978fc08b7f90d0a891d9ec2b5a73dc",
+      "test_worst_readable_requests_still_need_a_best_case_miss_to_rollback": "1444b72e1bbd56156a57b54f3cf6f00ceb0ed13231f267c53faf334ce2bb820e",
+      "test_an_unreadable_status_cannot_swallow_a_different_native_miss": "4969ae8ea85a6c1a9fffea2d6db860386698c476d1eaac2a848c510c816ea95b"
     },
     "test_phase12_rollback_plan.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",

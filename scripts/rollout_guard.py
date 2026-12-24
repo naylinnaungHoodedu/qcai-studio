@@ -55,10 +55,10 @@ def _export_entry(line, since, until, *, now=None, signals_only=False):
     if when is not None and not since <= when < until:
         return None
     payload = entry["payload"]
-    if not signals_only and payload.get("event") == "http.request":
-        status = payload.get("status")
-        if type(status) is not int or not 100 <= status <= 599:
-            raise ValueError("invalid HTTP observation")
+    # D-58: an invalid status is a row-level gap if the observation can be attributed.
+    if not signals_only and payload.get("event") == "http.request" and slo_report._status(payload) is None:
+        if when is None or any(not isinstance(entry[key], str) or entry[key] == "unknown" for key in ("revision", "commit")):
+            raise ValueError("unattributed HTTP observation")
     # Cloud wrappers and different UTC spellings must not give one observation two fingerprints.
     observation = {**entry, "time": when.isoformat() if when else None,
                    "payload": {key: val for key, val in payload.items() if key != "time"}}
