@@ -1,0 +1,384 @@
+{
+  "report": "qcai-corpus-refresh-sample",
+  "format_version": 1,
+  "now_utc": "2027-01-11T00:00:00Z",
+  "inputs": {
+    "from_manifest": "{\n  \"schema_version\": \"2.0\",\n  \"manifest_status\": \"synthetic_sample\",\n  \"generator\": \"synthetic\",\n  \"span_scheme\": \"span-v2\",\n  \"corpus_version\": \"corpus-3dd2309e5c55f5aa\",\n  \"items\": [\n    {\n      \"id\": \"authored-curriculum\",\n      \"kind\": \"authored\",\n      \"plane\": \"public\",\n      \"asset_filenames\": [],\n      \"asset_paths\": [],\n      \"storage\": \"code\",\n      \"sha256\": \"1111111111111111111111111111111111111111111111111111111111111111\",\n      \"hash_basis\": \"canonical-json-authored-v1\",\n      \"size_bytes\": 1000,\n      \"version\": \"sha256:1111111111111111\",\n      \"bound\": true,\n      \"unbound_reason\": null,\n      \"spans\": {\n        \"scheme\": \"span-v2\",\n        \"canonical_text\": \"sections-v1\",\n        \"count\": 3,\n        \"set_sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n      },\n      \"media\": null,\n      \"source\": \"synthetic\",\n      \"license\": \"synthetic\",\n      \"permitted_use\": \"synthetic\",\n      \"public_service\": false\n    },\n    {\n      \"id\": \"synthetic-clip\",\n      \"kind\": \"video\",\n      \"plane\": \"public\",\n      \"asset_filenames\": [\n        \"synthetic-clip.mp4\"\n      ],\n      \"asset_paths\": [],\n      \"storage\": \"media-store\",\n      \"sha256\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n      \"hash_basis\": \"content-sha256\",\n      \"size_bytes\": 1000,\n      \"version\": \"sha256:3333333333333333\",\n      \"bound\": true,\n      \"unbound_reason\": null,\n      \"spans\": null,\n      \"media\": {\n        \"duration_s\": 1.0,\n        \"basis\": \"mp4-mvhd-v1\"\n      },\n      \"source\": \"synthetic\",\n      \"license\": \"synthetic\",\n      \"permitted_use\": \"synthetic\",\n      \"public_service\": false\n    },\n    {\n      \"id\": \"synthetic-reading\",\n      \"kind\": \"document\",\n      \"plane\": \"public\",\n      \"asset_filenames\": [\n        \"synthetic-reading.docx\"\n      ],\n      \"asset_paths\": [\n        \"synthetic-reading.docx\"\n      ],\n      \"storage\": \"git\",\n      \"sha256\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n      \"hash_basis\": \"content-sha256\",\n      \"size_bytes\": 1000,\n      \"version\": \"sha256:2222222222222222\",\n      \"bound\": true,\n      \"unbound_reason\": null,\n      \"spans\": {\n        \"scheme\": \"span-v2\",\n        \"canonical_text\": \"sections-v1\",\n        \"count\": 5,\n        \"set_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n      },\n      \"media\": null,\n      \"source\": \"synthetic\",\n      \"license\": \"synthetic\",\n      \"permitted_use\": \"synthetic\",\n      \"public_service\": false\n    }\n  ]\n}\n",
+    "to_manifest": "{\n  \"schema_version\": \"2.0\",\n  \"manifest_status\": \"synthetic_sample\",\n  \"generator\": \"synthetic\",\n  \"span_scheme\": \"span-v2\",\n  \"corpus_version\": \"corpus-297a13ff1882e83b\",\n  \"items\": [\n    {\n      \"id\": \"authored-curriculum\",\n      \"kind\": \"authored\",\n      \"plane\": \"public\",\n      \"asset_filenames\": [],\n      \"asset_paths\": [],\n      \"storage\": \"code\",\n      \"sha256\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n      \"hash_basis\": \"canonical-json-authored-v1\",\n      \"size_bytes\": 1010,\n      \"version\": \"sha256:4444444444444444\",\n      \"bound\": true,\n      \"unbound_reason\": null,\n      \"spans\": {\n        \"scheme\": \"span-v2\",\n        \"canonical_text\": \"sections-v1\",\n        \"count\": 4,\n        \"set_sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n      },\n      \"media\": null,\n      \"source\": \"synthetic\",\n      \"license\": \"synthetic\",\n      \"permitted_use\": \"synthetic\",\n      \"public_service\": false\n    },\n    {\n      \"id\": \"synthetic-reading\",\n      \"kind\": \"document\",\n      \"plane\": \"public\",\n      \"asset_filenames\": [\n        \"synthetic-reading.docx\"\n      ],\n      \"asset_paths\": [\n        \"synthetic-reading.docx\"\n      ],\n      \"storage\": \"git\",\n      \"sha256\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n      \"hash_basis\": \"content-sha256\",\n      \"size_bytes\": 1000,\n      \"version\": \"sha256:2222222222222222\",\n      \"bound\": true,\n      \"unbound_reason\": null,\n      \"spans\": {\n        \"scheme\": \"span-v2\",\n        \"canonical_text\": \"sections-v1\",\n        \"count\": 5,\n        \"set_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n      },\n      \"media\": null,\n      \"source\": \"synthetic\",\n      \"license\": \"synthetic\",\n      \"permitted_use\": \"synthetic, second wording\",\n      \"public_service\": false\n    }\n  ]\n}\n",
+    "register": "item_id,version,source,license,permitted_use,public_service,library_confirmation,asset_filenames,reviewed_by,reviewed_at,notes\nsynthetic-reading,sha256:2222222222222222,synthetic,synthetic,\"synthetic, second wording\",false,,synthetic-reading.docx,,,synthetic\n",
+    "packet": {
+      "report": "qcai-corpus-refresh-packet",
+      "format_version": 1,
+      "environment": "development",
+      "prepared_utc": "2027-01-10T09:00:00Z",
+      "preparer": {
+        "role": "Platform Owner",
+        "person": "p-fcfd1b47cb790c32f83f67faabfa806d",
+        "kind": "synthetic"
+      },
+      "rights_reviews": [
+        {
+          "item_id": "authored-curriculum",
+          "version": "sha256:4444444444444444",
+          "decision": "own_text",
+          "basis": "P2-12-D-22",
+          "role": "Content Owner",
+          "reviewed_utc": "2027-01-10T10:00:00Z"
+        },
+        {
+          "item_id": "synthetic-clip",
+          "version": "sha256:3333333333333333",
+          "decision": "removed",
+          "basis": "PD-263",
+          "role": "Content Owner",
+          "reviewed_utc": "2027-01-10T10:00:00Z"
+        },
+        {
+          "item_id": "synthetic-reading",
+          "version": "sha256:2222222222222222",
+          "decision": "not_approved",
+          "basis": "D-31",
+          "role": "Content Owner",
+          "reviewed_utc": "2027-01-10T10:00:00Z"
+        }
+      ],
+      "approvals": [
+        {
+          "role": "Product Owner",
+          "person": "p-34c02b93ce681cc8d5ae24cc29727a6a",
+          "kind": "synthetic",
+          "manifest_sha256": "79067cb15bc6bf9c75434e24e05514f80200b3a239e2ded21038e56f4310fc5d",
+          "approved_utc": "2027-01-10T11:00:00Z"
+        },
+        {
+          "role": "PI",
+          "person": "p-62caa06242a74709793d3180efb33f93",
+          "kind": "synthetic",
+          "manifest_sha256": "79067cb15bc6bf9c75434e24e05514f80200b3a239e2ded21038e56f4310fc5d",
+          "approved_utc": "2027-01-10T12:00:00Z"
+        }
+      ],
+      "citation_checks": {
+        "old_build": {
+          "report": "qcai-citation-resolution",
+          "format_version": 1,
+          "environment": "development",
+          "exported_utc": "2027-01-10T08:00:00Z",
+          "export_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "build": {
+            "manifest_sha256": "6162efb96b5a639f80f609f9afc35cf85698a77e58017c6a958bd6586740e4b8",
+            "corpus_version": "corpus-3dd2309e5c55f5aa",
+            "spans": 3
+          },
+          "stored": 9,
+          "resolved_current": 9,
+          "resolved_registered": 0,
+          "withheld": 0,
+          "unresolved": 0,
+          "original_version_missing": 0,
+          "legacy_unresolved": 1,
+          "unreadable": 0,
+          "by_place": {
+            "qa_interactions.citations": {
+              "stored": 2,
+              "resolved_current": 2,
+              "resolved_registered": 0,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 1,
+              "unreadable": 0
+            },
+            "tutor_turns.citations": {
+              "stored": 3,
+              "resolved_current": 3,
+              "resolved_registered": 0,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 0,
+              "unreadable": 0
+            },
+            "tutor_turns.claims": {
+              "stored": 4,
+              "resolved_current": 4,
+              "resolved_registered": 0,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 0,
+              "unreadable": 0
+            }
+          },
+          "not_covered": [
+            "response_ledger.entry",
+            "v3_gold_labels.entry",
+            "tutor_turn_idempotency.response_body",
+            "evidential_cache_entries.value"
+          ],
+          "problems": []
+        },
+        "new_build": {
+          "report": "qcai-citation-resolution",
+          "format_version": 1,
+          "environment": "development",
+          "exported_utc": "2027-01-10T08:00:00Z",
+          "export_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "build": {
+            "manifest_sha256": "79067cb15bc6bf9c75434e24e05514f80200b3a239e2ded21038e56f4310fc5d",
+            "corpus_version": "corpus-297a13ff1882e83b",
+            "spans": 4
+          },
+          "stored": 9,
+          "resolved_current": 4,
+          "resolved_registered": 5,
+          "withheld": 0,
+          "unresolved": 0,
+          "original_version_missing": 0,
+          "legacy_unresolved": 1,
+          "unreadable": 0,
+          "by_place": {
+            "qa_interactions.citations": {
+              "stored": 2,
+              "resolved_current": 1,
+              "resolved_registered": 1,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 1,
+              "unreadable": 0
+            },
+            "tutor_turns.citations": {
+              "stored": 3,
+              "resolved_current": 1,
+              "resolved_registered": 2,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 0,
+              "unreadable": 0
+            },
+            "tutor_turns.claims": {
+              "stored": 4,
+              "resolved_current": 2,
+              "resolved_registered": 2,
+              "withheld": 0,
+              "unresolved": 0,
+              "original_version_missing": 0,
+              "legacy_unresolved": 0,
+              "unreadable": 0
+            }
+          },
+          "not_covered": [
+            "response_ledger.entry",
+            "v3_gold_labels.entry",
+            "tutor_turn_idempotency.response_body",
+            "evidential_cache_entries.value"
+          ],
+          "problems": []
+        }
+      }
+    }
+  },
+  "expected": {
+    "plan": {
+      "report": "qcai-corpus-refresh-plan",
+      "format_version": 1,
+      "from": {
+        "manifest_sha256": "6162efb96b5a639f80f609f9afc35cf85698a77e58017c6a958bd6586740e4b8",
+        "corpus_version": "corpus-3dd2309e5c55f5aa",
+        "items": 3
+      },
+      "to": {
+        "manifest_sha256": "79067cb15bc6bf9c75434e24e05514f80200b3a239e2ded21038e56f4310fc5d",
+        "corpus_version": "corpus-297a13ff1882e83b",
+        "items": 2
+      },
+      "changed": [
+        {
+          "item_id": "authored-curriculum",
+          "kind": "authored",
+          "classes": [
+            "content",
+            "segmentation"
+          ],
+          "fields": [
+            "sha256",
+            "size_bytes",
+            "spans",
+            "version"
+          ],
+          "version_from": "sha256:1111111111111111",
+          "version_to": "sha256:4444444444444444",
+          "spans_from": 3,
+          "spans_to": 4,
+          "decision": "own_text"
+        },
+        {
+          "item_id": "synthetic-clip",
+          "kind": "video",
+          "classes": [
+            "removed"
+          ],
+          "fields": [],
+          "version_from": "sha256:3333333333333333",
+          "version_to": null,
+          "spans_from": null,
+          "spans_to": null,
+          "decision": "removed"
+        },
+        {
+          "item_id": "synthetic-reading",
+          "kind": "document",
+          "classes": [
+            "licence"
+          ],
+          "fields": [
+            "permitted_use"
+          ],
+          "version_from": "sha256:2222222222222222",
+          "version_to": "sha256:2222222222222222",
+          "spans_from": 5,
+          "spans_to": 5,
+          "decision": "not_approved"
+        }
+      ],
+      "problems": [],
+      "promotion_authorized": false
+    },
+    "record": {
+      "report": "qcai-corpus-refresh",
+      "format_version": 1,
+      "environment": "development",
+      "state": "valid",
+      "problems": [],
+      "evidence": "synthetic",
+      "prepared_utc": "2027-01-10T09:00:00Z",
+      "from": {
+        "manifest_sha256": "6162efb96b5a639f80f609f9afc35cf85698a77e58017c6a958bd6586740e4b8",
+        "corpus_version": "corpus-3dd2309e5c55f5aa",
+        "items": 3
+      },
+      "to": {
+        "manifest_sha256": "79067cb15bc6bf9c75434e24e05514f80200b3a239e2ded21038e56f4310fc5d",
+        "corpus_version": "corpus-297a13ff1882e83b",
+        "items": 2
+      },
+      "changed": [
+        {
+          "item_id": "authored-curriculum",
+          "kind": "authored",
+          "classes": [
+            "content",
+            "segmentation"
+          ],
+          "fields": [
+            "sha256",
+            "size_bytes",
+            "spans",
+            "version"
+          ],
+          "version_from": "sha256:1111111111111111",
+          "version_to": "sha256:4444444444444444",
+          "spans_from": 3,
+          "spans_to": 4,
+          "review": {
+            "decision": "own_text",
+            "basis": "P2-12-D-22",
+            "role": "Content Owner",
+            "reviewed_utc": "2027-01-10T10:00:00Z"
+          }
+        },
+        {
+          "item_id": "synthetic-clip",
+          "kind": "video",
+          "classes": [
+            "removed"
+          ],
+          "fields": [],
+          "version_from": "sha256:3333333333333333",
+          "version_to": null,
+          "spans_from": null,
+          "spans_to": null,
+          "review": {
+            "decision": "removed",
+            "basis": "PD-263",
+            "role": "Content Owner",
+            "reviewed_utc": "2027-01-10T10:00:00Z"
+          }
+        },
+        {
+          "item_id": "synthetic-reading",
+          "kind": "document",
+          "classes": [
+            "licence"
+          ],
+          "fields": [
+            "permitted_use"
+          ],
+          "version_from": "sha256:2222222222222222",
+          "version_to": "sha256:2222222222222222",
+          "spans_from": 5,
+          "spans_to": 5,
+          "review": {
+            "decision": "not_approved",
+            "basis": "D-31",
+            "role": "Content Owner",
+            "reviewed_utc": "2027-01-10T10:00:00Z"
+          }
+        }
+      ],
+      "preparer": {
+        "role": "Platform Owner",
+        "person_digest": "3138b259bc353d5f922dd5e34880e7e15ffb7193adc1b4f3cf4a2c3a9734f247"
+      },
+      "approvals": [
+        {
+          "role": "Product Owner",
+          "person_digest": "18c79cde4fd36323d5110ffb3af9f56136627d3070ff645c355985eadd77e66e",
+          "approved_utc": "2027-01-10T11:00:00Z"
+        },
+        {
+          "role": "PI",
+          "person_digest": "8894e183240efa77a29f064b448d305c3c6eaa592305d4322f2c84cb0686c020",
+          "approved_utc": "2027-01-10T12:00:00Z"
+        }
+      ],
+      "citation_checks": {
+        "old_build": {
+          "export_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "exported_utc": "2027-01-10T08:00:00Z",
+          "stored": 9,
+          "resolved_current": 9,
+          "resolved_registered": 0,
+          "withheld": 0,
+          "unresolved": 0,
+          "original_version_missing": 0,
+          "legacy_unresolved": 1,
+          "unreadable": 0
+        },
+        "new_build": {
+          "export_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "exported_utc": "2027-01-10T08:00:00Z",
+          "stored": 9,
+          "resolved_current": 4,
+          "resolved_registered": 5,
+          "withheld": 0,
+          "unresolved": 0,
+          "original_version_missing": 0,
+          "legacy_unresolved": 1,
+          "unreadable": 0
+        }
+      },
+      "register_sha256": "18dbd15f42406d16f9bddf7dd84fc300002fb2a827808b1f0eab8640662928f4",
+      "dual_id_window": {
+        "corpus_versions": [
+          "corpus-3dd2309e5c55f5aa",
+          "corpus-297a13ff1882e83b"
+        ],
+        "until": "next_promotion"
+      },
+      "promotion_authorized": false
+    }
+  }
+}
