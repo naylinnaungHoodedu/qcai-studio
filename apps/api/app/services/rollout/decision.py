@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from app.services.rollout import records, results, stages
 from app.services.rollout.rollback_freeze import committed_history
-from app.services.rollout.stage_order import OrderRefused
+from app.services.rollout.stage_order import OrderRefused, assess_stage_order
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.stop_events import assess_stop_events
@@ -185,6 +185,14 @@ def _read_history(ctx, files, load):
     except BAD_EVIDENCE:
         ctx.problems.append("refused: deployment history inconsistent")
     if ctx.latest is None:
+        # A known revision with a different identity cannot use the first-shadow exception.
+        if scope.stage == "shadow" and ctx.history_ok:
+            revision, commit, digest = scope.candidate
+            order = assess_stage_order([row for _, row in ctx.history], service=scope.service,
+                                       environment=scope.environment, revision=revision, commit=commit, digest=digest)
+            if "candidate revision has conflicting identity" in order["problems"]:
+                ctx.problems.append("refused: candidate revision has conflicting identity")
+                return
         ctx.problems.append(NO_STAGE)
         return
     try:
@@ -667,7 +675,12 @@ def _compare(ctx, export, statement, supplied, reports, answer):
                           service=scope.service, candidate=scope.candidate, incumbent=ctx.incumbent,
                           since=scope.since, until=scope.until)
     catalogue = {e.id: e for e in package.operations.slo}
+    # An unbound revision invalidates its log measurements, not the separately bound observations.
+    # Rejudge both sides together. A missing incumbent log must not turn a shared miss into a rollback.
+    independent = supplied.values.get("rows", {}) if result["problems"] else {}
     for name in result["rollback_slis"]:
+        if name in independent:
+            continue
         item = catalogue[name]
         if item.source["kind"] == "incident_record":
             answer.add("stop_the_line", evidence=("privacy_incident", "statement"), metric=name)
@@ -675,7 +688,8 @@ def _compare(ctx, export, statement, supplied, reports, answer):
             answer.add("eg_sli_miss" if item.slo_class == "EG" else "ot_sli_miss", metric=name)
     for cause, key in (("shared_ot_miss", "shared_ot_misses"), ("hold_sli_miss", "hold_slis")):
         for name in result[key]:
-            answer.add(cause, metric=name)
+            if name not in independent:
+                answer.add(cause, metric=name)
     if result["not_reported"] or result["problems"]:
         answer.hold("refused: service levels not fully measured")
     if result.get("measurements"):
@@ -685,6 +699,8 @@ def _compare(ctx, export, statement, supplied, reports, answer):
             if catalogue[name].source["kind"] == "incident_record" and privacy:
                 values[name] = privacy
         answer.measurements["slis"] = values
+    if independent:
+        _supplied_only(ctx, supplied, answer)
 
 
 def _supplied_only(ctx, supplied, answer):
@@ -692,9 +708,13 @@ def _supplied_only(ctx, supplied, answer):
     rows = supplied.values.get("rows")
     if not rows:
         return
-    slis = {}
+    measured = answer.measurements["slis"]
+    slis = dict(measured) if measured != UNAVAILABLE else {
+        item.id: dict.fromkeys(records.SIDES, UNAVAILABLE) for item in ctx.package.operations.slo}
     for entry in ctx.package.operations.slo:
-        pair = rows.get(entry.id, {})
+        if entry.id not in rows:
+            continue
+        pair = rows[entry.id]
         values = {side: pair.get(side, {}).get("value", UNAVAILABLE) for side in records.SIDES}
         slis[entry.id] = values
         objective = {"objective": entry.objective}

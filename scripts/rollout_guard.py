@@ -69,7 +69,8 @@ def _export_entry(line, since, until, *, now=None, signals_only=False):
         stamped = instant(line.get("timestamp", payload.get("time")))
         if not isinstance(log, str) or not log or not isinstance(identifier, str) or not identifier or stamped is None:
             raise ValueError("invalid export identity")
-        identity = (log, identifier, entry["revision"], stamped)
+        # The revision is evidence about a delivery. Copies of the same delivery can disagree on it.
+        identity = (log, identifier, stamped)
     return entry, fingerprint, identity
 
 
@@ -109,8 +110,6 @@ def _signal_lines(raw_lines, since, until, *, candidate_revision=None, confirm=N
             if parsed is None:
                 continue
             entry, fingerprint, identity = parsed
-            if candidate_revision is not None and entry["revision"] not in (candidate_revision, "unknown"):
-                continue
             if identity is not None:
                 previous = identities.get(identity)
                 if previous == fingerprint:
@@ -137,6 +136,8 @@ def _signal_lines(raw_lines, since, until, *, candidate_revision=None, confirm=N
             if identity not in unanimous:
                 continue
             unanimous.remove(identity)
+        if candidate_revision is not None and entry["revision"] not in (candidate_revision, "unknown"):
+            continue
         if fingerprint in unique:
             problems.add("repeated event observation")
         unique.setdefault(fingerprint, entry)

@@ -302,3 +302,29 @@ def test_duplicate_delivery_keeps_exactly_one_unanimous_stop(package, last, monk
     assert stops["counts"]["unresolvable_citation"] == int(last == "matching")
     assert stops["problems"] == ["conflicting event export identity"]
     assert result["decision"] == ("rollback" if last == "matching" else "hold")
+
+
+@pytest.mark.parametrize("mode", ["--check-canary-window", "--check-cusum"])
+@pytest.mark.parametrize("distinct", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_shared_receipt_identity_precedes_revision_filtering(package, monkeypatch, capsys, mode, distinct, reverse):
+    copies = []
+    for i, side in enumerate((CANDIDATE, INCUMBENT)):
+        signal = ({"event": "ranking.alarm", "stream": "canary:qcai-api:" + CANDIDATE[0],
+                   "sustained": False, "observations": 4, "statistic": "4.394449154672438764"}
+                  if mode == "--check-cusum" else
+                  {"event": "gateway.stopped", "origin": "instance", "reason": "secret_in_logs"})
+        line = _line(package, signal, side=side)
+        copies.append({"jsonPayload": line, "timestamp": line["time"], "logName": "test",
+                       "insertId": str(i) if distinct else "same"})
+    if reverse:
+        copies.reverse()
+    answer = _cli(_packet(*copies), monkeypatch, capsys, mode)
+    assert answer["decision"] == ("rollback" if distinct else "hold")
+    if mode == "--check-cusum":
+        assert answer["alarm_observed"] is distinct
+        problems = answer["problems"]
+    else:
+        assert answer["stop_events"]["counts"]["secret_in_logs"] == int(distinct)
+        problems = answer["stop_events"]["problems"]
+    assert ("conflicting event export identity" in problems) is not distinct

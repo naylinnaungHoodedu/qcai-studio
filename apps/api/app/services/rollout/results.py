@@ -432,12 +432,19 @@ def read_operator_statement(result, data, *, now, service, environment, candidat
     _text(data["index_sha256"], SHA256, "index_sha256")
     # A matching statement can report a stop without establishing incident counts.
     # Still validate every trigger so a malformed report contributes nothing.
-    opened, privacy = incident_index(index, (export_end or end).date()) if index is not None else (False, set())
+    index_error = "missing" if index is None else None
+    opened, privacy = 0, set()
+    if index is not None:
+        try:
+            _need(isinstance(index, str), "index")
+            opened, privacy = incident_index(index, (export_end or end).date())
+        except (ValueError, IndexError):
+            index_error = "malformed"
     confirmed, values, unresolved = _statement_signals(data["triggers"], privacy)
     if result.state == "passed":
         result.values["confirmed"] = confirmed
-    if index is None:
-        result.mark("missing", "index")
+    if index_error:
+        result.mark(index_error, "index")
         return
     result.match(sha256(index.replace("\r\n", "\n").encode()).hexdigest() == data["index_sha256"], "index_sha256")
     complete = (export_start is not None and export_end is not None and start <= export_start < export_end <= end

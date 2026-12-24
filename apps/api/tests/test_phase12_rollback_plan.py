@@ -983,3 +983,207 @@ def test_the_printer_suppresses_a_revision_name_even_if_it_survives_a_refusal(tm
     assert code == 4 and report["decision"] == "rollback"
     assert report["problems"] == ["refused: the incumbent's manifest not established"]
     assert not report["plan"] and report["record"] is None
+
+
+def _damage_measurement_side(data, side, fault):
+    import test_phase12_rollback_decision as d
+
+    lines = data["export"]["lines"]
+    revision = data["supplied_slis"][side]["revision"]
+    if fault == "text":
+        lines.append({"timestamp": d.utc(d.START), "resource": {"labels": {"revision_name": revision}},
+                      "textPayload": "private-marker"})
+    elif fault in ("missing", "foreign"):
+        versions = {"cloud_run_revision": revision}
+        if fault == "foreign":
+            versions["commit"] = "9"*40
+        lines.append({"time": d.utc(d.START), "event": "other", "versions": versions})
+    elif fault == "no_lines":
+        lines[:] = [row for row in lines if row["versions"]["cloud_run_revision"] != revision or row["event"] == "startup"]
+    elif fault == "startup_only":
+        lines[:] = lines[:1]
+    elif fault == "absent":
+        data["export"] = d.MISSING
+    else:
+        assert fault == "none"
+
+
+@pytest.mark.parametrize("fault", ["none", "absent", "missing", "foreign", "text", "no_lines", "startup_only"])
+def test_a_bound_outside_miss_survives_a_partly_established_candidate(tmp_path, monkeypatch, capsys, fault):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    data["supplied_slis"]["rows"]["correct-abstention"]["candidate"]["value"] = "0/1"
+    _damage_measurement_side(data, "candidate", fault)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 3 and result["decision"] == "rollback"
+    assert result["cause"] == "ot_sli_miss" and result["breached"] == {"ot_sli_miss": ["correct-abstention"]}
+    assert ("evidence_missing" in result["causes"]) is (fault != "none")
+    assert result["plan"] == [_expected_command(d.API, d.sides()[1][0])]
+    assert result["record"]["slis"]["correct-abstention"] == {"candidate": "0/1", "incumbent": "19/20"}
+    if fault not in ("none", "absent"):
+        assert "refused: service levels not fully measured" in result["problems"]
+    if fault == "missing":
+        assert result["record"]["slis"]["api-availability"] == {
+            "candidate": {"not_measured": "not_established"}, "incumbent": "1/1"}
+        _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, result)
+
+
+@pytest.mark.parametrize("name,value,cause", [
+    ("frontend-ready-availability", "0/1", "ot_sli_miss"),
+    ("correct-abstention", "0/1", "ot_sli_miss"),
+    ("panel-availability", "0/1", "ot_sli_miss"),
+    ("escalation-share", "11/100", "hold_sli_miss"),
+    ("residual-error", "1/1", "evidence_missing"),
+])
+def test_all_bound_outside_rows_survive_an_unattributed_candidate_line(tmp_path, monkeypatch, capsys, name, value, cause):
+    data, scope, manifest = _bound_api(tmp_path)
+    data["supplied_slis"]["rows"][name]["candidate"]["value"] = value
+    _damage_measurement_side(data, "candidate", "text")
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == (3 if cause == "ot_sli_miss" else 1)
+    assert report["cause"] == cause and "evidence_missing" in report["causes"]
+    assert report["breached"] == ({} if cause == "evidence_missing" else {cause: [name]})
+    for metric, pair in data["supplied_slis"]["rows"].items():
+        assert report["record"]["slis"][metric] == {side: item["value"] for side, item in pair.items()}
+
+
+@pytest.mark.parametrize("fault", ["missing", "no_lines"])
+@pytest.mark.parametrize("native_miss", [False, True])
+def test_unestablished_incumbent_does_not_turn_a_shared_miss_into_a_command(
+        tmp_path, monkeypatch, capsys, fault, native_miss):
+    data, scope, manifest = _bound_api(tmp_path)
+    for side in ("candidate", "incumbent"):
+        data["supplied_slis"]["rows"]["correct-abstention"][side]["value"] = "0/1"
+    _damage_measurement_side(data, "incumbent", fault)
+    if native_miss:
+        data["export"]["lines"][1]["status"] = data["export"]["lines"][2]["status"] = 500
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert "evidence_missing" in report["causes"] and "shared_ot_miss" in report["causes"]
+    assert "refused: service levels not fully measured" in report["problems"]
+    expected = {"shared_ot_miss": ["correct-abstention"]}
+    if native_miss:
+        expected["ot_sli_miss"] = ["api-availability"]
+        assert code == 3 and report["cause"] == "ot_sli_miss" and len(report["plan"]) == 1
+    else:
+        assert code == 1 and report["cause"] == "shared_ot_miss" and not report["plan"]
+        assert report["record"]["outcome"] == "held"
+    assert report["breached"] == expected
+    assert report["record"]["slis"]["api-availability"] == {
+        "candidate": "100/101" if native_miss else "1/1", "incumbent": {"not_measured": "not_established"}}
+    if fault == "no_lines" and not native_miss:
+        _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)
+
+
+@pytest.mark.parametrize("side", ["candidate", "incumbent"])
+def test_text_only_site_export_still_counts_the_supplied_readiness_miss(tmp_path, monkeypatch, capsys, side):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _split_case(tmp_path, d.WEB)
+    data["supplied_slis"] = json.loads(json.dumps(d.supplied()).replace(d.API, d.WEB))
+    data["supplied_slis"]["rows"]["frontend-ready-availability"]["candidate"]["value"] = "0/1"
+    data["export"] = {"since": d.utc(d.START - d.timedelta(hours=2)), "until": d.utc(d.END), "lines": []}
+    _damage_measurement_side(data, side, "text")
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 3 and report["decision"] == "rollback" and "evidence_missing" in report["causes"]
+    assert report["breached"] == {"ot_sli_miss": ["frontend-ready-availability"]}
+    assert report["plan"] == [_expected_command(d.WEB, d.sides(d.WEB)[1][0])]
+
+
+@pytest.mark.parametrize("damage", ["empty", "severity", "column", "trailing", "date"])
+@pytest.mark.parametrize("trigger", ["candidate", "none", "invalid", "foreign"])
+def test_damaged_index_cannot_hide_a_valid_stop_or_authorize_a_malformed_one(
+        tmp_path, monkeypatch, capsys, damage, trigger):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    report = data["operator_statement"]
+    stop = {"trigger": "secret_in_logs", "attribution": "candidate", "incident": "INC-2027-01-12"}
+    if trigger != "none":
+        report["triggers"].append(stop)
+    if trigger == "invalid":
+        report["triggers"].append(dict(stop, incident="private-marker"))
+    if trigger == "foreign":
+        report["candidate"] = d.identity(d.sides()[1])
+    valid = d.INDEX + d.incident("2027-01-12")
+    damaged = {"empty": "", "severity": valid.replace("SEV-1", "SEV-3"),
+               "column": valid.replace("synthetic", "a | b"), "trailing": valid + "incomplete\n",
+               "date": valid.replace("2027-01-12", "2027-02-31")}[damage]
+    monkeypatch.setattr(d, "INDEX", damaged)
+    parsed = d.read_statement(report, damaged)
+    assert not {"privacy", "open_sev1", "covers"}.intersection(parsed.values)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    if trigger in ("candidate", "none"):
+        assert "refused: operator_statement: malformed: index" in result["problems"]
+    if trigger == "candidate":
+        assert code == 3 and result["cause"] == "stop_the_line" and len(result["plan"]) == 1
+        assert result["record"]["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "statement"}]
+    else:
+        assert code == 1 and result["decision"] == "hold" and not result["plan"]
+        assert "stop_the_line" not in result["causes"]
+
+
+@pytest.mark.parametrize("conflict", ["commit", "digest", "both", "different_revision"])
+def test_first_shadow_consults_the_committed_revision_identity(monkeypatch, capsys, conflict):
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as t
+    from test_phase12_stage_rules import rename
+    from app.services.rollout.stage_order import assess_stage_order
+
+    data, scope = _before_split("shadow")
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    stage = t._example(package, "shadow")
+    new, old = d.sides()
+    revision = new[0] if conflict != "different_revision" else d.API + "-00050-abc"
+    rename(stage["candidate"], new[1] if conflict == "digest" else "6"*40,
+           new[2] if conflict == "commit" else "sha256:"+"7"*64, revision)
+    rename(stage["incumbent"], old[1], old[2], old[0])
+    row = t._build(package, stage, t._observation(stage, d.OPENED))
+    data["record_files"] = t._packet([row])
+    scope["records_tree"] = _pin(data["record_files"])
+    order = assess_stage_order([row], service=d.API, environment="development", **d.identity(new))
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert report["record"] is None and report["plan"] == []
+    if conflict == "different_revision":
+        assert code == 0 and report["decision"] == "promote" and report["problems"] == []
+    else:
+        assert "candidate revision has conflicting identity" in order["problems"]
+        assert code == 1 and report["decision"] == "hold"
+        assert "refused: candidate revision has conflicting identity" in report["problems"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("distinct", [False, True])
+def test_conflicting_copy_from_another_revision_cannot_confirm_a_stop(tmp_path, monkeypatch, capsys, reverse, distinct):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    copies = []
+    for i, side in enumerate(d.sides()):
+        payload = d.log(package, side, d.START, "gateway.stopped", origin="instance", reason="secret_in_logs")
+        copies.append({"jsonPayload": payload, "timestamp": payload["time"], "logName": "test",
+                       "insertId": str(i) if distinct else "same"})
+    data["export"]["lines"].extend(reversed(copies) if reverse else copies)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    if distinct:
+        assert code == 3 and report["cause"] == "stop_the_line" and len(report["plan"]) == 1
+    else:
+        assert code == 1 and report["decision"] == "hold" and not report["plan"]
+        assert "refused: export: conflicting event export identity" in report["problems"]
+
+
+def test_an_earlier_zero_snapshot_suffices_when_the_newest_record_is_also_zero(monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _before_split("internal")
+    files = data["record_files"]
+    latest = json.loads(files.pop(max(files)))
+    stamp = d.NOW - d.timedelta(minutes=10)
+    latest["recorded_utc"] = d.utc(stamp)
+    files[d.utc(stamp).replace(":", "") + ".json"] = json.dumps(latest)
+    scope["records_tree"] = _pin(files)
+    data["live"]["observed_utc"] = d.utc(stamp - d.timedelta(minutes=1))
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, operator=True)
+    assert code == 3 and report["decision"] == "rollback" and report["plan"] == []
+    assert "refused: live traffic not established" not in report["problems"]

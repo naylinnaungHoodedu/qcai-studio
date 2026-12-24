@@ -7100,7 +7100,8 @@
       "test_duplicate_delivery_keeps_exactly_one_unanimous_stop": "8e8238c162d60d271f021735e4d577558258577afa163a450ed9abfece1091cb",
       "test_each_registered_stop_survives_a_broken_measurement_export": "d4512591dc3ca16d9bbc7a7dabc728a2bc4b240cc09cb8d23a043743b16edf12",
       "test_no_silence_without_an_attributed_candidate_startup": "c3c0a43211f86959ae3d5ee70128a08102c4b0088ff6fc1625e574bc244c2ad1",
-      "test_stop_reader_agrees_with_the_registered_alert_filters": "55689c8b0a01129d46db839b64768d1b2f6e228b2fdef3af6a1e5247123057f4"
+      "test_stop_reader_agrees_with_the_registered_alert_filters": "55689c8b0a01129d46db839b64768d1b2f6e228b2fdef3af6a1e5247123057f4",
+      "test_shared_receipt_identity_precedes_revision_filtering": "5781fadd7868bcc32b183ba5d9f8aa18cee5800d90e405f00bac7d45690b6d30"
     },
     "test_phase12_cohort.py": {
       "test_phase12_only_the_enabled_development_opt_in_fixture_is_eligible": "797b13b9cffaa642078aad72a945b15a70cee89c1db6575aba7f8b43a60c55d1",
@@ -8240,7 +8241,16 @@
       "test_a_foreign_service_or_a_broken_record_cannot_select_a_target": "ba487be988e909b4780698ee8c00be5a9229eaaa34608acb3a86d33b0b272da9",
       "test_plan_observation_end_may_be_now_but_never_in_the_future": "cbbdc86846a2a2750156e7692c5b16725c36880d12ceae9443fa0eaf8b60bc39",
       "test_the_api_containment_warning_does_not_describe_a_site_rollback": "a5df3732ada4872f0c39272f33d8527ec65bb02cf3936496bd8be1089511633c",
-      "test_the_printer_suppresses_a_revision_name_even_if_it_survives_a_refusal": "ea22532a84725a758aad0cf6b7604bfd1f456eb22d95ce65db4fcdf98e120601"
+      "test_the_printer_suppresses_a_revision_name_even_if_it_survives_a_refusal": "ea22532a84725a758aad0cf6b7604bfd1f456eb22d95ce65db4fcdf98e120601",
+      "_damage_measurement_side": "1c5bc84bd3d262259f5265783f83891885d95b963d51c4175e81b23f3b20d664",
+      "test_a_bound_outside_miss_survives_a_partly_established_candidate": "909a854a4fdbf94b2b680f057c2dd2fc6d792425931b0a37ffee4ddc9777142a",
+      "test_all_bound_outside_rows_survive_an_unattributed_candidate_line": "b706434c692595f248ccb3c92337b5dabed6f9cc7900223f4b3d5ccd357c6f1d",
+      "test_unestablished_incumbent_does_not_turn_a_shared_miss_into_a_command": "ba94fc5d47a1875eabfb032045ca255cce7874a2708bf81fa1c237001af0cb31",
+      "test_text_only_site_export_still_counts_the_supplied_readiness_miss": "d0f4d93d44a3f503dbb7acb13d9418e8195fa3336b97d344efc398645830a954",
+      "test_damaged_index_cannot_hide_a_valid_stop_or_authorize_a_malformed_one": "327dd227527de08a7a5927377c1c05ec5dd5600d876d1e792fa16528ff5f2d4a",
+      "test_first_shadow_consults_the_committed_revision_identity": "41b100e316c391b89014759ea1c5840458b20c3ce7a7ef70973ec55d10effc51",
+      "test_conflicting_copy_from_another_revision_cannot_confirm_a_stop": "c14e158db7dd1c37ddb57a178967284cbb063ed3930d67ab3907412f399daaa0",
+      "test_an_earlier_zero_snapshot_suffices_when_the_newest_record_is_also_zero": "fd021c4e3f207c23bef75737f67de7fdcfc4ced7e32331ee2825d9d31e528d68"
     }
   },
   "removed_on_main": [],
