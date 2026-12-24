@@ -7986,7 +7986,7 @@
       "EVENT": "9a619acadedb6055c261ee8c5471ac812a8a4fd15bd5c22adce729c9d43ee285",
       "GHOST": "57872ee0ff15787f5d7fa9231d07c442106c4bb7836f2d25416f4f4a8d57ddc8",
       "_own_counters": "1ec0af9db08c0b1422c39643aecbade25f890016b94351e95099ef0957790ac4",
-      "_candidate": "0fbee5b820c363290e621738e1773593ffd43cd87a5c6495ff519f63e2977071",
+      "_candidate": "019bc141853b913446d453693b5317daccb3ad3944353fd3ad72e268b338f1e1",
       "_copy": "eaa79af48736ab231a2c384e0ea2976c43e8eef144b023a6e5a2eda911420965",
       "_turn": "02c54d89947e73babe55b7909ab41507f7d34dbecd6942c7a16f630442ebbde8",
       "_lines": "b1c8e14e500ab5fcdfe15cba468ff8d1220bf7d542092f809135cb5163b77cca",
@@ -7998,8 +7998,10 @@
       "test_a_delivered_claude_answer_is_counted_and_leaves_no_line": "cf6d9ad0a6bee845f81d8b34b7c5a3d441d0ee4c9917ff9f582afeea6d1788d4",
       "test_a_claude_candidate_after_the_mode_is_switched_off_leaves_no_claude_code": "261d8be7c7b525340004502847024c86e2457a68fefec8e42b34c3d1156258f2",
       "test_the_first_failure_in_citation_order_names_the_reason": "8ab16fd5f7ddf77211e6df6afe59205fed546f3ba40d610545e6a4cf654978b0",
-      "test_the_alert_and_the_runbooks_cover_a_withheld_claude_answer": "b90003dd022dca670a2bb79572bfcc8900e625257516cdf9f2e43202c5402c78",
-      "CHECKS": "6a5a04a702baa45f06d6a41e8feb158f70018001184ef06d9c44f62839da7257"
+      "test_the_alert_and_the_runbooks_cover_a_withheld_claude_answer": "fa72fd5c746aae5355d5d435f6cf6e8cb9667146f8c07a6d62f4a103ee947797",
+      "CHECKS": "6a5a04a702baa45f06d6a41e8feb158f70018001184ef06d9c44f62839da7257",
+      "test_the_ledger_reason_of_a_withheld_claude_answer_is_the_quotation_retrievals": "dae71c1b9a42ef6eb9689be23cc5a646e9d328a7df0da4ed43a51dd5f9539dd6",
+      "test_a_record_that_cannot_be_prepared_names_the_exceptions_class_and_leaves_no_guard_line": "55f95621a4ab471fee54eb29c6e3d1776bba49aecab3ad44af97a80cab2d34d7"
     }
   },
   "removed_on_main": [],
