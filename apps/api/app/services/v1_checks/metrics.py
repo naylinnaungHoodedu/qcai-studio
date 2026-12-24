@@ -13,7 +13,7 @@ view, and detail_snapshot is in-process only, read by tests.
   latency_ms            a histogram and the nearest-rank p95 over the last LATENCY_WINDOW runs; stop is p95 above the
                         package's v1.stop.v1_p95_latency_ms (a plan L stop condition)
   disagreements         V1's final outcome against the Phase 3 decision and against the legacy decision (plan G)
-  legacy_guard          contained answers checked and withheld per surface, and withholdings per check
+  legacy_guard          contained answers and Claude answers checked and withheld per surface, and withholdings per check
 """
 
 from __future__ import annotations

@@ -30,6 +30,12 @@ guard has no flag and runs in every V1_PIPELINE mode. contain_answer quotes only
 quotation passes, no current development answer quotes conflicting passages, and response bytes are unchanged; under
 D-31 nothing is quoted outside development. Without a v1 block (a v1 or v2 package, only in development with
 governance off: every other build refuses one at start-up) the polarity rule and V1.7 are skipped.
+
+A grounded Claude answer (P2-12-D-18, on the tutor surface only) is a paraphrase, so no quotation rule fits it.
+guard_claude checks the passages it cites instead: V1.1 for each (it is in the span registry with the citation's content
+hash, public and no video chapter), and V1.2 that it says something and cites only passages the validated outcome cited.
+A failure is an upstream defect as well: it is counted and logged on the same line, with a reason code of CLAUDE_CODES,
+so the alert and the stop-the-line rule for that line cover the generated answers too (DI-427).
 """
 
 from __future__ import annotations
@@ -53,6 +59,16 @@ if TYPE_CHECKING:  # pragma: no cover
 
 LOGGER = logging.getLogger("qcai.tutor")
 DISPLAY_ELLIPSIS = "..."
+# guard_claude's reason codes, each under the check it belongs to.
+CLAUDE_CODES = {
+    "claude_empty_answer": "V1.2",
+    "claude_unbound": "V1.2",
+    "claude_not_cited": "V1.2",
+    "claude_video_source": "V1.1",
+    "claude_unresolvable": "V1.1",
+    "claude_content_hash_mismatch": "V1.1",
+    "claude_not_public": "V1.1",
+}
 
 
 @dataclass(frozen=True)
@@ -100,6 +116,44 @@ def undisclosed_conflict(contained: ContainedAnswer, package: "ConfigPackage") -
     if package.v1 is None or contained.decision != "answer" or len(contained.citations) < PAIR:
         return False
     return bool(legacy_conflicts(contained.citations, v1=package.v1, stopwords=package.retrieval.stopwords))
+
+
+def claude_problem(answer: str, citations, cited_span_ids, spans) -> str | None:
+    """The CLAUDE_CODES reason of the first failure of a Claude answer over its citations, in their order, or None. spans
+    is the current span registry; cited_span_ids are the spans the validated outcome cited."""
+    if not answer.strip():
+        return "claude_empty_answer"
+    if not citations:
+        return "claude_unbound"
+    for citation in citations:
+        if citation.source_kind == "video":
+            return "claude_video_source"
+        if citation.span_id not in cited_span_ids:
+            return "claude_not_cited"
+        record = spans.get(citation.span_id)
+        if record is None:
+            return "claude_unresolvable"
+        if record.content_hash != citation.content_hash:
+            return "claude_content_hash_mismatch"
+        if record.plane != "public":
+            return "claude_not_public"
+    return None
+
+
+def guard_claude(answer: str, citations, cited_span_ids, spans) -> str | None:
+    """None when a Claude answer may be delivered, else the reason it is withheld, counted and logged here as
+    guard_contained does. The caller then delivers today's abstention. Claude answers exist on the tutor surface only."""
+    reason = claude_problem(answer, citations, cited_span_ids, spans)
+    if reason is None:
+        V1_METRICS.guard("tutor", withheld_by=None)
+        return None
+    V1_METRICS.guard("tutor", withheld_by=CLAUDE_CODES[reason])
+    LOGGER.warning(
+        "The legacy guard withheld a Claude answer",
+        extra={FIELDS: {"event": "tutor.v1.legacy_guard_withheld", "check_id": CLAUDE_CODES[reason], "reason_code": reason,
+                        "surface": "tutor"}},
+    )
+    return reason
 
 
 def guard_contained(contained: ContainedAnswer, *, store: "CourseStore", package: "ConfigPackage",
