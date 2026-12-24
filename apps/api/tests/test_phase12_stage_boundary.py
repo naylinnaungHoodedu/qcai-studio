@@ -1,6 +1,7 @@
 """Compare the existing deployment tool with the Phase 12 entry blob without running it."""
 
 import ast
+import os
 import subprocess
 
 import pytest
@@ -10,7 +11,9 @@ from test_deployment_pipeline import REPO_ROOT, _gcloud_argvs
 
 ENTRY_COMMIT = "5880ed0ee9e0fe5707ce1a79859c98ceb927de08"
 DEPLOY_PATH = "scripts/deploy_by_digest.py"
-# Git object id of ENTRY_COMMIT:DEPLOY_PATH for a shallow CI checkout that has the blob but not the commit.
+# Git object id of ENTRY_COMMIT:DEPLOY_PATH for a shallow CI checkout that has the blob but not the commit. A shallow one has
+# the blob only while the script is unchanged; without it these tests skip there, and CI's api-and-evaluation job, which
+# checks out the whole history and sets QCAI_REQUIRE_BASE_COMPARISON=1, still runs them.
 ENTRY_BLOB = "b13d92ae6ae8e16ed3b4a8387236b833b460d1b5"
 
 
@@ -22,7 +25,13 @@ def _entry_source():
     if presence.returncode == 0:
         ref = f"{ENTRY_COMMIT}:{DEPLOY_PATH}"
         assert subprocess.check_output(["git", "rev-parse", ref], cwd=REPO_ROOT, text=True).strip() == ENTRY_BLOB
-    return subprocess.check_output(["git", "cat-file", "blob", ref], cwd=REPO_ROOT).decode("utf-8")
+    blob = subprocess.run(["git", "cat-file", "blob", ref], cwd=REPO_ROOT, capture_output=True)
+    if blob.returncode:
+        shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=REPO_ROOT, text=True)
+        if shallow.strip() != "true" or os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
+            pytest.fail(f"missing Phase 12 entry version of {DEPLOY_PATH}")
+        pytest.skip(f"Phase 12 entry version of {DEPLOY_PATH} unavailable in shallow checkout")
+    return blob.stdout.decode("utf-8")
 
 
 def _write_sites(source):
