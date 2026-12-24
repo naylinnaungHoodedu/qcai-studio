@@ -54,7 +54,6 @@ import textwrap
 import threading
 import time
 import traceback
-import tracemalloc
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -1105,6 +1104,21 @@ def test_no_object_is_printed_for_the_search_when_nobody_listens(told):
     assert _written(lambda logger: logger.error("case %s", quiet())) and printed == [] and told == []
 
 
+def test_a_search_copies_no_more_of_a_value_than_it_reads():
+    # In a process of its own: a tracer that already runs would count the large value itself, and is not this test's to stop.
+    code = """
+import tracemalloc
+from app.core import log_redaction
+log_redaction._MOST_SEARCHED = 50
+held = [None] * 2_000_000
+tracemalloc.stop()
+tracemalloc.start()
+parts = [*log_redaction._parts([held])]
+print(parts == [None], tracemalloc.get_traced_memory()[1] < 5_000_000)
+"""
+    assert _run(["-c", code], _environment("sqlite://", PYTHONPATH=str(API_ROOT))) == (0, "True True\n")
+
+
 def _in_itself(held: Any) -> list[Any]:
     value: list[Any] = [held]
     value.insert(0, value)
@@ -1193,13 +1207,6 @@ def test_what_a_line_withholds_is_searched_for_a_secret_up_to_a_bound(monkeypatc
     monkeypatch.setattr(log_redaction, "_MOST_SEARCHED", 50)
     for held in ([*range(10_000), error], _nested(error, 900), [[number] for number in range(30)], [dict.fromkeys(range(10_000)), [1], [2]]):
         assert len([*log_redaction._parts([held, held])]) <= 50
-    # Nor is more of it copied.
-    held = [None] * 2_000_000
-    tracemalloc.start()
-    try:
-        assert [*log_redaction._parts([held])] == [None] and tracemalloc.get_traced_memory()[1] < 5_000_000
-    finally:
-        tracemalloc.stop()
     told.clear()
     assert _fields({"held": [*range(20_000), error]}) and told == [] and _fields({"held": [*range(20_000)], "a": error}) and told == ["fixture"]
 

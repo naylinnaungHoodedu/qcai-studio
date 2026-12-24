@@ -12,7 +12,7 @@ it makes Cloud Run writes, which need the Platform Owner's approval and a D-05 r
    no longer follows "latest";
 5. then run scripts/deployment_record.py --commit <commit> --backup-id <backup id> --write deploy/records (the Cloud SQL
    backup taken immediately before, FREEZE.md; a record without one fails), with --provenance-result <this run's result>
-   per serving digest, --sbom-digest <service>=sha256:<hex> per service and --sbom-ci-run <run id> (record version 3; a
+   per serving digest, --sbom-digest <service>=sha256:<hex> per service and --sbom-ci-run <run id> (since record version 3; a
    record without them fails), and commit that record by PR.
 
 Rollback: gcloud run services update-traffic <service> --to-revisions <previous revision>=100
