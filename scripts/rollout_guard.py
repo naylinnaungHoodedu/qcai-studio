@@ -21,7 +21,7 @@ from app.core.config_package import ConfigPackageError, DEFAULT_PACKAGE_PATH, lo
 from app.services.rollout.results import PACKET_LIMIT, decode_packet, duplicate_option
 from app.services.rollout.stages import SERVICES
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
-from app.services.rollout.stop_events import assess_stop_events
+from app.services.rollout.stop_events import assess_stop_events, is_stop_event
 from app.services.rollout.triggers import assess_soak, compare_slos, instant
 
 if __package__:
@@ -134,8 +134,6 @@ def _signal_lines(raw_lines, since, until, *, candidate_revision=None):
 
 
 CHART_EVENTS = ("tutor.ledger.appended", "ranking.alarm", "ranking.sustained_alarm", "v3.x5_event")
-STOP_EVENT = "citations.unresolved_on_read"
-STOP_EVENT_TYPE = "config.override"
 
 
 def _canary_signals(lines):
@@ -144,12 +142,11 @@ def _canary_signals(lines):
     for line in lines:
         if not isinstance(line, dict):
             continue
-        payload = line.get("jsonPayload", line)
-        if not isinstance(payload, dict):
-            continue
+        # Keep the same wrapper rule as slo_report.normalise even after a separate line fails.
+        payload = line["jsonPayload"] if isinstance(line.get("jsonPayload"), dict) else line
         if payload.get("event") in CHART_EVENTS:
             chart.append(line)
-        if payload.get("event") == STOP_EVENT or payload.get("event_type") == STOP_EVENT_TYPE:
+        if is_stop_event(payload):
             stops.append(line)
     return chart, stops
 

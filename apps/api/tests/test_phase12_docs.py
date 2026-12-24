@@ -186,7 +186,8 @@ def _phase12_override_keys():
 
 def test_phase12_event_fields_are_documented_in_spec_section_10():
     from app.core.log_events import EVENTS, SECURITY_EVENT_TYPES
-    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
+    from app.services.rollout.stop_events import STOP_EVENTS, STOP_EVENT_TYPE
+    from scripts.rollout_guard import CHART_EVENTS
 
     inherited = json.loads(INHERITED.read_bytes())
     registered_keys = SECURITY_EVENT_TYPES["config.override"]
@@ -203,7 +204,7 @@ def test_phase12_event_fields_are_documented_in_spec_section_10():
                               "for Phase 12; declare them in this module and name them in spec section 10, or rename them")
     assert "reason" in EVENTS["retrieval.decision"]
     section = SPEC.read_text(encoding="utf-8").split("## 10. ", 1)[1].split("\n## ", 1)[0]
-    consumed = {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    consumed = {*CHART_EVENTS, *STOP_EVENTS, STOP_EVENT_TYPE, "retrieval.decision"}
     missing = sorted(name for name in phase12_keys | PHASE12_EVENTS | consumed if f"`{name}`" not in section)
     assert not missing, f"spec section 10 does not name {missing}"
 
@@ -270,14 +271,16 @@ def test_phase12_documentation_guard_catches_an_undeclared_or_undocumented_phase
 # The chart and stop events the offline guard (scripts/rollout_guard.py) consumes, and retrieval.decision, which keeps its
 # reason field (spec section 13.3); spec section 10 names each.
 CONSUMED_EVENTS = ("citations.unresolved_on_read", "config.override", "ranking.alarm", "ranking.sustained_alarm",
-                   "retrieval.decision", "tutor.ledger.appended", "v3.x5_event")
+                   "retrieval.decision", "tutor.ledger.appended", "v3.x5_event", "startup", "gateway.stopped",
+                   "tutor.v1.run", "tutor.v1.legacy_guard_withheld")
 
 
 @pytest.mark.parametrize("name", CONSUMED_EVENTS)
 def test_phase12_section_10_must_name_each_consumed_event_and_the_decision_event(monkeypatch, name):
-    from scripts.rollout_guard import CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE
+    from app.services.rollout.stop_events import STOP_EVENTS, STOP_EVENT_TYPE
+    from scripts.rollout_guard import CHART_EVENTS
 
-    assert set(CONSUMED_EVENTS) == {*CHART_EVENTS, STOP_EVENT, STOP_EVENT_TYPE, "retrieval.decision"}
+    assert set(CONSUMED_EVENTS) == {*CHART_EVENTS, *STOP_EVENTS, STOP_EVENT_TYPE, "retrieval.decision"}
     read_text = Path.read_text
 
     def unnamed(path, *args, **kwargs):
