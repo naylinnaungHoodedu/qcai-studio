@@ -6540,7 +6540,8 @@
       "test_a_snapshot_that_cannot_be_made_is_refused_by_the_inputs_name_and_leaves_no_snapshot": "961d48cab198701d6893cf298c9ac196304f3edf2ec4b5cec0fb47fa9b034013",
       "_check_the_rollback_outcome": "baf1580a6ecc7a5a6a3803b97abff12a8877ef8ec6e3cbdea13687a284d6a04e",
       "test_a_settings_only_record_gives_exactly_the_planners_refusal_and_any_other_history_a_plan": "19165f20d4fc0aac193063e0c4237c6242ca8a81ffe749d6c33fdf40b3f567e6",
-      "_check_the_plan_at_the_current_images_release": "fdb98144f0b7dbc0b35ba2a6bcdfa40d99ab79f94d89c4b460c3670be6ada0c1"
+      "_check_the_plan_at_the_current_images_release": "fdb98144f0b7dbc0b35ba2a6bcdfa40d99ab79f94d89c4b460c3670be6ada0c1",
+      "test_the_governed_reader_takes_no_configuration_package_from_the_environment": "9fdb293fa00daa6a5b54b666c15eb444649a6950f187a2db34d545e2a459390b"
     },
     "test_phase11_media_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6911,7 +6912,7 @@
       "PLACEHOLDER_11C": "cb11c552f5b0c4e8007a513b1e86957c1d406832589b0b2508239d31c599d50c",
       "OWN_PLACEHOLDER_11C": "bbeb8aaec6407110c716aa7468032ae956094ba9b98abe2e9449b8152dca97de",
       "OPEN_ITEMS": "0f5f46d4a5a2023d64d8f514b3858fcd2d2983288fc9d5f3f424c3df4c254de0",
-      "OTHER_OPEN_11C": "cc5ed45e6a32b62c6fbb44917d6fd9aa103a695db03ae04f6f0068e6972793b0",
+      "OTHER_OPEN_11C": "b9375093067bcc4d49e13be806eb0602a224330efceafe4ec59b70ffe45491c0",
       "DI_158_STATE": "a0f432d59d30357f0ff8f22df5072ab2e8ab70ab21aba60e4a298128674ad47e",
       "_text": "3a09f65e3cd3da9282f28b0537691ba2a80764e06ca2c07019c81f8211efee1a",
       "_record": "c7f712e61bb4598e18e5eb40942c0ff59ab724f1f68d88fb8c6eef11b8760453",
@@ -6935,12 +6936,13 @@
       "test_no_11c_file_keeps_a_placeholder": "ce27e19b4e79d1298e858f4ecd2d229c29bc410994f3116b4baf1e88b3598c8e",
       "_acceptance_rows_11c": "bf066b82c72872e8e78fc9205352695f201f3edfb801b36ba9cc599d84340c91",
       "_acceptance_row": "ce856b12b0d8d22b35d9c9b8673d900d17b27b85ddc44edba94a6eb1949de01a",
-      "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
-      "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7",
+      "_open_item_problems": "173393666fad18185a18d4b6cfc7041c24962a1bb8f61b01ad2b8669530cc33d",
+      "test_the_acceptance_rows_name_the_open_items": "cd2efe383125ac265ee6f19c4dd4c801a431d6fe923894fd61217b0cdb7dba90",
       "LATER_DI_11C": "938ef53fca33acba3f0645d777694150943867cbb346bc67f5609c107e2cf89e",
       "CLOSED_11C": "acf3d0d7acc8fe1eb84222e0614e6dd297be61683fcd8a6933568be99e7a59fb",
       "_present": "0b2978308763fe67494473fa7a9bbee629e2435f6e23b9ed3cb09be6c4413b1f",
-      "DELETED_11C": "cb8f07890fecb71e3131d5eddc5514d1ffb7feaab2c00de23079fde5e3ddb07f"
+      "DELETED_11C": "cb8f07890fecb71e3131d5eddc5514d1ffb7feaab2c00de23079fde5e3ddb07f",
+      "CLOSED_AFTER_11C": "281932cd94aa4eeb9e7b2da76456ab49e7da1b18aeb5e00d40d88aedffdee0e1"
     },
     "apps/frontend/tests/lesson-first-response.integration.test.ts": {
       "module setup": "f546d9eead8ed0d485e734e46fe8519d9f96201b71d8fc451439ca47fcd5f56f",

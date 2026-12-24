@@ -468,7 +468,8 @@
       "_check_the_plan_at_the_current_images_release": null,
       "_check_the_rollback_outcome": null,
       "test_a_settings_only_record_gives_exactly_the_planners_refusal_and_any_other_history_a_plan": null,
-      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0"
+      "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0",
+      "test_the_governed_reader_takes_no_configuration_package_from_the_environment": null
     },
     "test_phase11_operations_docs.py": {
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72"
@@ -481,6 +482,12 @@
     "test_phase11_supply_chain_docs.py": {
       "test_deployment_md_settings_only_revision_agrees_with_the_scripts": null,
       "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52"
+    },
+    "test_phase11_web_quality_docs.py": {
+      "CLOSED_AFTER_11C": null,
+      "OTHER_OPEN_11C": "cc5ed45e6a32b62c6fbb44917d6fd9aa103a695db03ae04f6f0068e6972793b0",
+      "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
+      "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7"
     },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
