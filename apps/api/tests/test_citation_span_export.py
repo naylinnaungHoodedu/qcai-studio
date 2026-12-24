@@ -407,12 +407,20 @@ def test_an_unexpected_error_prints_no_text_of_its_own(database, monkeypatch, ca
 # ------------------------------------------------------------------------------------------------- the API's own engine
 
 
-def test_the_database_is_named_by_the_process_and_agrees_with_the_option(filled, monkeypatch, capsys):
+@pytest.fixture
+def replaced():
+    """Patches that end with the test, before the shared cleanup uses the API's engine. The common `monkeypatch` ends after
+    it when the evaluation tests are collected in the same run, because a fixture of theirs asks for it first."""
+    with pytest.MonkeyPatch.context() as patch:
+        yield patch
+
+
+def test_the_database_is_named_by_the_process_and_agrees_with_the_option(filled, replaced, capsys):
     from app.core.config import Settings
 
-    monkeypatch.setitem(Settings.model_config, "env_file", "marker")      # put back after the test: the command changes it
-    monkeypatch.setattr("app.core.db.engine", filled[1])
-    monkeypatch.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="Production"))
+    replaced.setitem(Settings.model_config, "env_file", "marker")      # put back after the test: the command changes it
+    replaced.setattr("app.core.db.engine", filled[1])
+    replaced.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="Production"))
 
     def run(environment):
         out = io.BytesIO()
@@ -420,20 +428,20 @@ def test_the_database_is_named_by_the_process_and_agrees_with_the_option(filled,
         said = capsys.readouterr().err
         return code, said.split(":")[1].strip() if said else "", bool(out.getvalue())
 
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///marker.db")
-    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    replaced.setenv("DATABASE_URL", "sqlite:///marker.db")
+    replaced.delenv("ENVIRONMENT", raising=False)
     assert run("production") == (2, "database_not_named", False)
-    monkeypatch.setenv("ENVIRONMENT", "production")
+    replaced.setenv("ENVIRONMENT", "production")
     assert run("production") == (0, "", True)
     assert run("staging") == (2, "other_environment", False)
-    monkeypatch.setenv("DATABASE_URL", "")
+    replaced.setenv("DATABASE_URL", "")
     assert run("production") == (2, "database_not_named", False)
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///marker.db")
+    replaced.setenv("DATABASE_URL", "sqlite:///marker.db")
 
     def broken():
         raise ValueError("marker secret")
 
-    monkeypatch.setattr("app.core.config.get_settings", broken)
+    replaced.setattr("app.core.config.get_settings", broken)
     assert run("production") == (2, "settings_refused", False)
 
 
@@ -445,35 +453,43 @@ def child(*command_line: str, settings: dict[str, str], **options) -> subprocess
 
 @pytest.mark.parametrize("named", [False, True])
 def test_a_settings_file_of_the_working_folder_names_no_database(tmp_path, named):
-    """The file stands under another name for the one that the application reads. No connection is opened."""
+    """The file stands under another name for the one that the application reads. The connector is a stand-in: the real one
+    asks for a Google login when it is made. No connection is opened."""
     (tmp_path / "settings.txt").write_text("CLOUD_SQL_CONNECTION_NAME=marker:region:other\nCONFIG_PACKAGE_PATH=marker.json\n", encoding="utf-8")
     code = (f"import sys; sys.path[:0] = [{str(REPO_ROOT)!r}, {str(REPO_ROOT / 'apps' / 'api')!r}]\n"
             "from app.core.config import Settings\n"
             "Settings.model_config['env_file'] = 'settings.txt'\n"
             "assert Settings().cloud_sql_connection_name\n"
+            "import google.cloud.sql.connector as cloud_sql\n"
+            "asked = []\n"
+            "class Connector:\n"
+            "    def __init__(self, **options): pass\n"
+            "    def connect(self, *given, **options): asked.append(given)\n"
+            "    def close(self): pass\n"
+            "cloud_sql.Connector = Connector\n"
             "from scripts.read_only_export import connect_as_the_api\n"
             "engine = connect_as_the_api('development')\n"
             "from app.core.db import cloud_sql_connector, settings\n"
-            "print(engine.url.host, cloud_sql_connector is None, settings.cloud_sql_connection_name, settings.config_package_path)")
+            "print(engine.url.host, cloud_sql_connector is None, settings.cloud_sql_connection_name, settings.config_package_path, asked)")
     settings = {"DATABASE_URL": "postgresql+pg8000://u:p@named.invalid/db", "ENVIRONMENT": "development"}
     if named:
         settings["CLOUD_SQL_CONNECTION_NAME"] = "own:region:instance"
     process = child("-c", code, settings=settings, cwd=tmp_path, stdout=subprocess.PIPE)
     out, err = process.communicate(timeout=120)
     assert process.returncode == 0, err
-    assert out.split() == (["None", "False", "own:region:instance", "None"] if named else ["named.invalid", "True", "None", "None"])
+    assert out.split() == (["None", "False", "own:region:instance", "None", "[]"] if named else ["named.invalid", "True", "None", "None", "[]"])
 
 
-def test_the_api_s_log_redaction_is_on_before_the_database_is_used(filled, monkeypatch):
+def test_the_api_s_log_redaction_is_on_before_the_database_is_used(filled, replaced):
     from app.core.config import Settings
 
     calls = []
-    monkeypatch.setitem(Settings.model_config, "env_file", None)
-    monkeypatch.setattr("app.core.db.engine", filled[1])
-    monkeypatch.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="development"))
-    monkeypatch.setattr("app.core.log_redaction.install_log_redaction", lambda: calls.append("on"))
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///marker.db")
-    monkeypatch.setenv("ENVIRONMENT", "development")
+    replaced.setitem(Settings.model_config, "env_file", None)
+    replaced.setattr("app.core.db.engine", filled[1])
+    replaced.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="development"))
+    replaced.setattr("app.core.log_redaction.install_log_redaction", lambda: calls.append("on"))
+    replaced.setenv("DATABASE_URL", "sqlite:///marker.db")
+    replaced.setenv("ENVIRONMENT", "development")
     assert shared.connect_as_the_api("development") is filled[1] and calls == ["on"]
 
 

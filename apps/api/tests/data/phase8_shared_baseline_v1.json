@@ -8123,7 +8123,7 @@
       "test_postgresql_itself_refuses_a_write_in_the_export_s_session": "3a338ff60ae0b1be26900ea171c7deb2084d435d6f9c9b007365a378ddda7427",
       "test_another_database_and_a_failing_one_are_refused": "7fd6a298f90cb93c3c6a4048661d8eb93c639050d9d519b44cb37c96f4f34dd0",
       "test_an_unexpected_error_prints_no_text_of_its_own": "788ce30992888955c80c6ef2869a29d5827f6d9191f6f6d166546249578697af",
-      "test_the_database_is_named_by_the_process_and_agrees_with_the_option": "913f60944b81513021c4c502a004ed03333e57619a432ad9df59da0c99e820d7",
+      "test_the_database_is_named_by_the_process_and_agrees_with_the_option": "e084925835b60dbe668366544a0f0940615f0db4157de87d5692387753db9208",
       "test_a_new_file_holds_the_same_bytes_and_is_never_overwritten": "0c6cec1ea3126377ddbf0637fc8a5ef1f4dae74abafd7354f1add5e92f343c8d",
       "test_a_file_that_appears_during_the_export_is_not_overwritten": "4b4b5f3bdc3376b93e9b19f5b8e64e574d4dbf2e7e422e3f43880d3d860b6168",
       "test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_is_opened": "d31868f83d9a7c7094436b52133a94d7a8251d38cbf869a426a52fac94359270",
@@ -8133,13 +8133,14 @@
       "test_the_docstring_names_every_refusal_with_its_exit_code": "d462147d4ccc29e56624e26ae8799e832611b9e06ddef1c2e70b7c0336591f91",
       "test_an_item_id_is_checked_by_its_form_only_and_the_docstring_says_so": "f0a33d368a7921095dd94c1ab52a1ff46d540fc90a9f51762c53720c6eb43e9e",
       "child": "0dbf2349acfe3d34a4e3f3ac4fc8059aa323f24c01cb6a95eb4aaba9e9fbc410",
-      "test_a_settings_file_of_the_working_folder_names_no_database": "3aa0e5a27962fba6c286e4dd5db19eeac4bd85c53d1712eb85f5d6bbb0c6b5e2",
-      "test_the_api_s_log_redaction_is_on_before_the_database_is_used": "6215ceaf68bbf50dfb0ec4ad262130d6a5d5bc155170a3e7e624ba741fb1b98d",
+      "test_a_settings_file_of_the_working_folder_names_no_database": "74265730ff94714603ba09616caa832a4ce2ff0b4b4826fdb1f2b3175d5e27ca",
+      "test_the_api_s_log_redaction_is_on_before_the_database_is_used": "9fa3789de88443b9daff107454dc7389a665b8f8c6cd246e2bdc9a781c078504",
       "test_a_closed_standard_output_is_one_refusal": "a2c9cefc3de4f51137286bafb5ec5a18586949d694fa48ac39b58196c11613b6",
       "test_a_closed_standard_error_sends_no_message_to_standard_output": "4e4b756c834bf80f35ca2c51ff1564a6db2ecd6543c3614caeb8af4c3b677d47",
       "test_a_part_that_a_broken_standard_output_keeps_is_named_in_the_docstrings": "1f4ab9734d145b4fa963a7fcdeef30ff543ed61b8b6fee7b526a764e725d9e4f",
       "test_a_stored_time_of_any_zone_is_written_in_utc": "2d0f2bb6820fe12dd3833bb7a1f26444ddc043b31a4ab65e83825c84f571c9a7",
-      "test_the_new_file_is_for_its_owner_and_an_existing_one_stops_before_the_database": "6d6897fdcfe59a860f129baeda75af95581910ca7bd4ecadc95afa2fbd5622de"
+      "test_the_new_file_is_for_its_owner_and_an_existing_one_stops_before_the_database": "6d6897fdcfe59a860f129baeda75af95581910ca7bd4ecadc95afa2fbd5622de",
+      "replaced": "e0c05f93e25222d7e0cc681ed98953879e9192aee91cf4e01ee6ad0b5ad83f5d"
     }
   },
   "removed_on_main": [],
