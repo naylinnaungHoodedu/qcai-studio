@@ -1257,3 +1257,48 @@ def test_drill_requires_the_serving_schema_and_known_production_history(environm
     assert ("restore_drill" in answer.failed_conditions) is bool(expected), answer.problems
     if expected:
         assert expected in answer.problems
+
+
+def test_each_packet_key_has_its_own_refusal():
+    data, scope = _pair()
+    for key in data:
+        partial = data.copy()
+        del partial[key]
+        answer = _admit(partial, scope)
+        assert "refused: packet: missing " + key in answer.problems, key
+        assert answer.decision == "refused" and answer.record is None
+
+
+@pytest.mark.parametrize("suffix", ["", "-pa", "-t1", "-t123456", "-r012abc", None])
+def test_matching_incumbent_urls_still_need_a_build_tag(suffix):
+    data, scope = _pair()
+    row = data["live"]["service_export"]["status"]["traffic"][1]
+    new_tag = "previous" if suffix is None else "c-" + OLD[1][:12] + suffix
+    row["url"] = row["url"].replace(row["tag"], new_tag)
+    row["tag"] = new_tag
+    data["incumbent_ready"]["url"] = row["url"] + "/ready"
+    result = _admit(data, scope)
+    if suffix is None:
+        assert "refused: incumbent has no tag" in result.problems and result.record is None
+    else:
+        assert result.decision == "admitted", result.problems
+
+
+@pytest.mark.parametrize("field", ["ranking_rows", "x5_closures"])
+def test_filled_chart_evidence_conflicts_with_disabled_ranking(field):
+    data, scope = _pair()
+    assert data["ready"]["body"]["ranking_mode"] == "off"
+    data[field] = [{"kind": "outcome"}]
+    result = _admit(data, scope)
+    assert f"refused: {field}: inconsistent chart evidence" in result.problems
+    assert result.decision == "refused" and "no_open_stop" in result.failed_conditions
+
+
+@pytest.mark.parametrize("flag", ["false", "true", 1, True])
+def test_the_exit_requires_the_boolean_true(flag):
+    from types import SimpleNamespace
+    from app.services.rollout import admission
+
+    package = SimpleNamespace(raw={"flag_policy": {"phase12_exit_passed": flag}})
+    answer = admission.shadow("production", package)
+    assert (answer.decision == "admitted") is (flag is True)

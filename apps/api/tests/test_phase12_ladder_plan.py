@@ -466,3 +466,77 @@ def test_damaged_incumbent_keeps_the_confirmed_stop_in_the_cli(stage, damage, mo
     assert "refused: deployment history inconsistent" in result["problems"]
     assert "refused: stop: privacy_incident" in result["problems"]
     assert "refused: OD-3" in result["problems"]
+
+
+def test_shipped_scanner_set_is_empty():
+    assert cli.ACCEPTED_SCANNERS == frozenset()
+
+
+@pytest.mark.parametrize("service", [d.API, d.WEB])
+@pytest.mark.parametrize("option,bad", [
+    ("--candidate-commit", "a"*39), ("--candidate-commit", "HEAD --execute"),
+    ("--candidate-commit", "a"*40+"\n"), ("--candidate-digest", "a"*64),
+    ("--candidate-digest", "sha256:"+"a"*64+"\n"),
+])
+def test_shadow_rejects_invalid_arguments_before_building_a_command(service, option, bad, monkeypatch, capsys):
+    args = _args(_shadow(service), "shadow")
+    args[args.index(option)+1] = bad
+    code, result = _command(monkeypatch, capsys, args, None)
+    assert code == 2 and result["plan"] == []
+
+
+def test_admission_refuses_a_secret_like_name_before_reading_any_manifest(tmp_path, monkeypatch, capsys):
+    data, scope = gates._pair()
+    path = tmp_path / ".env.synthetic.json"  # A name only. No file is created.
+    monkeypatch.setattr(cli, "_manifest", lambda _: pytest.fail("unexpected manifest read"))
+    code, result = _command(monkeypatch, capsys, _args(scope, "canary", path), data, manifest=path)
+    assert code == 2 and result["problems"] == ["refused: arguments: public manifest required"]
+
+
+@pytest.mark.parametrize("option,value", [
+    ("--candidate-fingerprint", "a"*63), ("--incumbent-fingerprint", "g"*64),
+    ("--until", d.utc(d.NOW+timedelta(seconds=1))), ("--cohort-setting", "off"),
+    ("--candidate-head", "one"), ("--incumbent-manifest", "public.json"),
+])
+def test_admission_rejects_misplaced_or_malformed_options(option, value, monkeypatch, capsys):
+    service = d.WEB if option in ("--candidate-head", "--incumbent-manifest") else d.API
+    stage = "production" if option == "--until" else "internal"
+    data, scope = gates._pair(stage, service=service)
+    args = _args(scope, stage)
+    if option in args:
+        args[args.index(option)+1] = value
+    else:
+        args.extend([option, value])
+    code, result = _command(monkeypatch, capsys, args, data)
+    assert code == 2 and result["plan"] == []
+
+
+def test_production_command_discloses_the_outside_reporting_gap(monkeypatch, capsys):
+    data, scope = gates._tail_case()
+    code, result = _command(monkeypatch, capsys, _args(scope, "production"), data)
+    assert code == 0 and result["causes"] == ["checks_passed"]
+    assert "warning: outside service levels after --until await the next report" in result["warnings"]
+
+
+def test_shadow_process_with_no_stdout_at_start_cannot_succeed(tmp_path):
+    import os
+    import subprocess
+    from scripts.phase12_harness_db import in_memory_child_environment
+
+    # Start the interpreter with fd 1 closed on POSIX. Windows cannot exec with an
+    # absent standard handle, so reproduce CPython's missing stream before run_path.
+    child = (
+        "import os, runpy, sys\n"
+        "os.close(1)\n"
+        "if os.name == 'nt':\n"
+        "    sys.stdout = sys.__stdout__ = None\n"
+        "    sys.argv = sys.argv[1:]\n"
+        "    runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        "else:\n"
+        "    os.execv(sys.executable, [sys.executable, '-I', '-B', *sys.argv[1:]])\n"
+    )
+    args = [sys.executable, "-I", "-B", "-c", child, str(ROOT / "scripts" / "rollout_plan.py"),
+            *_args(_shadow(), "shadow")]
+    proc = subprocess.run(args, cwd=tmp_path, env=in_memory_child_environment(os.environ),
+                          capture_output=True, input=b"", timeout=60)
+    assert proc.returncode == 5 and proc.stdout == proc.stderr == b""

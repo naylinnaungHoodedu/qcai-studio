@@ -332,6 +332,9 @@ def main(argv=None):
         code, line = 2, json.dumps(_refusal(str(exc)))
     except Exception:
         code, line = 5, json.dumps(_refusal("refused: input unreadable or oversized; for size retry with export as a gap"))
+    # With descriptor 1 closed at interpreter startup, print silently does nothing.
+    if sys.stdout is None:
+        return 5
     try:
         print(line, flush=True)
     except (OSError, ValueError):
