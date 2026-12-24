@@ -9,13 +9,18 @@ writing; it always ends with a rollback:
               a SELECT, so two reads could see two states.
 Another database is refused. connect_as_the_api uses the API's own engine (app.core.db: the Cloud SQL Python connector
 when CLOUD_SQL_CONNECTION_NAME is set), and only when this process names DATABASE_URL and ENVIRONMENT itself: neither
-has a default here. A SQLite file that does not exist is refused, because opening it would create it.
+has a default here. Every setting comes from the process environment: the settings file that the application also reads
+from the working folder is not read, because it could name another Cloud SQL instance or another build. A SQLite file
+that does not exist is refused, because opening it would create it.
 
 The output. The object is built in a temporary file that the system deletes, and only a complete object is copied to
-standard output or to a new file. So a refusal prints nothing on standard output, and memory does not grow with the
-number of rows. An existing file is never opened for writing.
+standard output or to a new file, and memory does not grow with the number of rows. So a refusal prints nothing on
+standard output, except output_failed: a write that breaks half-way can leave a part of the object there. An existing file
+is never opened for writing.
 
-Refusals. One line on standard error: `refused: <code>: <fixed text>`. No stored value, path or exception text is in it.
+Refusals. The last line on standard error: `refused: <code>: <fixed text>`. No stored value, path or exception text is in
+it. With settings_refused the application's own masked line, `Start-up refused: <reason>`, can come before it. When
+standard error is closed, nothing is printed; the exit code stays.
 """
 
 from __future__ import annotations
@@ -80,6 +85,9 @@ class _Once(argparse.Action):
 
 
 def base_parser(description: str | None) -> argparse.ArgumentParser:
+    if sys.stderr is None:
+        # A closed standard error: print() and argparse would then write their messages to standard output.
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     parser.add_argument("--environment", action=_Once, required=True, choices=ENVIRONMENTS, help="the environment of the database")
     parser.add_argument("--output", action=_Once, type=Path, default=None, help="a new file outside any Git checkout (default: standard output)")
@@ -98,8 +106,10 @@ def connect_as_the_api(environment: str) -> Any:
     if not os.environ.get("DATABASE_URL") or not os.environ.get("ENVIRONMENT"):
         raise Refused("database_not_named")
     try:
-        from app.core.config import get_settings
+        from app.core.config import Settings, get_settings
 
+        # The process environment alone names the database and the build, never a settings file of the working folder.
+        Settings.model_config["env_file"] = None
         named = get_settings().environment.lower()
     except Exception as exc:  # noqa: BLE001 - its text can hold a setting's value
         raise Refused("settings_refused") from exc

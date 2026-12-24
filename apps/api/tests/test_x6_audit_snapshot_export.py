@@ -9,12 +9,16 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import io
 import json
+from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, insert, text, update
+from sqlalchemy import create_engine, delete, event, insert, select, text, update
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
 from app.core.config_package import get_config_package
+from app.core.db import Base, engine as suite_engine
+from app.core.schema_upgrades import run_schema_upgrades
 from app.db_models import (QAInteraction, ResponseLedgerHead, ResponseLedgerRecord, TutorThread, TutorTurn, V3Claim, V3Draw, V3Event,
                            V3GoldLabelRecord, V3QueueItem, V3Scan)
 from app.services.erasure import erase_user
@@ -33,6 +37,7 @@ KEYS = {A: "p-" + "a" * 32, B: "p-" + "b" * 32}
 LEARNER = "synthetic-marker-learner"
 MARKERS = ("marker", "turn-", "shadow-", "thread", "SUPPORTED", "claim-", "span-", "key-0000")
 NOW = datetime(2027, 4, 2, 8, 0, 0, 700000, tzinfo=UTC)
+RUNBOOK = Path(__file__).resolve().parents[3] / "infra" / "cloudrun" / "deployment.md"
 
 # The key set of every object of the annex's SNAPSHOT.
 TOP = ("report", "format_version", "environment", "quarter", "exported_utc", "ledger", "ledger_check", "draw", "classes", "non_auditable",
@@ -122,10 +127,9 @@ def database():
         yield factory, engine
 
 
-@pytest.fixture
-def quarter(database):
-    """Ten records over both borders of 2027-Q1: every class, an X5 window over 7 and 8, one closed and one open review."""
-    factory, engine = database
+def fill_quarter(factory) -> str:
+    """Ten records over both borders of 2027-Q1: every class, an X5 window over 7 and 8, one closed and one open review.
+    Returns the head hash."""
     values = {2: entry(X6[0]), 9: entry(X6[1], "abstain")}
     append(factory, "2026-12-31T23:59:58.900000", entry(NONE[0], "abstain"))
     append(factory, "2027-01-01T00:00:00", values[2])
@@ -145,8 +149,13 @@ def quarter(database):
     review(factory, 2, B, values[2], "2027-04-01T10:00:00", "key-0000b")
     review(factory, 9, B, values[9], "2027-04-01T11:00:00", "key-0000c")
     with factory() as db:
-        head = db.scalar(text("SELECT record_hash FROM response_ledger WHERE seq = 10"))
-    return factory, engine, head
+        return db.scalar(text("SELECT record_hash FROM response_ledger WHERE seq = 10"))
+
+
+@pytest.fixture
+def quarter(database):
+    factory, engine = database
+    return factory, engine, fill_quarter(factory)
 
 
 def test_the_snapshot_holds_every_value_of_the_quarter(quarter, key_file, capsys):
@@ -280,6 +289,34 @@ def test_an_empty_ledger_is_refused_and_one_record_is_enough(database, capsys):
     assert export(engine)[0] == 0
 
 
+@pytest.mark.parametrize("damage", ["DELETE FROM response_ledger_head", "UPDATE response_ledger_head SET seq = 0", "DELETE FROM response_ledger"])
+def test_a_ledger_whose_head_and_records_disagree_is_not_called_empty(database, capsys, damage):
+    """The check then reaches no record, and says why; only a check without a problem means an unused ledger."""
+    factory, engine = database
+    append(factory, "2027-01-02T00:00:00", entry(NONE[0]))
+    append(factory, "2027-01-03T00:00:00", entry(NONE[1]))
+    assert export(engine)[0] == 0
+    with factory() as db:
+        for table in ("response_ledger", "response_ledger_head"):
+            _unguard(db, table)
+        assert db.execute(text(damage)).rowcount
+        db.commit()
+    capsys.readouterr()
+    assert export(engine) == (1, b"")
+    assert capsys.readouterr().err == f"refused: ledger_not_walkable: {command.REFUSALS['ledger_not_walkable'][1]}\n"
+
+
+def test_a_head_hash_that_is_no_hash_is_refused(quarter, key_file, capsys):
+    factory, engine, _ = quarter
+    with factory() as db:
+        _unguard(db, "response_ledger")
+        db.execute(text("UPDATE response_ledger SET record_hash = 'marker' WHERE seq = 10"))
+        db.commit()
+    assert export(engine, "--reviewers", key_file) == (1, b"")
+    said = capsys.readouterr().err
+    assert said.startswith("refused: stored_value_refused: ") and "marker" not in said
+
+
 def test_a_broken_chain_is_exported_as_broken(quarter, key_file):
     factory, engine, _ = quarter
     with factory() as db:
@@ -297,6 +334,71 @@ def test_an_open_review_whose_span_left_the_build_is_not_reviewable(database):
     append(factory, "2027-01-03T00:00:00", entry(X6[1]))
     scan(factory)
     assert json.loads(export(engine)[1])["reviews"] == [{"seq": 1, "state": "not_reviewable", "rounds": []}, {"seq": 2, "state": "open", "rounds": []}]
+
+
+def governed(enforced: bool, environment: str = "production") -> Settings:
+    return Settings(_env_file=None, environment=environment, enforce_corpus_governance=enforced, config_package_path=None)
+
+
+def test_an_open_review_that_no_reviewer_can_take_is_not_reviewable(database):
+    """Three more reasons beside a span that left the build: the authored text of the build, which is not quoted, a
+    record that cannot be read, and, in the next test, the governance setting."""
+    from app.services.store import get_course_store
+
+    factory, engine = database
+    authored = next(record for record in get_course_store().span_registry.records if record.item_kind == "authored")
+    append(factory, "2027-01-02T00:00:00", make_entry(X6[0], decision="answer", text=authored.text[:200], span_id=authored.span_id))
+    append(factory, "2027-01-03T00:00:00", entry(X6[1]))
+    scan(factory)
+    states = [row["state"] for row in json.loads(export(engine)[1])["reviews"]]
+    assert states == ["not_reviewable", "open"]
+    with factory() as db:
+        _unguard(db, "response_ledger")
+        db.execute(update(ResponseLedgerRecord).where(ResponseLedgerRecord.seq == 2).values(entry='{"x":1}'))
+        db.commit()
+    assert [row["state"] for row in json.loads(export(engine)[1])["reviews"]] == ["not_reviewable", "not_reviewable"]
+
+
+def test_the_governance_setting_decides_an_open_review_and_is_needed_outside_development(database, monkeypatch, capsys):
+    factory, engine = database
+    append(factory, "2027-01-02T00:00:00", entry(X6[0]))
+    scan(factory)
+    seen = {}
+    for environment, enforced in (("development", False), ("development", True), ("production", True)):
+        monkeypatch.setattr("app.core.config.get_settings", lambda: governed(enforced, environment))
+        code, out = export(engine, environment=environment)
+        seen[environment, enforced] = (code, json.loads(out)["reviews"][0]["state"])
+    assert seen == {("development", False): (0, "open"), ("development", True): (0, "not_reviewable"), ("production", True): (0, "not_reviewable")}
+    assert capsys.readouterr().err == ""
+    for environment in ("staging", "preview", "production"):
+        monkeypatch.setattr("app.core.config.get_settings", lambda: governed(False, environment))
+        assert export(engine, environment=environment) == (2, b"")
+        assert capsys.readouterr().err == f"refused: governance_off: {command.REFUSALS['governance_off'][1]}\n"
+
+
+def test_a_running_lease_is_no_finished_round(database):
+    factory, engine = database
+    append(factory, "2027-01-02T00:00:00", entry(X6[0]))
+    scan(factory)
+    with factory() as db:
+        queue.claim_item(db, item_of(db, 1), user_id=A, now=utc("2027-04-01T09:00:00"), package=PACKAGE)
+        db.commit()
+        assert db.execute(select(V3Claim.adjudicated_at)).all() == [(None,)]
+    code, out = export(engine)
+    assert code == 0 and json.loads(out)["reviews"] == [{"seq": 1, "state": "open", "rounds": []}]
+
+
+def test_a_claim_item_of_the_same_record_is_not_its_response_item(quarter, key_file):
+    """Record 9 has an open response item with one round. Two closed claim items stand before and after it in every order."""
+    factory, engine, _ = quarter
+    before = export(engine, "--reviewers", key_file)
+    with factory() as db:
+        row = dict(db.execute(select(V3QueueItem.__table__).where(V3QueueItem.item_id == item_of(db, 9))).mappings().one())
+        assert row["closed_at"] is None
+        for number, name in enumerate(("0" * len(row["item_id"]), "z" * len(row["item_id"]))):
+            db.execute(insert(V3QueueItem.__table__).values(**{**row, "item_id": name, "claim_key": f"claim-{number}", "subject": "claim", "closed_at": NOW}))
+        db.commit()
+    assert before[0] == 0 and export(engine, "--reviewers", key_file) == before
 
 
 def test_an_erased_reviewer_is_a_named_gap(quarter, key_file):
@@ -365,6 +467,7 @@ def _unguard(db, table: str) -> None:
     ("v3_draws", lambda: update(V3Draw).where(V3Draw.ledger_seq == 6).values(package_sha256="0" * 64), "draw_not_known"),
     ("v3_draws", lambda: update(V3Draw).where(V3Draw.ledger_seq == 6).values(rule="another-rule"), "draw_not_known"),
     ("v3_draws", lambda: update(V3Draw).where(V3Draw.ledger_seq == 6).values(drawn="X9"), "stored_value_refused"),
+    ("response_ledger", lambda: update(ResponseLedgerRecord).where(ResponseLedgerRecord.seq == 6).values(decision="marker"), "stored_value_refused"),
     ("v3_queue_items", lambda: delete(V3QueueItem).where(V3QueueItem.ledger_seq == 9), "x6_without_a_review"),
     ("v3_gold_labels", lambda: delete(V3GoldLabelRecord).where(V3GoldLabelRecord.seq == 3), "review_rounds_disagree"),
 ])
@@ -373,6 +476,7 @@ def test_stored_state_that_cannot_be_exported_is_refused(quarter, key_file, caps
     assert export(engine, "--reviewers", key_file)[0] == 0
     with factory() as db:
         _unguard(db, table)
+        db.execute(text("PRAGMA ignore_check_constraints=ON"))
         db.execute(change())
         db.commit()
     capsys.readouterr()
@@ -474,6 +578,51 @@ def test_the_export_leaves_every_table_as_it_was(quarter, key_file):
     before = content()
     assert before["v3_draws"] and before["response_ledger"] and export(engine, "--reviewers", key_file)[0] == 0
     assert content() == before
+
+
+@pytest.mark.skipif(suite_engine.dialect.name != "postgresql", reason="another session time zone and a second writer need PostgreSQL")
+def test_postgresql_gives_the_same_snapshot_in_another_time_zone_and_during_a_commit(quarter, key_file, fresh_database_url, monkeypatch):
+    engine = create_engine(fresh_database_url)
+
+    @event.listens_for(engine, "connect")
+    def far_from_utc(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("SET TIME ZONE 'Pacific/Kiritimati'")
+        cursor.close()
+        connection.commit()
+
+    try:
+        Base.metadata.create_all(engine)
+        run_schema_upgrades(engine)
+        factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+        head = fill_quarter(factory)
+        with engine.connect() as connection:
+            assert connection.scalar(text("SHOW TIME ZONE")) == "Pacific/Kiritimati"
+        expected = json.loads(export(quarter[1], "--reviewers", key_file)[1])
+        expected["ledger_check"]["head_hash"] = head        # each fill makes a shadow record with an id of its own
+        real, written = command.ledger_range, []
+
+        def ledger_range(db, start, end):
+            append(factory, "2027-03-31T12:00:00", entry(NONE[5]))      # after the chain check, before the walk
+            written.append(True)
+            return real(db, start, end)
+
+        monkeypatch.setattr(command, "ledger_range", ledger_range)
+        code, out = export(engine, "--reviewers", key_file)
+        assert code == 0 and written and json.loads(out) == expected
+        monkeypatch.setattr(command, "ledger_range", real)
+        later = json.loads(export(engine, "--reviewers", key_file)[1])
+        assert later["ledger"]["last_seq"] == 11 and later["classes"]["not_scanned"] == 1
+    finally:
+        engine.dispose()
+
+
+def test_the_docstring_and_the_runbook_state_what_decides_an_open_review_and_what_finds_a_row():
+    said, runbook = " ".join(command.__doc__.split()), RUNBOOK.read_text(encoding="utf-8")
+    for part in ("may not be quoted from it, or the ledger record cannot be read", "ENFORCE_CORPUS_GOVERNANCE"):
+        assert part in said and part in runbook, part
+    for part in ("(`governance_off`)", "the delivery time and the ledger number each let a holder of", "does not read the settings file of the working folder"):
+        assert part in runbook, part
 
 
 def test_the_docstring_names_every_refusal_with_its_exit_code():

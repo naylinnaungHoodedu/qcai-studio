@@ -6,6 +6,7 @@ Run from a checkout of the serving commit:
 It prints one JSON object, `qcai-citation-span-export`, that scripts/check_citations_resolvable.py and
 scripts/corpus_refresh.py read. The object holds span ids, corpus item ids and versions, text hashes, positions and
 counts. It never holds a row, turn or account id, a time of a citation, a question, an answer, an excerpt or a title.
+An item id is checked by its form only (lower-case letters, digits and . _ -), so a stored word of that form is copied.
 
   citations         equal citations added together, sorted by place, span, item, version and hash. A claim holds only
                     span ids, so its three other fields are null
@@ -21,7 +22,8 @@ The database is read in one read-only transaction with one snapshot (scripts/rea
 Exit codes: 0 the whole object was written; 1 the database was read and cannot give the export (export_too_large,
 stored_value_refused); 2 wrong arguments, or nothing could be judged (database_not_named, other_environment,
 settings_refused, database_not_found, database_not_read_only, database_failed, output_exists, output_not_allowed,
-output_failed, failed). A refusal prints its code on standard error and nothing on standard output.
+output_failed, failed). A refusal prints its code on standard error and nothing on standard output, except
+output_failed, which can leave a part of the object there: use the exit code or --output.
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ from scripts.read_only_export import Refused, Rows, seconds  # noqa: E402
 REPORT, FORMAT_VERSION = "qcai-citation-span-export", 1
 PLACES = ("qa_interactions.citations", "tutor_turns.citations", "tutor_turns.claims")
 REFUSALS = dict(shared.COMMON_REFUSALS)
-# A stored value is copied only when it has the form of its field, so no other text can leave through it.
+# A stored value is copied only when it has the form of its field, so no text with a space or a capital letter leaves.
 SPAN_ID = re.compile(r"span-[0-9a-f]{64}")
 ITEM_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,254}")
 ITEM_VERSION = re.compile(r"sha256:[0-9a-f]{16}")

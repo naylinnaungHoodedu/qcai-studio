@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import argparse
 import ast
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import types
 
 import pytest
@@ -167,7 +169,8 @@ def test_an_empty_database_gives_an_empty_export(database):
     ([cited(S1)], (1, 0, 0)), ([], (0, 0, 0)), (None, (0, 0, 0)), ([OLD], (0, 1, 0)), ([cited(S1, citation_schema=1)], (0, 1, 0)),
     ([cited(S1, citation_schema=True)], (0, 1, 0)), ([cited(S1, resolution=None)], (0, 1, 0)), ({"marker": 1}, (0, 0, 1)), ("marker", (0, 0, 1)),
     (["marker", 7, None, {"marker": "marker"}], (0, 0, 4)), ([cited("marker", chunk_id="marker")], (0, 0, 1)), ([cited(S1, item_id="Marker text")], (0, 0, 1)),
-    ([cited(S1, item_version=None)], (0, 0, 1)), ([cited(S1, content_hash=HASH + "\n")], (0, 0, 1)), ([cited(None, chunk_id=S1)], (1, 0, 0))])
+    ([cited(S1, item_version=None)], (0, 0, 1)), ([cited(S1, content_hash=HASH + "\n")], (0, 0, 1)), ([cited(None, chunk_id=S1)], (1, 0, 0)),
+    ([{"resolution": "legacy_unresolved", "legacy_span_id": V1}], (0, 1, 0))])
 def test_each_stored_value_is_a_citation_a_legacy_citation_or_unreadable(database, value, counts):
     factory, engine = database
     with factory() as db:
@@ -178,6 +181,16 @@ def test_each_stored_value_is_a_citation_a_legacy_citation_or_unreadable(databas
     missed = exported["not_checked"][PLACES[0]]
     assert code == 0 and b"arker" not in out
     assert (sum(row["count"] for row in exported["citations"]), missed["legacy_unresolved"], missed["unreadable"]) == counts
+
+
+def test_an_item_id_is_checked_by_its_form_only_and_the_docstring_says_so(database):
+    """An id that the corpus no longer holds must reach the reader, which reports it; so it is not left out here."""
+    factory, engine = database
+    with factory() as db:
+        add_answer(db, [cited(S1, item_id="no-item.of_the-corpus")])
+        db.commit()
+    assert json.loads(export(engine)[1])["citations"][0]["item_id"] == "no-item.of_the-corpus"
+    assert "An item id is checked by its form only" in command.__doc__
 
 
 @pytest.mark.parametrize("stored", ["{marker", "[" * 100_000, ""], ids=["broken", "deep", "absent"])
@@ -194,6 +207,7 @@ def test_a_stored_text_that_is_no_json_is_counted_and_not_a_failure(filled, stor
 @pytest.mark.parametrize("citations,claims,counts", [
     ([cited(S1)], [claim(S1), claim()], (1, 0, 0)), ([OLD], [claim(V1)], (0, 1, 0)), ([cited(S1), {**OLD, "chunk_id": S1}], [claim(S1)], (1, 0, 0)),
     ([cited(S1, resolution="legacy_unresolved", legacy_chunk_id=V1)], [claim(V1)], (0, 1, 0)), ([], [claim(S2)], (1, 0, 0)),
+    ([cited(S1, resolution="legacy_unresolved", legacy_span_id=V1)], [claim(V1)], (0, 1, 0)),
     ([cited(S1)], [claim("marker", 7), {"text": "marker"}, "marker"], (0, 0, 4))])
 def test_a_claim_is_read_against_the_citations_of_its_own_turn(database, citations, claims, counts):
     factory, engine = database
@@ -394,6 +408,9 @@ def test_an_unexpected_error_prints_no_text_of_its_own(database, monkeypatch, ca
 
 
 def test_the_database_is_named_by_the_process_and_agrees_with_the_option(filled, monkeypatch, capsys):
+    from app.core.config import Settings
+
+    monkeypatch.setitem(Settings.model_config, "env_file", "marker")      # put back after the test: the command changes it
     monkeypatch.setattr("app.core.db.engine", filled[1])
     monkeypatch.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="Production"))
 
@@ -420,7 +437,107 @@ def test_the_database_is_named_by_the_process_and_agrees_with_the_option(filled,
     assert run("production") == (2, "settings_refused", False)
 
 
+def child(*command_line: str, settings: dict[str, str], **options) -> subprocess.Popen:
+    """A process of its own whose environment names nothing but `settings` of what the exports read."""
+    environment = {name: value for name, value in os.environ.items() if name not in ("CLOUD_SQL_CONNECTION_NAME", "DATABASE_URL", "ENVIRONMENT")}
+    return subprocess.Popen([sys.executable, "-B", *command_line], env={**environment, **settings}, stderr=subprocess.PIPE, text=True, **options)
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_settings_file_of_the_working_folder_names_no_database(tmp_path, named):
+    """The file stands under another name for the one that the application reads. No connection is opened."""
+    (tmp_path / "settings.txt").write_text("CLOUD_SQL_CONNECTION_NAME=marker:region:other\nCONFIG_PACKAGE_PATH=marker.json\n", encoding="utf-8")
+    code = (f"import sys; sys.path[:0] = [{str(REPO_ROOT)!r}, {str(REPO_ROOT / 'apps' / 'api')!r}]\n"
+            "from app.core.config import Settings\n"
+            "Settings.model_config['env_file'] = 'settings.txt'\n"
+            "assert Settings().cloud_sql_connection_name\n"
+            "from scripts.read_only_export import connect_as_the_api\n"
+            "engine = connect_as_the_api('development')\n"
+            "from app.core.db import cloud_sql_connector, settings\n"
+            "print(engine.url.host, cloud_sql_connector is None, settings.cloud_sql_connection_name, settings.config_package_path)")
+    settings = {"DATABASE_URL": "postgresql+pg8000://u:p@named.invalid/db", "ENVIRONMENT": "development"}
+    if named:
+        settings["CLOUD_SQL_CONNECTION_NAME"] = "own:region:instance"
+    process = child("-c", code, settings=settings, cwd=tmp_path, stdout=subprocess.PIPE)
+    out, err = process.communicate(timeout=120)
+    assert process.returncode == 0, err
+    assert out.split() == (["None", "False", "own:region:instance", "None"] if named else ["named.invalid", "True", "None", "None"])
+
+
+def test_the_api_s_log_redaction_is_on_before_the_database_is_used(filled, monkeypatch):
+    from app.core.config import Settings
+
+    calls = []
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    monkeypatch.setattr("app.core.db.engine", filled[1])
+    monkeypatch.setattr("app.core.config.get_settings", lambda: types.SimpleNamespace(environment="development"))
+    monkeypatch.setattr("app.core.log_redaction.install_log_redaction", lambda: calls.append("on"))
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///marker.db")
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    assert shared.connect_as_the_api("development") is filled[1] and calls == ["on"]
+
+
 # ----------------------------------------------------------------------------------------------------------- the output
+
+
+def test_a_closed_standard_output_is_one_refusal(file_engine, tmp_path):
+    """The reader of the pipe has gone. The interpreter's own flush at exit must not add an error or change the code."""
+    process = child(str(FILES[2]), "--environment", "development", cwd=tmp_path, stdout=subprocess.PIPE,
+                    settings={"DATABASE_URL": str(file_engine.url), "ENVIRONMENT": "development"})
+    process.stdout.close()
+    err = process.stderr.read()
+    process.stderr.close()
+    assert (process.wait(timeout=120), err) == (2, f"refused: output_failed: {command.REFUSALS['output_failed'][1]}\n")
+
+
+@pytest.mark.parametrize("arguments,wrong", [(["--environment", "development"], False), (["--environment", "marker"], True)])
+def test_a_closed_standard_error_sends_no_message_to_standard_output(capsys, monkeypatch, arguments, wrong):
+    monkeypatch.setattr(sys, "stderr", None)
+    if wrong:
+        with pytest.raises(SystemExit) as stopped:
+            command.main(arguments, engine=object())
+        code = stopped.value.code
+    else:
+        code = command.main(arguments, engine=types.SimpleNamespace(dialect=types.SimpleNamespace(name="mysql")))
+    sys.stderr.close()
+    assert code == 2 and capsys.readouterr().out == ""
+
+
+def test_a_part_that_a_broken_standard_output_keeps_is_named_in_the_docstrings(filled, monkeypatch, capsys):
+    class Half(io.BytesIO):
+        def write(self, data):
+            if self.tell():
+                raise OSError("marker")
+            return super().write(data)
+
+    monkeypatch.setattr(shared, "SPOOL_BYTES", 64)
+    out = Half()
+    assert command.main(["--environment", "development"], engine=filled[1], stdout=out) == 2
+    assert len(out.getvalue()) == 64 and capsys.readouterr().err.startswith("refused: output_failed: ")
+    for module in (command, audit, shared):
+        said = " ".join(module.__doc__.split())
+        assert "nothing on standard output, except output_failed" in said, module.__name__
+    assert "`Start-up refused: <reason>`" in shared.__doc__
+
+
+def test_a_stored_time_of_any_zone_is_written_in_utc():
+    east = timezone(timedelta(hours=14))
+    assert shared.seconds(datetime(2027, 1, 1, 13, 59, 59, 999999, tzinfo=east)) == "2026-12-31T23:59:59Z"
+    assert shared.seconds(datetime(2027, 1, 1)) == "2027-01-01T00:00:00Z"
+
+
+def test_the_new_file_is_for_its_owner_and_an_existing_one_stops_before_the_database(filled, tmp_path, monkeypatch, capsys):
+    path, real, modes = tmp_path / "export.json", os.open, []
+
+    def opened(name, flags, mode=0o777, **options):
+        if Path(name) == path:
+            modes.append(mode)
+        return real(name, flags, mode, **options)
+
+    monkeypatch.setattr(os, "open", opened)
+    assert export(filled[1], "--output", str(path)) == (0, b"") and modes == [0o600]
+    assert export(object(), "--output", str(path)) == (2, b"") and modes == [0o600]
+    assert capsys.readouterr().err.startswith("refused: output_exists: ")
 
 
 def test_a_new_file_holds_the_same_bytes_and_is_never_overwritten(filled, tmp_path, capsys):

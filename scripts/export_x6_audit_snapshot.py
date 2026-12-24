@@ -12,24 +12,31 @@ The quarter starts at its first second, included, and ends at the first second o
 time decides, row by row, because at a border the number order is not the time order.
   ledger         the lowest and highest number of the quarter and the times of the two neighbours outside; null without a
                  neighbour; the gap no_records for a quarter without a record
-  ledger_check   the chain check of the same snapshot (services/ledger.py); a broken chain is exported as `broken`
+  ledger_check   the chain check of the same snapshot (services/ledger.py); a broken chain is exported as `broken`, but
+                 refused (ledger_not_walkable) when the check finds problems and reaches no record at all
   draw           rule, packages and counts from v3_draws alone, by time; the gap never_scanned without a V3 scan. A
                  quarter without a draw row names the one rule that this checkout knows
   classes        each number from first to last in exactly one class
   non_auditable  the five classes of services/v3/metrics.py, for turns and answers created in the quarter
   deliveries     each considered delivery, in number order; u is computed with the seed of the package that drew it
-  reviews        each X6 delivery's response item: closed, open, or not_reviewable (open, and a cited span has left the
-                 build of this checkout), with its finished rounds. A round whose reviewer was erased has the gap erased
+  reviews        each X6 delivery's response item with its finished rounds: closed, open, or not_reviewable (open, and
+                 services/v3/queue.py lets no reviewer take it: a cited span is not in the build of this checkout or may
+                 not be quoted from it, or the ledger record cannot be read). A round whose reviewer was erased has the
+                 gap erased
+What may be quoted depends on ENFORCE_CORPUS_GOVERNANCE and the corpus settings, so give this process the values of the
+serving revision. Outside development a run without governance is refused.
 
 --reviewers names the owner's private list of person keys. It is needed as soon as one round has a reviewer:
   {"report":"qcai-x6-reviewer-keys","format_version":1,"reviewers":[{"account":"<account id>","person":"p-<32 hex>"}]}
 
 The database is read in one read-only transaction with one snapshot (scripts/read_only_export.py).
 Exit codes: 0 the whole object was written; 1 the database was read and cannot give the snapshot (export_too_large,
-stored_value_refused, quarter_not_over, ledger_empty, draw_not_known, x6_without_a_review, reviewer_without_a_key,
-review_rounds_disagree); 2 wrong arguments, or nothing could be judged (reviewers_unreadable, database_not_named,
-other_environment, settings_refused, database_not_found, database_not_read_only, database_failed, output_exists,
-output_not_allowed, output_failed, failed). A refusal prints its code on standard error and nothing on standard output.
+stored_value_refused, quarter_not_over, ledger_empty, ledger_not_walkable, draw_not_known, x6_without_a_review,
+reviewer_without_a_key, review_rounds_disagree); 2 wrong arguments, or nothing could be judged (governance_off,
+reviewers_unreadable, database_not_named, other_environment, settings_refused, database_not_found,
+database_not_read_only, database_failed, output_exists, output_not_allowed, output_failed, failed). A refusal prints its
+code on standard error and nothing on standard output, except output_failed, which can leave a part of the object there:
+use the exit code or --output.
 """
 
 from __future__ import annotations
@@ -63,10 +70,12 @@ REFUSALS = {
     **shared.COMMON_REFUSALS,
     "quarter_not_over": (EXIT_REFUSED, "the quarter has not ended"),
     "ledger_empty": (EXIT_REFUSED, "the response ledger holds no record, so there is no chain to check"),
+    "ledger_not_walkable": (EXIT_REFUSED, "the ledger's head and its records do not agree, and the chain check reaches no record"),
     "draw_not_known": (EXIT_REFUSED, "a draw names a rule or a package that this checkout does not have"),
     "x6_without_a_review": (EXIT_REFUSED, "an X6 delivery has no review item"),
     "reviewer_without_a_key": (EXIT_REFUSED, "a reviewer of the quarter is not in the --reviewers file"),
     "review_rounds_disagree": (EXIT_REFUSED, "the finished rounds of a review and its stored labels do not agree"),
+    "governance_off": (EXIT_USAGE, "ENFORCE_CORPUS_GOVERNANCE is off outside development, so the open reviews cannot be judged"),
     "reviewers_unreadable": (EXIT_USAGE, "the --reviewers file is not a readable list of accounts and person keys outside any Git checkout"),
 }
 
@@ -157,7 +166,7 @@ def check_part(db: Any) -> dict:
 
     check = verify_response_ledger(db)
     if check.count == 0:
-        raise Refused("ledger_empty")
+        raise Refused("ledger_empty" if check.ok else "ledger_not_walkable")
     if not HASH.fullmatch(check.head_hash):
         raise Refused("stored_value_refused")
     return {"status": "ok" if check.ok else "broken", "records": check.count, "first_seq": check.first_seq, "last_seq": check.last_seq,
@@ -278,7 +287,8 @@ def walk(db: Any, span: tuple[int, int] | None, start: datetime, end: datetime, 
 
 
 def _can_be_reviewed(db: Any, item: Any) -> bool:
-    """Whether a reviewer could still take this open item: queue.reviewable against the build of this checkout."""
+    """Whether a reviewer could still take this open item: queue.reviewable against the build of this checkout, under the
+    governance setting of this process."""
     from app.core.config import get_settings
     from app.core.corpus_governance import get_corpus_registry
     from app.services.store import get_course_store
@@ -322,6 +332,10 @@ def review_rows(db: Any, seqs: list[int], keys: dict[str, str]) -> Iterator[dict
 
 
 def build(db: Any, target: IO[bytes], *, environment: str, quarter: str, keys: dict[str, str]) -> None:
+    from app.core.config import get_settings
+
+    if environment != "development" and not get_settings().enforce_corpus_governance:
+        raise Refused("governance_off")
     now = shared.clock()
     start, end = borders(quarter)
     shipped = shipped_draws()
