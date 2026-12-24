@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts"
-ENTRY_POINTS = ("check_schema_window.py", "post_release_smoke.py", "rollout_guard.py", "rollout_plan.py", "rollout_stage.py")
+ENTRY_POINTS = ("check_schema_window.py", "export_request_counts.py", "post_release_smoke.py", "rollout_guard.py", "rollout_plan.py", "rollout_stage.py")
 MEMORY = "sqlite:///:memory:"
 
 
@@ -76,6 +76,7 @@ def _probe_cli(tmp_path, entry, database, test_database, expected):
     env.update(TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path))
     args = {
         "check_schema_window.py": ["fingerprint"],
+        "export_request_counts.py": ["--help"],
         "post_release_smoke.py": ["--check"],
         "rollout_guard.py": ["--help"],
         "rollout_plan.py": ["--help"],

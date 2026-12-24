@@ -18,6 +18,7 @@ from app.services.rollout.tutor_policy import EXCLUDED_FROM, NO_CLAUDE_EVIDENCE_
 
 
 PACKET_LIMIT = 64 * 1024 * 1024
+REQUEST_READ_LIMIT = 256 * 1024 * 1024  # One read of the platform request log, from the split on.
 
 
 def _finite_number(text):
@@ -27,11 +28,11 @@ def _finite_number(text):
     return value
 
 
-def decode_packet(data):
+def decode_packet(data, limit=None):
     """Decode one bounded UTF-8 packet, including byte-order marks from Windows producers."""
     if isinstance(data, str):  # In-process callers may supply a text stream.
         data = data.encode("utf-8")
-    if not isinstance(data, bytes) or len(data) > PACKET_LIMIT:
+    if not isinstance(data, bytes) or len(data) > (PACKET_LIMIT if limit is None else limit):
         raise ValueError("invalid packet size")
     return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_fields,
                       parse_float=_finite_number, parse_constant=_finite_number)
@@ -47,6 +48,10 @@ def duplicate_option(arguments):
 STATES = ("missing", "malformed", "other_candidate", "failed", "no_verdict", "stale", "passed")
 SUPPLIED_SLIS = ("frontend-ready-availability", "correct-abstention", "escalation-share",
                  "residual-error", "panel-availability")
+WEBSITE_SUPPLIED = ("frontend-ready-availability",)
+REQUEST_CLASSES = ("1xx", "2xx", "3xx", "4xx", "5xx", "unreadable")
+REQUEST_PARTS = ("split", "window", "window_timely", "after")
+SILENCE_LIMIT_S = 3 * 60 * 60  # P2-12-D-62. A longer gap means that lines may be missing.
 STATEMENT_TRIGGERS = frozenset(name for name, source in STOP_SOURCES["stop_the_line"] if source == "statement")
 HOUR = timedelta(hours=1)
 WEEK = timedelta(days=7)
@@ -462,7 +467,8 @@ def read_operator_statement(result, data, *, now, service, environment, candidat
 
 
 @_report("supplied_slis", "since until candidate incumbent rows")
-def read_supplied_slis(result, data, *, now, candidate, incumbent, package, since, until, before_canary=False):
+def read_supplied_slis(result, data, *, now, candidate, incumbent, package, since, until, before_canary=False,
+                       names=SUPPLIED_SLIS):
     begin = _stamp(data["since"], "since", now)
     end = _stamp(data["until"], "until", now)
     _need(begin < end, "until")
@@ -486,7 +492,7 @@ def read_supplied_slis(result, data, *, now, candidate, incumbent, package, sinc
         _need(name in catalogue, name)
         pair = rows[name]
         _keys(pair, "candidate incumbent", name)
-        counted = not before_canary or name == "escalation-share"
+        counted = name in names and (not before_canary or name == "escalation-share")
         valid = {}
         for side, entry in pair.items():
             if entry == {"not_measured": "not_supplied"}:
@@ -503,6 +509,170 @@ def read_supplied_slis(result, data, *, now, candidate, incumbent, package, sinc
             accepted[name] = valid
     if result.state in ("passed", "no_verdict"):
         result.values["rows"] = accepted
+
+
+def request_borders(split, since, until, read_until):
+    """The four half-open parts of one read. Exporter and reader use this same rule."""
+    return {"split": (split, min(split + WEEK, read_until)), "window": (since, until),
+            "window_timely": (since, min(since + WEEK, until)), "after": (until, read_until)}
+
+
+def _request_side(data, field, begin, end):
+    _keys(data, " ".join(("lines", *REQUEST_CLASSES, "first", "last")), field)
+    classes = [_count(data[name], field) for name in REQUEST_CLASSES]
+    _need(_count(data["lines"], field) == sum(classes), field)
+    if data["lines"]:
+        first, last = (_stamp(data[name], field, end) for name in ("first", "last"))
+        _need(begin <= first <= last < end, field)
+    else:
+        _need(data["first"] is None and data["last"] is None, field)
+
+
+def _request_part(data, field, begin, end):
+    _keys(data, "since until candidate incumbent other_revisions unattributed longest_silence_s", field)
+    _need(_stamp(data["since"], field, end) == begin and _stamp(data["until"], field, end) == end, field)
+    for side in ("candidate", "incumbent"):
+        _request_side(data[side], field + "." + side, begin, end)
+    lines = (data["candidate"]["lines"] + data["incumbent"]["lines"]
+             + _count(data["other_revisions"], field) + _count(data["unattributed"], field))
+    seconds = int((end - begin).total_seconds())
+    silence = _count(data["longest_silence_s"], field)
+    # Every line takes more than one byte of the bounded read, and n lines leave at most n + 1 gaps.
+    _need(lines <= REQUEST_READ_LIMIT and (seconds > 0 or not lines)
+          and -(-seconds // (lines + 1)) <= silence <= seconds, field)
+    seen = [_stamp(data[side][name], field, end) for side in ("candidate", "incumbent") if data[side]["lines"]
+            for name in ("first", "last")]
+    if seen:
+        times = [begin, *sorted(seen), end]
+        # The times are rounded down and the silence up, so a real gap can look one second shorter than it is.
+        _need(silence <= max(b - a for a, b in zip(times, times[1:])).total_seconds() + 1, field)
+        if not data["other_revisions"] and not data["unattributed"]:
+            _need(max(times[1] - begin, end - times[-2]).total_seconds() <= silence, field)
+
+
+def _most_lines(spans, points):
+    """The most lines that one log can hold between any two points, or None if no log fits every span.
+
+    A span is (begin, end, least, most) lines, and spans may overlap in part. The number of lines before each point is
+    then a system of difference constraints, and its shortest paths are the exact upper bounds.
+    """
+    order = {point: i for i, point in enumerate(points)}
+    most = [[0 if later <= earlier else math.inf for later in range(len(points))] for earlier in range(len(points))]
+    for begin, end, least, limit in spans:
+        i, j = order[begin], order[end]
+        most[i][j] = min(most[i][j], limit)
+        most[j][i] = min(most[j][i], -least)
+    for middle in range(len(points)):
+        through = most[middle]
+        for i, row in enumerate(most):
+            if row[middle] < math.inf:
+                most[i] = [min(direct, row[middle] + rest) for direct, rest in zip(row, through)]
+    return None if any(most[i][i] < 0 for i in range(len(points))) else most
+
+
+def _request_overlaps(parts, borders):
+    """The parts overlap, so an old part beside a new one contradicts it. No part may hide what another part shows."""
+    second = timedelta(seconds=1)
+    sides, unnamed = ("candidate", "incumbent"), ("other_revisions", "unattributed")
+    seen = {side: {_stamp(parts[part][side][name], side, borders[part][1]) for part in REQUEST_PARTS
+                   if parts[part][side]["lines"] for name in ("first", "last")} for side in sides}
+    points = sorted({at for pair in borders.values() for at in pair}
+                    | {edge for times in seen.values() for at in times for edge in (at, at + second)})
+
+    def exactly(read):
+        return [(*borders[part], read(parts[part]), read(parts[part])) for part in REQUEST_PARTS]
+
+    most = {}
+    for name in unnamed:
+        most[name] = _most_lines(exactly(lambda part: part[name]), points)
+        _need(most[name], "parts." + name)
+    for side in sides:
+        empty = []
+        for part in REQUEST_PARTS:
+            row, (begin, end) = parts[part][side], borders[part]
+            if row["lines"]:
+                empty += [(begin, _stamp(row["first"], side, end), 0, 0), (_stamp(row["last"], side, end) + second, end, 0, 0)]
+        for name in REQUEST_CLASSES:
+            _need(_most_lines(exactly(lambda part: part[side][name]) + empty, points), "parts." + side)
+        present = [(at, at + second, 1, math.inf) for at in seen[side]]
+        most[side] = _most_lines(exactly(lambda part: part[side]["lines"]) + empty + present, points)
+        _need(most[side], "parts." + side)
+    for part in REQUEST_PARTS:
+        begin, end = borders[part]
+        counts = {name: parts[part][name] for name in unnamed}
+        # The seconds of the first and last lines each keep one line, which can break no other gap.
+        counts.update({side: parts[part][side]["lines"] - sum(begin <= at < end for at in seen[side]) for side in sides})
+        _request_gaps(parts[part]["longest_silence_s"], points, points.index(begin), points.index(end), most, counts)
+    for inner in REQUEST_PARTS:
+        for outer in REQUEST_PARTS:
+            if borders[outer][0] <= borders[inner][0] and borders[inner][1] <= borders[outer][1]:
+                _need(parts[inner]["longest_silence_s"] <= parts[outer]["longest_silence_s"], "parts.longest_silence_s")
+
+
+def _request_gaps(silence, points, begin, end, most, counts):
+    """Can the lines be where the silence needs them? k lines cut a time into k + 1 gaps, and one is at least the mean."""
+    def needed(i, j):
+        return -(-int((points[j] - points[i]).total_seconds()) // max(silence, 1)) - 1
+
+    for i in range(begin, end):
+        for j in range(i + 1, end + 1):
+            _need(needed(i, j) <= sum(row[i][j] for row in most.values()), "parts.longest_silence_s")
+    # The same line cannot serve two places. Look at the places that only some kinds of lines can reach.
+    places = [(needed(i, i + 1), {name for name, row in most.items() if row[i][i + 1]}) for i in range(begin, end)]
+    for kinds in range(1 << len(counts)):
+        chosen = {name for i, name in enumerate(counts) if kinds >> i & 1}
+        _need(sum(need for need, able in places if able <= chosen) <= sum(counts[name] for name in chosen),
+              "parts.longest_silence_s")
+
+
+@_report("request_counts", "service read candidate incumbent parts sha256")
+def read_request_counts(result, data, *, now, candidate, incumbent, since, until, split, export_end):
+    """Counts from the platform's request log. The log knows a revision name, never a commit or digest."""
+    _need(data["service"] in SERVICES, "service")
+    for side in ("candidate", "incumbent"):
+        _text(data[side], REVISION, side)
+    _keys(data["read"], "since until", "read")
+    _keys(data["parts"], " ".join(REQUEST_PARTS), "parts")
+    parts = data["parts"]
+    _keys(parts["window"], "since until candidate incumbent other_revisions unattributed longest_silence_s", "window")
+    first, last = _stamp(data["read"]["since"], "read.since", now), _stamp(data["read"]["until"], "read.until", now)
+    begin, end = (_stamp(parts["window"][name], "window", now) for name in ("since", "until"))
+    _need(first <= begin < end <= last, "window")
+    borders = request_borders(first, begin, end, last)
+    for name in REQUEST_PARTS:
+        _request_part(parts[name], name, *borders[name])
+    _request_overlaps(parts, borders)
+    # The hash shows an edit or a damaged file. It is no signature: it cannot prove who made the report.
+    _need(data["sha256"] == canonical_sha256({name: value for name, value in data.items() if name != "sha256"}), "sha256")
+
+    result.match(data["service"] == "qcai-frontend", "service")
+    for side, expected in (("candidate", candidate), ("incumbent", incumbent)):
+        if expected is None:
+            result.mark("missing", side)
+        else:
+            result.match(data[side] == expected[0], side)
+    result.match(begin == since, "window.since")
+    result.match(end == until, "window.until")
+    result.match(first == split, "read.since")
+    result.match(last == export_end, "read.until")
+    window = parts["window"]
+    for name in ("window", "after"):
+        if parts[name]["other_revisions"]:
+            result.mark("failed", name + ".other_revisions")
+    if window["unattributed"]:
+        result.mark("no_verdict", "window.unattributed")
+    for side in ("candidate", "incumbent"):
+        if window[side]["unreadable"]:
+            result.mark("no_verdict", f"window.{side}.unreadable")
+        if not window[side]["lines"]:
+            result.mark("no_verdict", f"window.{side}.lines")
+    if window["longest_silence_s"] > SILENCE_LIMIT_S:
+        result.mark("no_verdict", "window.longest_silence_s")
+    if now - last > HOUR:
+        result.mark("stale", "read.until")
+    # A confirmed miss stays readable in an incomplete report, never in one about something else.
+    if result.state not in ("missing", "other_candidate"):
+        result.values["parts"] = parts
 
 
 # Admission inputs describe observations only. The scanner set, measured identities and clock
