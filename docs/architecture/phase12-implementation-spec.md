@@ -372,6 +372,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 `apps/api/tests/test_phase12_canary_cusum.py` exercises the bounded chart and both guard modes. It checks the Phase 9 projection of an actual synthetic shadow record and the Phase 6 writer and remaining-window calculation on disposable databases. It covers first and sustained alarms, replay across the soak boundary, conflicting identity, original versus duplicate appends, D-29 exclusions and independent alarm receipts.
 
 `apps/api/tests/test_phase12_rollback_plan.py` checks Windows pipes, closed output, strict input, exact command text and both services through the stage writer, history check and freeze reader. It checks the plan-only import graph and the absence of workflow writes.
+
+`apps/api/tests/test_phase12_admission.py` checks the evidence required before a promotion. It exercises the two scan ages, measured release identities, unchanged recommission status, mixed ledger totals and the Tier C drill reader against the existing validator.
 `apps/api/tests/test_phase12_rollback_decision.py` checks the order of causes, safe rollback target, both seven-day clocks, measured opening, chart boundaries, trial record and five outside reports. Exercises independent stops and service-level evidence when another part is missing.
 `apps/api/tests/test_phase12_rollback_freeze.py` checks real v1–v3 deployment records, v4 synthetic rollbacks, dated clearances and the two-service freeze.
 

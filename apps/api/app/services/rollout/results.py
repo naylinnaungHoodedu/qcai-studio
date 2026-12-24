@@ -503,3 +503,299 @@ def read_supplied_slis(result, data, *, now, candidate, incumbent, package, sinc
             accepted[name] = valid
     if result.state in ("passed", "no_verdict"):
         result.values["rows"] = accepted
+
+
+# Admission inputs describe observations only. The scanner set, measured identities and clock
+# come from the caller, never from a report or a process setting.
+_VERSION_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_BUILD_FIELDS = ("config_package_sha256", "corpus_version", "retrieval_gate", "threshold_version")
+_RECOMMISSION_STEPS = ("pin_behind_flag", "panel_without_generator", "corpus_release", "F-1", "F-2", "V-1", "V-3")
+_NO_CHANGE = {"not_measured": "no_change"}
+
+
+@_report("image_scan", "service digest vulnerabilities licensed_text")
+def read_image_scan(result, data, *, now, environment, service, digest, scanners=frozenset()):
+    """The real allow-list stays empty until OD-3. Even an injected scanner is development-only."""
+    _need(data["service"] in SERVICES, "service")
+    _text(data["digest"], DIGEST, "digest")
+    result.match(data["service"] == service, "service")
+    result.match(data["digest"] == digest, "digest")
+    for half, gap, fields, hits in (
+        ("vulnerabilities", "od_3_open", "critical high medium low unrated", ("critical",)),
+        ("licensed_text", "no_private_fingerprints", "files_scanned files_not_read passage_hits path_hits",
+         ("passage_hits", "path_hits")),
+    ):
+        part = data[half]
+        if part == {"not_measured": gap}:
+            result.mark("no_verdict", half)
+            continue
+        prefix = half + "."
+        header = "scanner scanner_version database_utc" if half == "vulnerabilities" else "fingerprint_set_sha256"
+        _keys(part, header + " scanned_utc " + fields, half)
+        for field in fields.split():
+            _count(part[field], prefix + field)
+        for field in hits:
+            if part[field]:
+                result.mark("failed", prefix + field)
+        scanned = _stamp(part["scanned_utc"], prefix + "scanned_utc", now)
+        if now - scanned > WEEK:
+            result.mark("stale", prefix + "scanned_utc")
+        if half == "vulnerabilities":
+            for field in ("scanner", "scanner_version"):
+                _text(part[field], _VERSION_WORD, prefix + field)
+            scanner = part["scanner"]
+            if environment != "development" or not any(name == scanner for name, _ in scanners):
+                result.mark("no_verdict", prefix + "scanner")
+            elif (scanner, part["scanner_version"]) not in scanners:
+                result.mark("no_verdict", prefix + "scanner_version")
+            database = _stamp(part["database_utc"], prefix + "database_utc", now)
+            if not timedelta() <= scanned - database <= timedelta(hours=48):
+                result.mark("stale", prefix + "database_utc")
+            if part["unrated"]:
+                result.mark("no_verdict", prefix + "unrated")
+        else:
+            _text(part["fingerprint_set_sha256"], SHA256, prefix + "fingerprint_set_sha256")
+            if not part["files_scanned"]:
+                result.mark("no_verdict", prefix + "files_scanned")
+            if part["files_not_read"]:
+                result.mark("no_verdict", prefix + "files_not_read")
+
+
+def _observed_release(result, name, side, expected):
+    keys = ("revision", "commit", "digest", *_BUILD_FIELDS)
+    _keys(side, " ".join(keys), name)
+    formats = (REVISION, COMMIT, DIGEST, SHA256, re.compile(r"corpus-[0-9a-f]{16}"), _VERSION_WORD, _VERSION_WORD)
+    if not expected or len(expected) != len(keys):
+        result.mark("missing", name)
+        expected = (None,) * len(keys)
+    for field, pattern, measured in zip(keys, formats, expected, strict=True):
+        _text(side[field], pattern, name + "." + field)
+        if measured is None:
+            result.mark("missing", name + "." + field)
+        else:
+            result.match(side[field] == measured, name + "." + field)
+
+
+def _change_evidence(result, data):
+    """A report of a change cannot stand in for the W12-10 gate, even with good counters."""
+    golden = data["golden_run"]
+    if golden != _NO_CHANGE:
+        _keys(golden, "commit record_sha256 golden_set_sha256 retrieval_gate items unmet citations citations_resolved",
+              "golden_run")
+        _text(golden["commit"], COMMIT, "golden_run.commit")
+        result.match(golden["commit"] == data["candidate"]["commit"], "golden_run.commit")
+        _text(golden["retrieval_gate"], _VERSION_WORD, "golden_run.retrieval_gate")
+        result.match(golden["retrieval_gate"] == data["candidate"]["retrieval_gate"], "golden_run.retrieval_gate")
+        for field in ("record_sha256", "golden_set_sha256"):
+            _text(golden[field], SHA256, "golden_run." + field)
+        for field in ("items", "unmet", "citations", "citations_resolved"):
+            _count(golden[field], "golden_run." + field)
+        result.mark("failed", "golden_run")
+    models = data["models"]
+    _need(isinstance(models, list), "models")
+    for model in models:
+        _keys(model, "adapter_id from_version to_version generated failed skipped run_sha256 recommission_pass_sha256",
+              "models")
+        for field in ("adapter_id", "from_version", "to_version"):
+            _text(model[field], _VERSION_WORD, "models." + field)
+        for field in ("generated", "failed", "skipped"):
+            _count(model[field], "models." + field)
+        for field in ("run_sha256", "recommission_pass_sha256"):
+            _text(model[field], SHA256, "models." + field)
+        result.mark("failed", "models")
+    _keys(data["steps"], " ".join(_RECOMMISSION_STEPS), "steps")
+    for name in _RECOMMISSION_STEPS:
+        step = data["steps"][name]
+        if step == {"not_measured": "missing"}:
+            result.mark("no_verdict", "steps." + name)
+        elif step != _NO_CHANGE:
+            _text(step, SHA256, "steps." + name)
+            result.mark("failed", "steps." + name)
+
+
+@_report("recommission", "service environment checked_utc candidate incumbent golden_run models capped_models "
+         "claude_tutor steps")
+def read_recommission(result, data, *, now, service, environment, candidate, incumbent, tutor_mode):
+    """Only the no-change case qualifies. Bind the report to both independently observed releases."""
+    checked = _stamp(data["checked_utc"], "checked_utc", now)
+    _need(data["service"] in SERVICES, "service")
+    _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
+    result.match(data["service"] == service, "service")
+    result.match(data["environment"] == environment, "environment")
+    _observed_release(result, "candidate", data["candidate"], candidate)
+    _observed_release(result, "incumbent", data["incumbent"], incumbent)
+    for field in _BUILD_FIELDS:
+        if data["candidate"][field] != data["incumbent"][field]:
+            result.mark("failed", field)
+    _need(data["claude_tutor"] in ("off", "not_covered"), "claude_tutor")
+    if tutor_mode not in ("off", "grounded"):
+        result.mark("missing", "claude_tutor")
+    else:
+        result.match(data["claude_tutor"] == ("off" if tutor_mode == "off" else "not_covered"), "claude_tutor")
+    _change_evidence(result, data)
+    if data["capped_models"] != {"not_measured": "ranking_off"}:
+        _count(data["capped_models"], "capped_models")
+        if data["capped_models"]:
+            result.mark("failed", "capped_models")
+    if now - checked > timedelta(days=1):
+        result.mark("stale", "checked_utc")
+
+
+@_report("mixed_ledger", "checked_utc candidate incumbent records by_package incumbent_answered_last")
+def read_mixed_ledger(result, data, *, now, candidate, incumbent):
+    """The chain can predate this rehearsal. It must include all new writes for each package."""
+    _stamp(data["checked_utc"], "checked_utc", now)
+    written = {}
+    for name, expected in (("candidate", candidate), ("incumbent", incumbent)):
+        side = data[name]
+        _keys(side, "commit config_package_sha256 written problems", name)
+        _text(side["commit"], COMMIT, name + ".commit")
+        package = side["config_package_sha256"]
+        _text(package, SHA256, name + ".config_package_sha256")
+        if expected is None:
+            result.mark("missing", name)
+        else:
+            result.match(side["commit"] == expected[0], name + ".commit")
+            result.match(package == expected[1], name + ".config_package_sha256")
+        for field in ("written", "problems"):
+            _count(side[field], name + "." + field)
+        if side["problems"]:
+            result.mark("failed", name + ".problems")
+        if not side["written"]:
+            result.mark("no_verdict", name + ".written")
+        written[package] = written.get(package, 0) + side["written"]
+    totals = data["by_package"]
+    _need(isinstance(totals, dict), "by_package")
+    for key, count in totals.items():
+        _text(key, SHA256, "by_package")
+        _count(count, "by_package")
+    _count(data["records"], "records")
+    _need(sum(totals.values()) == data["records"], "records")
+    _need(all(totals.get(key, 0) >= n for key, n in written.items()), "by_package")
+    _need(type(data["incumbent_answered_last"]) is bool, "incumbent_answered_last")
+    if not data["incumbent_answered_last"]:
+        result.mark("failed", "incumbent_answered_last")
+
+
+# Tier C is an existing report, not a qcai-* envelope. Keep this reader pure: the drill
+# program owns database and process access. A parity test checks its independent validator.
+_DRILL_STEPS = ("clone", "clone_count", "backup", "restore", "count", "compare", "verify",
+                "backup_restore", "backup_count", "backup_verify", "teardown")
+_DRILL_FIELDS = ("report format_version tier started_utc finished_utc lifetime_s order steps source target "
+                 "compare verify teardown ok compare_backup_id restore_started_utc verified_utc restore_to_verified_s "
+                 "rto_s within_rto repoint_s backup_id backup_target backup_verify")
+
+
+def _drill_text(value):
+    return isinstance(value, str) and bool(value.strip()) and "://" not in value and "PGPASSWORD" not in value
+
+
+def _drill_counts(side, field):
+    _keys(side, "tables rows alembic_revision counts", field)
+    counts = side["counts"]
+    _need(isinstance(counts, dict) and counts, field)
+    for name, number in counts.items():
+        _need(_drill_text(name) and name.lower() not in (
+            "url", "database_url", "password", "host", "user", "username", "dsn"), field)
+        _count(number, field)
+    for name, expected in (("tables", len(counts)), ("rows", sum(counts.values()))):
+        _count(side[name], field)
+        _need(side[name] == expected, field)
+    heads = side["alembic_revision"]
+    _need(isinstance(heads, list) and all(map(_drill_text, heads)) and len(heads) == counts.get("alembic_version", 0),
+          field)
+    return counts
+
+
+def _drill_verify(part, counts, field):
+    _keys(part, "ok ledger security_log ranking", field)
+    for key, column, table in (("ledger", "records", "response_ledger"), ("security_log", "events", "security_events")):
+        row = part[key]
+        _keys(row, "ok last_seq head_hash problem_count " + column, field)
+        for name in (column, "problem_count"):
+            _count(row[name], field)
+        _need(row["ok"] is (row["problem_count"] == 0), field)
+        measured = row[column]
+        if measured:
+            _count(row["last_seq"], field)
+            _need(_drill_text(row["head_hash"]), field)
+        else:
+            _need(row["last_seq"] is None and row["head_hash"] is None, field)
+        total = counts.get(table, 0)
+        _need(measured <= total if key == "ledger" and not row["ok"] else measured == total, field)
+    ranking = part["ranking"]
+    _keys(ranking, "ok mismatch first_mismatch_seq", field)
+    if ranking["first_mismatch_seq"] is not None:
+        _count(ranking["first_mismatch_seq"], field)
+    _need(ranking["mismatch"] is None or _drill_text(ranking["mismatch"]), field)
+    _need(ranking["ok"] is (ranking["mismatch"] is None), field)
+    _need(part["ok"] is all(part[name]["ok"] for name in ("ledger", "security_log", "ranking")), field)
+    return part["ok"]
+
+
+def _drill_parts(data, dr):
+    source, target, backup = (_drill_counts(data[k], k) for k in ("source", "target", "backup_target"))
+    same = (source.keys() == target.keys()
+            and all(abs(source[k] - target[k]) <= dr.row_count_tolerance for k in source)
+            and data["source"]["alembic_revision"] == data["target"]["alembic_revision"])
+    comparison = data["compare"]
+    _keys(comparison, "ok problems", "compare")
+    issues = comparison["problems"]
+    _need(comparison["ok"] is same and isinstance(issues, list) and all(map(_drill_text, issues))
+          and bool(issues) != same, "compare")
+    clean = data["teardown"]
+    _keys(clean, "ok created dropped listing", "teardown")
+    for field in ("created", "dropped", "listing"):
+        _need(isinstance(clean[field], list) and all(map(_drill_text, clean[field])), "teardown")
+    created, dropped = set(clean["created"]), set(clean["dropped"])
+    _need(len(clean["created"]) == len(created) == 3 and "qcai-db" not in created | dropped, "teardown")
+    gone = created <= dropped and created.isdisjoint(clean["listing"])
+    _need(clean["ok"] is gone, "teardown")
+    verified = _drill_verify(data["verify"], target, "verify")
+    backup_verified = _drill_verify(data["backup_verify"], backup, "backup_verify")
+    return same and gone and verified and backup_verified
+
+
+def _drill_time(data, now, dr):
+    start, restore, verified, end = (
+        _stamp(data[key], key, now, fractional=True)
+        for key in ("started_utc", "restore_started_utc", "verified_utc", "finished_utc"))
+    _need(start <= restore <= verified <= end, "finished_utc")
+    for field in ("lifetime_s", "restore_to_verified_s", "rto_s", "repoint_s"):
+        value = data[field]
+        if field != "repoint_s" or value is not None:
+            _need(type(value) in (float, int) and math.isfinite(value) and value >= 0, field)
+    _need(abs(data["lifetime_s"] - (end-start).total_seconds()) <= 1, "lifetime_s")
+    elapsed = data["restore_to_verified_s"]
+    _need(abs(elapsed - (verified-restore).total_seconds()) <= 1, "restore_to_verified_s")
+    _need(data["rto_s"] == dr.rto_database_hours * 3600, "rto_s")
+    _need(data["within_rto"] is (elapsed <= data["rto_s"]), "within_rto")
+    return end
+
+
+def read_restore_drill(data, *, now, dr, incumbent_head, last_release):
+    """Admit a verified Tier C restore at the incumbent schema and after its latest production pass."""
+    result = Observation("restore_drill")
+    if data == {"not_measured": "not_supplied"} or dr is None or incumbent_head is None:
+        return Observation(result.key, "missing", result.key)
+    try:
+        _keys(data, _DRILL_FIELDS, result.key)
+        _need(data["report"] == "restore-drill" and type(data["format_version"]) is int
+              and data["format_version"] == 1, "report")
+        _need(data["tier"] == "C", "tier")
+        _need(data["order"] == ["restore", "count", "verify", "connect"], "order")
+        _need(data["steps"] == list(_DRILL_STEPS), "steps")
+        _need(all(_drill_text(data[k]) for k in ("compare_backup_id", "backup_id"))
+              and data["backup_id"] != data["compare_backup_id"], "backup_id")
+        end = _drill_time(data, now, dr)
+        _need(data["ok"] is (_drill_parts(data, dr) and data["within_rto"]), "ok")
+        result.match(data["target"]["alembic_revision"] == [incumbent_head], "alembic_revision")
+        if not data["ok"]:
+            result.mark("failed", "ok")
+        if now - end > timedelta(days=92) or (last_release is not None and end <= last_release):
+            result.mark("stale", "finished_utc")
+    except _BadField as error:
+        return Observation(result.key, "malformed", error.args[0])
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        return Observation(result.key, "malformed", result.key)
+    return result
