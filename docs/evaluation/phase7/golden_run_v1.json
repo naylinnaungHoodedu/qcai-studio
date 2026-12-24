@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-24T15:17:12+00:00",
- "commit": "b5e5c422897b5cddfff63ea2e491dc5356ee403e",
+ "created_at": "2026-12-24T20:53:14+00:00",
+ "commit": "9d9a513ea42c0fe3f8d21596f411f1c430c7215c",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -622,12 +622,13 @@
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/rollout/__init__.py": "10b52644c49a120fb3cd61d10d41a0f66b43e4d530ceaae8fb81f3f7ae97fdaa",
+   "apps/api/app/services/rollout/admission.py": "93952b30a038ac262ed9fa43e8c9e6e8da1994ea91bd2770c34f48a9d0c8d73b",
    "apps/api/app/services/rollout/canary_cusum.py": "616199b22688d8806fce489c796a7aef21ddf60b9bb655487b79f13145e1d8ae",
    "apps/api/app/services/rollout/cohort.py": "fc075f224819d64b8425ae656a1dd50576a0bcf8e2fe64933a0e0d3cd0733c8b",
    "apps/api/app/services/rollout/decision.py": "b94db49ceb2222ccddb4fa1e71e2df5b93a173668b9ecfa63e9ac748e6467d4c",
    "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
    "apps/api/app/services/rollout/records.py": "b7dc4e56b1a7ee4cb4e75b6bcac33220b0f56d1fc876da089a9fd7194f0571d1",
-   "apps/api/app/services/rollout/results.py": "e84eae056515cdea7cdbf22e92f42e38180e7c222a980b1fee590335a53d0dbb",
+   "apps/api/app/services/rollout/results.py": "213a98f8b40b37aad53e7a91d361ec14ef3c260926a822459660252a2916fa0f",
    "apps/api/app/services/rollout/rollback_freeze.py": "232d9f209159796d6edd84c9735c13201cafb023a910932c7cfb7e5eb6efff60",
    "apps/api/app/services/rollout/schema_window.py": "972cb8d14383d76fd8cd6e67dffcd6545ac8c39df6ac00d59651f86cfc8f6647",
    "apps/api/app/services/rollout/stage_order.py": "329266818c796f0862db96bdaf3d33fbcf9e24eefaae4cf9c6f790f70d4f7370",
@@ -729,6 +730,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "87e2f90c6ac488f3ec298a8098b508985f357f220a67f553d602036795a9176b"
+  "sha256": "53d945835d53d2b6f51a952d50fd252ff5e8a325b520108e98363bf6577e2da8"
  }
 }
