@@ -194,13 +194,12 @@ def test_one_delivery_name_at_two_times_is_two_requests():
     second["insertId"] = first["insertId"]
     assert counted([first, second])["parts"]["window"]["candidate"]["lines"] == 2
     # One nanosecond is enough. Two spellings of one time are one delivery, and their contents differ.
-    for time, lines in ((".000000001Z", 2), (".0Z", None)):
-        second["timestamp"] = first["timestamp"].replace("Z", time)
-        if lines:
-            assert counted([first, second])["parts"]["window"]["candidate"]["lines"] == lines
-        else:
-            with pytest.raises(exporter.Refused, match="conflicting_copies"):
-                counted([first, second])
+    second["timestamp"] = first["timestamp"].replace("Z", ".000000001Z")
+    assert counted([first, second])["parts"]["window"]["candidate"]["lines"] == 2
+    for time in (".5Z", ".500000000Z"):
+        first["timestamp"], second["timestamp"] = second["timestamp"], d.utc(d.START).replace("Z", time)
+    with pytest.raises(exporter.Refused, match="conflicting_copies"):
+        counted([first, second])
 
 
 @pytest.mark.parametrize("extra,silence", [("Z", 3*3600), (".000000001Z", 3*3600 + 1), (".9Z", 3*3600 + 1)])
@@ -465,6 +464,17 @@ def test_the_silence_fits_the_first_and_last_lines(silence, problem):
     data["parts"]["split"]["longest_silence_s"] = silence
     got = read(data, until=until, now=until, export_end=until)
     assert (got.problem or "").endswith(problem or "") and bool(got.values) == (problem is None)
+
+
+def test_few_lines_leave_a_long_gap_wherever_they_are():
+    """Lines at both ends and one between them: at least one gap is half of the time."""
+    until = d.OPENED + timedelta(hours=4)
+    lines = [entry(at) for at in (d.OPENED, d.OPENED + timedelta(hours=2), until - timedelta(seconds=1))]
+    data = counted(lines, since=d.OPENED, until=until)
+    scope = dict(since=d.OPENED, until=until, now=until, export_end=until)
+    assert read(data, **scope).values and data["parts"]["split"]["longest_silence_s"] == 7200
+    _everywhere("longest_silence_s", 3599)(data)
+    assert read(data, **scope).problem == "refused: request_counts: malformed: split"
 
 
 def test_the_silence_of_a_part_is_never_longer_than_around_it():

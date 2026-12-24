@@ -8993,7 +8993,7 @@
       "test_production_repeats_the_recorded_pass": "26a2def2994c2bc18a14f242585490d5fe677c7febf4c530c08dd39e91a0dfe3",
       "test_the_time_after_the_window_is_judged_too": "4c34d557f06072d56223b011fa59531bcb77c6cac869a430a05eefcd8b400f77",
       "test_the_runbook_reads_no_address_path_or_agent_of_a_visitor": "f834026500e5de8cd217c34f11952e4bae979ced7105d9ee71957bb4f3790ffb",
-      "test_one_delivery_name_at_two_times_is_two_requests": "0e9cd6f185f7b25ee870051fac3de64dd42ed0f7101dd6dcceba00cf66e8c648",
+      "test_one_delivery_name_at_two_times_is_two_requests": "34880710c614dd976c5661834801d587e7c31ce95321f335c7523d0602d08370",
       "test_the_silence_is_rounded_up": "ba5ab2b67485b93b860de4064887a585a1255f3793a218fe1d815abdbf02dd24",
       "test_closed_input_and_output_end_with_the_documented_code": "93ee538cf7ad62f31946692368ba62f046b7c9197d28ced577af9009a585f9fa",
       "test_each_argument_may_be_given_only_once": "1fc640999aab08188f4e01f2339deba21f9a92bc3acbf74062bb560569c5f204",
@@ -9020,7 +9020,8 @@
       "test_one_line_cannot_break_a_week_of_silence": "c4aa04b9ee99ce0725fb5f7db0300fdcac318b784eeba481cee589133ccda9e9",
       "test_the_silence_fits_the_first_and_last_lines": "f882e616c9ac80000aedf71ff20597e9ad3e3f84efd1c59baf9d669be8e77d43",
       "test_the_silence_of_a_part_is_never_longer_than_around_it": "c70dcbe6e870f1ece086553122b6b7e5d957f02205ff0cdd3aef2f67d8ab4cdd",
-      "test_a_report_never_counts_more_lines_than_a_read_can_hold": "417b5b5017afeabefc50f956035e31dce016225ac47fe39cbab482aa81e42891"
+      "test_a_report_never_counts_more_lines_than_a_read_can_hold": "417b5b5017afeabefc50f956035e31dce016225ac47fe39cbab482aa81e42891",
+      "test_few_lines_leave_a_long_gap_wherever_they_are": "32fda7c94dc8e681d757fe7fe772b41d863e0b1be855de110e80067203abe422"
     }
   },
   "removed_on_main": [],
