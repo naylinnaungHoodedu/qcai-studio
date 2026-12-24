@@ -1017,6 +1017,10 @@ def test_tier_c_takes_the_six_unmodified_cli_step_reports(tmp_path, monkeypatch)
     assert RD.report_problems(report) == []
     assert _drill(report, head=head).state == "passed"
     for step in ("source", "target", "backup_target", "compare", "verify", "backup_verify"):
+        other_steps = {"restore-drill-counts", "restore-drill-compare", "restore-drill-verify"} - {report[step]["report"]}
+        for label in sorted(other_steps):
+            bad = report | {step: report[step] | {"report": label}}
+            assert _drill(bad, head=head).state == "malformed", (step, label)
         for extra in ({"report": None}, {"report": "wrong"}, {"unexpected": 1}):
             bad = report | {step: report[step] | extra}
             assert _drill(bad, head=head).state == "malformed", (step, extra)
@@ -1181,11 +1185,13 @@ def test_a_missing_input_cannot_establish_that_a_tag_is_absent(key):
     result = _admit(data, scope)
     assert result.decision == "refused" and "refused: incumbent has no tag" not in result.problems
     assert "recommission" in result.failed_conditions
+    if key == "record_files":
+        assert "refused: escalation share not reported" not in result.problems
 
 
 @pytest.mark.parametrize("enabled,assets,approved,allowed", [
     (True, 14, 14, True), (True, 0, 0, True), (False, 14, 14, False), (1, 14, 14, False),
-    (True, 14, 13, False), (True, -1, -1, False), (True, None, None, False),
+    (True, 14, 13, False), (True, 13, 14, False), (True, -1, -1, False), (True, None, None, False),
     (True, True, 1, False), (True, 1, True, False), (True, 1.0, 1, False), (True, 1, 1.0, False),
 ])
 def test_canary_requires_governed_incumbent_assets(enabled, assets, approved, allowed):
@@ -1240,6 +1246,9 @@ def test_drill_requires_the_serving_schema_and_known_production_history(environm
             row = {"kind": "deployment", "recorded_utc": "2027-01-02T12:00:00Z",
                    "services": [{"service": SERVICE, "stage": stage}]}
             ctx.history.insert(0, ("2027-01-02T120000Z.json", row))
+            if case == "passed":
+                older = row | {"recorded_utc": "2026-11-29T12:00:00Z"}
+                ctx.history.insert(0, ("2026-11-29T120000Z.json", older))
             return ctx
 
         monkeypatch.setattr(decision, "context", prior_release)
@@ -1302,3 +1311,70 @@ def test_the_exit_requires_the_boolean_true(flag):
     package = SimpleNamespace(raw={"flag_policy": {"phase12_exit_passed": flag}})
     answer = admission.shadow("production", package)
     assert (answer.decision == "admitted") is (flag is True)
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "canary", "production"])
+def test_a_website_observation_cannot_establish_a_missing_api_tag(stage):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _pair(stage)
+    website, _ = _pair("internal", service=d.WEB)
+    data["live"] = website["live"]
+    result = _admit(data, scope)
+    assert result.decision == "refused" and "recommission" in result.failed_conditions
+    assert "refused: live: other_candidate: service_export" in result.problems
+    assert "refused: incumbent has no tag" not in result.problems
+
+
+@pytest.mark.parametrize("stage", ["internal", "opt-in-cohort", "production"])
+def test_incumbent_governance_is_an_entry_condition_for_canary_only(stage):
+    data, scope = _pair(stage)
+    data["incumbent_ready"]["body"]["governance_enforced"] = False
+    result = _admit(data, scope)
+    assert result.decision == "admitted" and result.causes == ["checks_passed"], result.problems
+
+
+def test_ungoverned_and_unready_incumbent_reports_both_problems():
+    data, scope = _pair()
+    data["incumbent_ready"]["body"].update(status="not_ready", governance_enforced=False)
+    result = _admit(data, scope)
+    assert "refused: incumbent /ready service checks failed" in result.problems
+    assert "refused: recommission: missing: incumbent" in result.problems
+
+
+def test_only_observed_ranking_mode_explains_a_missing_count():
+    data, scope = _pair()
+    body = data["ready"]["body"]
+    body.update(ranking_mode="off", ranking_setting="shadow")
+    assert _admit(data, scope).decision == "admitted"
+    del body["ranking_mode"]
+    body["ranking_setting"] = "off"
+    assert "refused: recommission: no_verdict: capped_models" in _admit(data, scope).problems
+
+
+@pytest.mark.parametrize("side", [NEW, OLD])
+def test_a_matching_commit_does_not_excuse_a_foreign_commit_in_the_tail(side):
+    import test_phase12_rollback_decision as d
+
+    data, scope = _tail_case()
+    for i, commit in enumerate((side[1], "9"*40)):
+        data["export"]["lines"].append(d.log(_package(), (side[0], commit),
+            d.END+timedelta(seconds=5+i), "startup", governance_enforced=True))
+    result = _admit(data, scope)
+    assert "refused: revision after --until not established" in result.problems
+    assert result.decision == "refused" and result.record is None
+
+
+def test_a_drill_with_different_table_totals_is_failed_when_honestly_reported():
+    from test_restore_drill import RD, _tier_c_report
+
+    report = _tier_c_report()
+    source, target = report["source"], report["target"]
+    source["counts"]["extra_table"] = 0
+    source["tables"] += 1
+    assert (source["tables"], target["tables"]) == (4, 3)
+    report["compare"] = dict(report="restore-drill-compare", ok=False, problems=RD.compare_counts(source, target),
+                             source_tables=4, target_tables=3)
+    report["ok"] = False
+    assert RD.report_problems(report) == []
+    assert _drill(report).problem == "refused: restore_drill: failed: ok"

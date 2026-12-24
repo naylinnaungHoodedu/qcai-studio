@@ -556,3 +556,23 @@ def test_admission_guide_binds_the_two_revisions_and_the_drill():
     for clause in ("absolute path", "`..`", "`lqs`", "`evaluation`", "`private`", "`c-`", "first 12",
                    "`-pa`", "`-t`", "one to six", "`-r`", "six lowercase hexadecimal", "refused: incumbent has no tag"):
         assert clause in step, clause
+
+
+def test_decide_cannot_report_a_successful_promotion_without_stdout(monkeypatch):
+    from test_phase12_rollback_plan import _plan_args
+
+    packet, scope = d.passed_case(gates._package())
+    args = _plan_args(scope, "public-manifest.json")
+    with monkeypatch.context() as local:
+        local.setattr(cli, "_now", lambda: scope["now"])
+        local.setattr(cli, "_index", lambda: d.INDEX)
+        local.setattr(cli, "_question_set", lambda: d.QUESTIONS)
+        local.setattr(cli, "_manifest", lambda path: ("corpus-"+"e"*16, False))
+        output = io.StringIO()
+        local.setattr(sys, "stdin", io.StringIO(json.dumps(packet)))
+        local.setattr(sys, "stdout", output)
+        assert cli.main(args) == 0
+        assert json.loads(output.getvalue())["decision"] == "promote"
+        local.setattr(sys, "stdin", io.StringIO(json.dumps(packet)))
+        local.setattr(sys, "stdout", None)
+        assert cli.main(args) == 5

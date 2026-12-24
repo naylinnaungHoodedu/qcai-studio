@@ -8481,7 +8481,7 @@
       "test_the_second_record_of_a_consumed_step_cannot_be_admitted_again": "c084cc087b47d9dc9bf827ecd56188a1f9e113fc571d5637e78ef1a3c7a7960c",
       "test_canary_cannot_admit_a_revision_after_the_split_has_already_started": "72cbf87179449a990f290c34973932f70f5ede993da6efc5b61c9753f772824a",
       "test_no_part_of_the_observation_gap_can_authorize_a_rollback_target_after_a_split": "53b0a48b0f0c0c441b8a4b52d1c0f41460bade6348fd39adc03bdd31125abd30",
-      "test_tier_c_takes_the_six_unmodified_cli_step_reports": "cd99d0645acac937fad4144a862f488485b299f61bc5d9bfc22e63948054881c",
+      "test_tier_c_takes_the_six_unmodified_cli_step_reports": "dd39a20fc4c51e5b0c5f34d21f735af123b1fe6a476024250ed25f1b8033e700",
       "test_tier_c_accepts_either_utc_suffix_only_for_drill_times": "97843e65e4c69b829d169fa7e27cc2b5add8170762bdb647590aef3581ab5bce",
       "test_a_consistently_failed_drill_step_cannot_be_summarised_as_passing": "aa29323f36aad9cab0e135b2d48e4286d207ff1ea14805c07768fed1719cd31f",
       "test_grounding_is_scoped_to_the_candidate_across_all_attempts": "ff6f86ea38d994c62979a8b54d649e771b9265950e58c07d9152ab0809f50d0e",
@@ -8490,13 +8490,19 @@
       "test_shared_and_held_misses_are_each_a_reason_to_refuse_production": "14a1e84c781bce088a0085cfa039de2eab45b4402a4af74270c3dc91b221fe87",
       "test_the_ranking_gap_requires_observed_ranking_off": "83289acddfeee3409cd7bea6baac95e549aff1df5799703a72d25b36ae12d39d",
       "test_no_share_is_reserved_for_an_absent_measurement": "a84bf8b38da938466060c5a28feadf7b8c784ceb3e87fb66c49b2a5e13b63bc7",
-      "test_a_missing_input_cannot_establish_that_a_tag_is_absent": "ec89d05107d4d7ca40df77c9ba6e15f802e077822c11f62f494472acaab4c602",
-      "test_canary_requires_governed_incumbent_assets": "8e5b0722a1d26c0f25a434d050729432dc0ed467f204bc9044d600a60a2b0634",
-      "test_drill_requires_the_serving_schema_and_known_production_history": "c3cb929b0c0d4066d3eec670a8b0e6462ee7286cf5ad49ca116aa529de21310c",
+      "test_a_missing_input_cannot_establish_that_a_tag_is_absent": "5cfd279adc4d4ae8ba4a0d64677447c221f4c4591886cdf5c992427c42a10ab7",
+      "test_canary_requires_governed_incumbent_assets": "63a71be1b1206de02e0f1edd309c826dffd39759efe163de468d43556139e64c",
+      "test_drill_requires_the_serving_schema_and_known_production_history": "6de3f7fde2240b0b0926f59707c79e59cb9938d29281b6afb8d451bab2f164e4",
       "test_each_packet_key_has_its_own_refusal": "0d669d6f1555aa795c4af760ae38bc669e68672a25693d800d5dc77ea45aa0d3",
       "test_matching_incumbent_urls_still_need_a_build_tag": "83150c8964eb2b3916eae2fcf3179f461ec3a3e60d5e1fed042fd3cacbe7af60",
       "test_filled_chart_evidence_conflicts_with_disabled_ranking": "eb14d9213ca45c99a490cdcf38a149313975fd4b3da0f09e67095726b1480b6d",
-      "test_the_exit_requires_the_boolean_true": "0cbc079d56b4fc157d901b0b2d544ebdfa7676716c106dcf1d384614f99fac25"
+      "test_the_exit_requires_the_boolean_true": "0cbc079d56b4fc157d901b0b2d544ebdfa7676716c106dcf1d384614f99fac25",
+      "test_a_website_observation_cannot_establish_a_missing_api_tag": "0b5f482d2861cfaaee7ffb5e9d6d70c5434363b0d0b7ae1b3e552712a8e6b472",
+      "test_incumbent_governance_is_an_entry_condition_for_canary_only": "75ac1e53d22a98d77177b47aaa514e6f97d9032b96f5cc641286bccec359a285",
+      "test_ungoverned_and_unready_incumbent_reports_both_problems": "99be5e1858c03a1bf4cc006a992a9313e3a3f8a7ac70f15768ec2f956a31eae3",
+      "test_only_observed_ranking_mode_explains_a_missing_count": "aed17b01d2cc57458fc099e97a2e40316beb89b6614f3834da383e42afc1a455",
+      "test_a_matching_commit_does_not_excuse_a_foreign_commit_in_the_tail": "3b29c86d1177dc0bb11abf66b91bade77440e162ce058eca6098b224be74e606",
+      "test_a_drill_with_different_table_totals_is_failed_when_honestly_reported": "ea72f460c7cb9feeb5c648560de081cf923344aac75717e8f2aac9cb6cfa93a5"
     },
     "test_phase12_ladder_plan.py": {
       "STEPS": "2c02ae3843bf73e4ea60353c1314a3b788f79b9f01d8811d8b1e56634afeb050",
@@ -8535,7 +8541,8 @@
       "test_admission_rejects_misplaced_or_malformed_options": "bace78b25f63e24c3d3768c9719c1b8dce52b0c57f9ae90e2ab0bbfc3f7917a5",
       "test_production_command_discloses_the_outside_reporting_gap": "85b4056590b3086c6261dfcf4fd79b35a78ba07090c0e0dfee8a3748963eadc1",
       "test_shadow_process_with_no_stdout_at_start_cannot_succeed": "62fee558a72e48a92e1126be6b2813fcd7bcb6964c787e50b11d0775bfff9f80",
-      "test_admission_guide_binds_the_two_revisions_and_the_drill": "c25acd075c765662a25dddf7ef27ad2ef3a9e55bff97ce54a4efaa8d03f1f5ab"
+      "test_admission_guide_binds_the_two_revisions_and_the_drill": "c25acd075c765662a25dddf7ef27ad2ef3a9e55bff97ce54a4efaa8d03f1f5ab",
+      "test_decide_cannot_report_a_successful_promotion_without_stdout": "13675be3bcfe0c6e3fc4af7c934fed792c7fad7fe723a1b6fba12a3d520f6deb"
     }
   },
   "removed_on_main": [],

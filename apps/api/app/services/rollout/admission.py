@@ -157,7 +157,7 @@ def _restore_and_schema(data, ctx, answer, schema, ci):
 
 
 def _incumbent_ready(data, ctx, answer):
-    if not ctx.incumbent or not ctx.live.values:
+    if not ctx.incumbent or ctx.live.values.get("service_matches") is not True:
         return None
     revision, commit, _ = ctx.incumbent
     live = data.get("live")
