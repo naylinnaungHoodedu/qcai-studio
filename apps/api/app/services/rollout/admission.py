@@ -236,10 +236,8 @@ def _escalation(data, ctx, answer):
             answer.refuse(HIGH_SHARE, "escalation_share")
 
 
-def _grounded(data, ctx, answer, utc_day):
+def _grounded(data, ctx, answer):
     scope = ctx.scope
-    if utc_day != scope.now.date():
-        answer.refuse("refused: --utc-day must be today")
     modes = []
     for _, row in ctx.attempt:
         stage = decision._own_stage(row, scope)
@@ -410,12 +408,14 @@ def admit(packet, scope, *, reports, package_for_major, default_package, questio
     ctx = decision.context(data, standing, package_for_major=package_for_major, default_package=default_package)
     answer = shadow(scope.environment, default_package)
     _parts(data, scope, answer)
+    if utc_day != scope.now.date():
+        answer.refuse("refused: --utc-day must be today")
     _order(ctx, requested, answer)
     ci = _build(data, ctx, answer, scanners)
     if scope.service == "qcai-api":
         _restore_and_schema(data, ctx, answer, schema, ci)
         _recommission(data, ctx, answer)
-        _grounded(data, ctx, answer, utc_day)
+        _grounded(data, ctx, answer)
         if requested == "canary":
             _mixed_ledger(data, ctx, answer)
     if not ctx.package or not ctx.package.operations or not ctx.package.operations.slo:

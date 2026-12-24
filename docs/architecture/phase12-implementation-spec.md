@@ -374,6 +374,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 `apps/api/tests/test_phase12_rollback_plan.py` checks Windows pipes, closed output, strict input, exact command text and both services through the stage writer, history check and freeze reader. It checks the plan-only import graph and the absence of workflow writes.
 
 `apps/api/tests/test_phase12_admission.py` checks the evidence required before a promotion. It exercises the two scan ages, measured release identities, unchanged recommission status, mixed ledger totals and the Tier C drill reader against the existing validator.
+
+`apps/api/tests/test_phase12_ladder_plan.py` checks the five admission steps, both same-image and new-image paths through the stage writer, the two kinds of production pause, the zero-traffic deployment arguments and the command-free refusal paths.
 `apps/api/tests/test_phase12_rollback_decision.py` checks the order of causes, safe rollback target, both seven-day clocks, measured opening, chart boundaries, trial record and five outside reports. Exercises independent stops and service-level evidence when another part is missing.
 `apps/api/tests/test_phase12_rollback_freeze.py` checks real v1–v3 deployment records, v4 synthetic rollbacks, dated clearances and the two-service freeze.
 
