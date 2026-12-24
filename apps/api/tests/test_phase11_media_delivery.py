@@ -794,6 +794,20 @@ def test_the_rollback_planner_refuses_a_1_0_target_whose_governed_approval_is_wi
         {"id": "legacy-approved-video", "sha256": None, "plane": "public", "bound": True, "public_service": True}]
 
 
+def test_the_governed_reader_takes_no_configuration_package_from_the_environment(media, monkeypatch):
+    # P2-12-D-55: Settings reads CONFIG_PACKAGE_PATH, so the operator's shell could choose the package under which a
+    # target's approvals are read. A path that names no package would show it: the reader must never look there.
+    rollback = _script("stage_assets").rollback_by_digest
+    target = _manifest_1_0(media.tmp / "ambient-target.json", ("ambient-approved-video", True))
+    seen = []
+    governance = importlib.import_module("app.core.corpus_governance")
+    registry = governance.CorpusRegistry
+    monkeypatch.setattr(governance, "CorpusRegistry", lambda settings: seen.append(settings) or registry(settings))
+    monkeypatch.setenv("CONFIG_PACKAGE_PATH", str(media.tmp / "no-such-package.json"))
+    assert [item.item_id for item in rollback.governed_registry(target).approved_items] == ["ambient-approved-video"]
+    assert [settings.config_package_path for settings in seen] == [None]
+
+
 @pytest.mark.parametrize("schema", ["2.0", "1.0"])
 def test_the_rollback_planner_reads_the_target_manifest_once(media, monkeypatch, schema):
     # R79-03 (Codex's review of 516c943): the reader validated the file, then opened the path again for the items, so a
