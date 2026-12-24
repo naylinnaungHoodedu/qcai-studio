@@ -300,7 +300,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_provenance.py` compares the offline parser in `services/rollout/provenance.py` with the Phase 11 recorder, including diagnostic order. It checks candidate admission with synthetic v0.1, v1 and repository-trigger results from the existing verifier, and requires the deployment kind, exact digest, commit, builder and source on main. This check addresses only the provenance condition of PD-252.
 
-`apps/api/tests/test_phase12_stage_boundary.py` compares the deployment tool's write commands and their call sites with the syntax tree of its Phase 12 entry blob. The comparison retains duplicate calls, ignores line-number differences, and uses the existing Phase 11 argument resolver. The deployed tool itself is never executed.
+`apps/api/tests/test_phase12_stage_boundary.py` compares the deployment tool's write commands and their call sites with the syntax tree of its Phase 12 entry blob. The comparison retains duplicate calls, ignores line-number differences, and uses the existing Phase 11 argument resolver. The deployed tool itself is never executed. In a shallow checkout that lacks the entry version the tests skip; the job that checks out the whole history requires them.
 
 `apps/api/tests/test_phase12_stage_build.py` drives the checker with synthetic CI, service, revision, HTTP and build exports. It covers crossed service and revision identities, a missing frontend commit, a different digest on the tagged revision, HTTP failures, malformed packets, and the scope of a successful CLI result.
 
