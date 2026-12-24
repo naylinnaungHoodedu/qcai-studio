@@ -15,6 +15,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from textwrap import dedent
@@ -98,6 +99,8 @@ NEW_LESSONS = {**LESSONS, "sha256": "4" * 64, "version": "sha256:" + "4" * 16, "
 READING = item("synthetic-reading", "document", "2", asset_filenames=["synthetic-reading.docx"], spans=spans_of(5, "b"))
 CLIP = item("synthetic-clip", "video", "3", asset_filenames=["synthetic-clip.mp4"], media={"duration_s": 1.0})
 OLD, NEW = text_of(LESSONS, READING, CLIP), text_of(NEW_LESSONS, READING)
+# The corpus_version of the first manifest under another span scheme.
+OTHER_SCHEME = compute_corpus_version([CLIP, LESSONS, READING], "span-v9")
 REGISTER_HEAD = "item_id,version,source,license,permitted_use,public_service,library_confirmation,asset_filenames,reviewed_by,reviewed_at,notes\n"
 
 
@@ -405,12 +408,36 @@ def served_basis(basis):
     return lambda packet: next(row for row in packet["rights_reviews"] if row["item_id"] == SERVED["id"]).update(basis=basis)
 
 
-def lost(name, value=1, *, total=True, place=True):
+def lost(name, value=1, *, total=True, place=True, builds=("new_build",)):
     def change(packet):
-        check = packet["citation_checks"]["new_build"]
-        for row in ([check] if total else []) + ([check["by_place"][QA]] if place else []):
-            row[name] += value
+        for check in (packet["citation_checks"][build] for build in builds):
+            for row in ([check] if total else []) + ([check["by_place"][QA]] if place else []):
+                row[name] += value
     return change
+
+
+BOTH = ("old_build", "new_build")
+
+
+def one_stored(packet):
+    """The new build judged one citation, the old build all of them."""
+    check = packet["citation_checks"]["new_build"]
+    no_stored({"citation_checks": {"new_build": check}})
+    for row in (check, check["by_place"][QA]):
+        row.update(stored=1, resolved_current=1)
+
+
+def of(name, number, **changes):
+    """Change one row of a list of the packet."""
+    return lambda packet: packet[name][number].update(changes)
+
+
+def new_check(**changes):
+    return lambda packet: packet["citation_checks"]["new_build"].update(changes)
+
+
+def new_build(**changes):
+    return lambda packet: packet["citation_checks"]["new_build"]["build"].update(changes)
 
 
 def no_stored(packet):
@@ -429,9 +456,15 @@ REFRESH_CASES = [
     ("manifest_field_unknown", (None, {"new": text_of(NEW_LESSONS, {**READING, "surprise": MARKER})}), (None, {"new": text_of(NEW_LESSONS, {**READING, "source_year": 2025})})),
     ("manifest_field_unknown", (None, {"new": text_of(NEW_LESSONS, READING, {**SERVED, "public_service": False, "surprise": 1})}),
      (None, {"new": text_of(NEW_LESSONS, READING, {**SERVED, "public_service": False})})),
+    ("manifest_field_unknown", (None, {"new": text_of(LESSONS, READING, CLIP, span_scheme="span-v9", corpus_version=OTHER_SCHEME)}),
+     (None, {"new": text_of(LESSONS, READING, CLIP, generator="synthetic, second")})),
+    ("manifest_field_unknown", (None, {"new": text_of(NEW_LESSONS, READING, licence_note=MARKER)}), (None, {"new": text_of(NEW_LESSONS, READING, manifest_status="synthetic, second")})),
+    ("manifest_field_unknown", (None, {"old": text_of(LESSONS, READING, CLIP, licence_note=MARKER)}),
+     (None, {"old": text_of(LESSONS, READING, CLIP, licence_note=MARKER), "new": text_of(NEW_LESSONS, READING, licence_note=MARKER)})),
     ("manifest_unchanged", (None, {"new": OLD}), (None, {"new": text_of(LESSONS, READING, CLIP, manifest_status="synthetic, second")})),
     ("other_environment", (lambda p: p.update(environment="staging"), {}), (None, {})),
     ("other_environment", (lambda p: p["citation_checks"]["old_build"].update(environment="staging"), {}), (None, {})),
+    ("other_environment", (new_check(environment="staging"), {}), (None, {})),
     ("time_in_the_future", (approval(approved_utc="2027-01-11T00:00:01Z"), {}), (approval(approved_utc="2027-01-11T00:00:00Z"), {})),
     ("approved_catalogue_not_reviewed", (None, {**WITH_SERVED, "register": REGISTER_HEAD}), (None, WITH_SERVED)),
     ("rights_reviews_do_not_match_the_changes", (lambda p: p["rights_reviews"].pop(), {}), (None, {})),
@@ -443,18 +476,27 @@ REFRESH_CASES = [
     ("review_of_another_version", (lambda p: p["rights_reviews"][1].update(version="sha256:" + "4" * 16), {}),
      (lambda p: p["rights_reviews"][1].update(version="sha256:" + "3" * 16), {})),
     ("review_decision_differs_from_the_manifest", (review(decision="approved"), {}), (review(decision="own_text"), {})),
+    ("review_decision_differs_from_the_manifest", (of("rights_reviews", -1, decision="withdrawn"), {}), (of("rights_reviews", -1, decision="removed"), {})),
+    ("review_role", (of("rights_reviews", -1, role="PI"), {}), (of("rights_reviews", -1, role="Content Owner"), {})),
     ("review_role", (review(role="Product Owner"), {}), (review(role="Content Owner"), {})),
     ("review_basis", (review(basis="looks fine to me"), {}), (review(basis="DI-410"), {})),
     ("review_basis", (review(basis="license-register:" + OWN), {}), (review(basis="D-16(b)"), {})),
     ("review_basis", (served_basis("D-02"), WITH_SERVED), (served_basis("license-register:" + SERVED["id"]), WITH_SERVED)),
     ("review_basis", (served_basis("license-register:another"), WITH_SERVED), (None, WITH_SERVED)),
+    ("review_basis", (of("rights_reviews", -1, basis="license-register:synthetic-clip"), {}), (of("rights_reviews", -1, basis="PD-264"), {})),
     ("two_approvals_needed", (_third, {}), (None, {})),
     ("same_person_twice", (approval(person=key("preparer")), {}), (approval(person=key("another")), {})),
     ("same_role_twice", (approval(role="Platform Owner"), {}), (approval(role="Content Owner"), {})),
     ("unknown_role", (approval(role="Release Engineer"), {}), (approval(role="Content Owner"), {})),
+    ("unknown_role", (lambda p: p["preparer"].update(role="Release Engineer"), {}), (lambda p: p["preparer"].update(role="Content Owner"), {})),
+    ("unknown_role", (of("approvals", 1, role="Release Engineer"), {}), (of("approvals", 1, role="Content Owner"), {})),
+    ("approver_kind_not_admitted", (of("approvals", 1, kind="model"), {}), (of("approvals", 1, kind="synthetic"), {})),
     ("approver_kind_not_admitted", (approval(kind="model"), {}), (approval(kind="synthetic"), {})),
     ("approver_kind_not_admitted", (lambda p: p["preparer"].update(kind="person"), {}), (None, {})),
     ("approval_of_another_manifest", (approval(manifest_sha256=canonical_sha256(json.loads(OLD))), {}), (approval(manifest_sha256=canonical_sha256(json.loads(NEW))), {})),
+    ("approval_of_another_manifest", (of("approvals", 1, manifest_sha256="0" * 64), {}), (None, {})),
+    ("approved_before_the_review", (of("approvals", 1, approved_utc="2027-01-10T09:59:59Z"), {}), (of("approvals", 1, approved_utc="2027-01-10T10:00:00Z"), {})),
+    ("approved_before_the_review", (of("rights_reviews", -1, reviewed_utc="2027-01-10T11:00:01Z"), {}), (of("rights_reviews", -1, reviewed_utc="2027-01-10T11:00:00Z"), {})),
     ("approved_before_the_review", (approval(approved_utc="2027-01-10T09:59:59Z"), {}), (approval(approved_utc="2027-01-10T10:00:00Z"), {})),
     ("approved_before_the_review", (lambda p: p.update(prepared_utc="2027-01-10T11:00:01Z"), {}), (lambda p: p.update(prepared_utc="2027-01-10T11:00:00Z"), {})),
     ("citation_checks_of_different_exports", (lambda p: p["citation_checks"]["old_build"].update(export_sha256="7" * 64), {}), (both_checks(export_sha256="7" * 64), {})),
@@ -462,15 +504,22 @@ REFRESH_CASES = [
      (both_checks(exported_utc="2027-01-10T07:00:00Z"), {})),
     ("citation_check_of_another_build", (swapped, {}), (None, {})),
     ("citation_check_of_another_build", (lambda p: p["citation_checks"]["new_build"]["build"].update(corpus_version="corpus-" + "0" * 16), {}), (None, {})),
+    # A change of the licence only keeps corpus_version, so the hash alone tells the two builds apart.
+    ("citation_check_of_another_build", (new_build(manifest_sha256="0" * 64), {}), (None, {})),
     ("citation_export_too_old", (both_checks(exported_utc="2027-01-03T10:59:59Z"), {}), (both_checks(exported_utc="2027-01-03T11:00:00Z"), {})),
     ("citation_export_too_old", (both_checks(exported_utc="2027-01-10T11:00:01Z"), {}), (both_checks(exported_utc="2027-01-10T11:00:00Z"), {})),
-    ("stored_citation_not_resolvable", (lost("unresolved"), {}), (lost("legacy_unresolved"), {})),
+    ("stored_citation_not_resolvable", (lost("unresolved"), {}), (lost("legacy_unresolved", builds=BOTH), {})),
+    ("stored_citation_not_resolvable", (lost("unresolved", builds=("old_build",)), {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("original_version_missing"), {}), (lost("withheld"), {})),
     ("stored_citation_not_resolvable", (lost("unreadable"), {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("unresolved", place=False), {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("unresolved", total=False), {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("stored"), {}), (None, {})),
     ("stored_citation_not_resolvable", (lost("legacy_unresolved", place=False), {}), (None, {})),
+    ("stored_citation_not_resolvable", (lost("legacy_unresolved"), {}), (None, {})),
+    ("stored_citation_not_resolvable", (one_stored, {}), (None, {})),
+    ("stored_citation_not_resolvable", (lost("withheld", 3), {}), (lost("withheld", 2), {})),
+    ("stored_citation_not_resolvable", (new_build(spans=0), {}), (new_build(spans=1), {})),
     ("stored_citation_not_resolvable", (lambda p: p["citation_checks"]["old_build"].update(problems=["unresolved"]), {}), (None, {})),
     ("stored_citation_not_resolvable", (no_stored, {}), (None, {})),
 ]
@@ -479,6 +528,40 @@ REFRESH_CASES = [
 @pytest.mark.parametrize("code,refused,accepted", REFRESH_CASES, ids=[f"{number}-{case[0]}" for number, case in enumerate(REFRESH_CASES)])
 def test_each_refresh_code_has_a_refused_case_and_an_accepted_neighbour(code, refused, accepted):
     assert judged(refused[0], **refused[1]) == [code] and judged(accepted[0], **accepted[1]) == []
+
+
+@pytest.mark.parametrize("change,codes", [
+    (lambda p, when: p.update(prepared_utc=when), ["time_in_the_future", "approved_before_the_review"]),
+    (lambda p, when: p["rights_reviews"][-1].update(reviewed_utc=when), ["time_in_the_future", "approved_before_the_review"]),
+    (lambda p, when: p["approvals"][1].update(approved_utc=when), ["time_in_the_future"]),
+    (lambda p, when: both_checks(exported_utc=when)(p), ["time_in_the_future", "citation_export_too_old"])], ids=["prepared", "reviewed", "approved", "exported"])
+def test_each_time_of_the_packet_is_compared_with_the_clock(change, codes):
+    def at_the_clock(packet):
+        packet["prepared_utc"] = "2027-01-11T00:00:00Z"
+        for row, name in (*((row, "reviewed_utc") for row in packet["rights_reviews"]), *((row, "approved_utc") for row in packet["approvals"])):
+            row[name] = "2027-01-11T00:00:00Z"
+        both_checks(exported_utc="2027-01-11T00:00:00Z")(packet)
+
+    def one_second_later(packet):
+        at_the_clock(packet)
+        change(packet, "2027-01-11T00:00:01Z")
+
+    assert judged(at_the_clock) == [] and judged(one_second_later) == codes
+
+
+def test_the_record_command_uses_the_clock_of_the_process(tmp_path, capsysbinary, monkeypatch):
+    paths = tmp_path / "from.json", tmp_path / "to.json"
+    paths[0].write_bytes(OLD)
+    paths[1].write_bytes(NEW)
+    (tmp_path / "register.csv").write_bytes(REGISTER_HEAD.encode())
+    monkeypatch.setattr(refresh, "REGISTER", tmp_path / "register.csv")
+    packet = evidence(OLD, NEW)
+    packet["approvals"][1]["approved_utc"] = "2027-01-11T00:00:01Z"
+    arguments = ("--record", "--environment", "development", "--from-manifest", paths[0], "--to-manifest", paths[1])
+    code, result = run(refresh, capsysbinary, *arguments, stdin=json.dumps(packet).encode())
+    assert (code, result["problems"]) == (1, ["time_in_the_future"])
+    monkeypatch.setattr(phase12_packet, "now", lambda: datetime(2027, 1, 11, 0, 0, 1, tzinfo=UTC))
+    assert run(refresh, capsysbinary, *arguments, stdin=json.dumps(packet).encode())[0] == 0
 
 
 def test_a_manifest_that_governance_refuses_ends_the_plan_and_the_record():
@@ -495,8 +578,12 @@ def test_the_plan_refuses_an_unknown_field_and_an_unchanged_manifest_without_nam
     head = {"report": "qcai-corpus-refresh-plan", "format_version": 1, "state": "refused"}
     assert refresh.plan(OLD, OLD) == (1, {**head, "problems": ["manifest_unchanged"]})
     assert refresh.plan(OLD, text_of(NEW_LESSONS, {**READING, "surprise": 1})) == (1, {**head, "problems": ["manifest_field_unknown"]})
-    code, plan = refresh.plan(OLD, text_of(LESSONS, READING, CLIP, generator="synthetic, second"))
-    assert code == 0 and plan["changed"] == [] and plan["from"]["manifest_sha256"] != plan["to"]["manifest_sha256"]
+    assert refresh.plan(OLD, text_of(NEW_LESSONS, READING, licence_note=MARKER)) == (1, {**head, "problems": ["manifest_field_unknown"]})
+    # Only the two free fields and the order of the items leave `changed` empty.
+    turned = {**json.loads(OLD), "items": json.loads(OLD)["items"][::-1]}
+    for new in (text_of(LESSONS, READING, CLIP, generator="synthetic, second"), text_of(LESSONS, READING, CLIP, manifest_status="synthetic, second"), dumps_manifest(turned).encode()):
+        code, plan = refresh.plan(OLD, new)
+        assert code == 0 and plan["changed"] == [] and plan["from"]["manifest_sha256"] != plan["to"]["manifest_sha256"]
 
 
 def test_several_codes_stand_in_the_order_of_the_docstring():
@@ -567,6 +654,39 @@ def test_a_checkout_that_is_not_the_build_of_its_manifest_is_reported(releases, 
         assert check(capsysbinary, small_export(releases.old_spans[:1]))[1]["problems"] == ["build_differs_from_its_manifest"]
     with checkout(tmp_path, releases.old, releases.old_manifest):
         assert check(capsysbinary, export)[0] == 0
+
+
+def test_each_item_of_the_build_is_compared_by_version_span_count_and_span_set(releases, tmp_path, capsysbinary):
+    document = source_asset_id(SMALL_DOCUMENT, "document")
+    export = small_export(releases.old_spans[:1])
+
+    def problems(changes):
+        with checkout(tmp_path, releases.old, manifest_of(releases.old, **changes)):
+            return check(capsysbinary, export)[1]["problems"]
+
+    spans = {row["id"]: row["spans"] for row in json.loads(manifest_of(releases.old))["items"]}
+    # The version agrees in each case. The document is served, so its spans belong to the build.
+    for item_id, served in ((OWN, {}), (document, {"public_service": True})):
+        assert problems({item_id: served}) == []
+        assert problems({item_id: {**served, "spans": {**spans[item_id], "set_sha256": "0" * 64}}}) == ["build_differs_from_its_manifest"]
+        assert problems({item_id: {**served, "spans": {**spans[item_id], "count": spans[item_id]["count"] + 1}}}) == ["build_differs_from_its_manifest"]
+
+
+def test_equal_citations_are_added_with_their_count(releases, tmp_path, capsysbinary):
+    document = source_asset_id(SMALL_DOCUMENT, "document")
+    with checkout(tmp_path, releases.old, manifest_of(releases.old, **{document: {"public_service": True}})):
+        cited = next(row for row in built_spans() if row.item_id == document)
+    names = ("stored", "resolved_current", "resolved_registered", "withheld", "unresolved", "original_version_missing")
+    with checkout(tmp_path, releases.old, releases.old_manifest):
+        for record, change, expected in ((cited, None, (5, 0, 5, 5, 0, 0)), (releases.old_spans[0], _other_text, (5, 2, 0, 0, 3, 0)),
+                                         (releases.old_spans[0], _other_version, (5, 5, 0, 0, 0, 3))):
+            export = small_export([record])
+            for row, count in zip(export["citations"], (3, 2), strict=True):
+                row["count"] = count
+            if change is not None:
+                change(export)
+            result = check(capsysbinary, export)[1]
+            assert tuple(result[name] for name in names) == expected
 
 
 def test_withheld_counts_a_document_that_the_build_does_not_serve_and_never_the_own_text(releases, tmp_path, capsysbinary, monkeypatch):
@@ -692,6 +812,26 @@ def test_a_variable_that_the_settings_refuse_is_unreadable_input(capsysbinary, r
     assert (code, result["problems"]) == (2, ["input: environment"])
 
 
+@pytest.mark.parametrize("name,value", [("ROLLOUT_REFRESH", "on"), ("ROLLOUT_AUDIT", "on"), ("ROLLOUT_SMOKE", "on"), ("ROLLOUT_COHORT", "on"),
+                                        ("ROLLOUT_CONTROLLER", "plan"), ("rollout_refresh", "on"), ("ROLLOUT_CONTROLLER", "marker")])
+def test_a_rollout_variable_changes_no_answer_and_stays_in_place(capsysbinary, releases, tmp_path, monkeypatch, name, value):
+    paths = tmp_path / "from.json", tmp_path / "to.json"
+    paths[0].write_bytes(OLD)
+    paths[1].write_bytes(NEW)
+    export = small_export(releases.old_spans[:1])
+
+    def answers():
+        with checkout(tmp_path, releases.old, releases.old_manifest):
+            return [run(refresh, capsysbinary, "--check"), run(refresh, capsysbinary, "--plan", "--from-manifest", paths[0], "--to-manifest", paths[1]), check(capsysbinary, export)]
+
+    expected = answers()
+    assert [code for code, _ in expected] == [0, 0, 0]
+    # A dictionary keeps the letter case on Windows too.
+    environment = {**os.environ, name: value}
+    monkeypatch.setattr(os, "environ", environment)
+    assert answers() == expected and environment[name] == value
+
+
 @pytest.mark.parametrize("command,arguments", [
     (refresh, []), (refresh, ["--plan"]), (refresh, ["--plan", "--check"]), (refresh, ["--check", "--environment", "development"]),
     (refresh, ["--check", "--from-manifest", "a"]), (refresh, ["--plan", "--from-manifest", "a"]), (refresh, ["--record", "--from-manifest", "a", "--to-manifest", "b"]),
@@ -791,11 +931,11 @@ def test_the_programs_import_no_process_network_or_http_module(name):
         elif isinstance(node, ast.ImportFrom):
             imported.add("." * node.level + (node.module or ""))
     outside = {module.partition(".")[0] for module in imported} - {"", "app"}
-    assert outside <= {"__future__", "argparse", "collections", "csv", "datetime", "hashlib", "io", "os", "pathlib", "pydantic", "re", "sqlalchemy", "sys", "types",
+    assert outside <= {"__future__", "argparse", "collections", "contextlib", "csv", "datetime", "hashlib", "io", "os", "pathlib", "pydantic", "re", "sqlalchemy", "sys", "types",
                        "typing", "phase12_harness_db", "phase12_packet", "rollback_by_digest", "check_citations_resolvable"}
     assert imported_process_uses(name, source, None, SCRIPTS / name) == []
-    # No tool of this slice depends on a rollout setting.
-    assert "ROLLOUT_" not in source.upper()
+    # No rollout setting is named; the prefix alone stands where the variables are hidden.
+    assert re.findall(r"ROLLOUT_\w+", source.upper()) == []
 
 
 def _environment(tmp_path: Path, **changes) -> dict[str, str]:
@@ -852,6 +992,13 @@ def test_each_program_selects_its_database_before_the_first_app_import_and_conne
                             env=_environment(tmp_path, **urls), input=json.dumps(_own_export()).encode(), capture_output=True, timeout=90)
     assert result.returncode == 0, result.stderr[-900:]
     assert not (repository / "data.db").exists() and not (tmp_path / "disposable.db").exists()
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_an_active_rollout_variable_does_not_stop_a_program(tmp_path, name):
+    result = subprocess.run([sys.executable, "-B", str(SCRIPTS / name), *_program(name)], cwd=tmp_path, input=json.dumps(_own_export()).encode(), capture_output=True, timeout=90,
+                            env=_environment(tmp_path, ROLLOUT_REFRESH="on", ROLLOUT_AUDIT="on", ROLLOUT_SMOKE="on", ROLLOUT_CONTROLLER="plan"))
+    assert result.returncode == 0 and json.loads(result.stdout)["problems"] == []
 
 
 @pytest.mark.parametrize("data,code,problem", [

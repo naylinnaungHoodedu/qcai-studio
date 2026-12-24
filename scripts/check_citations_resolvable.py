@@ -25,6 +25,7 @@ Codes in `problems`:
 Exit codes: 0 every checked citation resolves; 1 a code in `problems`; 2 wrong arguments, unreadable input
 (`input: <part>.<field>`; an export of another environment is `input: export.environment`, a variable of this process
 that the application's settings refuse is `input: environment`) or closed output. No environment is refused.
+The ROLLOUT_* variables of this process are not read.
 The check cannot see an export that is false in itself.
 """
 
@@ -32,6 +33,9 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+import os
 from pathlib import Path
 import re
 import sys
@@ -143,6 +147,16 @@ def read_resolution(value: Any, part: str) -> dict[str, Any]:
     return value
 
 
+@contextmanager
+def without_rollout() -> Iterator[None]:
+    """Hide the ROLLOUT_* variables: the application's settings refuse them before the exit, and the exit needs these tools."""
+    hidden = {name: os.environ.pop(name) for name in list(os.environ) if name.upper().startswith("ROLLOUT_")}
+    try:
+        yield
+    finally:
+        os.environ.update(hidden)
+
+
 def governed(path: Path) -> CorpusRegistry:
     """The manifest as a governed build reads it (rollback_by_digest.governed_registry)."""
     try:
@@ -239,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--environment", required=True, choices=ENVIRONMENTS, help="the environment that the export names")
     args = parser.parse_args(argv)
 
+    @without_rollout()
     def work() -> tuple[int, dict[str, Any]]:
         export = read_export(strict.read_stdin("export"))
         strict.need(export["environment"] == args.environment, "export.environment")

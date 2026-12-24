@@ -8,6 +8,8 @@
 A refresh is any change of manifest_sha256. This program writes no manifest, changes no database and sends nothing.
 --plan compares two manifests, each read as a governed build reads it, and names for each changed item its classes of
 fields, versions, span counts and the decision that a rights review has to state. It never prints a field's value.
+Of the manifest's own fields only manifest_status and generator may change freely. A plan with an empty `changed` means
+that only these two or the order of the items differ.
 --record judges the packet: one rights review for each changed item, two approvals of the new manifest, and the two
 citation checks of scripts/check_citations_resolvable.py (old and new build). The licence register is
 corpus/license-register.csv of this checkout, so run it in the checkout of the new manifest. A valid record holds a
@@ -16,7 +18,7 @@ digest of each person key, never the key.
 the file once and never overwrites it. All its data are synthetic.
 
 Codes in `problems`, each with the condition that sets it:
-  manifest_field_unknown                    a changed field has no class
+  manifest_field_unknown                    a changed field of an item or of the manifest has no class
   manifest_unchanged                        both manifests have the same manifest_sha256
   manifest_refused                          corpus governance refuses a manifest
   outside_development_d18_d02               --environment is not development (D-18, D-02; DI-410)
@@ -44,7 +46,7 @@ Two fixed texts belong to the sample: `refused: corpus_refresh_v1.json differs f
 Exit codes: 0 plan, valid record, or the sample agrees; 1 everything else that could be judged; 2 wrong arguments,
 unreadable input (`input: <part>.<field>`) or closed output. While CONFIG_PACKAGE_PATH is set, in any letter case, the
 program stops with 2 and `input: environment.CONFIG_PACKAGE_PATH`.
-A variable that the application's settings refuse gives `input: environment`.
+A variable that the application's settings refuse gives `input: environment`. The ROLLOUT_* variables are not read.
 Limits: two different keys do not prove two people, and evidence that is false in itself stays unseen.
 """
 
@@ -96,6 +98,8 @@ CLASSES = {
     "files": ("asset_filenames", "asset_paths", "source_module", "storage"),
 }
 CLASS_OF = {field: name for name, fields in CLASSES.items() for field in fields}
+# The manifest's own fields that a refresh may change. corpus_version and items are compared through the items.
+FREE_FIELDS = {"corpus_version", "generator", "items", "manifest_status"}
 REVIEWER = "Content Owner"
 ROLES = (REVIEWER, "PI", "Platform Owner", "Product Owner")
 REGISTER_BASIS = "license-register:"
@@ -118,8 +122,8 @@ def _refused(head: dict[str, Any], problems: list[str]) -> tuple[int, dict[str, 
 # ------------------------------------------------------------------------------------------------------------ plan
 
 
-def _manifest(raw: bytes, part: str) -> tuple[CorpusRegistry, dict[str, Any], dict[str, dict]]:
-    """One manifest: corpus governance's reading, its identity, and its items by id."""
+def _manifest(raw: bytes, part: str) -> tuple[CorpusRegistry, dict[str, Any], dict[str, Any]]:
+    """One manifest: corpus governance's reading, its identity, and its JSON object."""
     value = strict.decode(raw, part)
     try:
         canonical_json(value)
@@ -132,7 +136,12 @@ def _manifest(raw: bytes, part: str) -> tuple[CorpusRegistry, dict[str, Any], di
         raise strict.Unreadable(part) from None
     # A manifest of schema 1.0 has no hash, plane or kind of an item, so there is nothing to compare.
     strict.need(registry.schema_version == "2.0", f"{part}.schema_version")
-    return registry, side, {item["id"]: item for item in value["items"]}
+    return registry, side, value
+
+
+def _differing(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    return sorted(name for name in {*before, *after}
+                  if (name in before) != (name in after) or canonical_json(before[name]) != canonical_json(after[name]))
 
 
 def _spans(item: dict | None, part: str) -> int | None:
@@ -156,17 +165,17 @@ def _decision(item: dict | None, registry: CorpusRegistry) -> str:
 
 def compare(old_raw: bytes, new_raw: bytes) -> tuple[CorpusRegistry, dict[str, Any], list[str]]:
     """The two sides and each changed item, and the codes that forbid a plan."""
-    _, old_side, old = _manifest(old_raw, "from_manifest")
-    registry, new_side, new = _manifest(new_raw, "to_manifest")
-    changed, unknown = [], False
+    _, old_side, old_value = _manifest(old_raw, "from_manifest")
+    registry, new_side, new_value = _manifest(new_raw, "to_manifest")
+    old, new = ({item["id"]: item for item in value["items"]} for value in (old_value, new_value))
+    changed, unknown = [], not set(_differing(old_value, new_value)) <= FREE_FIELDS
     for item_id in sorted({*old, *new}):
         before, after = old.get(item_id), new.get(item_id)
         if before is None or after is None:
             fields, classes = [], ["added" if before is None else "removed"]
             unknown = unknown or not set(after or {}) <= {"id", "kind", *CLASS_OF}
         else:
-            fields = sorted(name for name in {*before, *after}
-                            if (name in before) != (name in after) or canonical_json(before[name]) != canonical_json(after[name]))
+            fields = _differing(before, after)
             if not fields:
                 continue
             classes = sorted({CLASS_OF[name] for name in fields if name in CLASS_OF})
@@ -246,8 +255,16 @@ def _not_resolvable(check: dict[str, Any]) -> bool:
     places = list(check["by_place"].values())
     counts = [check, *places]
     return bool(check["problems"] or check["stored"] == 0 or any(row[name] for row in counts for name in citations.LOST)
-                or any(row["resolved_current"] + row["resolved_registered"] != row["stored"] for row in counts)
+                or any(row["resolved_current"] + row["resolved_registered"] != row["stored"] or row["withheld"] > row["stored"] for row in counts)
+                or (check["resolved_current"] > 0 and check["build"]["spans"] == 0)
                 or any(check[name] != sum(row[name] for row in places) for name in citations.COUNTERS))
+
+
+def _export_counts_differ(old_check: dict[str, Any], new_check: dict[str, Any]) -> bool:
+    """These counts come from the export and not from the build, so one export gives them twice."""
+    return old_check["export_sha256"] == new_check["export_sha256"] and any(
+        old_check["by_place"][place][name] != new_check["by_place"][place][name]
+        for place in citations.PLACES for name in ("stored", *citations.NOT_CHECKED))
 
 
 def _basis_differs(review: dict[str, str], decision: str) -> bool:
@@ -296,7 +313,7 @@ def _judge(compared: dict[str, Any], registry: CorpusRegistry, register: list[di
         ("citation_check_of_another_build", any(check["build"][name] != compared[side][name] for check, side in ((old_check, "from"), (new_check, "to"))
                                                 for name in ("manifest_sha256", "corpus_version"))),
         ("citation_export_too_old", first is not None and any(not first - EXPORT_AGE <= when <= first for when in exported)),
-        ("stored_citation_not_resolvable", any(_not_resolvable(check) for check in checks)),
+        ("stored_citation_not_resolvable", any(_not_resolvable(check) for check in checks) or _export_counts_differ(*checks)),
     )
     return [code for code, found in judged if found]
 
@@ -383,6 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     if any((path is not None) != (args.plan or args.record) for path in (args.from_manifest, args.to_manifest)):
         parser.error("--plan and --record need --from-manifest and --to-manifest, and no other mode takes them")
 
+    @citations.without_rollout()
     def work() -> tuple[int, dict[str, Any]]:
         # governed_registry does not read this variable. The stop keeps every later reader of the package out of doubt.
         strict.need(not any(name.upper() == "CONFIG_PACKAGE_PATH" for name in os.environ), "environment.CONFIG_PACKAGE_PATH")
