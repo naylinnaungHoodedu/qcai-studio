@@ -75,6 +75,14 @@ async function walkTabOrder(page) {
   return { stops, ended: false, trap: false, restarted, end: `stopped after ${MAX_STOPS} Tab presses` };
 }
 
+// The opened chat moves focus to its message field in an animation frame, asked for once by the launcher's click and once
+// by the render after it. If focus moves between focusing the close button and pressing Enter, the field can receive
+// Enter and the panel can stay open. Wait for the field, then two more frames.
+async function composerSettled(page) {
+  await page.waitForFunction(() => document.activeElement?.id === "assistant-message", { timeout: 10000 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 async function launcherFocused(page) {
   await new Promise((resolve) => setTimeout(resolve, 300));
   return page.evaluate(() => Boolean(document.activeElement?.matches?.(".assistant-launcher")));
@@ -95,6 +103,7 @@ async function checkFocusReturn(page) {
     await page.focus(".assistant-launcher");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".assistant-close-button", { visible: true, timeout: 10000 });
+    await composerSettled(page);
     await page.focus(".assistant-close-button");
     await page.keyboard.press("Enter");
     checks.push({ closedBy: "close button", returned: await launcherFocused(page) });
@@ -125,6 +134,7 @@ async function openPanelFromLauncher(page, { modal }) {
   await page.focus(".assistant-launcher");
   await page.keyboard.press("Enter");
   await page.waitForSelector(`${PANEL}[aria-modal=${modal ? "true" : "false"}]`, { timeout: 10000 });
+  await composerSettled(page);
 }
 
 // Tab and Shift+Tab, each past the number of controls in the panel, must keep focus inside it.

@@ -17,8 +17,8 @@ at all. The rule reads each script's syntax tree (never runs it) and sorts every
   restore_drill.run_pg_tool. A script that makes one is execute-capable even with no process API of its own, and the
   argv is followed into the helper, so a write it passes outside --execute fails (unless the helper itself holds the
   guard). A reference to such a helper that is not a call (passed or bound as a value) is an unreadable argv: a write.
-- Plan-only, named here: rollback_by_digest.py, monitoring_config.py, synthetic_probe.py, and stage_assets.py (slice
-  11-D). Write verbs may appear as printed text (the --plan output E2, E19 and E21
+- Plan-only, named here: rollback_by_digest.py, monitoring_config.py, synthetic_probe.py, stage_assets.py (slice
+  11-D) and rollout_plan.py (slice 12-3). Write verbs may appear as printed text (the --plan output E2, E19 and E21
   require), but the script, and every module of this repository it imports (scripts/ siblings and the app package,
   followed transitively), imports no process module and uses no os process call.
 - The restore drill: restore_drill.py may start a process only with an argv[0] that resolves to the literal "pg_dump" or

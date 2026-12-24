@@ -1193,6 +1193,18 @@ test("the phone chat walk fails a non-modal panel, a live page behind it, a Tab 
   }
 });
 
+test("the walk presses no key on another control before the opened chat has moved focus to its message field", () => {
+  const runner = scriptSource("run-keyboard-walk.mjs");
+  assert.match(runner, /async function composerSettled\(page\) \{\s*await page\.waitForFunction\(\(\) => document\.activeElement\?\.id === "assistant-message", \{ timeout: 10000 \}\);\s*await page\.evaluate\(\(\) => new Promise\(\(resolve\) => requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => resolve\(\)\)\)\)\);\s*\}/);
+  // Both ways to reopen the chat wait: the desktop check, and the opening that every phone step uses.
+  assert.match(runner, /waitForSelector\("\.assistant-close-button", \{ visible: true, timeout: 10000 \}\);\s*await composerSettled\(page\);\s*await page\.focus\("\.assistant-close-button"\);/);
+  const opening = runner.slice(runner.indexOf("async function openPanelFromLauncher("), runner.indexOf("async function tabStaysInPanel("));
+  assert.match(opening, /press\("Enter"\);[^;]*waitForSelector\([^;]*timeout: 10000 \}\);\s*await composerSettled\(page\);\s*\}/);
+  assert.equal(runner.match(/\.press\("Enter"\)/g)?.length, 4);
+  // The page's own part: focus goes to the field in an animation frame.
+  assert.match(readFileSync(new URL("../src/components/teaching-assistant-chat.tsx", import.meta.url), "utf8"), /requestAnimationFrame\(\(\) => \{\s*textareaRef\.current\?\.focus\(\);/);
+});
+
 test("the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop", () => {
   const source = scriptSource("audit-browser.mjs");
   assert.match(source, /const covered = !points\.some\(onElement\);/);

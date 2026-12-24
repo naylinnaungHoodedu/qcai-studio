@@ -245,6 +245,32 @@ def test_plan_prints_but_never_runs_a_write_verb(tmp_path, monkeypatch, run):
     assert "import subprocess" not in source and "os.system" not in source and "import os" not in source
 
 
+def test_an_api_plan_has_the_check_of_the_startup_probe_before_the_digest_deploy(tmp_path, run):
+    # LIVE-02: a digest deploy keeps the service's probe, and an image from before GET /startup never starts under a probe
+    # of that route. No record holds the probe, so every qcai-api plan asks for it, whatever the target reports.
+    records = [_record(0), _record(1), _record(2)]
+    for name, asset_source in (("before-v1", None), ("v1", "mount")):
+        if asset_source:
+            records[1]["services"][0]["ready"]["asset_source"] = asset_source
+        code, out, _ = run(tmp_path / name, records, _manifest(CORPUS[1]))
+        lines = out.splitlines()
+        assert code == 0
+        (read,) = [index for index, line in enumerate(lines) if line.startswith("Before step 1, read the startup probe: ")]
+        assert " gcloud run services describe qcai-api --project naylinnaung --region us-central1 --format=" in lines[read]
+        assert "startupProbe" in lines[read] and rollback.WRITE_MARK not in lines[read]
+        reset, reason, deploy = lines[read + 1:read + 4]
+        assert reset.startswith("   Only when it shows httpGet with path /startup, set the TCP probe again: ")
+        command = f"gcloud run services update qcai-api --no-traffic --startup-probe={rollback.TCP_PROBE}"
+        assert f"{command} --project naylinnaung --region us-central1 --quiet  {rollback.WRITE_MARK}" in reset
+        assert "never starts under that probe" in reason and "Step 2's second form keeps the target revision's own probe" in reason
+        assert deploy.startswith("1. python scripts/deploy_by_digest.py")
+        assert not any("startup" in line.lower() for line in lines[:read] if not line.startswith("   then confirm /ready"))
+        # The runbook has the same command, so both ways lead to one probe.
+        assert f"`{command}`" in (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
+    code, out, _ = run(tmp_path / "frontend", [_record(0), _record(1)], None, service="qcai-frontend")
+    assert code == 0 and "startup" not in out.lower()
+
+
 def test_a_pre_v1_api_target_resets_asset_source_before_the_digest_deploy(tmp_path, run):
     # V1-R3-01: a pre-V-1 image refuses ASSET_SOURCE=mount at start-up in every environment, and step 1's
     # `gcloud run deploy --image` keeps the service's environment (ASSET_SOURCE=mount since V-1). A target whose record names

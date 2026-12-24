@@ -96,7 +96,7 @@ Route traffic back to the previous revision by name, then record again:
 gcloud run services update-traffic qcai-api --project naylinnaung --region us-central1 --to-revisions <previous revision>=100
 ```
 
-`python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest>` prints this plan from the committed records, by digest (Phase 11, below). For qcai-api go back by revision name: while the newest record is of a settings-only revision, this script refuses every qcai-api plan, and a digest brings no earlier setting back. Check the tagged `/health` of that revision first, and never choose `qcai-api-00068-qep` or an older one ("Rollback across the cutover", above). It prints no step for the startup probe: when the service's startup probe is `GET /startup`, first set the TCP probe again (the command at the end of "The startup probe (LIVE-02)", below), or roll back by revision name. An image from before that route never starts under that probe.
+`python scripts/rollback_by_digest.py --service qcai-api --manifest <target manifest>` prints this plan from the committed records, by digest (Phase 11, below). For qcai-api go back by revision name: while the newest record is of a settings-only revision, this script refuses every qcai-api plan, and a digest brings no earlier setting back. Check the tagged `/health` of that revision first, and never choose `qcai-api-00068-qep` or an older one ("Rollback across the cutover", above). Its plan says to read the probe before step 1. When the service's startup probe is `GET /startup`, first set the TCP probe again (the plan prints the command; also at the end of "The startup probe (LIVE-02)", below), or roll back by revision name. An image from before that route never starts under that probe.
 
 Before the first digest-pinned rollout, the previous revisions are `qcai-api-00036-lzg` (`sha256:e94cadd0…4775a5`) and `qcai-frontend-00051-sw7` (BEP-0, AC-0-2).
 
@@ -458,7 +458,7 @@ Owner decision P2-12-D-18 (`BEP-2-12/00_meta/DECISIONS.md`, "Grounded only"); de
 
 Google's billing page says that with healthcheck probes "you must use instance-based billing for every probe"; its page on probes says only that they are billed for CPU and memory. So stop when the command is refused, or when the new revision has the annotation `run.googleapis.com/cpu-throttling: 'false'`: CPU always allocated is a standing cost, the owner's decision.
 
-240 tries one second apart keep today's 240 s limit, after which Cloud Run stops the container; the 60 s bound stays far inside it, so a slow import never stops an instance, and an import still running at the bound goes on as it does today. **What it costs.** While another instance serves, the requests go there, as long as it has room. A start with no other instance makes every page wait for the preparation too, up to 60 s instead of 3 s, and past the web proxy's 8 s each page call is a 504. Cloud Run itself holds a request for a starting instance for 3.5 times the average start-up time of the service's instances or 10 s, whichever is longer, and then refuses it (429 or 500, "no available instance"; no `http.request` line). Directly after the probe is set, that average may still come from today's short starts, so a request, a tutor turn too, can be refused before the instance is ready. With `--min=1` (below) that is left to a few cases: the one instance stops before a replacement is ready, a tagged revision, or a revision with a small share of the traffic, which scales to zero when nobody visits (seen 2026-12-23). So call the new revision's tagged `/health` before each step of a split and move from 10% to 100% soon. The release tools give `/health` and `/ready` 20 s, less than such a start can take: `scripts/deploy_by_digest.py` then stops with `/health reports None` (no traffic moved), and a deployment record or the synthetic probe reports a time-out. That alone is no fault: call the tagged `/health` until it reports the commit, then go on. **The way back.** A rollback by revision name needs nothing: each revision keeps its own probe. A digest deploy keeps the service's probe, and an image from before this route answers it 404 and never starts (no traffic moves, but the rollback waits). `scripts/rollback_by_digest.py` prints no step for it, so before deploying such a digest set today's probe again: `gcloud run services update qcai-api --no-traffic --startup-probe=tcpSocket.port=8000,initialDelaySeconds=0,periodSeconds=240,timeoutSeconds=240,failureThreshold=1`.
+240 tries one second apart keep today's 240 s limit, after which Cloud Run stops the container; the 60 s bound stays far inside it, so a slow import never stops an instance, and an import still running at the bound goes on as it does today. **What it costs.** While another instance serves, the requests go there, as long as it has room. A start with no other instance makes every page wait for the preparation too, up to 60 s instead of 3 s, and past the web proxy's 8 s each page call is a 504. Cloud Run itself holds a request for a starting instance for 3.5 times the average start-up time of the service's instances or 10 s, whichever is longer, and then refuses it (429 or 500, "no available instance"; no `http.request` line). Directly after the probe is set, that average may still come from today's short starts, so a request, a tutor turn too, can be refused before the instance is ready. With `--min=1` (below) that is left to a few cases: the one instance stops before a replacement is ready, a tagged revision, or a revision with a small share of the traffic, which scales to zero when nobody visits (seen 2026-12-23). So call the new revision's tagged `/health` before each step of a split and move from 10% to 100% soon. The release tools give `/health` and `/ready` 20 s, less than such a start can take: `scripts/deploy_by_digest.py` then stops with `/health reports None` (no traffic moved), and a deployment record or the synthetic probe reports a time-out. That alone is no fault: call the tagged `/health` until it reports the commit, then go on. **The way back.** A rollback by revision name needs nothing: each revision keeps its own probe. A digest deploy keeps the service's probe, and an image from before this route answers it 404 and never starts (no traffic moves, but the rollback waits). `scripts/rollback_by_digest.py` therefore prints, before step 1 of each qcai-api plan, the command that reads the probe and the command that sets today's probe again. Run the second one only when the probe is `GET /startup`: `gcloud run services update qcai-api --no-traffic --startup-probe=tcpSocket.port=8000,initialDelaySeconds=0,periodSeconds=240,timeoutSeconds=240,failureThreshold=1`.
 
 **One instance is always running (P2-12-D-25).** Since 2026-12-02 qcai-api keeps one instance: `gcloud run services update qcai-api --min=1` (a cloud write, the owner's; applied). It is a service-level setting: it made no revision, moved no traffic, and stays across deploys; max instances stays 3. The setting is `--min=1`; undo it with `--min=0`. The idle charge of 2 CPU / 2 GiB is estimated at about USD 25 to 30 per month from remembered list prices, not checked against the price list or the bill. It and the start-up preparation cover different cases: the instance hides the cold start of a quiet service, the preparation shortens the first Claude turn of every new instance (after a deploy, a replacement, or a second instance under load), which the setting does not. What it does not do: a tagged revision without traffic holds no minimum instance (INFERRED from Cloud Run's documented traffic-weighted split), so a no-traffic smoke meets a cold start, and during a split the one instance need not be the new revision's; it keeps a container, not its CPU, so preparation unfinished at the bound still advances only while requests run.
 
@@ -550,7 +550,7 @@ Recovery follows `disaster-recovery.md`: pause the retention job first; restore 
 
 CI runs the Tier L restore drill (`python scripts/restore_drill.py local`) in each api-postgres leg after the API suite, on PostgreSQL 16 clients, the service's major version: the job runs `pg_dump` and `pg_restore` from the `postgres:16` image, because a newer runner client's restore is not guaranteed to load into a 16 server (branch run 46343749276), and the drill refuses a client major that differs from the server's. A failed drill is a restore-gate stop (design E25). Tier L proves the tooling and the order; only a Tier C drill on Cloud SQL evidences AC-11-7 (DI-154).
 
-**Rollback by digest (plan G, 13.6).** `python scripts/rollback_by_digest.py --service qcai-api --manifest <path>` reads `deploy/records/` and prints the plan for the previous release: the current release is the newest deployment record (never a `refused_attempt`), and the target the newest deployment record before it whose serving digest differs. A split (canary) record, with no single route serving 100% of the service, is never a release (DI-198): as the newest deployment record it stops the plan, and before it it is skipped and named, so after a completed or rolled-back canary the target is the newest single-100% release with another digest. For qcai-api, a split record from the target on still stops the plan once paid-request protection is recorded, because a split cannot show one verified mode (below). It stops when either is ambiguous (the newest deployment has no single serving digest, or a refused attempt's snapshot shows a digest no deployment record explains) and when the target's image is not in `--project`'s registry. For qcai-api it also stops across a paid-dispatch settings change ("Rollback across the cutover" under "Paid tutor submissions at package v11 (D-30)" above): once a record shows `tutor_submission_keys`, every record from the target through the current release must show the same verified mode, and no image in those records may appear under a second revision. The commit the plan names, and every command it prints, is the target service's own, from its entry's `/health`, `/ready` and provenance result. It is never the record's release commit alone: a release of one service records the other at its earlier commit. The plan refuses when those commits do not agree. Every printed command names `--project` and `--region`. It names that release's digest, revision, commit, corpus_version and configuration package sha256 (a record from before Phase 11 has no `/ready` versions, and the plan says "not recorded"). `--manifest` is the target commit's `corpus/public/manifest.json` (for example `git show <commit>:corpus/public/manifest.json > target-manifest.json`). The plan refuses a target whose serving route names no image digest, a manifest that fails corpus governance (it is read through governance before it is matched to the target, so a copy whose items no longer compute its corpus_version is refused, never matched by that field; SC-11D-32; a qcai-api plan therefore runs where the API's packages are installed), a manifest whose corpus_version is not the target record's, and a target whose manifest approves an item listed in `corpus/public/withdrawals.json` (design E14e: listed by its id or its sha256; slice 11-D reads the list with `app.core.withdrawals`, and a missing or malformed file refuses a qcai-api plan, while a qcai-frontend plan never reads it). It runs nothing and imports no process API. Its steps are, for a qcai-api target whose record names no `asset_source` (a pre-V-1 image), first `gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout` and a `/ready` check (step 0, V1-R3-01, "Video serving (V-1)" above), then `deploy_by_digest.py --execute --no-pin` for the target digest (with `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target record states the digest bound, because the redeploy passes the same provenance gate), then `update-traffic` to the new revision (or to the target revision while it still exists), then a new record. No step names the startup probe: when the service's startup probe is `GET /startup`, first set the TCP probe again ("The startup probe (LIVE-02)" above), or roll back by revision name; an image from before that route never starts under that probe. Each step is marked `cloud write, D-05 approval`. Roll back the API first, then the frontend. No rollback drill has run (DI-13).
+**Rollback by digest (plan G, 13.6).** `python scripts/rollback_by_digest.py --service qcai-api --manifest <path>` reads `deploy/records/` and prints the plan for the previous release: the current release is the newest deployment record (never a `refused_attempt`), and the target the newest deployment record before it whose serving digest differs. A split (canary) record, with no single route serving 100% of the service, is never a release (DI-198): as the newest deployment record it stops the plan, and before it it is skipped and named, so after a completed or rolled-back canary the target is the newest single-100% release with another digest. For qcai-api, a split record from the target on still stops the plan once paid-request protection is recorded, because a split cannot show one verified mode (below). It stops when either is ambiguous (the newest deployment has no single serving digest, or a refused attempt's snapshot shows a digest no deployment record explains) and when the target's image is not in `--project`'s registry. For qcai-api it also stops across a paid-dispatch settings change ("Rollback across the cutover" under "Paid tutor submissions at package v11 (D-30)" above): once a record shows `tutor_submission_keys`, every record from the target through the current release must show the same verified mode, and no image in those records may appear under a second revision. The commit the plan names, and every command it prints, is the target service's own, from its entry's `/health`, `/ready` and provenance result. It is never the record's release commit alone: a release of one service records the other at its earlier commit. The plan refuses when those commits do not agree. Every printed command names `--project` and `--region`. It names that release's digest, revision, commit, corpus_version and configuration package sha256 (a record from before Phase 11 has no `/ready` versions, and the plan says "not recorded"). `--manifest` is the target commit's `corpus/public/manifest.json` (for example `git show <commit>:corpus/public/manifest.json > target-manifest.json`). The plan refuses a target whose serving route names no image digest, a manifest that fails corpus governance (it is read through governance before it is matched to the target, so a copy whose items no longer compute its corpus_version is refused, never matched by that field; SC-11D-32; a qcai-api plan therefore runs where the API's packages are installed), a manifest whose corpus_version is not the target record's, and a target whose manifest approves an item listed in `corpus/public/withdrawals.json` (design E14e: listed by its id or its sha256; slice 11-D reads the list with `app.core.withdrawals`, and a missing or malformed file refuses a qcai-api plan, while a qcai-frontend plan never reads it). It runs nothing and imports no process API. Its steps are, for a qcai-api target whose record names no `asset_source` (a pre-V-1 image), first `gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout` and a `/ready` check (step 0, V1-R3-01, "Video serving (V-1)" above), then `deploy_by_digest.py --execute --no-pin` for the target digest (with `--allow-unbound-provenance --owner-exception <owner approval reference>` unless the target record states the digest bound, because the redeploy passes the same provenance gate), then `update-traffic` to the new revision (or to the target revision while it still exists), then a new record. Before step 1 a qcai-api plan asks for the probe: when the service's startup probe is `GET /startup`, first set the TCP probe again ("The startup probe (LIVE-02)" above), or roll back by revision name; an image from before that route never starts under that probe. Each proposed cloud write carries the `cloud write, D-05 approval` mark. Reading the probe and preparing the local record do not change the service. Roll back the API first, then the frontend. No rollback drill has run (DI-13).
 
 Only snapshots that name the requested project, region and service enter the rollback history. An API-only snapshot leaves frontend history unchanged. A snapshot that names the service but has ambiguous traffic prevents selecting it as a known release. For a non-default project or region, the recorder uses the HTTPS URL returned by each selected service description. An operator may override it with `--service SERVICE=https://host`. When discovery supplies no usable URL, the recorder skips both probes for that service and records the failed check. Publish records on a filesystem supporting same-directory hard links. Readers see a complete JSON file as soon as its final name appears.
 
@@ -563,6 +563,214 @@ Slice 12-1 adds offline release-evidence checks and the protective retrieval set
 The writer uses version 4. DI-198 selects full releases by service. During a canary the writer records a refusal as a version-4 `refused_attempt` with the split and no `stage`. It is not a Phase 12 stage record. A split never qualifies as a release of the affected service. A `refused_attempt` never qualifies as a release. The digest planner can still refuse as described under “Rollback by digest”. Only the operator commits a stage record or a separate timestamped `.freeze-clearance` for a Platform Owner decision under P2-12-D-44 amendment (7).
 
 With `RETRIEVAL_KILL_SWITCH=abstain_only`, new tutor submissions are held and the startup override event records containment outside development. Completed Slice A replays keep their stored response under a valid key. Older API revisions lack the retrieval setting, so rolling back by revision name to an earlier release makes the switch inert.
+
+### Public smoke of a candidate (W12-08)
+
+`scripts/post_release_smoke.py` prints a plan and judges a transcript. It sends nothing. A run against a real host needs the owner's approval of the step (DI-412) and the operator's private helper. Use a checkout of the repository that holds the committed question set. Keep transcripts and reports outside the repository: a report in `deploy/records/` makes the freeze check refuse the whole history.
+
+1. **Check the question set.** `python scripts/post_release_smoke.py --check` must exit 0. `refused: smoke_set_v1.json differs from its sources` means that the file or one of its two sources was changed. Stop and restore them.
+2. **Take the first look.** Export the service as `metadata.name` and `status.traffic`, and the candidate revision as `metadata.name`, `metadata.creationTimestamp` and `status.imageDigest`. Keep every traffic row, because the shares must add up to 100, and add no other field. Read `/health` and `/ready` at the candidate's tagged address. The tag is `c-<first 12 characters of the commit>`. A release of settings alone has a suffix at it: `-pa`, `-t<number>` or `-r<6 hex>`. Use the address that the export shows for the candidate's own tag, because the tag without a suffix can belong to the revision before it. For the website also export the traffic of `qcai-api` and read `/api/backend/health` at the website's tagged address: that is the API as the website reaches it. These are cloud and network reads by the operator, not by this script.
+3. **Supply the D-29 inputs.** `recorded_tutor_modes` lists the tutor modes of the relevant stage records, or `[]`. If `/health` says `claude_tutor` `grounded`, or a recorded stage was grounded, `tutor_policy` holds the owner decision P2-12-D-29, the limits of the answering API revision, the `claude-tutor` budget row of this UTC day and the coverage limits. Otherwise it is `{"not_measured":"mode_off"}`.
+4. **Print the plan.** Put the look into a transcript of today with `answers` `[]` and `after` null:
+
+   ```json
+   {"report": "qcai-smoke-transcript", "format_version": 1, "question_set_sha256": "<the hash that --check prints>",
+    "before": {"observed_utc": "<YYYY-MM-DDTHH:MM:SSZ>",
+      "service_export": {"metadata": {"name": "qcai-api"}, "status": {"traffic": [
+        {"revisionName": "<revision>", "percent": 10, "tag": "<tag>", "url": "<tagged address>"},
+        {"revisionName": "<incumbent revision>", "percent": 90}]}},
+      "revision_export": {"metadata": {"name": "<revision>", "creationTimestamp": "<time>"}, "status": {"imageDigest": "<image>@sha256:<...>"}},
+      "health": {"url": "<tagged address>/health", "http_status": 200, "body": {"status": "ok", "environment": "<environment>", "commit": "<commit>"}},
+      "ready": {"url": "<tagged address>/ready", "http_status": 200, "body": {"status": "ready", "commit": "<commit>", "revision": "<revision>",
+        "config_package_sha256": "<...>", "governance_enforced": true, "source_assets": 14, "source_assets_approved": 14}},
+      "api_service_export": null, "api_health": null},
+    "answers": [], "after": null, "recorded_tutor_modes": [], "tutor_policy": {"not_measured": "mode_off"}}
+   ```
+
+   Take over `claude_tutor` and `tutor_submission_keys` in the body of the API's `/health` when they are served, and no other field.
+
+   ```bash
+   python scripts/post_release_smoke.py --plan --service qcai-api --environment <environment> --stage canary \
+     --candidate-revision <revision> --candidate-commit <commit> --candidate-digest <sha256:...> < look.json
+   ```
+
+   For the website every candidate option names the website's own release, and one option more names the API behind it:
+
+   ```bash
+   python scripts/post_release_smoke.py --plan --service qcai-frontend --environment <environment> --stage canary \
+     --candidate-revision <website revision> --candidate-commit <commit of the website image> --candidate-digest <digest of the website image> \
+     --api-revision <API revision that serves 100%> < look.json
+   ```
+
+   In its look `service_export` is the export of `qcai-frontend`. The body of `/health` has `status` and `commit`, that of `/ready` has `status`, `commit` and `api_status`. `api_service_export` is the export of `qcai-api`, and `api_health` is the answer of `<tagged address of the website>/api/backend/health`, with the fields of the API's `/health`.
+
+   The plan names each address, the order, the pause and the header names. With a grounded tutor it warns of up to 6 paid answers. Correct every refusal before you go on.
+5. **Wait for the tutor.** With a grounded tutor, wait until the candidate's log line `claude_tutor.warmup` has the status `ready`. Leave enough time before midnight UTC: 15 questions need about two minutes or more, and a grounded run may not cross the UTC day.
+6. **Ask the questions.** The private helper calls `collect` from `scripts/post_release_smoke.py` and saves the returned transcript at once. Use one fresh guest session for each run. Do not print or keep its cookie, CSRF value or keys. Do not ask a question a second time in the same run. Change no traffic during the run. At canary the order is: split, opening record, smoke, one minute, start of the canary window.
+   - If `collect` stops with `transcript.before.<field>`, the first look has another form. No question was sent. Correct the export and start again.
+   - If `after` is null, the last look failed or was not readable. The answers are kept. Take the look of step 2 again at once, with its present time in `observed_utc`, and put it into `after`. Do not ask the questions again.
+7. **Judge the transcript.** Run the command of step 4 with `--judge` instead of `--plan`, and the complete transcript on standard input. Write the output to a file outside the repository.
+
+| Exit code | What to do |
+|---|---|
+| 0 | Nothing failed. Keep the report for the rollout decision. |
+| 1 | Refused, or no verdict. Read `problems`; without `problems` read the counts and `api_commit`. Correct the cause and make a new run. Do not go to the next stage. |
+| 2 | Wrong arguments. Correct the command. |
+| 3 | The smoke failed. This is a rollback trigger (PD-256). Keep the report and go to the rollback decision. |
+| 5 | The transcript cannot be read, or the output was closed. `input: transcript.<field>` names the place. Correct that part and judge the same transcript again: its answers can hold a failure. |
+
+Each text of a refusal stands after `refused: ` in `problems`:
+
+| Text | What to do |
+|---|---|
+| `the transcript names another question set` | Use the hash that `--check` prints, in the checkout that also asks the questions |
+| `candidate identity not established before the questions` | Compare the options with the export: tag, address, revision, commit, digest and both answers must belong to one release. Correct the look, or wait until the revision is ready |
+| `candidate identity not established after the questions` | The last look is not complete, it shows another release, or two rows of the export name the candidate's address. Take the last look again at once. If the traffic or a tag was moved, make a new run |
+| `candidate share is not that of the stage before the questions` | Set the share of the stage first, or correct `--stage` |
+| `candidate share is not that of the stage after the questions` | Somebody moved traffic during the run. Find out who, then make a new run |
+| `<field> changed during the run` | `environment`, `config_package_sha256` or `tutor_mode` is another one now. Do not promote. Find the cause, then make a new run |
+| `environment differs from the argument` | Correct `--environment`, or use the address of that environment |
+| `answers: ids are not those of the set` | The helper left a question out or changed the order. Correct the helper and make a new run |
+| `answers: <id>: run fault` | See below. Correct the session or the key and make a new run |
+| `a grounded smoke crosses the UTC day` | Make a new run that ends before midnight UTC |
+| `time in the future` | Check the clock of the workstation |
+| `times reversed` | The looks are exchanged, or the revision was created after a look. Correct the time only if it is wrong |
+| `the observation is not of today` | Only `--plan`. Take the first look again |
+| `the API is split` | Only `--plan`. Finish the step of the API first |
+| `smoke_set_v1.json differs from its sources` | See step 1 |
+| `smoke_set_v1.json exists` | `--write` never overwrites. Move the old file away in a reviewed branch |
+
+A text about the grounded tutor comes from the D-29 check. Supply the input of step 3 that it names.
+
+- **No verdict with a grounded tutor.** `generated` 0 means that Claude gave no answer. The cause is in the log event `claude_tutor.call`: the daily cap, the turn limit, a provider refusal or an abstention. A kill switch writes no such line. A grounded candidate in `replay-only` mode gets no Claude answer; turn its tutor mode off before the smoke.
+- **`answers: <id>: run fault`.** Status 401 or 403 points to the guest session, 409, 410 or 422 to the submission key. These say nothing about the candidate. An out-of-scope answer with a citation is still a failure, also beside such a fault.
+- **`input: transcript.<look>.<export>.status.traffic`.** The shares of this export do not add up to 100, or its rows are not a list. Export the service again.
+- **`api_split`.** The API behind the website did not serve one revision at 100% during the whole run. Finish the API step first, then repeat the smoke of the website.
+- **What the smoke does not show.** With the tutor off every question abstains over the governed corpus, so the in-scope half shows only that no server error occurred. The smoke does not judge the content of an answer. Its answers are stored and count among the considered deliveries of the quarterly audit.
+
+The JSON file of the question set must keep LF line ends in every checkout (`.gitattributes`).
+
+### Quarterly X6 audit (W12-12, AC-12-5)
+
+The tool is offline and changes nothing. While the reviewer pool is unstaffed (D-18) it refuses outside development, so a real audit is not possible yet (DI-406). Do these steps in the operator's private workspace, outside every Git checkout.
+
+1. Wait until the quarter is over in UTC, the V3 scan has reached its last delivery and the X6 reviews are closed. Finish open X6 reviews before a corpus refresh: an open review whose cited span left the build can no longer be done.
+2. Export the snapshot. `DATABASE_URL` and `ENVIRONMENT` must be set for this command ("Export the X6 audit snapshot of a quarter"). `$REVIEWERS` is the owner's private file of accounts and person keys. It is needed as soon as one round of the quarter has a reviewer; without a round leave the option out.
+
+```bash
+python scripts/export_x6_audit_snapshot.py --environment production --quarter 2027-Q1 --reviewers "$REVIEWERS" --output "$SNAPSHOT"
+```
+
+   Set a deletion date for the file. Its draw value is a public hash of the response id: whoever holds that id can find its row.
+3. The owner writes the statement: `report` `qcai-x6-audit-statement`, `format_version` 1, `environment`, `quarter`, `stated_utc`, `people` (rows with `person`, `role` and `kind`; `person` holds the key) and `releases` (rows with `record`, the file name, and the lists `authors` and `approvers`). A complete example is `inputs.statement` in `docs/evaluation/phase12/x6_quarterly_audit_v1.json`. `stated_utc` may not be earlier than a release that the statement names. Use the same person keys as the exporter's `--reviewers` file, and never a name. Give one person one key, also when the person has two accounts. The kind is `synthetic` in development and `person` elsewhere. An AI author is `agent`. Name each deployment record whose `recorded_utc` lies in the quarter exactly once, splits included. Leave out refused attempts and freeze clearances.
+4. Take the records and their tree id from the reviewed `main`: `git rev-parse <reviewed main commit>:deploy/records`. Copy only the files of that folder. Windows line ends do not matter.
+5. Run in Git Bash from a checkout of the serving commit. The exporter needs `DATABASE_URL` of the real database; the audit refuses it (`Phase 12 harness refused: ...`, exit 2, no JSON object), so the command takes it away. Other settings in the shell do not change the result.
+
+```bash
+env -u DATABASE_URL -u TEST_DATABASE_URL python scripts/x6_quarterly_audit.py --environment production --quarter 2027-Q1 --statement "$STATEMENT" --records "$RECORDS" --records-tree "$TREE" < "$SNAPSHOT"
+```
+
+6. Read the one JSON object and the exit code. 0: the state is `covered`. 1: the quarter was judged and is not covered, or the audit was refused. 2: wrong arguments, an unreadable input or a closed output; `input: <part>.<field>` names the place, never the value. `input: settings` means that the application or a configuration package of this checkout does not load: use a clean checkout.
+7. Keep the report with the private evidence. Never put it into `deploy/records/`: the freeze reader then refuses the whole history. Delete the snapshot on its date.
+
+| State or code | What to do |
+|---|---|
+| `refused` with `reviewer_pool_unstaffed` | Stop. The pool needs the owner decision D-18 |
+| `other_environment_or_quarter` | Use the snapshot and the statement of this environment and quarter. Another environment gives `refused` without numbers |
+| `no_draw`, `deliveries_not_scanned` | Run the V3 scan, then export again |
+| `nothing_drawn` | The quarter has no X6 draw. It is not covered |
+| `open` | Finish the reviews, then export again. `not_reviewable` counts reviews that nobody can finish |
+| `quarter_not_over`, `exported_too_early`, `time_in_the_future` | Check the clock, wait, then export or state again |
+| `ledger_check_failed`, `ledger_check_too_short`, `deliveries_without_a_record` | Treat it as a ledger incident. Do not repeat the export until it is explained |
+| `empty_quarter_with_records`, `quarter_cut_at_the_start`, `quarter_cut_at_the_end`, `class_counts_do_not_sum`, `considered_count_differs`, `delivery_listed_twice`, `delivery_outside_the_range`, `delivery_outside_the_quarter`, `draw_differs_from_the_rule`, `draw_counts_differ`, `reviews_do_not_match_the_draw`, `review_time_impossible` | The export does not agree with itself. Export again; if it stays, report a fault. Never edit the snapshot |
+| `unknown_draw_package` | Use a checkout that ships the packages of the quarter |
+| `draw_rates_changed` | The quarter has two draw rates. The tool gives no covered result for it; ask the Platform Owner |
+| `records_differ_from_their_tree`, `releases_do_not_match_the_records` | Copy the folder again from the reviewed commit, then correct the statement. If it was stated before a release of the quarter, the owner states it again |
+| `person_listed_twice`, `reviewer_not_shown`, `reviewer_kind_not_admitted`, `reviewer_role_missing` | Correct the statement only if it is wrong. An erased reviewer cannot be shown again |
+| `reviewer_not_independent`, `one_reviewer_in_two_rounds` | Another independent reviewer is needed. Do not change the statement to reach a result |
+
+`python scripts/x6_quarterly_audit.py --check` compares the committed synthetic sample with its sources (`refused: x6_quarterly_audit_v1.json differs from its sources`). To make a new one, move the old file away and give the sample without `expected` to `--write` on standard input; it never overwrites (`refused: x6_quarterly_audit_v1.json exists`).
+
+Limits: two keys are not two people; a false export that agrees with itself stays unseen; smoke and probe answers are among the considered deliveries and are not told apart.
+
+### Corpus refresh and stored citations (W12-13, PD-263)
+
+Both tools are offline. They send nothing and change nothing, and their result never authorizes a promotion. Outside development `corpus_refresh.py` always refuses with `outside_development_d18_d02` until the owner decisions of DI-410 are made. `check_citations_resolvable.py` refuses no environment and can be used on its own. Both tools ignore the `ROLLOUT_*` variables of the shell.
+
+Use Git Bash for every step that writes a manifest or export file. Windows PowerShell 5.1 can add a byte order mark, and a manifest with one is refused with `manifest_refused`. Keep all exports and packets in the operator's private workspace, outside the repository. Do not put a plan or record into `deploy/records/`: the history check refuses the whole folder then.
+
+**Before the refresh, with the old build in service**
+
+1. Finish open X6 reviews. A review that cites a removed span cannot be finished later.
+2. Run the citation migration, if it has not run yet. The export counts every citation that is not resolved as `legacy_unresolved`.
+3. Run `register_spans --apply` in the old build. Spans that an answer used as evidence but did not cite are lost otherwise (DI-27). In production this is a database write and needs the Platform Owner's approval (D-05).
+4. From a checkout of the serving commit, on a workstation with approved read access to the database, make the export. `DATABASE_URL` and `ENVIRONMENT` must be set for this command.
+
+```bash
+python scripts/export_citation_spans.py --environment "$ENVIRONMENT_NAME" --output "$WORK/citations.json"
+```
+
+**Check the stored citations in both builds, from the same export**
+
+5. Unset `DATABASE_URL`, `TEST_DATABASE_URL` and `CONFIG_PACKAGE_PATH`. The tools use a database in memory and refuse another target.
+6. Run the check once in a checkout of the old commit and once in a checkout of the new commit. Both checkouts must contain the script.
+
+```bash
+python scripts/check_citations_resolvable.py --environment "$ENVIRONMENT_NAME" < "$WORK/citations.json" > "$WORK/old_build.json"   # in the old checkout
+python scripts/check_citations_resolvable.py --environment "$ENVIRONMENT_NAME" < "$WORK/citations.json" > "$WORK/new_build.json"   # in the new checkout
+```
+
+7. Continue only if both commands end with 0. `build_differs_from_its_manifest` means the wrong checkout or a manifest that was not generated again. `unresolved` or `original_version_missing` means that a learner's citation lost its original text version: stop the refresh and look for the missing span rows. `withheld` and `legacy_unresolved` alone do not stop it. `stored`, `legacy_unresolved` and `unreadable` must be equal in both outputs for each place; the record refuses a difference with `stored_citation_not_resolvable`. The stores in `not_covered` are not checked.
+
+**Plan, review and record, in the checkout of the new commit**
+
+8. Write the two manifests and print the plan.
+
+```bash
+git show "$OLD_COMMIT:corpus/public/manifest.json" > "$WORK/from.json"
+git show "$NEW_COMMIT:corpus/public/manifest.json" > "$WORK/to.json"
+python scripts/corpus_refresh.py --plan --from-manifest "$WORK/from.json" --to-manifest "$WORK/to.json"
+```
+
+   An empty `changed` list means that only `manifest_status`, `generator` or the order of the items differ; no rights review is needed then. `manifest_field_unknown` means a changed field that the tool does not know, for example `span_scheme`: stop, and have the tool's table of fields reviewed before the refresh.
+9. The Content Owner reviews every item in `changed`, also one with a change of `media` or `metadata` only. Each review names the new version (for a removed item the old one), the plan's `decision`, and a basis: `license-register:<item id>` for `approved`, else a decision id.
+10. Two people approve the new `manifest_sha256` after the last review. The first approval may come at most seven days after the export; the second one may come later. The preparer and both approvers have three different roles and three different keys. The Product Owner makes the keys (`p-` and 32 lower-case hexadecimal digits) and keeps the list of people outside the repository. Two different keys do not prove two people; the Product Owner is responsible for that.
+11. Put the reviews, the approvals and the two outputs of step 6 (as `old_build` and `new_build`) into the packet, and make the record. A complete packet stands in `inputs.packet` of `docs/evaluation/phase12/corpus_refresh_v1.json`.
+
+```bash
+python scripts/corpus_refresh.py --record --environment "$ENVIRONMENT_NAME" --from-manifest "$WORK/from.json" --to-manifest "$WORK/to.json" < "$WORK/packet.json" > "$WORK/record.json"
+```
+
+12. Keep the record with the release evidence. The canonical SHA-256 of the record (`app.core.config_package.canonical_sha256`) is the evidence of the `corpus_release` step. Old and new span ids must both resolve until the next promotion. The span table is append-only: never remove rows from it.
+
+| Exit code | Meaning | Action |
+|---|---|---|
+| 0 | Plan, valid record, equal sample, or every checked citation resolves | Continue |
+| 1 | Judged and refused; the codes stand in `problems` (table below) | Correct the cause. Never edit an output |
+| 2 | Wrong arguments, unreadable input or closed output | Correct the named part. `input: environment.CONFIG_PACKAGE_PATH`: unset that variable. `input: environment`: the application's settings refuse another variable of the shell; a `ROLLOUT_*` variable is never the cause. `input: export.environment`: the export is of another environment |
+
+| Code | What to do |
+|---|---|
+| `manifest_field_unknown` | Stop. Have the tool's table of fields reviewed (step 8) |
+| `manifest_unchanged` | Both files have the same `manifest_sha256`. Take the right two commits; without a change there is no refresh |
+| `manifest_refused` | Corpus governance refuses a manifest. Write both files again with `git show` in Git Bash; if it stays, correct the manifest in the repository |
+| `outside_development_d18_d02` | Stop. The owner decisions of DI-410 are missing |
+| `other_environment` | Use the packet and the citation checks of this environment |
+| `time_in_the_future` | Check the clock and the times of the packet or of the export |
+| `approved_catalogue_not_reviewed` | The licence register and the new manifest do not agree. Finish the review of the register |
+| `rights_reviews_do_not_match_the_changes`, `review_of_another_version`, `review_decision_differs_from_the_manifest` | Compare the reviews with the plan of step 8. The Content Owner reviews again what is missing or different |
+| `review_role`, `review_basis` | The Content Owner reviews, with the basis of step 9 |
+| `two_approvals_needed`, `same_person_twice`, `same_role_twice`, `unknown_role`, `approver_kind_not_admitted` | Get the approvals of step 10 from other people. Never change a key, role or kind to reach a result |
+| `approval_of_another_manifest`, `approved_before_the_review` | Both approvers approve the present manifest again, after the last review |
+| `citation_checks_of_different_exports`, `citation_check_of_another_build` | Repeat step 6 with one export, once in each checkout |
+| `citation_export_too_old` | Make a new export, repeat step 6, then get both approvals again |
+| `stored_citation_not_resolvable` | Read `problems` of both outputs of step 6. Stop the refresh until every stored citation resolves |
+| `build_differs_from_its_manifest` | Only the citation check. Use the right checkout, or generate the manifest again |
+| `unresolved`, `original_version_missing` | Only the citation check. Stop the refresh and look for the missing span rows |
+| `unreadable` | Only the citation check. Stored citations have no readable form. Report a fault; the refresh waits |
+| `no_stored_citation` | Only the citation check. The export holds no citation. Check the database and the environment of the export |
+
+The committed sample is checked with `python scripts/corpus_refresh.py --check` (`refused: corpus_refresh_v1.json differs from its sources`). If it differs after an intended change of the tool, remove the file in a reviewed branch and make it again: give the old file without its key `expected` to `python scripts/corpus_refresh.py --write` on standard input. `refused: corpus_refresh_v1.json exists` means that the old file is still there.
 
 ### Version 4 deployment evidence (W12-06)
 

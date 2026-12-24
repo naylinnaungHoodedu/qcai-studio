@@ -830,8 +830,6 @@ def test_decision_uses_the_real_tracked_index_for_its_statement(tmp_path, monkey
 def test_real_smoke_set_is_loadable_once_the_smoke_slice_lands():
     from scripts import rollout_plan
 
-    if not rollout_plan.SMOKE_SET.exists():
-        pytest.skip("Waiting for the Phase 12 smoke set in slice 12-4 S1")
     assert rollout_plan._question_set() is not None
 
 
