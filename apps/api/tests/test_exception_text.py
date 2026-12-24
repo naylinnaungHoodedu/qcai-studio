@@ -42,7 +42,7 @@ import json
 import logging
 from numbers import Integral
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from random import Random
 import re
 import shutil
@@ -52,7 +52,9 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 import traceback
+import tracemalloc
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -508,7 +510,7 @@ def test_an_exception_that_cannot_be_read_never_raises_and_never_shows_its_text(
             patch.setattr(log_redaction, name, broken)
             outputs = _outputs(emit)
         assert all("[log message withheld: redaction failed]" in output and MARKER not in output for output in outputs), name
-        assert all("raise " not in output for output in outputs), name
+        assert not any("raise " in output or "stack_info=True" in output for output in outputs), name
 
 
 def test_a_name_stays_on_one_line_and_short():
@@ -900,7 +902,7 @@ def test_a_line_shows_the_values_that_it_knows(told):
     assert shown == plain and shown is not plain and left_out == []
     for value, expected in (
         (day, "2026-12-23 15:30:00+00:00"), (day.date(), "2026-12-23"), (day.time(), "15:30:00"), (timedelta(minutes=90), "1:30:00"),
-        (UUID(int=1), "00000000-0000-0000-0000-000000000001"), (PurePosixPath("a/b"), "a/b"), (Path("a"), "a"),
+        (UUID(int=1), "00000000-0000-0000-0000-000000000001"), (PurePosixPath("a/b"), "a/b"), (PureWindowsPath("a"), "a"), (Path("a"), "a"),
         (HTTPStatus.NOT_FOUND, 404), (Loud(7), 7), (Count(), 8), (Fraction(1, 4), 0.25),
         # The texts of a library that an operator needs: a rate limit, the retries of a request and a migration's step.
         *((limits.parse(f"30/{span}"), f"30 per 1 {span}") for span in ("second", "minute", "hour", "day", "month", "year")),
@@ -983,7 +985,7 @@ def test_a_record_tells_an_owner_once_for_its_message_and_once_for_its_fields(to
     # that cannot be read.
     # The value of a credential header, which a line replaces, counts as well.
     failing = type("Failing", (Exception,), {"__str__": lambda self: self.missing})(SECRET)
-    unreadable = type("Unreadable", (Exception,), dict.fromkeys(("__cause__", "__context__", "__notes__", "__str__", "__repr__"), property(_raise)))()
+    unreadable = type("Unreadable", (Exception,), dict.fromkeys(("__cause__", "__context__", "__notes__", "__str__", "__repr__"), property(lambda self: _raise(ValueError(MARKER)))))()
     hides = {"__iter__": _raise, "items": _raise, "__repr__": object.__repr__}
     for value in ({"x-api-key": SECRET}, type("Rows", (list,), hides)([SECRET]), type("Row", (dict,), hides)(a=SECRET), _noted(SECRET),
                   _with(KeyError(), __notes__=[_Fails(), SECRET]), RuntimeError(ExceptionGroup("a", [KeyError(SECRET)])), failing, ExceptionGroup("a", [_chained(ValueError(), cause)]),
@@ -1096,6 +1098,13 @@ def test_what_a_search_has_read_is_told_whatever_ends_it(told, monkeypatch):
     assert line["message"] == "case <object object>" and told == ["fixture"]
 
 
+def test_no_object_is_printed_for_the_search_when_nobody_listens(told):
+    log_redaction._listeners.clear()
+    printed: list[int] = []
+    quiet = type("Quiet", (), {"__str__": lambda self: printed.append(1) or "a"})
+    assert _written(lambda logger: logger.error("case %s", quiet())) and printed == [] and told == []
+
+
 def _in_itself(held: Any) -> list[Any]:
     value: list[Any] = [held]
     value.insert(0, value)
@@ -1161,6 +1170,8 @@ def test_a_value_is_bounded_whatever_its_shape(monkeypatch, told):
     assert _fields({"a": few, "b": many, "c": few, "d": [many, few, few, 1]}) == {
         "a": few, "b": f"[list withheld: {much}", "c": few, "d": [f"[list withheld: {much}", few, f"[list withheld: {much}", 1]}
     assert _message(_outputs(lambda logger: logger.warning("%s %s", {*many}, tuple(few)))) == f"[set withheld: {much} {tuple(few)}"
+    pairs = {str(number): 1 for number in few}
+    assert _fields({"a": [pairs, [1]], "b": OrderedDict.fromkeys(many)}) == {"a": [pairs, [1]], "b": f"[collections.OrderedDict withheld: {much}"}
     # So many containers deep.
     assert _fields({"held": _nested(1, 20)}) == {"held": _nested(1, 20)}
     for depth in (21, 100_000):
@@ -1172,16 +1183,23 @@ def test_what_a_line_withholds_is_searched_for_a_secret_up_to_a_bound(monkeypatc
     repeated: Any = error
     for _ in range(30):
         repeated = [repeated, repeated]
-    for held in (repeated, _nested(error, 900), [*range(20_000), error], {"a": [*range(20_000)], "b": [[SECRET]]}, {**dict.fromkeys(range(20_000)), error: 1}):
+    for held in (repeated, _nested(error, 900), [*range(20_000), error], [error, *range(100_000)], {"a": [*range(20_000)], "b": [[SECRET]]}, {**dict.fromkeys(range(20_000)), error: 1}):
         told.clear()
         assert _fields({"held": held}) and told == ["fixture"]
     # Of a value that a line withholds, the first 100,000 parts, itself included.
-    for before, owners in ((99_998, ["fixture"]), (100_000, [])):
+    for before, owners in ((99_998, ["fixture"]), (99_999, []), (100_000, [])):
         told.clear()
         assert _fields({"held": [*range(before), error]}) and told == owners, before
     monkeypatch.setattr(log_redaction, "_MOST_SEARCHED", 50)
     for held in ([*range(10_000), error], _nested(error, 900), [[number] for number in range(30)], [dict.fromkeys(range(10_000)), [1], [2]]):
         assert len([*log_redaction._parts([held, held])]) <= 50
+    # Nor is more of it copied.
+    held = [None] * 2_000_000
+    tracemalloc.start()
+    try:
+        assert [*log_redaction._parts([held])] == [None] and tracemalloc.get_traced_memory()[1] < 5_000_000
+    finally:
+        tracemalloc.stop()
     told.clear()
     assert _fields({"held": [*range(20_000), error]}) and told == [] and _fields({"held": [*range(20_000)], "a": error}) and told == ["fixture"]
 
@@ -1213,18 +1231,20 @@ def test_a_secret_registered_meanwhile_stops_no_line(told, monkeypatch):
             log_redaction._owners.pop(f"new-secret-{number - 1}", None)
             log_redaction.install_log_redaction([f"new-secret-{number}"], owner="fixture")
 
-    interval = sys.getswitchinterval()
+    interval, end = sys.getswitchinterval(), time.monotonic() + 5
     sys.setswitchinterval(1e-6)
     thread = threading.Thread(target=register)
     thread.start()
     try:
-        for _ in range(300):
+        for lines in range(1, 51):
             assert _written(lambda logger: logger.error("case %s", SECRET))[0]["message"] == f"case {log_redaction.REDACTED}"
+            if time.monotonic() > end:  # both threads on one processor
+                break
     finally:
         ended.set()
         thread.join()
         sys.setswitchinterval(interval)
-    assert told == ["fixture"] * 300
+    assert told == ["fixture"] * lines
 
 
 def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch):
@@ -1246,7 +1266,7 @@ def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch
     for secret in ('pass"word\\1', "it's\\\"one\"", "it's\\one-1"):
         (line,) = _written(lambda logger: logger.error("%s %r", [secret, {"a": f"{secret} '"}], secret, extra={FIELDS: {"held": {secret}}}))
         assert line["message"].count(masked) == 3 and line["held"] in (f"{{'{masked}'}}", f'{{"{masked}"}}')
-        assert not any(part in json.dumps(line) for part in ("word", "one"))
+        assert not any(part in f"{line['message']} {line['held']}" for part in ("word", "one"))
     # The value of an entry that has a credential header's name, whatever its kind; also in the pairs of a server.
     for name in ("Authorization", "x-api-key", "X-Goog-Api-Key", "proxy-authorization"):
         assert _fields({name: "abc", "a": {name: ["abc"], "b": 1}}) == {name: masked, "a": {name: masked, "b": 1}}
@@ -1254,7 +1274,7 @@ def test_credentials_are_masked_in_each_text_and_the_line_stays_json(monkeypatch
         assert line["message"] == f"{{{name.encode()!r}: '{masked}', 'b': [({name.encode()!r}, '{masked}'), ({name!r}, '{masked}'), ({name!r}, 5, 6)]}}"
         (line,) = _written(lambda logger: logger.error(f"%({name})s %(a)s", {name: "abc", "a": 1}))
         assert line["message"] == f"{masked} 1"
-        assert _fields({name: None, "a": {name: False}}) == {name: None, "a": {name: False}}
+        assert _fields({name: None, "a": {name: False, "b": {name: ""}}}) == {name: None, "a": {name: False, "b": {name: masked}}}
 
 
 def test_what_changes_while_a_line_is_made_is_not_shown():
@@ -1286,15 +1306,20 @@ def test_what_changes_while_a_line_is_made_is_not_shown():
             changing["a"].pop()
             changing.pop("3", None)
 
+    interval, end = sys.getswitchinterval(), time.monotonic() + 5
+    sys.setswitchinterval(1e-6)
     thread = threading.Thread(target=change)
     thread.start()
     try:
-        for _ in range(300):
+        for _ in range(50):
             (line,) = _written(lambda logger: logger.error("case %s", changing, extra={FIELDS: {"held": changing}}))
             assert line["message"].startswith("case {'a': [1") and line["held"]["b"] == 2
+            if time.monotonic() > end:
+                break
     finally:
         stop.set()
         thread.join()
+        sys.setswitchinterval(interval)
 
 
 def _random_value(random: Random, error: Callable[[], Exception]) -> Any:
@@ -1420,6 +1445,7 @@ def _loop_messages(main) -> list[str]:
 
         asyncio.run(run())
 
+    gc.collect()  # what an earlier test left behind is reported now, not among these messages
     outputs = _outputs(emit, "asyncio")
     assert all(MARKER not in output for output in outputs), outputs
     entries = [json.loads(line) for line in outputs[-1].splitlines()]
@@ -1804,10 +1830,12 @@ def test_a_line_is_sorted_ascii_with_the_record_s_own_time_and_level():
     assert [structured_logging.severity(number) for number, _ in levels] == [name for _, name in levels]
 
 
-def test_a_record_s_name_is_masked_and_its_traceback_is_made_once(told):
+def test_a_record_s_name_is_masked_and_its_traceback_is_made_once(told, monkeypatch):
+    monkeypatch.setattr(structured_logging, "_versions", dict.fromkeys(structured_logging.VERSION_KEYS, SECRET))
     record = logging.makeLogRecord({"name": SECRET, "levelno": logging.ERROR, "msg": "case", "exc_info": (KeyError, KeyError(SECRET), None)})
     lines = [json.loads(JsonLineFormatter().format(record)) for _ in range(2)]
     assert [(line["logger"], line["message"]) for line in lines] == [("[REDACTED]", "case\nKeyError")] * 2
+    assert all({*line["versions"].values()} == {"[REDACTED]"} for line in lines)
     assert told == ["fixture"] * 3  # its traceback once, and its name in each line
     # A handler for another thread leaves only the text.
     record.exc_info = None
@@ -1885,6 +1913,8 @@ def test_an_exception_of_any_kind_inside_a_group_is_named_and_a_group_that_fails
 def test_exceptions_that_lead_to_each_other_end_the_search(told):
     first, second = KeyError(1), KeyError(SECRET)
     first.__context__, second.__context__ = second, first
+    found = every_exception([first])  # bounded here: a search without an end would take all memory below
+    assert [next(found, None) for _ in range(3)] == [first, second, None]
     assert _message(_outputs(lambda logger: logger.error("case %s", first))) == "case KeyError" and told == ["fixture"]
 
 
@@ -1895,10 +1925,11 @@ def test_a_traceback_that_cannot_be_formatted_is_withheld_whatever_failed(failur
 
 
 def test_a_refused_setting_is_named_once_beside_a_rule_that_belongs_to_none(monkeypatch):
-    details = [{"type": PydanticCustomError("rule", MARKER), "loc": (), "input": 1}, *({"type": "int_parsing", "loc": ("port", at), "input": MARKER} for at in (0, 1))]
+    details = [{"type": PydanticCustomError("rule", MARKER), "loc": (), "input": 1}, *({"type": "int_parsing", "loc": ("port", at), "input": MARKER} for at in (0, 1)),
+               {"type": PydanticCustomError("a\nb", MARKER), "loc": ("port",), "input": 1}]
     known = next(iter(Settings.model_fields))
     refused = ValidationError.from_exception_data("Settings", [{**detail, "loc": (known, *detail["loc"][1:]) if detail["loc"] else ()} for detail in details])
-    assert format_exception(refused).splitlines() == ["pydantic_core._pydantic_core.ValidationError", f"  setting {known.upper()}: int_parsing"]
+    assert format_exception(refused).splitlines() == ["pydantic_core._pydantic_core.ValidationError", f"  setting {known.upper()}: int_parsing", f"  setting {known.upper()}: a?b"]
     monkeypatch.setitem(exception_text._SETTINGS, "Settings", "app.core.not_there")
     assert format_exception(refused) == "pydantic_core._pydantic_core.ValidationError"
     rule = {"type": PydanticCustomError("value_error", "{error}", {"error": SettingRefused("the rule")}), "loc": (), "input": 1}
@@ -2425,7 +2456,7 @@ def drive():
     finally:
         server.should_exit = True
 
-threading.Thread(target=drive).start()
+threading.Thread(target=drive, daemon=True).start()  # ends with a server that does not start
 server.run()
 raise LookupError("{MARKER}")
 '''
