@@ -807,6 +807,11 @@ def test_partial_evidence_neither_promotes_nor_swallows_independent_stops(packag
         result = assess(sample, scope, package)
         assert result.decision == "hold", (field, bad)
         assert "private-marker" not in str(result.problems)
+        if field not in ("record_files", "supplied_slis"):
+            row = sample["supplied_slis"]["rows"]["correct-abstention"]
+            row["candidate"] = {"observations": 30, "value": "0/1"}
+            breached = assess(sample, scope, package)
+            assert breached.decision == "rollback" and breached.breached["ot_sli_miss"] == ["correct-abstention"]
         if field == "main_ci":
             sample["export"]["lines"].append(log(package, sides()[0], START, "citations.unresolved_on_read"))
         else:
@@ -1113,7 +1118,13 @@ def test_a_broken_metrics_report_keeps_the_soak_and_the_confirmed_stop(package, 
                                        reason="secret_in_logs", origin="instance"))
     answer = assess(data, args, package)
     assert answer.decision == "rollback" and answer.target.code == 3
-    assert answer.record["answer_requests"] == 200 and answer.record["slis"] == {"not_measured": "not_established"}
+    assert answer.record["answer_requests"] == 200
+    # The log reader lost its counters. The five matching independent measurements remain reportable.
+    rows = data["supplied_slis"]["rows"]
+    assert answer.record["slis"] == {
+        entry.id: {side: rows.get(entry.id, {}).get(side, {}).get("value", {"not_measured": "not_established"})
+                   for side in ("candidate", "incumbent")} for entry in package.operations.slo}
+    assert "refused: service level report malformed" in answer.problems
     assert "private-marker" not in str(answer.problems)
 
 
@@ -1222,3 +1233,130 @@ def test_two_copies_of_an_exported_alarm_must_agree_on_the_trigger(package, seco
     assert "refused: export: inconsistent observations" in result.problems
     assert result.decision == ("rollback" if keep else "hold")
     assert ("stop_the_line" in result.causes) is keep
+
+
+@pytest.mark.parametrize("issue,expected", [
+    ("hash", "other_candidate: index_sha256"), ("absent", "missing: index"),
+    ("foreign", "other_candidate: candidate.revision"), ("environment", "other_candidate: environment"),
+    ("unknown", "failed: triggers"), ("bad", "malformed: incident"),
+])
+def test_statement_stops_need_matching_identity_but_not_a_matching_index(package, issue, expected):
+    data, scope = full_case(package)
+    report = data["operator_statement"]
+    trigger = {"trigger": "secret_in_logs", "attribution": "candidate", "incident": "INC-2027-01-12"}
+    report["triggers"] = [trigger]
+    if issue == "hash":
+        report["index_sha256"] = "a"*64
+    elif issue == "foreign":
+        report["candidate"] = identity(sides()[1])
+    elif issue == "environment":
+        report["environment"] = "staging"
+    elif issue == "unknown":
+        trigger["attribution"] = "unknown"
+    elif issue == "bad":
+        report["triggers"].append(dict(trigger, incident="bad"))
+    answer = assess(data, scope, package, index=None if issue == "absent" else INDEX)
+    stopped = issue in ("hash", "absent")
+    assert answer.decision == ("rollback" if stopped else "hold")
+    assert ("stop_the_line" in answer.causes) is stopped
+    assert "refused: operator_statement: " + expected in answer.problems
+    if stopped:
+        assert answer.target.code == 3
+        assert answer.record["stop_basis"] == [{"trigger": "secret_in_logs", "basis": "statement"}]
+        assert answer.record["slis"]["privacy-incidents"]["candidate"] == {"not_measured": "not_established"}
+
+
+@pytest.mark.parametrize("bad,value", [
+    ("repository", {"html_url": "https://github.com/elsewhere/qcai-studio"}),
+    ("event", "pull_request"), ("path", ".github/workflows/other.yml"),
+    ("head_branch", "other"), ("head_sha", "b"*40),
+])
+def test_an_unrelated_red_run_is_never_attributed_to_the_candidate(package, bad, value):
+    data, scope = full_case(package)
+    data["main_ci"]["candidate_run"].update(conclusion="failure")
+    data["main_ci"]["candidate_run"][bad] = value
+    answer = assess(data, scope, package)
+    assert answer.decision == "hold"
+    assert f"refused: main_ci: other_candidate: candidate_run.{bad}" in answer.problems
+
+
+@pytest.mark.parametrize("red,wrong", [("candidate_run", "latest_run"), ("latest_run", "candidate_run")])
+def test_either_red_push_is_independent_of_a_different_run(package, red, wrong):
+    data, scope = full_case(package)
+    data["main_ci"][red].update(head_sha=sides()[0][1], conclusion="failure")
+    data["main_ci"][wrong].update(event="schedule")
+    result = assess(data, scope, package)
+    assert result.decision == "rollback" and result.target.code == 3
+    assert result.causes[0] == "stop_the_line"
+    assert f"refused: main_ci: other_candidate: {wrong}.event" in result.problems
+    assert result.record["stop_basis"] == [{"trigger": "red_main", "basis": "result"}]
+    data["main_ci"][wrong]["id"] = -1
+    malformed = assess(data, scope, package)
+    assert malformed.decision == "hold" and "stop_the_line" not in malformed.causes
+    assert f"refused: main_ci: malformed: {wrong}.id" in malformed.problems
+
+
+def test_run_age_cannot_cancel_a_valid_red_push_and_inconsistent_dates_hold(package):
+    data, scope = full_case(package)
+    data["main_ci"]["observed_utc"] = utc(NOW-timedelta(hours=2))
+    assert "refused: main_ci: stale: observed_utc" in assess(data, scope, package).problems
+    data["main_ci"]["candidate_run"]["conclusion"] = "timed_out"
+    result = assess(data, scope, package)
+    assert result.decision == "rollback" and result.causes[0] == "stop_the_line"
+    data["main_ci"] = main_ci()
+    data["main_ci"]["latest_run"]["created_at"] = utc(OPENED-timedelta(seconds=1))
+    result = assess(data, scope, package)
+    assert result.decision == "hold" and "refused: main_ci: malformed: latest_run" in result.problems
+
+
+@pytest.mark.parametrize("damage", ["missing", "bad_line"])
+@pytest.mark.parametrize("name,value,incumbent,cause", [
+    ("frontend-ready-availability", "0/1", "good", "ot_sli_miss"),
+    ("correct-abstention", "0/1", "good", "ot_sli_miss"),
+    ("panel-availability", "0/1", "good", "ot_sli_miss"),
+    ("escalation-share", "11/100", "good", "hold_sli_miss"),
+    ("residual-error", "1/1", "good", "evidence_missing"),
+    ("correct-abstention", "0/1", "bad", "shared_ot_miss"),
+    ("correct-abstention", "0/1", "missing", "ot_sli_miss"),
+])
+def test_supplied_observations_survive_a_lost_export(package, damage, name, value, incumbent, cause):
+    data, scope = full_case(package)
+    row = data["supplied_slis"]["rows"][name]
+    row["candidate"] = {"value": value, "observations": 30}
+    if incumbent == "bad":
+        row["incumbent"] = dict(row["candidate"])
+    elif incumbent == "missing":
+        row["incumbent"] = MISSING
+    if damage == "missing":
+        data["export"] = MISSING
+    else:
+        data["export"]["lines"].append({"event": "http.request", "status": []})
+    result = assess(data, scope, package)
+    assert result.decision == ("rollback" if cause == "ot_sli_miss" else "hold")
+    assert result.causes[0] == cause and "evidence_missing" in result.causes
+    assert result.breached == ({} if cause == "evidence_missing" else {cause: [name]})
+    assert result.record and result.record["reason"] == cause
+    gap = {"not_measured": "not_established"}
+    for field in ("window", "answer_requests", "timely_answer_requests"):
+        assert result.record[field] == gap
+    for metric, pair in result.record["slis"].items():
+        for side in ("candidate", "incumbent"):
+            expected = data["supplied_slis"]["rows"].get(metric, {}).get(side, {}).get("value", gap)
+            assert pair[side] == expected
+
+
+@pytest.mark.parametrize("export_missing", [True, False])
+@pytest.mark.parametrize("wrong", ["until", "candidate.commit"])
+def test_misaligned_outside_measurements_never_create_a_rollback(package, export_missing, wrong):
+    data, scope = full_case(package)
+    if export_missing:
+        data["export"] = MISSING
+    supplied_report = data["supplied_slis"]
+    supplied_report["rows"]["correct-abstention"]["candidate"]["value"] = "0/1"
+    if wrong == "until":
+        supplied_report["until"] = utc(END-timedelta(seconds=1))
+    else:
+        supplied_report["candidate"]["commit"] = "e"*40
+    result = assess(data, scope, package)
+    assert result.decision == "hold" and not result.breached
+    assert f"refused: supplied_slis: other_candidate: {wrong}" in result.problems

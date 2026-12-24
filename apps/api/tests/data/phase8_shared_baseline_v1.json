@@ -8109,7 +8109,7 @@
       "test_unattributed_privacy_row_keeps_an_attributed_candidate_stop": "af3d58a03bacd3f7b41d89bbcd5922c40acff34e159405bac3057507a88f5081",
       "test_plan_j_a_failed_smoke_is_a_rollback_trigger": "611a45c5a28bf50b1dfee28a5eb3622ca0805030c1f12c4d5fee9cb0bef46f89",
       "test_alarm_before_soak_or_after_measured_window_is_not_hidden": "3f5c69a326901fc73cc8687252be80763810fa7963d29908aadc30f85e89f59b",
-      "test_partial_evidence_neither_promotes_nor_swallows_independent_stops": "29f4b157f1fd0e0c0c2b2b06ebc462bf70026015aaf9e055f4a6f27df116b8db",
+      "test_partial_evidence_neither_promotes_nor_swallows_independent_stops": "f2b872c2933b28ad2d1508c34b1a36fa27e36e7369c488cc83f237245dc864ad",
       "age_window": "4af7be06fd612cec16e5c72370195241789987fd264a0fd4b710d097c73f3ffd",
       "test_plan_j_a_low_traffic_canary_that_misses_its_sample_by_the_deadline_rolls_back": "59b70842eaeac5513e1c3a56ec7d3072864610c65b2aa33662283c8d39dcb184",
       "test_window_deadline_and_measured_zero_have_their_own_evidence": "d993096c0dfd7884e6e280f27935d61c2ec3402cc1fafd2b6102f58e7656b1e3",
@@ -8129,7 +8129,7 @@
       "test_a_refused_governed_package_does_not_erase_a_confirmed_stop": "b1abb05485ff643b0983ef1dcb68d6f9330ff0ee32ad7928d7dcca56634fbb2e",
       "test_a_known_and_a_conflicting_mode_never_give_a_safe_target": "c36663daeca8b16783dc931fc47e7ad436b1ab240c75c9f9f30ed1a9010b7fbd",
       "test_opening_requires_both_sides_measured": "96af3cd0e43e5d2e5d3ff4a8454c39e1321b0053bd14e73c554a10ccd552d1c0",
-      "test_a_broken_metrics_report_keeps_the_soak_and_the_confirmed_stop": "0a37b7418c54c17ba3fb6268d5f112ec8cf4e3694bf170580d1261e10032680f",
+      "test_a_broken_metrics_report_keeps_the_soak_and_the_confirmed_stop": "2697d7abfa81d98903c3c8a36bf0dae1dadcb5202e930853404b5d8b5eb0120c",
       "test_discrepant_shares_warn_both_on_a_hold_and_a_rollback": "6774911cba609bcea534f59dcd8b62233b8af348eb0a5fb0a00f6961dd65782e",
       "test_stop_evidence_survives_a_contradictory_export_boundary": "128d1df66daa154ba3883710f6d317ad286833830e66f31691c5818e60056262",
       "test_exported_alarm_immediately_after_the_declared_export": "8e7f001fd3d0d9a537104f891c6e9af54a16ea745d30d8924cc9e96660e65c28",
@@ -8137,7 +8137,13 @@
       "test_conflicting_identity_requires_every_copy_to_confirm_the_same_trigger": "57491c0d362948edadf600c1785f6dc7589fcaeb2fcc81c66655f3c04351736b",
       "test_future_lines_cannot_trigger_an_out_of_bounds_stop": "078aacc806b56e4ace2bc594d2ce00877dac954b7d558942d504e64f1f51b267",
       "test_later_service_levels_are_not_judged_and_the_operator_is_warned": "38494f85e2886d7cb62030dfe80c48f0b3e96a0c82265eee05fb54b1d5c60597",
-      "test_two_copies_of_an_exported_alarm_must_agree_on_the_trigger": "5d2829479d434cc3b0d28bc9ba04f740b4b742ab91d1bad9b375d91ba6a6141c"
+      "test_two_copies_of_an_exported_alarm_must_agree_on_the_trigger": "5d2829479d434cc3b0d28bc9ba04f740b4b742ab91d1bad9b375d91ba6a6141c",
+      "test_statement_stops_need_matching_identity_but_not_a_matching_index": "ab33c248a356e11bfeab01c838375b8f5b7441e3d136637ebbf1de72efa528c4",
+      "test_an_unrelated_red_run_is_never_attributed_to_the_candidate": "9e14eb5ed2ead5881f9dd15a53b226fa665200d7f22b09822f0aefc5ac61c8f4",
+      "test_either_red_push_is_independent_of_a_different_run": "32d93f7cf2bf12e1a6bb052e3250b9f115746d924f727965d9296d24717d8a77",
+      "test_run_age_cannot_cancel_a_valid_red_push_and_inconsistent_dates_hold": "76d0d9dc07bf1938ea25cd71ec315848b9e8bfb637f1bc81d55b111dd6bfa19a",
+      "test_supplied_observations_survive_a_lost_export": "94179dacdb7210d61e897d7def39fe5258e1b55bb1880056ea111d567e7b06be",
+      "test_misaligned_outside_measurements_never_create_a_rollback": "69bff897f2dc1d0446f5a8aba8b0fa870166a8a1b637656a9b8b2e134cbbfac9"
     }
   },
   "removed_on_main": [],

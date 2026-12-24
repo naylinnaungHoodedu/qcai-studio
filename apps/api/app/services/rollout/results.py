@@ -253,6 +253,7 @@ CI_CONCLUSIONS = (*CI_FAILURES, "success", "cancelled", "neutral", "skipped", "a
 def read_main_ci(result, data, *, now, repository, commit):
     observed = _stamp(data["observed_utc"], "observed_utc", now)
     candidate, latest = data["candidate_run"], data["latest_run"]
+    red = False
     for field, run in (("candidate_run", candidate), ("latest_run", latest)):
         _keys(run, "id run_attempt created_at repository path head_branch head_sha event status conclusion", field)
         _count(run["id"], field + ".id", minimum=1)
@@ -263,22 +264,22 @@ def read_main_ci(result, data, *, now, repository, commit):
         _need(run["status"] in ("queued", "in_progress", "completed", "requested", "waiting", "pending"), field + ".status")
         _need(run["conclusion"] in CI_CONCLUSIONS if run["status"] == "completed" else run["conclusion"] is None,
               field + ".conclusion")
+        belongs = run["head_sha"] == commit
         for name, want in (("repository", {"html_url": repository}), ("path", ".github/workflows/ci.yml"),
                            ("head_branch", "main"), ("event", "push")):
             result.match(run[name] == want, field + "." + name)
+            belongs = belongs and run[name] == want
+        if run["conclusion"] in CI_FAILURES:
+            result.mark("failed", field)
+            red |= belongs
+        elif run["conclusion"] != "success":
+            result.mark("no_verdict", field)
     _need(candidate["created_at"] <= latest["created_at"]
           and (candidate["id"] != latest["id"] or candidate == latest), "latest_run")
     result.match(candidate["head_sha"] == commit, "candidate_run.head_sha")
-    red = False
-    for field, run in (("candidate_run", candidate), ("latest_run", latest)):
-        if run["conclusion"] in CI_FAILURES:
-            result.mark("failed", field)
-            red |= run["head_sha"] == commit
-        elif run["conclusion"] != "success":
-            result.mark("no_verdict", field)
     if now - observed > HOUR:
         result.mark("stale", "observed_utc")
-    result.values["red_candidate"] = red and result.state == "failed"
+    result.values["red_candidate"] = red
 
 
 def _smoke_counts(data, name, fields):
@@ -429,12 +430,16 @@ def read_operator_statement(result, data, *, now, service, environment, candidat
     _need(start < end, "covers")
     unfiled = _count(data["unfiled_incidents"], "unfiled_incidents")
     _text(data["index_sha256"], SHA256, "index_sha256")
+    # A matching statement can report a stop without establishing incident counts.
+    # Still validate every trigger so a malformed report contributes nothing.
+    opened, privacy = incident_index(index, (export_end or end).date()) if index is not None else (False, set())
+    confirmed, values, unresolved = _statement_signals(data["triggers"], privacy)
+    if result.state == "passed":
+        result.values["confirmed"] = confirmed
     if index is None:
         result.mark("missing", "index")
         return
-    opened, privacy = incident_index(index, (export_end or end).date())
     result.match(sha256(index.replace("\r\n", "\n").encode()).hexdigest() == data["index_sha256"], "index_sha256")
-    confirmed, values, unresolved = _statement_signals(data["triggers"], privacy)
     complete = (export_start is not None and export_end is not None and start <= export_start < export_end <= end
                 and now - stated <= HOUR)
     if data["triggers"] or unresolved:
@@ -444,7 +449,7 @@ def read_operator_statement(result, data, *, now, service, environment, candidat
     if not complete:
         result.mark("stale", "stated_utc" if now - stated > HOUR else "covers")
     if result.state != "other_candidate":
-        result.values.update(confirmed=confirmed, open_sev1=opened, covers=complete)
+        result.values.update(open_sev1=opened, covers=complete)
         if complete and not unfiled:
             result.values["privacy"] = values
 

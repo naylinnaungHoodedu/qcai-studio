@@ -555,14 +555,14 @@ def _external(packet, ctx, export, answer, index, question_set):
                               commit=scope.candidate[1])
     if ci.values.get("red_candidate"):
         answer.add("stop_the_line", evidence=("red_main", "result"))
-    elif ci.problem:
+    if ci.problem and not (ci.state == "failed" and ci.values.get("red_candidate")):
         answer.hold(ci.problem)
     statement = results.read_operator_statement(
         packet.get("operator_statement", MISSING), now=scope.now, service=scope.service, environment=scope.environment,
         candidate=scope.candidate, index=index, export_start=export.start, export_end=export.end)
     for name in statement.values.get("confirmed", ()):
         answer.add("stop_the_line", evidence=(name, "statement"))
-    if statement.problem and not statement.values.get("confirmed"):
+    if statement.problem and not (statement.state == "failed" and statement.values.get("confirmed")):
         answer.hold(statement.problem)
     new = ctx.live.values.get("candidate")
     opened = (ctx.opening if scope.stage == "canary" else ctx.full_at if scope.stage == "production"
@@ -680,26 +680,51 @@ def _compare(ctx, export, statement, supplied, reports, answer):
         answer.measurements["slis"] = values
 
 
+def _supplied_only(ctx, supplied, answer):
+    """A lost denominator removes native measurements, not independent, bound observations."""
+    rows = supplied.values.get("rows")
+    if not rows:
+        return
+    slis = {}
+    for entry in ctx.package.operations.slo:
+        pair = rows.get(entry.id, {})
+        values = {side: pair.get(side, {}).get("value", UNAVAILABLE) for side in records.SIDES}
+        slis[entry.id] = values
+        objective = {"objective": entry.objective}
+        if not records._metric_missed(objective, values["candidate"]):
+            continue
+        if entry.slo_class == "OT":
+            shared = records._metric_missed(objective, values["incumbent"])
+            answer.add("shared_ot_miss" if shared else "ot_sli_miss", metric=entry.id)
+        elif entry.slo_class == "EG":
+            answer.add("eg_sli_miss", metric=entry.id)
+        elif entry.slo_class == "plan" or entry.reuses == "v3.slo.escalation_share_max":
+            answer.add("hold_sli_miss", metric=entry.id)
+    answer.measurements["slis"] = slis
+
+
 def _window(packet, ctx, export, statement, smoke, reports, answer):
     scope = ctx.scope
     if ctx.opening is None:
         answer.hold("refused: opening record missing")
     routes = reports.slo_report.ANSWER_ROUTES
     _split_clock(ctx, export, statement, smoke, routes, answer)
-    if (not export.measured or not ctx.incumbent or scope.since is None or scope.until is None
-            or not export.start <= scope.since < scope.until <= export.end):
-        answer.hold("refused: export: observation window not established")
-        return
     supplied = results.read_supplied_slis(packet.get("supplied_slis", MISSING), package=ctx.package,
                                           now=scope.now, candidate=scope.candidate, incumbent=ctx.incumbent,
                                           since=scope.since, until=scope.until)
     if supplied.problem:
         answer.hold(supplied.problem)
+    if (not export.measured or not ctx.incumbent or scope.since is None or scope.until is None
+            or not export.start <= scope.since < scope.until <= export.end):
+        answer.hold("refused: export: observation window not established")
+        _supplied_only(ctx, supplied, answer)
+        return
     if ctx.package:
         try:
             _compare(ctx, export, statement, supplied, reports, answer)
         except BAD_EVIDENCE:
             answer.hold("refused: service level report malformed")
+            _supplied_only(ctx, supplied, answer)
     soak = assess_soak(export.lines, packet.get("traffic_intervals"), answer_routes=routes, now=scope.now,
                        service=scope.service, candidate=scope.candidate, incumbent=ctx.incumbent,
                        since=scope.since, until=scope.until)
