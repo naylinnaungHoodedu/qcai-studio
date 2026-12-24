@@ -25,6 +25,7 @@ from app.db_models import TutorTurn
 from app.gateway import claude_tutor
 from app.schemas import AssistantChatRequest
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE
+from app.services.ledger import ClaudeRecordIncomplete
 from app.services.tutor_orchestrator import TutorOrchestrator
 from app.services.v1_checks import V1_METRICS
 from app.services.v1_checks.legacy_guard import CLAUDE_CODES, claude_problem
@@ -48,8 +49,8 @@ def _own_counters():
     V1_METRICS.reset()
 
 
-def _candidate():
-    candidate = _service(client=FakeAnthropicClient(final_message(answer_payload("S1")))).chat(QUESTION, principal="principal-1")
+def _candidate(question=QUESTION):
+    candidate = _service(client=FakeAnthropicClient(final_message(answer_payload("S1")))).chat(question, principal="principal-1")
     assert candidate.provider == claude_tutor.PROVIDER and candidate.citations and candidate._claude.decision == "answer"
     return candidate
 
@@ -134,6 +135,41 @@ def test_a_withheld_claude_answer_is_todays_abstention_and_leaves_one_stop_line(
     assert guard["by_check"][CHECKS[reason]] == 1 and sum(guard["by_check"].values()) == 1
 
 
+@pytest.mark.parametrize("question, reason", [(QUESTION, "no_approved_span"), ("grover", "no_match")])
+def test_the_ledger_reason_of_a_withheld_claude_answer_is_the_quotation_retrievals(caplog, question, reason):
+    # One guard code, two delivered reasons: so neither count can be subtracted from the other (observability.md).
+    candidate = _copy(_candidate(question), citation={"content_hash": "0" * 64})
+    assert bool(candidate._retrieval.results) == (reason == "no_approved_span")
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        response, turn = _turn(candidate)
+    assert turn == ("none", "abstain", "claude_citation_unresolved")
+    assert [fields["reason_code"] for _, _, fields in _lines(caplog)] == ["claude_content_hash_mismatch"]
+    delivery = response._followups.legacy
+    assert (delivery.decision, delivery.reason) == ("abstain", reason)
+
+
+@pytest.mark.parametrize("error", [ClaudeRecordIncomplete, ValueError, RuntimeError])
+def test_a_record_that_cannot_be_prepared_names_the_exceptions_class_and_leaves_no_guard_line(caplog, monkeypatch, error):
+    prepare = TutorOrchestrator._legacy_delivery
+
+    def failing(self, *args, **kwargs):
+        if kwargs.get("generator_id") == claude_tutor.GENERATOR_ID:
+            raise error("private text")
+        return prepare(self, *args, **kwargs)
+
+    monkeypatch.setattr(TutorOrchestrator, "_legacy_delivery", failing)
+    candidate = _candidate()
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        response, turn = _turn(candidate)
+    assert response.answer == ABSTENTION and turn == ("none", "abstain", "claude_record_incomplete")
+    assert _lines(caplog) == []
+    failed = [getattr(record, FIELDS) for record in caplog.records
+              if getattr(record, FIELDS, {}).get("event") == "claude_tutor.failed"]
+    assert failed == [{"event": "claude_tutor.failed", "error": error.__name__}] and "private text" not in caplog.text
+
+
 def test_every_reason_code_has_a_case():
     assert set(WITHHELD) == set(CLAUDE_CODES) and CLAUDE_CODES == CHECKS
 
@@ -192,7 +228,9 @@ def test_the_alert_and_the_runbooks_cover_a_withheld_claude_answer():
     (listed,) = re.findall(r"`surface` `tutor`: V1\.1 with (.+?), V1\.2 with (.+?);", row)
     assert [set(re.findall(r"`(claude_\w+)`", codes)) for codes in listed] == [
         {code for code, check in CHECKS.items() if check == wanted} for wanted in ("V1.1", "V1.2")]
-    assert "`claude_citation_unresolved`" in row
+    assert "`claude_citation_unresolved`" in row and "only when the turn's quotation retrieval returned passages" in row
+    delivered = text("infra/cloudrun/observability.md", "| Delivered abstention by reason |")
+    assert "do not subtract one from the other" in delivered
     for path, start in [("infra/cloudrun/runbooks/delivered-v1-hard-failure.md", f"- `{EVENT}`"),
                         ("infra/monitoring/stop-the-line.md", "| delivered V1 hard failure |"),
                         ("docs/architecture/phase4-implementation-spec.md", f"| `{EVENT}` |")]:
