@@ -4797,7 +4797,7 @@
       "test_the_gate_checks_the_v0_1_subject_and_substitutions": "ff4a3e1640271eb6609a19fc219d235a696576202c0b553f0ce9552d6c292561",
       "test_the_gate_reads_both_formats_of_one_build": "fe95ca067e88a50b3b8d1adb138faf7ffba9056c7ba1bc17591e9bfcb72a0131",
       "test_the_gate_refuses_contradictory_or_repeated_statements": "a8440d6fdc1e8e11ef3eda6ab298e267ff1c6c29ed5ef03fa8a3f609e3abcac8",
-      "test_the_rollback_plan_keeps_the_selected_project_and_region": "ee4e1a337d20044c93d328fdde4e4e0c09064fd566fa0d554405d4e66e9bedea",
+      "test_the_rollback_plan_keeps_the_selected_project_and_region": "0ca6a89f6a03ac8188b46d13a1aaf5c6f76a63e190d432fd6b439b51326d2749",
       "test_a_refused_retry_of_the_serving_digest_is_a_recorded_attempt": "c8dd713407560d1b2c29bcea648a5f8e02c7ba01b654b151f714fb3ce3f0a544",
       "test_a_refused_attempt_is_recorded_when_the_traffic_cannot_be_read": "60a40ff6adf9b68242f5fdc6fa343b14172ccb5a5071a591614f23b12412d017",
       "test_rollback_starts_from_the_newest_deployment_with_a_known_digest": "febc777a9a053732311c5fbc732eab31d1c702a0689061041dbd226d464668fc",
@@ -4937,7 +4937,8 @@
       "MANIFESTS": "3db0db8db6964a0052d9660e0681f41a25ae6386cbf26f886dd4b364428e594b",
       "_APPROVED_IDS": "23e55e4c3ec8b111ea36dfec129ad5c358b946a784b22cbf9cc25a72252f3483",
       "APPROVED": "6d28568b01eaaa07cac7b72df926fd03a97865f2fa6281827faa2d943cbca02a",
-      "UNAPPROVED": "a4121b1251aeeabddbde1778fcb908fa53c91c0e641603e269e3e91523d1a7f7"
+      "UNAPPROVED": "a4121b1251aeeabddbde1778fcb908fa53c91c0e641603e269e3e91523d1a7f7",
+      "test_an_api_plan_has_the_check_of_the_startup_probe_before_the_digest_deploy": "b3ba32709f5f89b92de690f42dcd0c48f3ded2cc8f6cdd281fd887ec0058cb36"
     },
     "test_cloud_write_gate.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -6538,7 +6539,7 @@
       "test_the_rollback_planner_refuses_an_unreadable_target_by_its_name_and_leaves_no_snapshot": "fbdfd2d9aedd9b55a75a820e68602fbd304d44c9f1cadbc9ced46a1bf885bfd5",
       "test_pd123_tools_read_each_manifest_once": "be387f36776a342e2d005a7f1acf015e8ce26bd7508793115bf817b5ef4f8dd8",
       "test_a_snapshot_that_cannot_be_made_is_refused_by_the_inputs_name_and_leaves_no_snapshot": "961d48cab198701d6893cf298c9ac196304f3edf2ec4b5cec0fb47fa9b034013",
-      "_check_the_rollback_outcome": "baf1580a6ecc7a5a6a3803b97abff12a8877ef8ec6e3cbdea13687a284d6a04e",
+      "_check_the_rollback_outcome": "d09652290bc2244cbd25006b1f4ec740fc50d2beb895cb5503996d91481dd322",
       "test_a_settings_only_record_gives_exactly_the_planners_refusal_and_any_other_history_a_plan": "19165f20d4fc0aac193063e0c4237c6242ca8a81ffe749d6c33fdf40b3f567e6",
       "_check_the_plan_at_the_current_images_release": "fdb98144f0b7dbc0b35ba2a6bcdfa40d99ab79f94d89c4b460c3670be6ada0c1",
       "test_the_governed_reader_takes_no_configuration_package_from_the_environment": "9fdb293fa00daa6a5b54b666c15eb444649a6950f187a2db34d545e2a459390b"
@@ -7670,7 +7671,7 @@
       "test_every_text_that_promises_one_line_per_response_names_the_exception": "ac8a819defc0667fa4572100dd7788383c66ee0d5252503f5f7c58c80035a95f",
       "_probe_section": "36b47e142acc4ae868bdd32eae5771a61d988617373a82fe58036363f486b364",
       "test_the_probe_section_names_the_limits_an_operator_meets": "3a4f87629d0a8143182b38d91ba56e3892ff3d73028854a1c77f47b96be40b83",
-      "test_both_rollback_sections_name_the_step_the_printed_plan_lacks": "09a6f507d9e277ffa45b7107418afce5450af1b59b6f52868fc9d1d8232a3a2e"
+      "test_both_rollback_sections_name_the_step_for_the_startup_probe": "21c961addd9bf2b3da6da9c2c514a5f67e59979f50274756e2c1a8c1b50e7424"
     },
     "apps/frontend/tests/public-facts.integration.test.ts": {
       "module setup": "fde202c499dc308a99c4fcf48bddaf74b63cece69252fcffffa1106d78fbbb0f",

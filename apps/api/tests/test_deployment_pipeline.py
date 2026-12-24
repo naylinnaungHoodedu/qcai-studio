@@ -1889,8 +1889,8 @@ def test_the_rollback_plan_keeps_the_selected_project_and_region(monkeypatch, ca
     records = [("1.json", release(OTHER_COMMIT, target_digest, "qcai-api-00001-abc")), ("2.json", release(COMMIT, DIGEST, "qcai-api-00002-def"))]
     lines = rollback.plan(records, "qcai-api", {"items": []}, [], project, region)
     commands = [line for line in lines if re.search(r"\b(?:gcloud run|python scripts/)", line)]
-    # Step 0, step 1 and the command it runs, both forms of step 2, and step 3: each names the selection, none the default.
-    assert len(commands) == 6, commands
+    # Step 0, the two commands for the startup probe, step 1 and the command it runs, both forms of step 2, and step 3: each names the selection, none the default.
+    assert len(commands) == 8, commands
     for line in commands:
         assert f"--project {project} --region {region}" in line and "naylinnaung" not in line and "us-central1 " not in line, line
     (step1,) = [line for line in lines if line.startswith("1. ")]

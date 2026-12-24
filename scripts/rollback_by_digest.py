@@ -62,6 +62,10 @@ is a pre-V-1 image, which refuses ASSET_SOURCE=mount at start-up in every enviro
 keeps the service's environment, so the plan puts a step 0 first: set ASSET_SOURCE=checkout on the service and confirm
 /ready, before the digest deploy (V1-R3-01). A revision-name rollback to a pre-V-1 revision keeps that revision's own
 environment and needs no step 0.
+Every qcai-api plan also has a step before step 1 for the startup probe (LIVE-02). A digest deploy keeps the service's
+probe, no record holds it, and an image from before GET /startup never starts under a probe of that route. So the plan
+says to read the probe and, only when it is GET /startup, to set the TCP probe again. A revision-name rollback keeps the
+target revision's own probe and needs none.
 At load it imports the standard library and app.core.withdrawals only; a qcai-api plan also imports corpus governance (the
 app package) when it reads --manifest (governed_registry), so that plan runs where the API's packages are installed.
 
@@ -91,6 +95,8 @@ DEFAULT_PROJECT = "naylinnaung"
 DEFAULT_REGION = "us-central1"
 SERVICES = ("qcai-api", "qcai-frontend")
 WRITE_MARK = "# cloud write, D-05 approval"
+# Cloud Run's default startup probe of the API, written out (deployment.md, "The startup probe (LIVE-02)").
+TCP_PROBE = "tcpSocket.port=8000,initialDelaySeconds=0,periodSeconds=240,timeoutSeconds=240,failureThreshold=1"
 SERVING_DIGEST = re.compile(r"(?P<image>[a-z0-9.-]+(?:/[a-z0-9._-]+)+)@(?P<digest>sha256:[0-9a-f]{64})")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 # Record versions (scripts/deployment_record.py RECORD_VERSION): 1 has no record_version key, 2 adds slice 11-A's /ready
@@ -618,6 +624,16 @@ def plan(
             " A pre-V-1 image refuses ASSET_SOURCE=mount at start-up and step 1 keeps the service's environment, so without"
             " step 0 the rollback revision never starts (V1-R3-01). Routing traffic to the target revision by name (step 2's"
             " second form) keeps that revision's own environment and needs no step 0.",
+        ]
+    if service == "qcai-api":
+        lines += [
+            f"Before step 1, read the startup probe: gcloud run services describe {service} --project {project} --region {region} "
+            '--format="yaml(spec.template.spec.containers[0].startupProbe)"',
+            "   Only when it shows httpGet with path /startup, set the TCP probe again: "
+            f"gcloud run services update {service} --no-traffic --startup-probe={TCP_PROBE} --project {project} --region {region} "
+            f"--quiet  {WRITE_MARK}",
+            "   An image from before that route never starts under that probe, step 1 keeps the service's probe, and no record "
+            "holds it (LIVE-02). Step 2's second form keeps the target revision's own probe and needs none of this.",
         ]
     redeploy = (f"1. python scripts/deploy_by_digest.py --service {service} --commit {commit} --digest {digest} --execute --no-pin "
                 f"--project {project} --region {region}")

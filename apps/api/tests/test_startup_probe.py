@@ -173,8 +173,8 @@ def test_the_probe_section_names_the_limits_an_operator_meets(needed):
 
 
 @pytest.mark.parametrize(("start", "end"), [("\n## Rollback\n", "\n## "), ("\n**Rollback by digest (plan G, 13.6).**", "\n\n")])
-def test_both_rollback_sections_name_the_step_the_printed_plan_lacks(start, end):
-    """Under the new probe an image from before GET /startup never starts, and rollback_by_digest.py prints no step for it."""
+def test_both_rollback_sections_name_the_step_for_the_startup_probe(start, end):
+    """Under the new probe an image from before GET /startup never starts. rollback_by_digest.py prints the same step."""
     section = DEPLOYMENT.read_text(encoding="utf-8").split(start, 1)[1].split(end, 1)[0]
     for needed in ("startup probe is `GET /startup`", "first set the TCP probe again", "by revision name"):
         assert needed in section, needed

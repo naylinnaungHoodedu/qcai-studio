@@ -1060,6 +1060,10 @@ def _check_the_rollback_outcome(rollback, records, manifest: Path, capsys, *opti
         assert [line for line in lines[1:] if re.search("gcloud|python|--", line) or line[:1].isdigit()] == [
             *([] if entry["ready"].get("asset_source") else [
                 f"0. gcloud run services update qcai-api --update-env-vars ASSET_SOURCE=checkout {place} --quiet{mark}"]),
+            f"Before step 1, read the startup probe: gcloud run services describe qcai-api {place} "
+            '--format="yaml(spec.template.spec.containers[0].startupProbe)"',
+            "   Only when it shows httpGet with path /startup, set the TCP probe again: gcloud run services update qcai-api "
+            f"--no-traffic --startup-probe={rollback.TCP_PROBE} {place} --quiet{mark}",
             f"1. python scripts/deploy_by_digest.py --service qcai-api --commit {commit} --digest {digest} --execute --no-pin "
             f"{place}{exception}{mark}",
             f"   which runs, once its provenance gate passes: gcloud run deploy qcai-api --image {route['image_digest']} {place} "
