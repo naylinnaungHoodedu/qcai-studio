@@ -17,7 +17,7 @@ MINIMUM_ANSWER_REQUESTS = 200
 SIDES = ("candidate", "incumbent")
 STAGE_KEYS = frozenset({
     "service", "name", "environment", "outcome", "reason", "comparison_package", *SIDES,
-    "window", "slis", "answer_requests", "timely_answer_requests",
+    "window", "slis", "answer_requests", "timely_answer_requests", "stop_basis",
 })
 SIDE_KEYS = frozenset({"revision", "commit", "digest", "percent", "provenance", "health", "ready"})
 EXTERNAL_STOPS = ("stop_the_line", "cusum_alarm", "smoke_failed")
@@ -140,6 +140,56 @@ def _validate_side(side, service, repository, *, may_be_missing, package_sha):
                  "frontend readiness or missing-version marker invalid")
 
 
+LOG_STOP_TRIGGERS = (
+    "unresolvable_citation", "corpus_governance_override", "delivered_v1_hard_failure",
+    "learner_state_in_prompt", "secret_in_logs",
+)
+STOP_SOURCES = {
+    "stop_the_line": frozenset(
+        {(trigger, basis) for trigger in LOG_STOP_TRIGGERS for basis in ("log_export", "statement")}
+        | {("sustained_cusum_alarm", "log_export"), ("licensed_text_in_logs", "statement"),
+           ("privacy_incident", "statement"), ("red_main", "result")}
+    ),
+    "cusum_alarm": frozenset({("cusum_alarm", "log_export")}),
+    "smoke_failed": frozenset({("smoke_failed", "result")}),
+    "sample_deadline": frozenset({("sample_deadline", "log_export")}),
+}
+OPERATOR_SOURCES = frozenset({("operator_decision", "operator"), ("sample_deadline", "log_export")})
+
+
+def _check_stop_basis(stage):
+    """Retain only the basis for the recorded reason. Other causes belong to the decision report."""
+    entries = stage["stop_basis"]
+    reason = stage["reason"]
+    _require(isinstance(entries, list) and isinstance(reason, str), "invalid stop basis")
+    if reason == "operator_decision" and stage["outcome"] == "rolled_back":
+        allowed = OPERATOR_SOURCES
+    else:
+        allowed = STOP_SOURCES.get(reason, ())
+    _require(len(entries) <= len(allowed) and (entries or reason not in STOP_SOURCES), "invalid stop basis count")
+    previous = None
+    for entry in entries:
+        _fields(entry, ("trigger", "basis"))
+        pair = entry["trigger"], entry["basis"]
+        _require(all(isinstance(value, str) for value in pair) and pair in allowed
+                 and (previous is None or previous < pair), "invalid or unordered stop basis")
+        previous = pair
+
+
+def _incident_gap(entry, pair):
+    """Unknown attribution obscures both counts unless a candidate incident is also confirmed."""
+    gap = _gap("incident_not_attributed")
+    if gap not in pair.values():
+        return False
+    _require(entry["source"]["kind"] == "incident_record" and pair["incumbent"] == gap,
+             "invalid incident attribution gap")
+    value = pair["candidate"]
+    if value != gap:
+        _require(_matches(value, r"[0-9]{1,64}/[1-9][0-9]{0,63}") and Fraction(value) >= 1
+                 and Fraction(value).denominator == 1, "invalid attributed incident count")
+    return True
+
+
 def _metric_missed(entry, raw):
     if raw == _gap("not_established"):
         return None
@@ -183,6 +233,11 @@ def _replay(stage, catalogue, recorded):
         for name, entry in catalogue.items():
             pair = slis[name]
             _fields(pair, SIDES)
+            if _incident_gap(entry, pair):
+                causes.add("evidence_missing")
+                if pair["candidate"] != _gap("incident_not_attributed"):
+                    causes.add("stop_the_line")
+                continue
             candidate, incumbent = (_metric_missed(entry, pair[key]) for key in SIDES)
             if candidate is None or incumbent is None:
                 causes.add("evidence_missing")
@@ -250,6 +305,7 @@ def validate_stage(stage, *, package, repository, recorded_utc):
     _require(service in tuple(STAGE_HOSTS) and name in tuple(STAGE_PERCENT)
              and stage["environment"] in ("development", "staging", "preview", "production")
              and outcome in ("passed", "held", "rolled_back"), "unknown service, environment, stage or outcome")
+    _check_stop_basis(stage)
     if name == "opt-in-cohort":
         _check_cohort(stage)
     recorded = _stamp(recorded_utc)

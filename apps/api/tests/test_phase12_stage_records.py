@@ -60,6 +60,13 @@ def _side(package, service, digit, percent):
             "provenance": provenance, "health": health, "ready": ready}
 
 
+def _basis(reason):
+    # Examples independent of the production allowlist.
+    pair = {"stop_the_line": ("privacy_incident", "statement"), "sample_deadline": ("sample_deadline", "log_export"),
+            "cusum_alarm": ("cusum_alarm", "log_export"), "smoke_failed": ("smoke_failed", "result")}.get(reason)
+    return [{"trigger": pair[0], "basis": pair[1]}] if pair else []
+
+
 def _example(package, name="canary", *, service=SERVICE, outcome="passed", reason="checks_passed", percent=None):
     if percent is None:
         percent = stage_order.STAGE_PERCENT[name] if outcome == "passed" else 0
@@ -69,7 +76,7 @@ def _example(package, name="canary", *, service=SERVICE, outcome="passed", reaso
         value = Fraction(target["numerator"], target["denominator"]) if isinstance(target, dict) else Fraction(target or 0)
         slis[entry.id] = dict.fromkeys(SIDES, f"{value.numerator}/{value.denominator}")
     stage = dict(service=service, environment="development", name=name, outcome=outcome, reason=reason,
-                 comparison_package={"version": package.package_version, "sha256": package.sha256},
+                 stop_basis=_basis(reason), comparison_package={"version": package.package_version, "sha256": package.sha256},
                  candidate=_side(package, service, "2", percent), incumbent=_side(package, service, "1", 100-percent),
                  window={"since": _stamp(START), "until": _stamp(START + timedelta(days=1))},
                  answer_requests=200, timely_answer_requests=200, slis=slis)
@@ -154,7 +161,7 @@ def test_exact_deadline(package, days, count, timely, outcome, reason):
     stage["window"]["until"] = _stamp(START + timedelta(days=days))
     stage.update(answer_requests=count, timely_answer_requests=timely)
     assert _build(package, stage)["ok"]
-    stage["reason"] = "operator_decision"
+    stage.update(reason="operator_decision", stop_basis=[])
     with pytest.raises(ValueError):
         _build(package, stage)
 
@@ -177,7 +184,7 @@ def test_measured_hold_and_rollback_precedence(package):
     stage["slis"]["privacy-incidents"]["candidate"] = "1/1"
     with pytest.raises(ValueError):
         _build(package, stage)
-    stage.update(reason="stop_the_line", outcome="rolled_back")
+    stage.update(reason="stop_the_line", outcome="rolled_back", stop_basis=_basis("stop_the_line"))
     stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
     assert _build(package, stage)["ok"]
 
@@ -188,7 +195,7 @@ def test_two_rollbacks_survive_missing_candidate(package):
         for name in (*EARLY, "canary"):
             stage = _example(package, name)
             if name == "canary":
-                stage.update(reason="smoke_failed", outcome="rolled_back")
+                stage.update(reason="smoke_failed", outcome="rolled_back", stop_basis=_basis("smoke_failed"))
                 stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
                 for field in ("health", "ready"):
                     stage["candidate"][field] = {"not_measured": "unreachable"}
@@ -481,7 +488,7 @@ def test_each_writer_outcome_reaches_both_readers(package, tmp_path, monkeypatch
                 stage.update(outcome="held", reason="cohort_held")
                 stage["cohort"] = cohort_observation("production", "off", None)
             if step == name:
-                stage.update(outcome=outcome, reason=reason)
+                stage.update(outcome=outcome, reason=reason, stop_basis=_basis(reason))
                 stage["candidate"]["percent"], stage["incumbent"]["percent"] = share, 100-share
                 if reason == "evidence_missing":
                     stage.update(answer_requests=0, timely_answer_requests=0)
@@ -615,7 +622,7 @@ def test_a_shared_miss_never_masks_a_separate_rollback(package):
     assert _build(package, stage)["ok"]
     stage["reason"] = "operator_decision"
     _assert_rejected(stage, _observation(stage), package)
-    stage["reason"] = "cusum_alarm"
+    stage.update(reason="cusum_alarm", stop_basis=_basis("cusum_alarm"))
     assert _build(package, stage)["ok"]
 
 
@@ -814,7 +821,7 @@ def test_each_reported_sli_replays_like_the_guard(package):
         stage = _example(package)
         stage["slis"][name]["candidate"] = value
         assert records._replay(stage, catalogue, NOW) == expected
-        stage.update(outcome="rolled_back", reason="smoke_failed")
+        stage.update(outcome="rolled_back", reason="smoke_failed", stop_basis=_basis("smoke_failed"))
         stage["candidate"]["percent"], stage["incumbent"]["percent"] = 0, 100
         assert _build(package, stage)["ok"]
 
@@ -884,7 +891,8 @@ def test_closed_stage_field_sweep(package):
                 target = target[part]
             if bad is None and target[key] is None or bad is True and target[key] is True:
                 continue
-            target[key] = bad
+            # An empty list is the required value for a passed stage. Mutate its entry shape instead.
+            target[key] = [{}] if key == "stop_basis" and bad == [] else bad
             _assert_rejected(copy, seen, package)
 
 
@@ -1193,7 +1201,7 @@ def test_missing_window_preserves_positive_rollback_evidence(package):
         missed = deepcopy(stage)
         missed["slis"][metric]["candidate"] = "1/1" if metric == "privacy-incidents" else "0/1"
         _assert_rejected(missed, _observation(missed), package)
-        missed.update(outcome="rolled_back", reason=reason)
+        missed.update(outcome="rolled_back", reason=reason, stop_basis=_basis(reason))
         assert _build(package, missed)["ok"]
         missed["timely_answer_requests"] = 0
         _assert_rejected(missed, _observation(missed), package)
