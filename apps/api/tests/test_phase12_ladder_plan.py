@@ -417,3 +417,30 @@ def test_one_complete_synthetic_path_reaches_production(monkeypatch, capsys, sam
                                            **d.identity(gates.NEW))
     assert not order["problems"] and order["recorded_passes"] == list(STEPS)
     assert order["next_stage"] is None
+
+
+def test_admission_documentation_matches_the_conditions_and_operator_limits():
+    from app.services.rollout import admission
+
+    spec = (ROOT / "docs/architecture/phase12-implementation-spec.md").read_text(encoding="utf-8")
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    for text in (spec, book):
+        section = text.split("Admission to the next stage (W12-05)", 1)[1].split("\n### ", 1)[0]
+        for number, field in enumerate(admission.CONDITIONS, 1):
+            assert f"| {number} | `{field}` |" in section
+        for name in (*admission.REPORTS, "incumbent_ready", "retrieval_gate", "threshold_version",
+                     "observation", "mixed_ledger", "P2-12-D-59", "ASSUMPTION A-21", "DI-400", "DI-426",
+                     "seven days", "48 hours", "92 days", "10%", "24 hours", "unreadable",
+                     "--admit shadow", "--admit production", "--utc-day", "--since", "--until",
+                     "outside", "next report", "promotion_authorized", "cohort_held", "W12-10"):
+            assert name in section, name
+        assert "Exit 0 for admitted, 1 for refused." in section
+    for refusal in (admission.NO_GATE, admission.NO_SHARE, admission.HIGH_SHARE, admission.EXIT_REQUIRED,
+                    admission.WEBSITE_LIMIT, admission.NO_TAG, "refused: OD-3 / unbound provenance",
+                    "refused: restore-drill record missing (DI-154)", "refused: SLO catalogue missing"):
+        assert refusal in book
+    for flag in ("--incumbent-manifest", "--candidate-head", "--incumbent-head", "--candidate-fingerprint",
+                 "--incumbent-fingerprint", "--cohort-setting", "--cohort-fixture", "--records-tree"):
+        assert flag in book.split("Admission to the next stage (W12-05)", 1)[1], flag
+    assert "Admission and the ladder remain pending" not in spec
+    assert "Only `rollout_plan.py --decide` can print" not in spec

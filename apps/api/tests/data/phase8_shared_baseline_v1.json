@@ -8510,7 +8510,8 @@
       "_early": "04dfb218cfd480ca2df12b4cae8ef47c867cd1bae73f9da764247eb78b2768ba",
       "_capture": "29a2d6362ff13c83d1a9c265a67d0bbf33ab7d9ef5802fdb348a67dfa434db39",
       "_production_pair": "88df6fc9f0834540d25af8006b998ffdc28decb79d19b080142a35f5f7b620d3",
-      "test_one_complete_synthetic_path_reaches_production": "963aeaa6043b3e7d98a17d9e427f8f19fe4b8a40ff375616d8fa99ffae81a08f"
+      "test_one_complete_synthetic_path_reaches_production": "963aeaa6043b3e7d98a17d9e427f8f19fe4b8a40ff375616d8fa99ffae81a08f",
+      "test_admission_documentation_matches_the_conditions_and_operator_limits": "26b0fb869c8a6602aad1e933bb51d49c8699c714a84f3d60923fd66cfacd88e9"
     }
   },
   "removed_on_main": [],
