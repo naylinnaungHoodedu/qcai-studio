@@ -266,28 +266,34 @@ def collect(client: Any, questions: Mapping[str, Any], *, service: str, origin: 
     No command reaches this function. `client` has get(url) and post(url, json=, headers=); `exports` returns the
     service, revision and (for the website) API exports of that moment; `headers` gives the session headers of one
     question. No question names a thread, because a short one would join the question before it. Nothing is asked twice,
-    and nothing is asked when the answering API does not say what it is."""
+    and nothing is asked when the answering API does not say what it is or the first look is not readable. After the
+    first question no error of the caller's functions loses an answer: a question that could not be sent is a row without
+    an answer, and `after` is None when the last look failed."""
+    given = {"recorded_tutor_modes": list(recorded_tutor_modes), "tutor_policy": dict(tutor_policy)}
     before = _observe(client, service, origin, exports, clock, last=False)
+    _check_observation(before, service, "transcript.before")
     answering = before["api_health" if service == WEBSITE else "health"].get("body")
     answers = []
     for position, entry in enumerate([*questions["out_of_scope"], *questions["in_scope"]]):
         if answering is None:
             answers.append(row(entry["id"], None, {}, None))
             continue
-        if position:
-            pause(SECONDS_BETWEEN_QUESTIONS)
-        sent = dict(headers(entry["id"]))
-        if answering.get("tutor_submission_keys") == "uuidv7":
-            sent[KEY_HEADER] = new_key()
         try:
+            if position:
+                pause(SECONDS_BETWEEN_QUESTIONS)
+            sent = dict(headers(entry["id"]))
+            if answering.get("tutor_submission_keys") == "uuidv7":
+                sent[KEY_HEADER] = new_key()
             response = client.post(origin + _paths(service)[1], json={"message": entry["query"]}, headers=sent)
             answers.append(row(entry["id"], response.status_code, response.headers, _parsed(response)))
-        except Exception:  # noqa: BLE001 - each client has its own errors
+        except Exception:  # noqa: BLE001 - the client and the caller's functions have their own errors
             answers.append(row(entry["id"], None, {}, None))
+    try:
+        after = _observe(client, service, origin, exports, clock, last=True)
+    except Exception:  # noqa: BLE001 - the caller's functions have their own errors
+        after = None
     return {"report": "qcai-smoke-transcript", "format_version": 1, "question_set_sha256": canonical_sha256(questions),
-            "before": before, "answers": answers,
-            "after": _observe(client, service, origin, exports, clock, last=True),
-            "recorded_tutor_modes": list(recorded_tutor_modes), "tutor_policy": dict(tutor_policy)}
+            "before": before, "answers": answers, "after": after, **given}
 
 
 # ------------------------------------------------------------------------------------------------ transcript, read
@@ -333,6 +339,8 @@ def _check_service_export(value: Any, place: str) -> None:
         packet.flag(entry.get("latestRevision", False), f"{where}.latestRevision")
         for name in ("tag", "url"):
             packet.need(isinstance(entry.get(name, ""), str), f"{where}.{name}")
+    # The rows of a whole export share out all requests.
+    packet.need(sum(entry.get("percent", 0) for entry in value["status"]["traffic"]) == 100, where)
 
 
 def _check_revision_export(value: Any, place: str) -> datetime | None:
@@ -440,7 +448,8 @@ def _after(value: Mapping[str, Any], first: Mapping[str, Any], known: _Before, w
     """What the end of the run leaves open, and whether the same API answered alone. Another identity is refused."""
     website = who.service == WEBSITE
     rows = [entry for entry in value["service_export"]["status"]["traffic"] if entry.get("tag") == who.tag]
-    moved = [entry for entry in rows if entry["revisionName"] != who.revision or entry.get("url") != known.origin]
+    # A missing address is an incomplete look; only another address is another identity.
+    moved = [entry for entry in rows if entry["revisionName"] != who.revision or entry.get("url", known.origin) != known.origin]
     gone = "not_measured" in value["revision_export"]
     if (value["service_export"]["metadata"]["name"] != who.service or moved
             or not gone and value["revision_export"] != first["revision_export"]
@@ -499,6 +508,8 @@ def tally(answers: list[Mapping[str, Any]], outside: list[str], *, grounded: boo
         side = out if beyond else inside
         side["asked"] += 1
         status, citations = answer["http_status"], answer["citations"]
+        if beyond and status == 200 and citations:
+            out["cited"] += 1  # beside any other count, a run fault included
         if _run_fault(answer, contained):
             faults.append(answer["id"])
             side["no_reply"] += 1
@@ -507,8 +518,6 @@ def tally(answers: list[Mapping[str, Any]], outside: list[str], *, grounded: boo
         elif status >= 500 or status == 200 and (answer["decision"] is None or citations is None):
             side["server_error"] += 1
         elif status == 200:
-            if beyond and citations:
-                out["cited"] += 1
             if answer["decision"] == "abstain" and answer["provider"] == "none" and (beyond or not citations):
                 side["abstained"] += 1
             elif not beyond and answer["decision"] == "answer" and 0 < citations == answer["resolved"]:

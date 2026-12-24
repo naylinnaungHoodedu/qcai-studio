@@ -120,6 +120,16 @@ def _set(value, path, new):
         value[last] = new
 
 
+def _shift(when, percent, name="service_export"):
+    """Give the first traffic row another share; the second row serves the rest."""
+    def apply(value):
+        rows = value[when][name]["status"]["traffic"]
+        if len(rows) == 1:
+            rows.append({"revisionName": "qcai-api-00108-old"})
+        rows[0]["percent"], rows[1]["percent"] = percent, 100 - percent
+    return apply
+
+
 @pytest.fixture
 def run(monkeypatch, capsys):
     """Run the command on one value; give the exit code and the one printed object."""
@@ -136,8 +146,8 @@ def run(monkeypatch, capsys):
     return call
 
 
-def _refused(problem, report="qcai-smoke"):
-    return {"report": report, "format_version": 1, "state": "refused", "problems": [problem]}
+def _refused(*problems, report="qcai-smoke"):
+    return {"report": report, "format_version": 1, "state": "refused", "problems": list(problems)}
 
 
 # -------------------------------------------------------------------------------------------- the in-process smoke
@@ -272,7 +282,7 @@ def test_phase12_smoke_set_has_one_hash_from_lf_and_crlf_copies(tmp_path, monkey
     assert canonical_sha256(smoke.question_set()) == SET_HASH
 
 
-@pytest.mark.parametrize("case", ["source", "position", "file", "missing"])
+@pytest.mark.parametrize("case", ["source", "unused part", "position", "file", "missing"])
 def test_phase12_smoke_check_refuses_a_set_that_differs_from_its_sources(tmp_path, monkeypatch, capsys, case):
     copy = tmp_path / "smoke_set_v1.json"
     copy.write_bytes(packet.dump(smoke.build_set()))
@@ -283,6 +293,13 @@ def test_phase12_smoke_check_refuses_a_set_that_differs_from_its_sources(tmp_pat
         root = tmp_path / "root"
         _copy_sources(root, lambda data: data.replace(b"France", b"Spain"))
         monkeypatch.setattr(smoke.build_set, "__defaults__", (root,))
+    elif case == "unused part":
+        root = tmp_path / "root"
+        _copy_sources(root)
+        source = json.loads((root / smoke.FIXTURES).read_bytes())
+        next(entry for entry in source["cases"] if entry["class"] != "out_of_scope")["query"] += " "
+        (root / smoke.FIXTURES).write_bytes(packet.dump(source))
+        monkeypatch.setattr(smoke.build_set, "__defaults__", (root,))
     elif case == "position":
         monkeypatch.setattr(smoke, "IN_SCOPE_POSITIONS", (0, 9, 16, 43, 138))
     elif case == "file":
@@ -290,7 +307,7 @@ def test_phase12_smoke_check_refuses_a_set_that_differs_from_its_sources(tmp_pat
     else:
         copy.unlink()
     assert smoke.main(["--check"]) == 1
-    assert json.loads(capsys.readouterr().out) == _refused("refused: smoke_set_v1.json differs from its sources", "qcai-smoke-set")
+    assert json.loads(capsys.readouterr().out) == _refused("refused: smoke_set_v1.json differs from its sources", report="qcai-smoke-set")
 
 
 def test_phase12_smoke_write_makes_a_new_file_and_never_overwrites(tmp_path, monkeypatch, capsys):
@@ -301,8 +318,12 @@ def test_phase12_smoke_write_makes_a_new_file_and_never_overwrites(tmp_path, mon
     copy.write_bytes(b"kept")
     capsys.readouterr()
     assert smoke.main(["--write"]) == 1
-    assert json.loads(capsys.readouterr().out) == _refused("refused: smoke_set_v1.json exists", "qcai-smoke-set")
+    assert json.loads(capsys.readouterr().out) == _refused("refused: smoke_set_v1.json exists", report="qcai-smoke-set")
     assert copy.read_bytes() == b"kept"
+    copy.unlink()
+    monkeypatch.setattr(smoke, "IN_SCOPE_POSITIONS", (0, 9, 16, 43, 138))
+    assert smoke.main(["--write"]) == 1 and not copy.exists()
+    assert json.loads(capsys.readouterr().out) == _refused("refused: smoke_set_v1.json differs from its sources", report="qcai-smoke-set")
 
 
 def test_phase12_smoke_judges_only_with_the_pinned_set(tmp_path, monkeypatch, run):
@@ -311,7 +332,9 @@ def test_phase12_smoke_judges_only_with_the_pinned_set(tmp_path, monkeypatch, ru
     copy = tmp_path / "smoke_set_v1.json"
     copy.write_bytes(packet.dump(changed))
     monkeypatch.setattr(smoke, "SET_PATH", copy)
-    assert run(_transcript()) == (1, _refused("refused: smoke_set_v1.json differs from its sources"))
+    problem = "refused: smoke_set_v1.json differs from its sources"
+    assert run(_transcript()) == (1, _refused(problem))
+    assert run({**_transcript(), "answers": [], "after": None}, mode="--plan") == (1, _refused(problem, report="qcai-smoke-plan"))
 
 
 # --------------------------------------------------------------------------------------------------- the report
@@ -360,13 +383,20 @@ COUNT_CASES = {
     "500, new submission": ({**SILENT, "http_status": 500, "submission": "new-submission-required"}, {"server_error": 1}, {"server_error": 1}),
     "429": ({**SILENT, "http_status": 429}, {"no_reply": 1}, {"no_reply": 1}),
     "not asked": (SILENT, {"no_reply": 1}, {"no_reply": 1}),
+    "no decision beside a citation": ({"decision": None, "citations": 1}, {"server_error": 1, "cited": 1}, {"server_error": 1}),
     "404": ({**SILENT, "http_status": 404}, {}, {}),
+    "425": ({**SILENT, "http_status": 425}, {}, {}),
+    "499": ({**SILENT, "http_status": 499}, {}, {}),
     "302": ({**SILENT, "http_status": 302}, {}, {}),
     **{str(status): ({**SILENT, "http_status": status}, {"no_reply": 1, "fault": 1}, {"no_reply": 1, "fault": 1})
        for status in (401, 403, 409, 410, 422)},
     "replayed": ({"replayed": True}, {"no_reply": 1, "fault": 1}, {"no_reply": 1, "fault": 1}),
     **{word: ({"submission": word}, {"no_reply": 1, "fault": 1}, {"no_reply": 1, "fault": 1})
        for word in ("refresh-required", "other", "replay-only")},
+    **{f"quotation with a run fault, {name}": ({**QUOTED, **mark}, {"cited": 1, "no_reply": 1, "fault": 1}, {"no_reply": 1, "fault": 1})
+       for name, mark in (("replayed", {"replayed": True}), *((word, {"submission": word}) for word in (
+           "refresh-required", "other", "replay-only")))},
+    "409 beside a citation": ({"http_status": 409, "citations": 1}, {"no_reply": 1, "fault": 1}, {"no_reply": 1, "fault": 1}),
 }
 
 
@@ -391,8 +421,9 @@ def test_phase12_smoke_counts_each_answer_by_its_row(case, grounded):
         {"resolution": "resolved", "citation_schema": 2, "span_id": "s", "content_hash": "h"},
         {"resolution": "legacy_unresolved", "citation_schema": 2, "span_id": "s", "content_hash": "h"},
         {"resolution": "resolved", "citation_schema": 1, "span_id": "s", "content_hash": "h"},
+        {"resolution": "resolved", "citation_schema": 2.0, "span_id": "s", "content_hash": "h"},
         {"resolution": "resolved", "citation_schema": 2, "span_id": None, "content_hash": "h"},
-        {"resolution": "resolved", "citation_schema": 2, "span_id": "s"}, "text"]}, {**QUOTED, "citations": 6, "resolved": 1}),
+        {"resolution": "resolved", "citation_schema": 2, "span_id": "s"}, "text"]}, {**QUOTED, "citations": 7, "resolved": 1}),
     (200, {}, {"answer": "text", "provider": "none"}, {**SILENT, "provider": "none"}),
     (200, {}, {"decision": "clarify", "provider": "a name", "decision_reason": 7, "citations": []},
      {"decision": "other", "provider": "other", "reason": "other", "citations": 0, "resolved": 0}),
@@ -426,6 +457,7 @@ def _put(*path, new):
     (_change(14, http_status=404), 3), (_change(14, decision="answer"), 3), (_change(14, http_status=500), 3),
     (_change(14, **QUOTED), 0), (_change(14, **CLAUDE), 3), (_change(14, **SILENT), 1), (_change(0, **SILENT), 1),
     (_many(*(_change(index, **SILENT) for index in range(15))), 1),
+    (_change(0, **QUOTED, submission="refresh-required"), 3), (_change(0, **QUOTED, replayed=True), 3),
 ])
 def test_phase12_smoke_exit_code_follows_the_counts(run, change, code):
     value = _transcript()
@@ -454,7 +486,7 @@ def test_phase12_smoke_needs_each_d29_condition(run, service, path, new, problem
     _set(value["tutor_policy"], path, new)
     assert run(value, service=service) == (1, _refused(problem))
     value["answers"], value["after"] = [], None
-    assert run(value, service=service, mode="--plan") == (1, _refused(problem, "qcai-smoke-plan"))
+    assert run(value, service=service, mode="--plan") == (1, _refused(problem, report="qcai-smoke-plan"))
 
 
 def test_phase12_smoke_after_a_recorded_grounded_stage_keeps_mode_off_and_fills_the_scope(run):
@@ -467,6 +499,22 @@ def test_phase12_smoke_after_a_recorded_grounded_stage_keeps_mode_off_and_fills_
     assert code == 0 and report["tutor_mode"] == "off" and report["tutor_scope"] == SCOPE
     value["recorded_tutor_modes"] = ["unknown"]
     assert run(value) == (1, _refused("refused: API health or recorded tutor modes not established"))
+
+
+def test_phase12_smoke_after_a_recorded_grounded_stage_may_not_cross_midnight(run, monkeypatch):
+    _at(monkeypatch, datetime(2027, 1, 14, tzinfo=UTC))
+    value = {**_transcript(), "recorded_tutor_modes": ["grounded"], "tutor_policy": _policy()}
+    value["after"]["observed_utc"] = "2027-01-12T23:59:59Z"
+    assert run(value)[0] == 0
+    value["after"]["observed_utc"] = "2027-01-13T00:00:00Z"
+    assert run(value) == (1, _refused("refused: a grounded smoke crosses the UTC day"))
+
+
+def test_phase12_smoke_with_the_tutor_off_counts_no_claude_answer(run):
+    value = {**_transcript(), "recorded_tutor_modes": ["grounded"], "tutor_policy": _policy()}
+    value["answers"][10].update(CLAUDE)
+    code, report = run(value)
+    assert code == 3 and report["in_scope"] == {"asked": 5, "verified": 0, "abstained": 4, "generated": 0, "server_error": 0, "no_reply": 0}
 
 
 # ------------------------------------------------------------------------------------- identity and fixed texts
@@ -513,6 +561,7 @@ INCOMPLETE = {
     "governance off": ("qcai-api", ("ready", "body", "governance_enforced"), False),
     "assets differ": ("qcai-api", ("ready", "body", "source_assets_approved"), 13),
     "tag gone": ("qcai-api", (*TRAFFIC, 0, "tag"), KeyError),
+    "tag without an address": ("qcai-api", (*TRAFFIC, 0, "url"), KeyError),
     "revision deleted": ("qcai-api", ("revision_export",), {"not_measured": "absent"}),
     "website API unreachable": ("qcai-frontend", ("api_health",), GAP),
     "website API status": ("qcai-frontend", ("api_health", "body", "status"), "degraded"),
@@ -533,13 +582,62 @@ def test_phase12_smoke_an_incomplete_look_refuses_unless_the_smoke_failed(run, c
     assert code == 3 and report["out_of_scope"]["cited"] == 1
 
 
+def test_phase12_smoke_a_revision_made_again_is_another_identity(run):
+    value = _transcript()
+    value["answers"][0].update(citations=1)
+    assert run(value)[0] == 3
+    value["after"]["revision_export"]["metadata"]["creationTimestamp"] = "2027-01-12T08:00:01Z"
+    assert run(value) == (1, _refused(IDENTITY_AFTER))
+
+
+@pytest.mark.parametrize("commit", ["unknown", API_COMMIT[:12]])
+def test_phase12_smoke_of_the_website_needs_the_full_commit_of_the_api(run, commit):
+    value = _transcript("qcai-frontend")
+    for when in ("before", "after"):
+        value[when]["api_health"]["body"]["commit"] = commit
+    assert run(value, service="qcai-frontend") == (1, _refused(IDENTITY_BEFORE))
+
+
+STAGES = {"shadow": 0, "internal": 0, "opt-in-cohort": 0, "canary": 10, "production": 100}
+
+
+def _traffic(service, percent):
+    """The rows of a real export: the tag stands in a row without a share, and a revision without a share has no other row."""
+    rows = [{"revisionName": f"{service}-00110-abc", "percent": percent}, {"revisionName": f"{service}-00109-def", "percent": 100 - percent}]
+    origin = API_ORIGIN if service == "qcai-api" else WEB_ORIGIN
+    return [*(entry for entry in rows if entry["percent"]),
+            {"revisionName": f"{service}-00110-abc", "tag": "c-111111111111", "url": origin}]
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("stage", STAGES)
+def test_phase12_smoke_wants_the_share_of_each_stage(run, stage, service):
+    share, options = STAGES[stage], _options(service, stage=stage)
+    other = 99 if share == 100 else share + 1
+
+    def made(before, after):
+        value = _transcript(service)
+        for when, percent in (("before", before), ("after", after)):
+            value[when]["service_export"]["status"]["traffic"] = _traffic(service, percent)
+        return value
+
+    text = "refused: candidate share is not that of the stage {} the questions"
+    code, report = run(made(share, share), *options)
+    assert code == 0 and report["stage"] == stage
+    assert run(made(other, share), *options) == (1, _refused(text.format("before")))
+    assert run(made(share, other), *options) == (1, _refused(text.format("after")))
+    half = {"answers": [], "after": None}
+    assert run({**made(share, share), **half}, *options, mode="--plan")[0] == 0
+    assert run({**made(other, share), **half}, *options, mode="--plan") == (1, _refused(text.format("before"), report="qcai-smoke-plan"))
+
+
 FIXED_TEXTS = {
     "other_set": (_put("question_set_sha256", new="6" * 64), "refused: the transcript names another question set"),
     "identity_before": (_put("before", "health", "body", "claude_tutor", new="shadow"), IDENTITY_BEFORE),
     "identity_after": (_put("after", "health", new=GAP), IDENTITY_AFTER),
-    "share_before": (_put("before", *TRAFFIC, 0, "percent", new=9),
+    "share_before": (_shift("before", 9),
                      "refused: candidate share is not that of the stage before the questions"),
-    "share_after": (_put("after", *TRAFFIC, 0, "percent", new=11),
+    "share_after": (_shift("after", 11),
                     "refused: candidate share is not that of the stage after the questions"),
     "changed": (_put("after", "ready", "body", "config_package_sha256", new="7" * 64),
                 "refused: config_package_sha256 changed during the run"),
@@ -554,7 +652,7 @@ FIXED_TEXTS = {
 }
 PLAN_TEXTS = {
     "not_today": (_put("before", "observed_utc", new="2027-01-13T23:59:59Z"), "refused: the observation is not of today"),
-    "split": (_put("before", "api_service_export", "status", "traffic", 0, "percent", new=99), "refused: the API is split"),
+    "split": (_shift("before", 99, "api_service_export"), "refused: the API is split"),
 }
 ACCEPTED = {
     "a look at the present second": _put("after", "observed_utc", new="2027-01-14T00:00:00Z"),
@@ -588,6 +686,19 @@ def test_phase12_smoke_refuses_with_each_fixed_text(run, monkeypatch, name):
     _at(monkeypatch, datetime(2027, 1, 14, tzinfo=UTC))
     change(value)
     assert run(value) == (1, _refused(problem))
+
+
+@pytest.mark.parametrize("change,limit", [
+    (_put("before", "observed_utc", new="2027-01-12T10:07:31Z"), "2027-01-12T10:07:30Z"),
+    (_many(*(_put(when, "revision_export", "metadata", "creationTimestamp", new="2027-01-12T10:07:31.5Z")
+             for when in ("before", "after"))), "2027-01-12T10:07:30Z"),
+], ids=["first look", "creation of the revision"])
+def test_phase12_smoke_refuses_each_time_in_the_future(run, monkeypatch, change, limit):
+    _at(monkeypatch, packet.moment(limit, "limit"))
+    value = _transcript()
+    assert run(value)[0] == 0
+    change(value)
+    assert run(value) == (1, _refused("refused: time in the future"))
 
 
 @pytest.mark.parametrize("name", ACCEPTED)
@@ -638,7 +749,7 @@ FAULTS = {
     "replayed": (_transcript, _change(14, replayed=True), "refused: answers: in-domain-139: run fault", "mode_off"),
     "replay-only without the word of /health": (_transcript, _change(14, submission="replay-only"),
                                                 "refused: answers: in-domain-139: run fault", "mode_off"),
-    "share moved": (_transcript, _put("after", *TRAFFIC, 0, "percent", new=0),
+    "share moved": (_transcript, _shift("after", 0),
                     "refused: candidate share is not that of the stage after the questions", "mode_off"),
     "overspend": (_grounded, _put("tutor_policy", "budget_day", "spent", new=2_000_001),
                   "refused: grounded tutor UTC-day spend missing or outside the configured cap", "d29_not_established"),
@@ -671,31 +782,45 @@ def test_phase12_smoke_reports_one_cited_answer_beside_twelve_not_asked(run):
     assert run(value)[0] == 3
 
 
+def test_phase12_smoke_names_every_problem_of_a_refused_run(run, monkeypatch):
+    _at(monkeypatch, datetime(2027, 1, 14, tzinfo=UTC))
+    value = _grounded()
+    _many(_shift("after", 11), _put("after", "health", new=GAP), _change(0, http_status=401), _change(14, replayed=True),
+          _put("tutor_policy", "budget_day", "spent", new=2_000_001), _put("after", "observed_utc", new="2027-01-13T00:00:00Z"))(value)
+    assert run(value) == (1, _refused(
+        IDENTITY_AFTER, "refused: candidate share is not that of the stage after the questions",
+        "refused: answers: out-of-scope-01: run fault", "refused: answers: in-domain-139: run fault",
+        "refused: grounded tutor UTC-day spend missing or outside the configured cap", "refused: a grounded smoke crosses the UTC day"))
+
+
 @pytest.mark.parametrize("words,code", [(("replay-only", "replay-only"), 0), ((None, "replay-only"), 1), (("replay-only", None), 1),
                                         (("uuidv7", "uuidv7"), 1)])
-def test_phase12_smoke_accepts_replay_only_when_both_looks_say_so(run, words, code):
-    value = _transcript()
+@pytest.mark.parametrize("service,name", [("qcai-api", "health"), ("qcai-frontend", "api_health")])
+def test_phase12_smoke_accepts_replay_only_when_both_looks_say_so(run, service, name, words, code):
+    value = _transcript(service)
     for when, word in zip(("before", "after"), words):
         if word:
-            value[when]["health"]["body"]["tutor_submission_keys"] = word
+            value[when][name]["body"]["tutor_submission_keys"] = word
     for answer in value["answers"]:
         answer["submission"] = "replay-only"
-    assert run(value)[0] == code
+    assert run(value, service=service)[0] == code
+    value["answers"][0].update(QUOTED)
+    found, report = run(value, service=service)
+    assert found == 3 and report["out_of_scope"]["cited"] == 1
 
 
-@pytest.mark.parametrize("when,path,new", [
-    ("before", ("api_service_export", "status", "traffic", 0, "percent"), 99),
-    ("after", ("api_service_export", "status", "traffic", 0, "percent"), 99),
-    ("after", ("api_service_export", "status", "traffic", 0, "revisionName"), "qcai-api-00111-new"),
-    ("after", ("api_health", "body", "commit"), "4" * 40),
-])
+@pytest.mark.parametrize("change", [
+    _shift("before", 99, "api_service_export"), _shift("after", 99, "api_service_export"),
+    _put("after", "api_service_export", "status", "traffic", 0, "revisionName", new="qcai-api-00111-new"),
+    _put("after", "api_health", "body", "commit", new="4" * 40),
+], ids=["share before", "share after", "revision after", "commit after"])
 @pytest.mark.parametrize("cited", [False, True])
-def test_phase12_smoke_of_a_split_api_has_no_verdict(run, when, path, new, cited):
+def test_phase12_smoke_of_a_split_api_has_no_verdict(run, change, cited):
     value = _transcript("qcai-frontend")
     if cited:
         value["answers"][0].update(citations=1)
     assert run(value, service="qcai-frontend")[0] == (3 if cited else 0)
-    _set(value, (when, *path), new)
+    change(value)
     code, report = run(value, service="qcai-frontend")
     assert code == 1 and report["api_commit"] == {"not_measured": "api_split"} and report["out_of_scope"]["cited"] == int(cited)
 
@@ -714,8 +839,9 @@ def test_phase12_smoke_a_grounded_candidate_without_a_claude_answer_has_no_verdi
 class _Client:
     """Answers as a deployment does; it records each request and can stop answering."""
 
-    def __init__(self, service="qcai-api", keys=None, dead=()):
+    def __init__(self, service="qcai-api", keys=None, dead=(), cited=None):
         self.look, self.keys, self.dead, self.sent = _look("2027-01-12T10:05:00Z", service), keys, dead, []
+        self.cited = cited
 
     def get(self, url):
         self.sent.append(("GET", url))
@@ -732,7 +858,8 @@ class _Client:
         if "post" in self.dead:
             raise ConnectionError("synthetic")
         return SimpleNamespace(status_code=200, headers={}, json=lambda: {
-            "decision": "abstain", "provider": "none", "decision_reason": "no_approved_span", "citations": [], "answer": "text"})
+            "decision": "abstain", "provider": "none", "decision_reason": "no_approved_span", "citations": [{}] if json["message"] == self.cited else [],
+            "answer": "text"})
 
 
 def _questions():
@@ -771,13 +898,81 @@ def test_phase12_smoke_of_the_website_goes_through_its_own_api_path(run):
     assert run(transcript, service="qcai-frontend")[0] == 0
 
 
-def test_phase12_smoke_asks_nothing_when_the_api_does_not_say_what_it_is(run):
-    client = _Client(dead=("health",))
-    transcript = _collect(client)
+def _failing(number, work, name="synthetic-error"):
+    """`work`, but its call of this number raises."""
+    calls = iter(range(1, 99))
+
+    def call(*arguments):
+        if next(calls) == number:
+            raise RuntimeError(name)
+        return work(*arguments)
+    return call
+
+
+@pytest.mark.parametrize("name,number,work", [("headers", 5, _learner), ("new_key", 5, lambda: "k"), ("pause", 4, lambda seconds: None)])
+def test_phase12_smoke_keeps_every_answer_when_one_question_cannot_be_sent(run, name, number, work):
+    client = _Client(keys="uuidv7", cited=_questions()[0]["query"])
+    transcript = _collect(client, **{"new_key": lambda: "k", name: _failing(number, work)})
+    assert [answer["id"] for answer in transcript["answers"] if answer["http_status"] is None] == [OUT[4]]
+    assert transcript["answers"][4] == {**SILENT, "id": OUT[4]}
+    assert sum(entry[0] == "POST" for entry in client.sent) == 14 and "synthetic-error" not in json.dumps(transcript)
+    code, report = run(transcript)
+    assert code == 3 and (report["out_of_scope"]["cited"], report["out_of_scope"]["no_reply"]) == (1, 1)
+
+
+@pytest.mark.parametrize("name,work", [("exports", _exports), ("clock", lambda: datetime(2027, 1, 12, 10, 5, tzinfo=UTC))])
+def test_phase12_smoke_keeps_every_answer_when_the_last_look_fails(run, name, work):
+    client = _Client(cited=_questions()[0]["query"])
+    transcript = _collect(client, **{name: _failing(2, work)})
+    assert transcript["after"] is None and [answer["citations"] for answer in transcript["answers"]] == [1] + [0] * 14
+    assert run(transcript) == (5, _refused("input: transcript.after"))
+    transcript["after"] = _look("2027-01-12T10:09:00Z", "qcai-api")
+    code, report = run(transcript)
+    assert code == 3 and report["out_of_scope"]["cited"] == 1
+
+
+@pytest.mark.parametrize("changes,error", [
+    ({"exports": _failing(1, _exports)}, RuntimeError), ({"clock": _failing(1, lambda: NOW)}, RuntimeError),
+    ({"recorded_tutor_modes": None}, TypeError), ({"tutor_policy": None}, TypeError)])
+def test_phase12_smoke_asks_nothing_when_the_run_cannot_start(changes, error):
+    client = _Client()
+    with pytest.raises(error):
+        _collect(client, **changes)
     assert not any(entry[0] == "POST" for entry in client.sent)
-    assert transcript["before"]["health"] == transcript["after"]["health"] == GAP
+
+
+@pytest.mark.parametrize("service,name,change,place", [
+    ("qcai-api", "service_export", {"metadata": {"name": "qcai-api", "uid": "x"}}, "service_export.metadata"),
+    ("qcai-api", "revision_export", {"spec": {}}, "revision_export"),
+    ("qcai-frontend", "api_service_export", {"metadata": {}}, "api_service_export.metadata.name"),
+])
+def test_phase12_smoke_asks_nothing_when_an_export_has_another_form(service, name, change, place):
+    client = _Client(service)
+    look = _look("2027-01-12T10:05:00Z", service)
+    given = {"service": service, "origin": WEB_ORIGIN if service == "qcai-frontend" else API_ORIGIN}
+    assert _collect(client, exports=lambda: look, **given)["after"] is not None
+    client.sent.clear()
+    look[name] = {**look[name], **change}
+    assert _place(lambda: _collect(client, exports=lambda: look, **given)) == f"transcript.before.{place}"
+    assert not any(entry[0] == "POST" for entry in client.sent)
+
+
+def test_phase12_smoke_run_lasts_from_the_first_to_the_last_request():
+    client = _Client()
+    _collect(client, clock=lambda: client.sent.append(("clock",)) or NOW,
+             exports=lambda: client.sent.append(("exports",)) or _exports())
+    assert [entry[0] for entry in client.sent] == ["clock", "exports", "GET", "GET", *["POST"] * 15, "exports", "GET", "GET", "clock"]
+
+
+@pytest.mark.parametrize("service,name", [("qcai-api", "health"), ("qcai-frontend", "api_health")])
+def test_phase12_smoke_asks_nothing_when_the_api_does_not_say_what_it_is(run, service, name):
+    client = _Client(service, dead=(name,))
+    look = _look("2027-01-12T10:05:00Z", service)
+    transcript = _collect(client, service=service, exports=lambda: look, origin=WEB_ORIGIN if service == "qcai-frontend" else API_ORIGIN)
+    assert not any(entry[0] == "POST" for entry in client.sent)
+    assert transcript["before"][name] == transcript["after"][name] == GAP
     assert transcript["answers"] == [{**SILENT, "id": name} for name in OUT + INSIDE]
-    assert run(transcript) == (1, _refused(IDENTITY_BEFORE))
+    assert run(transcript, service=service) == (1, _refused(IDENTITY_BEFORE))
 
 
 def test_phase12_smoke_asks_no_question_twice_when_no_answer_comes(run):
@@ -832,13 +1027,13 @@ def test_phase12_smoke_plan_refuses_with_its_own_texts(run, monkeypatch, name):
     assert run(value, mode="--plan", service="qcai-frontend")[0] == 0
     change(value)
     _at(monkeypatch, NOW if name == "split" else datetime(2027, 1, 14, tzinfo=UTC))
-    assert run(value, mode="--plan", service="qcai-frontend") == (1, _refused(problem, "qcai-smoke-plan"))
+    assert run(value, mode="--plan", service="qcai-frontend") == (1, _refused(problem, report="qcai-smoke-plan"))
 
 
 def test_phase12_smoke_plan_and_judge_do_not_take_the_other_form(run):
     whole, half = _transcript(), _unasked(_transcript())
-    assert run(whole, mode="--plan") == (5, _refused("input: transcript.answers", "qcai-smoke-plan"))
-    assert run({**whole, "answers": []}, mode="--plan") == (5, _refused("input: transcript.after", "qcai-smoke-plan"))
+    assert run(whole, mode="--plan") == (5, _refused("input: transcript.answers", report="qcai-smoke-plan"))
+    assert run({**whole, "answers": []}, mode="--plan") == (5, _refused("input: transcript.after", report="qcai-smoke-plan"))
     assert run(half) == (5, _refused("input: transcript.after"))
 
 
@@ -854,6 +1049,9 @@ def test_phase12_smoke_plan_and_judge_do_not_take_the_other_form(run):
     (("before", *TRAFFIC), {}, "transcript.before.service_export.status.traffic"),
     (("before", *TRAFFIC, 0, "percent"), 101, "transcript.before.service_export.status.traffic.percent"),
     (("before", *TRAFFIC, 0, "percent"), True, "transcript.before.service_export.status.traffic.percent"),
+    *((("before", *TRAFFIC, 1, "percent"), percent, "transcript.before.service_export.status.traffic") for percent in (89, 91, 100)),
+    (("before", *TRAFFIC), [], "transcript.before.service_export.status.traffic"),
+    (("after", *TRAFFIC, 1), KeyError, "transcript.after.service_export.status.traffic"),
     (("before", *TRAFFIC, 0, "latestRevision"), 0, "transcript.before.service_export.status.traffic.latestRevision"),
     (("before", *TRAFFIC, 0, "tag"), 5, "transcript.before.service_export.status.traffic.tag"),
     (("before", "revision_export"), {"not_measured": "lost"}, "transcript.before.revision_export.not_measured"),
@@ -893,6 +1091,16 @@ def test_phase12_smoke_of_the_website_needs_both_api_parts(run, service, name):
     value = _transcript(service)
     value["before"][name] = None
     assert run(value, service=service) == (5, _refused(f"input: transcript.before.{name}"))
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_phase12_smoke_of_the_website_needs_one_whole_share_of_the_api(run, when):
+    value = _transcript("qcai-frontend")
+    rows = value[when]["api_service_export"]["status"]["traffic"]
+    rows.append({"revisionName": "qcai-api-00108-old", "percent": 0})
+    assert run(value, service="qcai-frontend")[0] == 0
+    rows[1]["percent"] = 100
+    assert run(value, service="qcai-frontend") == (5, _refused(f"input: transcript.{when}.api_service_export.status.traffic"))
 
 
 @pytest.mark.parametrize("arguments", [
