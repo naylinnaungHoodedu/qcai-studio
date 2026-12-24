@@ -221,6 +221,9 @@ def test_complete_native_reports_retain_the_pre_d58_bytes():
     package = load_config_package(DEFAULT_PACKAGE_PATH.with_name("v11.json"), governed=True)
     lines = _requests(CANARY, CANARY_COMMIT, ok=3, server_errors=1, not_found=1)
     for row in (
+        dict(event="http.request", method="PROPFIND", route="unmatched", status=404, latency_ms=20),
+        dict(event="http.request", method="PROPFIND", route="/search", status=405, latency_ms=20),
+        dict(event="http.request", method="REPORT", route="/tutor/turns", status=405, latency_ms=20),
         dict(event="http.request", method="GET", route="/search", status=200, latency_ms=501.125),
         dict(event="http.request", method="POST", route="/qa/ask", status=200, latency_ms=42),
         dict(event="tutor.v2.run", passed_v1=False, completed=False, cost_units=0, panel_mode=None),
@@ -242,7 +245,7 @@ def test_complete_native_reports_retain_the_pre_d58_bytes():
     lines.extend(_requests(INCUMBENT, INCUMBENT_COMMIT, ok=4))
     report = SR.report(lines, package, since=START, until=END, canary=CANARY, incumbent=INCUMBENT)
     wire = json.dumps(report, sort_keys=True, indent=2).encode()
-    assert sha256(wire).hexdigest() == "d064e4ca1aaf65f68a9755061d2be6452fe4e8cf2af8227afd021baa2017e137"
+    assert sha256(wire).hexdigest() == "d16046f6416c7fddb47d973a3471c18c7905f8bd60c07f5dee928fdd712d5819"
 
 
 def _native_row(package, name, events):
@@ -312,6 +315,9 @@ def test_latency_best_case_keeps_unknowns_in_the_rank_but_out_of_the_excess_coun
     ({"method": []}, {"search"}),
     ({"method": "invalid", "route": "/assistant/chat"}, {"read", "answer"}),
     ({"route": {}}, {"read", "search"}),
+    ({"route": ""}, {"read", "search"}),
+    ({"route": "search"}, {"read", "search"}),
+    ({"route": "NaN"}, {"read", "search"}),
     ({"route": None, "method": "POST"}, {"answer"}),
     ({"route": "/health", "status": "200"}, {"read"}),
     ({"status": False}, {"search"}),
@@ -324,6 +330,7 @@ def test_ambiguous_http_membership_covers_only_possible_latency_classes(package,
         row = _native_row(package, "latency-p95-" + kind, [event])
         if kind in affected:
             _unknown_native(row)
+            _unknown_native(_native_row(package, "latency-p95-" + kind, [_request()]*400 + [event]))
         else:
             assert row["counts"] == {"requests": 0, "over_objective": 0}
     if "status" in change:
@@ -441,6 +448,16 @@ def test_only_feasible_best_case_counts_can_confirm_a_miss(package, name, value,
         assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
 
 
+def test_a_partial_queue_measurement_cannot_report_fractional_seconds(package):
+    report = _complete_fixture(package)
+    row = _row(report, "canary", "v3-queue-age")
+    row.update(value="518401/2", meets=False, counts={"status_lines": 1, "unreadable": 1})
+    decision = _assess(package, report)
+    assert decision["decision"] == "hold" and decision["not_reported"] == {"canary": ["v3-queue-age"]}
+    row["value"] = "259201/1"
+    assert _assess(package, report)["rollback_slis"] == ["v3-queue-age"]
+
+
 @pytest.mark.parametrize("name,value,counts", [
     ("citation-resolution", "0/1", {"misses": 1}),
     ("audit-coverage", "0/1", {"drawn_x6": 0, "deliveries": 20}),
@@ -497,3 +514,67 @@ def test_partial_http_export_preserves_confirmed_metrics_in_the_combined_guard(p
     assert result["metrics"]["rollback_slis"] == ["api-availability"]
     assert result["metrics"]["measurements"]["api-availability"]["canary"] == "198/199"
     assert "latency-p95-read" in result["metrics"]["not_reported"]["canary"]
+
+
+@pytest.mark.parametrize("method", [
+    "PROPFIND", "REPORT", "MKCOL", "PURGE", "SEARCH", "QUERY", "M-SEARCH", "A", "A"*32,
+])
+def test_extension_methods_are_readable_but_do_not_enter_get_or_post_percentiles(package, method):
+    event = _request(method=method, route="/assistant/chat", status=405)
+    for kind in ("read", "search", "answer"):
+        row = _native_row(package, "latency-p95-" + kind, [event])
+        assert row["counts"] == {"requests": 0, "over_objective": 0}
+    assert _native_row(package, "api-availability", [event])["counts"] == {
+        "eligible": 0, "good": 0, "server_errors": 0}
+
+
+@pytest.mark.parametrize("method", [None, "", "get", "GET\n", "-GET", "GET2", "A"*33, []])
+def test_a_bad_method_cannot_change_the_availability_of_a_known_response(package, method):
+    line = _request(method=method, status=500)
+    _unknown_native(_native_row(package, "latency-p95-read", [line]))
+    row = _native_row(package, "api-availability", [line])
+    assert row["value"] == "0/1" and row["meets"] is False
+    assert row["counts"] == {"eligible": 1, "good": 0, "server_errors": 1}
+    success = _native_row(package, "api-availability", [dict(line, status=200)])
+    assert success["value"] == "1/1" and success["meets"] is True
+
+
+@pytest.mark.parametrize("amount", [10**15, float(10**15), 10**15+1, float(10**15+1), 10**70, 1e70])
+def test_native_number_limit_includes_the_boundary_for_integer_and_float_latency(package, amount):
+    row = _native_row(package, "latency-p95-read", [_request(latency_ms=amount)])
+    if amount == 10**15:
+        assert row["value"] == "1000000000000000/1" and row["meets"] is False
+    else:
+        _unknown_native(row)
+    if type(amount) is int:
+        age = _native_row(package, "v3-queue-age", [dict(event="v3.status", queue={"open": 1, "age_p90_s": amount})])
+        if amount == 10**15:
+            assert age["value"] == "1000000000000000/1"
+        else:
+            _unknown_native(age)
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_guard_commands_keep_known_errors_and_chart_alarms_with_damaged_methods(package, monkeypatch, capsys, shared):
+    from test_phase12_canary_cusum import CANDIDATE as new, INCUMBENT as old, START, END, _cli, _evidence
+    from test_slo_report import _line
+
+    chart, lines = _evidence(package, [0]*8)
+    for side in (new, old):
+        failed = side == new or shared
+        event = _request(method=None if failed else "GET", status=500 if failed else 200)
+        lines += [_line(*side[:2], i, **event) for i in range(20, 80)]
+        lines.append(_line(*side[:2], 81, **_request(method="PROPFIND", route="unmatched", status=404)))
+    report = SR.report(lines, package, since=START, until=END, canary=new[0], incumbent=old[0])
+    packet = {"log_window": {"since": START.isoformat(), "until": END.isoformat()},
+              "lines": lines, "canary_chart": chart}
+    metrics = _cli(report, monkeypatch, capsys, "--check-metrics")
+    assert metrics["decision"] == ("hold" if shared else "rollback")
+    window = _cli(packet, monkeypatch, capsys, "--check-canary-window")
+    for row in (metrics, window["metrics"]):
+        assert row["rollback_slis"] == ([] if shared else ["api-availability"])
+        assert row["shared_ot_misses"] == (["api-availability"] if shared else [])
+        assert "latency-p95-read" in row["not_reported"]["canary"]
+    assert window["decision"] == "rollback" and window["stop_the_line"] is True
+    alarm = _cli(packet, monkeypatch, capsys, "--check-cusum")
+    assert alarm["decision"] == "rollback" and alarm["verified_outcomes"] == 8 and alarm["stop_the_line"] is True

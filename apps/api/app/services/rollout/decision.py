@@ -102,18 +102,21 @@ def _identity(side):
     return tuple(side.get(name) for name in ("revision", "commit", "digest")) if isinstance(side, dict) else ()
 
 
-def _own_stage(record, scope):
+def _scoped_stages(record, scope):
     entries = record.get("services")
     if record.get("kind") != "deployment" or not isinstance(entries, list):
-        return None
+        return
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("service") != scope.service:
             continue
         stage = entry.get("stage")
-        if (isinstance(stage, dict) and stage.get("environment") == scope.environment
-                and _identity(stage.get("candidate")) == scope.candidate):
-            return stage
-    return None
+        if isinstance(stage, dict) and stage.get("environment") == scope.environment:
+            yield stage
+
+
+def _own_stage(record, scope):
+    return next((stage for stage in _scoped_stages(record, scope)
+                 if _identity(stage.get("candidate")) == scope.candidate), None)
 
 
 def _measured_opening(side, service):
@@ -190,7 +193,11 @@ def _read_history(ctx, files, load):
             revision, commit, digest = scope.candidate
             order = assess_stage_order([row for _, row in ctx.history], service=scope.service,
                                        environment=scope.environment, revision=revision, commit=commit, digest=digest)
-            if "candidate revision has conflicting identity" in order["problems"]:
+            # Stage order checks past candidates. The same revision may have served only as incumbent.
+            incumbents = (_identity(stage.get("incumbent")) for _, row in ctx.history
+                          for stage in _scoped_stages(row, scope))
+            if ("candidate revision has conflicting identity" in order["problems"]
+                    or any(old and old[0] == revision and old != scope.candidate for old in incumbents)):
                 ctx.problems.append("refused: candidate revision has conflicting identity")
                 return
         ctx.problems.append(NO_STAGE)

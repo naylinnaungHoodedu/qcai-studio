@@ -7048,11 +7048,11 @@
       "_unknown_native": "fec02febfa29c05f1d62eb92a2e9996a6a40d5688aa9d2fd36acc01f084016b8",
       "test_a_missing_cost_or_completion_cannot_become_a_reported_average": "81d51377e6c825694430efc909d6ad8b9339de5297abadcbbec5d8293e8d138a",
       "test_a_native_gap_is_never_a_pass_or_an_outside_observation": "08ea0d16e678190b2aa3b343c498685d4f3a4cfa5b9fb87533cb51cf391f436f",
-      "test_ambiguous_http_membership_covers_only_possible_latency_classes": "a75b1733e3b5aa82bc0c2df649a8f020ec4a85aa6437ad92b1209f06bd965768",
+      "test_ambiguous_http_membership_covers_only_possible_latency_classes": "9f45c4303c3085f6f93ffcd435176d6ceebd8e8e3067157d5c07b1bc9408e821",
       "test_an_unreadable_count_must_be_a_positive_bounded_integer": "b90bf0bc3087ed95d636381f3b9fec44baf61a7f8e80acea2bb7cc87576a3328",
       "test_an_unsupported_gap_cannot_confirm_even_a_miss": "9a76f5fac0eddf8fec18783776bb451a0c95e74f215998b5e5060fd234498a34",
       "test_broken_export_metadata_cannot_throw_or_bind_to_a_release": "58a7836123d53813a67b9966b63c86ec8107752c3800e7b0d247b1302e528782",
-      "test_complete_native_reports_retain_the_pre_d58_bytes": "1a6cf21af1197d5def2bb7eb22e191a3640a25c5ef657b5c265d0889abd3ce04",
+      "test_complete_native_reports_retain_the_pre_d58_bytes": "ad92d8d1f507ba1a4b6ddb9ff7c8e3a99fe856da4bb4bc43163d807363a61689",
       "test_coverage_requires_both_counts_on_every_scan": "213fe108c4d8f8d3d4692c08286bb390899c5739666ea7d214273e2fe5b77d14",
       "test_empty_queue_unrun_panel_and_nonlegacy_deliveries_are_not_corrupt_samples": "e2ccbbefe034dc722dc72caef8c8b14bd94a5e25c71037e5f68d0bc9ce002a90",
       "test_latency_best_case_keeps_unknowns_in_the_rank_but_out_of_the_excess_count": "800b684b7a4ff947c527178518ecdd99bf68d30e0d34ffb22d0dc6498b05d884",
@@ -7061,7 +7061,12 @@
       "test_only_http_numbers_of_the_emitted_type_and_range_measure_latency": "8d746c23321fa97df48b6d3f73b602ef2932eff369407e1c863e4d7bc05a604d",
       "test_partial_http_export_preserves_confirmed_metrics_in_the_combined_guard": "72a8f1490a44d8d90a2a6216eac732ab5197cccd0f1f55ebf222a629a694e3b0",
       "test_unattributed_http_gaps_cannot_enter_a_denominator": "479ba640311af37f525cd1ab6ea7fd2ab0c3e635e18a31e7fa8300bbbd37f63b",
-      "test_wrong_typed_native_fields_do_not_raise_or_become_zero": "e683268f899950350c6b7713d02f952ae6831d7108b73d5af13deb2682b8d042"
+      "test_wrong_typed_native_fields_do_not_raise_or_become_zero": "e683268f899950350c6b7713d02f952ae6831d7108b73d5af13deb2682b8d042",
+      "test_a_partial_queue_measurement_cannot_report_fractional_seconds": "74ae0f36e373d761ef52e010029984400d82fd945a1efd88c2d726c568e981a3",
+      "test_extension_methods_are_readable_but_do_not_enter_get_or_post_percentiles": "1270e9f4e0b6cb1c6cbfa73df4f7d3e72de9b17c03c74a03a5757d9b85d64531",
+      "test_a_bad_method_cannot_change_the_availability_of_a_known_response": "df539150d32ecf73197db4bcf7bf9cb0f4a13370a19040e9741cd4d6590efc22",
+      "test_native_number_limit_includes_the_boundary_for_integer_and_float_latency": "ee3d905a57747a0c9d063f818ff4edf36466765f2e988f02f8418802e09e6acd",
+      "test_guard_commands_keep_known_errors_and_chart_alarms_with_damaged_methods": "b535341080dd3085d4201f1802336735df51a75fcc5778f168d45aac1851fb4d"
     },
     "test_phase12_canary_soak.py": {
       "_interval": "7ee825a55a47813d9eb95880c762d7b5d3199bafe85bce3ea32243f3c840a636",
@@ -8392,7 +8397,13 @@
       "test_damaged_index_cannot_hide_a_valid_stop_or_authorize_a_malformed_one": "327dd227527de08a7a5927377c1c05ec5dd5600d876d1e792fa16528ff5f2d4a",
       "test_first_shadow_consults_the_committed_revision_identity": "41b100e316c391b89014759ea1c5840458b20c3ce7a7ef70973ec55d10effc51",
       "test_conflicting_copy_from_another_revision_cannot_confirm_a_stop": "c14e158db7dd1c37ddb57a178967284cbb063ed3930d67ab3907412f399daaa0",
-      "test_an_earlier_zero_snapshot_suffices_when_the_newest_record_is_also_zero": "fd021c4e3f207c23bef75737f67de7fdcfc4ced7e32331ee2825d9d31e528d68"
+      "test_an_earlier_zero_snapshot_suffices_when_the_newest_record_is_also_zero": "fd021c4e3f207c23bef75737f67de7fdcfc4ced7e32331ee2825d9d31e528d68",
+      "_extra_requests": "3b55adceccbfd95be8be15cc6d9dccaf758a031c99737690604680ead8787851",
+      "test_real_extension_requests_do_not_hold_a_clean_canary": "0a17152bce496c58b5a2e8cf0587b9fb62babea83ce51cd7a80f313fce0da0f2",
+      "test_an_incumbent_propfind_cannot_turn_a_shared_miss_into_a_rollback": "d063ddc883b1e36890a8140ff53f54a28a26d6630ea87c0fe1a81f72851a5752",
+      "test_missing_methods_preserve_observed_server_errors": "ef8c8193250a9bb9702e774fc36315834b644dc64f722072dcddf236996d2481",
+      "test_extreme_numbers_never_hide_a_confirmed_miss": "a6bf52a472c8601455237c9a02eb23353e1230eaf288443091b526a2a0e6673a",
+      "test_first_shadow_checks_incumbent_identities_in_the_same_scope": "cb24dcafbb2dc3b51b4008bd7015ae3efa3e6555a367caf1241ce73487ffc31b"
     }
   },
   "removed_on_main": [],

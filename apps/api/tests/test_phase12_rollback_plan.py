@@ -1187,3 +1187,139 @@ def test_an_earlier_zero_snapshot_suffices_when_the_newest_record_is_also_zero(m
     code, report = _call_plan(monkeypatch, capsys, data, scope, None, operator=True)
     assert code == 3 and report["decision"] == "rollback" and report["plan"] == []
     assert "refused: live traffic not established" not in report["problems"]
+
+
+def _extra_requests(data, side, count, *, method="GET", route="/search", status=200, latency=20):
+    import test_phase12_rollback_decision as d
+
+    lines = data["export"]["lines"]
+    stamp = d.START + d.timedelta(seconds=len(lines))
+    for i in range(count):
+        lines.append({
+            "time": d.utc(stamp + d.timedelta(seconds=i)),
+            "versions": dict(lines[0]["versions"], commit=side[1], cloud_run_revision=side[0]),
+            "event": "http.request", "method": method, "route": route, "status": status, "latency_ms": latency,
+        })
+
+
+@pytest.mark.parametrize("index,method,route,status", [
+    (0, "PROPFIND", "unmatched", 404), (1, "PROPFIND", "unmatched", 404),
+    (0, "PROPFIND", "/search", 405), (0, "REPORT", "/tutor/turns", 405),
+])
+def test_real_extension_requests_do_not_hold_a_clean_canary(tmp_path, monkeypatch, capsys, index, method, route, status):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    _extra_requests(data, d.sides()[index], 1, method=method, route=route, status=status)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 0 and result["decision"] == "promote"
+    assert result["record"]["answer_requests"] == 200 and not result["problems"]
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_an_incumbent_propfind_cannot_turn_a_shared_miss_into_a_rollback(tmp_path, monkeypatch, capsys, extra):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    new, old = d.sides()
+    _extra_requests(data, new, 30, latency=9000)
+    # Each revision already has one fast search. One slow search in 19 is a p95 miss.
+    _extra_requests(data, old, 17)
+    _extra_requests(data, old, 1, latency=9000)
+    if extra:
+        _extra_requests(data, old, 1, method="PROPFIND", status=405)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 1 and result["decision"] == "hold" and not result["plan"]
+    assert result["causes"] == ["shared_ot_miss"]
+    assert result["breached"] == {"shared_ot_miss": ["latency-p95-search"]}
+    assert result["record"]["slis"]["latency-p95-search"] == {"candidate": "9000/1", "incumbent": "9000/1"}
+
+
+@pytest.mark.parametrize("case", ["candidate", "shared", "success"])
+def test_missing_methods_preserve_observed_server_errors(tmp_path, monkeypatch, capsys, case):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    new, old = d.sides()
+    if case == "shared":
+        _extra_requests(data, new, 60, status=500)
+        _extra_requests(data, old, 60, method=None, status=500)
+    elif case == "candidate":
+        _extra_requests(data, new, 60, method=None, status=500)
+    else:
+        _extra_requests(data, new, 1, method=None)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert "evidence_missing" in result["causes"]
+    assert code == (3 if case == "candidate" else 1)
+    assert result["plan"] == ([_expected_command(d.API, old[0])] if case == "candidate" else [])
+    if case == "success":
+        assert result["decision"] == "hold" and not result["breached"]
+    else:
+        cause = "shared_ot_miss" if case == "shared" else "ot_sli_miss"
+        assert result["breached"] == {cause: ["api-availability"]}
+
+
+@pytest.mark.parametrize("metric", ["v3-queue-age", "latency-p95-search", "verification-completion"])
+@pytest.mark.parametrize("damaged", [False, True])
+def test_extreme_numbers_never_hide_a_confirmed_miss(tmp_path, monkeypatch, capsys, metric, damaged):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    lines = data["export"]["lines"]
+    side = d.sides()[0]
+    if metric == "v3-queue-age":
+        for age in ([259201, 10**70] if damaged else [259201]):
+            lines.append(dict(next(row for row in lines if row["event"] == "v3.status"),
+                              queue={"open": 1, "age_p90_s": age}))
+    elif metric == "latency-p95-search":
+        _extra_requests(data, side, 30, latency=9000)
+        if damaged:
+            _extra_requests(data, side, 3, latency=10**70)
+    else:
+        run = next(row for row in lines if row["event"] == "tutor.v2.run")
+        lines.append(dict(run, completed=False))
+        if damaged:
+            for seconds in (1, 2):
+                lines.append(dict(run, time=d.utc(d.START + d.timedelta(seconds=seconds)), cost_units=9*10**4299))
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 3 and result["decision"] == "rollback"
+    assert result["plan"] == [_expected_command(d.API, d.sides()[1][0])]
+    cause = "eg_sli_miss" if metric == "verification-completion" else "ot_sli_miss"
+    assert result["breached"] == {cause: [metric]}
+    assert ("evidence_missing" in result["causes"]) is (damaged and metric == "verification-completion")
+    assert "refused: service level report malformed" not in result["problems"]
+
+
+@pytest.mark.parametrize("case", [
+    "commit", "digest", "both", "earlier", "same_identity", "other_name", "other_environment",
+])
+def test_first_shadow_checks_incumbent_identities_in_the_same_scope(monkeypatch, capsys, case):
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as t
+    from test_phase12_stage_rules import rename
+
+    data, scope = _before_split("shadow")
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    new, old = d.sides()
+    stage = t._example(package, "shadow")
+    rename(stage["candidate"], old[1], old[2], old[0])
+    rename(stage["incumbent"], new[1] if case in ("digest", "same_identity") else "6"*40,
+           new[2] if case in ("commit", "same_identity") else "sha256:"+"7"*64,
+           new[0] if case != "other_name" else d.API+"-00022-old")
+    if case == "other_environment":
+        stage["environment"] = "staging"
+    rows = [t._build(package, stage, t._observation(stage, d.OPENED))]
+    if case == "earlier":
+        later = t._example(package, "shadow")
+        rename(later["candidate"], "8"*40, "sha256:"+"9"*64, d.API + "-00023-new")
+        rename(later["incumbent"], old[1], old[2], old[0])
+        rows.append(t._build(package, later, t._observation(later, d.OPENED + d.timedelta(seconds=1))))
+    data["record_files"] = t._packet(rows)
+    scope["records_tree"] = _pin(data["record_files"])
+    code, result = _call_plan(monkeypatch, capsys, data, scope, None)
+    assert not result["plan"] and result["record"] is None
+    if case in ("commit", "digest", "both", "earlier"):
+        assert code == 1 and result["decision"] == "hold"
+        assert "refused: candidate revision has conflicting identity" in result["problems"]
+    else:
+        assert code == 0 and result["decision"] == "promote" and not result["problems"]

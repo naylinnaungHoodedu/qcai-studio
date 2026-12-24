@@ -32,6 +32,7 @@ from fractions import Fraction
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
@@ -46,6 +47,8 @@ from app.core.config_package import DEFAULT_PACKAGE_PATH, ConfigPackageError, lo
 # test_the_slo_route_classes_are_one_list_of_registered_routes).
 ANSWER_ROUTES = ("/tutor/turns", "/qa/ask", "/assistant/chat")
 SEARCH_ROUTE = "/search"
+# Bound each native input before sums, ranking and conversion to a report fraction.
+MAX_READABLE = 10**15
 NOT_COMPUTED = {
     "frontend-ready-availability": "an uptime-check SLI, not in the log lines",
     "correct-abstention": "needs labelled in-domain traffic; the log lines carry no label",
@@ -133,7 +136,7 @@ def _events(lines: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
 
 
 def _counter(value: Any) -> bool:
-    return type(value) is int and value >= 0
+    return type(value) is int and 0 <= value <= MAX_READABLE
 
 
 def _status(line: dict) -> int | None:
@@ -143,7 +146,7 @@ def _status(line: dict) -> int | None:
 
 def _method(line: dict) -> str | None:
     method = line.get("method")
-    return method if method in ("GET", "POST", "DELETE", "HEAD", "OPTIONS", "PUT", "PATCH", "CONNECT", "TRACE") else None
+    return method if isinstance(method, str) and re.fullmatch(r"[A-Z][A-Z-]{0,31}", method) else None
 
 
 def _latencies(requests: list[dict], name: str) -> tuple[list[Fraction], int]:
@@ -163,7 +166,7 @@ def _latencies(requests: list[dict], name: str) -> tuple[list[Fraction], int]:
                 continue
         elapsed = line.get("latency_ms")
         if (method is None or not known or _status(line) is None
-                or not (_counter(elapsed) or (type(elapsed) is float and math.isfinite(elapsed) and elapsed >= 0))):
+                or not (_counter(elapsed) or (type(elapsed) is float and 0 <= elapsed <= MAX_READABLE))):
             unreadable += 1
             latencies.append(Fraction(0))
         else:
@@ -203,7 +206,8 @@ def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict
             if status is not None and 400 <= status < 500:
                 continue
             eligible += 1
-            if status is None or _method(line) is None:
+            # A damaged method affects route membership only. The response status stands.
+            if status is None:
                 unreadable += 1
                 good += 1
             elif status < 500:
