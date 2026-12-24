@@ -8515,7 +8515,7 @@
       "test_plan_j_canary_soak_promotes_only_after_the_window_and_the_minimum_sample": "1e8bafe19ee71e79428fcbe02a0f17f0402493aa68edd419d6bb0ecb58a869eb",
       "test_real_cli_imports_in_isolation_and_outputs_a_single_shadow_plan": "12590f2a6d019b03bcb84b7d910096b7faddc3f66c2e56b7b8bff60752fd51e4",
       "test_bad_admission_packets_are_refused_as_one_json_error": "323d06d60588c5501dc09668f03cd3133f2e2b07630a26038632ea46ad93dcae",
-      "test_a_closed_output_never_reports_admission": "3439dbea0c45d2f740602be4d5a1115a196d677dfb3d701ea2c861d4a7ea43e3",
+      "test_a_closed_output_never_reports_admission": "1c8ad8ef9ba9eac920a10ef00226e2a83f5245e5d993bd8c3fde58677ce6670d",
       "test_operator_arguments_are_independent_of_the_packet": "d62ffc88ea75f8277451e25b69a210d31bf21416df097e510babc4d879591914",
       "test_missing_evidence_cannot_print_even_a_partial_command": "f69325ca65e6ac72cd5bb888a13f0be6fb1689f37b88a5a69a479273ea84f989",
       "test_verified_capture_of_an_incumbent_manifest_is_required_for_the_split": "a9cccf3439de32cc0356823e98692b4e3dc6a3d2f4fc9054201747bd148247e2",
@@ -8534,7 +8534,8 @@
       "test_admission_refuses_a_secret_like_name_before_reading_any_manifest": "a167b350c24d626f470163d8bafa9623482efdeca6d7b222457669a5ecd6becb",
       "test_admission_rejects_misplaced_or_malformed_options": "bace78b25f63e24c3d3768c9719c1b8dce52b0c57f9ae90e2ab0bbfc3f7917a5",
       "test_production_command_discloses_the_outside_reporting_gap": "85b4056590b3086c6261dfcf4fd79b35a78ba07090c0e0dfee8a3748963eadc1",
-      "test_shadow_process_with_no_stdout_at_start_cannot_succeed": "62fee558a72e48a92e1126be6b2813fcd7bcb6964c787e50b11d0775bfff9f80"
+      "test_shadow_process_with_no_stdout_at_start_cannot_succeed": "62fee558a72e48a92e1126be6b2813fcd7bcb6964c787e50b11d0775bfff9f80",
+      "test_admission_guide_binds_the_two_revisions_and_the_drill": "c25acd075c765662a25dddf7ef27ad2ef3a9e55bff97ce54a4efaa8d03f1f5ab"
     }
   },
   "removed_on_main": [],

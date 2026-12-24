@@ -204,8 +204,9 @@ def test_a_closed_output_never_reports_admission(monkeypatch):
             raise BrokenPipeError
 
     with monkeypatch.context() as local:
-        local.setattr(sys, "stdout", Closed())
-        assert cli.main(_args(_shadow(), "shadow")) == 5
+        for stream in (Closed(), None):
+            local.setattr(sys, "stdout", stream)
+            assert cli.main(_args(_shadow(), "shadow")) == 5
 
 
 @pytest.mark.parametrize("option,value", [
@@ -540,3 +541,18 @@ def test_shadow_process_with_no_stdout_at_start_cannot_succeed(tmp_path):
     proc = subprocess.run(args, cwd=tmp_path, env=in_memory_child_environment(os.environ),
                           capture_output=True, input=b"", timeout=60)
     assert proc.returncode == 5 and proc.stdout == proc.stderr == b""
+
+
+def test_admission_guide_binds_the_two_revisions_and_the_drill():
+    spec = (ROOT / "docs/architecture/phase12-implementation-spec.md").read_text(encoding="utf-8")
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    for text in (spec, book):
+        section = text.split("Admission to the next stage (W12-05)", 1)[1].split("\n### ", 1)[0]
+        for clause in ("every committed attempt", "refused: last production record not established",
+                       "refused: incumbent /ready service checks failed", "source_assets_approved",
+                       "ranking_off", "capped_models", "unknown"):
+            assert clause in section, clause
+    step = book.split("3. **Bind the API pair.**", 1)[1].split("4. **Prepare the evidence.**", 1)[0]
+    for clause in ("absolute path", "`..`", "`lqs`", "`evaluation`", "`private`", "`c-`", "first 12",
+                   "`-pa`", "`-t`", "one to six", "`-r`", "six lowercase hexadecimal", "refused: incumbent has no tag"):
+        assert clause in step, clause
