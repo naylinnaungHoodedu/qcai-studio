@@ -452,6 +452,9 @@
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
       "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"
     },
+    "test_cloud_write_gate.py": {
+      "PLAN_ONLY": "8b6e3bc00d64ad1d00c4f8ada45bcdc5453451b879f00689a6e51992324b317a"
+    },
     "test_config_package.py": {
       "test_gateway_package_check_problems": "1e46ecf03dc37ab43ad8a49587db32df86ddf1d791a16da3dab3c4a09fe33ae3",
       "test_v9_refuses_a_real_provider_rate_above_60": "1678941dbd7c4833ddc5bdc13edce283867c1ef8ff33325995e1683bb397f98e",

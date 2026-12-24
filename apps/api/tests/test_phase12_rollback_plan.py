@@ -102,3 +102,509 @@ def test_the_packet_limit_counts_wire_bytes_including_bom(monkeypatch):
     assert results.decode_packet(packet) == {"value": "\u03b1"}
     with pytest.raises(ValueError):
         results.decode_packet(packet + b" ")
+
+
+# An offline operator supplies the scope separately. HTTP, logs and the clock are synthetic.
+def _plan_args(scope, manifest):
+    import test_phase12_rollback_decision as d
+
+    args = ["--decide", scope["stage"], "--service", scope["service"], "--environment", scope["environment"],
+            "--repository", scope["repository"], "--records-tree", scope["records_tree"]]
+    for key, value in zip(("revision", "commit", "digest"), scope["candidate"], strict=True):
+        args.extend(["--candidate-" + key, value])
+    if scope["service"] == d.API:
+        args.extend(["--incumbent-manifest", str(manifest)])
+    if scope["stage"] == "canary":
+        args.extend(["--since", d.utc(scope["since"]), "--until", d.utc(scope["until"])])
+    return args
+
+
+def _bound_api(tmp_path, *, same=False):
+    import test_phase12_rollback_decision as d
+    from test_rollback_by_digest import MANIFESTS
+
+    pkg = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    data, scope = d.full_case(pkg)
+    if same:
+        packet, scope = d.case(pkg, settings_only=True)
+        data.update(packet)
+    data["ready"]["body"]["corpus_version"] = MANIFESTS[1]["corpus_version"]
+    manifest = tmp_path / "incumbent.json"
+    manifest.write_text(json.dumps(MANIFESTS[1]), encoding="utf-8")
+    data["record_files"] = {k: v.replace("corpus-" + "e"*16, MANIFESTS[1]["corpus_version"])
+                            for k, v in data["record_files"].items()}
+    scope["records_tree"] = _pin(data["record_files"])
+    return data, scope, manifest
+
+
+def _call_plan(monkeypatch, capsys, packet, scope, manifest, *, operator=False, extra=()):
+    import io
+    import test_phase12_rollback_decision as d
+    from scripts import rollout_plan
+
+    with monkeypatch.context() as local:
+        local.setattr(rollout_plan, "_now", lambda: scope["now"])
+        local.setattr(rollout_plan, "_index", lambda: d.INDEX)
+        local.setattr(rollout_plan, "_question_set", lambda: d.QUESTIONS)
+        payload = packet if isinstance(packet, bytes) else json.dumps(packet).encode()
+        local.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload), encoding="cp1252"))
+        args = _plan_args(scope, manifest) + (["--operator-rollback"] if operator else [])
+        code = rollout_plan.main(args + list(extra))
+        out, err = capsys.readouterr()
+    assert not err and len(out.splitlines()) == 1
+    assert "private-marker" not in out
+    result = json.loads(out)
+    assert set(result) == {"decision", "cause", "causes", "breached", "problems", "record", "plan", "warnings",
+                           "promotion_authorized"}
+    assert result["promotion_authorized"] is False
+    assert result["cause"] == next(iter(result["causes"]), None)
+    assert code in {"promote": (0,), "hold": (1,), "rollback": (3, 4), None: (2, 5)}[result["decision"]]
+    assert not result["plan"] or code == 3
+    return code, result
+
+
+def _expected_command(service, target):
+    return (f"gcloud run services update-traffic {service} --to-revisions '{target}=100' "
+            "--project naylinnaung --region us-central1 --quiet  # cloud write, D-05 approval")
+
+
+def test_a_printed_command_is_exactly_the_expected_arguments(tmp_path, monkeypatch, capsys):
+    packet, scope, manifest = _bound_api(tmp_path)
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest, operator=True)
+    assert code == 3 and result["decision"] == "rollback" and result["cause"] == "operator_decision"
+    assert result["plan"] == [_expected_command("qcai-api", "qcai-api-00109-def")]
+    assert result["warnings"] == ["warning: containment set only on the candidate does not hold on the incumbent"]
+    assert result["record"]["incumbent"] == "qcai-api-00109-def" and result["record"]["share"] == 0
+
+
+@pytest.mark.parametrize("case,expected", [("pass", 0), ("hold", 1), ("usage", 2), ("stop", 3), ("unsafe", 4),
+                                          ("corrupt", 5)])
+def test_each_mode_ends_with_its_documented_exit_code(tmp_path, monkeypatch, capsys, case, expected):
+    data, scope, manifest = _bound_api(tmp_path)
+    if case == "hold":
+        del data["ready"]
+    if case == "unsafe":
+        manifest = tmp_path / "private-marker.json"
+    if case == "corrupt":
+        data = b'{"live":{"x":1,"x":2}}'
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=case in ("unsafe", "stop"),
+                              extra=["--unknown-private-marker"] if case == "usage" else [])
+    assert code == expected, result["problems"]
+    assert result["decision"] == {0: "promote", 1: "hold", 2: None, 3: "rollback", 4: "rollback", 5: None}[code]
+    assert bool(result["plan"]) == (code == 3)
+    if code in (1, 2, 4, 5):
+        assert result["problems"]
+
+
+def test_no_plan_code_reaches_a_process_or_hides_a_write():
+    import ast
+    import test_cloud_write_gate as gate
+
+    name = "rollout_plan.py"
+    path = ROOT / "scripts" / name
+    source = path.read_text(encoding="utf-8")
+    assert name in gate.PLAN_ONLY and gate.imported_process_uses(name, source, path=path) == []
+    assert any(line.startswith("gcloud run services update-traffic") for line in gate.text_write_commands(source))
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [getattr(node, "module", "") or "", *(a.name for a in node.names)]
+            assert not {"scripts", "importlib", "deployment_record", "restore_drill", "deploy_by_digest"}.intersection(
+                part for name in names for part in name.split("."))
+    for file in (ROOT / "apps/api/app/services/rollout").rglob("*.py"):
+        assert "gcloud" not in file.read_text(encoding="utf-8").lower()
+
+
+def _split_case(tmp_path, service, *, same=False):
+    import test_phase12_rollback_decision as d
+
+    if service == d.API:
+        return _bound_api(tmp_path, same=same)
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    data, args = d.case(package, service, settings_only=same)
+    # A single API revision served during this frontend smoke.
+    release = {"recorded_utc": d.utc(d.START - d.timedelta(days=1)), "record_version": 3, "kind": "deployment",
+               "services": [{"service": d.API, "traffic": [{"percent": 100}], "ready": {"commit": "7"*40}}]}
+    data["record_files"]["2027-01-11T103000Z_123456_0000.json"] = json.dumps(release)
+    args["records_tree"] = _pin(data["record_files"])
+    data.update({k: d.MISSING for k in ("operator_statement", "main_ci", "supplied_slis", "traffic_intervals", "export")})
+    data.update(smoke=d.smoke(service), ranking_rows=[], x5_closures=[])
+    return data, args, None
+
+
+def _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report):
+    from datetime import datetime, timedelta
+    from scripts import rollout_stage
+    import test_phase12_stage_records as writer
+    import test_phase12_rollback_freeze as freeze
+
+    fields = report["record"]
+    files = data["record_files"].copy()
+    stage = json.loads(files[max(files)])["services"][0]["stage"]
+    assert fields["incumbent"] == stage["incumbent"]["revision"]
+    stage.update({key: value for key, value in fields.items() if key not in ("share", "incumbent")})
+    stage["candidate"]["percent"] = fields["share"]
+    stage["incumbent"]["percent"] = 100 - fields["share"]
+    seen = writer._observation(stage, scope["now"])
+    code, output, error, _ = writer._run_writer(tmp_path, monkeypatch, capsys, stage, seen)
+    assert code == 0 and not error, error
+    row = json.loads(output)
+    path, = (tmp_path / "records").glob("*.json")
+    files[path.name] = path.read_text(encoding="utf-8")
+    assert json.loads(files[path.name]) == row
+    entry = row["services"][0]
+    assert {r["revision"]: r["image_digest"].split("@")[-1] for r in entry["traffic"]} == {
+        stage[k]["revision"]: stage[k]["digest"] for k in ("candidate", "incumbent")}
+    assert entry["stage"] == stage
+
+    class AfterRecord(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return scope["now"] + timedelta(seconds=2)
+
+    with monkeypatch.context() as local:
+        local.setattr(rollout_stage, "datetime", AfterRecord)
+        assert not writer._cli_check(local, capsys, files)["problems"]
+        result = freeze._cli(local, capsys, files, service=scope["service"])
+        assert result["consecutive_rollbacks"] == int(fields["outcome"] == "rolled_back")
+    return files
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_ac_12_2_an_injected_sli_breach_yields_a_rollback_to_the_incumbent_and_a_record_naming_both_digests(
+        tmp_path, monkeypatch, capsys, service):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _split_case(tmp_path, service)
+    new, old = d.sides(service)
+    if service == d.API:
+        for line in data["export"]["lines"]:
+            if line["event"] == "http.request" and line["versions"]["cloud_run_revision"] == new[0]:
+                line["status"] = 503
+    else:
+        data["smoke"]["out_of_scope"]["cited"] = 1
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == 3 and report["decision"] == "rollback", report["problems"]
+    assert report["cause"] == ("ot_sli_miss" if service == d.API else "smoke_failed")
+    assert report["plan"] == [_expected_command(service, old[0])]
+    assert report["record"] and report["record"]["outcome"] == "rolled_back", report["problems"]
+    files = _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)
+    # In the interval between a recorded rollback and observed traffic recovery the plan remains available.
+    data["record_files"] = files
+    scope.update(records_tree=_pin(files), now=scope["now"]+d.timedelta(seconds=3))
+    code, repeat = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and repeat["record"] is None and repeat["plan"] == report["plan"]
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("percent", [10, 100, 0])
+@pytest.mark.parametrize("same", [True, False])
+def test_the_three_split_sequences_go_back_to_the_stage_records_incumbent(
+        tmp_path, monkeypatch, capsys, service, percent, same):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _split_case(tmp_path, service, same=same)
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"], rows[1]["percent"] = percent, 100-percent
+    rows.append({"revisionName": rows[1]["revisionName"], "tag": "previous",
+                 "url": f"https://previous---{service}-abc-uc.a.run.app"})
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3, result["problems"]
+    assert result["plan"] == ([_expected_command(service, d.sides(service)[1][0])] if percent else [])
+    if percent != 10:
+        assert any(f"{percent}%" in line and "10%" in line for line in result["warnings"])
+
+
+def test_an_incumbent_with_a_withdrawn_item_is_refused(tmp_path, monkeypatch, capsys):
+    from scripts import rollback_by_digest
+    from test_rollback_by_digest import APPROVED, MANIFESTS, _withdrawals
+
+    data, scope, manifest = _bound_api(tmp_path)
+    withdrawals = tmp_path / "withdrawals.json"
+    monkeypatch.setattr(rollback_by_digest, "DEFAULT_WITHDRAWALS", withdrawals)
+    for body in (None, {}, _withdrawals({"item_id": APPROVED["id"], "sha256": APPROVED["sha256"]})):
+        if body is not None:
+            withdrawals.write_text(json.dumps(body), encoding="utf-8")
+        code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+        assert code == 4 and result["plan"] == []
+        assert result["problems"] == ["refused: the incumbent's manifest approves a withdrawn item" if body
+                                      else "refused: the incumbent's manifest not established"]
+    withdrawals.write_text(json.dumps(_withdrawals()), encoding="utf-8")
+    manifest.write_text(json.dumps(MANIFESTS[0]), encoding="utf-8")
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and result["problems"] == ["refused: the incumbent's manifest not established"]
+
+
+def test_a_frontend_plan_without_its_incumbent_names_the_full_rollback_and_no_command(tmp_path, monkeypatch, capsys):
+    from scripts import rollback_by_digest, rollout_plan
+    monkeypatch.setattr(rollout_plan, "_manifest", lambda *_: pytest.fail("the frontend has no API manifest"))
+    for name in ("read_target_manifest", "load_withdrawals", "withdrawn_approvals", "plan"):
+        monkeypatch.setattr(rollback_by_digest, name, lambda *a: pytest.fail("unexpected API manifest or planner"))
+    data, scope, manifest = _split_case(tmp_path, "qcai-frontend")
+    data["live"]["incumbent_export"] = {"not_measured": "absent"}
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and not report["plan"]
+    assert ("refused: incumbent revision absent; a full rollback by digest is the operator's "
+            "(scripts/rollback_by_digest.py); it refuses until a full release is recorded") in report["problems"]
+
+
+def test_no_plan_over_the_slice_a_records_names_00068_or_older(tmp_path, monkeypatch, capsys):
+    data, scope, manifest = _bound_api(tmp_path)
+    directory = ROOT / "deploy/records"
+    old = {name: (directory / name).read_text(encoding="utf-8") for name in (
+        "2026-12-04T152711Z_084198_0000.json", "2026-12-04T161650Z_923264_0000.json")}
+    assert "qcai-api-00071-tag" in old[min(old)]
+    assert "qcai-api-00075-yer" in old[max(old)]
+    staged = data["record_files"]
+    for history in (old, old | staged):
+        data["record_files"] = history
+        scope["records_tree"] = _pin(history)
+        code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+        assert code == (4 if history == old else 3)
+        assert report["plan"] == ([] if history == old else [_expected_command("qcai-api", "qcai-api-00109-def")])
+
+
+def test_a_plan_does_not_undo_a_containment_release(tmp_path, monkeypatch, capsys):
+    data, scope, manifest = _bound_api(tmp_path)
+    rows = data["live"]["service_export"]["status"]["traffic"]
+    rows[0]["percent"] = rows[1]["percent"] = 0
+    rows.append({"revisionName": "qcai-api-00111-xyz", "percent": 100})
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and report["record"] is None and report["plan"] == []
+    assert any("qcai-api-00111-xyz" in line and "deployment record" in line for line in report["warnings"])
+    rows[0]["percent"], rows[2]["percent"] = 10, 90
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and report["record"] is None and report["plan"] == []
+    assert "refused: a third revision serves: qcai-api-00111-xyz" in report["problems"]
+
+
+def test_an_unreachable_candidate_does_not_block_the_api_plan(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    data["health"] = {"not_measured": "unreachable"}
+    d.alter_latest(data, scope, lambda s: s["candidate"].update(health=data["health"]))
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and report["plan"] == [_expected_command(d.API, d.sides()[1][0])]
+    for side in ("incumbent", "candidate"):
+        data, scope, manifest = _bound_api(tmp_path)
+        if side == "candidate":
+            data["health"] = {"not_measured": "unreachable"}
+        d.alter_latest(data, scope, lambda s: s[side]["health"].pop("tutor_submission_keys"))
+        code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+        assert code == 4 and f"refused: {side} paid-request mode not recorded" in report["problems"]
+
+
+def test_admission_order_freeze_and_missing_results_never_refuse_a_rollback(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+    from test_phase12_stage_rules import attempts
+    from test_phase12_stage_records import _packet
+    from app.services.rollout.rollback_freeze import assess_freeze, committed_history
+
+    data, scope, manifest = _bound_api(tmp_path)
+    prior = _packet(attempts(d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True), 2))
+    assert assess_freeze(committed_history(prior, _pin(prior), scope["now"]), d.API)["frozen"]
+    data["record_files"] = prior | {max(data["record_files"]): data["record_files"][max(data["record_files"])]}
+    scope["records_tree"] = _pin(data["record_files"])
+    for key in data.keys() - {"live", "record_files"}:
+        data[key] = d.MISSING
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and report["record"] is None
+    assert report["plan"] == [_expected_command(d.API, d.sides()[1][0])]
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_no_plan_output_holds_a_deploy_an_execute_or_a_floating_route(tmp_path, monkeypatch, capsys, service):
+    from app.services.rollout.stage_order import STAGES
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _split_case(tmp_path, service)
+    for stage in STAGES:
+        for operator in (False, True):
+            code, report = _call_plan(monkeypatch, capsys, data, dict(scope, stage=stage), manifest, operator=operator)
+            text = json.dumps(report)
+            assert all(s not in text for s in ("gcloud run deploy", "--execute", "--to-latest", "--update-env",
+                                                "--set-env", "--update-secrets", "--set-secrets", "--tag", "--set-tags"))
+            if operator:
+                assert code == 3 and report["plan"] == [_expected_command(service, d.sides(service)[1][0])]
+            else:
+                assert code in (0, 1) and not report["plan"]
+
+
+def test_only_the_pinned_question_set_can_establish_a_smoke(tmp_path, monkeypatch):
+    from scripts import rollout_plan
+    import test_phase12_rollback_decision as d
+
+    assert rollout_plan.SMOKE_SET == ROOT / "docs/evaluation/phase12/smoke_set_v1.json"
+    assert rollout_plan.SMOKE_SHA256 == "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a"
+    if rollout_plan.SMOKE_SET.exists():
+        assert rollout_plan._question_set() is not None
+    path = tmp_path / "questions.json"
+    monkeypatch.setattr(rollout_plan, "SMOKE_SET", path)
+    assert rollout_plan._question_set() is None
+    path.write_text(json.dumps(d.QUESTIONS), encoding="utf-8")
+    assert rollout_plan._question_set() is None
+    monkeypatch.setattr(rollout_plan, "SMOKE_SHA256", d.canonical_sha256(d.QUESTIONS))
+    assert rollout_plan._question_set() == d.QUESTIONS
+    path.write_text('{"x":1,"x":1}', encoding="utf-8")
+    assert rollout_plan._question_set() is None
+
+
+def test_the_plan_uses_bounded_utf8_bytes_even_on_a_cp1252_pipe(tmp_path):
+    import test_phase12_rollback_decision as d
+
+    files = {"2020-01-01T000004Z.freeze-clearance": '{"decision":"\u03b1\u2014","recorded_utc":"2020-01-01T00:00:04Z",'
+             '"kind":"canary_freeze_clearance"}'}
+    scope = dict(stage="shadow", service=d.WEB, environment="development", candidate=d.sides(d.WEB)[0],
+                 repository=d.REPO, records_tree=_pin(files))
+    raw = json.dumps({"record_files": files}, ensure_ascii=False).encode()
+    args = _plan_args(scope, None)
+    for data in (raw, b"\xef\xbb\xbf"+raw+b"\r\n"):
+        proc = _pipe(tmp_path, "rollout_plan.py", args, data)
+        assert proc.returncode == 1 and not proc.stderr
+        answer = json.loads(proc.stdout)
+        assert "refused: stage record of the candidate missing" in answer["problems"]
+        assert not any("history not established" in p for p in answer["problems"])
+    for data in (b'{"x":"\x80"}', b'{"x":{"a":0,"a":0}}', b'{"x":1e999}'):
+        proc = _pipe(tmp_path, "rollout_plan.py", args, data)
+        assert proc.returncode == 5 and not proc.stderr
+        assert json.loads(proc.stdout)["decision"] is None
+
+
+def test_a_closed_output_pipe_stops_the_plan_without_a_traceback(tmp_path):
+    from scripts.phase12_harness_db import in_memory_child_environment
+    import test_phase12_rollback_decision as d
+
+    scope = dict(stage="shadow", service=d.WEB, environment="development", candidate=d.sides(d.WEB)[0],
+                 repository=d.REPO, records_tree="1"*40)
+    args = [sys.executable, "-I", "-B", str(ROOT / "scripts/rollout_plan.py"), *_plan_args(scope, None)]
+    with subprocess.Popen(args, cwd=tmp_path, env=in_memory_child_environment(os.environ),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            proc.stdout.close()
+            proc.stdin.write(b"{}")
+            proc.stdin.close()
+            assert proc.wait(timeout=60) == 5
+            assert proc.stderr.read() == b""
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def test_hostile_plan_inputs_leave_no_command_or_untrusted_text(tmp_path, monkeypatch, capsys):
+    from scripts import rollout_plan
+
+    data, scope, manifest = _bound_api(tmp_path)
+    monkeypatch.setattr(rollout_plan, "_now", lambda: scope["now"])
+    good = _plan_args(scope, manifest)
+    for args in (good + ["--execute"], good + ["--operator-rollback"]*2, good + ["--repository=private-marker"],
+                 ["--dec", *good[1:]], good[:-2], good[:good.index("--incumbent-manifest")]+good[-4:]):
+        assert rollout_plan.main(args) == 2
+        out, err = capsys.readouterr()
+        assert not err and "private-marker" not in out and json.loads(out)["decision"] is None
+    for i in range(1, len(good), 2):
+        for value in ("", "private-marker\n", "x"*10000):
+            args = good.copy()
+            args[i] = value
+            if good[i-1] == "--incumbent-manifest":
+                continue  # A path is evidence, even when it does not exist.
+            assert rollout_plan.main(args) == 2, good[i-1]
+            out, err = capsys.readouterr()
+            assert not err and "private-marker" not in out and not json.loads(out)["plan"]
+    for raw in (b"", b'{"a":NaN}', b"null", b"[]", b'{"a":' + b"["*2500 + b"]"*2499 + b"}"):
+        code, report = _call_plan(monkeypatch, capsys, raw, scope, manifest)
+        assert code == 5 and not report["plan"]
+    with monkeypatch.context() as m:
+        from app.services.rollout import results
+        m.setattr(results, "PACKET_LIMIT", 8)
+        code, report = _call_plan(m, capsys, b"{}       ", scope, manifest)
+        assert code == 5 and not report["plan"]
+    data["private-marker"] = {"answer": [None, "private-marker"]}
+    for operator, expected in ((False, 1), (True, 3)):
+        code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=operator)
+        assert code == expected and "refused: packet: unexpected field" in report["problems"]
+    del data["private-marker"]
+    for bad in (tmp_path, tmp_path / "absent", tmp_path / ("x"*300)):
+        code, result = _call_plan(monkeypatch, capsys, data, scope, bad, operator=True)
+        assert code == 4 and not result["plan"]
+    with monkeypatch.context() as m:
+        def fail(*args):
+            raise RuntimeError("private-marker")
+        m.setattr(rollout_plan, "_assess", fail)
+        code, result = _call_plan(m, capsys, data, scope, manifest)
+        assert code == 5 and not result["plan"]
+
+
+def test_untrusted_manifest_links_cannot_be_used_for_a_rollback(tmp_path, monkeypatch, capsys):
+    data, scope, manifest = _bound_api(tmp_path)
+    # Windows may deny symlink creation. Model the metadata without resolving or opening the target.
+    monkeypatch.setattr(Path, "is_symlink", lambda path: path == manifest)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and not report["plan"]
+
+
+def test_cli_exit_table_is_the_same_in_both_operator_documents():
+    lines = ("Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a safe plan or nothing to move,",
+             "4 for rollback without a safe target and 5 for unreadable or oversized input or closed output.")
+    for path in ("scripts/rollout_plan.py", "docs/architecture/phase12-implementation-spec.md", "infra/cloudrun/deployment.md"):
+        assert "\n".join(lines) in (ROOT / path).read_text(encoding="utf-8")
+
+
+def test_workflows_have_no_cloud_write_command():
+    import re
+    import test_cloud_write_gate as gate
+
+    for path in (ROOT / ".github/workflows").iterdir():
+        if path.suffix not in (".yaml", ".yml") or ".env" in path.name or path.name.startswith("secret"):
+            continue
+        text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+        for line in text.splitlines():
+            if re.search(r"\b(?:gcloud|gsutil)\b", line):
+                assert gate.text_write_commands("command = " + repr(line)) == [], path.name
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("final", ["split", "promoted", "rolled_back"])
+def test_a_plan_after_a_second_committed_traffic_observation(tmp_path, monkeypatch, capsys, service, final):
+    import test_phase12_rollback_decision as d
+    import test_phase12_stage_records as writer
+    from app.services.rollout import records
+    from app.services.rollout.rollback_freeze import committed_history
+
+    data, scope, manifest = _split_case(tmp_path, service)
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    files = data["record_files"]
+    opened = json.loads(files[max(files)])["services"][0]["stage"]
+    last = writer._example(package, service=service,
+                           outcome="rolled_back" if final == "rolled_back" else "passed",
+                           reason="smoke_failed" if final == "rolled_back" else "checks_passed")
+    for who in writer.SIDES:
+        last[who] = dict(opened[who], percent=last[who]["percent"])
+    last["window"] = {"since": d.utc(d.START), "until": d.utc(d.END)}
+    rows = [writer._build(package, last, writer._observation(last, d.END+d.timedelta(seconds=1)))]
+    if final == "promoted":
+        last = dict(last, name="production", candidate=dict(last["candidate"], percent=100),
+                    incumbent=dict(last["incumbent"], percent=0))
+        rows.append(writer._build(package, last, writer._observation(last, d.END+d.timedelta(seconds=2))))
+        scope.update(stage="production", since=None, until=None)
+    files.update(writer._packet(rows))
+    scope["records_tree"] = _pin(files)
+    history = committed_history(files, scope["records_tree"], scope["now"])
+    assert records.check_history(history, package_for_major=lambda _: package.raw, repository=d.REPO) == 4 + len(rows)
+    data["live"]["observed_utc"] = d.utc(d.NOW)
+    for route, side in zip(data["live"]["service_export"]["status"]["traffic"], writer.SIDES, strict=True):
+        route["percent"] = last[side]["percent"]
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3, report["problems"]
+    assert report["plan"] == ([] if final == "rolled_back" else [_expected_command(service, d.sides(service)[1][0])])
+    if final == "rolled_back":
+        assert report["record"] is None
+
+
+@pytest.mark.parametrize("outcome", ["held", "passed"])
+def test_the_writer_can_use_a_printed_hold_or_pass(tmp_path, monkeypatch, capsys, outcome):
+    data, scope, manifest = _bound_api(tmp_path)
+    if outcome == "held":
+        data["main_ci"]["latest_run"]["conclusion"] = "failure"
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == int(outcome == "held") and report["record"]["outcome"] == outcome
+    assert _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, report)

@@ -4,7 +4,7 @@
 
 Repository: the project's GitHub repository. Plan: the owner's upgrade plan, Appendix A extracts L1801–1857, 2263, 2292, 2343–2344, 2371–2405 and 2430–2435. The branch was cut at `5880ed0ee9e0fe5707ce1a79859c98ceb927de08`. The current integration base is `main` at `b90f981898876a36f9a61c18e06126f922a21a08` (DI-421), integrated in merge `10bb4bd`. This incorporates the Phase 11-D and 11-C changes, the dependency cleanup and the frontend readiness commit.
 
-**Implementation state.** Slice 12-2 extends the offline checks and protective switches in slice 12-1 with W12-06 under P2-12-D-44 amendments (7)–(14). It sets `RECORD_VERSION` at 4, writes nothing under `deploy/records/` during development and prints no traffic plan. Phase 12 acceptance remains open under DI-400.
+**Implementation state.** Slice 12-3 P1 adds an offline decision and a rollback plan to the version-4 stage records of W12-06. It keeps `RECORD_VERSION` at 4, writes nothing under `deploy/records/` during development and leaves traffic changes to the operator. Phase 12 acceptance remains open under DI-400.
 
 ## 0. Ground rules, measured facts and plan readings
 
@@ -43,7 +43,7 @@ Phase 12 owns the offline rollout mechanisms. Two services have independent rele
 | 27 | Branch agent instructions | Appendix B is the sole branch-rules change. Escalate a later concurrent edit before resolving it. |
 | 28 | Phase 10 repository-wide test infrastructure | Keep the existing conftest, ignore rules, source tests and research-plane boundaries. |
 | 29 | Retrieval engine | P2-12-D-43 extends the existing early return in `RetrievalEngine.search` to `RetrievalEngine.evidence`. Both stop before evidence reads under `abstain_only`. The exception covers these two methods. |
-| 30 | Cloud-write classification | Only the PLAN_ONLY tuple may gain the exact Phase 12 script names shown before commit. Re-pin that declaration with the established helper. |
+| 30 | Cloud-write classification | The approved addition to `PLAN_ONLY` is `rollout_plan.py` alone. The advance tuple diff and helper pin cover that declaration. The main track owns the gate docstring. |
 | 31 | Grounded tutor and ebook work | Read the existing behavior and retain the owning tracks' changes. Recheck the passage path, provider gates, model list and audit exclusions after integration. |
 | 32 | Inherited Phase 11 test guards | The lead's slice 12-1 follow-up recheck authorizes two corrections, each traced in §13.3. The checkout check of `test_baseline_refresh.py` leaves out modules listed in `removed_on_main`. The Phase 11 map check in `test_phase11_operations_docs.py` takes a later phase's modules only from the Test module column of that phase's test-files table, so a trace row, a coverage description or any other mention no longer claims a Phase 11 module. |
 
@@ -93,7 +93,7 @@ The branch root is the PR 72 squash; PR 44 (`47d9213`) and PR 53 (`c2643e0`) are
 | `scripts/rollback_by_digest.py:184,210,264,342` | Record selection, service-specific commit resolution, protected-API consistency checks and final plan generation remain separate. A refusal emits no plan. |
 | `scripts/deployment_record.py:67,153,239,328` | Current evidence identifies the service, serving revision, digest, backup, health/readiness, CI SBOM and provenance binding. Refused attempts and deployments have distinct meanings. |
 | `scripts/deploy_by_digest.py:147,634,660` | Verify provenance before an executable deployment command. The environment update surface is restricted to a database connection repoint. Phase 12 consumes supplied provenance and cannot call the execute path. |
-| `apps/api/tests/test_cloud_write_gate.py:46,559,592,704` | Four existing plan-only scripts are registered. Classification follows transitive process use. The proposed additions are `rollout_stage.py` and `rollout_guard.py`; their exact tuple change is reserved for the planner work item. |
+| `apps/api/tests/test_cloud_write_gate.py:46,559,592,704` | The four existing plan-only scripts are joined by `rollout_plan.py`. Classification follows transitive process use. The separate checks in `rollout_stage.py` and `rollout_guard.py` print no traffic commands. |
 | `scripts/refresh_test_baseline.py:78,109` | Select declarations by module and name; traced symbols are protected. The helper modifies only the main override entries. The historical baseline and its provenance retain their values. |
 | `apps/api/tests/test_phase11_acceptance.py:48,267,283,294` | Rehearse a subsequent package in a temporary tree and run the planted stale-version and changed-evidence controls. The eight selected cases at entry include the declaration guard. |
 | `apps/api/app/services/teaching_assistant.py:106`, `apps/api/app/services/tutor_passages.py:464`, `apps/api/app/gateway/claude_tutor.py:409-416` | The tutor has a distinct passage selector. Existing gateway settings can stop a call. The release controller cannot treat the V2 model as the generator of a Claude answer. |
@@ -129,6 +129,15 @@ PD-252 requires both tagged endpoints to report the candidate commit. At the int
 The stage controller consumes a service's ordered records, package and supplied evidence. A pure evaluator returns a decision with the reasons and input identities. A CLI can serialize the record and print the permitted plan. Execution and the collection of production evidence remain owner operations. Reuse the existing Phase 11 report, Phase 9 model-change and CUSUM contracts, and Phase 6 draw rules. Route payloads remain on their established paths.
 
 ## 3. Data shapes
+
+#### W12-05 and W12-07 decision interface
+
+`python scripts/rollout_plan.py --decide STAGE` reads one UTF-8 JSON object from standard input. A leading byte order mark counts towards the 64 MiB limit. Only the operator supplies `--service`, `--environment`, `--candidate-revision`, `--candidate-commit`, `--candidate-digest`, `--repository` and `--records-tree`. The stage is one of `shadow`, `internal`, `opt-in-cohort`, `canary` or `production`. Only the canary takes the required `--since` and `--until` in UTC seconds. The API requires `--incumbent-manifest FILE`. The frontend never reads a manifest. The operator may request a rollback with `--operator-rollback`. Repeated options, abbreviations and duplicate JSON names are refused.
+
+The response contains `decision`, `cause`, `causes`, `breached`, `problems`, `record`, `plan`, `warnings` and `promotion_authorized`. The last value is always false. The plan is an array with at most one command. The first cause determines the decision. Input and usage errors have a null decision. No command runs.
+
+Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a safe plan or nothing to move,
+4 for rollback without a safe target and 5 for unreadable or oversized input or closed output.
 
 A stage record must identify the service, stage, candidate and incumbent revisions, image digests, commits, traffic percentages and per-side provenance, package digest, corpus version, backup ID, observation window, per-SLI measurements and decision reasons. API stages additionally need revision-bound paid-submission modes. A missing side stays missing throughout evaluation. An observed value of zero is valid data and cannot stand in for an absent value.
 
@@ -333,6 +342,7 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 | `apps/api/tests/test_check_sbom.py` | `test_npm_sbom_fails_on_a_wrong_version` | Read the locked version of the optional Next.js package from the lock file, so that a package update does not change the test (main track; SEC-01). |
 | `apps/api/tests/test_claude_tutor.py` | `GROUNDED` | Give the shared grounded settings an expiry far in the future, because many tests go through the service, which reads the real clock: from the default expiry (2026-12-25T00:00:00Z) on, they would all find the gate closed (main track; module of P2-12-D-18). |
 | `apps/api/tests/test_claude_tutor.py` | `test_each_closed_gate_makes_no_call` | Its two expired rows now name the default settings themselves, so they still prove that the default expiry closes the gate (main track; module of P2-12-D-18). |
+| `apps/api/tests/test_cloud_write_gate.py` | `PLAN_ONLY` | Register `rollout_plan.py` as the only Phase 12 script that prints a traffic command (row 30, W12-05 and W12-07). The four preceding entries and the process check stay unchanged. |
 | `apps/api/tests/test_config_package.py` | `test_gateway_package_check_problems` | The two texts on the tool contract file no longer repeat the path that the package gives (DI-153). |
 | `apps/api/tests/test_config_package.py` | `test_v9_refuses_a_real_provider_rate_above_60` | The refusal names the provider by its place in the list, not by the name that the package gives (DI-153). |
 | `apps/api/tests/test_config_package.py` | `test_v9_refuses_a_table_xvii_id_outside_paper_value` | The refusal names the entry by its place in the list, not by its id (DI-153). |

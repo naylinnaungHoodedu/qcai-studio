@@ -595,3 +595,12 @@ python scripts/rollout_stage.py --check --repository "$TRUSTED_REPOSITORY" --rec
 Run `--check` on the proposed record branch before merging the PR. Correct a refusal there. Once merged, the history is append-only. Hosted test `test_phase12_stage_records.py::test_replay_real_committed_directory_and_synthetic_promotions` checks the committed directory.
 
 Exit 0 means the supplied stage records are consistent. The tree binds an ordinary version-4 record too, but this command does not compare its contents against deployment observations. The result never authorizes promotion. The check binds the packet to the tree, validates both proofs and service observations, replays the ordered stages and verifies the promoted soak. Only the trusted tree can detect a well-formed change that no other field or record contradicts. Examples include the backup id, SBOM run and digest, run URL, a tag, a creation time or the counts of a hold. Arrival times, independent incident signals and the truth of a tagged export require the operator's private evidence. Keep the original evidence for review. Use `--check-freeze` separately before any new canary or promotion.
+
+### Decide the current stage offline
+
+Use a reviewed checkout and independently obtained candidate identity, repository URL and Git tree for the deployment records. Keep the evidence packet outside the checkout. Run `python scripts/rollout_plan.py --decide STAGE` with `--service`, `--environment`, `--candidate-revision`, `--candidate-commit`, `--candidate-digest`, `--repository` and `--records-tree`. Pipe one UTF-8 JSON object to standard input. For a canary add `--since` and `--until` as UTC timestamps to whole seconds. For the API add `--incumbent-manifest FILE` with the incumbent's governed corpus manifest. Use `--operator-rollback` for an independent operator decision.
+
+Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a safe plan or nothing to move,
+4 for rollback without a safe target and 5 for unreadable or oversized input or closed output.
+
+Inspect the entire result. A stage pass grants no permission to change traffic. On exit 3 an empty plan means the candidate serves zero traffic. On exit 4 follow the named refusal before considering the documented by-name procedure. On exit 5 obtain a readable packet and a writable output channel. If the packet exceeds 64 MiB, supply `{"not_measured":"not_supplied"}` for `export` and repeat. Missing evidence blocks a stage pass.
