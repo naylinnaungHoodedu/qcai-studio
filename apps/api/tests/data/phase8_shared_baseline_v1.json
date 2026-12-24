@@ -8126,7 +8126,7 @@
       "test_the_database_is_named_by_the_process_and_agrees_with_the_option": "e084925835b60dbe668366544a0f0940615f0db4157de87d5692387753db9208",
       "test_a_new_file_holds_the_same_bytes_and_is_never_overwritten": "0c6cec1ea3126377ddbf0637fc8a5ef1f4dae74abafd7354f1add5e92f343c8d",
       "test_a_file_that_appears_during_the_export_is_not_overwritten": "4b4b5f3bdc3376b93e9b19f5b8e64e574d4dbf2e7e422e3f43880d3d860b6168",
-      "test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_is_opened": "d31868f83d9a7c7094436b52133a94d7a8251d38cbf869a426a52fac94359270",
+      "test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_is_opened": "49ec37ff41d1fc063e6d4e009a5bd0c460fdc16c5223b2ce9dea16a7332ebc28",
       "test_a_write_that_fails_leaves_no_file": "1ab6e0830e58b114fe27c83da2da0e6fad31d771e53c095ddb51cb427a09778b",
       "test_wrong_arguments_exit_2": "18adf380cf6b9e4576c154aac08b560819a9ce85fdc7fcf389ac35ffff6eaf60",
       "test_the_export_files_start_no_process_open_no_network_and_name_no_write": "3eeb36307bba7d33049a8c61663313fd21be51ed5c7eb9c59ccf88261ba746bb",

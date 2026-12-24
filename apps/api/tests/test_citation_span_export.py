@@ -577,9 +577,14 @@ def test_a_file_that_appears_during_the_export_is_not_overwritten(filled, tmp_pa
     assert capsys.readouterr().err.startswith("refused: output_exists: ")
 
 
-def test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_is_opened(tmp_path, capsys):
-    (tmp_path / "other" / ".git").mkdir(parents=True)
-    for path in (REPO_ROOT / "export.json", REPO_ROOT / "docs" / "export.json", tmp_path / "other" / "export.json", tmp_path / "absent" / "export.json"):
+def test_an_output_in_a_checkout_or_in_no_folder_is_refused_before_the_database_is_opened(tmp_path, monkeypatch, capsys):
+    assert shared.REPO_ROOT == REPO_ROOT
+    # A stand-in for this checkout without a Git mark, and another checkout with one: each rule refuses by itself.
+    own, other = tmp_path / "own", tmp_path / "other"
+    (own / "docs").mkdir(parents=True)
+    (other / ".git").mkdir(parents=True)
+    monkeypatch.setattr(shared, "REPO_ROOT", own)
+    for path in (own / "export.json", own / "docs" / "export.json", other / "export.json", tmp_path / "absent" / "export.json"):
         assert export(object(), "--output", str(path)) == (2, b""), path
         assert capsys.readouterr().err.startswith("refused: output_not_allowed: ")
         assert not path.exists()
