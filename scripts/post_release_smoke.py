@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 import re
 import sys
@@ -49,7 +49,7 @@ if str(API_ROOT) not in sys.path:
 from app.core.config_package import canonical_sha256
 from app.services.rollout.records import STAGE_PERCENT
 from app.services.rollout.stages import SERVICES, tagged_ready_body, valid_release_identity
-from app.services.rollout.tutor_policy import assess_tutor_policy
+from app.services.rollout.tutor_policy import EXCLUDED_FROM, NO_CLAUDE_EVIDENCE_FOR, assess_tutor_policy
 
 if __package__:
     from . import phase12_packet as packet
@@ -111,6 +111,7 @@ POLICY = {"owner_decision": (), "limits": ("revision", "daily_micro_usd", "princ
           "budget_day": ("registry", "day", "spent"), "scope": ("models", "excluded_from", "no_claude_evidence_for")}
 
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+API_REVISION = re.compile(rf"{API}-[a-z0-9](?:[a-z0-9-]{{0,52}}[a-z0-9])?")
 FRACTION = re.compile(r"\.[0-9]{1,9}(?=Z\Z)")
 # Endpoint -> the body keys that a transcript keeps: required, and present only if served.
 API_HEALTH = (("status", "environment", "commit"), ("claude_tutor", "tutor_submission_keys"))
@@ -256,12 +257,42 @@ def _observe(client: Any, service: str, origin: str, exports: Callable[[], Mappi
             "api_service_export": shown.get("api_service_export"), "api_health": api_health}
 
 
+def _is_day(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _is_amount(value: Any) -> bool:
+    return type(value) is int and 0 <= value < 10**12
+
+
+def _names_of(allowed: tuple[str, ...]) -> Callable[[Any], bool]:
+    return lambda value: isinstance(value, list) and len(value) <= len(allowed) and all(item in allowed for item in value)
+
+
+# What `collect` saves of each D-29 input. The D-29 check itself stays with assess_tutor_policy.
+SAVED = {
+    ("limits", "revision"): lambda value: isinstance(value, str) and API_REVISION.fullmatch(value) is not None,
+    ("limits", "daily_micro_usd"): _is_amount, ("limits", "principal_daily_turns"): _is_amount,
+    ("budget_day", "registry"): lambda value: value == "claude-tutor", ("budget_day", "day"): _is_day, ("budget_day", "spent"): _is_amount,
+    ("scope", "models"): lambda value: value == "claude_tutor_and_fallbacks",
+    ("scope", "excluded_from"): _names_of(EXCLUDED_FROM), ("scope", "no_claude_evidence_for"): _names_of(NO_CLAUDE_EVIDENCE_FOR),
+}
+
+
 def _policy_fields(given: Mapping[str, Any]) -> dict[str, Any]:
-    """The named D-29 inputs and nothing else, because the transcript is saved. The D-29 check judges what is missing."""
-    kept = {name: given[name] for name in ("not_measured", "owner_decision") if name in given}
+    """The D-29 inputs of a known form and nothing else, because the transcript is saved.
+
+    An input of another form is left out. The D-29 check then misses it, and a failure of the smoke is still reported.
+    A gap beside inputs, or an unknown gap, says nothing certain, so nothing of it is kept."""
+    if "not_measured" in given:
+        return packet.not_measured("mode_off") if given == packet.not_measured("mode_off") else {}
+    kept: dict[str, Any] = {"owner_decision": "P2-12-D-29"} if given.get("owner_decision") == "P2-12-D-29" else {}
     for name, fields in POLICY.items():
         if fields and isinstance(given.get(name), Mapping):
-            kept[name] = {field: given[name][field] for field in fields if field in given[name]}
+            kept[name] = {field: given[name][field] for field in fields if field in given[name] and SAVED[name, field](given[name][field])}
     return kept
 
 
@@ -276,8 +307,10 @@ def collect(client: Any, questions: Mapping[str, Any], *, service: str, origin: 
     question. No question names a thread, because a short one would join the question before it. Nothing is asked twice,
     and nothing is asked when the answering API does not say what it is or the first look is not readable. After the
     first question no error of the caller's functions loses an answer: a question that could not be sent is a row without
-    an answer, and `after` is None when the last look failed."""
-    given = {"recorded_tutor_modes": list(recorded_tutor_modes), "tutor_policy": _policy_fields(dict(tutor_policy))}
+    an answer, and `after` is None when the last look failed or is not readable."""
+    # Another mode becomes "unknown", which the D-29 check refuses. Leaving it out could hide a grounded stage.
+    modes = [mode if mode in ("off", "grounded") else "unknown" for mode in recorded_tutor_modes]
+    given = {"recorded_tutor_modes": modes, "tutor_policy": _policy_fields(dict(tutor_policy))}
     before = _observe(client, service, origin, exports, clock, last=False)
     _check_observation(before, service, "transcript.before")
     answering = before["api_health" if service == WEBSITE else "health"].get("body")
@@ -298,6 +331,7 @@ def collect(client: Any, questions: Mapping[str, Any], *, service: str, origin: 
             answers.append(row(entry["id"], None, {}, None))
     try:
         after = _observe(client, service, origin, exports, clock, last=True)
+        _check_observation(after, service, "transcript.after")
     except Exception:  # noqa: BLE001 - the caller's functions have their own errors
         after = None
     return {"report": "qcai-smoke-transcript", "format_version": 1, "question_set_sha256": canonical_sha256(questions),
@@ -437,12 +471,21 @@ class _Before:
     d29: Mapping[str, Any]
 
 
+def _selected_tag(export: Mapping[str, Any], origin: str) -> str:
+    """The tag of the address that the first look used. Exactly one row may name that address."""
+    rows = [entry for entry in export["status"]["traffic"] if entry.get("url") == origin]
+    if len(rows) != 1:
+        raise _refused("identity_before")
+    return rows[0]["tag"]  # tagged_ready_body found the candidate's tag at this address
+
+
 def _before(value: Mapping[str, Any], transcript: Mapping[str, Any], who: Candidate, day: datetime) -> _Before:
     """The identity before the first question, or a refusal."""
     ready = tagged_ready_body(value, who.service, (who.revision, who.commit, who.digest))
     if ready is None:
         raise _refused("identity_before")
     origin = value["health"]["url"].removesuffix("/health")
+    _selected_tag(value["service_export"], origin)
     health, alone = value["health"], True
     if who.service == WEBSITE:
         health = value["api_health"]
@@ -467,11 +510,11 @@ def _after(value: Mapping[str, Any], first: Mapping[str, Any], known: _Before, w
     """What the end of the run leaves open, and whether the same API answered alone. Another identity is refused."""
     website = who.service == WEBSITE
     # A settings-only release has a suffix at its tag, so the tag is the one whose address the first look used.
-    tags = {entry["tag"] for entry in first["service_export"]["status"]["traffic"]
-            if "tag" in entry and entry["revisionName"] == who.revision and entry.get("url") == known.origin}
-    rows = [entry for entry in value["service_export"]["status"]["traffic"] if entry.get("tag") in tags]
-    # A missing address is an incomplete look; only another address is another identity.
-    moved = [entry for entry in rows if entry["revisionName"] != who.revision or entry.get("url", known.origin) != known.origin]
+    tag = _selected_tag(first["service_export"], known.origin)
+    rows = [entry for entry in value["service_export"]["status"]["traffic"] if entry.get("tag") == tag or entry.get("url") == known.origin]
+    # A missing row, tag or address is an incomplete look. Another owner of the tag or of the address is another identity.
+    moved = len(rows) > 1 or any(entry["revisionName"] != who.revision or entry.get("tag", tag) != tag
+                                 or entry.get("url", known.origin) != known.origin for entry in rows)
     gone = "not_measured" in value["revision_export"]
     if (value["service_export"]["metadata"]["name"] != who.service or moved
             or not gone and value["revision_export"] != first["revision_export"]

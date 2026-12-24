@@ -8553,7 +8553,16 @@
       "POLICY_PLACES": "5d20a5fbd90c2832289d5dd4cfcb687bc5ae6bba4a25b6d2ba80f13c4fd7ef76",
       "test_phase12_smoke_policy_takes_no_other_field": "119e6686515331b954940124f6c6dadfb612066cd172c13fa822bc2c0b2db0ae",
       "test_phase12_smoke_a_missing_policy_field_hides_no_failure": "4e05f0095280ce4556e7f0b19f4a81182ee569321c3f8651071df063f701ac21",
-      "test_phase12_smoke_collect_saves_the_named_policy_fields_only": "533de6db223cd313075c7f6d8fed02c2c8e7823bb1b20a294e8cfaabadc11b83"
+      "test_phase12_smoke_collect_saves_the_named_policy_fields_only": "bf0ca4cad26ec431467bdfb08dd4d0c494e7eab8b689c1698b8bdd9eacf6c6a8",
+      "_row_of": "6b98124051780828a04a982880221275b50f387eb2a389730aee99a0d670e842",
+      "test_phase12_smoke_address_of_the_candidate_has_one_owner": "ad18ca20c2a52e654125e073d21ec80b9f2d7175dbbc21f509d9ce80f41bdc05",
+      "NESTED": "84d806fcbf69c0cf460ee5cd7a1b1b34792b55053d22e9e1561fa001af420b21",
+      "POLICY_FIELDS": "4a5084ebbb597b05486b3fb306c39d3246ad7ea94af043d0c9b80872c892f377",
+      "test_phase12_smoke_collect_saves_no_value_of_another_form": "eeb56de40ce677ad081e56f602ad95c11f5b235cd6a4b26ae580fe6a1df41ff2",
+      "test_phase12_smoke_collect_drops_a_list_with_an_unknown_or_an_extra_name": "6426673d77435dc656ed908e7609ac7400d68cc8e32ced860903b980d1b6e813",
+      "test_phase12_smoke_collect_makes_no_unreadable_transcript_from_a_doubtful_policy": "76b0c63dd8d20803b7e64da63e13cfeebe4b89a2332d69ab7ae2cc30529ef321",
+      "test_phase12_smoke_collect_marks_an_unknown_recorded_mode": "3ace52c583b0b79dcd1f35f18de3364dec3fbdc58348805a9cbafc0fe70a4548",
+      "test_phase12_smoke_collect_keeps_the_answers_beside_an_unreadable_last_look": "e6399b05dc42b1a2810d46a582c98e0a4b48c33d52d07d2959c1c1f2201103ce"
     },
     "test_phase12_x6_audit.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",

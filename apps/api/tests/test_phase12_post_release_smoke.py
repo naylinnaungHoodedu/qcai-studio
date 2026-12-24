@@ -445,13 +445,139 @@ def test_phase12_smoke_a_missing_policy_field_hides_no_failure(run, path):
     assert run(value)[0] == 3
 
 
+def _row_of(service, look, **changes):
+    traffic = look["service_export"]["status"]["traffic"]
+    traffic.append({"revisionName": traffic[0]["revisionName"], "percent": 0, "tag": "alias", "url": traffic[0]["url"], **changes})
+
+
+@pytest.mark.parametrize("cited", [False, True])
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+def test_phase12_smoke_address_of_the_candidate_has_one_owner(run, service, cited):
+    options, incumbent = _options(service), f"{service}-00109-def"
+
+    def judged(change):
+        value = _retag(_transcript(service), "-pa")
+        if cited:
+            value["answers"][0].update(QUOTED)
+        change(value)
+        return run(value, *options)
+
+    def shared_by_the_incumbent(value):
+        candidate, other = value["after"]["service_export"]["status"]["traffic"]
+        other["url"] = candidate["url"]
+
+    def alias_in_both_looks(value):
+        for name in ("before", "after"):
+            _row_of(service, value[name])
+        value["after"]["service_export"]["status"]["traffic"][2].update(revisionName=incumbent, url="https://alias---other.run.app")
+
+    before, after = ((1, _refused(f"refused: candidate identity not established {when} the questions")) for when in ("before", "after"))
+    assert judged(shared_by_the_incumbent) == after
+    for owner in (incumbent, f"{service}-00110-abc"):
+        assert judged(lambda value, owner=owner: _row_of(service, value["after"], revisionName=owner)) == after
+        assert judged(lambda value, owner=owner: _row_of(service, value["before"], revisionName=owner)) == before
+    assert judged(alias_in_both_looks) == before
+    # The tag stands twice.
+    assert judged(lambda value: _row_of(service, value["after"], tag="c-111111111111-pa", url="https://alias---other.run.app")) == after
+
+    # The same row twice, and another tag alone at the address.
+    assert judged(lambda value: _row_of(service, value["after"], tag="c-111111111111-pa")) == after
+    assert judged(lambda value: value["after"]["service_export"]["status"]["traffic"][0].update(tag="alias")) == after
+
+    # An unrelated tag at its own address moves freely.
+    def alias_elsewhere(value):
+        for name, owner in (("before", f"{service}-00110-abc"), ("after", incumbent)):
+            _row_of(service, value[name], revisionName=owner, url="https://alias---other.run.app")
+
+    assert judged(alias_elsewhere)[0] == (3 if cited else 0)
+    # A row without its tag or address contradicts nothing: the look is incomplete, which hides no failure.
+    for name in ("tag", "url"):
+        code, report = judged(lambda value, name=name: value["after"]["service_export"]["status"]["traffic"][0].pop(name))
+        assert code == (3 if cited else 1) and (cited or (code, report) == after)
+
+
+NESTED = {"extra": "synthetic-marker"}
+POLICY_FIELDS = [("owner_decision",), *((name, field) for name, fields in smoke.POLICY.items() for field in fields)]
+
+
+@pytest.mark.parametrize("path", POLICY_FIELDS)
+@pytest.mark.parametrize("bad", [NESTED, "synthetic-marker", ["synthetic-marker"], [NESTED], None, True, -1, 10**12, 2.5, "2027-1-12", "20270112"])
+def test_phase12_smoke_collect_saves_no_value_of_another_form(run, path, bad):
+    given, wanted = _policy(), _policy()
+    _set(given, path, bad)
+    _set(wanted, path, KeyError)
+    transcript = _collect(_Client(cited=_questions()[0]["query"]), tutor_policy=given)
+    assert transcript["tutor_policy"] == wanted
+    assert "synthetic-marker" not in json.dumps(transcript)
+    code, report = run(transcript)
+    assert code == 3 and report["out_of_scope"]["cited"] == 1
+
+
+def test_phase12_smoke_collect_drops_a_list_with_an_unknown_or_an_extra_name():
+    for field in ("excluded_from", "no_claude_evidence_for"):
+        for change in (["synthetic-marker"], _policy()["scope"][field][:1]):
+            given, wanted = _policy(), _policy()
+            given["scope"][field] += change
+            del wanted["scope"][field]
+            assert smoke._policy_fields(given) == wanted
+        # Fewer known names have a known form; the D-29 check refuses them.
+        given = _policy()
+        given["scope"][field].pop()
+        assert smoke._policy_fields(given) == given
+
+
+@pytest.mark.parametrize("given", [{**_policy(), "not_measured": "mode_off"}, {"not_measured": "invalid"}, {"not_measured": NESTED},
+                                   {"not_measured": "mode_off", "marker": 1}, {"limits": [NESTED]}, {}])
+def test_phase12_smoke_collect_makes_no_unreadable_transcript_from_a_doubtful_policy(run, given):
+    client = _Client(cited=_questions()[0]["query"])
+    transcript = _collect(client, tutor_policy=given)
+    assert transcript["tutor_policy"] == {}
+    code, report = run(transcript)
+    assert code == 3 and report["out_of_scope"]["cited"] == 1
+    # The same inputs over a grounded API: the failure stays, and without a failure D-29 refuses.
+    for look in (transcript["before"], transcript["after"]):
+        look["health"]["body"]["claude_tutor"] = "grounded"
+    code, report = run(transcript)
+    assert code == 3 and report["tutor_scope"] == {"not_measured": "d29_not_established"}
+    transcript["answers"][0].update(citations=0, resolved=0)
+    code, report = run(transcript)
+    assert code == 1 and report["state"] == "refused" and "refused: grounded tutor owner decision P2-12-D-29 missing" in report["problems"]
+
+
+def test_phase12_smoke_collect_marks_an_unknown_recorded_mode(run):
+    transcript = _collect(_Client(cited=_questions()[0]["query"]), recorded_tutor_modes=["off", NESTED, "synthetic-marker", "grounded"])
+    assert transcript["recorded_tutor_modes"] == ["off", "unknown", "unknown", "grounded"]
+    assert run(transcript)[0] == 3
+    transcript = _collect(_Client(), recorded_tutor_modes=["synthetic-marker"])
+    assert run(transcript) == (1, _refused("refused: API health or recorded tutor modes not established"))
+
+
+@pytest.mark.parametrize("change", [lambda shown: shown["service_export"].update(marker="synthetic-marker"),
+                                    lambda shown: shown["service_export"]["status"]["traffic"][0].update(percent=11),
+                                    lambda shown: shown["revision_export"]["metadata"].pop("creationTimestamp"),
+                                    lambda shown: shown.update(api_service_export=NESTED)])
+def test_phase12_smoke_collect_keeps_the_answers_beside_an_unreadable_last_look(change):
+    calls = []
+
+    def exports():
+        shown = json.loads(json.dumps(_exports()))
+        calls.append(1)
+        if len(calls) == 2:
+            change(shown)
+        return shown
+
+    transcript = _collect(_Client(cited=_questions()[0]["query"]), exports=exports)
+    assert len(calls) == 2 and transcript["after"] is None and transcript["answers"][0]["citations"] == 1
+    assert "synthetic-marker" not in json.dumps(transcript)
+
+
 def test_phase12_smoke_collect_saves_the_named_policy_fields_only():
     given = _policy()
     for part in (given, given["limits"], given["budget_day"], given["scope"]):
         part["marker"] = "marker"
     assert _collect(object(), tutor_policy=given)["tutor_policy"] == _policy()
-    assert smoke._policy_fields({"limits": "marker", "scope": {"models": "x"}}) == {"scope": {"models": "x"}}
-    assert smoke._policy_fields({"not_measured": "mode_off", "marker": 1}) == {"not_measured": "mode_off"}
+    assert smoke._policy_fields({"limits": "marker", "scope": {"models": "x"}}) == {"scope": {}}
+    assert smoke._policy_fields({"not_measured": "mode_off"}) == {"not_measured": "mode_off"}
 
 
 def _split_api(value):

@@ -608,7 +608,7 @@ With `RETRIEVAL_KILL_SWITCH=abstain_only`, new tutor submissions are held and th
 5. **Wait for the tutor.** With a grounded tutor, wait until the candidate's log line `claude_tutor.warmup` has the status `ready`. Leave enough time before midnight UTC: 15 questions need about two minutes or more, and a grounded run may not cross the UTC day.
 6. **Ask the questions.** The private helper calls `collect` from `scripts/post_release_smoke.py` and saves the returned transcript at once. Use one fresh guest session for each run. Do not print or keep its cookie, CSRF value or keys. Do not ask a question a second time in the same run. Change no traffic during the run. At canary the order is: split, opening record, smoke, one minute, start of the canary window.
    - If `collect` stops with `transcript.before.<field>`, the first look has another form. No question was sent. Correct the export and start again.
-   - If `after` is null, the last look failed. The answers are kept. Take the look of step 2 again at once, with its present time in `observed_utc`, and put it into `after`. Do not ask the questions again.
+   - If `after` is null, the last look failed or was not readable. The answers are kept. Take the look of step 2 again at once, with its present time in `observed_utc`, and put it into `after`. Do not ask the questions again.
 7. **Judge the transcript.** Run the command of step 4 with `--judge` instead of `--plan`, and the complete transcript on standard input. Write the output to a file outside the repository.
 
 | Exit code | What to do |
@@ -625,7 +625,7 @@ Each text of a refusal stands after `refused: ` in `problems`:
 |---|---|
 | `the transcript names another question set` | Use the hash that `--check` prints, in the checkout that also asks the questions |
 | `candidate identity not established before the questions` | Compare the options with the export: tag, address, revision, commit, digest and both answers must belong to one release. Correct the look, or wait until the revision is ready |
-| `candidate identity not established after the questions` | The last look is not complete, or it shows another release. Take the last look again at once. If the traffic or a tag was moved, make a new run |
+| `candidate identity not established after the questions` | The last look is not complete, it shows another release, or two rows of the export name the candidate's address. Take the last look again at once. If the traffic or a tag was moved, make a new run |
 | `candidate share is not that of the stage before the questions` | Set the share of the stage first, or correct `--stage` |
 | `candidate share is not that of the stage after the questions` | Somebody moved traffic during the run. Find out who, then make a new run |
 | `<field> changed during the run` | `environment`, `config_package_sha256` or `tutor_mode` is another one now. Do not promote. Find the cause, then make a new run |
