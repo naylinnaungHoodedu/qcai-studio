@@ -599,6 +599,12 @@ def test_a_plan_after_a_second_committed_traffic_observation(tmp_path, monkeypat
     code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
     assert code == 3, report["problems"]
     assert report["plan"] == ([] if final == "rolled_back" else [_expected_command(service, d.sides(service)[1][0])])
+    if final == "promoted" and service == d.WEB:
+        data["live"]["incumbent_export"] = {"not_measured": "absent"}
+        code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+        assert code == 4 and not report["plan"]
+        assert ("refused: incumbent revision absent; a full rollback by digest is the operator's "
+                "(scripts/rollback_by_digest.py)") in report["problems"]
     if final == "rolled_back":
         assert report["record"] is None
 
@@ -854,3 +860,126 @@ def test_operational_stop_beats_a_held_cohort_and_uses_no_historical_opt_in(monk
     assert "refused: cohort held: cohort disabled" in report["problems"]
     assert report["record"]["cohort"] == {"setting": "off", "fixture": None, "product_opt_in": False,
                                            "disposition": "held", "reason": "cohort disabled"}
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_a_failed_site_smoke_must_be_against_the_current_single_api_release(tmp_path, monkeypatch, capsys, split):
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _split_case(tmp_path, d.WEB)
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    comparison, _ = d.full_case(package)
+    # Keep endpoint and deployment evidence specific to the site. Supply the remaining reports for it.
+    evidence = json.loads(json.dumps(comparison).replace(d.API, d.WEB))
+    for name in ("operator_statement", "main_ci", "supplied_slis", "traffic_intervals", "export"):
+        packet[name] = evidence[name]
+    packet["smoke"]["out_of_scope"].update(abstained=9, cited=1)
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["decision"] == "rollback" and "smoke_failed" in result["causes"]
+    traffic = [{"percent": 10}, {"percent": 90}] if split else [{"percent": 100}]
+    latest = {"recorded_utc": "2027-01-11T11:00:00Z", "record_version": 3, "kind": "deployment",
+              "services": [{"service": d.API, "traffic": traffic, "ready": {"commit": "8"*40}}]}
+    packet["record_files"]["2027-01-11T110000Z_123456_0000.json"] = json.dumps(latest)
+    scope["records_tree"] = _pin(packet["record_files"])
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and result["decision"] == "hold" and "smoke_failed" not in result["causes"]
+    assert "refused: smoke: other_candidate: api_commit" in result["problems"]
+    if not split:
+        packet["smoke"]["api_commit"] = "8"*40
+        code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+        assert code == 3 and "smoke_failed" in result["causes"]
+
+
+def test_operator_after_passed_canary_writes_a_rollback_without_replacing_the_window(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    package = d.load_config_package(d.DEFAULT_PACKAGE_PATH, governed=True)
+    passed, _ = d.passed_case(package)
+    files = passed["record_files"]
+    name = max(files)
+    data["record_files"][name] = files[name].replace("corpus-" + "e"*16, data["ready"]["body"]["corpus_version"])
+    scope["records_tree"] = _pin(data["record_files"])
+    data["live"]["observed_utc"] = d.utc(d.NOW)
+    since = d.START + d.timedelta(minutes=10)
+    scope["since"] = since
+    data["traffic_intervals"][0]["since"] = data["supplied_slis"]["since"] = d.utc(since)
+    for row in data["export"]["lines"][1:]:
+        row["time"] = d.utc(d.datetime.fromisoformat(row["time"]) + d.timedelta(minutes=10))
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and result["decision"] == "rollback" and result["cause"] == "operator_decision"
+    assert result["plan"] == [_expected_command(d.API, d.sides()[1][0])]
+    record = result["record"]
+    assert "refused: export: observation window not established" not in result["problems"]
+    assert "refused: export: inconsistent observations" not in result["problems"]
+    assert record and record["name"] == "production" and record["outcome"] == "rolled_back"
+    assert record["share"] == 0 and record["reason"] == "operator_decision"
+    for key in ("window", "answer_requests", "timely_answer_requests"):
+        assert record[key] == {"not_measured": "not_established"}
+    _write_and_replay(tmp_path, monkeypatch, capsys, data, scope, result)
+
+
+@pytest.mark.parametrize("alter,problem", [
+    ("other_service", "live traffic not established"),
+    ("unknown_incumbent", "incumbent revision absent"),
+    ("multiple", "stage record of the candidate missing"),
+])
+def test_a_foreign_service_or_a_broken_record_cannot_select_a_target(tmp_path, monkeypatch, capsys, alter, problem):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    if alter == "other_service":
+        data["live"] = d.live(d.WEB)
+    else:
+        files = data["record_files"]
+        name = max(files)
+        latest = json.loads(files[name])
+        if alter == "unknown_incumbent":
+            latest["services"][0]["stage"]["incumbent"]["revision"] = "invalid"
+        else:
+            latest["services"].append({"service": d.WEB})
+        files[name] = json.dumps(latest)
+        scope["records_tree"] = _pin(files)
+    code, result = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 4 and result["decision"] == "rollback"
+    assert "refused: " + problem in result["problems"]
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+def test_plan_observation_end_may_be_now_but_never_in_the_future(tmp_path, monkeypatch, capsys, offset):
+    import test_phase12_rollback_decision as d
+
+    data, scope, manifest = _bound_api(tmp_path)
+    d.age_window(data, scope, d.NOW + d.timedelta(seconds=offset))
+    scope["now"] = d.NOW
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    assert code == (2 if offset else 0)
+    assert report["problems"] == (["refused: arguments: --since and --until out of order or future"] if offset else [])
+
+
+def test_the_api_containment_warning_does_not_describe_a_site_rollback(tmp_path, monkeypatch, capsys):
+    data, scope, manifest = _split_case(tmp_path, "qcai-frontend")
+    code, report = _call_plan(monkeypatch, capsys, data, scope, manifest, operator=True)
+    assert code == 3 and report["plan"]
+    assert not any("containment" in warning for warning in report["warnings"])
+
+
+def test_the_printer_suppresses_a_revision_name_even_if_it_survives_a_refusal(tmp_path, monkeypatch, capsys):
+    from dataclasses import replace
+    from scripts import rollout_plan
+    import test_phase12_rollback_decision as d
+
+    data, scope, _ = _bound_api(tmp_path)
+    assess = rollout_plan.decide
+
+    def with_stale_target(*args, **kwargs):
+        result = assess(*args, **kwargs)
+        assert result.target.code == 4 and result.target.revision is None
+        result.target = replace(result.target, revision=d.sides()[1][0])
+        return result
+
+    monkeypatch.setattr(rollout_plan, "decide", with_stale_target)
+    code, report = _call_plan(monkeypatch, capsys, data, scope, None, operator=True)
+    assert code == 4 and report["decision"] == "rollback"
+    assert report["problems"] == ["refused: the incumbent's manifest not established"]
+    assert not report["plan"] and report["record"] is None
