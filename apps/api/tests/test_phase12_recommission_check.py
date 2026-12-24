@@ -724,3 +724,64 @@ def test_five_thousand_seeded_reports_agree_with_the_admission_reader(monkeypatc
         assert all(p in value["problems"] for p in refusals)
         assert (gate.TUTOR_WARNING in value["warnings"]) == (gate.TUTOR_WARNING in answer.warnings)
     assert sum(totals.values()) == 5000 and min(totals.values()) > 10
+
+
+def test_plan_d5_recommission_check_names_every_section_15_row_and_reruns_the_repository_rows(monkeypatch, capsys):
+    import ast
+    import re
+
+    spec = (ROOT / "docs/architecture/phase12-implementation-spec.md").read_text(encoding="utf-8")
+    section = spec.split("\n## 1. ", 1)[1].split("\n## 2. ", 1)[0]
+    quote = re.findall(r"^\| ([A-Z]+-\d+) \| ([A-Z/]+(?:; H2b RC)?) \| (.+?) \| (\d+(?:,\d+)?) \|$",
+                       section, re.MULTILINE)
+    ids = [row[0] for row in quote]
+    assert len(ids) == len(set(ids)) == 19
+    assert tuple(ids) == gate.SECTION_15
+    assert all(len(threshold) >= 24 for _, _, threshold, _ in quote)
+    code, plan = _command(monkeypatch, capsys, PLAN)
+    rows = plan["section_15"]
+    assert code == 0 and len(rows) == 20
+    assert [row["row"] for row in rows] == [name for key in ids for name in ([key]*2 if key == "HR-3" else [key])]
+    assert {row["form"] for row in rows if row["row"] == "HR-3"} == {"study", "deployment"}
+    assert [row["row"] for row in rows if row.get("form") == "deployment"] == ["F-3", "HR-3"]
+    assert set(gate.ROW_FILES) == set(gate.ROW_TESTS) == set(checks.ROWS)
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    job = workflow.split("\n  api-and-evaluation:", 1)[1].split("\n  api-image-boundary-scan:", 1)[0]
+    assert 'python -m pytest -q -rs -m "not release_artifacts" apps/api/tests evaluation/tests' in job
+    for row in rows:
+        name = row["row"]
+        if name not in checks.ROWS:
+            assert row["entry"] == "deferred" and row["by"] == ["DI-409"]
+            continue
+        assert row["entry"] == "re-run"
+        steps = set(gate.ROW_TESTS[name])
+        assert len(steps) == {"F-1": 1, "F-2": 4, "V-1": 2, "V-3": 1}[name]
+        instructions = set(steps)
+        for file in gate.ROW_FILES[name]:
+            path = ROOT / file
+            assert path.is_file()
+            if file.startswith("scripts/"):
+                command = "python " + file + " --check"
+                assert command in job
+                instructions.add("golden_run.citations_resolved" if name == "V-1" else command)
+            else:
+                assert file.startswith("apps/api/tests/")
+                tests = {node.name for node in ast.parse(path.read_text(encoding="utf-8")).body
+                         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                assert steps <= tests
+                if name == "F-2":
+                    assert steps == {test for test in tests if test.startswith("test_ac_3_1_")}
+        assert set(row["by"]) == instructions
+
+
+def test_operator_instructions_distinguish_fixture_checks_from_blocked_live_evidence():
+    spec = (ROOT / "docs/architecture/phase12-implementation-spec.md").read_text(encoding="utf-8")
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    for text in (spec, book):
+        section = text.split("### Re-commissioning check (W12-10, W12-11)", 1)[1].split("\n##", 1)[0]
+        for name in ("recommission_check.py", "--plan", "--report", "--golden-run", "--refresh-record",
+                     "--ranking-log", "qcai-ranking-log", "--incumbent-manifest", "DI-409", "DI-410", "DI-419",
+                     "DI-428", "24 hours", "bm25f-v1", "p1-floor", "D-29", "promotion_authorized", "ranking_off"):
+            assert name in section
+        assert "recommission gate missing" not in text and "Only unchanged evidence qualifies" not in text
+    assert "candidate's worker last" in book

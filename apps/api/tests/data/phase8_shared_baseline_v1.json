@@ -9007,7 +9007,9 @@
       "_fifty": "2f5253e740fea7cb9b764b3e788c498d44988a05c32082cd8eedbdb4f2b4d1c5",
       "test_ac_12_4_a_simulated_model_version_change_blocks_promotion_of_every_stage_until_the_recommission_passes": "94806129f465f233a8065d4065fc807f9ab3b3ad13a33ef5e0f495809906d342",
       "test_decide_and_rollback_never_read_or_require_external_recommission_evidence": "5f10aaafd3023137861445632df6d2b5d69d0b44e23563dc3dc04611b4beea1a",
-      "test_five_thousand_seeded_reports_agree_with_the_admission_reader": "fcaf3a41fec790e56cb9ddd9d41ca18991aaa163b74199a4fadbe16f0f5d81dd"
+      "test_five_thousand_seeded_reports_agree_with_the_admission_reader": "fcaf3a41fec790e56cb9ddd9d41ca18991aaa163b74199a4fadbe16f0f5d81dd",
+      "test_plan_d5_recommission_check_names_every_section_15_row_and_reruns_the_repository_rows": "53434a470fee214ba829ea284e20f1343b9e855d331cf72a30607ea237b23181",
+      "test_operator_instructions_distinguish_fixture_checks_from_blocked_live_evidence": "f29f32a8527346c5e19e7e93daa84fdbcdface3574bbb21741969827f0a669c4"
     }
   },
   "removed_on_main": [],
