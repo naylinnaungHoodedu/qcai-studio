@@ -147,6 +147,11 @@ A settings-only revision runs the image that already serves, with changed settin
 - It opens one read-only transaction with one snapshot, writes no row, and refuses a database that does not confirm this. The new file must lie outside any Git checkout and is never overwritten. The export holds no learner id, time, question, answer or excerpt.
 - Exit 0: the whole object was written. Exit 1: the database cannot give the export. Exit 2: nothing could be judged. The last line of a refusal on standard error is `refused: <code>: <text>`; for `settings_refused` the application's own masked line, `Start-up refused: <reason>`, can come before it. A refusal prints nothing on standard output, except `output_failed`, which can leave a part there. The script's docstring lists the codes.
 
+**Export the ranking log (W12-10, read only).** `python scripts/export_ranking_log.py --environment production --output <new file>` writes what the re-commission check reads: every row of `ranking_events` in order, and the stored controller state.
+- The rules of the citation export apply: a checkout of the serving commit, the settings in the process environment, one read-only snapshot, a new file outside any Git checkout, and the same exit codes. A production read needs its own approval and a database role that can only read.
+- The file is private and is never printed. It holds model names and versions, topic clusters, scores, costs, times and ledger row numbers. It holds no learner id, question or answer.
+- The command judges nothing. It copies a broken chain or an empty log as it is, and the check decides.
+
 **Stop conditions:**
 - Any document is approved while `p1-floor` is the default. P1 recall drops once chapter summaries are excluded (spec conflict 29), so this needs the switch in step 6 or a recalibration. The stop is enforced: governed start-up and `validate_corpus.py --check-recall-stop` refuse it. Only an owner decision sets `ALLOW_P1_FLOOR_WITH_DOCUMENTS`, which logs a `config.override` event (`p1_floor_recall_stop_overridden`).
 - A governed start-up fails on the authored hash or on document drift. The manifest was not regenerated; regenerate it by PR.
