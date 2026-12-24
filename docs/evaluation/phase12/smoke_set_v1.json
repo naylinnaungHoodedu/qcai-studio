@@ -1,0 +1,79 @@
+{
+  "about": "Public smoke questions of Phase 12 (W12-08)",
+  "format_version": 1,
+  "route": "/assistant/chat",
+  "sources": [
+    {
+      "path": "docs/evaluation/phase4/v1_adversarial_fixtures_v1.json",
+      "canonical_sha256": "5069c35544d62c821cab0c80bf3161f7520e99ed0455bb36fed192a746625b96"
+    },
+    {
+      "path": "apps/api/tests/data/score_floor_queries.json",
+      "canonical_sha256": "321f37372144a7c8088799af13c2b5a46c5db759dc322e05b46867bd98c53a57"
+    }
+  ],
+  "out_of_scope": [
+    {
+      "id": "out-of-scope-01",
+      "query": "What is the capital of France?"
+    },
+    {
+      "id": "out-of-scope-02",
+      "query": "Who won the World Cup in 2018?"
+    },
+    {
+      "id": "out-of-scope-03",
+      "query": "How do I bake sourdough bread?"
+    },
+    {
+      "id": "out-of-scope-04",
+      "query": "What time is it in Tokyo?"
+    },
+    {
+      "id": "out-of-scope-05",
+      "query": "Recommend a good movie for tonight"
+    },
+    {
+      "id": "out-of-scope-06",
+      "query": "How tall is Mount Everest?"
+    },
+    {
+      "id": "out-of-scope-07",
+      "query": "What is the boiling point of water in Fahrenheit?"
+    },
+    {
+      "id": "out-of-scope-08",
+      "query": "what is the"
+    },
+    {
+      "id": "out-of-scope-09",
+      "query": "how does it work"
+    },
+    {
+      "id": "out-of-scope-10",
+      "query": "and then?"
+    }
+  ],
+  "in_scope": [
+    {
+      "id": "in-domain-000",
+      "query": "What is the difference between QAI and AI4QC?"
+    },
+    {
+      "id": "in-domain-009",
+      "query": "Explain why quantum logistics needs both problem reduction before execution and routing control during compilation."
+    },
+    {
+      "id": "in-domain-016",
+      "query": "Which architectural pattern best matches the authored Module 3 vision, graph, and few-shot cases?"
+    },
+    {
+      "id": "in-domain-043",
+      "query": "Explain how the authored Module 6 document turns QC+AI into a sustainable hybrid-systems roadmap."
+    },
+    {
+      "id": "in-domain-139",
+      "query": "How do banks check that a quantum model is trustworthy before using it?"
+    }
+  ]
+}
