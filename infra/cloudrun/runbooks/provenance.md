@@ -18,6 +18,7 @@ SEV-1. Any miss is an incident: it pages (`sev1-page`).
 ## Mitigate
 
 - Fix the cause; the ledger coverage rules are in the Phase 3 runbook of [deployment.md](../deployment.md).
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

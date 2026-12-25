@@ -19,6 +19,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 - Investigate the stream that drifted (a provider or model change, `ranking.model_change`); keep the incumbents; never demote by hand.
 - Follow the Phase 9 runbook in [deployment.md](../deployment.md) for the stop and `clear-stop`.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

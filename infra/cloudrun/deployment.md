@@ -914,7 +914,9 @@ Use a reviewed checkout and independently obtained candidate identity, repositor
 Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a safe plan or nothing to move,
 4 for rollback without a safe target and 5 for unreadable or oversized input or closed output.
 
-Inspect the entire result. A stage pass grants no permission to change traffic. On exit 3 an empty plan means the candidate serves zero traffic. On exit 4 follow the named refusal before considering the documented by-name procedure. On exit 5 obtain a readable packet and a writable output channel. If the packet exceeds 64 MiB, supply `{"not_measured":"not_supplied"}` for `export` and repeat. Missing evidence blocks a stage pass.
+Inspect the entire result. A stage pass grants no permission to change traffic. On exit 3 an empty plan means the candidate serves zero traffic. On exit 4 there is no command. If live traffic is unknown, take a fresh live traffic export and repeat `--decide` first. If either paid-request mode is unrecorded, treat the target as unsafe until the tagged `/health` responses of both revisions confirm the same mode. If the target is unsafe, do not return to it. Select a different verified safe revision under the [by-name rollback limits](#rollback), with approval for that revision, and with the same manual checks as below. A history, stage record or manifest evidence problem must not delay an approved return by name. Verify the target and its safety by hand, return and then repair the evidence. Check the target's tagged `/health` immediately before and again after the move. On exit 5 obtain a readable packet and a writable output channel. If the packet exceeds 64 MiB, supply `{"not_measured":"not_supplied"}` for `export` and repeat. Missing evidence blocks a stage pass.
+
+A stage smoke that failed with exit 3 remains a rollback trigger even if `--decide` holds or rejects the report. Use that smoke report for the same stage and read `problems`. If you cannot correct the packet immediately, repeat `--decide` with `--operator-rollback`. Follow the [canary rollback procedure](runbooks/canary-rollback.md) for these cases and for the distinction between an unsafe target and missing evidence.
 
 #### Collect the packet
 
@@ -984,3 +986,49 @@ Write a record from a checkout whose default package matches the candidate. Use 
 Run `python scripts/rollout_drill.py --check` in the offline test environment. Use `--run` to inspect a fresh JSON record. The tool accepts no target. It runs the application in memory with the grounded tutor off and fake adapters. Exit 0 means the experiment matches its expectations and the committed bytes. Exit 1 indicates a changed sample or an existing write target, 2 invalid options or database, 3 a failed drill and 5 unreadable input or output failure. A failed measurement is printed with a null unverified count and never replaces the sample. Check the fixed diagnostic on standard error for a file database, a changed sample or a write collision. Investigate failures before considering a new sample. Only `--write` creates a missing file.
 
 Read the checked-body, answer and missing-record counts together. Retrieval failure returns 500 until the stop is applied. Ledger failure leaves six delivered responses without records. Outage and panel loss affect only shadow decisions. The SLI comparison uses captured request events and makes no traffic changes. This record cannot replace a restore drill, staging evidence or approval to promote.
+
+### Stop switches
+
+Check the settings on the revision that receives each request. A `grounded` value for `claude_tutor` on `/health` reflects the mode and expiry of valid tutor settings. Another switch can still stop the call.
+
+| Switch | Safe value | What stops | How to confirm |
+|---|---|---|---|
+| `MODEL_GATEWAY_KILL_SWITCH` | `abstain_only` or `pre_verified_only` | Stops shadow gateway calls and grounded tutor calls. Without a pre-verified store the second mode also abstains in the gateway. | No startup line for the safe value. Compare revision settings by name. |
+| `MODEL_GATEWAY_DISABLED_ADAPTERS` | `disabled adapter id` | Stops that adapter in the shadow gateway. Include `claude-tutor` to stop grounded tutor calls. | No startup line for the safe value. Compare revision settings by name. |
+| `MODEL_EGRESS_PROVIDERS` | `empty allowlist` | Stops gateway egress and grounded tutor calls. An opt-in line indicates the opposite state. | No startup line for the safe value. Compare revision settings by name. |
+| `TUTOR_CLAUDE_MODE` | `off` | Stops grounded tutor calls. Contained answers remain available. | No startup line for the safe value. Compare revision settings by name. |
+| `RETRIEVAL_KILL_SWITCH` | `abstain_only` | Stops retrieval for search, contained answers and new grounded tutor requests. | Outside development check `config.override` for `retrieval_kill_switch_abstain_only`. |
+
+Use the retrieval stop if the service returns wrong, withdrawn or unresolvable passages or the retrieval store fails. Search returns no spans. In the `retrieval_failure` drill new answer requests abstain instead of returning 500. A completed submission still replays its original result.
+
+Apply the stop through [A settings-only revision of the API](#a-settings-only-revision-of-the-api) with the Platform Owner's approval and the ordinary release approvals. A return within an approved canary release is an ordinary step. Only the project owner may act outside that release or without the required approval. In that case [emergency rule 4](FREEZE.md) requires a dated entry and a SEV-1 incident record within 24 hours.
+
+A revision predating the switch ignores it. Check the target's support and settings before a return by name. Keep containment until the cause is resolved and the incident lead records the decision to restore service under [config-override](runbooks/config-override.md). Obtain the Platform Owner's approval and the ordinary release approvals for the settings change.
+
+### Freeze after two rollbacks
+
+Two consecutive qualifying canary rollbacks freeze new canary and production admission for that service. A repeated record of the same outcome does not add a rollback. Before the freeze, a successful production release breaks the streak. Once frozen, a successful release clears nothing. Rollback itself remains available.
+
+Supply the complete committed `deploy/records` snapshot on standard input as `{"record_files": {...}}`, mapping each file name to its full UTF-8 text. Obtain its Git tree ID independently from the trusted release reference. Set `SERVICE` to the service name and `RECORDS_TREE` to that tree ID.
+
+```bash
+python scripts/rollout_stage.py --check-freeze --service "${SERVICE:?}" --action canary --records-tree "${RECORDS_TREE:?}"
+```
+
+- Exit 0 with `frozen` false means clear for the documented canary action only. Exempt actions can return 0 with a null value without establishing history.
+- Exit 1 with `frozen` true means frozen. Read `trigger_record` for the rollback that triggered the freeze.
+- Exit 1 with `frozen` null or absent means history is unknown. Correct the packet or tree ID and check again. A clearance cannot repair invalid history.
+- Exit 2 means incorrect arguments.
+
+Only the Platform Owner decides to clear a freeze. Never write a clearance in advance. Submit it through a reviewed PR in `deploy/records`. Use the time in `recorded_utc` without colons and add the suffix `.freeze-clearance`, as in [the synthetic example](../../docs/evaluation/phase12/2026-11-01T000004Z.freeze-clearance) named `2026-11-01T000004Z.freeze-clearance`.
+
+| Clearance field | Required value |
+|---|---|
+| `kind` | `canary_freeze_clearance` |
+| `recorded_utc` | A whole UTC second later than every record in the folder and no later than the current time |
+| `service` | The service checked above |
+| `owner_role` | `Platform Owner` |
+| `decision` | The recorded decision to clear the freeze |
+| `clears` | The exact `trigger_record` file name from the check |
+
+After merge, check the new complete snapshot and its new tree ID. Confirm the same service is clear before considering another canary.

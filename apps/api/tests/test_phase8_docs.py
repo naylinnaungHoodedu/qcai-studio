@@ -199,7 +199,8 @@ def test_phase8_keeps_protected_acceptance_tests_at_the_phase7_baseline():
     phase3 = re.sub(r"(?ms)^def test_plan_g_the_alembic_revision_is_reversible_and_refuses_to_drop_a_non_empty_ledger\(.*?(?=^def )", "", phase3)
     phase5 = (TESTS / "test_phase5_acceptance.py").read_text(encoding="utf-8")
     assert hashlib.sha256(phase3.encode()).hexdigest() == "e6f34990290d48b604b18314bcbcbd5f258a1b447870760229aaff98a22b162f"
-    assert hashlib.sha256(phase5.encode()).hexdigest() == "6f14c88031b46453deada05ee69bd08fcbe9c7412f7d59d058c29b43b03aa3eb"
+    # Slice 12-7, P2-12-D-64. The Phase 5 table check ends before the Phase 12 section.
+    assert hashlib.sha256(phase5.encode()).hexdigest() == "eac0ffe33f427346ba1b565a6f0f4efb07e2d1866378f1068ed93d05a2612dbf"
 
 
 def test_phase8_docs_pd_204_states_the_engineering_constants_in_code():
@@ -484,7 +485,9 @@ def test_phase8_docs_spec_section_10_names_every_learner_event_in_code():
         events.update(re.findall(r'"((?:learner|subject)\.[a-z_.]+|analytics\.consent_withheld)"',
                                 path.read_text(encoding="utf-8")))
     assert events and all(f"`{name}`" in _section(10) for name in events), events
-    observability = (ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8").split("\n## Phase 8 ", 1)[1]
+    observability = (ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
+    assert observability.count("\n## Phase 12 ") == 1
+    observability = observability.split("\n## Phase 8 ", 1)[1].split("\n## Phase 12 ", 1)[0]
     assert {len(re.findall(r"(?<!\\)\|", line)) for line in observability.splitlines() if line.startswith("|")} == {3}
     erasure_time = next(line for line in observability.splitlines() if line.startswith("| Erasure time |"))
     assert all(value in erasure_time for value in ('"account.delete"', '"learner.erasure"', "details.duration_ms"))
