@@ -1,6 +1,6 @@
 # Runbook: correct-abstention
 
-SLO correct abstention (CA). Alert definition: `infra/monitoring/alerts/slo.json` (`correct-abstention`; package operations.slo correct-abstention (PD-79)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+SLO correct abstention (CA). Alert definition: `infra/monitoring/alerts/slo.json` (`correct-abstention`; package operations.slo correct-abstention (PD-79)). Provisional until D-06 and D-18 (exit P). **No policy sends this alert:** `monitoring_config.py --plan` prints no policy for it, because the row has no input until labelled in-domain traffic exists. Until then the Signal check has no input either.
 
 ## Signal
 
@@ -8,7 +8,7 @@ SLO correct abstention (CA). Alert definition: `infra/monitoring/alerts/slo.json
 
 ## Severity
 
-SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`). A fast burn under the package's page policy (burn rate 14.4 over 1 hour, confirmed for 5 minutes) pages as SEV-1 (`sev1-page`); a slow burn under the ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`).
+SEV-2. A breach goes to the daily digest (`sev2-daily-digest`): more than 1/10 wrong over 6 hours, confirmed for 30 minutes. This breach policy is a proposed deviation from PD-79 and waits for D-06. A slow burn under the package's ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`). This row has no page: with an error budget of 1/10 the greatest possible burn rate is 10, below the page policy's 14.4 (`docs/operations/slo.md`, Alert thresholds). None of these policies can be created before the row has an input.
 
 ## First 15 minutes
 

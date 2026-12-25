@@ -1,6 +1,6 @@
 # Runbook: secret-or-licensed-text-in-logs
 
-Stop the line: licensed text or a secret in logs. Alert definition: `infra/monitoring/alerts/events.json` (`secret-or-licensed-text-in-logs`; infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 5 SLIs (a stop)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+Stop the line: licensed text or a secret in logs. Alert definition: `infra/monitoring/alerts/events.json` (`secret-or-licensed-text-in-logs`; infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 5 SLIs (a stop)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is. Even then it covers only a secret. A person must notice licensed text.
 
 ## Signal
 
