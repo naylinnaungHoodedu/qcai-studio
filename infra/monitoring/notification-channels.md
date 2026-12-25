@@ -7,7 +7,7 @@ Routing is set for one maintainer (plan L1792 residual, "alert fatigue with one 
 | Channel | Receives | Kind |
 |---|---|---|
 | `sev1-page` | SEV-1: stop-the-line triggers, outages and fast burn (the package's page burn policy) | A page to the Platform Owner, at an address the Platform Owner chooses |
-| `sev2-daily-digest` | SEV-2: SLO breaches and integrity alerts | One GitHub issue a day that lists that day's SEV-2 alerts |
+| `sev2-daily-digest` | SEV-2: integrity alerts, and SLO breaches for the rows that have a breach alert ([README.md](README.md) names the rows that have none) | One GitHub issue a day that lists that day's SEV-2 alerts |
 | `sev3-ticket` | SEV-3: slow burn (the package's ticket burn policy), shadow faults and X5 events | A GitHub issue for each alert |
 
 There is no CODEOWNERS file and no second reviewer (D-18). One person holds every role (A-9; `docs/operations/raci.md`).

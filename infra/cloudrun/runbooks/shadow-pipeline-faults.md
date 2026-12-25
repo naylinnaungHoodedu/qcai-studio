@@ -6,7 +6,7 @@ Shadow pipeline faults, V1 latency and the bound-claim ratio. Alert definition: 
 
 - `tutor.two_pass.shadow_failed`, `tutor.two_pass.render_failed`, `tutor.v1.checker_unavailable` or `tutor.ledger.append_deferred`: a shadow run or a checker failed, or a ledger append was deferred.
 - The V1 p95 latency above the package's `v1.stop.v1_p95_latency_ms` (250 ms).
-- The shadow bound-claim ratio below 1.0 (sum of `ratio_bound` over sum of `ratio_proposed`).
+- The shadow bound-claim ratio below 1.0 (sum of `ratio_bound` over sum of `ratio_proposed`). `--plan` prints no policy for this ratio (`infra/monitoring/README.md`), so read it by hand.
 
 ## Severity
 

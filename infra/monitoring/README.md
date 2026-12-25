@@ -29,7 +29,7 @@ There is one runbook per alert, at `infra/cloudrun/runbooks/<alert-id>.md`. One 
 ## What the definitions cover
 
 - Phase 1 to Phase 11 alerting and metric filters from `infra/cloudrun/observability.md`. They take in the deferred creation items DI-50 (in the Phase 3 spec), DI-62, DI-80, DI-95, DI-110 and DI-125, and DI-305 for Phase 8's metrics. Each of those items stays open until its metrics and policies are created (D-05). The Phase 8 section of `observability.md` has no "Not set up yet" banner, so this directory states that status for Phase 8 as well.
-- Package v9's SLO rows (PD-79, PD-80, PD-85, with the PD-35 and PD-37 reuses). The page burn policy (SEV-1) pages, the ticket burn policy (SEV-3) opens a ticket, and an SLO breach (SEV-2) goes to the daily digest. Only `v3-queue-age` and `answer-rate` have a platform condition for the breach. For the rows with burn policies, `scripts/slo_report.py` finds a miss over the row's own window of 28 days from exported lines.
+- Package v9's SLO rows (PD-79, PD-80, PD-85, with the PD-35 and PD-37 reuses). The page burn policy (SEV-1) pages, the ticket burn policy (SEV-3) opens a ticket, and an SLO breach (SEV-2) goes to the daily digest. Only `v3-queue-age` and `answer-rate` have a printed policy for the breach. For `api-availability`, `frontend-ready-availability`, `latency-p95-read`, `latency-p95-search` and `latency-p95-answer`, **no automatic SEV-2 alert exists** for a miss over the row's window of 28 days. `scripts/slo_report.py` does not replace it: it is run by hand, it reports per Cloud Run revision over the lines and times given to it, it gives no total for the environment, and it does not cover the frontend row.
 - The spend cap (AC-11-8): the alert `gateway-spend-cap` on `gateway.budget_exhausted`, which is logged once per registry and window across instances, and on the 80% event `gateway.budget_alert`.
 - Routing for one maintainer: only SEV-1 pages (stop-the-line, outage, fast burn), SEV-2 goes to one daily digest issue, and SEV-3 is a ticket (plan L1792 residual).
 - Phase 12 adds the `canary-rollback` operator check with two external sources and no platform policy.
@@ -40,26 +40,54 @@ A Cloud Monitoring policy has one severity, and it notifies all of its channels 
 
 - `<alert-id>-page` for a fast burn: SEV-1, `sev1-page`.
 - `<alert-id>-ticket` for a slow burn: SEV-3, `sev3-ticket`.
-- `<alert-id>-breach` for a row that can use neither burn policy: the row's own severity and channel.
+- `<alert-id>-breach` for a row that cannot use the page policy: the row's own severity and channel. This is a proposal (below).
 - `<alert-id>`, then `<alert-id>-2` and so on, for the other conditions. Each log-match condition has its own policy, with a limit on repeated notifications: 5 minutes for SEV-1, one day for SEV-2 and one hour for SEV-3.
 
 The rule for a burn is the Routing section of `docs/operations/incident-process.md`: the package's page policy is SEV-1, and SEV-1 pages. The SEV-2 of the row is the severity of a missed objective, not of a fast burn.
 
-**A burn threshold must be reachable.** A burn policy fires when the share of bad events is above the burn rate times the error budget, and that share is at most 1. The generator leaves out a policy whose threshold is above 9/10. When it leaves out both, the row alerts when it misses its own objective over the ticket policy's window. `docs/operations/slo.md` lists every threshold. No SLO condition has a minimum number of events, because the package fixes none for them: with little traffic, a few bad events can fire an alert.
+**A burn threshold must be reachable.** A burn policy fires when the share of bad events is above the burn rate times the error budget, and that share is at most 1. The generator leaves out a policy whose threshold is above 9/10. When it leaves out the page policy, it adds a breach policy: the row alerts when it misses its own objective over the ticket policy's window, with the row's own severity. With the ticket policy alone, a total failure would be a SEV-3 and a missed objective a SEV-2. `docs/operations/slo.md` lists every threshold.
+
+**The breach policy is a proposed deviation from PD-79 and waits for D-06.** It concerns `answer-rate` (more than 1/2 of the attempts over 6 hours are not answers) and `correct-abstention` (above 1/10, no input yet). PD-79 names only the page and ticket policies (`docs/architecture/phase11-implementation-spec.md`, "PD-79 amendment (ALERT-01)").
+
+**One event can be enough.** No SLO condition has a minimum number of events, because the package fixes none. With little traffic, one event can meet a burn threshold:
+
+- `latency-p95-read-page`, `latency-p95-search-page` and `latency-p95-answer-page`: one slow request when it is the only request of the hour.
+- `api-availability-page`: one 5xx among 13 or fewer counted requests in an hour.
+- The ticket policies have lower thresholds: one slow request among 3 or fewer in six hours, or one 5xx among 33 or fewer.
+
+The confirm time does not filter a single event. The condition reads a sum over the whole window, so the event stays in it for an hour and outlasts the 5 minutes. `--plan` therefore prints these four page policies with `"enabled": false`. They need a minimum number of events under D-06 first, and the generator must then put it in the policy. `frontend-ready-availability-page` is not one of them: it reads failing probes from more than one place for 5 minutes, not a share of events.
 
 **Report-first rows.** `--plan` prints the policy of a report-first row with `"enabled": false`. Enabling it after the reporting period is a second cloud write under D-05.
 
+## To decide before the first policy is created (DI-160)
+
+- **A minimum number of events for the burn policies (D-06).** Until it is fixed, the four page policies above stay disabled. The documentation read describes no option for a minimum count, and no page says that a second condition in the same policy can serve as one, so the way to build it is open too.
+- **An alert for a missed objective over 28 days (D-06).** Five rows have none (`api-availability`, `frontend-ready-availability`, `latency-p95-read`, `latency-p95-search` and `latency-p95-answer`), although their severity is SEV-2. An alignment period is at most 25 hours, so a threshold condition of the kind used here cannot read 28 days. Decide whether a manual report is enough, or which other form to build.
+- **The breach policy of `answer-rate` and `correct-abstention` (D-06).** It is not in PD-79. Accept it, change it or remove it before `answer-rate-breach` is enabled.
+- **The error budget of `panel-availability` (D-06, DI-162).** Without it the row has no alert.
+
+## Checked in the documentation
+
+These points were read on 2026-12-25 in the public Google Cloud documentation (`https://docs.cloud.google.com/`). Nothing was tried on the platform. The reference page of `projects.alertPolicies` was read partly as a summary, not as its own text; the points marked "(summary)" rest on that.
+
+- A log-match condition stands alone in its policy: "only one condition" (`logging/docs/alerting/log-based-alerts`).
+- `alertStrategy.notificationRateLimit` is required for a log-match policy and not implemented for any other (`monitoring/api/ref_v3/rest/v3/projects.alertPolicies`; summary).
+- A threshold filter must name the metric type and the resource type, and `duration` must be whole minutes (`projects.alertPolicies`).
+- An alignment period in an alert policy is at least 60 seconds and at most 25 hours, so the 6 hours used here are allowed. The notes of the reading do not say which page states this.
+- Both sides of a ratio must use the same alignment period and give series with the same period and labels (`projects.alertPolicies`). Both must have the same metric kind (`monitoring/alerts/policies-in-json`).
+- `ALIGN_MAX` is not allowed for a distribution, and `ALIGN_PERCENTILE_99` and `ALIGN_PERCENTILE_95` are. `ALIGN_SUM` is allowed for the counters (`projects.alertPolicies` and `monitoring/api/v3/aggregation`). This is why `v3-queue-age` reads the 99th percentile.
+- The ID of an uptime check is set when the check is created, and the create call returns it (`monitoring/alerts/policies-in-json`). `CHECK_ID_OF_` in the plan stands for it.
+- Each label described in a log-based metric needs an extractor (`logging/docs/reference/v2/rest/v2/projects.metrics`).
+
 ## To confirm before the first policy is created
 
-These points come from knowledge of the Cloud Monitoring API. They have **not** been checked against its documentation or the platform:
+These points are **unconfirmed**. The pages above do not settle them:
 
-- Whether a policy with a log-match condition may hold any other condition. The plan puts each in its own policy, which is valid in either case.
-- That a log-match policy must have `alertStrategy.notificationRateLimit`, that no other policy may need it, and that 300, 3600 and 86400 seconds are allowed values.
-- That a threshold filter must name one `resource.type`, that a six-hour alignment period is allowed in an alert policy (the limit is believed to be about 25 hours, which is why no condition reads 28 days), and that a ratio needs the same alignment and reduction on both sides.
-- That a distribution metric cannot use `ALIGN_MAX`. The `v3-queue-age` condition reads the 99th percentile instead. The platform estimates a percentile from the metric's buckets, so the alert can fire somewhat below or above 259200 seconds.
-- `shadow-pipeline-faults-2` divides one distribution metric by another without an aggregation. The platform probably refuses this. It needs counter metrics or another query form.
-- That an uptime check's `check_id` is given by the platform when the check is created (`CHECK_ID_OF_` in the plan).
-- That a log-based metric with labels must also describe them in `metricDescriptor.labels`. The printed metric bodies do not.
+- That 300, 3600 and 86400 seconds are allowed values of the notification rate limit. The documentation uses 300 seconds in an example and gives no range.
+- That a label extractor needs a described label. The printed metric bodies have extractors and no `metricDescriptor.labels`. The documentation states only the other direction.
+- Whether one threshold filter may name two resource types. `--check` fails on a threshold that reads a metric with resource `any`.
+- How a ratio of two distribution metrics must be written. `--plan` prints no condition for the bound-claim ratio of `shadow-pipeline-faults`, only a note. It needs counter metrics or another query form. Until then, read the ratio by hand.
+- How the platform estimates a percentile from the metric's buckets. If it interpolates inside a bucket, `v3-queue-age` can fire up to about 1.2 hours early (from about 70.9 hours instead of 72) and not late, because 259200 seconds is near the lower end of its bucket (about 255,100 to 357,100 seconds). Explicit buckets with a bound at 259200 would remove this.
 
 ## Not covered here
 

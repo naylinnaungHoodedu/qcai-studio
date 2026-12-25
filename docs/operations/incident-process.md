@@ -20,7 +20,7 @@ The routing is set for one maintainer (plan L1792 residual, "alert fatigue with 
 | SEV-2 | `sev2-daily-digest`: one GitHub issue a day lists the SEV-2 alerts | Triage each alert that working day, using its runbook. |
 | SEV-3 | `sev3-ticket`: one GitHub issue per alert | Fix it in the normal flow. |
 
-The burn policies in the configuration package decide which SLO alerts page. A fast burn uses the page policy (SEV-1) and a slow burn uses the ticket policy (SEV-3). A breach of the objective is a SEV-2 (`docs/operations/slo.md`).
+The burn policies in the configuration package decide which SLO alerts page. A fast burn uses the page policy (SEV-1) and a slow burn uses the ticket policy (SEV-3). A breach of the objective is a SEV-2 (`docs/operations/slo.md`). Five rows have no automatic alert for that breach, and the plan prints the page policies that count log lines disabled until D-06 fixes a minimum number of events (`infra/monitoring/README.md`).
 
 ## Steps
 

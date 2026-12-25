@@ -8,7 +8,7 @@ SLO API availability. Alert definition: `infra/monitoring/alerts/slo.json` (`api
 
 ## Severity
 
-SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`). A fast burn under the package's page policy (burn rate 14.4 over 1 hour, confirmed for 5 minutes) pages as SEV-1 (`sev1-page`); a slow burn under the ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`).
+SEV-2 for a missed objective. **No automatic alert exists for it** over the rolling 28 days. `scripts/slo_report.py`, run by hand, reports per Cloud Run revision over the lines and times given to it, not a total for the environment. A fast burn under the package's page policy (burn rate 14.4 over 1 hour, confirmed for 5 minutes) pages as SEV-1 (`sev1-page`). `--plan` prints that policy disabled until D-06 fixes a minimum number of events, because one 5xx among a few requests can meet it when traffic is low. A slow burn under the ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`).
 
 ## First 15 minutes
 

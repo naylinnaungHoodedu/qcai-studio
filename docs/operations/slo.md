@@ -17,7 +17,13 @@ A report-first row is reported for its first 28 days, then alerts under the poli
 
 ## Alert thresholds
 
-A burn policy fires when the share of bad events in its window is above the burn rate times the error budget. The share is at most 1, so the greatest possible burn rate is 1 divided by the budget. A policy whose threshold is above 9/10 of the events is not used for that row. A row that can use neither policy alerts when it misses its own objective (burn rate 1) over the ticket policy's window, 6 h, with the row's severity. This is an early sign and not the objective's own window, which `scripts/slo_report.py` computes from exported lines.
+A burn policy fires when the share of bad events in its window is above the burn rate times the error budget. The share is at most 1, so the greatest possible burn rate is 1 divided by the budget. A policy whose threshold is above 9/10 of the events is not used for that row. A row that cannot use the page policy has a breach policy: it alerts when the row misses its own objective (burn rate 1) over the ticket policy's window, 6 h, with the row's severity. With the ticket policy alone, a total failure would be less severe than a missed objective.
+
+**The breach policy is a proposal that waits for D-06.** Rows: `answer-rate`, `correct-abstention`. PD-79 names only the page and ticket policies, so this is a proposed deviation from it (`docs/architecture/phase11-implementation-spec.md`, "PD-79 amendment (ALERT-01)").
+
+**One event can be enough.** The package fixes no minimum number of events for these rows. With little traffic, one bad event can be above a threshold. The confirm time does not prevent this, because the event stays in the sum of the whole window. `scripts/monitoring_config.py --plan` therefore prints each page policy that counts log lines disabled, until D-06 fixes a minimum.
+
+**No alert in the table below reads the objective's own window.** A breach policy is an early sign over a shorter window. These rows have no automatic SEV-2 alert (`sev2-daily-digest`) for a missed objective at all: `api-availability`, `frontend-ready-availability`, `latency-p95-read`, `latency-p95-search`, `latency-p95-answer`. `scripts/slo_report.py` can be run by hand. It reports per Cloud Run revision, over the lines and times given to it, and gives no total for the environment. It does not cover `frontend-ready-availability`, which is not in the log lines.
 
 | Id | Error budget | Greatest burn rate | Page above | Ticket above | Breach above |
 |---|---|---|---|---|---|
@@ -27,7 +33,7 @@ A burn policy fires when the share of bad events in its window is above the burn
 | `latency-p95-search` | 1/20 | 20 | 18/25 (SEV-1) | 3/10 (SEV-3) | not used |
 | `latency-p95-answer` | 1/20 | 20 | 18/25 (SEV-1) | 3/10 (SEV-3) | not used |
 | `answer-rate` | 1/2 | 2 | not used | not used | 1/2 (SEV-2) |
-| `correct-abstention` | 1/10 | 10 | not used | 3/5 (SEV-3) | not used |
+| `correct-abstention` | 1/10 | 10 | not used | 3/5 (SEV-3) | 1/10 (SEV-2) |
 | `panel-availability` | none (D-06) | not known | not set | not set | not set |
 
 ## Catalogue

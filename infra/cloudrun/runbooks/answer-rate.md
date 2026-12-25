@@ -8,7 +8,7 @@ SLO answer rate. Alert definition: `infra/monitoring/alerts/slo.json` (`answer-r
 
 ## Severity
 
-SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`). This row has no page and no ticket: with an error budget of 1/2 the greatest possible burn rate is 2, below the package's page (14.4) and ticket (6) policies (`docs/operations/slo.md`, Alert thresholds).
+SEV-2. A breach goes to the daily digest (`sev2-daily-digest`). The alert's rule (burn rate 1 over 6 hours) is a proposed deviation from PD-79 and waits for D-06; do not enable the policy before that. No alert reads the full 28 days. This row has no page and no ticket: with an error budget of 1/2 the greatest possible burn rate is 2, below the package's page (14.4) and ticket (6) policies (`docs/operations/slo.md`, Alert thresholds).
 
 ## First 15 minutes
 

@@ -232,6 +232,13 @@
               "confirm_minutes": 30,
               "severity": "SEV-3",
               "notification": "sev3-ticket"
+            },
+            "breach": {
+              "burn_rate": "1",
+              "window_hours": 6,
+              "confirm_minutes": 30,
+              "severity": "SEV-2",
+              "notification": "sev2-daily-digest"
             }
           },
           "no_input": "labelled in-domain traffic (no input until it exists)"
