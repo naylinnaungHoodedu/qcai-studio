@@ -7086,7 +7086,8 @@
       "test_extension_methods_are_readable_but_do_not_enter_get_or_post_percentiles": "1270e9f4e0b6cb1c6cbfa73df4f7d3e72de9b17c03c74a03a5757d9b85d64531",
       "test_a_bad_method_cannot_change_the_availability_of_a_known_response": "df539150d32ecf73197db4bcf7bf9cb0f4a13370a19040e9741cd4d6590efc22",
       "test_native_number_limit_includes_the_boundary_for_integer_and_float_latency": "ee3d905a57747a0c9d063f818ff4edf36466765f2e988f02f8418802e09e6acd",
-      "test_guard_commands_keep_known_errors_and_chart_alarms_with_damaged_methods": "b535341080dd3085d4201f1802336735df51a75fcc5778f168d45aac1851fb4d"
+      "test_guard_commands_keep_known_errors_and_chart_alarms_with_damaged_methods": "b535341080dd3085d4201f1802336735df51a75fcc5778f168d45aac1851fb4d",
+      "test_plan_i_the_guard_compares_both_revisions_on_the_package_catalogue": "9db6c46d05c618356da69ba37611ef2d3d9a9dd9789d00f86a6fb9d0593a0c60"
     },
     "test_phase12_canary_soak.py": {
       "_interval": "7ee825a55a47813d9eb95880c762d7b5d3199bafe85bce3ea32243f3c840a636",
@@ -7334,7 +7335,9 @@
       "test_phase12_verified_exit_admits_planning_but_preserves_cohort_and_v1_holds": "1d1ee1b355b342796b31ede39308e10b141eb308c962b42c4f1d4952cc1db5e4",
       "test_phase12_inventory_separates_protective_switches_from_the_release_flags": "b1683958e1e01739e7efbf4ea6eb31fd3eab2f36494cf1da6c1c1e314beea1e4",
       "test_phase12_settings_load_the_normal_environment_keys": "19a8771828143d3dec49ecd6ae743ef34baa3fa3c3b20164fc0f5ff6c5497d36",
-      "test_ac_12_3_production_records_the_engaged_retrieval_switch": "554affd4a6ba01eedcee1a0129068ab3275aae1ff9038421702ec3bdc8bba7f3"
+      "test_ac_12_3_production_records_the_engaged_retrieval_switch": "554affd4a6ba01eedcee1a0129068ab3275aae1ff9038421702ec3bdc8bba7f3",
+      "test_ac_12_3_protective_values_survive_settings_resolution_in_every_environment": "fde65277bf3cbfcfab0b2c738376c4b843e9115e4e4814716a8dbaa9eeb489fe",
+      "test_ac_12_3_rollout_combinations_cannot_reopen_disabled_access_before_exit": "d3cdabf233cc4d699f5b1124dbd3e2a3d7a699d248e52a25572db4cce96cfac7"
     },
     "test_phase12_stage_boundary.py": {
       "ENTRY_COMMIT": "e970ef5a961b88ca4efa0bd26720cea4619628999f337eb003adbedad3711ff4",

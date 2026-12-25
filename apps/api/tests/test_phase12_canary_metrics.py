@@ -578,3 +578,49 @@ def test_guard_commands_keep_known_errors_and_chart_alarms_with_damaged_methods(
     assert window["decision"] == "rollback" and window["stop_the_line"] is True
     alarm = _cli(packet, monkeypatch, capsys, "--check-cusum")
     assert alarm["decision"] == "rollback" and alarm["verified_outcomes"] == 8 and alarm["stop_the_line"] is True
+
+
+def test_plan_i_the_guard_compares_both_revisions_on_the_package_catalogue(package, monkeypatch, capsys):
+    """Supply an additional external indicator in memory to catch fixed or one-sided inventories."""
+    from app.core.config_package import canonical_sha256, parse_config_package
+    from app.core.phase12_settings import rollout_policy
+    from scripts import rollout_guard
+
+    raw = deepcopy(package.raw)
+    entries = raw["operations"]["slo"]["entries"]
+    source = next(e for e in entries if e["source"]["kind"] == "uptime_check" and e["class"] == "OT")
+    extra = "synthetic-uptime"
+    entries.insert(0, dict(source, id=extra))
+    raw["rollout"] = rollout_policy(entries)
+    candidate = parse_config_package(raw, path=package.path, sha256=canonical_sha256(raw), hash_verified=False)
+    monkeypatch.setattr(rollout_guard, "load_config_package", lambda *args, **kwargs: candidate)
+    args = ["--check-metrics", "--service", "qcai-api", "--canary-revision", CANARY, "--canary-commit", CANARY_COMMIT,
+            "--canary-digest", CANDIDATE[2], "--incumbent-revision", INCUMBENT, "--incumbent-commit", INCUMBENT_COMMIT,
+            "--incumbent-digest", PREVIOUS[2], "--since", START.isoformat(), "--until", END.isoformat()]
+
+    def compare(report, decision):
+        monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(report)))
+        status = rollout_guard.main(args)
+        result = json.loads(capsys.readouterr().out)
+        assert status == int(decision != "pass") and result["decision"] == decision
+        assert result["promotion_authorized"] is False
+        return result
+
+    complete = _complete_fixture(candidate)
+    report = compare(complete, "pass")
+    expected = {e["id"]: {side: _row(complete, side, e["id"])["value"] for side in ("canary", "incumbent")}
+                for e in entries}
+    assert report["measurements"] == expected
+    for side in ("incumbent", "canary"):
+        incomplete = deepcopy(complete)
+        _row(incomplete, side, extra)["computed"] = False
+        assert compare(incomplete, "hold")["not_reported"] == {side: [extra]}
+    _row(complete, "incumbent", extra).update(value="0/1", meets=False)
+    incumbent_only = compare(complete, "pass")
+    assert incumbent_only["measurements"][extra] == {**expected[extra], "incumbent": "0/1"}
+    _row(complete, "canary", extra).update(value="0/1", meets=False)
+    assert compare(complete, "hold")["shared_ot_misses"] == [extra]
+    _row(complete, "incumbent", extra).update(value="1/1", meets=True)
+    breach = compare(complete, "rollback")
+    assert breach["measurements"][extra] == {"canary": "0/1", "incumbent": "1/1"}
+    assert breach["rollback_slis"] == [extra]
