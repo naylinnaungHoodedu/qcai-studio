@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts"
 ENTRY_POINTS = ("check_schema_window.py", "export_request_counts.py", "post_release_smoke.py", "recommission_check.py",
-                "rollout_guard.py", "rollout_plan.py", "rollout_stage.py")
+                "rollout_drill.py", "rollout_guard.py", "rollout_plan.py", "rollout_stage.py")
 MEMORY = "sqlite:///:memory:"
 
 
@@ -80,6 +80,7 @@ def _probe_cli(tmp_path, entry, database, test_database, expected):
         "export_request_counts.py": ["--help"],
         "post_release_smoke.py": ["--check"],
         "recommission_check.py": ["--help"],
+        "rollout_drill.py": ["--help"],
         "rollout_guard.py": ["--help"],
         "rollout_plan.py": ["--help"],
         "rollout_stage.py": ["--check-stage-order", "--service", "qcai-api", "--revision", "qcai-api-00001-new",

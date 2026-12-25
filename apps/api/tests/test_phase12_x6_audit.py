@@ -911,7 +911,7 @@ def test_the_program_chooses_its_database_before_the_first_app_import_and_connec
 
 
 def test_the_script_imports_no_process_network_or_loader_module():
-    allowed = {"argparse", "collections", "datetime", "hashlib", "os", "pathlib", "re", "sys", "phase12_harness_db", "phase12_packet", "rollback_by_digest", "",
+    allowed = {"argparse", "collections", "datetime", "hashlib", "pathlib", "re", "sys", "phase12_harness_db", "phase12_packet", "rollback_by_digest", "",
                "app.core", "app.core.config", "app.core.reviewer_access", "app.services.v3.rules"}
     source = SCRIPT.read_text(encoding="utf-8")
     found = set()

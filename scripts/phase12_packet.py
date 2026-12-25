@@ -267,7 +267,21 @@ def check_file(path: Path, data: bytes) -> None:
 def write_file(path: Path, data: bytes) -> None:
     """Write a new file; an existing one stays as it is."""
     try:
-        with path.open("xb") as file:
-            file.write(data)
+        stream = path.open("xb")
     except FileExistsError:
         raise Refused(f"refused: {path.name} exists") from None
+    created = None
+    try:
+        with stream as file:
+            created = os.fstat(file.fileno())
+            if file.write(data) != len(data):
+                raise OSError("incomplete sample write")
+    except BaseException:
+        # A flush or close can fail after a successful write. Never remove a replacement at this path.
+        if created is not None:
+            try:
+                if os.path.samestat(created, path.lstat()):
+                    path.unlink()
+            except OSError:
+                pass  # Keep the original failure even if the output device is no longer accessible.
+        raise
