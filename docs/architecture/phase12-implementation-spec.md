@@ -163,6 +163,15 @@ The four rows we can repeat in this repository use main CI and the candidate che
 
 **Research inputs (W12-16).** No digest-bound scan report is required before the shadow stage. PD-252 requires the report only above shadow. At shadow, the two context checks and CI's scan of its own image cover paths. CI does not scan the pushed image or run the licensed passage check. A clean path check cannot establish passage clearance for a digest (R-26, DI-429, DI-403).
 
+**Shadow differences (W12-09, P2-12-D-63).** The shadow stage keeps the candidate at 0% learner traffic. The offline journeys compare the seven in-process switches separately from the traffic plan. Four observable differences are exercised explicitly.
+
+1. In development, `POST /v3/flags` changes from 404 to 200 with the V3 queue. Both production configurations return 404 (DI-97).
+2. A development bearer without a subject receives 401 instead of 200 on chat with both the planner and two-pass tutor in shadow.
+3. With sync, identity and privacy off, an `acct-` demo name receives 403 instead of 200 when the planner enables phase 8 write protection in development.
+4. The public `/ready` status reports current mode fields, EHMF and ranking stop states and the scheduled shadow count. Each is checked separately. No shadow content is allowed on any of these surfaces.
+
+The production-profile simulation keeps V1 in shadow and the learner planner off. It checks 404 for consent reads and updates, the keyed turn and replay, both span reads, replica issuance, ledger reads, both exports, erasure and guest claim. These steps establish only the refusal. The operations route returned 200 and is compared in both profiles. No provider is registered in the production profile. The ranking scan runs there with zero outcomes. Only the development profile compares grounded answers on the two chat routes using a fake client. Production evidence remains open under DI-403.
+
 ## 2. Architecture
 
 PD-252 requires both tagged endpoints to report the candidate commit. At the integration base the frontend's `/health` (since AC-1-7) and, since DI-421, every frontend `GET /ready` body report the image's own `GIT_SHA`. A healthy backend can serve a different commit. Its identity cannot establish which frontend image answered. A pre-DI-421 image can pass the compatibility probe under its own release record, but its missing readiness commit still blocks promotion under PD-252. The decision depends on the evidence returned by the tagged image, even when newer code has landed on main.
@@ -360,6 +369,7 @@ A rollback decision is available even with `ROLLOUT_CONTROLLER` off. It never ch
 | W12-07 | Under §0.1 rows 18, 26 and 30, `scripts/rollout_guard.py` checks metrics, the combined canary window and CUSUM. `triggers.py`, `canary_cusum.py`, `stop_events.py` and `rollback_freeze.py` evaluate supplied evidence. The P1 modules `results.py` and `decision.py` validate outside evidence, decide and test a prospective record in memory. Only `scripts/rollout_plan.py` formats the proposed traffic command. No script moves traffic. |
 | W12-10, W12-11 | The pure `services/rollout/recommission_gate.py` derives the required evidence. The admission and results modules check it. The offline `scripts/recommission_check.py` and `scripts/rollout_plan.py` share the pair measurement and governed manifest captures. No process, database, provider or traffic action is needed for the check. |
 | W12-16 | The research boundary tests check both builds, rollout sources and offline runs. The root `.dockerignore` excludes three research trees. `rollout_plan.research_path` protects recommission evidence before `recommission_check._input` reads it. |
+| W12-09 | The shadow sweep adds the in-process proof alongside the existing zero-traffic plan. The tests create isolated stores and synthetic sessions, compare learner responses and verify the work performed by each switch. |
 | Verification and docs | Phase 12 tests and `rollout_fakes.py`, the declaration helper updates under row 15, the linked evaluation reports under row 17, the appended runbook and strategy sections under rows 7, 14 and 18, and the two inherited guard corrections under row 32. |
 
 ## 8. Database
@@ -576,6 +586,14 @@ The `qcai-recommission` envelope stays at format version 1 and expires after 24 
 
 The tools are checked through their repository imports. The test examines literals and path chains in scripts and rollout modules and probes offline commands in fresh processes. It rejects research opens, child processes and external connections. It does not execute `deploy_by_digest.py`, `rollback_by_digest.py` or `deployment_record.py`. Dynamically built names in those tools and on unexercised paths remain outside that proof. The evidence reader rejects both supplied and resolved names inside the three research trees or `corpus/private/`. A private folder outside the checkout can still hold operator evidence under the existing filename and path rules.
 
+### Comparing shadow modes (W12-09)
+
+The sweep discovers every setting with a shadow value. It checks the allowed dependency combinations, leaves each variable out once, runs the full profile and repeats the off profile. Development also covers enforced V1 and a second commissioned generator. Test clients use HTTPS and distinct addresses. Each journey includes a learner, a guest, a second account, a claim with guest proof and deletion. A closed list maps every relevant route to a step or a reason for exclusion. Before comparison the test requires the exact status, an answer with a citation, an abstention and an identical keyed result on replay.
+
+First inspect the raw responses for shadow identifiers, both ledger hashes, pedagogical strings and every rendered shadow text. Compare complete bodies and all headers including cookie names and attributes. The only replacements are UUIDs in first-seen order (including the 32-hex request ID), ISO timestamps, CSP nonces, the accounts' own IDs and addresses, numeric row and attempt IDs, the server-content-v1 counter, cookie values and expiry. Check length against the bytes and validate retry and reset ranges before substitution. In exports preserve previously seen IDs, use one placeholder for IDs first seen there, then sort lines and check line and table counts.
+
+Each shadowed turn must have its own record. The second generator adds one more. Replay and direct QA add none. The planner event, verification mode, panel calls or zero-provider state, EHMF block, queue insertions, ranking outcomes and generator counters are measured where their dependencies hold. Each profile starts with a disposable database in the suite's dialect. The scans drain earlier observations before measuring the next journey.
+
 ## 13. Tests
 
 ### 13.1 Acceptance and plan-item map
@@ -584,13 +602,13 @@ The rows below are obligations for the implementation. The mutation column descr
 
 | Item | Mechanism | Required observation | Mutation to detect | Deferred evidence |
 |---|---|---|---|---|
-| AC-12-1 | Shadow isolation | Compare learner bodies across shadow modes and require 0% learner traffic on the shadow plan. | A routed shadow request or exposed shadow text must fail. | DI-403 |
+| AC-12-1 | Shadow isolation | Compare learner bodies and headers across 18 development and 12 production-profile journeys. Exercise the four documented differences and require 0% learner traffic on the shadow plan. | A routed shadow request, exposed shadow text, omitted route, unexpected status or extra header must fail. | DI-403 |
 | AC-12-2 | Breach and rollback record | Replay a breached API window and a failed frontend smoke through `test_phase12_rollback_plan.py::test_ac_12_2_an_injected_sli_breach_yields_a_rollback_to_the_incumbent_and_a_record_naming_both_digests`. Require one eligible incumbent, both digests and commits in the written record, a clean history and one rollback in the freeze count. | A missing incumbent, unsafe API mode or omitted digest must prevent an executable-looking rollback plan. | DI-404, DI-414 |
 | AC-12-3 | Containment under kill switches | Cover every contained answer route and shadow path; exercise each existing grounded-provider gate with a fake client. Record delivered paths on which a switch is vacuous. | A delivered generated answer after a supported kill switch, or a relaxation of V1, must fail. | DI-408, DI-418 |
 | AC-12-4 | Model re-commissioning | Verify 0.3 prior deflation, cap C, the 1/5 X5 draw and all four API stages with a disposable registry. An independent pass admits the synthetic 50/50 case. Both 40/50 and 49/50 stay in shadow. | Ignore a cap or the target comparison and a forbidden promotion passes. | DI-409, DI-419 |
 | AC-12-5 | Independent quarterly X6 audit | Reconcile every X6-selected delivery exactly once within UTC quarter boundaries. Report X5 and excluded Claude deliveries separately and reject a non-independent reviewer. | Dropping a draw or accepting the author as reviewer must fail. | DI-406 |
 | AC-12-6 | Refresh and historical citations | Require two independent approvals and rights review; resolve stored citations to the original span after changed and removed material in a new manifest. | Replacing or discarding the earlier binding, or accepting duplicate approval identities, must fail. | DI-410 |
-| J-shadow | Shadow evidence | Require a shadow record and unchanged learner output with the tutor off. | Leaking the shadow record into the learner body must fail. | DI-403 |
+| J-shadow | Shadow evidence | Require one record per shadowed turn, a second for shadow generation and evidence of each enabled mechanism. Compare both grounded chat routes with one fake call each in development. | Detect an ignored setting, missing or extra record, leaked rendering or silent fallback. | DI-403 |
 | J-soak | Canary soak | Inject a clock and counts at both boundaries, with an inconclusive rollback after the seven-day deadline. | Checking time or volume alone must fail. | DI-403 |
 | J-smoke | Public post-release smoke | Exercise the public out-of-scope abstentions and provenance of every prompt; check the three D-29 conditions independently. | Accepting a missing cap check or treating generated Claude text as verified must fail. | DI-412 |
 | J-drills | Injected failures | Exercise provider outage, retrieval failure, V2-panel loss, ledger write failure and an SLI breach in process with tutor mode off. | An unverified delivery or a drill record lacking its observed outcome must fail. | DI-405 |
@@ -664,6 +682,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 `apps/api/tests/test_phase12_recommission_check.py` checks both offline commands, fresh golden outcomes, ranking-chain replay and Section 15 coverage. Compares 5,000 reports with admission and verifies X5 and rollback independence.
 
 `apps/api/tests/test_phase12_research_boundary.py` checks both Dockerfiles and Cloud Build contexts, the independent ignore rules, the tool import graph, path literals and isolated process observations with planted violations.
+
+`apps/api/tests/test_phase12_shadow_sweep.py` compares full learner journeys, private record visibility, public status and fake grounded answers across shadow profiles. Checks each feature ran and enumerates the limits of production simulation.
 
 ### 13.3 Changes to existing tests
 
@@ -776,6 +796,8 @@ For 12-5 on 2026-12-24, 22 in-memory mutations failed the intended R1–R20 chec
 On 2026-12-25 the review controls detected 47 of 47 in-memory substitutions. These included attributing an earlier model's pass to a different generator, hiding a static name clash, swapping or duplicating the captured manifests, bypassing the withdrawal list, accepting an inconsistent golden result, dropping each path check for each evidence option, binding the wrong environment and accepting excess citations or generated counts. The controls also exercised the panel cutoff, missing gateway mode, plan instructions and operator wording.
 
 W12-16 controls cover a changed build context, extra commands, earlier stages, external copies, wildcard and continued sources, ambiguous syntax, missing ignore patterns, imports, repeated exceptions, and computed file names. The manifest test stops on entry to the reader and checks each exact refusal. All three recommission inputs have pre-open checks and a resolved alias case. The public golden record and external private directory remain accepted.
+
+The W12-09 controls reject a new unclassified learner route, a missing span read, a visible shadow record, unexpected 404 and 429 responses, an extra header and a changed decision reason. Synthetic responses expose both hashes, a shadow ID and a quoted rendering. The all-shadow journey also removes one feature observation at a time. The grounded pair requires the provider label and call count, so an extractive fallback cannot satisfy it.
 
 ## 14. CI changes
 
