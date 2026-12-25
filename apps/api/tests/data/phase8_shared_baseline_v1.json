@@ -7142,7 +7142,7 @@
       "SPEC": "52a29aff15a54604e1763f1db239ffe19e3c288b0987b3efb7849aa2d787e2fc",
       "STRATEGY": "0893825c530b282c2fb9d5df3d28b39b6490aca537e5ac5aa00426dd943c9e8c",
       "STRATEGY_HEADING": "5822413878cc02ce0e8bf1e92e5e5cfadca238e644854d0488dbae3f7bfabaa6",
-      "MAP_HEADER": "4f737289c4ef77b5919ab296c3cd2219cb0978bd437b3073997a296380568e5a",
+      "MAP_HEADER": "17cc5e0a45791f643a48afcbdb228b4ce7d1cc332a49ac4133b28132bd448721",
       "PLAN_ITEMS": "3bae525f1f4249ac71b468981a28792c7155fa8b60f1b3dd0149fffdc5de9325",
       "HAND_BACK_FIELDS": "3bbe8ae26510fd7be52aa62133280587bc3d31432ffb539b21d17136830db679",
       "TRACE_HEADER": "cd47e10063bce4f297f987aed593b26cd2c002156b702364706584e10a3f110b",
@@ -7152,7 +7152,7 @@
       "_table": "8ec6e4c306294cd4b30dd7970ebe0502dfa35792f259402762dbbe5cd82ba458",
       "test_phase12_entry_spec_has_all_sections_and_one_review_register": "df1fc17fd0c97907d16c4e7fb45f06e1603450f6233368bc54105f1ed32b01d4",
       "test_phase12_entry_sli_inventory_matches_the_shipped_operations_contract": "748d9562f51221cc7daf9f2497f8a6ee7a534a1b0e8d269422e5eebbdde1c0a5",
-      "test_phase12_acceptance_map_matches_strategy_and_identifies_deferred_evidence": "a69ee486457a55177520f63af5b6e3a32fa514244b4647ab09419d322b330a03",
+      "test_phase12_acceptance_map_matches_strategy_and_identifies_deferred_evidence": "bf5c2c3c36faddb1922664b459a12df612e6d0ae481d9fd1ae552cadff190c75",
       "test_phase12_defaults_and_deferred_items_have_distinct_contiguous_ids": "dbc19c718bb83f24f261f4f7fcad03a1676ae35b2fc77bb0271afb8c10742113",
       "test_phase12_handback_requires_all_fields_in_order": "47fe8e1a7066ba6f1974fbf4c573726d1002f8fab56bc24429d34acf92ffdbf1",
       "test_phase12_entry_keeps_production_acceptance_open": "82cb09007c779817e2cafadb3b60fc7fc0f776fec8494988567dffa2e1419dec",
@@ -7170,7 +7170,7 @@
       "test_phase12_retrieval_responses_and_ledger_keep_the_inherited_reason": "47df6ce1f542970fcf1b4d4cd29208308e36595efb0d02979569aeffeb3f7465",
       "test_phase12_review_evidence_is_dated_and_names_the_reviewed_commits": "c4af0c14c67ae06313e4f3d60cca4fe69c2c14848a95992fb74aa5abf2cdc9c9",
       "test_inherited_contract_cannot_add_an_event_to_the_integration_base": "9e073529be14f4dc02322537a84063f7e5ce962dcb9fc6c04d52ea3013deda0f",
-      "test_slice_12_1_records_recheck_totals_and_merge_procedure": "de8b489d2bf6247488734e47df2be6aab1d30496faaef60d20d91e3c549b34a4",
+      "test_slice_12_1_records_recheck_totals_and_merge_procedure": "4e677329d6c6c83a6ebf4443df799baf1687851939af6ae12659284f492ff4f9",
       "test_phase12_documents_replay_identity": "5169dd9e35b90c10d2a42dae2edf0d939cb5ccd0966c751425518462bae03ec8",
       "test_phase12_di421_distinguishes_the_base_from_earlier_frontend_images": "d1184211dbf6a7287e39a4ca13d86c1248856741f1ba434ec9a189df84013e0e",
       "test_phase12_reviewed_main_edits_do_not_hide_a_second_change": "d7fc522150584feea1fedea087886c08cf299bccd7c672ea9cedf3680144945b",
@@ -7204,7 +7204,10 @@
       "test_every_operator_stop_has_an_explicit_trigger_and_evidence_source": "5fbc4ac99a2a032cd0d66444369603ae6f76d021309fe9a993979f1df7a4429d",
       "test_review_history_records_both_decision_rounds_and_the_verified_head": "0d455d5cae0dcc746f2f6e459802ed7b9b5778aa41f82174749c2b8ff0c5fd41",
       "test_runbook_record_table_covers_the_writer_and_every_permitted_basis": "75bb91cd1757ec717a5c7385dc198215f545810d45e5475a210e12537256b170",
-      "test_strategy_covers_current_stops_and_the_decision_evidence": "ff1928f635e86d8afe5f985aa74458d976373a2c9d249168c01030d0a830fd3e"
+      "test_strategy_covers_current_stops_and_the_decision_evidence": "ff1928f635e86d8afe5f985aa74458d976373a2c9d249168c01030d0a830fd3e",
+      "PRIMARY_REGRESSION": "6d6bb9c9fd7615744e6e3b443eaabd384a350053deca64cc2dea616049c1b9a5",
+      "_check_regressions": "e7c0ce88463a4e7e17ddc99f83ad7d985005899da282f805e21a0e75de1b61f5",
+      "test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references": "4159957a3623eeff1b943e15e098ab444a6663930287b6f443bc3e94285aa6b7"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
