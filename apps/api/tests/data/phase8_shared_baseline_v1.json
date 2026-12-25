@@ -9238,17 +9238,19 @@
       "ROW": "64e3ae0e938c46995df3d4c2df4238f2c96f4a0deae4c36205cb7a9b689e04f6",
       "_raw_check": "dd83356e0803c3bbf81d6fe7f8c558252740ecc6bb621bf7f734f58c75d6134d",
       "_headers": "3520a7534a969a2c6f9e1127317563da5165c24659d6e4f803b295ef42f8745e",
-      "_snapshot": "a24f9d582aee868cab0235ee5d136e1786f02813c75f9126837964d6fb7b456f",
-      "_equal": "fbd8a67d8cfe8c3c4553d6b1f4ab2ae7ac5cea3d51fade7e7ebc46b2fa24e8e0",
+      "_snapshot": "0bd19512fcdfb16c166693cd28e8f31ce0195fbccafdbda31a4ab8251fb41dc5",
+      "_equal": "190ed600d5130a9e4f844993818381e6c2dcbb10c5c3cca18134e41f4d069ec7",
       "_capture": "a5550dcf6798b1dce7939dd34686a17f0070cb7917fda0bc54c01b88f79fd75b",
       "_evidence": "1658ca7f0ae357011c324f4e4dd0d3be8816b597ec5945ce5d09eb5871084d4a",
       "_switch": "85787caa26a3a8fb7171bdf23531620d221f8889d9e41afdbccf5d78540dee7f",
-      "_sweep": "29e2d39b3db3773da0032148f62fbf2a3bfed96ea29e9d39a3ddddab13127c6e",
+      "_sweep": "265cb3c2f8ebd229c48692cd1ff07552509c19174307711c1b0d1ccbd5b1e201",
       "_grounded": "313415e1aa5db950d64d72f5250b2939408b3a026140d3c273cace1bf2625840",
       "_ready_pair": "586af8e65a061f66c145e93c744170e73ab3f40d809e80ae00ee8fde54bf8752",
       "test_only_the_four_documented_mode_differences_are_exercised": "844a68bf667d2ca4bb32906fb30fb018f990bca674d4cefefbceb8fa8a69a062",
       "_ignored_mode_controls": "5ed2c0a8b4c97b1e11937e2ebb82af6c1ff540fb2b9e477e9fd77442b6925667",
-      "test_identical_errors_leaks_and_one_sided_response_changes_are_detected": "9887a1899d0922a73e9e32af93bf66f870f2130943c2c675b914f7e14f0d6573"
+      "test_identical_errors_leaks_and_one_sided_response_changes_are_detected": "9887a1899d0922a73e9e32af93bf66f870f2130943c2c675b914f7e14f0d6573",
+      "_quiz_operations": "08e0c24599decd0aa3ae73e8afcd00be50bbdf5b6ec41e917dbdd8a003b29b4b",
+      "test_export_binds_each_server_operation_to_the_current_quiz_attempt": "8a192d2308124cf085b77fdaeada99b188025c8e30f0a2449256f9971f4c0d19"
     }
   },
   "removed_on_main": [],

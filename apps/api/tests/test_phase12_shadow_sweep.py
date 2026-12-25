@@ -23,7 +23,7 @@ from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET, Settings, get_settin
 from app.core.config_package import get_config_package
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
 from app.core.structured_logging import FIELDS
-from app.db_models import ResponseLedgerRecord
+from app.db_models import QuizAttempt, ResponseLedgerRecord
 from app.gateway.controls import clear_shared_controls
 from app.gateway.gateway import reset_process_gateway
 from app.main import app
@@ -410,6 +410,23 @@ def _headers(response, replace):
     return tuple(sorted(headers))
 
 
+def _quiz_operations(lines, attempt):
+    """Only the allocated number can vary in the server's three operation ids (content.record_quiz_attempt)."""
+    assert type(attempt) is int and attempt > 0
+    seen = []
+    for line in lines:
+        row = json.loads(line)
+        if row["table"] == "learner_record_operations" and row["record"]["replica_id"] == "server-content-v1":
+            match = re.fullmatch(r"quiz-v2-([0-9]+)-(mastery|attempt|complete)", row["record"]["operation_id"])
+            assert match and match[1] == str(attempt)
+            seen.append(match[2])
+            pattern = rf'("operation_id":\s*"quiz-v2-){attempt}(-{match[2]}")'
+            line, count = re.subn(pattern, r"\1<attempt>\2", line)
+            assert count == 1
+        yield line
+    assert sorted(seen) == ["attempt", "complete", "mastery"]
+
+
 def _snapshot(run):
     # Catch leaks on the original bytes first. Number existing ids consistently across endpoints.
     # An export introduces ids in random row order, so first appearances there get no ordinal.
@@ -434,6 +451,8 @@ def _snapshot(run):
         headers = _headers(response, normalize)
         if step in ("export", "guest-export") and response.status_code == 200:
             lines = response.text.splitlines(keepends=True)
+            if step == "export":
+                lines = list(_quiz_operations(lines, run.replies["quiz"].json()["attempt_id"]))
             tables = Counter(json.loads(line)["table"] for line in lines)
             assert tables["qa_interactions"] and tables["tutor_turns"]
             body = len(lines), tables, sorted(normalize(line, export=True) for line in lines)
@@ -448,7 +467,18 @@ def _equal(left, right):
     for step in left:
         for index, part in enumerate(("status", "headers", "body")):
             if left[step][index] != right[step][index]:
-                raise AssertionError(f"changed {step} {part}")
+                detail = ""
+                if part == "body" and step in ("export", "guest-export") and isinstance(left[step][index], tuple):
+                    # Diagnostics identify the affected tables without printing a row or an identifier.
+                    def groups(lines):
+                        grouped = {}
+                        for line in lines:
+                            name = re.search(r'"table":\s*"([a-z_]+)"', line)
+                            grouped.setdefault(name[1] if name else "unknown", []).append(line)
+                        return grouped
+                    old, new = (groups(view[step][index][2]) for view in (left, right))
+                    detail = " " + ", ".join(sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k)))
+                raise AssertionError(f"changed {step} {part}{detail}")
 
 
 @contextmanager
@@ -560,7 +590,17 @@ def _sweep(profile, caplog, *, only_all=False):
                     _evidence(run, flags, events, SHADOW_GENERATION.copy())
             if name == "off":
                 reference = _snapshot(run)
+                if profile == DEV:
+                    # Preserve an unrelated attempt after erasure so even SQLite must advance the
+                    # quiz id. This database is private to the test. Do not change table metadata.
+                    first_attempt = run.replies["quiz"].json()["attempt_id"]
+                    with db.SessionLocal() as session:
+                        session.add(QuizAttempt(user_id="fixture-" + uuid4().hex, lesson_slug=phase8.LESSON,
+                                                score=0, responses={}))
+                        session.commit()
             else:
+                if profile == DEV:
+                    assert run.replies["quiz"].json()["attempt_id"] != first_attempt
                 _equal(reference, _snapshot(run))
 
 
@@ -697,3 +737,32 @@ def test_identical_errors_leaks_and_one_sided_response_changes_are_detected():
                     Response(200, content=normal.content, headers={**normal.headers, "x-extra": "present"})):
         with pytest.raises(AssertionError, match="changed answer"):
             _equal(before, _snapshot(Journey(DEV, {"answer": changed})))
+
+
+def test_export_binds_each_server_operation_to_the_current_quiz_attempt():
+    """A PostgreSQL sequence advances after erasure. SQLite can reuse the largest erased row id."""
+    from httpx import Response
+
+    def export(attempt, *, number=None, change=None, extra=False):
+        lines = [{"table": name, "record": {}} for name in ("qa_interactions", "tutor_turns")]
+        for kind in ("mastery", "attempt", "complete"):
+            operation = {"operation_id": f"quiz-v2-{number or attempt}-{kind}", "replica_id": "server-content-v1",
+                         "logical_counter": 1}
+            if kind == "mastery" and change:
+                operation.update(change)
+            lines.append({"table": "learner_record_operations", "record": operation})
+        if extra:
+            lines.append(lines[-1])
+        wire = "".join(json.dumps(row) + "\n" for row in lines)
+        return _snapshot(Journey(DEV, {"quiz": Response(200, json={"attempt_id": attempt}),
+                                       "export": Response(200, text=wire)}))
+
+    first = export(3)
+    _equal(first, export(804))
+    with pytest.raises(AssertionError):
+        _equal(first, export(804, number=3))
+    with pytest.raises(AssertionError):
+        _equal(first, export(804, extra=True))
+    for change in ({"operation_id": "quiz-v2-804-attempt"}, {"logical_counter": 2}, {"replica_id": "other"}):
+        with pytest.raises(AssertionError):
+            _equal(first, export(804, change=change))
