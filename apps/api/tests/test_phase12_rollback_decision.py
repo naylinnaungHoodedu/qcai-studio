@@ -240,6 +240,37 @@ def test_smoke_matches_stage_identity_scope_and_api():
     assert read_smoke(data, WEB).state == "no_verdict"
 
 
+@pytest.mark.parametrize("service,gap,field", [
+    (API, {"tutor_mode": None}, "tutor_mode"), (API, {"tutor_mode": "private-marker"}, "tutor_mode"),
+    (API, {"package_sha": None}, "config_package_sha256"), (WEB, {"api_commit": None}, "api_commit")])
+def test_an_unknown_live_value_keeps_a_failed_smoke_and_blocks_a_passed_one(service, gap, field):
+    data = smoke(service)
+    assert read_smoke(data, service, **gap).problem == f"refused: smoke: missing: {field}"
+    data["in_scope"].update(abstained=4, no_reply=1)
+    assert read_smoke(data, service, **gap).state == "missing"
+    data["out_of_scope"]["cited"] = 1
+    assert read_smoke(data, service, **gap).problem == "refused: smoke: failed: out_of_scope"
+    # A known difference refuses the failure also beside an unknown value, and is the one that is named.
+    for name, value in (("candidate", identity(sides(service)[1])), ("stage", "production"),
+                        ("environment", "production"), ("question_set_sha256", "b"*64)):
+        assert read_smoke(dict(data, **{name: value}), service, **gap).state == "other_candidate"
+    other = smoke(WEB if service == API else API)
+    other["out_of_scope"]["cited"] = 1
+    assert read_smoke(other, service, **gap).state == "other_candidate"
+    for part in ("revision", "commit", "digest"):
+        changed = dict(data, candidate=dict(data["candidate"], **{part: identity(sides(service)[1])[part]}))
+        assert read_smoke(changed, service, **gap).problem == f"refused: smoke: other_candidate: candidate.{part}"
+
+
+@pytest.mark.parametrize("service,known,field", [
+    (API, {"tutor_mode": "grounded"}, "tutor_mode"), (API, {"package_sha": "a"*64}, "config_package_sha256"),
+    (WEB, {"api_commit": "3"*40}, "api_commit"), (WEB, {"api_commit": {"not_measured": "api_split"}}, "api_commit")])
+def test_a_known_live_difference_still_refuses_a_failed_smoke(service, known, field):
+    data = smoke(service)
+    data["out_of_scope"]["cited"] = 1
+    assert read_smoke(data, service, **known).problem == f"refused: smoke: other_candidate: {field}"
+
+
 def test_smoke_d29_grounded_and_switched_off():
     data = smoke()
     scope = {"excluded_from": ["recommissioning", "CUSUM", "X6"],

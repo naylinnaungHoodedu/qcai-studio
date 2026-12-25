@@ -304,21 +304,37 @@ def _smoke_scope(scope):
         _need(isinstance(values, list) and len(values) == len(expected) and all(x in values for x in expected), key)
 
 
+TUTOR_MODES = ("off", "grounded")
+API_SPLIT = {"not_measured": "api_split"}
+
+
 @_report("smoke", "service environment stage candidate api_commit config_package_sha256 question_set_sha256 "
          "tutor_mode tutor_scope started_utc finished_utc out_of_scope in_scope")
 def read_smoke(result, data, *, now, service, environment, stage, candidate, api_commit, package_sha,
                question_set, tutor_mode, opened, since, export_end):
+    """The operator's inputs always bind the candidate. What is read about it later can be unknown (None).
+
+    An unknown value blocks a pass but does not disprove a failure. A value that is known to differ refuses both.
+    """
     if question_set is None:
         result.mark("missing", "question_set")
         return
     _scope(result, data, service, environment, candidate)
     _need(data["stage"] in STAGES, "stage")
     result.match(data["stage"] == stage, "stage")
+    unknown = []
+
+    def observed(field, value):
+        if value is None:
+            unknown.append(field)
+        else:
+            result.match(data[field] == value, field)
+
     start = _stamp(data["started_utc"], "started_utc", now)
     end = _stamp(data["finished_utc"], "finished_utc", now)
     _need(start <= end, "finished_utc")
     mode, scope = data["tutor_mode"], data["tutor_scope"]
-    _need(mode in ("off", "grounded"), "tutor_mode")
+    _need(mode in TUTOR_MODES, "tutor_mode")
     out = _smoke_counts(data, "out_of_scope", "asked abstained cited server_error no_reply")
     inside = _smoke_counts(data, "in_scope", "asked verified abstained generated server_error no_reply")
     _need(out["cited"] <= out["asked"], "out_of_scope.cited")
@@ -328,17 +344,17 @@ def read_smoke(result, data, *, now, service, environment, stage, candidate, api
     for group in ("out_of_scope", "in_scope"):
         _need(isinstance(question_set[group], list) and question_set[group], "question_set")
         result.match(data[group]["asked"] == len(question_set[group]), group + ".asked")
-    split = data["api_commit"] == {"not_measured": "api_split"}
+    split = data["api_commit"] == API_SPLIT
     if data["service"] == "qcai-api":
         _need(not split, "api_commit")
         _text(data["config_package_sha256"], SHA256, "config_package_sha256")
-        result.match(data["config_package_sha256"] == package_sha, "config_package_sha256")
-        result.match(mode == tutor_mode, "tutor_mode")
+        observed("config_package_sha256", package_sha)
+        observed("tutor_mode", tutor_mode if tutor_mode in TUTOR_MODES else None)
     else:
         _need(data["config_package_sha256"] == {"not_measured": "not_reported_by_service"}, "config_package_sha256")
     if not split:
         _text(data["api_commit"], COMMIT, "api_commit")
-        result.match(data["api_commit"] == (candidate[1] if service == "qcai-api" else api_commit), "api_commit")
+        observed("api_commit", candidate[1] if service == "qcai-api" else api_commit)
 
     bad_out = out["cited"] or out["abstained"] + out["no_reply"] != out["asked"]
     bad_in = inside["verified"] + inside["abstained"] + inside["generated"] + inside["no_reply"] != inside["asked"]
@@ -362,6 +378,8 @@ def read_smoke(result, data, *, now, service, environment, stage, candidate, api
         result.mark("stale", "started_utc")
     if bound is None or not (timedelta(minutes=int(window)) <= bound - end <= WEEK):
         result.mark("stale", "finished_utc")
+    if unknown and result.state not in ("other_candidate", "failed"):
+        result.mark("missing", unknown[0])
     result.values.update(start=start, end=end)
 
 

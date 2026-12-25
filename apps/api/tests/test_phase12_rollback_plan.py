@@ -890,6 +890,81 @@ def test_a_failed_site_smoke_must_be_against_the_current_single_api_release(tmp_
         assert code == 3 and "smoke_failed" in result["causes"]
 
 
+@pytest.mark.parametrize("gap", ["health", "unavailable", "unreachable"])
+def test_a_failed_api_smoke_still_rolls_back_when_the_candidate_stops_answering(tmp_path, monkeypatch, capsys, gap):
+    import test_phase12_rollback_decision as d
+
+    def lose(packet):
+        if gap == "health":
+            packet["health"] = d.MISSING
+        elif gap == "unavailable":
+            packet["health"].update(http_status=503, body={"status": "error"})
+        else:
+            packet.update(health=d.MISSING, ready=d.MISSING)
+
+    packet, scope, manifest = _bound_api(tmp_path)
+    passed = json.loads(json.dumps(packet))
+    assert _call_plan(monkeypatch, capsys, passed, scope, manifest)[0] == 0
+    lose(passed)
+    code, result = _call_plan(monkeypatch, capsys, passed, scope, manifest)
+    assert code == 1 and result["causes"] == ["evidence_missing"] and not result["plan"]
+    assert "refused: smoke: missing: tutor_mode" in result["problems"]
+
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    code, known = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and known["cause"] == "smoke_failed"
+    lose(packet)
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["causes"] == ["smoke_failed", "evidence_missing"] and result["plan"] == known["plan"]
+    assert result["record"]["outcome"] == "rolled_back"
+    assert result["record"]["stop_basis"] == [{"trigger": "smoke_failed", "basis": "result"}]
+    # The cause survives, but it does not weaken the checks of the target.
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, tmp_path / "missing.json")
+    assert code == 4 and result["cause"] == "smoke_failed" and not result["plan"]
+    packet["smoke"]["candidate"]["digest"] = "sha256:" + "9"*64
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "smoke_failed" not in result["causes"] and not result["plan"]
+    assert "refused: smoke: other_candidate: candidate.digest" in result["problems"]
+
+
+@pytest.mark.parametrize("gap", ["absent", "no_commit", "gap_in_commit"])
+def test_a_failed_site_smoke_survives_an_unknown_api_release(tmp_path, monkeypatch, capsys, gap):
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _split_case(tmp_path, d.WEB)
+    name = "2027-01-11T103000Z_123456_0000.json"
+    if gap == "absent":
+        del packet["record_files"][name]
+    else:
+        release = json.loads(packet["record_files"][name])
+        release["services"][0]["ready"] = {} if gap == "no_commit" else {"commit": d.MISSING}
+        packet["record_files"][name] = json.dumps(release)
+    scope["records_tree"] = _pin(packet["record_files"])
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "refused: smoke: missing: api_commit" in result["problems"]
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["cause"] == "smoke_failed" and len(result["plan"]) == 1
+
+
+def test_a_failed_shadow_smoke_survives_an_unknown_package(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _bound_api(tmp_path)
+    scope.update(stage="shadow", since=None, until=None)
+    packet["record_files"] = {}
+    scope["records_tree"] = _pin({})
+    shares = packet["live"]["service_export"]["status"]["traffic"]
+    shares[0]["percent"], shares[1]["percent"] = 0, 100
+    packet["ready"] = d.MISSING
+    packet["smoke"]["stage"] = "shadow"
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "refused: smoke: missing: config_package_sha256" in result["problems"]
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["cause"] == "smoke_failed" and not result["plan"]
+
+
 def test_operator_after_passed_canary_writes_a_rollback_without_replacing_the_window(tmp_path, monkeypatch, capsys):
     import test_phase12_rollback_decision as d
 

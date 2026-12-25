@@ -229,7 +229,7 @@ Exit 0 for admitted, 1 for refused. Codes 2 and 5 retain the argument and stream
 
 #### The decision packet
 
-Use the twelve named parts below, and for the website also `request_counts`. Every outside report starts with `report` and integer `format_version` 1. The reader checks its closed field set, counts, scope and UTC timestamps, then derives the verdict. Missing or unknown parts prevent a pass. An unavailable part is `{"not_measured":"not_supplied"}`. An unanswered endpoint uses `unreachable`. The precedence is missing, malformed, other candidate, failed, no verdict, stale, passed. No report may choose the trusted release.
+Use the twelve named parts below, and for the website also `request_counts`. Every outside report starts with `report` and integer `format_version` 1. The reader checks its closed field set, counts, scope and UTC timestamps, then derives the verdict. Missing or unknown parts prevent a pass. An unavailable part is `{"not_measured":"not_supplied"}`. An unanswered endpoint uses `unreachable`. The precedence is missing, malformed, other candidate, failed, no verdict, stale, passed. The `smoke` row states one exception. No report may choose the trusted release.
 
 | Part | Evidence and binding |
 |---|---|
@@ -238,7 +238,7 @@ Use the twelve named parts below, and for the website also `request_counts`. Eve
 | `health`, `ready` | Two tagged observations with URL, HTTP status and body. Both bind the candidate commit. For the API also check environment, revision, package and paid-request mode. The website's build mode does not identify its environment. |
 | `export`, `traffic_intervals` | One log export with `since`, `until` and `lines`, ending within an hour. Contiguous intervals establish who served during the measured window. |
 | `ranking_rows`, `x5_closures` | Replay evidence and X5 closure receipts. Use empty arrays when ranking is off. |
-| `smoke` | `qcai-smoke` binds the stage, service, environment, revision, commit, digest and question set. The API also binds package and tutor mode. The website binds the serving API commit. An API split leaves the website without a verdict. |
+| `smoke` | `qcai-smoke` binds the stage, service, environment, revision, commit, digest and question set. The API also binds package and tutor mode. The website binds the serving API commit. An API split leaves the website without a verdict. The operator's inputs always bind the service, environment, stage and candidate. The live package, tutor mode or API commit can be unknown later. An unknown value refuses a report without a failure as missing, but a failed smoke stays a rollback cause. A value that is known to differ refuses both. For the website that includes another API commit and a recorded API split: the failure may belong to the earlier API, so a new smoke or the operator's decision is needed. |
 | `main_ci` | `qcai-main-ci` identifies the repository, workflow and two main push runs. A red candidate run stops. A later red run holds. |
 | `operator_statement` | `qcai-operator-statement` binds coverage, incident attribution and the SHA-256 of the tracked incident index with LF endings. An unfiled incident or open SEV-1 prevents a pass. |
 | `supplied_slis` | `qcai-supplied-slis` binds both releases and the review interval. Only `frontend-ready-availability`, `correct-abstention`, `escalation-share`, `residual-error` and `panel-availability` come from these rows. The website needs only the first. Its other four rows are `not_supplied`. |

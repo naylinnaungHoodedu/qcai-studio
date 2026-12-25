@@ -566,7 +566,7 @@ def _check_signals(packet, ctx, export, answer):
 
 
 def _api_commit(history):
-    """Use the current API release, never an older single revision behind a split."""
+    """Use the current API release, never an older single revision behind a split. None means unknown."""
     for _, row in reversed(history or []):
         if row.get("kind", "deployment") != "deployment":
             continue
@@ -574,8 +574,9 @@ def _api_commit(history):
             if entry.get("service") == "qcai-api":
                 shares = [r for r in entry["traffic"] if r["percent"]]
                 if len(shares) == 1 and shares[0]["percent"] == 100:
-                    return entry.get("ready", {}).get("commit") or entry.get("health", {}).get("commit")
-                return None
+                    commit = entry.get("ready", {}).get("commit") or entry.get("health", {}).get("commit")
+                    return commit if isinstance(commit, str) and results.COMMIT.fullmatch(commit) else None
+                return results.API_SPLIT if len(shares) > 1 else None
     return None
 
 
