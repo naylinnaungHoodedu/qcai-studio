@@ -6720,7 +6720,7 @@
       "a Lighthouse run that ends in a runtime error alone is replaced, one per three runs, and kept; a measured run never is": "4b33e60fd882975aabbc041aaf578fef2c805c3bce7c4e4bf2adb0e4c12c9f4c"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "41787d30ffe87488fefbbcfcc914f8ab59bbc3b92d2b71f44288fe5e6a3c0daa",
+      "module setup": "40720f41241bce8f0d58dffa15a0771662268818c6ca979b18a368c7e5d74f0a",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6767,7 +6767,8 @@
       "the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)": "6742ee0d50ec382745b51cb79a15f624f078152223ff91ca3b91f5cb5ab7cd51",
       "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": "4573b8a40ecf29895c56fae10e65e331e71091ef08271d0548778e24519eb688",
-      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": "6fa9d282ccdde5a7ad71b287cd7adfb84121e3b078891aa50c90d7282cd4905e"
+      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": "6fa9d282ccdde5a7ad71b287cd7adfb84121e3b078891aa50c90d7282cd4905e",
+      "a stop outside the viewport gets the whole wait, so a smooth scroll that begins late is not read as a hidden stop": "6bb69b4e80402c2b2481721c7574fa54fde4d8dc2f112b2971e3b12e8e9ad1b3"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",

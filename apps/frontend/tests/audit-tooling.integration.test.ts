@@ -74,6 +74,7 @@ import {
   unservedRoutes,
   VIEWPORTS,
 } from "../scripts/a11y-routes.mjs";
+import { focusSettled } from "../scripts/audit-browser.mjs";
 import { buildVitalPayload, DROPPED_NAVIGATION_TYPES as CLIENT_DROPPED_NAVIGATION_TYPES } from "../src/lib/web-vitals";
 
 // Phase 11 slice 11-C (plan C1, C2, C4): the declared audit packages, the one route list, the pure audit library and the
@@ -1219,6 +1220,45 @@ test("the walk presses no key on another control before the opened chat has move
   assert.equal(runner.match(/\.press\("Enter"\)/g)?.length, 4);
   // The page's own part: focus goes to the field in an animation frame.
   assert.match(readFileSync(new URL("../src/components/teaching-assistant-chat.tsx", import.meta.url), "utf8"), /requestAnimationFrame\(\(\) => \{\s*textareaRef\.current\?\.focus\(\);/);
+});
+
+test("a stop outside the viewport gets the whole wait, so a smooth scroll that begins late is not read as a hidden stop", async () => {
+  const names = ["window", "document", "requestAnimationFrame", "performance"] as const;
+  const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  // One frame is 16 ms of a counted clock. top(frame) is where the element stands in that frame.
+  const settle = async (top: (frame: number) => number) => {
+    let frames = 0;
+    const values = {
+      window: { innerWidth: 1366, innerHeight: 900, scrollX: 0, scrollY: 0 },
+      document: { body: {}, documentElement: {} },
+      requestAnimationFrame: (callback: () => void) => { frames += 1; queueMicrotask(callback); return frames; },
+      performance: { now: () => frames * 16 },
+    };
+    names.forEach((name) => Object.defineProperty(globalThis, name, { value: values[name], configurable: true, writable: true }));
+    const element = { getBoundingClientRect: () => ({ left: 616, right: 709, top: top(frames), bottom: top(frames) + 21, width: 93, height: 21 }) };
+    await focusSettled(element);
+    return { frames, top: top(frames) };
+  };
+  try {
+    // Still for 20 frames below the fold, then ten frames of scrolling: the hosted run of 2026-12-25 read the first place.
+    const late = await settle((frame) => (frame <= 20 ? 1092 : Math.max(439, 1092 - (frame - 20) * 66)));
+    assert.equal(late.top, 439);
+    assert.ok(late.frames < 40, `${late.frames} frames`);
+    // A stop in view costs four frames, as before; one that never comes into view ends at the deadline, still outside.
+    assert.deepEqual(await settle(() => 439), { frames: 4, top: 439 });
+    assert.deepEqual(await settle(() => 1092), { frames: 94, top: 1092 });
+  } finally {
+    names.forEach((name, index) => {
+      const descriptor = before[index];
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, name);
+      }
+    });
+  }
+  const source = scriptSource("audit-browser.mjs");
+  assert.match(source, /await page\.evaluate\(focusSettled, handle\);\s*const stop = await page\.evaluate\(/);
 });
 
 test("the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop", () => {
