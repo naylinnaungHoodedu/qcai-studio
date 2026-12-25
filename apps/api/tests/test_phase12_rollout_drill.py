@@ -158,6 +158,7 @@ def test_every_field_and_outcome_is_checked_independently(observed):
         lambda report, r, o: o["panel"].update(completed_calls=4),
         lambda report, r, o: o["panel"].update(completed_calls=5),
         lambda report, r, o: o["panel"].update(mode="https://example.invalid"),
+        lambda report, r, o: r["expected"].update(answers=0),
         lambda report, r, o: (o.update(answers=0), r["expected"].update(answers=0)),
         lambda report, r, o: report["drills"][1].pop("observed_with_switch"),
         lambda report, r, o: report["drills"][3]["observed"].update(shadow_records=1),
@@ -181,6 +182,19 @@ def test_hostile_settings_cannot_change_the_record_or_enable_a_provider(tmp_path
     assert result.returncode == 0 and json.loads(result.stdout) == observed
     assert packet.dump(json.loads(result.stdout)) == SAMPLE.read_bytes()
     assert b"Traceback" not in result.stdout
+    # Remove the override in memory. The effective-mode check must refuse before the first route request.
+    program = CHILD.replace('    runpy.run_path(script, run_name="__main__")', """
+    __file__ = script
+    lines = Path(script).read_text(encoding="utf-8").splitlines()
+    selected = [line for line in lines if 'patch.object(service, "claude_settings"' not in line]
+    assert len(selected) == len(lines) - 1
+    start = selected.index('if __name__ == "__main__":  # CLI')
+    selected.insert(start, 'def _send(*args, **kwargs): raise SystemExit(71)')
+    exec(compile(chr(10).join(selected), script, "exec"), globals())
+""")
+    refused = _process(tmp_path, "--run", program=program, hostile=True)
+    assert refused.returncode == 2 and b"Offline drills require tutor mode off." in refused.stderr
+    assert b'"state": "as_expected"' not in refused.stdout
 
 
 def test_offline_command_has_no_process_import_or_target_option():
@@ -255,6 +269,9 @@ def controls(work, **options):
         lambda b: b["citations"][0].update(excerpt="invented"),
         lambda b: b["citations"][0].update(content_hash="0"*64),
         lambda b: b["citations"][0].update(source_title="other title"),
+        lambda b: b["citations"][0].update(section_title="invented section"),
+        lambda b: b["claims"][0].update(text="invented claim"),
+        lambda b: b.update(retrieval_mode="invented mode"),
         lambda b: b.update(provider="anthropic"),
         lambda b: b.update(grounded=True),
         lambda b: b.update(turn_id="shadow-" + "f"*32),
@@ -262,12 +279,131 @@ def controls(work, **options):
         corrupt_body("provider_outage", path, 0, edit)
     corrupt_body("provider_outage", path, 0, lambda b: b.update(decision_reason="different"), invalid=False)
     corrupt_body("provider_outage", path, 1, lambda b: b.update(citations=[citation]))
-    corrupt_body("provider_outage", "/search", 0, lambda b: b[0].update(excerpt="invented"))
+    corrupt_body("provider_outage", path, 1, lambda b: b.update(claims=first["claims"]))
+    corrupt_body("provider_outage", "/qa/ask", 0, lambda b: b.update(claims=first["claims"]))
+    for key in ("excerpt", "title", "source_title"):
+        corrupt_body("provider_outage", "/search", 0, lambda b: b[0].update({key: "invented"}))
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(extra=1))
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(detail=citation["excerpt"]))
     for status, raw in ((429, b"{}"), (200, b"broken"), (403, b"{}"), (200, b"null")):
         assert tool._body_counts([("q", path, status, raw)])["unverified_deliveries"] == 1
     assert tool._body_counts([])["unverified_deliveries"] is None
+
+
+    # The independent observations must detect damaged rows even if every HTTP response looks normal.
+    # Alter only what the ORM loaded in this guarded child. Never update the append-only table.
+    def recheck_row(kind):
+        def damage(row, context):
+            if kind == "chain":
+                row.prev_hash = "f"*64
+            elif row.delivery == "shadow":
+                row.entry += " "
+        def measure(batch, control, start):
+            tool.event.listen(tool.ResponseLedgerRecord, "load", damage)
+            try:
+                return tool._measure(batch, control, start)
+            finally:
+                tool.event.remove(tool.ResponseLedgerRecord, "load", damage)
+        with patch.dict(scope, _measure=measure):
+            return tool._exercise("provider_outage", queries, base).observation
+    chain = recheck_row("chain")
+    assert chain["chain_verified"] is False and chain["persistence_matches"]
+    failed(result("provider_outage", chain))
+    altered = recheck_row("entry")
+    assert altered["persistence_matches"] is False
+    failed(result("provider_outage", altered))
+
+    def twice(batch, control, start):
+        batch.requests.append(batch.requests[0])
+        return tool._measure(batch, control, start)
+    with patch.dict(scope, _measure=twice):
+        duplicated = tool._exercise("provider_outage", queries, base).observation
+        assert duplicated["request_events_match"] is False
+        failed(result("provider_outage", duplicated))
+    q, route, status, raw = next(r for r in base.responses if r[:2] == (tool.QUESTIONS[0], path))
+    wrong = tool._body_counts([(tool.QUESTIONS[1], route, status, raw)])
+    assert wrong["questions_match"] is False and wrong["unverified_deliveries"] == 0
+
+    # Reuse measured batches to change just one step in the actual rehearsal, including its last control.
+    def replay(change):
+        import contextlib
+        import io
+        seen = []
+        def once(name, questions, control=None, *, switched=False):
+            key = "switched" if switched else name
+            if key == "control" and seen:
+                key = "last"
+            seen.append(key)
+            return change(key) if key == change.step else batches["control" if key == "last" else key]
+        with patch.dict(scope, _start=lambda: None, _exercise=once):
+            record = tool.rehearse()
+        assert change.step in seen
+        failed(record)
+        # Verify the actual CLI status and printed record, not just the internal result pair.
+        with patch.dict(scope, rehearse=lambda: record), patch.object(pkt, "finish", original_finish):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                assert tool.main(["--write"]) == 3
+            assert json.loads(output.getvalue()) == record
+            assert not target.exists()
+        return record
+
+    def different_last(_):
+        return batches["provider_outage"]
+    different_last.step = "last"
+    assert replay(different_last)["control"]["repeated"] is False
+
+    def inert_switch(_):
+        # The route stop would hide a healthy store. Probe the injection independently.
+        with patch.dict(scope, _broken=tool.store.get_course_store().evaluate):
+            return tool._exercise("retrieval_failure", queries, base, switched=True)
+    inert_switch.step = "switched"
+    replay(inert_switch)
+
+    def without_panel(_):
+        def absent(batch):
+            for entry in batch.attempted:
+                if entry.decision == "answer":
+                    object.__setattr__(entry.verification, "v2", None)
+            return tool._panel(batch)
+        with patch.dict(scope, _panel=absent):
+            return tool._exercise("provider_outage", queries, base)
+    without_panel.step = "provider_outage"
+    unavailable = replay(without_panel)
+    assert unavailable["drills"][0]["state"] == "failed"
+    assert unavailable["drills"][0]["observed"] == {
+        "measurement": "failed", "bodies_checked": 0, "unverified_deliveries": None}
+    tool.validate(unavailable)
+    for edit in ({"unverified_deliveries": 0}, {"extra": True}, {"measurement": "unexpected"}):
+        import copy
+        forged = copy.deepcopy(unavailable)
+        forged["drills"][0]["observed"].update(edit)
+        try:
+            tool.validate(forged)
+        except pkt.Unreadable:
+            continue
+        raise AssertionError("malformed failure observation accepted")
+
+    def interrupted(_):
+        raise RuntimeError("PRIVATE-MEASUREMENT-MARKER")
+    interrupted.step = "control"
+    assert "PRIVATE-MEASUREMENT-MARKER" not in json.dumps(replay(interrupted))
+    with patch.dict(scope, _breach=lambda *args: interrupted(None)):
+        missing = tool._observe_breach(batches["retrieval_failure"], base)
+        assert missing["measurement"] == "failed" and missing["unverified_deliveries"] is None
+        failed(result("sli_breach", missing))
+
+    # A long host pause during a fake response cannot change the gateway decision.
+    import time
+    real_verify = tool.FakeAdapter.verify
+    slept = []
+    def paused(*args, **kw):
+        if not slept:
+            slept.append(True)
+            time.sleep(0.70)
+        return real_verify(*args, **kw)
+    with patch.object(tool.FakeAdapter, "verify", paused):
+        assert tool._exercise("control", queries, base).observation == base.observation
+    assert slept
 
     # Remove fault injection, then leave only one member or one insert healthy.
     def healthy(registry, name):
@@ -358,6 +494,7 @@ def controls(work, **options):
     print("controls checked")
     return 0
 
+original_finish = pkt.finish
 pkt.finish = controls
 '''
 
@@ -366,3 +503,75 @@ def test_real_child_refuses_corrupt_bodies_missing_faults_and_overwrites(tmp_pat
     program = CHILD.replace("try:\n    runpy", PLANT + "\ntry:\n    runpy")
     result = _process(tmp_path, "--run", program=program)
     assert result.returncode == 0 and result.stdout.strip() == b"controls checked"
+
+
+def test_a_file_database_has_a_fixed_refusal_without_its_name(tmp_path):
+    program = CHILD.replace('sys.argv = [script, *sys.argv[3:]]', '''
+import os
+os.environ["DATABASE_URL"] = "sqlite:///" + (Path.cwd() / "never-create.sqlite").as_posix()
+sys.argv = [script, *sys.argv[3:]]
+''')
+    result = _process(tmp_path, "--run", program=program)
+    assert result.returncode == 2 and not (tmp_path / "never-create.sqlite").exists()
+    assert b"Offline drills require in-memory SQLite." in result.stderr
+    assert b"never-create" not in result.stderr + result.stdout
+
+
+@pytest.mark.parametrize("failure", ["short", "write", "close", "replaced"])
+def test_partial_sample_is_removed_without_touching_another_file(tmp_path, monkeypatch, failure):
+    target = tmp_path / "sample.json"
+    original = Path.open
+
+    class Interrupted:
+        def __init__(self, file):
+            self.file = file
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.file.close()
+            if failure == "replaced":
+                target.rename(tmp_path / "interrupted")
+                target.write_bytes(b"another writer")
+            if failure in {"close", "replaced"}:
+                raise OSError("close failed")
+
+        def fileno(self):
+            return self.file.fileno()
+
+        def write(self, data):
+            if failure in {"close", "replaced"}:
+                return self.file.write(data)
+            self.file.write(data[:2])
+            if failure == "short":
+                return 2
+            raise OSError("write failed")
+
+    def interrupt(path, mode="r", *args, **kwargs):
+        file = original(path, mode, *args, **kwargs)
+        return Interrupted(file) if path == target and mode == "xb" else file
+
+    monkeypatch.setattr(Path, "open", interrupt)
+    with pytest.raises(OSError):
+        packet.write_file(target, b"abcde")
+    if failure == "replaced":
+        assert target.read_bytes() == b"another writer"
+    else:
+        assert not target.exists()
+        target.write_bytes(b"another writer")
+    with pytest.raises(packet.Refused):
+        packet.write_file(target, b"new")
+    assert target.read_bytes() == b"another writer"
+
+
+def test_drift_and_write_collision_explain_the_refusal_without_paths(tmp_path, observed, monkeypatch, capsys):
+    from scripts import rollout_drill as drill
+
+    path = tmp_path / "sample.json"
+    path.write_bytes(b"drift")
+    monkeypatch.setattr(drill, "SAMPLE", path)
+    for action, reason in (("check", "The drill sample differs."), ("write", "The drill sample already exists.")):
+        assert drill._result(observed, action) == (1, observed)
+        assert capsys.readouterr().err == reason + "\n"
+    assert path.read_bytes() == b"drift"

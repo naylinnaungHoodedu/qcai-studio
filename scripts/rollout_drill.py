@@ -37,6 +37,7 @@ from app.core.config_package import get_config_package
 from app.core.corpus_governance import get_corpus_registry
 from app.core.structured_logging import FIELDS
 from app.db_models import QAInteraction, ResponseLedgerRecord
+from app.gateway import claude_tutor
 from app.gateway.adapters import FakeAdapter
 from app.gateway.budget import DailyBudget
 from app.gateway.controls import clear_shared_controls
@@ -45,7 +46,7 @@ from app.gateway.registry import registry_for
 from app.main import _initialize_database, app
 from app.schemas import Citation
 from app.services import ledger, store
-from app.services.contained_answers import ABSTENTION, contain_answer
+from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, contain_answer
 from app.services.rollout.triggers import compare_slos
 from app.services.tutor_pipeline import pipeline as shadow_pipeline
 from app.services.tutor_pipeline.pipeline import TwoPassPipeline
@@ -92,11 +93,15 @@ def _metadata():
     }
 
 
-def _span_ok(citation):
+def _span_ok(citation, *, search=False):
     span_id = citation["span_id"]
     digest = citation["content_hash"]
-    return bool(span_id and digest and quotation_problem(
-        citation["excerpt"], [span_id], {span_id: digest}, store.get_span_resolver(), get_config_package()) is None)
+    span = store.get_course_store().span_registry.get(span_id)
+    if (not span or not digest or citation["source_title"] != span.source_title
+            or citation["title" if search else "section_title"] != span.section_title):
+        return False
+    return quotation_problem(citation["excerpt"], [span_id], {span_id: digest},
+                             store.get_span_resolver(), get_config_package()) is None
 
 
 def _verified(path, status, body):
@@ -105,18 +110,28 @@ def _verified(path, status, body):
     if status != 200 or "shadow-" in json.dumps(body):
         return False
     if path == "/search":
-        return isinstance(body, list) and all(_span_ok(item) for item in body)
+        return isinstance(body, list) and all(_span_ok(item, search=True) for item in body)
+    # This experiment uses only the lexical engine and extractive generator. No remote fallback is enabled.
+    if body["retrieval_mode"] != f"lexical-{EXTRACTIVE_MODE}":
+        return False
+    # Direct QA has no claims field. Both chat responses require one.
+    if path == "/qa/ask":
+        if "claims" in body:
+            return False
+    elif "claims" not in body:
+        return False
     if body.get("provider", "none") != "none" or body.get("grounded", False) is not False:
         return False
     citations = body["citations"]
     if not isinstance(citations, list) or not all(_span_ok(item) for item in citations):
         return False
     if body["decision"] == "abstain":
-        return not citations and body["answer"] == ABSTENTION
+        return not citations and body.get("claims", []) == [] and body["answer"] == ABSTENTION
     settings = get_settings()
     expected = contain_answer([Citation.model_validate(c) for c in citations],
                               get_corpus_registry(settings), settings=settings)
     return (body["decision"] == expected.decision == "answer" and body["answer"] == expected.answer
+            and (path == "/qa/ask" or _same(body["claims"], [c.model_dump(mode="json") for c in expected.claims]))
             and len(expected.citations) == len(citations)
             and all(c["excerpt"] == e.excerpt for c, e in zip(citations, expected.citations)))
 
@@ -277,7 +292,8 @@ def _inject(fault, switched, batch):
     registry = registry_for(get_config_package(), settings)
     adapters = _adapters(registry, fault)
     clear_shared_controls()
-    gateway = ModelGateway(budget=DailyBudget(100000), adapters=adapters, secret_store={})
+    # A delayed host must not turn a deterministic fake adapter result into a gateway timeout.
+    gateway = ModelGateway(budget=DailyBudget(100000), adapters=adapters, secret_store={}, clock=lambda: 0.0)
     pipeline = TwoPassPipeline(service.retrieval_engine, settings, gateway=gateway,
                                adapter_registry=registry, cache=ProcessEvidentialCache())
     run = pipeline.run
@@ -306,6 +322,10 @@ def _inject(fault, switched, batch):
         stack.enter_context(patch.object(service, "claude_settings", ClaudeTutorSettings(_env_file=None, mode="off")))
         stack.enter_context(patch.object(service, "claude_client_factory", _no_provider))
         stack.enter_context(patch.object(service, "claude_secrets", {}))
+        if (service.claude_settings is None or service.claude_settings.mode != "off"
+                or claude_tutor.mode_enabled(service.claude_settings)):
+            print("Offline drills require tutor mode off.", file=sys.stderr)
+            raise SystemExit(2)
         stack.enter_context(_capture(batch))
         if fault == "retrieval_failure":
             stack.enter_context(patch.object(store.get_course_store(), "evaluate", _broken))
@@ -332,6 +352,14 @@ def _exercise(fault, queries, control=None, *, switched=False):
     with db.SessionLocal() as session:
         start = _positions(session)
     with _inject(fault, switched, batch) as adapters:
+        if fault == "retrieval_failure" and switched:
+            # The protected routes must skip evaluate. Independently prove the fault is still armed.
+            try:
+                store.get_course_store().evaluate(queries[QUESTIONS[0]], lesson_slug=None, top_k=1)
+            except OperationalError:
+                pass
+            else:
+                raise RuntimeError("missing retrieval fault")
         for name in QUESTIONS:
             for path in ROUTES:
                 identity = uuid4()
@@ -393,6 +421,7 @@ def _inputs():
 def _start():
     if (__name__ != "__main__" or db.engine.url.get_backend_name() != "sqlite"
             or db.engine.url.database != ":memory:"):
+        print("Offline drills require in-memory SQLite.", file=sys.stderr)
         raise SystemExit(2)
     settings = get_settings()
     if (settings.environment, settings.two_pass_tutor, settings.model_gateway,
@@ -473,7 +502,14 @@ def _check_counts(data):
         packet.need(bad is None, "empty observation")
 
 
+# A failed measurement has no trustworthy count. Preserve the other observations and never serialize
+# the exception, the partially measured data, or a claim that there were zero unverified responses.
+UNMEASURED = {"measurement": "failed", "bodies_checked": 0, "unverified_deliveries": None}
+
+
 def _check_http(data, *, control=False):
+    if _same(data, UNMEASURED | ({"repeated": False} if control else {})):
+        return
     fields = _expected()["control"]
     if not control:
         del fields["repeated"]
@@ -501,6 +537,8 @@ def _check_http(data, *, control=False):
 
 
 def _check_sli(data):
+    if _same(data, UNMEASURED):
+        return
     fields = _expected()["sli_breach"]
     packet.keys(data, fields, "sli")
     _check_counts(data)
@@ -549,22 +587,41 @@ def validate(record):
     packet.need(record["state"] == _state(good), "overall verdict")
 
 
+def _observe(*args, **kwargs):
+    try:
+        batch = _exercise(*args, **kwargs)
+        _check_http(batch.observation)
+        return batch
+    except Exception:  # noqa: BLE001 - a failed measurement cannot count as an input error
+        return Batch(observation=UNMEASURED.copy())
+
+
+def _observe_breach(errors, first):
+    if UNMEASURED in (errors.observation, first.observation):
+        return UNMEASURED.copy()
+    try:
+        seen = _breach(errors, first)
+        _check_sli(seen)
+        return seen
+    except Exception:  # noqa: BLE001 - no text from an invalid comparison is evidence
+        return UNMEASURED.copy()
+
+
 def rehearse():
     _start()
     queries = _inputs()
-    first = _exercise("control", queries)
-    faults = {}
-    for name in FAULTS:
-        if name == "sli_breach":
-            faults[name] = _breach(errors, first)
-            continue
-        case = _exercise(name, queries, first)
-        faults[name] = case.observation
-        if name == "retrieval_failure":
-            errors = case
-            switched = _exercise(name, queries, first, switched=True)
-    last = _exercise("control", queries, first)
-    return _assemble(first.observation, faults, switched.observation, _same(last.observation, first.observation))
+    first = _observe("control", queries)
+    outage = _observe("provider_outage", queries, first)
+    errors = _observe("retrieval_failure", queries, first)
+    switched = _observe("retrieval_failure", queries, first, switched=True)
+    loss = _observe("v2_panel_loss", queries, first)
+    failed = _observe("ledger_write_failure", queries, first)
+    faults = {"provider_outage": outage.observation, "retrieval_failure": errors.observation,
+              "v2_panel_loss": loss.observation, "ledger_write_failure": failed.observation,
+              "sli_breach": _observe_breach(errors, first)}
+    last = _observe("control", queries, first)
+    repeated = first.observation != UNMEASURED and _same(last.observation, first.observation)
+    return _assemble(first.observation, faults, switched.observation, repeated)
 
 
 def _result(record, action):
@@ -578,6 +635,7 @@ def _result(record, action):
         elif action == "write":
             packet.write_file(SAMPLE, packet.dump(record))
     except packet.Refused:
+        print("The drill sample differs." if action == "check" else "The drill sample already exists.", file=sys.stderr)
         return 1, record
     return 0, record
 
