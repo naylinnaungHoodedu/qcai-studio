@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SPEC = ROOT / "docs/architecture/phase12-implementation-spec.md"
 STRATEGY = ROOT / "docs/testing/test-strategy.md"
 STRATEGY_HEADING = "## Phase 12 acceptance map (plan Phase 12 J and K)"
-MAP_HEADER = "| Item | Mechanism | Required observation | Mutation to detect | Deferred evidence |"
+MAP_HEADER = "| Item | Mechanism | Required observation | Mutation to detect | Deferred evidence | Regression tests |"
 PLAN_ITEMS = (
     "AC-12-1", "AC-12-2", "AC-12-3", "AC-12-4", "AC-12-5", "AC-12-6",
     "J-shadow", "J-soak", "J-smoke", "J-drills", "G", "H", "I", "L", "D5",
@@ -84,19 +84,126 @@ def test_phase12_entry_sli_inventory_matches_the_shipped_operations_contract():
     assert len({r[0] for r in actual}) == len(actual)
 
 
+# Require a specific regression per obligation even if both documents lose the same row or swap links.
+PRIMARY_REGRESSION = {
+    "AC-12-1": "test_phase12_shadow_sweep.py::test_ac_12_1_every_shadow_mode_and_stage_combination_delivers_no_shadow_output",
+    "AC-12-2": "test_phase12_rollback_plan.py::test_ac_12_2_an_injected_sli_breach_yields_a_rollback_to_the_incumbent_and_a_record_naming_both_digests",
+    "AC-12-3": "test_phase12_settings.py::test_ac_12_3_protective_values_survive_settings_resolution_in_every_environment",
+    "AC-12-4": "test_phase12_recommission_check.py::test_ac_12_4_a_simulated_model_version_change_blocks_promotion_of_every_stage_until_the_recommission_passes",
+    "AC-12-5": "test_phase12_x6_audit.py::test_ac_12_5_the_quarterly_report_covers_every_x6_drawn_delivery_in_the_quarter",
+    "AC-12-6": "test_phase12_corpus_refresh.py::test_ac_12_6_a_replaced_or_discarded_binding_is_found",
+    "J-shadow": "test_phase12_shadow_sweep.py::test_plan_j_shadow_stage_records_exist_and_no_learner_body_changes",
+    "J-soak": "test_phase12_canary_soak.py::test_phase12_soak_boundaries_use_both_minima_and_the_seven_day_deadline",
+    "J-smoke": "test_phase12_post_release_smoke.py::test_plan_j_post_release_smoke_out_of_scope_queries_abstain",
+    "J-drills": "test_phase12_rollout_drill.py::test_every_field_and_outcome_is_checked_independently",
+    "G": "test_phase12_schema_window.py::test_phase12_a_contraction_or_unclassified_statement_anywhere_in_the_window_refuses_canary",
+    "H": "test_phase12_cohort.py::test_phase12_only_the_enabled_development_opt_in_fixture_is_eligible",
+    "I": "test_phase12_canary_metrics.py::test_plan_i_the_guard_compares_both_revisions_on_the_package_catalogue",
+    "L": "test_phase12_rollback_freeze.py::test_plan_l_two_consecutive_canary_rollbacks_freeze_new_canaries_until_cleared",
+    "D5": "test_phase12_recommission_check.py::test_plan_d5_recommission_check_names_every_section_15_row_and_reruns_the_repository_rows",
+}
+
+
+def _check_regressions(rows):
+    assert tuple(PRIMARY_REGRESSION) == PLAN_ITEMS
+    required_paths = {
+        "AC-12-3": (
+            "test_phase12_retrieval.py::test_ac_12_3_the_contained_answer_routes_abstain_with_no_spans",
+            "test_phase12_retrieval.py::test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor",
+            "test_phase12_kill_switches.py::test_ac_12_3_each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment",
+        ),
+        "AC-12-2": (
+            "test_phase12_rollback_decision.py::test_api_paid_modes_and_manifest_are_independent_refusals",
+        ),
+        "J-shadow": (
+            "test_phase12_shadow_sweep.py::test_ac_12_1_every_shadow_mode_and_stage_combination_delivers_no_shadow_output",
+        ),
+        "J-smoke": (
+            "test_phase12_post_release_smoke.py::test_phase12_smoke_exit_code_follows_the_counts",
+        ),
+        "H": (
+            "test_phase12_research_boundary.py::test_root_build_context_omits_research_and_keeps_the_runtime_inputs",
+            "test_phase12_recommission_check.py::test_evidence_paths_are_refused_by_part_before_any_read",
+        ),
+        "L": (
+            "test_phase12_rollback_freeze.py::test_freeze_is_per_service_and_latched_until_a_clearance",
+            "test_phase12_admission.py::test_a_freeze_is_per_service_and_only_blocks_canary_or_production",
+        ),
+        "D5": (
+            "test_phase12_recommission_gate.py::test_reproducible_steps_must_match_candidate_and_green_files",
+        ),
+    }
+    declared = {}
+    for item, *_, cell in rows:
+        ids = cell.split("<br>")
+        assert len(ids) == len(set(ids)), item
+        assert f"`apps/api/tests/{PRIMARY_REGRESSION[item]}`" in ids, item
+        for required in required_paths.get(item, ()):
+            assert f"`apps/api/tests/{required}`" in ids, item
+        for node_id in ids:
+            match = re.fullmatch(r"`apps/api/tests/(test_phase12_\w+\.py)::(test_\w+)`", node_id)
+            assert match, node_id
+            file, name = match.groups()
+            if file not in declared:
+                path = Path(__file__).with_name(file)
+                assert path.is_file(), file
+                declared[file] = [node.name for node in ast.parse(path.read_bytes()).body
+                                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            assert declared[file].count(name) == 1, node_id
+
+
+@pytest.mark.parametrize("damage", ["swap", "duplicate", "invented", "missing"])
+def test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references(damage):
+    rows = _table(SPEC.read_text(encoding="utf-8"), MAP_HEADER)
+    _check_regressions(rows)
+    if damage == "swap":
+        rows[0][-1], rows[1][-1] = rows[1][-1], rows[0][-1]
+    elif damage == "duplicate":
+        rows[0][-1] += "<br>" + rows[0][-1].split("<br>")[0]
+    elif damage == "invented":
+        rows[0][-1] += "<br>`apps/api/tests/test_phase12_docs.py::test_nonexistent_guard`"
+    else:
+        rows[-1][-1] = ""
+    with pytest.raises(AssertionError):
+        _check_regressions(rows)
+
+
+@pytest.mark.parametrize("omission", [
+    "settings-only", "the_contained_answer_routes_abstain_with_no_spans",
+    "the_retrieval_switch_stops_the_claude_tutor",
+    "each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment",
+])
+def test_phase12_ac_12_3_map_requires_behavior_on_each_delivery_path(omission):
+    rows = _table(SPEC.read_text(encoding="utf-8"), MAP_HEADER)
+    _check_regressions(rows)
+    row = next(row for row in rows if row[0] == "AC-12-3")
+    original = row[-1].split("<br>")
+    if omission == "settings-only":
+        retained = [node for node in original if "test_phase12_settings.py::" in node]
+    else:
+        retained = [node for node in original if not node.endswith(f"::test_ac_12_3_{omission}`")]
+        assert len(retained) == len(original) - 1
+    assert retained and len(retained) < len(original)
+    row[-1] = "<br>".join(retained)
+    with pytest.raises(AssertionError, match="AC-12-3"):
+        _check_regressions(rows)
+
+
 def test_phase12_acceptance_map_matches_strategy_and_identifies_deferred_evidence():
     spec = SPEC.read_text(encoding="utf-8")
     strategy = STRATEGY.read_text(encoding="utf-8")
     assert strategy.count(STRATEGY_HEADING) == 1
     phase = strategy.split(STRATEGY_HEADING, 1)[1].split("\n## ", 1)[0]
-    obligations = _table(spec, MAP_HEADER)
+    section = spec.split("### 13.1 Acceptance and plan-item map\n", 1)[1].split("\n### ", 1)[0]
+    obligations = _table(section, MAP_HEADER)
     assert obligations == _table(phase, MAP_HEADER)
     assert tuple(row[0] for row in obligations) == PLAN_ITEMS
     assert phase.count("**Exit gate.**") == 1
     gate = phase.split("**Exit gate.**", 1)[1].splitlines()[0]
     assert "DI-400" in gate and "`phase12_exit_passed` false" in gate
     deferred = {row[0] for row in _table(spec, "| # | Item | Who | State |")}
-    for item, _, observation, mutation, evidence in obligations:
+    _check_regressions(obligations)
+    for item, _, observation, mutation, evidence, _ in obligations:
         refs = set(re.findall(r"DI-\d+", evidence))
         assert refs and refs <= deferred, item
         assert observation != mutation, item
@@ -684,6 +791,49 @@ def test_slice_12_2_pins_the_version_4_writer_and_split_history():
         assert paragraphs[0] == REFUSAL_PARAGRAPHS[name], f"{name}: the refusal-record paragraph differs from its pin"
 
 
+def test_phase12_real_canary_and_contract_limits_are_explicit():
+    from app.core.config import V3_QUEUE_DEFAULT_ELSEWHERE
+
+    spec = SPEC.read_text(encoding="utf-8")
+    items = {row[0]: row for row in _table(spec, "| # | Item | Who | State |")}
+    policy = {r[0]: r[3] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
+    for ref in ("DI-400", "DI-414"):
+        assert "DI-431" in items[ref][1]
+    for ref in ("DI-400", "DI-406"):
+        assert all(word in items[ref][1] for word in ("AC-12-5", "claude-grounded-v1", "DI-190"))
+    assert V3_QUEUE_DEFAULT_ELSEWHERE == "off"
+    assert items["DI-431"][3] == items["DI-432"][3] == "Open"
+    for term in ("v3-queue-age", "audit-coverage", "v3.status", "v3.scan", "serving revision",
+                 "empty queue", "V3_QUEUE", "W12-20"):
+        assert term in items["DI-431"][1], term
+    assert re.search(r"\bDI-41\b", items["DI-432"][1]) and "promoted" in items["DI-432"][1]
+    database = spec.split("## 8. Database", 1)[1].split("## 9.", 1)[0]
+    for section in (policy["PD-264"], database):
+        assert all(term in section for term in ("DI-432", "contraction", "backup", "DI-415"))
+    settings = spec.split("## 6. Settings", 1)[1].split("## 7.", 1)[0]
+    for section in (policy["PD-250"], settings):
+        assert "--cohort-setting" in section and "ROLLOUT_*" in section
+
+
+def test_phase12_runbook_keeps_operational_prerequisites_before_their_steps():
+    runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    transition = runbook.split("### Configuration package transition", 1)[1].split("\n### ", 1)[0]
+    assert all(term in transition for term in ("No traffic", "bm25f-v1", "DI-24", "p1-floor", "P2-12-D-65"))
+    approval = "A production read needs its own approval and a database role that can only read."
+    assert approval in runbook.split("**Export the X6 audit snapshot of a quarter", 1)[1].split("\n\n", 1)[0]
+    assert approval in runbook.split("2. Export the snapshot.", 1)[1].split("\n\n", 1)[0]
+    schema = runbook.split("| 7 | `schema_window` |", 1)[1].splitlines()[0]
+    assert all(term in schema for term in ("backup", "before the migration job", "DI-415"))
+    reports = runbook.split("#### Prepare the additional reports", 1)[1].split("\n#### ", 1)[0]
+    assert all(term in reports for term in ("environment", "both sides", "no deliveries"))
+    before = runbook.split("#### Verify the proposed action", 1)[1].split("10/90", 1)[0]
+    assert all(term in before for term in ("DI-431", "V3_QUEUE", "v3-queue-age", "audit-coverage"))
+    decision = runbook.split("#### Interpret the decision and preserve evidence", 1)[1].split("\n### ", 1)[0]
+    assert all(term in decision for term in ("observation interval or sample requirement unmet", "answer_requests",
+                                              "traffic intervals", "request lines"))
+    assert "--from-package 11 --to-package 12" in runbook
+
+
 def test_stage_runbook_states_operator_boundaries():
     from test_phase12_stage_records import test_replay_real_committed_directory_and_synthetic_promotions as replay
 
@@ -787,7 +937,10 @@ def test_slice_12_1_records_recheck_totals_and_merge_procedure():
     assert "Run the per-declaration baseline helper for the Phase 12 additions and changes" in trace
     assert "After slice 12-1 merges" in trace and "keep the integration base fixed" in trace
     assert f"keep the integration base fixed at `{INTEGRATION_BASE[:7]}`" in trace
-    assert f"The current integration base is `main` at `{INTEGRATION_BASE}`" in text
+    assert f"The inherited test comparison stays pinned to `{INTEGRATION_BASE}`" in trace
+    opening = text.split("## 0.", 1)[0]
+    assert "343c486ff0587075c4eea0e0f3a15ff96025428b" in opening and "DI-400" in opening
+    assert INTEGRATION_BASE not in opening
     assert "both trace tables" in trace and "JSON null" in trace
     assert "A PR that removes an inherited module traces it with one row whose declaration is `*`" in trace
     assert "the comparison refuses an obsolete, duplicated, unknown or misordered row" in trace
