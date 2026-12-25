@@ -1513,7 +1513,7 @@ test("each Lighthouse navigation starts from a file of the audited site, not fro
   assert.match(flow, /flags: \{ logLevel: "error", blankPage: labStartPage\(url\) \},/);
   assert.equal(audit.match(/await lighthouse\(/g)?.length, 2);
   assert.equal(flow.match(/startFlow\(/g)?.length, 1);
-  // The file exists on the site, and it gets the opener policy like every page (without it the change would come late).
+  // The file exists on the site, and the site's opener policy covers it as well.
   assert.match(readFileSync(join(FRONTEND, "src/app/robots.ts"), "utf-8"), /export default function robots\(\)/);
   assert.match(readFileSync(join(FRONTEND, "next.config.ts"), "utf-8"), /key: "Cross-Origin-Opener-Policy", value: "same-origin"/);
 });

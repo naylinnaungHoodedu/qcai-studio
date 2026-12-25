@@ -6750,7 +6750,7 @@
       "the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)": "6742ee0d50ec382745b51cb79a15f624f078152223ff91ca3b91f5cb5ab7cd51",
       "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": "4573b8a40ecf29895c56fae10e65e331e71091ef08271d0548778e24519eb688",
-      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": "f5f51694e0dc897696824ffb033f132ef58c58642c7ced5388b6afcdcf67f246"
+      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": "6fa9d282ccdde5a7ad71b287cd7adfb84121e3b078891aa50c90d7282cd4905e"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
