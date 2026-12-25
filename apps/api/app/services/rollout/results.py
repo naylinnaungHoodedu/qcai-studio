@@ -311,20 +311,24 @@ API_SPLIT = {"not_measured": "api_split"}
 @_report("smoke", "service environment stage candidate api_commit config_package_sha256 question_set_sha256 "
          "tutor_mode tutor_scope started_utc finished_utc out_of_scope in_scope")
 def read_smoke(result, data, *, now, service, environment, stage, candidate, api_commit, package_sha,
-               question_set, tutor_mode, opened, since, export_end, api_recorded=None):
+               question_set, tutor_mode, opened, since, export_end, api_recorded=None, question_set_sha256=None):
     """The operator's inputs always bind the candidate. What is read about it later can be unknown (None).
 
     An unknown value blocks a pass but does not disprove a failure. A value that is known to differ refuses both.
     For the website, an API record that differs shows a move only if it is later than the smoke. Otherwise it can
     be out of date, so the present API release is unknown.
+    If the question set cannot be read, its pinned hash still binds the report. Only the counts of the questions
+    stay unchecked. Without the hash too, nothing binds the report to the questions.
     """
-    if question_set is None:
+    if question_set is not None:
+        question_set_sha256 = canonical_sha256(question_set)
+    elif question_set_sha256 is None:
         result.mark("missing", "question_set")
         return
     _scope(result, data, service, environment, candidate)
     _need(data["stage"] in STAGES, "stage")
     result.match(data["stage"] == stage, "stage")
-    unknown = []
+    unknown = [] if question_set is not None else ["question_set"]
 
     def observed(field, value):
         if value is None:
@@ -342,8 +346,8 @@ def read_smoke(result, data, *, now, service, environment, stage, candidate, api
     _need(out["cited"] <= out["asked"], "out_of_scope.cited")
     _need(not inside["generated"] or mode == "grounded", "tutor_mode")
     _text(data["question_set_sha256"], SHA256, "question_set_sha256")
-    result.match(data["question_set_sha256"] == canonical_sha256(question_set), "question_set_sha256")
-    for group in ("out_of_scope", "in_scope"):
+    result.match(data["question_set_sha256"] == question_set_sha256, "question_set_sha256")
+    for group in ("out_of_scope", "in_scope") if question_set is not None else ():
         _need(isinstance(question_set[group], list) and question_set[group], "question_set")
         result.match(data[group]["asked"] == len(question_set[group]), group + ".asked")
     split = data["api_commit"] == API_SPLIT

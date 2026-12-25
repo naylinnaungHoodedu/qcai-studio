@@ -242,7 +242,9 @@ def test_smoke_matches_stage_identity_scope_and_api():
 
 @pytest.mark.parametrize("service,gap,field", [
     (API, {"tutor_mode": None}, "tutor_mode"), (API, {"tutor_mode": "private-marker"}, "tutor_mode"),
-    (API, {"package_sha": None}, "config_package_sha256"), (WEB, {"api_commit": None}, "api_commit")])
+    (API, {"package_sha": None}, "config_package_sha256"), (WEB, {"api_commit": None}, "api_commit"),
+    *((service, dict(question_set=None, question_set_sha256=canonical_sha256(QUESTIONS)), "question_set")
+      for service in (API, WEB))])
 def test_an_unknown_live_value_keeps_a_failed_smoke_and_blocks_a_passed_one(service, gap, field):
     data = smoke(service)
     assert read_smoke(data, service, **gap).problem == f"refused: smoke: missing: {field}"
@@ -260,6 +262,31 @@ def test_an_unknown_live_value_keeps_a_failed_smoke_and_blocks_a_passed_one(serv
     for part in ("revision", "commit", "digest"):
         changed = dict(data, candidate=dict(data["candidate"], **{part: identity(sides(service)[1])[part]}))
         assert read_smoke(changed, service, **gap).problem == f"refused: smoke: other_candidate: candidate.{part}"
+
+
+@pytest.mark.parametrize("service", [API, WEB])
+def test_the_pinned_hash_binds_a_smoke_without_its_question_set(service):
+    pin = canonical_sha256(QUESTIONS)
+    gap = dict(question_set=None, question_set_sha256=pin)
+    data = smoke(service)
+    failed = json.loads(json.dumps(data))
+    failed["out_of_scope"]["cited"] = 1
+    # Without the set and without the pin nothing binds the report to the questions.
+    for report in (data, failed):
+        assert read_smoke(report, service, question_set=None).problem == "refused: smoke: missing: question_set"
+    # The set gives the number of questions. Its absence may not turn another number into a pass.
+    short = dict(data, in_scope=dict(data["in_scope"], asked=1, abstained=1))
+    assert read_smoke(short, service).state == "other_candidate"
+    assert read_smoke(short, service, **gap).problem == "refused: smoke: missing: question_set"
+    empty = dict(data, **{name: dict.fromkeys(data[name], 0) for name in ("out_of_scope", "in_scope")})
+    assert read_smoke(empty, service, **gap).problem == "refused: smoke: missing: question_set"
+    # The other checks still apply to a failure.
+    assert read_smoke(dict(failed, question_set_sha256="private-marker"), service, **gap).state == "malformed"
+    assert read_smoke(dict(failed, started_utc=utc(END)), service, **gap).state == "malformed"
+    assert read_smoke(failed, service, question_set=None, question_set_sha256="b"*64).problem == (
+        "refused: smoke: other_candidate: question_set_sha256")
+    # A set that can be read decides by its own hash.
+    assert read_smoke(data, service, question_set_sha256=pin).state == "passed"
 
 
 @pytest.mark.parametrize("service,known,field", [

@@ -159,7 +159,7 @@ def _assess(scope, manifest, packet):
     by_major = cache(_package)
     default = by_major(int(DEFAULT_PACKAGE_PATH.stem[1:])) if scope.service == "qcai-frontend" else None
     answer = decide(packet, scope, reports=rollout_guard, package_for_major=by_major, default_package=default,
-                    question_set=_question_set(), index=_index(),
+                    question_set=_question_set(), question_set_sha256=SMOKE_SHA256, index=_index(),
                     manifest=_manifest(manifest) if manifest is not None else None)
     plan = []
     warnings = list(answer.warnings)
@@ -397,7 +397,8 @@ def _admit(argv, now):
     files, manifest = (recommission_files(args.incumbent_manifest, default, _committed_golden())
                        if api else (None, None))
     answer = admission.admit(packet, scope, reports=rollout_guard, package_for_major=by_major,
-                             default_package=default, question_set=_question_set(), index=_index(),
+                             default_package=default, question_set=_question_set(),
+                             question_set_sha256=SMOKE_SHA256, index=_index(),
                              manifest=_rollback_observation(manifest) if api else None, files=files,
                              schema=_schema_evidence(args) if api else None, utc_day=args.utc_day,
                              scanners=ACCEPTED_SCANNERS)

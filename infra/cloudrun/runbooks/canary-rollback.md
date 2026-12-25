@@ -18,7 +18,7 @@ SEV-2 determines how to record the incident. **Act at once.** The digest route d
 1. Start no other stage. If another runbook sent you here, compare `versions.cloud_run_revision` on the relevant lines with the candidate revision and run `--decide` for the current stage. Keep reports outside the repository.
 2. For a failed smoke, run `--decide` for that same stage with the failed report. The smoke alone names no rollback target.
 3. Read `cause` and every entry in `causes`, `breached`, `problems` and `warnings`. If the candidate is at fault and the result holds, repeat `--decide` with `--operator-rollback`.
-4. A lost health or readiness response does not remove a failed smoke: the result is still rollback. The report is refused when a value is known to differ or the report cannot be read. Examples of a known difference are another tutor mode and, for the website, another or a split API release recorded after the smoke. If the report is refused, inspect `problems` and correct the evidence immediately if possible. If that cannot be done at once, repeat `--decide` with `--operator-rollback`. Preserve the failed report.
+4. A lost health or readiness response, or a committed question set that cannot be read, does not remove a failed smoke: the result is still rollback. The report is refused when a value is known to differ or the report cannot be read. Examples of a known difference are another tutor mode and, for the website, another or a split API release recorded after the smoke. If the report is refused, inspect `problems` and correct the evidence immediately if possible. If that cannot be done at once, repeat `--decide` with `--operator-rollback`. Preserve the failed report.
 
 | Cause | Action |
 |---|---|

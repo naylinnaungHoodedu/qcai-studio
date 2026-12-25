@@ -137,7 +137,7 @@ def _bound_api(tmp_path, *, same=False):
     return data, scope, manifest
 
 
-def _call_plan(monkeypatch, capsys, packet, scope, manifest, *, operator=False, extra=()):
+def _call_plan(monkeypatch, capsys, packet, scope, manifest, *, operator=False, extra=(), questions=None):
     import io
     import test_phase12_rollback_decision as d
     from scripts import rollout_plan
@@ -145,7 +145,7 @@ def _call_plan(monkeypatch, capsys, packet, scope, manifest, *, operator=False, 
     with monkeypatch.context() as local:
         local.setattr(rollout_plan, "_now", lambda: scope["now"])
         local.setattr(rollout_plan, "_index", lambda: d.INDEX)
-        local.setattr(rollout_plan, "_question_set", lambda: d.QUESTIONS)
+        local.setattr(rollout_plan, "_question_set", questions or (lambda: d.QUESTIONS))
         payload = packet if isinstance(packet, bytes) else json.dumps(packet).encode()
         local.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload), encoding="cp1252"))
         args = _plan_args(scope, manifest) + (["--operator-rollback"] if operator else [])
@@ -1003,6 +1003,32 @@ def test_a_failed_shadow_smoke_survives_an_unknown_package(tmp_path, monkeypatch
     packet["smoke"]["out_of_scope"]["cited"] = 1
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 3 and result["cause"] == "smoke_failed" and not result["plan"]
+
+
+@pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
+@pytest.mark.parametrize("fault", ["absent", "changed", "unreadable"])
+def test_a_failed_smoke_survives_an_unreadable_question_set(tmp_path, monkeypatch, capsys, service, fault):
+    from scripts import rollout_plan
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _split_case(tmp_path, service)
+    path = tmp_path / "questions.json"
+    if fault != "absent":
+        path.write_text('{"out_of_scope":[1],"in_scope":[1]}' if fault == "changed" else "{", encoding="utf-8")
+    monkeypatch.setattr(rollout_plan, "SMOKE_SET", path)
+    monkeypatch.setattr(rollout_plan, "SMOKE_SHA256", d.canonical_sha256(d.QUESTIONS))
+    gap = {"questions": rollout_plan._question_set}
+    missing = "refused: smoke: missing: question_set"
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest, **gap)
+    assert code == 1 and result["decision"] == "hold" and missing in result["problems"] and not result["plan"]
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    known = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert known[0] == 3 and known[1]["cause"] == "smoke_failed" and len(known[1]["plan"]) == 1
+    assert _call_plan(monkeypatch, capsys, packet, scope, manifest, **gap) == known
+    packet["smoke"]["question_set_sha256"] = "b"*64
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest, **gap)
+    assert code == 1 and "smoke_failed" not in result["causes"] and not result["plan"]
+    assert "refused: smoke: other_candidate: question_set_sha256" in result["problems"]
 
 
 def test_operator_after_passed_canary_writes_a_rollback_without_replacing_the_window(tmp_path, monkeypatch, capsys):

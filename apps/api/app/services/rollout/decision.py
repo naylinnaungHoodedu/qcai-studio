@@ -594,7 +594,7 @@ def _api_commit(history, environment):
     return None, None
 
 
-def _external(packet, ctx, export, answer, index, question_set):
+def _external(packet, ctx, export, answer, index, question_set, question_set_sha256):
     scope = ctx.scope
     ci = results.read_main_ci(packet.get("main_ci", MISSING), now=scope.now, repository=scope.repository,
                               commit=scope.candidate[1])
@@ -620,7 +620,8 @@ def _external(packet, ctx, export, answer, index, question_set):
     mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
     smoke = results.read_smoke(packet.get("smoke", MISSING), now=scope.now, service=scope.service,
                                environment=scope.environment, stage=scope.stage, candidate=scope.candidate,
-                               api_commit=api_commit, api_recorded=api_recorded, package_sha=ctx.package_hash, question_set=question_set,
+                               api_commit=api_commit, api_recorded=api_recorded, package_sha=ctx.package_hash,
+                               question_set=question_set, question_set_sha256=question_set_sha256,
                                tutor_mode=mode, opened=opened, since=scope.since, export_end=export.end)
     if smoke.state == "failed":
         answer.add("smoke_failed", evidence=("smoke_failed", "result"))
@@ -1048,7 +1049,8 @@ def _record_decision(ctx, answer, load):
                 return
 
 
-def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest):
+def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest,
+           question_set_sha256=None):
     """Combine independent conditions without allowing missing measurements to suppress a known stop."""
     ctx = context(packet, scope, package_for_major=package_for_major, default_package=default_package)
     answer = Assessment()
@@ -1079,7 +1081,7 @@ def decide(packet, scope, *, reports, package_for_major, default_package, questi
     if scope.stage == "production" and (ctx.full_at is None or ctx.canary_pass is None):
         answer.hold("refused: no committed promotion")
     export = _export(packet, ctx, reports, answer)
-    statement, smoke = _external(packet, ctx, export, answer, index, question_set)
+    statement, smoke = _external(packet, ctx, export, answer, index, question_set, question_set_sha256)
     try:
         _check_signals(packet, ctx, export, answer)
     except BAD_EVIDENCE:

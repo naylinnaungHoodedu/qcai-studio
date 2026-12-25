@@ -8332,7 +8332,16 @@
       "test_the_opening_tag_binds_all_twelve_commit_characters": "0c00f4c7c6064edb8dc58f7a5a088cb715c690eba57f886d54ef29241db521a5",
       "test_unreadable_native_evidence_holds_without_erasing_the_window_or_an_independent_stop": "0cdf1f47921a362a158e8f9d908b9f279c978fc08b7f90d0a891d9ec2b5a73dc",
       "test_worst_readable_requests_still_need_a_best_case_miss_to_rollback": "1444b72e1bbd56156a57b54f3cf6f00ceb0ed13231f267c53faf334ce2bb820e",
-      "test_an_unreadable_status_cannot_swallow_a_different_native_miss": "4969ae8ea85a6c1a9fffea2d6db860386698c476d1eaac2a848c510c816ea95b"
+      "test_an_unreadable_status_cannot_swallow_a_different_native_miss": "4969ae8ea85a6c1a9fffea2d6db860386698c476d1eaac2a848c510c816ea95b",
+      "test_an_unknown_live_value_keeps_a_failed_smoke_and_blocks_a_passed_one": "470f2a3a1c34e62338eb3e670c3cf4538d9931a04583cb31a1757d498d6af81f",
+      "test_the_pinned_hash_binds_a_smoke_without_its_question_set": "a9cc2c9b2f0c5743b8ba526ec01f40c91a42ee91a883e9377ce31fc461b108ac",
+      "test_a_known_live_difference_still_refuses_a_failed_smoke": "9def7fe5542441ef14bc1be0bcbebc005e737355728ff0e662f77d91c0e27b24",
+      "test_only_a_later_api_record_shows_that_the_api_moved": "3d8715dc2fa0f4908b3800023107e523db379aaadcc71fc7f934cd68e8267142",
+      "_api_record": "54db477a8c54ef022b10f48db1021c17518537e2e2ec0e19c3286aac7c8437f8",
+      "_api_release": "53a14729179b3975ebd2f5178fb11124dfef23c3f1e670aa5126bd931794a5bc",
+      "test_the_newest_api_record_of_the_environment_decides": "52e697f77a831d9fae7feb4e32bf2e5bb5ccfde8d2577adf8bf2d37258f84ab5",
+      "test_a_rolled_back_api_record_names_the_release_that_serves_again": "1cac58ecaa312f9cd5d586fbc039c8a7d4551ed01a425ed7f71c66373c59f4ab",
+      "test_api_release_takes_a_full_commit_from_either_response": "32a84a8d489e327d845347a1b3a4f19c938d59fe92034b9d2bbdc706f2ac5e44"
     },
     "test_phase12_rollback_plan.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
@@ -8346,7 +8355,7 @@
       "test_the_packet_limit_counts_wire_bytes_including_bom": "404f2303b440f42c94cda3fa191eb67d1d75371414a6d092afbf07a21c15439c",
       "_plan_args": "e15cf2acbcb28b2e80c59595be71b3ab62a2a87eef6ec54fb528c3699d60fccd",
       "_bound_api": "70541ef376a3a47b56bb82597433ceac2497f50822cc0ada9103721fcbe4617d",
-      "_call_plan": "875a3f1de7b5cf02ad4cc5104aea8d9010218917b16a1012394eb98c75330b3e",
+      "_call_plan": "0cd2d657daa7a9176acb5055b3df0bd49a721bc53544e6fccffba37c5e47603a",
       "_expected_command": "fb81f79f8f70f25b36667db88ce34c1bfabe1919215cc7d7485010a86d4a62a3",
       "test_a_printed_command_is_exactly_the_expected_arguments": "86a0eeba6003eeb18d1894c3297aab594cfa5040699b880f4ddd474e7bf8fb52",
       "test_each_mode_ends_with_its_documented_exit_code": "de9001c48d0f1d2fd157064a74428a726c6de8c26c5ec65440c9d29a08e3388c",
@@ -8386,7 +8395,7 @@
       "test_real_smoke_set_is_loadable_once_the_smoke_slice_lands": "93a3395a80920a2945d530e56b2085034b6e45a313f209ae8287756ee450adfe",
       "test_wrong_package_policy_or_a_junction_prevents_a_bound_rollback": "0107e152dbe976c14ebd23ea0b2c86641597787c9a223677356c6a79f29da0f2",
       "test_operational_stop_beats_a_held_cohort_and_uses_no_historical_opt_in": "97fe475bd80aa9a9c7074b245282fe0b34d700711114602815c2ffa20afd2ca9",
-      "test_a_failed_site_smoke_must_be_against_the_current_single_api_release": "0361bbab7256d07418e99980f4562ee6f712a52f9ff71b08b16007d98a1e1184",
+      "test_a_failed_site_smoke_must_be_against_the_current_single_api_release": "a3d6c77972c97d880d0de5e0f4895f70858126a2db7dd1297eb5d57653bb3530",
       "test_operator_after_passed_canary_writes_a_rollback_without_replacing_the_window": "31b44edfb18b696fa4d600a005d468472a95eed5fd2a20c0d4c4cbddbb51e00f",
       "test_a_foreign_service_or_a_broken_record_cannot_select_a_target": "ba487be988e909b4780698ee8c00be5a9229eaaa34608acb3a86d33b0b272da9",
       "test_plan_observation_end_may_be_now_but_never_in_the_future": "cbbdc86846a2a2750156e7692c5b16725c36880d12ceae9443fa0eaf8b60bc39",
@@ -8406,7 +8415,14 @@
       "test_an_incumbent_propfind_cannot_turn_a_shared_miss_into_a_rollback": "d063ddc883b1e36890a8140ff53f54a28a26d6630ea87c0fe1a81f72851a5752",
       "test_missing_methods_preserve_observed_server_errors": "ef8c8193250a9bb9702e774fc36315834b644dc64f722072dcddf236996d2481",
       "test_extreme_numbers_never_hide_a_confirmed_miss": "a6bf52a472c8601455237c9a02eb23353e1230eaf288443091b526a2a0e6673a",
-      "test_first_shadow_checks_incumbent_identities_in_the_same_scope": "cb24dcafbb2dc3b51b4008bd7015ae3efa3e6555a367caf1241ce73487ffc31b"
+      "test_first_shadow_checks_incumbent_identities_in_the_same_scope": "cb24dcafbb2dc3b51b4008bd7015ae3efa3e6555a367caf1241ce73487ffc31b",
+      "_site_api_record": "e94ae625fdfca76b48326370ee5edec04439b131562328e29bc61afb2e2616ff",
+      "test_a_failed_api_smoke_still_rolls_back_when_the_candidate_stops_answering": "22a217ea2ce67f33e89dc12d1e74a04c5e5606d644206bda8ee6c8606472bc4f",
+      "test_a_failed_site_smoke_survives_an_unknown_api_release": "5452e9bc36c4ed9ac604af5079ac1f57b496a358265dd450304f8f99c397b1af",
+      "test_an_api_record_not_later_than_the_site_smoke_does_not_disprove_its_failure": "90a75413cdd21204c137baac7739d3e24144ca7712b5cd0883f7f338eb0976d0",
+      "test_an_api_record_of_another_environment_does_not_disprove_a_failed_site_smoke": "8d9ef98b71a0c698723411465310194ba70995348ee5d654cd53a93b8d68ede6",
+      "test_a_failed_shadow_smoke_survives_an_unknown_package": "f6d72ed1c7ac3559f303c8740bcfff1e03e666e3b55402d0466d752f008739a7",
+      "test_a_failed_smoke_survives_an_unreadable_question_set": "f1952c88210e24cb727e7a181d1344628a28e4c3d0b5e98d22f999c276b74ec6"
     },
     "test_phase12_post_release_smoke.py": {
       "packet": "7630cd1a859ee72f432c56a6eea5ec8346d04d37b2a33ec121cf6092125a6902",
@@ -8899,7 +8915,7 @@
       "STEPS": "2c02ae3843bf73e4ea60353c1314a3b788f79b9f01d8811d8b1e56634afeb050",
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
       "_args": "78ff63fe865d91bdcf6a91c265e64523f06bc41c49c45b2d945dcfd271c46d44",
-      "_command": "eaad9d40f0ca88a8c37c802439258d9a2adeb2fcd4643d7fd84bca6b3fcff98d",
+      "_command": "d72a824313b675f747cf1120ef93cb0cbc0bf8001d390e957ca3f61733bc88ba",
       "_shadow": "e62a16063836ec384987fc8f967ca5ebca07500f5fc3191ed68b9dd833fd9a31",
       "test_ac_12_1_a_shadow_revision_receives_no_learner_traffic_in_any_plan": "6e4b7e045afa3d6913d101fa82fdc21be1669f976d590ea965b1fa959c01df8d",
       "test_shadow_needs_the_shipped_exit_even_if_the_operator_sets_the_controller": "7ef04df26caa8f339607ebed99cd23e07bfa3d934bb11c4e1f29c796a94b9e45",
@@ -8933,7 +8949,8 @@
       "test_production_command_discloses_the_outside_reporting_gap": "85b4056590b3086c6261dfcf4fd79b35a78ba07090c0e0dfee8a3748963eadc1",
       "test_shadow_process_with_no_stdout_at_start_cannot_succeed": "62fee558a72e48a92e1126be6b2813fcd7bcb6964c787e50b11d0775bfff9f80",
       "test_admission_guide_binds_the_two_revisions_and_the_drill": "c25acd075c765662a25dddf7ef27ad2ef3a9e55bff97ce54a4efaa8d03f1f5ab",
-      "test_decide_cannot_report_a_successful_promotion_without_stdout": "13675be3bcfe0c6e3fc4af7c934fed792c7fad7fe723a1b6fba12a3d520f6deb"
+      "test_decide_cannot_report_a_successful_promotion_without_stdout": "13675be3bcfe0c6e3fc4af7c934fed792c7fad7fe723a1b6fba12a3d520f6deb",
+      "test_no_step_up_is_admitted_without_the_question_set": "c282d964e7d24c5d385ee0e053c6b695d367e01e3f7746e3c13955fba1d8fdad"
     },
     "test_phase12_website_canary.py": {
       "package": "99a1815676f76b04e6dfd64bbe9b339a8cd98f1f6a0cb4ee3087ca4bf1bb182d",
@@ -9337,7 +9354,7 @@
       "_phase12_tables": "4404804105e707d9e56950254b57a4c1bac394dd3688a9f9a46c35402bc36adc",
       "test_phase12_table_widths_exclude_escaped_pipes": "d8759fdda780a516d22d5f1c665882073a8b567865b2d66da4559e0f401f723c",
       "_book_codes": "13dbdc81b6259ad8e80eb641b812758306e179be437b992e594208e9d0451217",
-      "test_failed_smoke_survives_a_hold_in_the_operator_procedure": "35d04a825431cfabd810de9c2df192b6fa5efc4c65b2c341971529e60100f863",
+      "test_failed_smoke_survives_a_hold_in_the_operator_procedure": "a6a3897ef1b03f62d39e0e632b701d7796db324b4dc739943112f013bafa17cb",
       "_plan_codes": "57e4509e075373ae64298054142452e1bd597896f45e1c13ea79da72966a3eae",
       "_stage_codes": "db2c4522a52c92f93b75a067b9578282b7661c90aa38d29507ceea9a7bc65ddd",
       "_report_codes": "09c7ffe57da8b3bc4982c8e3da6baccd21228d0b30a719b1deb57ee112566324",

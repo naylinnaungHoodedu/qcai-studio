@@ -353,7 +353,7 @@ def _after_website(data, ctx, export, signals):
     decision.website_misses(after, signals)
 
 
-def _signals(data, ctx, answer, reports, index, question_set):
+def _signals(data, ctx, answer, reports, index, question_set, question_set_sha256):
     signals = decision.Assessment()
     for name in ("ranking_rows", "x5_closures"):
         rows = data.get(name)
@@ -363,7 +363,7 @@ def _signals(data, ctx, answer, reports, index, question_set):
     export = decision._export(data, ctx, reports, signals)
     # The P1 warning applies to --decide. Admission separately measures the tail below.
     signals.warnings.clear()
-    statement, smoke = decision._external(data, ctx, export, signals, index, question_set)
+    statement, smoke = decision._external(data, ctx, export, signals, index, question_set, question_set_sha256)
     if smoke.problem:
         answer.refuse(smoke.problem, "no_open_stop")
     if statement.problem:
@@ -468,7 +468,7 @@ def _ladder(ctx, requested, answer, signals, package_for_major, manifest):
 
 
 def admit(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest,
-          schema, utc_day, scanners=frozenset(), files=None):
+          schema, utc_day, scanners=frozenset(), files=None, question_set_sha256=None):
     """Judge the step requested by the caller against the stage that currently serves."""
     requested = scope.stage
     if requested == "shadow":
@@ -493,7 +493,7 @@ def admit(packet, scope, *, reports, package_for_major, default_package, questio
         answer.refuse("refused: SLO catalogue missing", "slo_catalogue")
     if scope.service == "qcai-api":
         _escalation(data, ctx, answer)
-    signals = _signals(data, ctx, answer, reports, index, question_set)
+    signals = _signals(data, ctx, answer, reports, index, question_set, question_set_sha256)
     _freeze(ctx, requested, answer)
     answer.failed_conditions.sort(key=CONDITIONS.index)
     _ladder(ctx, requested, answer, signals, package_for_major, manifest)
