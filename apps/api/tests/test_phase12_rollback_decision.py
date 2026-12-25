@@ -411,17 +411,48 @@ def test_a_rolled_back_api_record_names_the_release_that_serves_again():
     assert read_smoke(failed, WEB, **seen).state == "failed"
 
 
+UNREPORTED = {"not_measured": "not_reported_by_service"}
+# Each value is there, but it is neither a full commit nor the exact gap of the tools.
+NO_COMMIT = [None, "", "unknown", "7"*12, "8"*12, 8, False, [], ["7"*40], {}, MISSING, {"not_measured": False},
+             {"not_measured": []}, {"not_measured": "private-marker"}, dict(UNREPORTED, commit="8"*40)]
+
+
 @pytest.mark.parametrize("ready,health,expected", [
-    ("7"*40, None, "7"*40), (None, "7"*40, "7"*40), (MISSING, "7"*40, "7"*40), ({"not_measured": "unreachable"}, "7"*40, "7"*40),
-    ("7"*40, MISSING, "7"*40), ("7"*40, "7"*40, "7"*40), (MISSING, MISSING, None),
+    ("7"*40, UNREPORTED, "7"*40), (UNREPORTED, "7"*40, "7"*40), ("7"*40, "7"*40, "7"*40),
+    (UNREPORTED, UNREPORTED, None),
     ("7"*40, "8"*40, None), ("8"*40, "7"*40, None),  # Two different answers do not name one release.
-    # A value that is there but is no full commit is a different answer, not a gap.
-    ("7"*12, "7"*40, None), ("8"*12, "7"*40, None), ("unknown", "7"*40, None), (8, "7"*40, None),
-    (["7"*40], "7"*40, None), ("7"*40, "7"*12, None), ("7"*40, "", None)])
+    *((value, "7"*40, None) for value in NO_COMMIT), *(("7"*40, value, None) for value in NO_COMMIT)])
 def test_api_release_takes_a_full_commit_from_either_response(ready, health, expected):
     assert _api_release(_api_record(START, ready={"commit": ready}, health={"commit": health}))[0] == expected
-    assert _api_release(_api_record(START, ready=None, health={"commit": health}))[0] == (
-        health if health in ("7"*40, "8"*40) else None)
+
+
+@pytest.mark.parametrize("name", ["ready", "health"])
+def test_api_release_uses_the_other_response_only_for_an_absent_one(name):
+    whole = {"ready": {"commit": "7"*40}, "health": {"commit": "7"*40}}
+    for gap in ({}, {"error": "timeout"}, {"not_measured": "unreachable"}):
+        assert _api_release(_api_record(START, **(whole | {name: gap}))) == ("7"*40, START)
+    record = _api_record(START, **whole)
+    del record[1]["services"][0][name]
+    assert _api_release(record) == ("7"*40, START)
+    # A malformed response is no gap. An older record does not replace it.
+    old = _api_record(OPENED)
+    for part in (None, "private-marker", [], 7, False, {"not_measured": False}, {"not_measured": "private-marker"},
+                 {"not_measured": "unreachable", "commit": "8"*40}, dict(MISSING, commit="7"*40)):
+        assert _api_release(old, _api_record(START, **(whole | {name: part})))[0] is None
+
+
+def test_one_api_revision_has_one_image_on_all_its_routes():
+    def released(*rows):
+        return _api_release(_api_record(START, traffic=[
+            {"revision": f"qcai-api-0000{number}-abc", "percent": share, "image_digest": image}
+            for number, share, image in rows]))[0]
+
+    assert released((7, 60, "a"), (7, 40, "a"), (7, 0, "a")) == released((7, 100, "a"), (7, 0, None)) == "7"*40
+    assert released((7, 100, "a"), (8, 0, "b")) == "7"*40  # Another revision without a share.
+    assert released((7, 60, "a"), (7, 40, "a"), (7, 0, "b")) is released((7, 100, None), (7, 0, "a"), (7, 0, "b")) is None
+    # A damaged revision does not establish a split either.
+    assert released((7, 60, "a"), (8, 40, "b")) == results.API_SPLIT
+    assert released((7, 60, "a"), (8, 40, "b"), (8, 0, "c")) is None
 
 
 def test_smoke_d29_grounded_and_switched_off():

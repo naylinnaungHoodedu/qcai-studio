@@ -565,14 +565,24 @@ def _check_signals(packet, ctx, export, answer):
         answer.hold("refused: chart: incomplete replay or open X5 window")
 
 
+def _recorded_part(entry, name):
+    """One part of a recorded service. Only an absent part or the exact gap of the tools is a gap. Else it is refused."""
+    part = entry.get(name, UNREACHABLE)
+    if part == UNREACHABLE:
+        return {}
+    if not isinstance(part, dict) or "not_measured" in part:
+        raise ValueError("recorded part of the API is malformed")
+    return part
+
+
 def _record_environment(entry):
     """The one supported environment that all labels of the record name, None without a label.
 
     The API reports its setting as written and compares it without case. Any other label, a gap included, does not
     establish an environment.
     """
-    labels = [part["environment"] for part in (entry.get("stage"), entry.get("health"))
-              if isinstance(part, dict) and "environment" in part]
+    parts = [_recorded_part(entry, name) for name in ("stage", "health")]
+    labels = [part["environment"] for part in parts if "environment" in part]
     names = {label.lower() if isinstance(label, str) else None for label in labels}
     if labels and (len(names) != 1 or not names <= set(results.ENVIRONMENTS)):
         raise ValueError("environment of the API record not established")
@@ -584,16 +594,19 @@ def _recorded_api(entry):
     shares = observed_shares(entry, "qcai-api")
     if shares is None or not all(records._revision(name, "qcai-api") for name in shares):
         return None
+    # One revision has one image. Its tagged routes without a share count here too.
+    images = {(row["revision"], row.get("image_digest")) for row in entry["traffic"]
+              if row.get("revision") in shares and row.get("image_digest") is not None}
+    if len(images) > len({name for name, _ in images}):
+        return None
     if len(shares) > 1:
         return results.API_SPLIT
-    images = {row.get("image_digest") for row in entry["traffic"] if row["percent"]} - {None}
-    answers = [part.get("commit") for part in (entry.get("ready"), entry.get("health")) if isinstance(part, dict)]
-    commits = [value for value in answers if value is not None and not (isinstance(value, dict) and "not_measured" in value)]
-    # Two different answers or images do not name one release. An answer that is no full commit differs from every one.
-    if (not commits or len(images) > 1 or any(value != commits[0] for value in commits)
-            or not isinstance(commits[0], str) or not results.COMMIT.fullmatch(commits[0])):
+    parts = [_recorded_part(entry, name) for name in ("ready", "health")]
+    commits = [part["commit"] for part in parts if part.get("commit", UNREPORTED) != UNREPORTED]
+    # Any other value than an absent one must be a full commit, and two answers must agree.
+    if any(not isinstance(value, str) or not results.COMMIT.fullmatch(value) for value in commits):
         return None
-    return commits[0]
+    return commits[0] if len(set(commits)) == 1 else None
 
 
 def _api_commit(history, environment):

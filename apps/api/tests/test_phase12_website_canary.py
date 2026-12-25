@@ -1121,6 +1121,33 @@ def test_two_routes_to_one_api_revision_are_not_a_split(package, monkeypatch, ca
 
 
 @pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("damage,good", [
+    ({"ready": {"commit": {"not_measured": False}}}, False), ({"ready": {"commit": {"not_measured": []}}}, False),
+    ({"ready": {"commit": {"not_measured": "not_supplied", "commit": "8"*40}}}, False),
+    ({"ready": "private-marker"}, False), ({"ready": {"not_measured": "unreachable", "commit": "8"*40}}, False),
+    ({"health": {"commit": {"not_measured": "private-marker"}}}, False), ({"health": "private-marker"}, False),
+    ({"dormant": (ONE, "5"*64)}, False), ({"dormant": (ONE, "4"*64)}, True), ({"dormant": (TWO, "5"*64)}, True),
+    ({"ready": {"not_measured": "unreachable"}}, True),
+    ({"health": {"commit": {"not_measured": "not_reported_by_service"}}}, True)])
+def test_a_damaged_api_record_neither_passes_nor_takes_a_failure_away(package, monkeypatch, capsys, step, damage, good):
+    def record(when):
+        row = _ordinary("7"*40, ((ONE, 60), (ONE, 40)))(when)
+        service = row["services"][0]
+        service.update({name: value for name, value in damage.items() if name != "dormant"})
+        if "dormant" in damage:
+            name, image = damage["dormant"]
+            service["traffic"].append(dict(service["traffic"][0], revision=name, percent=0, tag="old",
+                                           image_digest=f"{d.REGISTRY}/{d.API}@sha256:{image}"))
+        return row
+
+    code, result = _routed(monkeypatch, capsys, package, step, record)
+    assert code == (0 if good else 1), result["problems"]
+    assert good or API_COMMIT.format("missing") in result["problems"]
+    code, result = _routed(monkeypatch, capsys, package, step, record, failed=True)
+    assert code == (3 if step == "decide" else 1) and "smoke_failed" in result["causes"]
+
+
+@pytest.mark.parametrize("step", STEPS)
 @pytest.mark.parametrize("outcome", ["passed", "rolled_back"])
 @pytest.mark.parametrize("repeated", [False, True])
 def test_an_api_shadow_with_repeated_routes_keeps_the_website_verdict(

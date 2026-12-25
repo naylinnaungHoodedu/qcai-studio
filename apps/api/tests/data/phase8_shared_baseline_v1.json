@@ -8341,12 +8341,16 @@
       "_api_release": "53a14729179b3975ebd2f5178fb11124dfef23c3f1e670aa5126bd931794a5bc",
       "test_the_newest_api_record_of_the_environment_decides": "74c72ac87eb04db6cce8c907b81729ede592607d2d2362cd6a5503ea86d008de",
       "test_a_rolled_back_api_record_names_the_release_that_serves_again": "db7580c0f012b727dbc3c6ddc19988d69db47664a2b3554a80be81f314310f3a",
-      "test_api_release_takes_a_full_commit_from_either_response": "352285bcb85e306eb9c02c21e06e82bdd91fefc794c1f6881366c8a330830000",
+      "test_api_release_takes_a_full_commit_from_either_response": "c0b7c0497068343e88c1afaa8ed816aea529fb653e6cde9c2f6b0ed849703f4e",
       "_routes": "cf44e89474765630e9bdfb9b38cb92e02de389c3ece1ee46b57c214cb2a880f1",
       "test_only_another_supported_environment_takes_a_record_out": "409389b958bfe790ec6415da37259189147b47d9ae96fa3cc55acbe4f24f7602",
       "test_one_record_with_two_api_entries_names_no_release": "e1b6bdb944cb6b1ca8d9a2ac320ff0c2e5c06b7226557b55541476fccedccd52",
       "test_the_shares_are_added_per_revision_before_a_split_is_seen": "dc78d93b026aa8e3d42ba5ee95f7dc1799d086525b1dbc188b196a67030ada33",
-      "test_a_share_that_is_not_a_count_is_no_known_split": "6d3380ccf8d19d015ece2b0b20ba26e2029555562c4fe688325a8025a3ee0579"
+      "test_a_share_that_is_not_a_count_is_no_known_split": "6d3380ccf8d19d015ece2b0b20ba26e2029555562c4fe688325a8025a3ee0579",
+      "UNREPORTED": "c539874afab71f24fa773c9c32eb0646ef82ee7d12e507a579b1b6a25b6717fb",
+      "NO_COMMIT": "35e3c65d298c3bbead04792915d8e6ea4673d38a8e4a1d8c07f82dbb65d4f4b7",
+      "test_api_release_uses_the_other_response_only_for_an_absent_one": "1caa0c175431edf29dd92a31da2b3caff6e9f1f07470ead2ab1328f52f081093",
+      "test_one_api_revision_has_one_image_on_all_its_routes": "5c50c4b52779d547b6d94562d6014668fd184e19d3a8462c00661a1fcfd3cfac"
     },
     "test_phase12_rollback_plan.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",
@@ -9068,7 +9072,8 @@
       "ONE": "ce88ae78cc80f7330553f6b39946ce334ef8c9196a6dd530b9ceb8e208db0c70",
       "TWO": "ce88ae78cc80f7330553f6b39946ce334ef8c9196a6dd530b9ceb8e208db0c70",
       "test_two_routes_to_one_api_revision_are_not_a_split": "f131e7c0cd7fa3cb824202269d77a952ac6c42673949bb9278b47cee08a923bb",
-      "test_an_api_shadow_with_repeated_routes_keeps_the_website_verdict": "b88f0a07c36be08dba54453b559b1614bc45d22ed40e09c85e933497ca6faeb7"
+      "test_an_api_shadow_with_repeated_routes_keeps_the_website_verdict": "b88f0a07c36be08dba54453b559b1614bc45d22ed40e09c85e933497ca6faeb7",
+      "test_a_damaged_api_record_neither_passes_nor_takes_a_failure_away": "23cf312c64537061d45f5bd2f9813bb3b265847b70e53b8982b317445b99dfb4"
     },
     "test_ranking_log_export.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
