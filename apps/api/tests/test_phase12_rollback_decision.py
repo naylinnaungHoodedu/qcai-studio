@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, load_config_package
-from app.services.rollout import results
+from app.services.rollout import decision, results
 
 
 NOW = datetime(2027, 1, 13, 11, tzinfo=UTC)
@@ -238,6 +238,143 @@ def test_smoke_matches_stage_identity_scope_and_api():
     data["out_of_scope"]["cited"] = 1
     data["api_commit"] = {"not_measured": "api_split"}
     assert read_smoke(data, WEB).state == "no_verdict"
+
+
+@pytest.mark.parametrize("service,gap,field", [
+    (API, {"tutor_mode": None}, "tutor_mode"), (API, {"tutor_mode": "private-marker"}, "tutor_mode"),
+    (API, {"package_sha": None}, "config_package_sha256"), (WEB, {"api_commit": None}, "api_commit"),
+    *((service, dict(question_set=None, question_set_sha256=canonical_sha256(QUESTIONS)), "question_set")
+      for service in (API, WEB))])
+def test_an_unknown_live_value_keeps_a_failed_smoke_and_blocks_a_passed_one(service, gap, field):
+    data = smoke(service)
+    assert read_smoke(data, service, **gap).problem == f"refused: smoke: missing: {field}"
+    data["in_scope"].update(abstained=4, no_reply=1)
+    assert read_smoke(data, service, **gap).state == "missing"
+    data["out_of_scope"]["cited"] = 1
+    assert read_smoke(data, service, **gap).problem == "refused: smoke: failed: out_of_scope"
+    # A known difference refuses the failure also beside an unknown value, and is the one that is named.
+    for name, value in (("candidate", identity(sides(service)[1])), ("stage", "production"),
+                        ("environment", "production"), ("question_set_sha256", "b"*64)):
+        assert read_smoke(dict(data, **{name: value}), service, **gap).state == "other_candidate"
+    other = smoke(WEB if service == API else API)
+    other["out_of_scope"]["cited"] = 1
+    assert read_smoke(other, service, **gap).state == "other_candidate"
+    for part in ("revision", "commit", "digest"):
+        changed = dict(data, candidate=dict(data["candidate"], **{part: identity(sides(service)[1])[part]}))
+        assert read_smoke(changed, service, **gap).problem == f"refused: smoke: other_candidate: candidate.{part}"
+
+
+@pytest.mark.parametrize("service", [API, WEB])
+def test_the_pinned_hash_binds_a_smoke_without_its_question_set(service):
+    pin = canonical_sha256(QUESTIONS)
+    gap = dict(question_set=None, question_set_sha256=pin)
+    data = smoke(service)
+    failed = json.loads(json.dumps(data))
+    failed["out_of_scope"]["cited"] = 1
+    # Without the set and without the pin nothing binds the report to the questions.
+    for report in (data, failed):
+        assert read_smoke(report, service, question_set=None).problem == "refused: smoke: missing: question_set"
+    # The set gives the number of questions. Its absence may not turn another number into a pass.
+    short = dict(data, in_scope=dict(data["in_scope"], asked=1, abstained=1))
+    assert read_smoke(short, service).state == "other_candidate"
+    assert read_smoke(short, service, **gap).problem == "refused: smoke: missing: question_set"
+    empty = dict(data, **{name: dict.fromkeys(data[name], 0) for name in ("out_of_scope", "in_scope")})
+    assert read_smoke(empty, service, **gap).problem == "refused: smoke: missing: question_set"
+    # The other checks still apply to a failure.
+    assert read_smoke(dict(failed, question_set_sha256="private-marker"), service, **gap).state == "malformed"
+    assert read_smoke(dict(failed, started_utc=utc(END)), service, **gap).state == "malformed"
+    assert read_smoke(failed, service, question_set=None, question_set_sha256="b"*64).problem == (
+        "refused: smoke: other_candidate: question_set_sha256")
+    # A set that can be read decides by its own hash.
+    assert read_smoke(data, service, question_set_sha256=pin).state == "passed"
+
+
+@pytest.mark.parametrize("service,known,field", [
+    (API, {"tutor_mode": "grounded"}, "tutor_mode"), (API, {"package_sha": "a"*64}, "config_package_sha256"),
+    (WEB, {"api_commit": "3"*40, "api_recorded": START}, "api_commit"),
+    (WEB, {"api_commit": {"not_measured": "api_split"}, "api_recorded": START}, "api_commit")])
+def test_a_known_live_difference_still_refuses_a_failed_smoke(service, known, field):
+    data = smoke(service)
+    data["out_of_scope"]["cited"] = 1
+    assert read_smoke(data, service, **known).problem == f"refused: smoke: other_candidate: {field}"
+
+
+@pytest.mark.parametrize("commit", ["3"*40, {"not_measured": "api_split"}])
+def test_only_a_later_api_record_shows_that_the_api_moved(commit):
+    data = smoke(WEB)
+    failed = json.loads(json.dumps(data))
+    failed["out_of_scope"]["cited"] = 1
+    end = datetime.fromisoformat(data["finished_utc"])
+    for when in (None, OPENED, end - timedelta(seconds=1), end):
+        seen = dict(api_commit=commit, api_recorded=when)
+        assert read_smoke(data, WEB, **seen).problem == "refused: smoke: missing: api_commit"
+        assert read_smoke(failed, WEB, **seen).problem == "refused: smoke: failed: out_of_scope"
+    for report in (data, failed):
+        seen = read_smoke(report, WEB, api_commit=commit, api_recorded=end + timedelta(seconds=1))
+        assert seen.problem == "refused: smoke: other_candidate: api_commit"
+    # A record that agrees confirms the release at any time.
+    for when in (OPENED, end, START):
+        assert read_smoke(data, WEB, api_recorded=when).state == "passed"
+
+
+def _api_record(when, commit="7"*40, *, environment=None, **entry):
+    row = {"service": API, "traffic": [{"percent": 100}], "ready": {"commit": commit}}
+    if environment:
+        row["health"] = {"commit": commit, "environment": environment}
+    return "name", {"recorded_utc": utc(when), "kind": "deployment", "services": [row | entry]}
+
+
+def _api_release(*history):
+    return decision._api_commit(list(history), "development")
+
+
+def test_the_newest_api_record_of_the_environment_decides():
+    old, new = _api_record(OPENED, "6"*40), _api_record(START)
+    assert _api_release() == (None, None)
+    assert _api_release(old, new) == ("7"*40, START)
+    # An unknown newest release is not replaced by an older one.
+    assert _api_release(old, _api_record(START, MISSING))[0] is None
+    assert _api_release(old, _api_record(START, traffic=[{"percent": 10}, {"percent": 90}])) == (results.API_SPLIT, START)
+    # A record without a readable time cannot be placed before or after the smoke.
+    for value in (None, "private-marker", "2027-01-12T10:30:00"):
+        _, undated = _api_record(START)
+        undated["recorded_utc"] = value
+        assert _api_release(old, ("name", undated)) == (None, None)
+    del undated["recorded_utc"]
+    assert _api_release(old, ("name", undated)) == (None, None)
+    # Another environment is not used, whether the stage or the health response names it.
+    assert _api_release(old, _api_record(START, environment="production")) == ("6"*40, OPENED)
+    assert _api_release(old, _api_record(START, stage={"environment": "production"})) == ("6"*40, OPENED)
+    assert _api_release(old, _api_record(START, environment="development")) == ("7"*40, START)
+    assert _api_release(old, _api_record(START, health={"environment": MISSING})) == ("7"*40, START)
+    assert _api_release(_api_record(START, environment="production")) == (None, None)
+    # A refused attempt or another service says nothing about the API release.
+    refused = _api_record(START)
+    refused[1]["kind"] = "refused_attempt"
+    assert _api_release(old, refused, _api_record(START, service=WEB)) == ("6"*40, OPENED)
+
+
+def test_a_rolled_back_api_record_names_the_release_that_serves_again():
+    row = _api_record(START, "6"*40, traffic=[{"percent": 0}, {"percent": 100}],
+                      stage={"environment": "development", "outcome": "rolled_back"})
+    assert _api_release(_api_record(OPENED), row) == ("6"*40, START)
+    failed = smoke(WEB)
+    failed["out_of_scope"]["cited"] = 1
+    seen = dict(zip(("api_commit", "api_recorded"), _api_release(row)))
+    assert read_smoke(failed, WEB, **seen).state == "other_candidate"
+    row[1]["recorded_utc"] = utc(OPENED)
+    seen = dict(zip(("api_commit", "api_recorded"), _api_release(row)))
+    assert read_smoke(failed, WEB, **seen).state == "failed"
+
+
+@pytest.mark.parametrize("ready,health,expected", [
+    ("7"*40, None, "7"*40), (None, "7"*40, "7"*40), (MISSING, "7"*40, "7"*40), ("7"*12, "7"*40, "7"*40),
+    ("7"*40, MISSING, "7"*40), ("7"*40, "7"*40, "7"*40), (MISSING, MISSING, None),
+    ("7"*40, "8"*40, None), ("8"*40, "7"*40, None)])  # Two different answers do not name one release.
+def test_api_release_takes_a_full_commit_from_either_response(ready, health, expected):
+    assert _api_release(_api_record(START, ready={"commit": ready}, health={"commit": health}))[0] == expected
+    assert _api_release(_api_record(START, ready=None, health={"commit": health}))[0] == (
+        health if health in ("7"*40, "8"*40) else None)
 
 
 def test_smoke_d29_grounded_and_switched_off():

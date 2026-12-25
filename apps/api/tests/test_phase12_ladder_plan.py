@@ -43,11 +43,11 @@ def _args(scope, stage, manifest=None):
     return args
 
 
-def _command(monkeypatch, capsys, args, data, *, now=d.NOW, synthetic=True, manifest=None):
+def _command(monkeypatch, capsys, args, data, *, now=d.NOW, synthetic=True, manifest=None, questions=d.QUESTIONS):
     with monkeypatch.context() as m:
         m.setattr(cli, "_now", lambda: now)
         m.setattr(cli, "_index", lambda: d.INDEX)
-        m.setattr(cli, "_question_set", lambda: d.QUESTIONS)
+        m.setattr(cli, "_question_set", lambda: questions)
         if synthetic:
             m.setattr(cli, "ACCEPTED_SCANNERS", gates.SCANNERS, raising=False)
         m.setattr(cli, "read_migrations", lambda directory: gates._schema()[0], raising=False)
@@ -118,6 +118,19 @@ def test_only_production_admission_takes_the_trusted_interval(monkeypatch, capsy
     args += ["--since", d.utc(d.START), "--until", d.utc(d.END)][:2*bounds]
     code, result = _command(monkeypatch, capsys, args, data)
     assert code == (0 if bounds == (2 if step == "production" else 0) else 2), result["problems"]
+
+
+@pytest.mark.parametrize("step", STEPS[1:])
+def test_no_step_up_is_admitted_without_the_question_set(monkeypatch, capsys, step):
+    data, scope = gates._pair(step)
+    monkeypatch.setattr(cli, "SMOKE_SHA256", d.canonical_sha256(d.QUESTIONS))
+    assert _command(monkeypatch, capsys, _args(scope, step), data)[0] == 0
+    code, result = _command(monkeypatch, capsys, _args(scope, step), data, questions=None)
+    assert code == 1 and result["problems"] == ["refused: smoke: missing: question_set"]
+    data["smoke"]["out_of_scope"]["cited"] = 1
+    code, result = _command(monkeypatch, capsys, _args(scope, step), data, questions=None)
+    assert code == 1 and "refused: smoke: failed: out_of_scope" in result["problems"]
+    assert result == _command(monkeypatch, capsys, _args(scope, step), data)[1]
 
 
 @pytest.mark.parametrize("step", ["canary", "production"])

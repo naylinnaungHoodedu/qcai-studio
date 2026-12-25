@@ -565,21 +565,36 @@ def _check_signals(packet, ctx, export, answer):
         answer.hold("refused: chart: incomplete replay or open X5 window")
 
 
-def _api_commit(history):
-    """Use the current API release, never an older single revision behind a split."""
+def _api_commit(history, environment):
+    """The API release of the newest record and the time of that record. A release of None is unknown.
+
+    An older record never replaces a newest one that shows a split or no commit. A record that names another
+    environment is not used.
+    """
     for _, row in reversed(history or []):
         if row.get("kind", "deployment") != "deployment":
             continue
         for entry in row["services"]:
             if entry.get("service") == "qcai-api":
+                stage, health, ready = (part if isinstance(part, dict) else {}
+                                        for part in map(entry.get, ("stage", "health", "ready")))
+                named = [part["environment"] for part in (stage, health) if isinstance(part.get("environment"), str)]
+                if any(name != environment for name in named):
+                    continue
+                recorded = instant(row.get("recorded_utc"))
+                if recorded is None:
+                    return None, None
                 shares = [r for r in entry["traffic"] if r["percent"]]
                 if len(shares) == 1 and shares[0]["percent"] == 100:
-                    return entry.get("ready", {}).get("commit") or entry.get("health", {}).get("commit")
-                return None
-    return None
+                    commits = {part["commit"] for part in (ready, health)
+                               if isinstance(part.get("commit"), str) and results.COMMIT.fullmatch(part["commit"])}
+                    # Two different commits do not name one release.
+                    return (commits.pop() if len(commits) == 1 else None), recorded
+                return (results.API_SPLIT if len(shares) > 1 else None), recorded
+    return None, None
 
 
-def _external(packet, ctx, export, answer, index, question_set):
+def _external(packet, ctx, export, answer, index, question_set, question_set_sha256):
     scope = ctx.scope
     ci = results.read_main_ci(packet.get("main_ci", MISSING), now=scope.now, repository=scope.repository,
                               commit=scope.candidate[1])
@@ -598,13 +613,15 @@ def _external(packet, ctx, export, answer, index, question_set):
     opened = (ctx.opening if scope.stage == "canary" else ctx.full_at if scope.stage == "production"
               else new["created"] if new else None)
     try:
-        api_commit = scope.candidate[1] if scope.service == "qcai-api" else _api_commit(ctx.history)
+        api_commit, api_recorded = ((scope.candidate[1], None) if scope.service == "qcai-api"
+                                    else _api_commit(ctx.history, scope.environment))
     except BAD_EVIDENCE:
-        api_commit = None
+        api_commit = api_recorded = None
     mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
     smoke = results.read_smoke(packet.get("smoke", MISSING), now=scope.now, service=scope.service,
                                environment=scope.environment, stage=scope.stage, candidate=scope.candidate,
-                               api_commit=api_commit, package_sha=ctx.package_hash, question_set=question_set,
+                               api_commit=api_commit, api_recorded=api_recorded, package_sha=ctx.package_hash,
+                               question_set=question_set, question_set_sha256=question_set_sha256,
                                tutor_mode=mode, opened=opened, since=scope.since, export_end=export.end)
     if smoke.state == "failed":
         answer.add("smoke_failed", evidence=("smoke_failed", "result"))
@@ -1032,7 +1049,8 @@ def _record_decision(ctx, answer, load):
                 return
 
 
-def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest):
+def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest,
+           question_set_sha256=None):
     """Combine independent conditions without allowing missing measurements to suppress a known stop."""
     ctx = context(packet, scope, package_for_major=package_for_major, default_package=default_package)
     answer = Assessment()
@@ -1063,7 +1081,7 @@ def decide(packet, scope, *, reports, package_for_major, default_package, questi
     if scope.stage == "production" and (ctx.full_at is None or ctx.canary_pass is None):
         answer.hold("refused: no committed promotion")
     export = _export(packet, ctx, reports, answer)
-    statement, smoke = _external(packet, ctx, export, answer, index, question_set)
+    statement, smoke = _external(packet, ctx, export, answer, index, question_set, question_set_sha256)
     try:
         _check_signals(packet, ctx, export, answer)
     except BAD_EVIDENCE:
