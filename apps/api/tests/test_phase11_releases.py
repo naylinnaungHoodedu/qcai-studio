@@ -810,7 +810,7 @@ def test_fixture_findings_allow_a_known_line_and_a_stale_entry_fails(tmp_path, m
 
 def test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it():
     # The pinned entries are read against exactly the files they name (no walk of the tree, SC-11D-27).
-    assert len(scanner.FIXTURE_FINDINGS) == 46
+    assert len(scanner.FIXTURE_FINDINGS) == 47
     for entry in scanner.FIXTURE_FINDINGS:
         assert set(entry) == {"path", "rule", "line_sha256", "reason"} and len(entry["reason"]) > 30, entry
         data = (REPO_ROOT / entry["path"]).read_bytes()

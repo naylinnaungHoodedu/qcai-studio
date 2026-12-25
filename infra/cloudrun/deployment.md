@@ -563,6 +563,23 @@ Only snapshots that name the requested project, region and service enter the rol
 
 ## Phase 12: progressive rollout
 
+### Configuration package transition (W12-02)
+
+The package merge itself moves no traffic. Before the separately approved release, check the candidate and the retained predecessor from the repository root.
+
+```text
+python scripts/config_package.py --check
+python scripts/config_package.py --check --path apps/api/app/config_package/v11.json
+```
+
+For this transition require `/ready` on the tagged API to report `config_package_version` 12.0.0 and `config_package_sha256` `137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6`. The exit stays closed. Verify the eleven Phase 12 startup and readiness fields in specification section 10. The previous package digest is `c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b`. A package file that a stage record names is never removed.
+
+Before traffic, alternate both revisions on one scratch database using synthetic turns and both PostgreSQL drivers. Check the ledger from each revision with `python scripts/verify_ledger.py --coverage-since <start UTC> --coverage-horizon-s 0 --check-provenance`. Each reader checks provenance for its own package. Require a continuous chain, no missing deliveries or provenance discrepancies, and reconcile the two observed digest counts against the rehearsal turns. The predecessor must answer last, after the final v12 write. Use the read-only ledger worker for the staged production check. Stop on any difference.
+
+The rollback target is the API revision that served directly before v12, by revision name, read at the release. Before traffic, check its settings and secret version as in [A settings-only revision of the API](#a-settings-only-revision-of-the-api), then its tagged `/health`.
+
+### Progressive rollout evidence
+
 Slice 12-1 adds offline release-evidence checks and the protective retrieval setting. Use the supplied stage and observation packets with the documented checkers. A successful check establishes its own condition. The release operator applies the remaining admission rules. Supply CUSUM `ranking_rows` only for original appends in the half-open chart history interval `[history_since, history_until)`, including incumbent appends inside that interval. Before projecting a ledger-wide scan, match rows to that interval's original receipt sequence, hash and timestamp. Rows without a matching original in that interval require a corrected export.
 
 The writer uses version 4. DI-198 selects full releases by service. During a canary the writer records a refusal as a version-4 `refused_attempt` with the split and no `stage`. It is not a Phase 12 stage record. A split never qualifies as a release of the affected service. A `refused_attempt` never qualifies as a release. The digest planner can still refuse as described under “Rollback by digest”. Only the operator commits a stage record or a separate timestamped `.freeze-clearance` for a Platform Owner decision under P2-12-D-44 amendment (7).

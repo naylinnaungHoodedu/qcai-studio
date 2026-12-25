@@ -809,6 +809,7 @@ def _build_fields() -> dict:
         # Phase 11 (design E15): the Cloud Run revision serving (K_REVISION; INFERRED to be set by Cloud Run), null
         # outside it. Not the Alembic revision, which the log versions name schema_revision.
         "revision": settings.k_revision,
+        **_phase12_fields(package),
     }
 
 
@@ -830,6 +831,15 @@ def _phase8_fields(package) -> dict:
     if development:
         phase8["learner_slis"]["planner_stop_observed"] = planner_stop_observed()
     return phase8
+
+
+def _phase12_fields(package) -> dict:
+    from app.core.phase12_settings import PHASE12_FLAGS
+
+    fields = {"phase12_exit_passed": package.raw.get("flag_policy", {}).get("phase12_exit_passed") is True}
+    for key in PHASE12_FLAGS:
+        fields[key] = fields[f"{key}_setting"] = getattr(settings, key)
+    return fields
 
 
 def _ranking_fields(package) -> dict | None:

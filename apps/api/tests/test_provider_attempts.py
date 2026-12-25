@@ -69,7 +69,8 @@ def grounded_api(monkeypatch):
     settings = Settings(model_egress_providers=OPEN.model_egress_providers,
                         enforce_corpus_governance=True, retrieval_gate=OPEN.retrieval_gate,
                         corpus_manifest_path=OPEN.corpus_manifest_path)
-    assert get_config_package(settings).package_version == "11.0.0"
+    from app.core.config_package import LATEST_SCHEMA_VERSION
+    assert get_config_package(settings).package_version == f"{LATEST_SCHEMA_VERSION}.0.0"
     fake = FakeAnthropicClient(*(final_message(answer_payload("S1")) for _ in range(2)))
     # The isolated fake stays eligible whenever the suite runs.
     authorization = GROUNDED.model_copy(update={"expires_at": datetime.now(UTC) + timedelta(minutes=10)})

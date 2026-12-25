@@ -17,7 +17,7 @@ import test_phase12_recommission_gate as checks
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PLAN = ["--plan", "--environment", "development", "--from-package", "10", "--to-package", "11",
+PLAN = ["--plan", "--environment", "development", "--from-package", "10", "--to-package", str(evidence.MAJOR),
         "--from-gate", "bm25f-v1", "--to-gate", "bm25f-v1"]
 PAID = "owner decision: paid provider run (D-07, D-12)"
 
@@ -45,7 +45,7 @@ def _steps(plan):
 def test_plan_uses_the_pinned_major_and_flags_uncompared_inputs(monkeypatch, capsys, same):
     args = PLAN.copy()
     if same:
-        args[4] = "11"
+        args[4] = str(evidence.MAJOR)
     code, plan = _command(monkeypatch, capsys, args)
     assert code == 0 and plan["report"] == "qcai-recommission-plan" and plan["format_version"] == 1
     assert plan["changes"] == ([] if same else ["package"])
@@ -65,14 +65,14 @@ def test_plan_reports_only_real_blockers_and_does_not_offer_a_paid_command(monke
     package = evidence._package()
     old = replace(package, sha256="7"*64, package_version="10.0.0")
     new = checks._member(package, model_version="next", provider="paid")
-    monkeypatch.setattr(ladder, "_package", {10: old, 11: new}.get)
+    monkeypatch.setattr(ladder, "_package", {10: old, evidence.MAJOR: new}.get)
     code, plan = _command(monkeypatch, capsys, PLAN)
     assert code == 1 and plan["blocked"] == ["refused: DI-409"]
     assert plan["changes"] == ["package", "model"]
     assert [item["adapter_id"] for item in plan["models"]] == [checks.DELTA]
     assert plan["models"][0]["how"] == PAID and "workers.ranking" not in json.dumps(plan)
     assert all(_steps(plan)[step] == "needed" for step in (*gate.MODEL_STEPS, "models"))
-    monkeypatch.setattr(ladder, "_package", {10: old, 11: checks._size(new, 50)}.get)
+    monkeypatch.setattr(ladder, "_package", {10: old, evidence.MAJOR: checks._size(new, 50)}.get)
     assert _command(monkeypatch, capsys, PLAN)[0] == 0
 
 
@@ -82,7 +82,7 @@ def test_only_a_needed_golden_run_must_cover_the_candidate_gate(monkeypatch, cap
     code, plan = _command(monkeypatch, capsys, args)
     assert code == 1 and plan["changes"] == ["package", "gate"]
     assert plan["blocked"] == ["refused: recommission: no_verdict: golden_run.retrieval_gate"]
-    args[4], args[-3] = "11", "p1-floor"
+    args[4], args[-3] = str(evidence.MAJOR), "p1-floor"
     assert _command(monkeypatch, capsys, args)[0] == 0
     args[-1] = "bm25f-v1"
     assert _command(monkeypatch, capsys, args)[0] == 0
@@ -286,7 +286,7 @@ def _history(inputs):
 
 def _log_case(tmp_path, monkeypatch):
     data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path, model=True)
-    package = options["package_for_major"](11)
+    package = options["package_for_major"](evidence.MAJOR)
     generator = gate.identities(package, "development")[checks.DELTA]
     inputs = _inputs(options["package_for_major"](10))
     change = ("model_change", dict(adapter_id=checks.DELTA, from_version="previous",
@@ -332,7 +332,7 @@ def test_only_complete_replayable_exports_can_measure_caps_and_passes(tmp_path, 
     elif fault == "empty":
         log = _history([])
     elif fault == "unseen":
-        log = _history(_inputs(case[2]["package_for_major"](11), skip=checks.STATIC))
+        log = _history(_inputs(case[2]["package_for_major"](evidence.MAJOR), skip=checks.STATIC))
     elif fault == "old_version":
         log = _history(inputs)
     elif fault in ("stop", "cleared"):
@@ -618,7 +618,7 @@ def test_decide_and_rollback_never_read_or_require_external_recommission_evidenc
     previous = replace(current, package_version="10.0.0", sha256="7"*64)
     if change == "model":
         previous = checks._member(previous, model_version="previous")
-    monkeypatch.setattr(ladder, "_package", {10: previous, 11: current}.get)
+    monkeypatch.setattr(ladder, "_package", {10: previous, evidence.MAJOR: current}.get)
     for name, text in data["record_files"].items():
         record = json.loads(text)
         for service in record["services"]:
@@ -698,7 +698,7 @@ def test_five_thousand_seeded_reports_agree_with_the_admission_reader(monkeypatc
     bad_ci = deepcopy(data["main_ci"])
     bad_ci["candidate_run"]["conclusion"] = "failure"
     valid_ci = data["main_ci"]
-    packages = {11: candidate, 10: old}
+    packages = {evidence.MAJOR: candidate, 10: old}
     monkeypatch.setattr(ladder, "_package", packages.get)
     monkeypatch.setattr(ladder, "_read_packet", lambda: data)
     supplied = {}
@@ -798,7 +798,7 @@ def test_a_reintroduced_adapter_cannot_reuse_another_models_pass(tmp_path, monke
     data, scope, options, args, path, run = _setup(monkeypatch, tmp_path, model=True, package=package)
     _fifty(monkeypatch, path, run)
     old = checks._member(options["package_for_major"](10), remove=True)
-    options["package_for_major"] = {10: old, 11: package}.get
+    options["package_for_major"] = {10: old, evidence.MAJOR: package}.get
     monkeypatch.setattr(ladder, "_package", options["package_for_major"])
     generator = gate.identities(package, "development")[checks.DELTA]
     other = checks._member(package, model_id="previous-model")
@@ -829,8 +829,8 @@ def test_a_reintroduced_adapter_cannot_reuse_another_models_pass(tmp_path, monke
 
 def test_ambiguous_registry_refuses_planning_reporting_and_admission(tmp_path, monkeypatch, capsys):
     data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path)
-    masked = checks._member(options["package_for_major"](11), "fake-beta-v1", adapter_id=checks.STATIC)
-    lookup = {10: options["package_for_major"](10), 11: masked}.get
+    masked = checks._member(options["package_for_major"](evidence.MAJOR), "fake-beta-v1", adapter_id=checks.STATIC)
+    lookup = {10: options["package_for_major"](10), evidence.MAJOR: masked}.get
     monkeypatch.setattr(ladder, "_package", lookup)
     problem = "refused: recommission: missing: models"
     rc, plan = _command(monkeypatch, capsys, PLAN)
@@ -1021,7 +1021,7 @@ def test_gateway_absent_from_readiness_cannot_prove_a_safe_pin(tmp_path, monkeyp
 def test_plan_blocks_a_verifier_even_with_the_full_target(monkeypatch, capsys):
     old = checks._size(evidence._package(), 50)
     new = checks._member(old, "fake-beta-v1", model_version="verify-next")
-    monkeypatch.setattr(ladder, "_package", {10: replace(old, package_version="10.0.0", sha256="8"*64), 11: new}.get)
+    monkeypatch.setattr(ladder, "_package", {10: replace(old, package_version="10.0.0", sha256="8"*64), evidence.MAJOR: new}.get)
     code, plan = _command(monkeypatch, capsys, PLAN)
     assert code == 1 and plan["blocked"] == ["refused: recommission: no_verdict: models.recommission_pass_sha256"]
     assert plan["models"][0]["adapter_id"] == "fake-beta-v1"
@@ -1031,7 +1031,7 @@ def test_plan_blocks_a_verifier_even_with_the_full_target(monkeypatch, capsys):
 
 def test_both_active_caps_are_counted(tmp_path, monkeypatch, capsys):
     case, path, inputs, change, _ = _log_case(tmp_path, monkeypatch)
-    version = gate.identities(case[2]["package_for_major"](11), "development")[checks.STATIC].version
+    version = gate.identities(case[2]["package_for_major"](evidence.MAJOR), "development")[checks.STATIC].version
     for kind, payload in inputs:
         if kind == "model_seen" and payload["model"]["adapter_id"] == checks.STATIC:
             payload["model"]["model_version"] = "old-static"
@@ -1052,7 +1052,7 @@ def test_plan_rejects_unknown_gates_and_warns_even_for_unchanged_ranking(monkeyp
     unknown = [*PLAN[:-1], "private-marker"]
     assert _command(monkeypatch, capsys, unknown)[0] == 2
     args = PLAN.copy()
-    args[4] = "11"
+    args[4] = str(evidence.MAJOR)
     code, value = _command(monkeypatch, capsys, args)
     assert code == 0 and not value["changes"]
     assert "warning: enabled ranking requires --ranking-log for every pair to measure capped_models" in value["warnings"]
