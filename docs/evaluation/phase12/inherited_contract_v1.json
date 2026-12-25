@@ -476,7 +476,11 @@
       "test_the_rollback_plan_keeps_the_selected_project_and_region": "ee4e1a337d20044c93d328fdde4e4e0c09064fd566fa0d554405d4e66e9bedea"
     },
     "test_monitoring_config.py": {
+      "_expected_policies": null,
+      "_policy_problems": null,
       "_printed_policies": null,
+      "test_check_names_a_missing_or_invalid_severity": null,
+      "test_each_printed_policy_equals_its_definition": null,
       "test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for": null,
       "test_each_printed_policy_notifies_the_channel_of_its_own_severity": null,
       "test_every_slo_alert_can_fire": null,

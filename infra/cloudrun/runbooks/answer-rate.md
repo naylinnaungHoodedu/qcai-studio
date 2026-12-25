@@ -4,7 +4,7 @@ SLO answer rate. Alert definition: `infra/monitoring/alerts/slo.json` (`answer-r
 
 ## Signal
 
-- The share of `tutor.ledger.attempted` lines whose `decision` is answer falls below 1/2 (rolling 28 days, PD-79). The alert reads a shorter window: more than 1/2 of the lines over 6 hours are not answers, confirmed for 30 minutes. The row is reported for its first 28 days, and `--plan` prints its policy disabled. Under D-31 every delivery abstains with `no_approved_span` until an asset is approved, so this row reports and does not alert yet.
+- The share of `tutor.ledger.attempted` lines whose `decision` is answer falls below 1/2 (rolling 28 days, PD-79). The alert reads a shorter window: more than 1/2 of the lines over 6 hours are not answers, confirmed for 30 minutes. The row is reported for its first 28 days, and `--plan` prints its policy disabled. It stays disabled for the reporting period and the open D-06 decisions (Severity, below). A gap in the approvals (D-31, `no_approved_span`) is one possible cause of a low share. Others are the retrieval gate's own reasons: `no_query_terms`, `no_match`, `insufficient_coverage` and `below_floor`.
 
 ## Severity
 
@@ -12,7 +12,7 @@ SEV-2. A breach goes to the daily digest (`sev2-daily-digest`). The alert's rule
 
 ## First 15 minutes
 
-1. Read `delivered-abstention` by `abstention_reason`. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
+1. Read `delivered-abstention` by `abstention_reason`, and take the cause from the reasons that you find. `no_approved_span` also covers a contained answer that the legacy guard withheld; its `tutor.v1.legacy_guard_withheld` line names the check. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
 
 ## Mitigate
 

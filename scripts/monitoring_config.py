@@ -73,8 +73,8 @@ POLICY_SEVERITY = {"SEV-1": "CRITICAL", "SEV-2": "ERROR", "SEV-3": "WARNING"}
 # greatest burn rate a row can have is 1 / error budget. A threshold above this share is not used: near 1 almost every
 # event of the whole window must be bad, so a total failure would alert only when the window is nearly over, or never.
 GREATEST_ALERT_SHARE = Fraction(9, 10)
-# The shortest time between two notifications of one log-match policy: a page repeats after 5 minutes, the digest is
-# daily, and a ticket repeats after an hour.
+# The shortest time between two notifications of one log-match policy: 5 minutes for SEV-1, a day for SEV-2 and an hour
+# for SEV-3. It limits one policy. It does not combine the alerts of several policies into one digest.
 NOTIFICATION_RATE_LIMIT = {"SEV-1": "300s", "SEV-2": "86400s", "SEV-3": "3600s"}
 # Why --plan prints no condition for a metric_ratio_threshold.
 RATIO_NOTE = "a ratio of two distribution metrics has no confirmed form, see infra/monitoring/README.md; read it by hand"
@@ -429,7 +429,8 @@ def render_slo_doc(package: ConfigPackage) -> str:
         f"| ticket | {ticket['burn_rate']} | {ticket['window_hours']} h | {ticket['confirm_minutes']} min | {ticket['severity']} | {ROUTING[ticket['severity']]} |",
         "",
         f"A report-first row is reported for its first {operations.report_first_days} days. After that, and after the D-06"
-        " decisions below, it can alert. SEV-1 pages; SEV-2 goes to one daily digest issue; SEV-3 is a ticket (`docs/operations/incident-process.md`).",
+        " decisions below, it can alert. SEV-1 pages; SEV-2 is for one daily digest issue; SEV-3 is for a ticket (`docs/operations/incident-process.md`). The planned"
+        " channels send e-mails only. The digest issue and the tickets are written by hand from them (`infra/monitoring/notification-channels.md`).",
         "",
         "## Alert thresholds",
         "",
@@ -584,7 +585,7 @@ def _metric_problems(metric: dict[str, Any], where: str) -> list[str]:
     return problems
 
 
-def _runbook_problems(root: Path, alert: dict[str, Any], where: str) -> list[str]:
+def _runbook_problems(root: Path, alert: dict[str, Any], where: str, severity: str | None) -> list[str]:
     runbook = alert.get("runbook")
     expected = f"{RUNBOOK_DIR}/{alert.get('id')}.md"
     if runbook != expected:
@@ -601,23 +602,27 @@ def _runbook_problems(root: Path, alert: dict[str, Any], where: str) -> list[str
         if not re.search(rf"^{re.escape(section)}$", text, flags=re.MULTILINE):
             problems.append(f"{runbook}: missing section '{section}'")
     severity_section = text.split("\n## Severity\n", 1)[-1].split("\n## ", 1)[0]
-    if alert.get("severity") not in severity_section:
-        problems.append(f"{runbook}: the Severity section must name {alert.get('severity')}")
+    if severity is not None and severity not in severity_section:
+        problems.append(f"{runbook}: the Severity section must name {severity}")
     if "](../deployment.md" not in text:
         problems.append(f"{runbook}: must cross-link deployment.md")
     return problems
 
 
-def _burn_threshold_problems(condition: dict[str, Any], where: str, package: ConfigPackage, severity: str) -> list[str]:
-    """The burn policies are the package's own, and each can fire for a share of bad events that can happen."""
+def _burn_threshold_problems(condition: dict[str, Any], where: str, package: ConfigPackage, severity: str | None) -> list[str]:
+    """The burn policies are the package's own, and each can fire for a share of bad events that can happen. Without a
+    valid severity (None, a problem of its own) the breach policy, which takes the row's severity, is not compared."""
     budget = condition.get("error_budget")
     try:
-        expected = _row_burn_policies(package, budget, severity)
+        expected = _row_burn_policies(package, budget, severity or "SEV-2")
     except (ValueError, ZeroDivisionError, TypeError):
         return [f"{where}: error_budget must be a number"]
     problems = []
     policies = condition.get("policies")
-    if policies != expected:
+    compared = policies
+    if severity is None and isinstance(policies, dict):
+        expected, compared = ({name: policy for name, policy in found.items() if name != "breach"} for found in (expected, policies))
+    if compared != expected:
         problems.append(f"{where}: the burn policies must equal the package's page and ticket policies and their routing")
     if budget is None or not isinstance(policies, dict):
         return problems
@@ -641,11 +646,12 @@ def _two_resource_problems(names: list[str | None], where: str, metrics: dict[st
 
 def _aligner(condition: dict[str, Any]) -> str:
     """How a metric_threshold reads its metric. A log-based distribution has no maximum to align to, so "max" reads its
-    99th percentile."""
+    99th percentile. That is not the maximum: with many readings in one window it can miss a single high one
+    (infra/monitoring/README.md)."""
     return "ALIGN_PERCENTILE_95" if condition.get("aggregation") == "p95" else "ALIGN_PERCENTILE_99"
 
 
-def _condition_problems(condition: dict[str, Any], where: str, *, severity: str, metrics: dict[str, str], kinds: dict[str, str],
+def _condition_problems(condition: dict[str, Any], where: str, *, severity: str | None, metrics: dict[str, str], kinds: dict[str, str],
                         checks: set[str], package: ConfigPackage, root: Path) -> list[str]:
     kind = condition.get("kind")
     if kind not in CONDITION_KINDS:
@@ -712,7 +718,8 @@ def _alert_problems(alert: dict[str, Any], where: str, **context) -> list[str]:
         return [f"{where}: id must be a lower-case slug"]
     where = f"alert {alert['id']}"
     severity = alert.get("severity")
-    if severity not in ROUTING:
+    if not isinstance(severity, str) or severity not in ROUTING:
+        severity = None  # the rules below that need a severity are skipped
         problems.append(f"{where}: severity must be SEV-1, SEV-2 or SEV-3")
     elif alert.get("notification") != ROUTING[severity]:
         problems.append(f"{where}: a {severity} alert notifies {ROUTING[severity]}")
@@ -725,7 +732,7 @@ def _alert_problems(alert: dict[str, Any], where: str, **context) -> list[str]:
     for index, condition in enumerate(conditions):
         problems += _condition_problems(condition, f"{where} condition {index + 1}", severity=severity, metrics=context["metrics"],
                                         kinds=context["kinds"], checks=context["checks"], package=context["package"], root=context["root"])
-    problems += _runbook_problems(context["root"], alert, where)
+    problems += _runbook_problems(context["root"], alert, where, severity)
     return problems
 
 
@@ -947,11 +954,14 @@ def _alert_policies(alert: dict[str, Any], metrics: dict[str, str]) -> list[tupl
 
 
 def plan_lines(root: Path, package: ConfigPackage) -> list[str]:
-    """The gcloud commands that would create every definition, as text. Nothing here runs."""
+    """The gcloud commands that would create the channels, metrics, uptime checks and alert policies, as text. The
+    dashboards and the GitHub issues have no command. Nothing here runs."""
     definitions = read_definitions(root)
     out = ["# PLAN ONLY. Nothing below has run. Every command is a cloud write that needs the Platform Owner's approval",
            "# under D-05; run none of them without it. INFERRED: the gcloud flag shapes (check each with --help first).",
-           f"# Project {PROJECT}. Definitions: infra/monitoring/ (python scripts/monitoring_config.py --check)."]
+           f"# Project {PROJECT}. Definitions: infra/monitoring/ (python scripts/monitoring_config.py --check).",
+           "# Not in this plan: a dashboard, the daily digest issue and the ticket issues. The three channels are e-mail channels;",
+           "# somebody writes the issues by hand from the e-mails until a separate step exists (infra/monitoring/notification-channels.md)."]
     out.append("\n# Notification channels (names only; the Platform Owner chooses each address).")
     for name in sorted(ROUTING.values()):
         out += ["# cloud write, D-05 approval",

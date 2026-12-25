@@ -8,7 +8,8 @@ package; a stop-the-line trigger without its row, a row that is not SEV-1, an al
 different runbook and a missing "Named source:"; a condition value that differs from the package value it copies, burn
 policies that differ from the package's and an undefined metric; a runbook Severity section that names another
 severity; an SLO row without its alert; a search-only filter used as a metric; a dashboard tile with an undefined
-metric; an SLO burn threshold that no share of bad events can reach; a percentile threshold on a counter. --plan prints the gcloud commands and runs none: the module imports
+metric; a missing or invalid severity, on a row with a breach policy too; an SLO burn threshold that no share of bad events can reach; a percentile threshold on a counter. Each printed
+policy equals what its definition asks for. --plan prints the gcloud commands and runs none: the module imports
 no process API, and a run with every process API replaced by a recorder records no call.
 
 Nothing here writes into the checkout or creates anything in the cloud.
@@ -363,6 +364,44 @@ def test_check_rejects_a_condition_that_breaks_a_rule(package, tmp_path):
     assert "alert api-availability condition 1: the burn policies must equal the package's page and ticket policies and their routing" in MC.check(root, package)
 
 
+def test_check_names_a_missing_or_invalid_severity(package, tmp_path, capsys):
+    # R-ALERT-01: a row with a breach policy takes that policy's routing from the row's severity. A severity that is not
+    # one of the three is a named problem there too, not a crash that loses every collected message.
+    slo, events = "infra/monitoring/alerts/slo.json", "infra/monitoring/alerts/events.json"
+    generated = "infra/monitoring/alerts/slo.json differs from the package (run --write)"
+
+    def planted(name, relative, row, change):
+        root = _copy(tmp_path / name)
+        _edit_json(root, relative, lambda data: change(next(alert for alert in data["alerts"] if alert["id"] == row)))
+        assert MC.main(["--check"], root=root) == 1
+        return capsys.readouterr().out.splitlines()
+
+    def without_severity(alert):
+        del alert["severity"]
+
+    changes = {"invalid": lambda alert: alert.update(severity="SEV-4"), "missing": without_severity,
+               "number": lambda alert: alert.update(severity=2), "list": lambda alert: alert.update(severity=["SEV-2"])}
+    for row in ("api-availability", "answer-rate", "correct-abstention"):
+        for case, change in changes.items():
+            assert planted(f"{row}-{case}", slo, row, change) == [
+                generated, f"alert {row}: severity must be SEV-1, SEV-2 or SEV-3",
+                f"SLO row {row} needs an alert with its severity SEV-2 and runbook infra/cloudrun/runbooks/{row}.md"], (row, case)
+    for case, change in changes.items():
+        assert planted(f"event-{case}", events, "service-outage", change) == [
+            "alert service-outage: severity must be SEV-1, SEV-2 or SEV-3"], case
+
+    # The rules that do not need the severity still report their own problems.
+    def two_faults(alert):
+        del alert["severity"]
+        alert["conditions"][1]["policies"]["ticket"]["burn_rate"] = "12"
+
+    problems = planted("two-faults", slo, "correct-abstention", two_faults)
+    where = "alert correct-abstention condition 2"
+    assert "alert correct-abstention: severity must be SEV-1, SEV-2 or SEV-3" in problems
+    assert f"{where}: the burn policies must equal the package's page and ticket policies and their routing" in problems
+    assert f"{where}: the ticket policy cannot fire: it needs a bad share above 6/5, and the lint allows at most 9/10" in problems
+
+
 def _printed_policies(root: Path, package) -> dict[str, dict]:
     """The alert-policy bodies that --plan prints, by file name."""
     text = "\n".join(MC.plan_lines(root, package))
@@ -488,6 +527,122 @@ def test_each_printed_policy_notifies_the_channel_of_its_own_severity(package):
     assert printed == wanted
 
 
+def _expected_policies(root: Path) -> dict[str, dict]:
+    """What each printed policy must say, by file name, worked out from the definitions and never from the plan. The
+    names, metric pairs, shares and routing are written out here again, not taken from monitoring_config.py."""
+    definitions = MC.read_definitions(root)
+    metrics = {metric["id"]: metric["resource"] for metric in definitions["event_metrics"] + definitions["slo_metrics_file"]["metrics"]}
+    routing = {"SEV-1": ("CRITICAL", "CHANNEL_ID_OF_sev1-page"), "SEV-2": ("ERROR", "CHANNEL_ID_OF_sev2-daily-digest"),
+               "SEV-3": ("WARNING", "CHANNEL_ID_OF_sev3-ticket")}
+    comparisons = {">": "COMPARISON_GT", "<": "COMPARISON_LT"}
+
+    def series(metric):
+        resource = {"api": "cloud_run_revision", "job": "cloud_run_job"}[metrics[metric]]
+        return f'resource.type="{resource}" AND metric.type="logging.googleapis.com/user/{metric}"'
+
+    def failing_probes(check, minutes):
+        # The approximation by probes: more than one place fails for some minutes. It is not a share of events.
+        return {"filter": 'resource.type="uptime_url" AND metric.type="monitoring.googleapis.com/uptime_check/check_passed"'
+                          f' AND metric.labels.check_id="CHECK_ID_OF_{check}"',
+                "denominator": None, "comparison": "COMPARISON_GT", "threshold": 1, "duration": f"{minutes * 60}s",
+                "windows": ["60s"], "aligners": ["ALIGN_NEXT_OLDER"]}
+
+    expected: dict[str, dict] = {}
+    for alert in definitions["event_alerts"] + definitions["slo_alerts_file"]["alerts"]:
+        row, own = alert["id"], alert["severity"]
+        plain: list[list[dict]] = []  # the conditions of the policies that are no burn policies, one list for each policy
+        thresholds = None
+
+        def expect(name, severity, conditions):
+            assert name not in expected, name
+            platform, channel = routing[severity]
+            expected[name] = {"severity": platform, "channels": [channel], "conditions": conditions,
+                              "documentation": f"{severity}. Runbook: infra/cloudrun/runbooks/{row}.md"}
+
+        for condition in alert["conditions"]:
+            kind = condition["kind"]
+            if kind == "log_match":
+                plain.append([{"log": MC.full_filter(condition["resource"], condition["filter"])}])
+            elif kind in ("metric_threshold", "uptime_failure"):
+                if thresholds is None:
+                    thresholds = []
+                    plain.append(thresholds)
+                thresholds.append(failing_probes(condition["check"], condition["duration_minutes"]) if kind == "uptime_failure" else {
+                    "filter": series(condition["metric"]), "denominator": None, "comparison": comparisons[condition["comparator"]],
+                    "threshold": float(condition["value"]), "duration": f"{condition['duration_minutes'] * 60}s", "windows": ["300s"],
+                    "aligners": [{"p95": "ALIGN_PERCENTILE_95", "max": "ALIGN_PERCENTILE_99"}[condition["aggregation"]]]})
+            elif kind in ("burn_rate", "uptime_burn_rate"):
+                severities = {"page": "SEV-1", "ticket": "SEV-3", "breach": own}
+                for name, policy in condition["policies"].items():
+                    if kind == "uptime_burn_rate":
+                        if name == "page":  # the ticket burn of a probe has no platform condition
+                            expect(f"{row}-page", "SEV-1", [failing_probes(condition["check"], policy["confirm_minutes"])])
+                    elif condition["bad_metric"] and condition["error_budget"]:
+                        share = Fraction(policy["burn_rate"]) * Fraction(condition["error_budget"])
+                        expect(f"{row}-{name}", severities[name], [{
+                            "filter": series(f"slo-{row}-bad"), "denominator": series(f"slo-{row}-total"), "comparison": "COMPARISON_GT",
+                            "threshold": float(share), "duration": f"{policy['confirm_minutes'] * 60}s",
+                            "windows": [f"{policy['window_hours'] * 3600}s"] * 2, "aligners": ["ALIGN_SUM"] * 2}])
+            else:
+                assert kind in ("report_first", "incident_record", "external", "metric_ratio_threshold"), kind
+        for number, conditions in enumerate(plain, start=1):
+            expect(row if number == 1 else f"{row}-{number}", own, conditions)
+    return expected
+
+
+def _policy_problems(printed: dict[str, dict], expected: dict[str, dict]) -> list[str]:
+    """Where the printed policies differ from the expected ones, as "<policy>: <field>"."""
+    problems = [f"{name}: {'not expected' if name in printed else 'not printed'}" for name in sorted(set(printed) ^ set(expected))]
+    for name in sorted(set(printed) & set(expected)):
+        body, conditions = printed[name], []
+        for condition in printed[name]["conditions"]:
+            if "conditionMatchedLog" in condition:
+                conditions.append({"log": condition["conditionMatchedLog"]["filter"]})
+                continue
+            threshold = condition["conditionThreshold"]
+            aggregations = threshold["aggregations"] + threshold.get("denominatorAggregations", [])
+            conditions.append({"filter": threshold["filter"], "denominator": threshold.get("denominatorFilter"),
+                               "comparison": threshold["comparison"], "threshold": threshold["thresholdValue"], "duration": threshold["duration"],
+                               "windows": [row["alignmentPeriod"] for row in aggregations], "aligners": [row["perSeriesAligner"] for row in aggregations]})
+        found = {"severity": body["severity"], "channels": body["notificationChannels"], "documentation": body["documentation"]["content"]}
+        problems += [f"{name}: {field}" for field, value in found.items() if value != expected[name][field]]
+        if len(conditions) != len(expected[name]["conditions"]):
+            problems.append(f"{name}: conditions")
+        for got, wanted in zip(conditions, expected[name]["conditions"]):
+            problems += [f"{name}: {field}" for field in sorted(set(got) | set(wanted)) if got.get(field) != wanted.get(field)]
+    return problems
+
+
+def test_each_printed_policy_equals_its_definition(package):
+    # R-ALERT-02: the other plan tests compare the channel with the printed severity, and they do not read most thresholds
+    # or which metric is the numerator. Here everything expected comes from the definitions.
+    expected = _expected_policies(REPO_ROOT)
+    assert len(expected) > 40 and _policy_problems(_printed_policies(REPO_ROOT, package), expected) == []
+
+    # Each fault alone, planted in the printed bodies in memory, is found and named.
+    def faulty(name, change):
+        printed = _printed_policies(REPO_ROOT, package)
+        change(printed[name])
+        return _policy_problems(printed, expected)
+
+    def lower_severity(body):
+        body.update(severity="ERROR", notificationChannels=["CHANNEL_ID_OF_sev2-daily-digest"])
+        body["documentation"]["content"] = body["documentation"]["content"].replace("SEV-1", "SEV-2")
+
+    def swap(body):
+        threshold = body["conditions"][0]["conditionThreshold"]
+        threshold["filter"], threshold["denominatorFilter"] = threshold["denominatorFilter"], threshold["filter"]
+
+    def threshold_field(**fields):
+        return lambda body: body["conditions"][0]["conditionThreshold"].update(fields)
+
+    assert faulty("service-outage", lower_severity) == ["service-outage: severity", "service-outage: channels", "service-outage: documentation"]
+    assert faulty("latency-p95-read-ticket", threshold_field(thresholdValue=1.5)) == ["latency-p95-read-ticket: threshold"]
+    assert faulty("api-availability-ticket", swap) == ["api-availability-ticket: denominator", "api-availability-ticket: filter"]
+    assert faulty("latency-p95-answer-ticket", threshold_field(comparison="COMPARISON_LT")) == ["latency-p95-answer-ticket: comparison"]
+    assert faulty("v3-queue-age", threshold_field(thresholdValue=1.0)) == ["v3-queue-age: threshold"]
+
+
 def test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for(package, tmp_path):
     # From the Cloud Monitoring documentation (the pages and the open points are in infra/monitoring/README.md): a
     # log-match condition is alone in its policy, which then needs a notification rate limit; a threshold filter names a
@@ -555,6 +710,16 @@ def test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for(package, 
 def test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide(package):
     readme = (REPO_ROOT / "infra/monitoring/README.md").read_text(encoding="utf-8")
     text = "\n".join(MC.plan_lines(REPO_ROOT, package))
+    # The plan creates three e-mail channels and four kinds of object. It creates no dashboard and no GitHub issue, and
+    # the documents say that the digest issue and the tickets are written by hand.
+    created = [line for line in text.splitlines() if line.startswith("gcloud ")]
+    assert {re.sub(r"^gcloud (?:alpha |beta )?", "", line).split(" create ")[0] for line in created} == {
+        "monitoring channels", "logging metrics", "monitoring uptime", "monitoring policies"}
+    channels = [line for line in created if " channels create " in line]
+    assert len(channels) == 3 and all(" --type=email " in line for line in channels)
+    assert "# Not in this plan: a dashboard, the daily digest issue and the ticket issues." in text
+    assert "**A policy sends an e-mail, not an issue.**" in readme
+    assert "**The channels do not write the issues.**" in (REPO_ROOT / MC.CHANNELS_DOC).read_text(encoding="utf-8")
     definitions = MC.read_definitions(REPO_ROOT)
     alerts = {alert["id"]: alert for alert in definitions["slo_alerts_file"]["alerts"]}
     rows = {name: condition for name, alert in alerts.items() for condition in alert["conditions"] if condition["kind"] == "burn_rate"}
