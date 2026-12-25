@@ -50,9 +50,13 @@ def _forbidden(name):
             or any(data_planes.glob_match(path, pat.lower()) for pat in policy.licensed_volume_globs))
 
 
-def _mentions(text):
+def _mentions(text, *, chain=False):
     """A command, option, or path literal. Check traversal both as written and after normalization."""
-    if WORDS.search(text):
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    if WORDS.search(text) or re.search(r"(?<!\w)evaluation\.\w", text, re.I):
+        return True
+    if not chain and re.search(r"(?:^|[^\w])docs/evaluation/[^/\s]*[*?\[]", text.replace("\\", "/"), re.I):
         return True
     for token in re.findall(r"[\w./*-]+", text.replace("\\", "/")):
         if token.lower() == "evaluation" and token != text.strip():
@@ -78,7 +82,8 @@ def _build(path, text):
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if _mentions(pins._code_part(line)):
+        code = pins._code_part(line)
+        if _mentions(code) or re.search(r"\bevaluation\b", code, re.I):
             problems.add("research")
         if not line.startswith((" ", "-")):
             inside = line == "steps:"
@@ -130,6 +135,8 @@ def _image(pair, text):
         if line.startswith("COPY "):
             if kind != "stage":
                 problems.add("external copy")
+        elif kind == "stage" and image != "scratch":
+            continue  # The earlier stage itself is checked, including its base and every COPY.
         elif kind != "base" or pins.split_image(image)[0] != BASE[path]:
             problems.add("base")
     for _, line in pins._dockerfile_lines(text)[0]:
@@ -223,7 +230,7 @@ def _imports(tree, package):
                 yield module + "." + item.name
 
 
-def _source_graph():
+def _module_map():
     modules = {}
     for directory, prefix in ((SCRIPTS, "scripts"), (ROOT/"apps/api/app", "app")):
         for path in directory.rglob("*.py"):
@@ -232,6 +239,10 @@ def _source_graph():
             name = ".".join((prefix, *path.relative_to(directory).with_suffix("").parts))
             modules[name.removesuffix(".__init__")] = path
 
+    return modules
+
+
+def _source_graph(modules):
     @cache
     def source(name):
         path = modules[name]
@@ -298,9 +309,9 @@ def _strings(tree, module):
                 else:
                     scan(part, function)
                     words.append("*")
-            if _mentions("/".join(words)):
+            if _mentions("/".join(words), chain=True):
                 problems.append(node.lineno)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
             if function in exemptions and exemptions[function][node.value]:
                 exemptions[function][node.value] -= 1
             elif _mentions(node.value):
@@ -330,16 +341,25 @@ description = "the evaluation failed"
     assert _strings(ast.parse(plan + '\ndef _public_path():\n    return "lqs"'), "scripts.rollout_plan")
 
 
+def _build_files(directory):
+    configs = []
+    for path in directory.rglob("*"):
+        if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}:
+            assert not path.is_symlink() and ".env" not in path.name.lower()
+            configs.append(path)
+    return sorted(configs)
+
+
 def test_plan_h_no_rollout_tool_or_image_references_the_research_harness():
     assert all((SCRIPTS/(name + ".py")).is_file() for name in HARNESS)
     pairs = []
-    for file in sorted((ROOT/"infra/cloudbuild").glob("*.yaml")):
+    for file in _build_files(ROOT/"infra/cloudbuild"):
         pair, problems = _build(file.relative_to(ROOT).as_posix(), file.read_text(encoding="utf-8"))
         assert not problems, (file.name, problems)
         pairs.append(pair)
         assert not _image(pair, (ROOT/pair[0]).read_text(encoding="utf-8"))
     assert set(pairs) == {API, WEB}
-    roots = _source_graph()
+    roots = _source_graph(_module_map())
     assert roots == {"scripts." + name for name in (*OFFLINE, "deploy_by_digest", "rollback_by_digest", "deployment_record")}
 
 
@@ -356,8 +376,14 @@ network_guard.install()
 private, licensed, public, forbidden = json.loads(rules)
 blocked = []
 def audit(event, args):
-    if event == "open" and not isinstance(args[0], int):
-        path = Path(os.fsdecode(args[0]))
+    if event in ("open", "sqlite3.connect") and not isinstance(args[0], int):
+        raw = os.fsdecode(args[0])
+        if event == "sqlite3.connect" and raw == ":memory:":
+            return
+        if event == "sqlite3.connect" and raw.lower().startswith("file:"):
+            blocked.append(event)
+            raise PermissionError("unexpected SQLite URI")
+        path = Path(raw)
         for spelling in (path.absolute(), path.resolve()):
             if not spelling.is_relative_to(root):
                 continue
@@ -367,9 +393,18 @@ def audit(event, args):
                     or (rel not in public and re.match(private, lower)) or re.match(licensed, lower)):
                 blocked.append(event)
                 raise PermissionError("research input")
-    elif event == "subprocess.Popen":
+    elif event in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile",
+                   "os.fork", "os.forkpty", "_winapi.CreateProcess"):
         blocked.append(event)
         raise PermissionError("child process")
+def expect_denied(event, value):
+    before = len(blocked)
+    try:
+        sys.audit(event, value)
+    except PermissionError:
+        assert blocked[before:] == [event]
+    else:
+        raise AssertionError(event)
 sys.addaudithook(audit)
 sys.argv = [script] + sys.argv[5:]
 try:
@@ -377,8 +412,8 @@ try:
         try:
             exec(plant)
         except PermissionError:
-            pass
-        assert blocked == ["open"]
+            assert blocked == ["open"]
+        assert blocked
     else:
         try:
             runpy.run_path(script, run_name="__main__")
@@ -450,3 +485,70 @@ def _example(tool):
 @pytest.mark.parametrize("tool", OFFLINE)
 def test_offline_commands_never_open_research_inputs_or_launch_processes(tmp_path, tool):
     _probe(tmp_path, tool, *_example(tool))
+
+
+def test_every_copy_source_is_checked_even_after_a_public_one():
+    text = (ROOT/API[0]).read_text(encoding="utf-8")
+    assert not _image(API, text + "\nCOPY transcripts corpus/public target/")
+    assert "copy" in _image(API, text + "\nCOPY transcripts evaluation target/")
+
+
+def test_an_earlier_stage_can_supply_a_base_but_never_admits_scratch_or_a_foreign_image():
+    image = "node@sha256:" + "d"*64
+    good = f"FROM {image} AS base\nFROM base AS deps\nCOPY . ."
+    assert not _image(WEB, good)
+    assert "base" in _image(WEB, good.replace("node@", "foreign/node@"))
+    assert "base" in _image(WEB, good.replace("FROM base", "FROM scratch"))
+
+
+def test_nested_build_files_of_both_suffixes_and_bare_research_names_are_checked(tmp_path):
+    config = tmp_path / "nested"
+    config.mkdir()
+    text = (ROOT/"infra/cloudbuild/frontend-image.yaml").read_text(encoding="utf-8")
+    for name in ("one.yml", "two.yaml"):
+        (config/name).write_text(text.replace("    dir: apps/frontend\n", ""), encoding="utf-8")
+    assert set(_build_files(tmp_path)) == {config/"one.yml", config/"two.yaml"}
+    for candidate in _build_files(tmp_path):
+        # The step pin may already reject the changed path. Require independent context and word checks.
+        path = "infra/cloudbuild/nested/" + candidate.name
+        assert "pair" in _build(path, candidate.read_text(encoding="utf-8"))[1]
+        assert "research" not in _build(path, text + "\n# evaluation")[1]
+        assert "research" in _build(path, text + "\npaths: ['evaluation']")[1]
+        assert "research" in _build(path, text.replace("GIT_SHA=${_GIT_SHA}", "GIT_SHA=evaluation"))[1]
+
+
+def test_dotted_byte_and_wildcard_literals_are_checked():
+    for literal in ('importlib.import_module("evaluation.tests.conftest")', 'b"evaluation/fixtures/x"',
+                    '"docs/evaluation/*/x"', '"docs/evaluation/phase*/x"', '"docs/evaluation/phase1?/x"'):
+        assert _strings(ast.parse(literal if literal.startswith("import") else "a = " + literal), "scripts.test")
+    assert not _strings(ast.parse('a = b"docs/evaluation/phase7/x"'), "scripts.test")
+
+
+def test_the_graph_inspects_both_imports_and_strings_in_indirect_tools(tmp_path):
+    tool = tmp_path / "tool.py"
+    helper = tmp_path / "helper.py"
+    tool.write_text("from . import helper\n", encoding="utf-8")
+    names = {"scripts.deploy_by_digest", "scripts.rollback_by_digest", "scripts.deployment_record"}
+    modules = dict.fromkeys(names, tool) | {"scripts.helper": helper}
+    helper.write_text('x = "docs/evaluation/phase12/f.json"', encoding="utf-8")
+    assert _source_graph(modules) == names
+    for bad in ("from evaluation import fixtures", 'x = "lqs/x"'):
+        helper.write_text(bad, encoding="utf-8")
+        with pytest.raises(AssertionError, match="scripts.helper"):
+            _source_graph(modules)
+
+
+def test_process_and_sqlite_audit_events_and_all_harness_scripts(tmp_path):
+    # Audit signals only. These controls never actually launch a command or open a database.
+    _probe(tmp_path, "", [], {}, """
+sys.audit("sqlite3.connect", ":memory:")
+sys.audit("sqlite3.connect", str(root / "docs/evaluation/phase7/public.db"))
+sys.audit("open", str(root / "scripts/rollout_plan.py"))
+assert not blocked
+for kind in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile",
+             "os.fork", "os.forkpty", "_winapi.CreateProcess"):
+    expect_denied(kind, "synthetic")
+expect_denied("sqlite3.connect", str(root / "evaluation/fixtures/x.db"))
+for stem in """ + repr(sorted(HARNESS)) + """:
+    expect_denied("open", str(root / "scripts" / (stem + ".py")))
+""")

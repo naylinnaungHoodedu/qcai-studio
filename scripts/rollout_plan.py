@@ -246,6 +246,12 @@ def _admission_arguments(argv, now):
 def research_path(path: Path) -> bool:
     """Recommission evidence may be private outside this checkout. Check both names of a link."""
     for name in (path.absolute(), path.resolve()):
+        # Compare Win32 extended-length local and UNC paths in the same namespace as the root.
+        spelling = name.as_posix()
+        if spelling.lower().startswith("//?/unc/"):
+            name = Path("//" + spelling[8:])
+        elif spelling.startswith("//?/"):
+            name = Path(spelling[4:])
         if name.is_relative_to(ROOT):
             relative = name.relative_to(ROOT).as_posix().replace("\\", "/").lower()
             if (relative + "/").startswith(("evaluation/", "lqs/", "docs/evaluation/phase10/", "corpus/private/")):

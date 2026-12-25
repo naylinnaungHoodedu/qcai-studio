@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import replace
 import io
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -1081,8 +1082,15 @@ def test_research_path_checks_both_spellings_but_accepts_external_private_eviden
     outside.write_bytes(b'{"ok":true}')
     assert cli._input(outside, package) == {"ok": True}
     assert cli._input(ROOT/"docs/evaluation/phase7/golden_run_v1.json", package)
-    given = ROOT / "EVALUATION" / "alias.json"
+    given = ROOT / "evaluation".upper() / "alias.json"
     resolve = Path.resolve
     monkeypatch.setattr(Path, "resolve", lambda p, *a, **kw: outside if p == given else resolve(p, *a, **kw))
     with pytest.raises(cli._PathRefused):
         cli._input(given, package)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length names")
+def test_windows_extended_checkout_names_are_still_research_paths():
+    extended = "\\\\?\\" + str(ROOT)
+    assert ladder.research_path(Path(extended) / "evaluation" / "alias.json")
+    assert not ladder.research_path(Path(extended) / "docs" / "evaluation" / "phase7" / "golden_run_v1.json")
