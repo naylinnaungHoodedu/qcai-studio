@@ -70,7 +70,9 @@ def test_phase12_entry_spec_has_all_sections_and_one_review_register():
 
 
 def test_phase12_entry_sli_inventory_matches_the_shipped_operations_contract():
-    package = json.loads((ROOT / "apps/api/app/config_package/v11.json").read_bytes())
+    from app.core.config_package import DEFAULT_PACKAGE_PATH
+
+    package = json.loads(DEFAULT_PACKAGE_PATH.read_bytes())
     spec = SPEC.read_text(encoding="utf-8")
     actual = _table(spec, "| Phase 11 SLI ID | Class | Export window | Unit |")
     expected = [

@@ -12,6 +12,7 @@ import pytest
 import test_phase12_stage_records as t
 from test_phase12_stage_records import (NOW, REPO, SBOM, SERVICE, SIDES, START, WEB, _cli_check, _example, _history, _ladder,
                                         _observation, _packet, _reader_packet, _side, _stamp, package)  # noqa: F401
+from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
 from app.services.rollout import records
 from app.services.rollout.cohort import cohort_observation
 from scripts import deployment_record as writer, rollout_stage
@@ -722,7 +723,15 @@ def test_the_refusal_names_the_missing_revision(package, tmp_path, monkeypatch, 
 
 
 # Multi-route service snapshots, including settings-only changes.
-ENTRY = json.loads((t.ROOT / "deploy/records/2026-12-23T055259Z_664506_0000.json").read_text(encoding="utf-8"))["services"][0]
+def _candidate_entry():
+    # Preserve the recorded release shape and bind its readiness to the package under test.
+    entry = json.loads((t.ROOT / "deploy/records/2026-12-23T055259Z_664506_0000.json").read_text(encoding="utf-8"))["services"][0]
+    shipped = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+    entry["ready"].update(config_package_version=shipped.package_version, config_package_sha256=shipped.sha256)
+    return entry
+
+
+ENTRY = _candidate_entry()
 HEALTH = ("status", "commit", "tutor_submission_keys", "claude_tutor")
 
 

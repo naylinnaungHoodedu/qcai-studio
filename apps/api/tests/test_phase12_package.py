@@ -304,3 +304,88 @@ def test_readiness_extension_preserves_decisions_and_admission():
     assert before.decision == after.decision == "admitted"
     assert before.failed_conditions == after.failed_conditions == []
     assert not before.problems and not after.problems
+
+
+def _parse(raw):
+    return packages.parse_config_package(raw, path=packages.DEFAULT_PACKAGE_PATH,
+                                         sha256=packages.canonical_sha256(raw), hash_verified=True)
+
+
+def test_kept_v12_has_its_own_policy_when_v13_is_current(monkeypatch):
+    original = json.loads(packages.DEFAULT_PACKAGE_PATH.read_bytes())
+    assert original["schema_version"] == packages.ROLLOUT_SCHEMA_VERSION == 12
+    newer = dict(original, schema_version=13, package_version="13.0.0")
+    monkeypatch.setattr(packages, "LATEST_SCHEMA_VERSION", 13)
+    monkeypatch.setattr(records, "STAGE_PERCENT", {**records.STAGE_PERCENT, "canary": 20})
+    assert _parse(original).schema_version == 12
+    with pytest.raises(packages.ConfigPackageError, match="rollout policy"):
+        _parse(newer)
+    newer["rollout"] = policy.rollout_policy(newer["operations"]["slo"]["entries"])
+    assert _parse(newer).schema_version == 13
+    broken = deepcopy(original)
+    broken["rollout"]["canary"]["percent"] = True
+    with pytest.raises(packages.ConfigPackageError):
+        _parse(broken)
+
+
+def test_loader_refusals_never_echo_package_values():
+    raw = json.loads(packages.DEFAULT_PACKAGE_PATH.read_bytes())
+    assert raw["schema_version"] == 12
+    cases = [
+        (raw, "rollout", "marker"), (raw["flag_policy"], "phase12_exit_passed", "marker"),
+        (raw["flag_policy"], "phase12_exit_evidence", "marker"),
+        (raw["rollout"], "version", "marker"), (raw["rollout"]["canary"], "percent", "marker"),
+        (raw["rollout"]["triggers"], "slis", "marker"), (raw["rollout"], "kill_switches", ["marker"]),
+        (raw["rollout"]["refresh"], "approvals", "marker"), (raw["rollout"]["audit"], "draw", "marker"),
+        (raw["rollout"]["refresh"], "rights_reviewer", "marker"),
+    ]
+    for parent, name, value in cases:
+        previous, parent[name] = parent[name], value
+        with pytest.raises(packages.ConfigPackageError) as caught:
+            _parse(raw)
+        assert "marker" not in str(caught.value)
+        parent[name] = previous
+    assert _parse(raw).hash_verified
+
+
+def test_governed_load_in_a_fresh_process_is_offline_and_lightweight(tmp_path):
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    program = """
+import os
+import sys
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+sys.path.insert(0, sys.argv[1])
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+def refuse(*args):
+    raise AssertionError("unexpected SQL")
+event.listen(Engine, "before_cursor_execute", refuse)
+def guard(name, args):
+    if name in {"sqlite3.connect", "socket.connect"}:
+        raise AssertionError("unexpected connection")
+sys.addaudithook(guard)
+from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+assert package.schema_version == 12 and package.hash_verified
+for name in ("results", "decision", "admission", "recommission_gate"):
+    assert "app.services.rollout." + name not in sys.modules
+assert not any(name.split(".")[0] == "scripts" for name in sys.modules)
+"""
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", program, str(Path(__file__).resolve().parents[1])],
+                            cwd=tmp_path, capture_output=True, timeout=60)
+    assert result.returncode == 0
+
+
+def test_governed_default_keeps_active_rollout_outside_development_closed():
+    from app.core.config import Settings
+    from pydantic import ValidationError
+
+    shipped = packages.load_config_package(packages.DEFAULT_PACKAGE_PATH, governed=True)
+    assert shipped.hash_verified and shipped.is_default_path
+    assert shipped.raw["flag_policy"]["phase12_exit_passed"] is False
+    for environment in ("test", "research", "staging", "production"):
+        with pytest.raises(ValidationError, match="phase12_exit_passed is false"):
+            Settings(_env_file=None, environment=environment, rollout_controller="plan")

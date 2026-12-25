@@ -31,6 +31,7 @@ from app.core.config_package import (
     V8_PACKAGE_PATH,
     V9_PACKAGE_PATH,
     V10_PACKAGE_PATH,
+    V11_PACKAGE_PATH,
     WIRED_GENERATORS,
     ConfigPackageError,
     canonical_sha256,
@@ -62,6 +63,7 @@ V9_RAW = json.loads(V9_PACKAGE_PATH.read_text(encoding="utf-8"))
 # Package v10 (the R-18 correction), readable for one release after the course readings (P2-12-D-38): the v10 tests below
 # read it explicitly.
 V10_RAW = json.loads(V10_PACKAGE_PATH.read_text(encoding="utf-8"))
+V11_RAW = json.loads(V11_PACKAGE_PATH.read_text(encoding="utf-8"))
 
 
 def _write(tmp_path: Path, payload: dict, *, sidecar: str | None = None) -> Path:
@@ -82,7 +84,7 @@ def test_the_shipped_package_validates_and_matches_its_hash():
     assert package.hash_verified and package.is_default_path and package.package_version == f"{LATEST_SCHEMA_VERSION}.0.0"
     assert package.schema_version == LATEST_SCHEMA_VERSION and package.tutor_pipeline is not None and package.v1 is not None
     assert package.gateway is not None and package.v2 is not None and package.tools is not None and package.v3 is not None
-    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V10_RAW)
+    assert package.ehmf is not None and package.ranking is not None and RAW["supersedes"]["sha256"] == canonical_sha256(V11_RAW)
     assert package.sha256 == recorded_sha256(DEFAULT_PACKAGE_PATH) == canonical_sha256(RAW)
     assert package.operations is not None and package.gateway.monthly_units is not None
     assert package.span_scheme == "span-v2" and package.abstention.provisional is True
@@ -626,7 +628,7 @@ def test_v4_structural_errors_always_stop_the_load(tmp_path, edit):
     # The retained packages and the shipped package apply the v4 checks. The schema_version=5 assignment has no
     # effect on v5, so use the first invalid schema for that case.
     _the_unedited_copies_load(tmp_path)
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
         payload = json.loads(json.dumps(base))
         edit(payload)
         if base is V5_RAW and payload == base:
@@ -911,7 +913,7 @@ def test_v5_structural_errors_always_stop_the_load(tmp_path, edit):
     # registry x-triggers-v2 and schema_version 6 are v6's own values (no edit there), and v6 takes V3 severity from
     # ehmf.weights, so it has no severity.E to remove (test_the_v5_edits_v6_changes_are_exactly_the_three_it_makes).
     _the_unedited_copies_load(tmp_path)
-    for base in (V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, RAW):
+    for base in (V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
         if base is not V5_RAW and not _v5_edit_applies_to_v6(edit, base):
             continue
         payload = json.loads(json.dumps(base))
@@ -933,7 +935,7 @@ def _v5_edit_applies_to_v6(edit, base=V6_RAW) -> bool:
 
 def _the_unedited_copies_load(tmp_path: Path) -> None:
     """The control: each base, written as the edited copies are, loads, so a refusal is the edit's."""
-    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, RAW):
+    for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
         load_config_package(_write(tmp_path, json.loads(json.dumps(base))), governed=False)
 
 
@@ -1264,7 +1266,7 @@ def test_ci_checks_the_shipped_package_and_every_retained_package_by_path():
     expected = ["python scripts/config_package.py --check"] + [
         f"python scripts/config_package.py --check --path {path.relative_to(REPO_ROOT).as_posix()}" for path in retained]
     assert _ci_package_checks(workflow) == expected
-    assert retained[-1] == V10_PACKAGE_PATH and len(retained) == LATEST_SCHEMA_VERSION - 1
+    assert retained[-1] == V11_PACKAGE_PATH and len(retained) == LATEST_SCHEMA_VERSION - 1
     # Control: a workflow without one retained version's step fails the comparison.
     dropped = workflow.replace(f"\n      - run: {expected[-1]}", "", 1)
     assert dropped != workflow and _ci_package_checks(dropped) != expected
@@ -1272,10 +1274,10 @@ def test_ci_checks_the_shipped_package_and_every_retained_package_by_path():
 
 def test_v10_still_loads():
     # Package v10 (the R-18 correction) stays readable for one release after the course readings (P2-12-D-38): it loads
-    # governed and is the shipped package's supersedes pin. The ledger keeps its records, and a rollback reader uses it.
+    # governed and is the predecessor pinned by the readings package. The ledger keeps its records, and a rollback reader uses it.
     package = load_config_package(V10_PACKAGE_PATH, governed=True)
     assert package.hash_verified and package.package_version == "10.0.0" and package.schema_version == 10 and not package.is_default_path
-    assert package.sha256 == recorded_sha256(V10_PACKAGE_PATH) == canonical_sha256(V10_RAW) == RAW["supersedes"]["sha256"]
+    assert package.sha256 == recorded_sha256(V10_PACKAGE_PATH) == canonical_sha256(V10_RAW) == V11_RAW["supersedes"]["sha256"]
     assert package.sha256 == "067aea091c7b9923dc93c14c259efada27433a7160be0ce0c8c3311385e9a81e"
     assert package.operations is not None and package.gateway.monthly_units is not None
 
@@ -1302,16 +1304,42 @@ def test_the_v10_edits_v11_changes_are_exactly_the_ones_it_makes():
     # Package v11 (the course readings, P2-12-D-36; P2-12-D-38) is v10 with the version fields and one re-pinned value:
     # the readings change the governed corpus and index identifiers of the Phase 2 calibration record, so the record and
     # its sha256 change; the floor, the margin, every measured score and every other value are v10's.
-    assert (RAW["package_version"], RAW["schema_version"], RAW["phase"], RAW["created"]) == ("11.0.0", 11, "readings", "2026-12-03")
-    assert RAW["supersedes"] == {"package_version": V10_RAW["package_version"], "sha256": canonical_sha256(V10_RAW),
+    assert (V11_RAW["package_version"], V11_RAW["schema_version"], V11_RAW["phase"], V11_RAW["created"]) == ("11.0.0", 11, "readings", "2026-12-03")
+    assert V11_RAW["supersedes"] == {"package_version": V10_RAW["package_version"], "sha256": canonical_sha256(V10_RAW),
                                  "readable_until": "the release after the course-readings merge"}
-    assert set(RAW) == set(V10_RAW)
+    assert set(V11_RAW) == set(V10_RAW)
     for key in V10_RAW:
         if key not in {"package_version", "schema_version", "phase", "created", "supersedes", "abstention"}:
-            assert RAW[key] == V10_RAW[key], key
-    abstention, v10_abstention = dict(RAW["abstention"]), dict(V10_RAW["abstention"])
+            assert V11_RAW[key] == V10_RAW[key], key
+    abstention, v10_abstention = dict(V11_RAW["abstention"]), dict(V10_RAW["abstention"])
     assert abstention.pop("calibration_record_sha256") != v10_abstention.pop("calibration_record_sha256")
     assert abstention == v10_abstention
-    record = json.loads((REPO_ROOT / RAW["abstention"]["calibration_record"]).read_text(encoding="utf-8"))
-    assert RAW["abstention"]["calibration_record_sha256"] == canonical_sha256(record)
-    assert (record["selection"]["floor"], record["selection"]["margin"]) == (RAW["abstention"]["floor"], RAW["abstention"]["margin"])
+    record = json.loads((REPO_ROOT / V11_RAW["abstention"]["calibration_record"]).read_text(encoding="utf-8"))
+    assert V11_RAW["abstention"]["calibration_record_sha256"] == canonical_sha256(record)
+    assert (record["selection"]["floor"], record["selection"]["margin"]) == (V11_RAW["abstention"]["floor"], V11_RAW["abstention"]["margin"])
+
+
+def test_v11_still_loads():
+    package = load_config_package(V11_PACKAGE_PATH, governed=True)
+    assert package.hash_verified and not package.is_default_path
+    assert package.sha256 == recorded_sha256(V11_PACKAGE_PATH) == canonical_sha256(V11_RAW) == RAW["supersedes"]["sha256"]
+    assert package.sha256 == "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+    assert package.operations is not None and "phase12_exit_passed" not in V11_RAW["flag_policy"]
+
+
+def test_the_v11_edits_v12_changes_are_exactly_the_ones_it_makes():
+    from app.core.config_package import canonical_json
+
+    assert (RAW["package_version"], RAW["schema_version"], RAW["phase"], RAW["created"]) == ("12.0.0", 12, "12", "2026-12-25")
+    assert RAW["supersedes"] == {"package_version": V11_RAW["package_version"], "sha256": canonical_sha256(V11_RAW),
+                                 "readable_until": "the release after the Phase 12 package merge"}
+    assert RAW.keys() == V11_RAW.keys() | {"rollout"}
+    for key in V11_RAW.keys() - {"package_version", "schema_version", "phase", "created", "supersedes", "flag_policy"}:
+        assert canonical_json(RAW[key]) == canonical_json(V11_RAW[key]), key
+    flags = dict(RAW["flag_policy"])
+    assert flags.pop("phase12_exit_passed") is False and flags.pop("phase12_exit_evidence") is None
+    original = V11_RAW["flag_policy"]["authority"]
+    assert flags["authority"].startswith(original)
+    assert all(name in flags["authority"][len(original):] for name in ("PD-250", "DI-400"))
+    flags["authority"] = original
+    assert canonical_json(flags) == canonical_json(V11_RAW["flag_policy"])

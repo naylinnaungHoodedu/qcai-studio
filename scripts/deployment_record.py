@@ -75,7 +75,7 @@ DEFAULT_SERVICES = ("qcai-api=https://api.qantumlearn.academy", "qcai-frontend=h
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 DIGEST_PATTERN = re.compile(r".+@sha256:[0-9a-f]{64}")
 RECORD_VERSION = 4
-STAGE_PACKAGE_PATH = Path(__file__).resolve().parents[1] / "apps/api/app/config_package/v11.json"
+STAGE_PACKAGE_PATH = Path(__file__).resolve().parents[1] / "apps/api/app/config_package/v12.json"
 # The /ready fields a record keeps: versions and the AC-11-5 counts, never a URL, a count of learners or a ledger head.
 READY_VERSION_KEYS = (
     "status", "commit", "revision", "corpus_version", "config_package_version", "config_package_sha256",

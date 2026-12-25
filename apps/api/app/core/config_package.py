@@ -66,7 +66,7 @@ from app.services.ranking.vocabulary import RANKING_FIRST_MAJOR
 
 LOGGER = logging.getLogger("qcai.config_package")
 PACKAGE_DIRECTORY = Path(__file__).resolve().parents[1] / "config_package"
-DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v11.json"
+DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v12.json"
 # The first package schema with an ehmf block (Phase 7), equal to ehmf.vocabulary.EHMF_FIRST_MAJOR (the first package major
 # whose records read as their own config_version). Every schema-dependent rule of the loader, the package checks and
 # scripts/config_package.py reads this constant, so renumbering the Phase 7 package (E16) edits these two constants, the
@@ -87,7 +87,9 @@ RECALIBRATION_SCHEMA_VERSION = 10
 # Schema 11 (the course readings, owner decision P2-12-D-36; P2-12-D-38) adds no rule: it re-pins the Phase 2 calibration
 # record whose corpus and index identifiers the readings change, with every threshold and score unchanged.
 READINGS_SCHEMA_VERSION = 11
-LATEST_SCHEMA_VERSION = READINGS_SCHEMA_VERSION
+ROLLOUT_SCHEMA_VERSION = 12
+LATEST_SCHEMA_VERSION = ROLLOUT_SCHEMA_VERSION
+V11_PACKAGE_PATH = PACKAGE_DIRECTORY / "v11.json"  # Phase 12 predecessor, retained under DI-413.
 V9_PACKAGE_PATH = PACKAGE_DIRECTORY / "v9.json"  # R-18 predecessor, retained for one release (P2-12-D-16).
 V10_PACKAGE_PATH = PACKAGE_DIRECTORY / "v10.json"  # the readings predecessor, retained for one release (P2-12-D-38).
 V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
@@ -2542,6 +2544,11 @@ def parse_config_package(raw: Any, *, path: Path, sha256: str, hash_verified: bo
             check_phase8_package(raw)
         if schema_version >= OPERATIONS_SCHEMA_VERSION:
             operations_params = _parse_operations(raw, decisions=decisions)
+        if schema_version >= ROLLOUT_SCHEMA_VERSION:
+            from app.core.phase12_settings import check_phase12_package
+
+            problem = check_phase12_package(raw, newest=schema_version == LATEST_SCHEMA_VERSION)
+            _require(problem is None, problem or "Invalid Phase 12 package")
         d12 = decisions.get("D-12")
         _require(isinstance(d12, dict), "owner_decisions.D-12 must be an object in package v2")
         if d12.get("state") == "open":
