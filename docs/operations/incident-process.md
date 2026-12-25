@@ -16,7 +16,7 @@ The routing is set for one maintainer (plan L1792 residual, "alert fatigue with 
 
 | Severity | Notification | Response |
 |---|---|---|
-| SEV-1 | `sev1-page` pages the Platform Owner | Start the runbook at once. Hold every release and promotion until the trigger is cleared. |
+| SEV-1 | `sev1-page` pages the Platform Owner. A privacy incident, a red main and licensed text in logs have no policy that pages (a secret in logs has one): a person notices and declares them (`infra/monitoring/stop-the-line.md`) | Start the runbook at once. Hold every release and promotion until the trigger is cleared. |
 | SEV-2 | `sev2-daily-digest`: an e-mail. The Platform Owner lists the day's SEV-2 alerts in one GitHub issue, by hand | Triage each alert that working day, using its runbook. |
 | SEV-3 | `sev3-ticket`: an e-mail. The Platform Owner opens one GitHub issue per alert, by hand | Fix it in the normal flow. |
 
@@ -34,4 +34,4 @@ The burn policies in the configuration package decide which SLO alerts page. A f
 
 ## What this process does not claim
 
-No alert policy, uptime check or notification channel exists yet, because each is a cloud write under D-05 (`infra/monitoring/README.md`). Until they are created, an incident is found by the daily domain monitor, by the CI run status of main, by a probe run by hand, or by a report.
+None of the alert policies, uptime checks and notification channels defined in `infra/monitoring/` exists yet, because each is a cloud write under D-05 (`infra/monitoring/README.md`). One separate alert was made by hand on 2026-12-01. It covers only failed executions of the retention job and is configured to notify the Platform Owner through one e-mail channel. Until the defined ones are created, any other incident is found by the daily domain monitor, by the CI run status of main, by a probe run by hand, or by a report.

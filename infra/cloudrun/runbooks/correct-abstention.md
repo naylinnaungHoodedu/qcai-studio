@@ -1,6 +1,6 @@
 # Runbook: correct-abstention
 
-SLO correct abstention (CA). Alert definition: `infra/monitoring/alerts/slo.json` (`correct-abstention`; package operations.slo correct-abstention (PD-79)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+SLO correct abstention (CA). Alert definition: `infra/monitoring/alerts/slo.json` (`correct-abstention`; package operations.slo correct-abstention (PD-79)). Provisional until D-06 and D-18 (exit P). **No policy sends this alert:** `monitoring_config.py --plan` prints no policy for it, because the row has no input until labelled in-domain traffic exists. Until then the Signal check has no input either.
 
 ## Signal
 

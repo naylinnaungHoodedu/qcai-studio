@@ -1,6 +1,6 @@
 # Runbook: panel-availability
 
-SLO panel availability (at least two families reachable). Alert definition: `infra/monitoring/alerts/slo.json` (`panel-availability`; package operations.slo panel-availability (PD-79)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+SLO panel availability (at least two families reachable). Alert definition: `infra/monitoring/alerts/slo.json` (`panel-availability`; package operations.slo panel-availability (PD-79)). Provisional until D-06 and D-18 (exit P). **No policy sends this alert:** `monitoring_config.py --plan` prints no policy for it, because the package fixes no share for this objective and a burn threshold needs one (D-06). Run the Signal check by hand.
 
 ## Signal
 

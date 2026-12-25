@@ -1,6 +1,6 @@
 # Runbook: privacy-incidents
 
-SLO privacy incidents. Alert definition: `infra/monitoring/alerts/slo.json` (`privacy-incidents`; package operations.slo privacy-incidents (PD-85)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+SLO privacy incidents. Alert definition: `infra/monitoring/alerts/slo.json` (`privacy-incidents`; package operations.slo privacy-incidents (PD-85)). Provisional until D-06 and D-18 (exit P). **No policy sends this alert:** its only source is the incident index, and `monitoring_config.py --plan` prints no policy for it. A person must notice the incident and declare it.
 
 ## Signal
 
@@ -8,7 +8,7 @@ SLO privacy incidents. Alert definition: `infra/monitoring/alerts/slo.json` (`pr
 
 ## Severity
 
-SEV-1. Any miss is an incident: it pages (`sev1-page`).
+SEV-1. Any miss is an incident. Its route is `sev1-page`, but no policy sends that e-mail.
 
 ## First 15 minutes
 

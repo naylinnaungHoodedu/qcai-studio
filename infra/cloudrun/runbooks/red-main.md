@@ -1,6 +1,6 @@
 # Runbook: red-main
 
-Stop the line: main is red. Alert definition: `infra/monitoring/alerts/events.json` (`red-main`; infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 1 (CI pass rate)). Provisional until D-06 and D-18 (exit P). **Not set up yet:** the alert policy is not created (a cloud write under D-05), so run the Signal check by hand until it is.
+Stop the line: main is red. Alert definition: `infra/monitoring/alerts/events.json` (`red-main`; infra/monitoring/stop-the-line.md; infra/cloudrun/observability.md, Phase 1 (CI pass rate)). Provisional until D-06 and D-18 (exit P). **No policy sends this alert:** its only source is GitHub Actions, and `monitoring_config.py --plan` prints no policy for it. Run the Signal check by hand.
 
 ## Signal
 

@@ -8,7 +8,7 @@ Routing is set for one maintainer (plan L1792 residual, "alert fatigue with one 
 
 | Channel | Receives | Kind |
 |---|---|---|
-| `sev1-page` | SEV-1: stop-the-line triggers, outages and fast burn (the package's page burn policy) | An e-mail that pages the Platform Owner, at an address the Platform Owner chooses |
+| `sev1-page` | SEV-1: stop-the-line triggers that have a runtime event (not for a privacy incident or a red main, which have no policy, nor for licensed text in logs, which no policy reads: [stop-the-line.md](stop-the-line.md)), outages and fast burn (the package's page burn policy) | An e-mail that pages the Platform Owner, at an address the Platform Owner chooses |
 | `sev2-daily-digest` | SEV-2: integrity alerts, and SLO breaches for the rows that have a breach alert (`docs/operations/slo.md`, "Alert thresholds", lists what each burn row has; none is enabled) | An e-mail for each notification. By hand: one GitHub issue a day that lists that day's SEV-2 alerts |
 | `sev3-ticket` | SEV-3: slow burn (the package's ticket burn policy), shadow faults and X5 events | An e-mail for each notification. By hand: a GitHub issue for each alert |
 
