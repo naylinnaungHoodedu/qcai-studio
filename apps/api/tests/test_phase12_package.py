@@ -94,7 +94,8 @@ def test_flag_policy_and_bad_containers_never_raise(draft, newest):
     flags = draft["flag_policy"]
     for key in ("authority", "phase12_exit_passed", "phase12_exit_evidence"):
         refused({**draft, "flag_policy": {k: v for k, v in flags.items() if k != key}})
-    for passed, evidence in ((True, None), (True, "  "), (True, 1), (False, "marker"), ("true", None), (1, None)):
+    for passed, evidence in ((True, None), (True, "  "), (True, 1), (False, "marker"),
+                             (False, ""), (False, 0), ("true", None), (1, None)):
         refused({**draft, "flag_policy": dict(flags, phase12_exit_passed=passed, phase12_exit_evidence=evidence)})
     for authority in (None, "PD-2500", "marker"):
         refused({**draft, "flag_policy": dict(flags, authority=authority)})
@@ -121,6 +122,9 @@ def test_older_valid_variation_and_invalid_shapes(draft):
         ("triggers.slis.report_only", [{}]), ("triggers.slis.extra", []), ("cusum.values", "a"),
         ("refresh.distinct_people", 1), ("refresh.approvals", True), ("refresh.rights_reviewer", ""),
         ("audit.draw", "other"), ("audit.maximum_review_rounds", -1), ("audit.period", None),
+        ("freeze_after_rollbacks", 2.5), ("stages", None), ("stages.0.name", []), ("stages.0.name", 5),
+        ("triggers.slis.hold", None), ("refresh.citation_export_max_age_seconds", 0),
+        ("refresh.distinct_roles", 1), ("refresh.dual_id_until", None), ("audit.covers", None),
     ]:
         case = deepcopy(block)
         keys = path.split(".")
@@ -132,6 +136,40 @@ def test_older_valid_variation_and_invalid_shapes(draft):
     for percent in (0, 100):
         block["stages"][-2]["candidate_percent"] = block["canary"]["percent"] = percent
         assert _check(draft, False)
+
+
+def test_shipped_pointers_resolve_to_the_original_sections():
+    raw = packages.load_config_package(packages.DEFAULT_PACKAGE_PATH, governed=True).raw
+    block = raw["rollout"]
+    for pointer, section, key in (
+        (block["cusum"]["values"], "ranking", "cusum"),
+        (block["audit"]["draw"], "v3", "draw"),
+    ):
+        assert pointer == f"/{section}/{key}"
+        target = raw
+        for token in pointer.split("/")[1:]:
+            target = target[token]
+        assert target is raw[section][key] and target
+
+
+def test_older_canary_share_must_match_its_own_stage(draft):
+    block = draft["rollout"]
+    cohort = next(stage for stage in block["stages"] if stage["name"] == "opt-in-cohort")
+    cohort["candidate_percent"] = 5
+    assert _check(draft, newest=False) is None
+    block["canary"]["percent"] = 5
+    assert _check(draft, newest=False)
+
+
+def test_older_minimum_soak_can_equal_the_deadline(draft):
+    soak = draft["rollout"]["canary"]["soak"]
+    soak["minimum_seconds"] = soak["sample_deadline_seconds"]
+    assert _check(draft, newest=False) is None
+
+
+def test_newest_reports_malformed_policy_input_without_raising(draft):
+    draft["operations"]["slo"]["entries"][0]["objective"] = None
+    assert _check(draft, newest=True) == "Invalid rollout policy inputs"
 
 
 def test_groups_cover_the_packages_own_catalogue(draft):

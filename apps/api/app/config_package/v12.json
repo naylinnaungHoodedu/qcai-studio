@@ -1756,7 +1756,7 @@
   },
   "flag_policy": {
     "provisional": true,
-    "authority": "PD-10 for two_pass_tutor and phase4_exit_passed: the Phase 3 switch outside development (plan Phase 3 G; AC-3-6; 13.6), whose values are plan MUST text or a fact, recorded provisional with PD-10 and ratified with it (DI-37); PD-19 for v1_pipeline: the Phase 4 switch (plan Phase 4 G; 13.6), an engineering default recorded provisional with PD-19 and ratified with it (DI-55); PD-28 for model_gateway and phase5_exit_passed: the Phase 5 switch (plan Phase 5 G, L; 13.6), an engineering default recorded provisional with PD-28 and ratified with it (DI-76); PD-38 for v3_queue and phase6_exit_passed: the Phase 6 switch (plan Phase 6 L; 13.6), an engineering default recorded provisional with PD-38 and ratified with it (DI-98); PD-48 for ehmf and phase7_exit_passed: the Phase 7 switch (plan Phase 7 L; 13.6), an engineering default recorded provisional with PD-48 and ratified with it (DI-109); PD-58 for ranking and phase9_exit_passed: the Phase 9 switch (plan Phase 9 G, L; D-28; H11), an engineering default recorded provisional with PD-58 and ratified with it (DI-117); PD-203 for the Phase 8 switches and Phase 8 exit (plan Phase 8 L and P, DI-300) PD-250 requires the Phase 12 exit before rollout settings can be enabled outside development (DI-400).",
+    "authority": "PD-10 for two_pass_tutor and phase4_exit_passed: the Phase 3 switch outside development (plan Phase 3 G; AC-3-6; 13.6), whose values are plan MUST text or a fact, recorded provisional with PD-10 and ratified with it (DI-37); PD-19 for v1_pipeline: the Phase 4 switch (plan Phase 4 G; 13.6), an engineering default recorded provisional with PD-19 and ratified with it (DI-55); PD-28 for model_gateway and phase5_exit_passed: the Phase 5 switch (plan Phase 5 G, L; 13.6), an engineering default recorded provisional with PD-28 and ratified with it (DI-76); PD-38 for v3_queue and phase6_exit_passed: the Phase 6 switch (plan Phase 6 L; 13.6), an engineering default recorded provisional with PD-38 and ratified with it (DI-98); PD-48 for ehmf and phase7_exit_passed: the Phase 7 switch (plan Phase 7 L; 13.6), an engineering default recorded provisional with PD-48 and ratified with it (DI-109); PD-58 for ranking and phase9_exit_passed: the Phase 9 switch (plan Phase 9 G, L; D-28; H11), an engineering default recorded provisional with PD-58 and ratified with it (DI-117); PD-203 for the Phase 8 switches and Phase 8 exit (plan Phase 8 L and P, DI-300); PD-250 requires the Phase 12 exit before rollout settings can be enabled outside development (DI-400).",
     "two_pass_tutor": {
       "values": [
         "off",
@@ -2957,7 +2957,7 @@
       }
     },
     "cusum": {
-      "values": "ranking.cusum"
+      "values": "/ranking/cusum"
     },
     "freeze_after_rollbacks": 2,
     "freeze_protected_stages": [
@@ -2993,7 +2993,7 @@
     "audit": {
       "period": "utc-calendar-quarter",
       "covers": "every-x6-drawn-learner-delivery",
-      "draw": "v3.draw",
+      "draw": "/v3/draw",
       "maximum_review_rounds": 3
     }
   }

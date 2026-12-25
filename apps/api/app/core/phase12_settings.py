@@ -113,7 +113,7 @@ def rollout_policy(slo_entries: list[dict]) -> dict:
             "stop_the_line": sorted({name for name, _ in records.STOP_SOURCES["stop_the_line"]}),
             "slis": groups,
         },
-        "cusum": {"values": "ranking.cusum"},
+        "cusum": {"values": "/ranking/cusum"},
         "freeze_after_rollbacks": rollback_freeze.FREEZE_AFTER,
         "freeze_protected_stages": list(rollback_freeze.PROTECTED_STAGES),
         "kill_switches": {name: list(switch.safe_values) for name, switch in KILL_SWITCHES.items()},
@@ -123,7 +123,7 @@ def rollout_policy(slo_entries: list[dict]) -> dict:
         },
         "audit": {
             "period": "utc-calendar-quarter", "covers": "every-x6-drawn-learner-delivery",
-            "draw": "v3.draw", "maximum_review_rounds": 3,
+            "draw": "/v3/draw", "maximum_review_rounds": 3,
         },
     }
 
@@ -194,7 +194,7 @@ def _rollout_shape_problem(raw) -> str | None:
                  "cusum", "freeze_after_rollbacks", "freeze_protected_stages", "kill_switches", "refresh", "audit"):
         return "Missing or invalid rollout block"
     if (block["version"] != "rollout-v1" or block["status"] != "provisional" or block["provisional"] is not True
-            or not _authority(block["authority"]) or block["cusum"] != {"values": "ranking.cusum"}):
+            or not _authority(block["authority"]) or block["cusum"] != {"values": "/ranking/cusum"}):
         return "Invalid rollout version, status, authority or CUSUM reference"
     if not _stages_valid(block):
         return "Invalid rollout stages, canary or freeze"
@@ -215,7 +215,7 @@ def _rollout_shape_problem(raw) -> str | None:
             or not _text(refresh["rights_reviewer"]) or not _text(refresh["dual_id_until"])):
         return "Invalid rollout refresh policy"
     audit = block["audit"]
-    if (not _keys(audit, "period", "covers", "draw", "maximum_review_rounds") or audit["draw"] != "v3.draw"
+    if (not _keys(audit, "period", "covers", "draw", "maximum_review_rounds") or audit["draw"] != "/v3/draw"
             or not _text(audit["period"]) or not _text(audit["covers"]) or not _positive(audit["maximum_review_rounds"])):
         return "Invalid rollout audit policy"
     return None

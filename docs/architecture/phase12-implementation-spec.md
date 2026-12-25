@@ -352,7 +352,7 @@ The Phase 5 acceptance tests `test_ac_5_6_fault_injection_one_two_and_three_prov
 
 W12-02 (P2-12-D-65) introduces schema 12, package 12.0.0. Its predecessor is the unchanged course-readings package 11.0.0. The predecessor omits the Phase 12 exit key. In v12, `flag_policy.phase12_exit_passed` is false and `phase12_exit_evidence` is null (PD-250, DI-400). Only a Boolean true with nonblank evidence in a shipped, verified package can satisfy the exit requirement. The owner still has to decide the exit. The package changes no retrieval, tutor or model value.
 
-The provisional `rollout` block describes code policy. The operators' tools keep reading their existing constants. The loader checks the rollout-v1 structure, types, stage order by share, pointers and complete SLI partition against each package's own catalogue. For the latest schema it also requires canonical JSON equality with the block derived from code. A later policy change leaves an earlier structurally valid release readable. A new grammar needs a new rollout version.
+The provisional `rollout` block describes code policy. The operators' tools keep reading their existing constants. The loader checks the rollout-v1 structure, types, stage order by share, pointers and complete SLI partition against each package's own catalogue. The JSON pointers `rollout.cusum.values` and `rollout.audit.draw` resolve within the same package to `/ranking/cusum` and `/v3/draw` respectively (P2-12-D-65, point 12). For the latest schema the loader also requires canonical JSON equality with the block derived from code. A later policy change leaves an earlier structurally valid release readable. A new grammar needs a new rollout version.
 
 The API soak count and indicator groups apply to the API. PD-268 governs the website in code. A candidate-only OT miss rolls back, while a shared OT miss holds. An EG miss or privacy incident rolls back. The escalation share can hold. Audit coverage, residual error and cost per verified answer cause no action by value, but a missing measurement still blocks promotion. The offline refresh and audit tests compare their tools with the declared policy. Ratification remains open under DI-402.
 
@@ -879,7 +879,7 @@ The 12-6 review controls cover changes to the first and second provider requests
 
 W12-18 adds no CI step. The existing `python scripts/monitoring_config.py --check` and API test selection cover the new definitions and runbook checks.
 
-Slice 12-1 changes no workflow step. The API and evaluation jobs discover its tests through the existing paths. Planned changes are the superseded-version readability check directly after the last predecessor step and report validators after the Python SBOM check, before upload. Every added command must use the existing job, action pins and permitted one-line run syntax. For the smoke set, the audit sample and the refresh sample pytest runs the validators (`--check`). Slice 12-4 adds no CI step. Slice 12-6 adds the offline fault sample to the pytest checks. It adds no workflow step. Its evidence is labelled mechanism proven in CI.
+Slice 12-1 changes no workflow step. The API and evaluation jobs discover its tests through the existing paths. W12-02 adds the v11 readability check directly after the v10 step (DI-413). Report validators are planned after the Python SBOM check, before upload. Every added command must use the existing job, action pins and permitted one-line run syntax. For the smoke set, the audit sample and the refresh sample pytest runs the validators (`--check`). Slice 12-4 adds no CI step. Slice 12-6 adds the offline fault sample to the pytest checks. It adds no workflow step. Its evidence is labelled mechanism proven in CI.
 
 ## 15. Documentation and evidence
 
@@ -997,6 +997,8 @@ On 2026-12-25 the first slice 12-5 head `c0d9220a` passed 10,869 Windows checks 
 
 On 2026-12-25 the W12-02 policy at `a0f34691` passed 13 focused tests after the original setting exception guard identified an explicit raise in the first draft. The readiness change at `e7fddf8a` passed 22 checks including both 503 responses and the existing readiness tests. These checks used SQLite with synthetic evidence and establish no production acceptance.
 
+The W12-02 review of `6c2ab11c` on 2026-12-25 identified an event-name collision in the Phase 6 logger check (hosted run 51817361576 and isolated reproduction). The approved correction uses JSON pointers and leaves that check unchanged.
+
 ### 17.2 Hand-back fields
 
 - **Branch.** Give the head, entry commit and every integration merge.
@@ -1043,3 +1045,4 @@ On 2026-12-25 the W12-02 policy at `a0f34691` passed 13 focused tests after the 
 | Slice 12-5 local controls | 2026-12-24 UTC. Gate `f6b3d908`, offline tool `42c12cf9`, acceptance `725a953b` | The two recommission modules cover observed releases and step hashes, fresh golden drift, ordered ranking passes and failures, replay gaps, X5, all stages, hostile inputs and rollback independence. Section 13.5 records the mutation check. |
 | Slice 12-5 review | 2026-12-25 UTC. Reviewed `c0d9220a`, fixes `a4362662` | `test_phase12_recommission_gate.py` and `test_phase12_recommission_check.py` cover R125-01 to R125-03 generator identities, R125-04 to R125-09 manifest capture, withdrawals, golden consistency and paths, R125-10 to R125-15 registry, panel and pass rules, and R125-17 to R125-21 counts, missing evidence and operator instructions. `test_phase12_ladder_plan.py` checks R125-16 before the first manifest read. |
 | W12-02 local review | 2026-12-25 UTC. Policy `a0f34691`, readiness `e7fddf8a` | `test_phase12_package.py` exercises malformed packages, the full indicator catalogue, startup and readiness, admission, the retained v12 under a synthetic v13 and the closed exit. |
+| W12-02 correction round | 2026-12-25 UTC. Reviewed `6c2ab11c` | `test_phase12_package.py` resolves both pointers and checks retained and current policy boundaries (R-W1202-1). The authority separator, CI description and final predecessor turn address R-W1202-2 through R-W1202-4. |

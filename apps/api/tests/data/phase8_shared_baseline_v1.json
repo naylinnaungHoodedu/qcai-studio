@@ -9505,8 +9505,8 @@
       "test_policy_is_provisional_and_preserves_order": "26f5f3b128ae2fe7f99d08b7845f0c981633a7308bec97f086225c2aeb9fd698",
       "_variants": "cfd966df1fb68b6e6255bab5ca866298e486f275ddcd51372f0eb9651ad90a71",
       "test_newest_refuses_every_single_edit": "778218e398511c50e6faba72e8c690ab1002ed4af1f351bb84db5ae5063c5d0e",
-      "test_flag_policy_and_bad_containers_never_raise": "5570cf62ac2df70d0bea25463a0cd7b8ebcf48c6deec8dd1bd90ed8c44e2fe77",
-      "test_older_valid_variation_and_invalid_shapes": "271df10a48d1c303e732ab5a55c539a48a34d02e6960dc7544c9a811a6b0b40b",
+      "test_flag_policy_and_bad_containers_never_raise": "c1febca661b057209a8ff664893eeae9a83a6b1c49de54459b5df685ead510e4",
+      "test_older_valid_variation_and_invalid_shapes": "2690ec03a059a4eb9a6037ddb314e9600cf0ae344e28ca02a8cc12863e19ee80",
       "test_groups_cover_the_packages_own_catalogue": "56d4ce047b50a4540f214d71f70d5c5becbe5150232d2e625da573199f438a2e",
       "test_only_latest_is_bound_to_current_policy": "32b2ab70e3983e0bd227593cdf46a678d1d79c753c5e076ca50f489c6a531c99",
       "_miss": "6a869d478d92181a546ea54de99918ab76e06bb5b63fb0c075f2289180370751",
@@ -9519,7 +9519,11 @@
       "test_kept_v12_has_its_own_policy_when_v13_is_current": "930629b0ebd6c4fd1f4bb8dbfe82d96828989c7747c06c29cedf9c82ba2ea4d8",
       "test_loader_refusals_never_echo_package_values": "96b5714a2659fe79d2687327efb47089dc3ad8c005890ab3d8e2c51d4387cfd6",
       "test_governed_load_in_a_fresh_process_is_offline_and_lightweight": "2b7fcf65f6442cc9452a84ed1e5c665b2de0bdcca8cfcd36b99208759cbc5fa4",
-      "test_governed_default_keeps_active_rollout_outside_development_closed": "d8486aaa415b178ac28352f92732ba2e06fa2db7ec6507e314d523face871b3f"
+      "test_governed_default_keeps_active_rollout_outside_development_closed": "d8486aaa415b178ac28352f92732ba2e06fa2db7ec6507e314d523face871b3f",
+      "test_shipped_pointers_resolve_to_the_original_sections": "cb9641c68fe1481e8b5c891853e90a7e02e4f14b7d39313bb384cbb84bd375cd",
+      "test_older_canary_share_must_match_its_own_stage": "3d49031b90c5be9ce27024e289d71de92488fb738be9b9b8f42ffe2e8cd57cfd",
+      "test_older_minimum_soak_can_equal_the_deadline": "7bd903ca09c064a4a1e291f24906111a3c8e669b19e4065e58e0cd4f48e89aa2",
+      "test_newest_reports_malformed_policy_input_without_raising": "0c9dd40da26bb8576d3e8bafff9c114f8212baf813f4e9aef164a394e15fcff9"
     }
   },
   "removed_on_main": [],
