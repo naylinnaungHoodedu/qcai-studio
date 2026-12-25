@@ -328,31 +328,37 @@ export async function isShown(page, selector) {
   }, selector);
 }
 
+// Waits in the page until the focused element has settled: the site scrolls smoothly and the skip link slides in, so the
+// scroll position and the element's box must be unchanged for three frames. A smooth scroll can begin a few frames after
+// focus, so three still frames outside the viewport prove nothing yet: an element there gets the whole wait (1.5 s). One
+// that stays outside is then measured there and fails. Runs in the page, so it uses nothing from this module.
+export async function focusSettled(element) {
+  if (!element || element === document.body || element === document.documentElement) {
+    return;
+  }
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+  const deadline = performance.now() + 1500;
+  let last = "";
+  let stable = 0;
+  let inView = false;
+  while ((stable < 3 || !inView) && performance.now() < deadline) {
+    await frame();
+    const rect = element.getBoundingClientRect();
+    inView = rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+    const key = `${window.scrollX},${window.scrollY},${rect.left},${rect.top},${rect.width},${rect.height}`;
+    stable = key === last ? stable + 1 : 0;
+    last = key;
+  }
+}
+
 // The focused element as one keyboard-walk stop: a page-local id (to see a revisit), a short selector (tag, id and
 // classes; no text), the indicator (outline or box shadow while focused) and its geometry, and whether another element
-// covers its centre or it lies outside the viewport. It is measured once the page has settled: the site scrolls
-// smoothly and the skip link slides in, so the scroll position and the element's box must be unchanged for three
-// frames (at most 1.5 s) first. The accessible role and name come from Chrome's accessibility tree. Returns
+// covers its centre or it lies outside the viewport. It is measured once focusSettled has returned. The accessible role and name come from Chrome's accessibility tree. Returns
 // { atBody: true } when focus is on the body (it left the page's controls).
 export async function describeFocus(page) {
   const handle = await page.evaluateHandle(() => document.activeElement);
   try {
-    await page.evaluate(async (element) => {
-      if (!element || element === document.body || element === document.documentElement) {
-        return;
-      }
-      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-      const deadline = performance.now() + 1500;
-      let last = "";
-      let stable = 0;
-      while (stable < 3 && performance.now() < deadline) {
-        await frame();
-        const rect = element.getBoundingClientRect();
-        const key = `${window.scrollX},${window.scrollY},${rect.left},${rect.top},${rect.width},${rect.height}`;
-        stable = key === last ? stable + 1 : 0;
-        last = key;
-      }
-    }, handle);
+    await page.evaluate(focusSettled, handle);
     const stop = await page.evaluate((element, depth) => {
       if (!element || element === document.body || element === document.documentElement) {
         return { atBody: true };
