@@ -528,7 +528,11 @@ def test_failed_smoke_survives_a_hold_in_the_operator_procedure(tmp_path, monkey
     packet["smoke"]["out_of_scope"]["cited"] = 1
     planned, known = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert planned == 3 and known["cause"] == "smoke_failed" and known["plan"]
-    del packet["health"]
+    health = packet.pop("health")
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == planned and result["cause"] == "smoke_failed" and result["plan"] == known["plan"]
+    packet["health"] = health
+    health["body"]["claude_tutor"] = "grounded"  # A known difference, not a lost answer.
     held, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert held == 1 and result["cause"] == "evidence_missing" and not result["plan"]
     assert any("smoke: other_candidate: tutor_mode" in reason for reason in result["problems"])
