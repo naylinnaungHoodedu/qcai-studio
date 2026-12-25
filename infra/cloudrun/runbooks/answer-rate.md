@@ -4,15 +4,15 @@ SLO answer rate. Alert definition: `infra/monitoring/alerts/slo.json` (`answer-r
 
 ## Signal
 
-- The share of `tutor.ledger.attempted` lines whose `decision` is answer falls below 1/2 (rolling 28 days; report first for 28 days, then burn rate; PD-79). Under D-31 every delivery abstains with `no_approved_span` until an asset is approved, so this row reports and does not alert yet.
+- The share of `tutor.ledger.attempted` lines whose `decision` is answer falls below 1/2 (rolling 28 days, PD-79). The alert reads a shorter window: more than 1/2 of the lines over 6 hours are not answers, confirmed for 30 minutes. The row is reported for its first 28 days, and `--plan` prints its policy disabled. It stays disabled for the reporting period and the open D-06 decisions (Severity, below). A gap in the approvals (D-31, `no_approved_span`) is one possible cause of a low share. Others are the retrieval gate's own reasons: `no_query_terms`, `no_match`, `insufficient_coverage` and `below_floor`.
 
 ## Severity
 
-SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`). A fast burn under the package's page policy (burn rate 14.4 over 1 hour, confirmed for 5 minutes) pages as SEV-1 (`sev1-page`); a slow burn under the ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`).
+SEV-2. A breach goes to the daily digest (`sev2-daily-digest`). The alert's rule (burn rate 1 over 6 hours) is a proposed deviation from PD-79 and waits for D-06. Enable the policy only after that decision, a minimum number of attempts under D-06, and the 28 days of reporting: without a minimum, one attempt that is not an answer can meet the threshold when it is the only one in 6 hours. No alert reads the full 28 days. This row has no page and no ticket: with an error budget of 1/2 the greatest possible burn rate is 2, below the package's page (14.4) and ticket (6) policies (`docs/operations/slo.md`, Alert thresholds).
 
 ## First 15 minutes
 
-1. Read `delivered-abstention` by `abstention_reason`. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
+1. Read `delivered-abstention` by `abstention_reason`, and take the cause from the reasons that you find. `no_approved_span` also covers a contained answer that the legacy guard withheld; its `tutor.v1.legacy_guard_withheld` line names the check. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
 
 ## Mitigate
 
@@ -21,7 +21,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 
 ## Verify
 
-- The share recovers above the objective.
+- The share recovers to the objective or above it.
 
 ## Record
 

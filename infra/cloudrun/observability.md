@@ -327,7 +327,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Phase 11 SLIs: operations (slice 11-A)
 
-**Not set up yet.** Phase 11 defines the log-based metrics, alert policies, uptime checks, dashboards and notification channels as code in `infra/monitoring/` (design E19), and `infra/cloudrun/runbooks/` holds one runbook per alert policy. Nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05. This status also covers the Phase 8 metrics above, whose section carries no banner of its own. Every value is provisional until D-06 and D-18 are decided (exit P).
+**Not set up yet.** Phase 11 defines the log-based metrics, alert policies, uptime checks, dashboards and notification channels as code in `infra/monitoring/` (design E19), and `infra/cloudrun/runbooks/` holds one runbook per alert. Nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05. This status also covers the Phase 8 metrics above, whose section carries no banner of its own. Every value is provisional until D-06 and D-18 are decided (exit P).
 
 | SLI or event | Log-based metric or alert |
 |---|---|
@@ -344,7 +344,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Web-vitals ingest | `jsonPayload.event=("vitals.legacy_refused" OR "vitals.unmapped_path_rejected" OR "vitals.duplicate_metric_id")`: a counter by `metric_name` |
 | Stop-the-line | `infra/monitoring/stop-the-line.md` maps each trigger in plan L2380-2381 to an event or a named source, a SEV-1 alert and a runbook |
 | Uptime | The API and frontend `/ready` and the API `/health` (`infra/monitoring/uptime/checks.json`). A failing `/ready` for 5 minutes is the SEV-1 alert `service-outage` |
-| Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). SEV-2 goes to one daily digest issue and SEV-3 is a ticket (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
+| Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). The stop-the-line triggers privacy incident and red main have no policy and send no e-mail, and neither does licensed text in logs, which has no runtime event (`infra/monitoring/stop-the-line.md`). SEV-2 is for one daily digest issue and SEV-3 is for a ticket. The planned channels send e-mails; the issues are written by hand (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
 | Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
 | Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |
 

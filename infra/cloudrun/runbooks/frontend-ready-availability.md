@@ -8,7 +8,7 @@ SLO frontend /ready probe availability. Alert definition: `infra/monitoring/aler
 
 ## Severity
 
-SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`). A fast burn under the package's page policy (burn rate 14.4 over 1 hour, confirmed for 5 minutes) pages as SEV-1 (`sev1-page`); a slow burn under the ticket policy (6 over 6 hours, confirmed for 30 minutes) is a SEV-3 ticket (`sev3-ticket`).
+SEV-2 for a missed objective. **No automatic alert exists for it** over the rolling 28 days, and `scripts/slo_report.py` does not cover this row. A fast burn pages as SEV-1 (`sev1-page`); its policy is approximated by a check that fails for 5 minutes. A slow burn (6 over 6 hours, confirmed for 30 minutes) is a SEV-3, but no ticket policy is defined for it.
 
 ## First 15 minutes
 
