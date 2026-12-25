@@ -445,3 +445,146 @@ def test_admission_uses_the_exact_files_of_each_row_and_only_normalises_crlf(tmp
     (tmp_path / files["V-1"][0]).unlink()
     expected.pop("V-1")
     assert rollout_plan._row_hashes() == expected
+
+
+def test_a_new_generation_role_is_an_addition_even_when_an_identity_already_verifies(package):
+    from scripts import rollout_plan
+
+    before = _member(package, capabilities=("verify",))
+    added, = _requirements(before, package).models
+    assert (added.adapter_id, added.kind, added.from_version, added.can_pass) == (DELTA, "generator", "none", True)
+    for old, new in ((replace(package, ranking=None), package),
+                     (rollout_plan._package(6), rollout_plan._package(7))):
+        changes = {row.adapter_id: row for row in _requirements(old, new).models}
+        assert {STATIC, DELTA} <= changes.keys()
+        assert all(changes[name].from_version == "none" and changes[name].can_pass for name in (STATIC, DELTA))
+    other = replace(_member(before, capabilities=("verify", "align")), sha256="f"*64)
+    assert _requirements(before, other).changes == ("package",)
+    assert not _requirements(package, before).models
+
+
+def test_only_the_registry_generator_itself_can_have_a_second_listing(package):
+    from app.services.rollout import recommission_gate as gate
+
+    registry = gate.identities(package, "development")
+    assert registry[DELTA].kind == "generator" and registry[STATIC].kind == "generator"
+    for capabilities in (("verify",), ("generate", "verify")):
+        masked = _member(package, "fake-beta-v1", adapter_id=STATIC, capabilities=capabilities,
+                         model_id=STATIC, model_version=registry[STATIC].version)
+        with pytest.raises(ValueError, match="ambiguous model identity"):
+            gate.identities(masked, "development")
+        assert gate.identities(masked, "production") == gate.identities(package, "production")
+
+
+def test_reintroduced_generator_keeps_the_candidate_model_id_for_log_binding(package):
+    before = _member(package, remove=True)
+    candidate = _member(package, model_id="replacement")
+    change, = _requirements(before, candidate).models
+    assert (change.adapter_id, change.model_id, change.from_version, change.can_pass) == (
+        DELTA, "replacement", "none", True)
+    assert not _requirements(package, candidate).models[0].can_pass
+
+
+@pytest.mark.parametrize("field,alteration", [("to_version", "other-version"), ("adapter_id", "other-adapter")])
+def test_each_model_row_binds_the_exact_adapter_and_target(package, field, alteration):
+    report, controls = _trial(package, new=_size(_member(package, model_version="next"), 50))
+    assert evidence._read(report, **controls).state == "passed"
+    report["models"][0][field] = alteration
+    assert evidence._read(report, **controls).problem == "refused: recommission: other_candidate: models"
+
+
+@pytest.mark.parametrize("region", ["production", "development"])
+def test_measure_pair_uses_the_registry_of_the_release_environment(package, region):
+    from app.services.rollout import admission, decision, results
+
+    data, scope, options = _release(package, "internal", model=False)
+    previous = options["package_for_major"](10)
+    registries = package.gateway.registries
+    member = next(m for m in registries["development"] if m.adapter_id == "fake-beta-v1")
+
+    def in_production(pkg, version):
+        gateway = replace(pkg.gateway, registries={**pkg.gateway.registries,
+                                                  "production": (replace(member, model_version=version),)})
+        return replace(pkg, gateway=gateway)
+
+    old = in_production(previous, "first")
+    candidate = in_production(package, "second" if region == "production" else "first")
+    if region == "development":
+        candidate = _member(candidate, member.adapter_id, model_version="second")
+    lookup = {10: old, 11: candidate}.get
+    # Reuse a fully checked history, then vary only the registry selected by the scope.
+    tagged = replace(decision.Scope(**scope), stage="shadow")
+    ctx = decision.context(data, tagged, package_for_major=lookup, default_package=candidate)
+    assert ctx.latest_valid and ctx.package is candidate
+    for environment in ("production", "development"):
+        observed, _ = admission.measure_pair(
+            data, replace(ctx, scope=replace(tagged, environment=environment)), admission.Admission(),
+            files=options["files"], package_for_major=lookup, ci=results.Observation("main_ci"))
+        assert not observed.binding.missing
+        assert [m.adapter_id for m in observed.binding.required.models] == (
+            [member.adapter_id] if environment == region else [])
+
+
+@pytest.mark.parametrize("environment", ["development", "preview", "staging", "production"])
+def test_only_development_accepts_refresh_evidence(package, environment):
+    report, controls = _trial(package, corpus=True, environment=environment)
+    expected = None if environment == "development" else "refused: recommission: no_verdict: steps.corpus_release"
+    assert evidence._read(report, **controls).problem == expected
+
+
+def test_embedding_version_alone_is_a_model_change(package):
+    def with_embedding(version):
+        vector = replace(package.gateway.embeddings, model_id="fixture-vector", model_version=version)
+        return replace(package, gateway=replace(package.gateway, embeddings=vector))
+
+    change, = _requirements(with_embedding("e1"), with_embedding("e2")).models
+    assert (change.adapter_id, change.from_version, change.version, change.can_pass) == ("embeddings", "e1", "e2", False)
+
+
+def test_a_nonfake_verifier_cannot_escape_the_gate(package):
+    old = _member(package, "fake-beta-v1", provider="external", model_version="v1")
+    changed = _member(old, "fake-beta-v1", model_version="v2")
+    change, = _requirements(old, changed).models
+    assert (change.adapter_id, change.kind, change.provider, change.can_pass) == (
+        "fake-beta-v1", "registry", "external", False)
+
+
+def test_the_panel_hash_excludes_the_generators_family_before_the_cutoff(package):
+    from app.services.rollout import recommission_gate as gate
+
+    updated = _member(package, model_version="next")
+    registry = updated.gateway.registries
+    delta = next(m for m in registry["development"] if m.adapter_id == DELTA)
+    first = (delta, *(m for m in registry["development"] if m.adapter_id != DELTA))
+    updated = replace(updated, gateway=replace(updated.gateway, registries={**registry, "development": first}))
+    hashes = gate.step_hashes(updated, "development", _requirements(package, updated), evidence.NEW[1], {},
+                              ci_passed=False, gateway="off")
+    expected = {STATIC: ["fake-delta", "fake-alpha", "fake-beta"], DELTA: ["fake-alpha", "fake-beta", "fake-gamma"]}
+    assert delta.family in expected[STATIC] and delta.family not in expected[DELTA]
+    assert hashes["panel_without_generator"] == canonical_sha256(expected)
+
+
+@pytest.mark.parametrize("gateway", [None, "unknown", "on", "off", "shadow"])
+def test_pin_requires_an_explicit_safe_gateway(package, gateway):
+    report, controls = _trial(package, new=_size(_member(package, model_version="next"), 50), gateway=gateway)
+    if gateway in ("off", "shadow"):
+        assert evidence._read(report, **controls).state == "passed"
+    else:
+        assert report["steps"]["pin_behind_flag"] == MISSING
+        assert evidence._read(report, **controls).problem == "refused: recommission: no_verdict: steps.pin_behind_flag"
+
+
+@pytest.mark.parametrize("field,extra", [("citations_resolved", 48), ("generated", 51)])
+def test_both_counts_have_an_upper_bound_as_well_as_a_lower_bound(package, field, extra):
+    report, controls = _trial(package, new=_size(_member(package, model_version="next"), 50))
+    assert evidence._read(report, **controls).state == "passed"
+    target, label = ((report["golden_run"], "golden_run") if field == "citations_resolved"
+                     else (report["models"][0], "models"))
+    target[field] = extra
+    assert evidence._read(report, **controls).problem == f"refused: recommission: failed: {label}.{field}"
+
+
+def test_a_model_change_without_candidate_ranking_has_no_target_waiver(package):
+    absent = replace(_member(package, "fake-beta-v1", model_version="next"), ranking=None)
+    assert _requirements(package, absent).shortfall
+    assert not _requirements(package, replace(package, ranking=None)).shortfall

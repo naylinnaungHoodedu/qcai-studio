@@ -54,23 +54,32 @@ def generators(package, environment):
     return tuple(candidates(package, SimpleNamespace(environment=environment)))
 
 
+class AmbiguousIdentity(ValueError):
+    """A report cannot distinguish two models under the same adapter."""
+
+
 def identities(package, environment):
-    """The generator list takes precedence over a second listing in the registry."""
+    """A registry generator is listed twice. A static generator never comes from the registry."""
     named = {}
 
     def add(adapter, kind, provider, model_id, version):
         if model_id in (None, "none"):
             return
         if adapter in named:
-            raise ValueError("ambiguous model identity")
+            raise AmbiguousIdentity("ambiguous model identity")
         named[adapter] = Model(adapter, kind, provider, model_id, version or "none")
 
+    registry_generators = {}
     for model in generators(package, environment):
         add(model.adapter_id, "generator", model.provider, model.model_id, model.model_version)
+        if model.adapter_id not in package.ranking.static_models:
+            registry_generators[model.adapter_id] = (model.provider, model.model_id, model.model_version)
     registry = registry_for(package, SimpleNamespace(environment=environment))
     for member in registry.members:
-        if member.adapter_id not in named:
-            add(member.adapter_id, "registry", member.provider, member.model_id, member.model_version)
+        if ("generate" in member.capabilities and registry_generators.pop(member.adapter_id, None)
+                == (member.provider, member.model_id, member.model_version)):
+            continue
+        add(member.adapter_id, "registry", member.provider, member.model_id, member.model_version)
     embedding = package.gateway.embeddings if package.gateway else None
     if embedding:
         add("embeddings", "embeddings", embedding.provider, embedding.model_id, embedding.model_version)
@@ -85,9 +94,12 @@ def changed_models(incumbent, candidate, environment):
     changes = []
     for key, model in sorted(identities(candidate, environment).items()):
         previous = old.get(key)
+        # Adding the generator role creates a new ranking candidate even for an existing verifier.
+        if model.kind == "generator" and previous and previous.kind != "generator":
+            previous = None
         if previous and (previous.model_id, previous.version) == (model.model_id, model.version):
             continue
-        # Ranking events identify an adapter and version, but carry no model ID.
+        # After a version change the event names no model ID.
         provable = model.kind == "generator" and (not previous or model.version != previous.version)
         changes.append(Change(key, model.kind, model.provider, model.model_id, model.version,
                               previous.version if previous else "none", provable))
@@ -182,10 +194,13 @@ def bind(*, candidate, incumbent, package, previous, environment, gateway, ci_pa
     manifests_ok = all(proof and proof[0] == side[4] and isinstance(proof[1], str)
                        and re.fullmatch("[0-9a-f]{64}", proof[1])
                        for proof, side in ((files.candidate, candidate), (files.incumbent, incumbent)))
-    policy = requirements(previous, package, environment,
-                          corpus_changed=(candidate[4] != incumbent[4] or
-                                          (manifests_ok and files.candidate[1] != files.incumbent[1])),
-                          gate_changed=candidate[5:] != incumbent[5:])
+    try:
+        policy = requirements(previous, package, environment,
+                              corpus_changed=(candidate[4] != incumbent[4] or
+                                              (manifests_ok and files.candidate[1] != files.incumbent[1])),
+                              gate_changed=candidate[5:] != incumbent[5:])
+    except AmbiguousIdentity:
+        return Binding(None, {}, None, None, None, "models")
     hashes = step_hashes(package, environment, policy, candidate[1], files.rows,
                          ci_passed=ci_passed, gateway=gateway)
     ranking = package.ranking

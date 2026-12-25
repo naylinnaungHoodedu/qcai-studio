@@ -244,6 +244,7 @@ def test_verified_capture_of_an_incumbent_manifest_is_required_for_the_split(tmp
     assert _command(monkeypatch, capsys, args, data, manifest=path)[0] == 1
     monkeypatch.setattr(cli, "CANDIDATE_MANIFEST", path)
     path.write_text(json.dumps(MANIFESTS[1]), encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
     version = MANIFESTS[1]["corpus_version"]
     for field in ("ready", "incumbent_ready"):
         data[field]["body"]["corpus_version"] = version
@@ -491,6 +492,15 @@ def test_shadow_rejects_invalid_arguments_before_building_a_command(service, opt
 def test_admission_refuses_a_secret_like_name_before_reading_any_manifest(tmp_path, monkeypatch, capsys):
     data, scope = gates._pair()
     path = tmp_path / ".env.synthetic.json"  # A name only. No file is created.
+    regular, read_bytes = cli._regular, Path.read_bytes
+
+    def no_read(candidate):
+        if candidate == path:
+            pytest.fail("path read before approval")
+        return read_bytes(candidate)
+
+    monkeypatch.setattr(cli, "_regular", lambda candidate: candidate == path or regular(candidate))
+    monkeypatch.setattr(Path, "read_bytes", no_read)
     monkeypatch.setattr(cli.rollback_by_digest, "read_target_manifest", lambda _: pytest.fail("unexpected manifest read"))
     code, result = _command(monkeypatch, capsys, _args(scope, "canary", path), data, manifest=path)
     assert code == 2 and result["problems"] == ["refused: arguments: public manifest required"]

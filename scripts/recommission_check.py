@@ -126,7 +126,8 @@ def _plan(args):
     load = cache(ladder._package)
     old, new = load(args.from_package), load(args.to_package)
     blocked = []
-    warnings = [FIXTURES, "warning: --plan cannot detect threshold version changes"]
+    warnings = [FIXTURES, "warning: --plan cannot detect threshold version changes",
+                "warning: enabled ranking requires --ranking-log for every pair to measure capped_models"]
     plan = {"report": "qcai-recommission-plan", "format_version": 1, "environment": args.environment,
             "from": _pin(old), "to": _pin(new), "changes": [], "models": [], "steps": [],
             "section_15": section_15(), "blocked": blocked, "warnings": warnings, "promotion_authorized": False}
@@ -144,8 +145,12 @@ def _plan(args):
             compared, changed = True, before != after
         else:
             blocked.append("refused: recommission: missing: corpus_version")
-    required = gate.requirements(old, new, args.environment, corpus_changed=changed,
-                                 gate_changed=args.from_gate != args.to_gate)
+    try:
+        required = gate.requirements(old, new, args.environment, corpus_changed=changed,
+                                     gate_changed=args.from_gate != args.to_gate)
+    except gate.AmbiguousIdentity:
+        blocked.append("refused: recommission: missing: models")
+        return 1, plan
     plan.update(changes=list(required.changes), models=[_model_plan(m) for m in required.models],
                 steps=_steps(required, compared))
     if required.shortfall:
@@ -168,6 +173,18 @@ SIDE_FIELDS = ("revision", "commit", "digest", "config_package_sha256", "corpus_
                "retrieval_gate", "threshold_version")
 
 
+class _PathRefused(Exception):
+    """Signal a policy refusal without passing the operator path to the report."""
+
+
+def _evidence(path, package, part, problems):
+    try:
+        return _input(path, package)
+    except _PathRefused:
+        problems.append(part + ": path refused")
+        return None
+
+
 def _input(path, package):
     if path is None or not package:
         return None
@@ -176,7 +193,7 @@ def _input(path, package):
             text = str(raw).replace("\\", "/").lower()
             if (".." in text.split("/") or ladder.is_secret_like_name(text, package.boundary)
                     or ladder.is_licensed_volume_path(text, ladder.ROOT, package.boundary)):
-                return None
+                raise _PathRefused
         if not ladder._regular(path):
             return None
         with path.open("rb") as stream:
@@ -261,9 +278,13 @@ def _build_report(args, ctx, pair, files, golden, problems):
     for name in needed.steps:
         steps[name] = bound.hashes.get(name, MISSING)
     if "corpus_release" in needed.steps:
-        steps["corpus_release"] = _refresh(_input(args.refresh_record, ctx.package), scope.environment, files)
-    run = _golden(_input(args.golden_run, ctx.package), golden, ctx.package, problems) if needed.needs_golden else UNCHANGED
-    models, capped = _ranking_evidence(args, ctx, pair)
+        record = _evidence(args.refresh_record, ctx.package, "refresh_record", problems)
+        steps["corpus_release"] = _refresh(record, scope.environment, files)
+    run = UNCHANGED
+    if needed.needs_golden:
+        fresh = _evidence(args.golden_run, ctx.package, "golden_run", problems)
+        run = _golden(fresh, golden, ctx.package, problems)
+    models, capped = _ranking_evidence(args, ctx, pair, problems)
     return {"report": "qcai-recommission", "format_version": 1, "service": scope.service,
             "environment": scope.environment, "checked_utc": scope.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "candidate": candidate, "incumbent": incumbent, "golden_run": run, "models": models,
@@ -283,6 +304,7 @@ def _ranking_log(log, package, scope):
     if scope.now - stamp > timedelta(days=1) or not isinstance(events, list) or not events:
         return None
     previous, stopped, latest, versions = 0, False, {}, {}
+    seen_ids = {}
     for row in events:
         if (not isinstance(row, dict) or set(row) != {"seq", "kind", "payload", "prev_sha256", "sha256"}
                 or type(row["seq"]) is not int or row["seq"] <= previous or row["kind"] not in EVENT_KINDS
@@ -298,10 +320,14 @@ def _ranking_log(log, package, scope):
             stopped = kind == "stop"
         elif kind == "model_seen":
             adapter = payload["model"]["adapter_id"]
-            versions[adapter] = payload["model"]["model_version"]
-            latest[adapter] = None
+            if adapter not in versions:  # Replay ignores repeated sightings.
+                versions[adapter] = payload["model"]["model_version"]
+                seen_ids[adapter] = payload["model"]["model_id"]
+                latest[adapter] = None
         elif kind == "model_change":
             adapter = payload["adapter_id"]
+            # The new version is known, but the log cannot name its new model ID.
+            seen_ids.pop(adapter, None)
             versions[adapter] = payload["to_version"]
             latest[adapter] = None
         elif kind in ("recommission_pass", "recommission_fail"):
@@ -318,6 +344,9 @@ def _ranking_log(log, package, scope):
         current = state["models"].get(model.adapter_id)
         if not current or current["version"] != model.model_version:
             return None
+        if model.adapter_id in seen_ids and seen_ids[model.adapter_id] != model.model_id:
+            # A removed adapter may still have a pass for a different model using that version.
+            latest[model.adapter_id] = None
         active[model.adapter_id] = current
     return active, latest
 
@@ -333,14 +362,15 @@ def _apply_pass(model, evidence, items):
                  run_sha256=payload["run_sha256"], recommission_pass_sha256=row["sha256"])
 
 
-def _ranking_evidence(args, ctx, pair):
+def _ranking_evidence(args, ctx, pair, problems):
     changes = pair.binding.required.models
     models = [dict(adapter_id=m.adapter_id, from_version=m.from_version, to_version=m.version,
                    **dict.fromkeys(results._PASS_FIELDS, MISSING)) for m in changes]
     if pair.ranking_mode == "off":
         return models, {"not_measured": "ranking_off"}
     try:
-        log = _ranking_log(_input(args.ranking_log, ctx.package), ctx.package, ctx.scope)
+        export = _evidence(args.ranking_log, ctx.package, "ranking_log", problems)
+        log = _ranking_log(export, ctx.package, ctx.scope)
         if log:
             active, latest = log
             for model, change in zip(models, changes, strict=True):

@@ -272,9 +272,13 @@ class _Capture:
 
 def _public_manifest(path, package):
     _public_path(path, package)
-    if not _regular(path):
-        return None, None
+    return _capture_manifest(path)
+
+
+def _capture_manifest(path, *, checkout=False):
     try:
+        if not _regular(path) or (checkout and not path.resolve().is_relative_to(ROOT)):
+            return None, None
         capture = _Capture(path.read_bytes())
         digest = canonical_sha256(results.decode_packet(capture.raw))
         manifest = rollback_by_digest.read_target_manifest(capture)
@@ -309,7 +313,7 @@ def _committed_golden():
 
 def recommission_files(path, package, golden):
     old, manifest = _public_manifest(path, package)
-    new, _ = _public_manifest(CANDIDATE_MANIFEST, package)
+    new, _ = _capture_manifest(CANDIDATE_MANIFEST, checkout=True)
     files = recommission_gate.Files(old, new, _row_hashes(), golden["configuration"]["gate"] if golden else None)
     return files, manifest
 

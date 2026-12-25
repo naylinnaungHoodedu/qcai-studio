@@ -218,7 +218,7 @@ def test_the_report_excludes_claude_without_waiving_d29(tmp_path, monkeypatch, c
     assert admission.decision == "refused" and any("tutor" in text for text in admission.problems)
 
 
-@pytest.mark.parametrize("fault", ["ok", "other_pair", "other_environment", "wrong_type", "refused", "omitted"])
+@pytest.mark.parametrize("fault", ["ok", "other_pair", "other_environment", "wrong_type", "refused", "omitted", "problems"])
 def test_refresh_requires_the_whole_checked_development_record_for_this_pair(tmp_path, monkeypatch, capsys, fault):
     data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path)
     proof = options["files"]
@@ -237,6 +237,8 @@ def test_refresh_requires_the_whole_checked_development_record_for_this_pair(tmp
         record["report"] = "qcai-corpus-refresh-packet"
     if fault == "refused":
         record["state"] = "refused"
+    if fault == "problems":
+        record["problems"] = ["private-marker"]
     path = tmp_path / "refresh.json"
     path.write_text(json.dumps(record), encoding="utf-8")
     if fault != "omitted":
@@ -787,3 +789,273 @@ def test_operator_instructions_distinguish_fixture_checks_from_blocked_live_evid
     assert "candidate's worker last" in book
     assert "scripts/export_ranking_log.py --environment" in section and "--output" in section
     assert "copies stored text verbatim" in section
+
+
+@pytest.mark.parametrize("history", ["different-id", "same-id", "new-version"])
+def test_a_reintroduced_adapter_cannot_reuse_another_models_pass(tmp_path, monkeypatch, capsys, history):
+    package = checks._size(checks._member(evidence._package(), model_id="replacement"), 50)
+    data, scope, options, args, path, run = _setup(monkeypatch, tmp_path, model=True, package=package)
+    _fifty(monkeypatch, path, run)
+    old = checks._member(options["package_for_major"](10), remove=True)
+    options["package_for_major"] = {10: old, 11: package}.get
+    monkeypatch.setattr(ladder, "_package", options["package_for_major"])
+    generator = gate.identities(package, "development")[checks.DELTA]
+    initial = package if history == "same-id" else checks._member(package, model_id="previous-model")
+    if history == "new-version":
+        initial = checks._member(initial, model_version="previous")
+    events = _inputs(initial)
+    if history == "new-version":
+        events.append(("model_change", dict(adapter_id=checks.DELTA, from_version="previous",
+                                            to_version=generator.version, source="registry")))
+    events.append(("recommission_pass", dict(adapter_id=checks.DELTA, version=generator.version, generated=50,
+                                             clean=50, failed=0, run_sha256="9"*64)))
+    log = tmp_path / "history.json"
+    log.write_text(json.dumps(_history(events)), encoding="utf-8")
+    rc, result, answer = _submit(monkeypatch, capsys, data, scope, options, args + ["--ranking-log", str(log)])
+    model, = result["recommission"]["models"]
+    assert model["adapter_id"] == checks.DELTA and model["from_version"] == "none"
+    if history == "different-id":
+        assert rc == 1 and answer.decision == "refused"
+        assert result["problems"] == ["refused: recommission: no_verdict: models.recommission_pass_sha256"]
+        assert all(model[name] == checks.MISSING for name in ("generated", "failed", "skipped", "run_sha256",
+                                                              "recommission_pass_sha256"))
+    else:
+        assert rc == 0 and answer.decision == "admitted" and model["generated"] == 50
+
+
+def test_ambiguous_registry_refuses_planning_reporting_and_admission(tmp_path, monkeypatch, capsys):
+    data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path)
+    masked = checks._member(options["package_for_major"](11), "fake-beta-v1", adapter_id=checks.STATIC)
+    lookup = {10: options["package_for_major"](10), 11: masked}.get
+    monkeypatch.setattr(ladder, "_package", lookup)
+    problem = "refused: recommission: missing: models"
+    rc, plan = _command(monkeypatch, capsys, PLAN)
+    assert rc == 1 and problem in plan["blocked"]
+    rc, result = _command(monkeypatch, capsys, args, data, now=scope["now"])
+    assert rc == 1 and result["recommission"] is None and problem in result["problems"]
+    control = checks._release(evidence._package(), "internal", model=False)[0]["recommission"]
+    answer = evidence._admit(data | {"recommission": control}, scope, files=options["files"], package_for_major=lookup)
+    assert answer.decision == "refused" and problem in answer.problems
+
+
+def _manifest_pair(tmp_path, monkeypatch, *, checkout="checkout", licence_edit=False):
+    from app.core.withdrawals import EMPTY_FILE_TEXT
+    from test_rollback_by_digest import MANIFESTS
+    from test_phase12_rollback_freeze import _pin
+
+    data, scope = evidence._pair("canary")
+    source, candidate = deepcopy(MANIFESTS[1]), deepcopy(MANIFESTS[1])
+    if licence_edit:
+        source["items"][0]["license"] = "synthetic earlier licence"
+    version = source["corpus_version"]
+    for name in ("ready", "incumbent_ready"):
+        data[name]["body"]["corpus_version"] = version
+    data["record_files"] = {name: raw.replace("corpus-"+"e"*16, version) for name, raw in data["record_files"].items()}
+    scope["records_tree"] = _pin(data["record_files"])
+    root = tmp_path / checkout
+    manifest = root / "corpus/public/manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps(candidate, indent=2), encoding="utf-8")
+    old = tmp_path / "public.json"
+    old.write_text(json.dumps(source, separators=(",", ":")), encoding="utf-8")
+    register = tmp_path / "withdrawals.json"
+    register.write_text(EMPTY_FILE_TEXT, encoding="utf-8")
+    rows, golden = ladder._row_hashes(), ladder._committed_golden()
+    monkeypatch.setattr(ladder, "ROOT", root)
+    monkeypatch.setattr(ladder, "CANDIDATE_MANIFEST", manifest)
+    monkeypatch.setattr(ladder, "_row_hashes", lambda: rows)
+    monkeypatch.setattr(ladder, "_committed_golden", lambda: golden)
+    monkeypatch.setattr(ladder.rollback_by_digest, "DEFAULT_WITHDRAWALS", register)
+    return data, scope, old, register, (version, checks.canonical_sha256(source)), (version, checks.canonical_sha256(candidate))
+
+
+@pytest.mark.parametrize("checkout", ["private", "evaluation", "lqs", "ordinary"])
+@pytest.mark.parametrize("changed", [False, True])
+def test_the_two_commands_bind_their_own_side_even_for_a_licence_only_edit(
+        tmp_path, monkeypatch, capsys, checkout, changed):
+    import test_phase12_ladder_plan as plans
+
+    data, scope, old, _, incumbent, candidate = _manifest_pair(
+        tmp_path, monkeypatch, checkout=checkout, licence_edit=changed)
+    bind, observed = gate.bind, []
+
+    def measure(**kwargs):
+        files = kwargs["files"]
+        observed.append((files.incumbent, files.candidate))
+        return bind(**kwargs)
+
+    monkeypatch.setattr(gate, "bind", measure)
+    args = _args(scope, tmp_path)
+    assert old.read_bytes() != ladder.CANDIDATE_MANIFEST.read_bytes()
+    if changed:
+        run = deepcopy(ladder._committed_golden())
+        run["commit"] = scope["candidate"][1]
+        golden, refresh = tmp_path / "fresh.json", tmp_path / "refresh.json"
+        golden.write_text(json.dumps(run), encoding="utf-8")
+        record = {"report": "qcai-corpus-refresh", "format_version": 1, "environment": "development",
+                  "state": "valid", "problems": [],
+                  "from": dict(zip(("corpus_version", "manifest_sha256"), incumbent)),
+                  "to": dict(zip(("corpus_version", "manifest_sha256"), candidate))}
+        refresh.write_text(json.dumps(record), encoding="utf-8")
+        args += ["--golden-run", str(golden), "--refresh-record", str(refresh)]
+    rc, result = _command(monkeypatch, capsys, args, data, now=scope["now"])
+    assert rc == 0, result["problems"]
+    report = data["recommission"] = result["recommission"]
+    expected = checks.canonical_sha256(record) if changed else checks.UNCHANGED
+    assert report["steps"]["corpus_release"] == expected
+    rc, admitted = plans._command(monkeypatch, capsys, plans._args(scope, "canary", old), data, manifest=old)
+    assert rc == 0, admitted["problems"]
+    assert observed == [(incumbent, candidate)] * 2
+    if changed:
+        report["steps"]["corpus_release"] = checks.UNCHANGED
+        rc, refused = plans._command(monkeypatch, capsys, plans._args(scope, "canary", old), data, manifest=old)
+        assert rc == 1 and "refused: recommission: no_verdict: steps.corpus_release" in refused["problems"]
+
+
+@pytest.mark.parametrize("fault", ["outside", "symlink", "missing"])
+def test_checkout_manifest_must_be_regular_and_inside_root(tmp_path, monkeypatch, fault):
+    data, _, old, _, incumbent, _ = _manifest_pair(tmp_path, monkeypatch)
+    path = ladder.CANDIDATE_MANIFEST
+    if fault == "outside":
+        monkeypatch.setattr(ladder, "CANDIDATE_MANIFEST", old)
+    elif fault == "symlink":
+        original = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda p: p == path or original(p))
+    else:
+        monkeypatch.setattr(ladder, "CANDIDATE_MANIFEST", path.with_name("absent.json"))
+    files, _ = ladder.recommission_files(old, evidence._package(), None)
+    assert files.incumbent == incumbent and files.candidate is None
+
+
+@pytest.mark.parametrize("status", ["clear", "withdrawn", "missing"])
+def test_admitting_a_split_checks_the_actual_withdrawal_list(tmp_path, monkeypatch, capsys, status):
+    import test_phase12_ladder_plan as plans
+    from test_rollback_by_digest import APPROVED, _withdrawals
+
+    data, scope, old, register, _, _ = _manifest_pair(tmp_path, monkeypatch)
+    if status == "withdrawn":
+        register.write_text(json.dumps(_withdrawals({"item_id": APPROVED["id"]})), encoding="utf-8")
+    if status == "missing":
+        monkeypatch.setattr(ladder.rollback_by_digest, "DEFAULT_WITHDRAWALS", tmp_path/"missing.json")
+    report = data["recommission"]
+    for name in ("candidate", "incumbent"):
+        report[name]["corpus_version"] = data["ready"]["body"]["corpus_version"]
+    code, result = plans._command(monkeypatch, capsys, plans._args(scope, "canary", old), data, manifest=old)
+    if status == "clear":
+        assert code == 0 and result["plan"], result["problems"]
+    else:
+        reason = ("refused: the incumbent's manifest approves a withdrawn item" if status == "withdrawn"
+                  else "refused: the incumbent's manifest not established")
+        assert code == 1 and reason in result["problems"] and not result["plan"]
+
+
+@pytest.mark.parametrize("part", ["golden_run", "refresh_record", "ranking_log"])
+@pytest.mark.parametrize("kind", ["parent", "secret", "licensed"])
+def test_evidence_paths_are_refused_by_part_before_any_read(tmp_path, monkeypatch, capsys, part, kind):
+    data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path, model=part == "ranking_log")
+    if part == "refresh_record":
+        proof = options["files"]
+        options["files"] = replace(proof, candidate=(proof.candidate[0], "8"*64))
+    if part == "golden_run":
+        args = args[:-2]
+    path = {"parent": tmp_path/"sub"/".."/"private-marker.json",
+            "secret": tmp_path/".env.private-marker", "licensed": tmp_path/"private-marker.pdf"}[kind]
+    # No file is created. Pretend the synthetic name is a regular file to detect a dropped guard.
+    regular, opened = ladder._regular, Path.open
+
+    def block_read(p, *a, **kw):
+        if p == path or p == path.resolve():
+            pytest.fail("attempted to open a refused path")
+        return opened(p, *a, **kw)
+
+    monkeypatch.setattr(ladder, "_regular", lambda p: p == path or regular(p))
+    monkeypatch.setattr(Path, "open", block_read)
+    rc, response = _command(monkeypatch, capsys, args + ["--"+part.replace("_", "-"), str(path)], data, now=scope["now"])
+    assert rc == 1 and part + ": path refused" in response["problems"]
+
+
+@pytest.mark.parametrize("fault", ["unmet", "pass", "zero", "one", "created_at", "no_commit"])
+def test_a_broken_golden_record_cannot_bypass_input_drift(tmp_path, monkeypatch, capsys, fault):
+    data, scope, options, args, path, run = _setup(monkeypatch, tmp_path)
+    if fault == "unmet":
+        run.update(result="unmet", problems=["private-marker"])
+        run["inputs"]["sha256"] = "7"*64
+    elif fault == "pass":
+        run["citation_resolution"]["resolved"] -= 1
+    elif fault in ("zero", "one"):
+        run.update(result="unmet", problems=["private-marker"])
+        run["outcomes"][0]["met"] = int(fault == "one")
+        run["outcomes"][1]["met"] = False
+    elif fault == "created_at":
+        run["created_at"] = "private-marker"
+    else:
+        monkeypatch.setattr(ladder, "_committed_golden", lambda: None)
+    if fault == "pass":
+        # Isolate the consistency check even if the checked-in comparison has the same bad counts.
+        monkeypatch.setattr(ladder, "_committed_golden", lambda: deepcopy(run))
+    path.write_text(json.dumps(run), encoding="utf-8")
+    code, value, _ = _submit(monkeypatch, capsys, data, scope, options, args)
+    assert code == 1 and value["recommission"]["golden_run"] == checks.MISSING
+    assert "refused: recommission: no_verdict: golden_run" in value["problems"]
+
+
+def test_gateway_absent_from_readiness_cannot_prove_a_safe_pin(tmp_path, monkeypatch, capsys):
+    case, path, inputs, change, proof = _log_case(tmp_path, monkeypatch)
+    del case[0]["ready"]["body"]["model_gateway"]
+    _, _, problems = _logged(monkeypatch, capsys, case, path, _history([*inputs, change, proof]))
+    assert "refused: recommission: no_verdict: steps.pin_behind_flag" in problems
+
+
+def test_plan_blocks_a_verifier_even_with_the_full_target(monkeypatch, capsys):
+    old = checks._size(evidence._package(), 50)
+    new = checks._member(old, "fake-beta-v1", model_version="verify-next")
+    monkeypatch.setattr(ladder, "_package", {10: replace(old, package_version="10.0.0", sha256="8"*64), 11: new}.get)
+    code, plan = _command(monkeypatch, capsys, PLAN)
+    assert code == 1 and plan["blocked"] == ["refused: recommission: no_verdict: models.recommission_pass_sha256"]
+    assert plan["models"][0]["adapter_id"] == "fake-beta-v1"
+    assert "workers.ranking" not in json.dumps(plan)
+    assert plan["models"][0]["how"] == "no attributable ranking pass possible for this identity"
+
+
+def test_both_active_caps_are_counted(tmp_path, monkeypatch, capsys):
+    case, path, inputs, change, _ = _log_case(tmp_path, monkeypatch)
+    version = gate.identities(case[2]["package_for_major"](11), "development")[checks.STATIC].version
+    for kind, payload in inputs:
+        if kind == "model_seen" and payload["model"]["adapter_id"] == checks.STATIC:
+            payload["model"]["model_version"] = "old-static"
+    second = ("model_change", dict(adapter_id=checks.STATIC, from_version="old-static",
+                                   to_version=version, source="package"))
+    _, capped, problems = _logged(monkeypatch, capsys, case, path, _history([*inputs, change, second]))
+    assert capped == 2 and "refused: recommission: failed: capped_models" in problems
+
+
+def test_a_short_set_still_blocks_a_null_report(tmp_path, monkeypatch, capsys):
+    data, scope, _, args, _, _ = _setup(monkeypatch, tmp_path, model=True)
+    del data["ready"]["body"]["ranking_mode"]
+    code, value = _command(monkeypatch, capsys, args, data, now=scope["now"])
+    assert code == 1 and value["recommission"] is None and "refused: DI-409" in value["problems"]
+
+
+def test_plan_rejects_unknown_gates_and_warns_even_for_unchanged_ranking(monkeypatch, capsys):
+    unknown = [*PLAN[:-1], "private-marker"]
+    assert _command(monkeypatch, capsys, unknown)[0] == 2
+    args = PLAN.copy()
+    args[4] = "11"
+    code, value = _command(monkeypatch, capsys, args)
+    assert code == 0 and not value["changes"]
+    assert "warning: enabled ranking requires --ranking-log for every pair to measure capped_models" in value["warnings"]
+
+
+def test_recommission_runbook_and_spec_state_the_evidence_limits():
+    spec = (ROOT / "docs/architecture/phase12-implementation-spec.md").read_text(encoding="utf-8")
+    book = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    section = book.split("### Re-commissioning check (W12-10, W12-11)", 1)[1].split("\n##", 1)[0]
+    assert "Run in Git Bash" in section and section.count("```bash\n") == 2 and "< packet.json" in section
+    for term in ("--from-manifest", "--to-manifest", "`..`", "secret-like", "licensed", "path refused",
+                 "every pair", "Phase 9", "Operations"):
+        assert term in section
+    assert "a new `model_id` needs a version text that this adapter never had" in spec
+    rule = spec.split("**PD-262 at admission.**", 1)[1].split("\n## 5.", 1)[0]
+    assert "golden run alone" not in rule
+    for term in ("F-1", "F-2", "V-1", "V-3", "`generate`", "`from_version`", "`model_seen`", "`model_change`"):
+        assert term in rule
