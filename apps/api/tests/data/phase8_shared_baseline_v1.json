@@ -9505,7 +9505,10 @@
       "test_only_latest_is_bound_to_current_policy": "32b2ab70e3983e0bd227593cdf46a678d1d79c753c5e076ca50f489c6a531c99",
       "_miss": "6a869d478d92181a546ea54de99918ab76e06bb5b63fb0c075f2289180370751",
       "test_groups_agree_with_executable_decisions": "1bdc738fd5a28b523c4a54414f1871f0bfddf5768c19f6131d20a5d106bf2eb3",
-      "test_refresh_and_audit_match_the_offline_tools": "ea268157a218e2335b5b0e6201f3a13c623d9f7a75dbf38cb03882f379c6fb4b"
+      "test_refresh_and_audit_match_the_offline_tools": "ea268157a218e2335b5b0e6201f3a13c623d9f7a75dbf38cb03882f379c6fb4b",
+      "_expected_fields": "6055ded8cb09df1d2fb7e1b771eff37c688618f00387fafc4820a8803a04ceb8",
+      "test_startup_ready_and_both_refusals_agree": "8509e6956022af74bbbd9f3f7c2d40cfc768b721abf7862b9a8ac44ef0ce5f3a",
+      "test_readiness_extension_preserves_decisions_and_admission": "c67c4b774dfab9cf568e85561dbe3e5d66daecd844a3c4869d79e3704e870522"
     }
   },
   "removed_on_main": [],

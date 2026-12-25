@@ -239,3 +239,68 @@ def test_refresh_and_audit_match_the_offline_tools(draft):
                 p["approvals"][1][field] = other[field]
             assert f"same_{field}_twice" in cases.judged(repeat)
     assert draft["rollout"]["audit"]["maximum_review_rounds"] == x6_quarterly_audit.MAX_ROUNDS
+
+
+def _expected_fields(main):
+    fields = {"phase12_exit_passed": False}
+    for name in ("controller", "cohort", "smoke", "audit", "refresh"):
+        key = "rollout_" + name
+        fields[key] = fields[key + "_setting"] = getattr(main.settings, key)
+    return fields
+
+
+def test_startup_ready_and_both_refusals_agree(monkeypatch, caplog, predecessor):
+    import logging
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.core.log_events import EVENTS
+
+    def unavailable():
+        raise RuntimeError("synthetic database failure")
+
+    monkeypatch.setattr(main.settings, "rollout_cohort", "on")
+    expected = _expected_fields(main)
+    assert len(expected) == 11 and expected.keys() <= EVENTS["startup"]
+    assert main._phase12_fields(predecessor) == expected
+    lifted = SimpleNamespace(raw={"flag_policy": {"phase12_exit_passed": True}})
+    assert main._phase12_fields(lifted) == dict(expected, phase12_exit_passed=True)
+    with caplog.at_level(logging.INFO, logger="qcai.api"), TestClient(main.app) as client:
+        startup, = [getattr(r, main.FIELDS) for r in caplog.records if getattr(r, main.FIELDS, {}).get("event") == "startup"]
+        ready = client.get("/ready")
+        with monkeypatch.context() as m:
+            m.setattr(main.get_course_store(), "lessons", [])
+            building = client.get("/ready")
+        with monkeypatch.context() as m:
+            m.setattr(main, "SessionLocal", unavailable)
+            degraded = client.get("/ready")
+    assert [r.status_code for r in (ready, building, degraded)] == [200, 503, 503]
+    assert [r.json()["status"] for r in (ready, building, degraded)] == ["ready", "building", "degraded"]
+    for body in (startup, ready.json(), building.json(), degraded.json()):
+        assert {k: v for k, v in body.items() if k.startswith(("rollout_", "phase12_"))} == expected
+        assert not ({k.lower() for k in body} & {k.lower() for k in policy.KILL_SWITCHES})
+        assert "abstain_only" not in json.dumps(body) and "pre_verified_only" not in json.dumps(body)
+
+
+def test_readiness_extension_preserves_decisions_and_admission():
+    from app import main
+    import test_phase12_admission as evidence
+    import test_phase12_rollback_decision as verdict
+
+    package = evidence._package()
+    fields = main._phase12_fields(package)
+    data, scope = verdict.full_case(package)
+    before = verdict.assess(data, scope, package)
+    data["ready"]["body"].update(fields)
+    after = verdict.assess(data, scope, package)
+    assert before.decision == after.decision == "promote"
+    assert before.causes == after.causes and before.problems == after.problems == []
+
+    pair, scope = evidence._pair()
+    before = evidence._admit(pair, scope)
+    for side in ("ready", "incumbent_ready"):
+        pair[side]["body"].update(fields)
+    after = evidence._admit(pair, scope)
+    assert before.decision == after.decision == "admitted"
+    assert before.failed_conditions == after.failed_conditions == []
+    assert not before.problems and not after.problems
