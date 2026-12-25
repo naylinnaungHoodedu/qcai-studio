@@ -1166,7 +1166,15 @@ test("the phone chat walk fails a non-modal panel, a live page behind it, a Tab 
   const state = STATES.find((item) => item.name === "chat open on phone");
   assert.ok(state && state.route === "/lessons/[slug]" && state.viewport === "phone");
   const options = { focusReturnStates: [...FOCUS_RETURN_STATES], modalStates: [...MODAL_STATES] };
-  const good = { whileOpen: { modal: true, siblingsInert: true, tabStayedInPanel: true }, steps: MODAL_STEPS.map((step: string) => ({ step, inertLeft: 0 })) };
+  const good = { whileOpen: { modal: true, siblingsInert: true, tabStayedInPanel: true }, steps: [
+    // After Escape and the close button the panel is gone and focus is on the launcher.
+    { step: "Escape", open: false, inertLeft: 0, returned: true },
+    { step: "close button", open: false, inertLeft: 0, returned: true },
+    // A route change and a resize move no focus to the launcher, and the resize leaves the panel open.
+    { step: "navigate", open: false, inertLeft: 0, returned: false },
+    { step: "resize to 1280 px", open: true, inertLeft: 0, returned: false },
+  ] };
+  const changed = (name: string, change: object) => ({ ...good, steps: good.steps.map((item) => (item.step === name ? { ...item, ...change } : item)) });
   const phone = (item: Walk) => item.state === "chat open on phone";
   const withModal = (modal: unknown) => walks((item) => (phone(item) ? { ...item, modal } as Walk : item));
   assert.equal(judgeKeyboardWalk(withModal(good), expectedWalkCells(), options).ok, true);
@@ -1178,6 +1186,11 @@ test("the phone chat walk fails a non-modal panel, a live page behind it, a Tab 
     ["left inert", { ...good, steps: good.steps.map((item) => (item.step === "navigate" ? { ...item, inertLeft: 4 } : item)) }, `${key}: 4 element(s) left inert after navigate`],
     ["a step missing", { ...good, steps: good.steps.filter((item) => item.step !== "resize to 1280 px") }, `${key}: no modal check after resize to 1280 px`],
     ["a step that could not run", { ...good, steps: good.steps.map((item) => (item.step === "Escape" ? { step: "Escape", problem: "timeout" } : item)) }, `${key}: the modal check after Escape could not run (timeout)`],
+    ["Escape loses focus", changed("Escape", { returned: false }), `${key}: focus did not return to the launcher after Escape`],
+    ["the close button loses focus", changed("close button", { returned: false }), `${key}: focus did not return to the launcher after close button`],
+    ["focus not recorded", changed("close button", { returned: undefined }), `${key}: focus did not return to the launcher after close button`],
+    ["still open", changed("Escape", { open: true }), `${key}: the modal panel stayed open after Escape`],
+    ["open not recorded", changed("close button", { open: undefined }), `${key}: the modal panel stayed open after close button`],
   ];
   for (const [label, modal, failure] of cases) {
     assert.deepEqual(judgeKeyboardWalk(withModal(modal), expectedWalkCells(), options).failures, [failure], label);
@@ -1188,6 +1201,8 @@ test("the phone chat walk fails a non-modal panel, a live page behind it, a Tab 
   const runner = scriptSource("run-keyboard-walk.mjs");
   assert.match(runner, /judgeKeyboardWalk\(walks, expectedWalkCells\(\), \{ focusReturnStates: \[\.\.\.FOCUS_RETURN_STATES\], modalStates: \[\.\.\.MODAL_STATES\] \}\)/);
   assert.match(runner, /if \(MODAL_STATES\.includes\(cell\.state\)\) \{\s*result\.modal = await checkModalPanel\(opened\.page, entry\.path\);/);
+  // Each step records where focus is, read by the same function as the desktop check.
+  assert.match(runner, /await action\(\);\s*const returned = await launcherFocused\(page\);\s*const after = await modalState\(page\);\s*result\.steps\.push\(\{ [^}]*returned \}\);/);
   for (const step of MODAL_STEPS) {
     assert.ok(runner.includes(`await step("${step}", async () => {`), step);
   }

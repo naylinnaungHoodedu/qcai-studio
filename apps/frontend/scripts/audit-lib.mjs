@@ -1683,6 +1683,10 @@ export function judgeKeyboardWalk(walks, expected, { focusReturnStates = [], mod
           failures.push(`${key}: the modal check after ${name} could not run (${step.problem})`);
         } else if (step.inertLeft !== 0) {
           failures.push(`${key}: ${step.inertLeft} element(s) left inert after ${name}`);
+        } else if (FOCUS_RETURN_CLOSES.includes(name) && step.open !== false) {
+          failures.push(`${key}: the modal panel stayed open after ${name}`);
+        } else if (FOCUS_RETURN_CLOSES.includes(name) && step.returned !== true) {
+          failures.push(`${key}: focus did not return to the launcher after ${name}`);
         }
       }
     }

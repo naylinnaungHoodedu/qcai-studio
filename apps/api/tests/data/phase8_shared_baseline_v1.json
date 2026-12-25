@@ -6722,7 +6722,7 @@
       "the Lighthouse runner keeps its names, the six THRESHOLDS and the a11y mode, and adds /status and the metrics mode": "4a9dfd58dd741d013fb53f8b3b58414be49dda77c57cdd28518c2d69fdd7ad6a",
       "a flow step without an INP value fails, and the only allowed skip is a printed chapter-seek skip without chapters": "73afda2c6545ad600d575f5dcc403cdbd5aaf4bde5b416e6b57a8dd660729390",
       "the keyboard walk covers every route on both viewports and each state, and fails a hidden or covered stop, a trap and a lost focus return": "7f5e7c57bdfe3acef224f8d33a6ec08794e4c10344e109aac6b4773f2012cc5b",
-      "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
+      "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "605223a99519ba7714e7f25afc0b10c9014a03cdee3c8e43b37a3310b946e5d9",
       "the walk's focus check hit-tests the centre and four corners and fails only an entirely covered stop": "93f4ca4f1ee1543cbb79e3192313973f1539aa52a5cab86463646f1cad3c5b0b",
       "a stop's indicator may be a ring its box draws under :focus-within, never one drawn always or by another rule": "d4c708f1a3c88f4b150b7839c92e616349bbb8d4d785a0367616644df73301d5",
       "every record names its tool, commit, date, browser, environment, digest note and what it does not cover": "acaf6a71065803dbe3b4fc2d9b7da8961906efaeec1da0b59a28abccc1fa5c1a",
