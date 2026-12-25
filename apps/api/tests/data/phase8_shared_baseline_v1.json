@@ -7206,9 +7206,11 @@
       "test_runbook_record_table_covers_the_writer_and_every_permitted_basis": "75bb91cd1757ec717a5c7385dc198215f545810d45e5475a210e12537256b170",
       "test_strategy_covers_current_stops_and_the_decision_evidence": "ff1928f635e86d8afe5f985aa74458d976373a2c9d249168c01030d0a830fd3e",
       "PRIMARY_REGRESSION": "6d6bb9c9fd7615744e6e3b443eaabd384a350053deca64cc2dea616049c1b9a5",
-      "_check_regressions": "a55fe936407c7b1597b018474e32fe9686971a51085ab3b6e4b29a9abceb96ba",
+      "_check_regressions": "c565111efc5c1db49aa660cbdaf37f8eeab4b110f6188c526321bae184ae98d4",
       "test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references": "4159957a3623eeff1b943e15e098ab444a6663930287b6f443bc3e94285aa6b7",
-      "test_phase12_ac_12_3_map_requires_behavior_on_each_delivery_path": "26d298fba2e5863c341bbe5da3b4d8d1d17515a81650cb5be68f2b63f4266dfe"
+      "test_phase12_ac_12_3_map_requires_behavior_on_each_delivery_path": "26d298fba2e5863c341bbe5da3b4d8d1d17515a81650cb5be68f2b63f4266dfe",
+      "test_phase12_real_canary_and_contract_limits_are_explicit": "9d909dc0506744d34e09bf2fda6513cf3fd7cc851ae91da715b0832502158388",
+      "test_phase12_runbook_keeps_operational_prerequisites_before_their_steps": "542f00477c3919637bb55bf7f8530d1219376556a6c76c5dae50f0a158a1f5a0"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",

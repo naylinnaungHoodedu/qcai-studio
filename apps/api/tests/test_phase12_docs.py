@@ -112,6 +112,26 @@ def _check_regressions(rows):
             "test_phase12_retrieval.py::test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor",
             "test_phase12_kill_switches.py::test_ac_12_3_each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment",
         ),
+        "AC-12-2": (
+            "test_phase12_rollback_decision.py::test_api_paid_modes_and_manifest_are_independent_refusals",
+        ),
+        "J-shadow": (
+            "test_phase12_shadow_sweep.py::test_ac_12_1_every_shadow_mode_and_stage_combination_delivers_no_shadow_output",
+        ),
+        "J-smoke": (
+            "test_phase12_post_release_smoke.py::test_phase12_smoke_exit_code_follows_the_counts",
+        ),
+        "H": (
+            "test_phase12_research_boundary.py::test_root_build_context_omits_research_and_keeps_the_runtime_inputs",
+            "test_phase12_recommission_check.py::test_evidence_paths_are_refused_by_part_before_any_read",
+        ),
+        "L": (
+            "test_phase12_rollback_freeze.py::test_freeze_is_per_service_and_latched_until_a_clearance",
+            "test_phase12_admission.py::test_a_freeze_is_per_service_and_only_blocks_canary_or_production",
+        ),
+        "D5": (
+            "test_phase12_recommission_gate.py::test_reproducible_steps_must_match_candidate_and_green_files",
+        ),
     }
     declared = {}
     for item, *_, cell in rows:
@@ -769,6 +789,49 @@ def test_slice_12_2_pins_the_version_4_writer_and_split_history():
         paragraphs = [part.strip("\n") for part in text.split("\n\n") if "version-4 `refused_attempt` with the split" in part]
         assert len(paragraphs) == 1, f"{name}: {len(paragraphs)} paragraphs name a version-4 `refused_attempt` with the split, not one"
         assert paragraphs[0] == REFUSAL_PARAGRAPHS[name], f"{name}: the refusal-record paragraph differs from its pin"
+
+
+def test_phase12_real_canary_and_contract_limits_are_explicit():
+    from app.core.config import V3_QUEUE_DEFAULT_ELSEWHERE
+
+    spec = SPEC.read_text(encoding="utf-8")
+    items = {row[0]: row for row in _table(spec, "| # | Item | Who | State |")}
+    policy = {r[0]: r[3] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
+    for ref in ("DI-400", "DI-414"):
+        assert "DI-431" in items[ref][1]
+    for ref in ("DI-400", "DI-406"):
+        assert all(word in items[ref][1] for word in ("AC-12-5", "claude-grounded-v1", "DI-190"))
+    assert V3_QUEUE_DEFAULT_ELSEWHERE == "off"
+    assert items["DI-431"][3] == items["DI-432"][3] == "Open"
+    for term in ("v3-queue-age", "audit-coverage", "v3.status", "v3.scan", "serving revision",
+                 "empty queue", "V3_QUEUE", "W12-20"):
+        assert term in items["DI-431"][1], term
+    assert re.search(r"\bDI-41\b", items["DI-432"][1]) and "promoted" in items["DI-432"][1]
+    database = spec.split("## 8. Database", 1)[1].split("## 9.", 1)[0]
+    for section in (policy["PD-264"], database):
+        assert all(term in section for term in ("DI-432", "contraction", "backup", "DI-415"))
+    settings = spec.split("## 6. Settings", 1)[1].split("## 7.", 1)[0]
+    for section in (policy["PD-250"], settings):
+        assert "--cohort-setting" in section and "ROLLOUT_*" in section
+
+
+def test_phase12_runbook_keeps_operational_prerequisites_before_their_steps():
+    runbook = (ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    transition = runbook.split("### Configuration package transition", 1)[1].split("\n### ", 1)[0]
+    assert all(term in transition for term in ("No traffic", "bm25f-v1", "DI-24", "p1-floor", "P2-12-D-65"))
+    approval = "A production read needs its own approval and a database role that can only read."
+    assert approval in runbook.split("**Export the X6 audit snapshot of a quarter", 1)[1].split("\n\n", 1)[0]
+    assert approval in runbook.split("2. Export the snapshot.", 1)[1].split("\n\n", 1)[0]
+    schema = runbook.split("| 7 | `schema_window` |", 1)[1].splitlines()[0]
+    assert all(term in schema for term in ("backup", "before the migration job", "DI-415"))
+    reports = runbook.split("#### Prepare the additional reports", 1)[1].split("\n#### ", 1)[0]
+    assert all(term in reports for term in ("environment", "both sides", "no deliveries"))
+    before = runbook.split("#### Verify the proposed action", 1)[1].split("10/90", 1)[0]
+    assert all(term in before for term in ("DI-431", "V3_QUEUE", "v3-queue-age", "audit-coverage"))
+    decision = runbook.split("#### Interpret the decision and preserve evidence", 1)[1].split("\n### ", 1)[0]
+    assert all(term in decision for term in ("observation interval or sample requirement unmet", "answer_requests",
+                                              "traffic intervals", "request lines"))
+    assert "--from-package 11 --to-package 12" in runbook
 
 
 def test_stage_runbook_states_operator_boundaries():
