@@ -1,13 +1,13 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-25T16:43:53+00:00",
- "commit": "e7bb70ea0f9ba2e2590076af5b700f9faa305260",
+ "created_at": "2026-12-25T18:04:54+00:00",
+ "commit": "663be6c84bea6da312d9212ec629242cc85c0ec3",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
   "version": "12.0.0",
-  "sha256": "721e79c89979eca5814a2c59cfae44eede44387bb095efcef24fe983425c9231"
+  "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
  },
  "queries": {
   "path": "apps/api/tests/data/score_floor_queries.json",
@@ -245,7 +245,7 @@
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
    "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-   "apps/api/app/core/phase12_settings.py": "379f5468a40a376bd05d050f448909498e08292e723e626be3bb175710b1d764",
+   "apps/api/app/core/phase12_settings.py": "9230287fcd5565c7856ccfe5ecb73ff45a4fe5f775f1a023a26286ff09f412ad",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -353,6 +353,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "61c1dc97119066cbe819577e145b4430970227ed55ce63f51998e1fd45206b0e"
+  "sha256": "46b92455dc5a19feda0627ad8754ea12d3d26030477a6a59751b0ba9c31f5afe"
  }
 }

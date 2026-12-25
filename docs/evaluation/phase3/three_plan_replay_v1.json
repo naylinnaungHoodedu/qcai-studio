@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-25T16:43:13+00:00",
- "commit": "e7bb70ea0f9ba2e2590076af5b700f9faa305260",
+ "created_at": "2026-12-25T18:04:17+00:00",
+ "commit": "663be6c84bea6da312d9212ec629242cc85c0ec3",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -22,7 +22,7 @@
  },
  "config_package": {
   "version": "12.0.0",
-  "sha256": "721e79c89979eca5814a2c59cfae44eede44387bb095efcef24fe983425c9231"
+  "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
  },
  "tutor_pipeline": {
   "resolver": "thread-resolver-v1",
@@ -80,7 +80,7 @@
     "bound_claim_ratio": null
    },
    "stop": false,
-   "items_digest": "26019ba66a971aeae098c12d797fe9f286b6233dae88f1328390375fdae48620"
+   "items_digest": "f331e844ac1ee2d9c438fe9a6e890c9a8fd3ebe85bea831191ab7f431619ca2c"
   },
   {
    "name": "all_public_approved",
@@ -121,7 +121,7 @@
     "bound_claim_ratio": 1.0
    },
    "stop": false,
-   "items_digest": "5d7253dda0e75db030c5f8985d431a11da22aa64dfab9dadf2f63f3245441076"
+   "items_digest": "c5046cef70ea2270fbb6ffeeb14f42f0040053ec7dda20b6d5aee6840c97a9b2"
   },
   {
    "name": "all_public_approved",
@@ -161,7 +161,7 @@
     "bound_claim_ratio": 1.0
    },
    "stop": false,
-   "items_digest": "11a9a2a0154346c3e5ab2c01db88ef4214e7fa9bd6c61b1567681fbc385eb44c"
+   "items_digest": "e6dfb3a3b77cf647337aa97ad164c027a97039624a9f2b16e17a206847fb1c8e"
   }
  ],
  "result": "pass",
@@ -177,7 +177,7 @@
    "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
    "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-   "apps/api/app/core/phase12_settings.py": "379f5468a40a376bd05d050f448909498e08292e723e626be3bb175710b1d764",
+   "apps/api/app/core/phase12_settings.py": "9230287fcd5565c7856ccfe5ecb73ff45a4fe5f775f1a023a26286ff09f412ad",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
    "apps/api/app/core/structured_logging.py": "8828563eb5723da93c5ce795e935403efa2b9c5fc087506fd388bae9d6c920bf",
@@ -264,6 +264,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "15602027e21b53c0643656c72be97937c2ac611b281f29383eb0b5262d848259"
+  "sha256": "40886f6b445df5bd23129ccc64cbfe2686ac4206c8f3ac457918115e7b4a2bee"
  }
 }

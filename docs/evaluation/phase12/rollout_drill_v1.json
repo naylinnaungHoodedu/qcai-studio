@@ -6,7 +6,7 @@
   "tutor_claude_mode": "off",
   "config_package": {
     "version": "12.0.0",
-    "sha256": "721e79c89979eca5814a2c59cfae44eede44387bb095efcef24fe983425c9231"
+    "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
   },
   "corpus_version": "corpus-543d3cfcd358b431",
   "question_set_sha256": "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a",

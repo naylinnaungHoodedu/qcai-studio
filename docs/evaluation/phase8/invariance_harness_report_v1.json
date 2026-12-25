@@ -15,7 +15,7 @@
       "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
       "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
       "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-      "apps/api/app/core/phase12_settings.py": "379f5468a40a376bd05d050f448909498e08292e723e626be3bb175710b1d764",
+      "apps/api/app/core/phase12_settings.py": "9230287fcd5565c7856ccfe5ecb73ff45a4fe5f775f1a023a26286ff09f412ad",
       "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
       "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
       "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -128,7 +128,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "b262e3631ed03ab69846e000076caf2b7ea15405b2098ffd1413d7774fda3c03"
+    "sha256": "a07bcab72c0cddb6c6e5b58d442198eb375b84f30cabe371e35935c002c7a20e"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",
@@ -140,9 +140,9 @@
     0.9
   ],
   "observation_sha256": [
-    "7c89bdc42b1d0caa1aa697428e480beaab2913b584635cd8a8ce27fbb5937f9c",
-    "7c89bdc42b1d0caa1aa697428e480beaab2913b584635cd8a8ce27fbb5937f9c",
-    "7c89bdc42b1d0caa1aa697428e480beaab2913b584635cd8a8ce27fbb5937f9c"
+    "0360f81f72b6ce2a1d25092cb05c979e0c414b7273d44fc58b9d4e52a67f35aa",
+    "0360f81f72b6ce2a1d25092cb05c979e0c414b7273d44fc58b9d4e52a67f35aa",
+    "0360f81f72b6ce2a1d25092cb05c979e0c414b7273d44fc58b9d4e52a67f35aa"
   ],
   "plans": [
     "stepwise",

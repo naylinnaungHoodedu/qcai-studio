@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-25T16:43:34+00:00",
- "commit": "e7bb70ea0f9ba2e2590076af5b700f9faa305260",
+ "created_at": "2026-12-25T18:04:35+00:00",
+ "commit": "663be6c84bea6da312d9212ec629242cc85c0ec3",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -12,7 +12,7 @@
  },
  "config_package": {
   "version": "12.0.0",
-  "sha256": "721e79c89979eca5814a2c59cfae44eede44387bb095efcef24fe983425c9231"
+  "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
  },
  "fixture_overlay_sha256": "c52e173258eed56224c1c032bfcb3d2e70c5e47b49a1fb09ee8e75371bb2c81e",
  "configurations": [
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 4.114,
+    "p95_ms": 4.652,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 3.442,
+    "p95_ms": 3.637,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 3.215,
+  "p95_ms": 3.782,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2557,7 +2557,7 @@
    "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
    "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-   "apps/api/app/core/phase12_settings.py": "379f5468a40a376bd05d050f448909498e08292e723e626be3bb175710b1d764",
+   "apps/api/app/core/phase12_settings.py": "9230287fcd5565c7856ccfe5ecb73ff45a4fe5f775f1a023a26286ff09f412ad",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
    "apps/api/app/core/structured_logging.py": "8828563eb5723da93c5ce795e935403efa2b9c5fc087506fd388bae9d6c920bf",
@@ -2645,6 +2645,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "8c0a2bfe25101f9cdec1b1429589db27f1a840281949398c9edc4ff5d1462461"
+  "sha256": "b667db6503306bee989d60955a7eb8e2f062782cbe820311a80d257b66996ade"
  }
 }
