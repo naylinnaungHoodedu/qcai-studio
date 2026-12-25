@@ -7206,8 +7206,9 @@
       "test_runbook_record_table_covers_the_writer_and_every_permitted_basis": "75bb91cd1757ec717a5c7385dc198215f545810d45e5475a210e12537256b170",
       "test_strategy_covers_current_stops_and_the_decision_evidence": "ff1928f635e86d8afe5f985aa74458d976373a2c9d249168c01030d0a830fd3e",
       "PRIMARY_REGRESSION": "6d6bb9c9fd7615744e6e3b443eaabd384a350053deca64cc2dea616049c1b9a5",
-      "_check_regressions": "e7c0ce88463a4e7e17ddc99f83ad7d985005899da282f805e21a0e75de1b61f5",
-      "test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references": "4159957a3623eeff1b943e15e098ab444a6663930287b6f443bc3e94285aa6b7"
+      "_check_regressions": "a55fe936407c7b1597b018474e32fe9686971a51085ab3b6e4b29a9abceb96ba",
+      "test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references": "4159957a3623eeff1b943e15e098ab444a6663930287b6f443bc3e94285aa6b7",
+      "test_phase12_ac_12_3_map_requires_behavior_on_each_delivery_path": "26d298fba2e5863c341bbe5da3b4d8d1d17515a81650cb5be68f2b63f4266dfe"
     },
     "test_phase12_grounded_policy.py": {
       "DAY": "6fdbaeecac6a736c6679851982e46ce7d82cb5c06d465991ac009ed5be49ca50",
@@ -7291,7 +7292,7 @@
       "test_an_unattributable_stage_cannot_be_counted_as_no_rollback": "d1301241182b9c91a5d4a31a59356ea5ad9c1ae6b422f4bfc480472277b8d8ac",
       "test_unfrozen_canary_entry_still_requires_the_ladder_in_the_trusted_history": "257f11a0a03e48c9d071ea0925e808a4abc9b9f4325d9e33570311242af2ed19",
       "test_untrustworthy_freeze_history_holds": "6937ba23b53e8c1219fb58182ca3a8dfc504586aaccd450c174052742c9f4cc0",
-      "test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries": "a3baca9aee3d7a20e9a86a1e407d8b32d2dc8cbf3fae65c53a1b224971e89885",
+      "test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries": "d6339c14e34820172cc633d120827231727ff772c6f285be01d17f1ae5e8fcac",
       "test_stage_order_cli_checks_the_entire_committed_history_before_a_new_canary": "0b0aeca21785182187705301e2d462e409aaa5491fba0eae47b8fc08e6ac1089",
       "test_shadow_stage_cannot_accept_an_invalid_committed_records_tree": "9cfbed14724ce56c05d16e99b3ba6c61a478d7dee9db8df2e691deb1f1284e6d",
       "committed_records": "d22145385399189d16c642ab8f65ec64c88d4c122c4d23784d26f5c981f0cf21",

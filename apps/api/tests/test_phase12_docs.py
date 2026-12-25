@@ -106,11 +106,20 @@ PRIMARY_REGRESSION = {
 
 def _check_regressions(rows):
     assert tuple(PRIMARY_REGRESSION) == PLAN_ITEMS
+    required_paths = {
+        "AC-12-3": (
+            "test_phase12_retrieval.py::test_ac_12_3_the_contained_answer_routes_abstain_with_no_spans",
+            "test_phase12_retrieval.py::test_ac_12_3_the_retrieval_switch_stops_the_claude_tutor",
+            "test_phase12_kill_switches.py::test_ac_12_3_each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment",
+        ),
+    }
     declared = {}
     for item, *_, cell in rows:
         ids = cell.split("<br>")
         assert len(ids) == len(set(ids)), item
         assert f"`apps/api/tests/{PRIMARY_REGRESSION[item]}`" in ids, item
+        for required in required_paths.get(item, ()):
+            assert f"`apps/api/tests/{required}`" in ids, item
         for node_id in ids:
             match = re.fullmatch(r"`apps/api/tests/(test_phase12_\w+\.py)::(test_\w+)`", node_id)
             assert match, node_id
@@ -136,6 +145,27 @@ def test_phase12_a_matching_pair_of_maps_cannot_hide_bad_test_references(damage)
     else:
         rows[-1][-1] = ""
     with pytest.raises(AssertionError):
+        _check_regressions(rows)
+
+
+@pytest.mark.parametrize("omission", [
+    "settings-only", "the_contained_answer_routes_abstain_with_no_spans",
+    "the_retrieval_switch_stops_the_claude_tutor",
+    "each_provider_switch_stops_the_claude_tutor_call_and_delivers_containment",
+])
+def test_phase12_ac_12_3_map_requires_behavior_on_each_delivery_path(omission):
+    rows = _table(SPEC.read_text(encoding="utf-8"), MAP_HEADER)
+    _check_regressions(rows)
+    row = next(row for row in rows if row[0] == "AC-12-3")
+    original = row[-1].split("<br>")
+    if omission == "settings-only":
+        retained = [node for node in original if "test_phase12_settings.py::" in node]
+    else:
+        retained = [node for node in original if not node.endswith(f"::test_ac_12_3_{omission}`")]
+        assert len(retained) == len(original) - 1
+    assert retained and len(retained) < len(original)
+    row[-1] = "<br>".join(retained)
+    with pytest.raises(AssertionError, match="AC-12-3"):
         _check_regressions(rows)
 
 
