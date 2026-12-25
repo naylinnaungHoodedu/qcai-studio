@@ -1,13 +1,13 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-25T14:54:39+00:00",
- "commit": "24cd81799aa7a94a0571fd086005ab4a341b9e5b",
+ "created_at": "2026-12-25T16:44:23+00:00",
+ "commit": "e7bb70ea0f9ba2e2590076af5b700f9faa305260",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
-  "version": "11.0.0",
-  "sha256": "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+  "version": "12.0.0",
+  "sha256": "721e79c89979eca5814a2c59cfae44eede44387bb095efcef24fe983425c9231"
  },
  "deliveries": {
   "count": 6070,
@@ -78,7 +78,7 @@
   "rows": 323,
   "verified": true,
   "head_seq": 323,
-  "head_record_hash": "5d16893fae13c75609a78ce7d3e0a51cfebfdfde48eb89dbe3031e483dd5a57f"
+  "head_record_hash": "737c92c8287d7afe464563a312970e572a65457b3c36f0ff606b1f128537f3bb"
  },
  "ledger_unchanged": true,
  "result": "pass",
@@ -90,7 +90,7 @@
    "apps/api/app/core/claude_tutor_settings.py": "0c84890e3c5315bbb184a640ab1ca4a2cb3dc6cc029c28fd147e6dbaac8d9fa2",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "e90c54aa8175bdb45080ac6f820a1657730bde4846524e66734670e9abcfaab2",
-   "apps/api/app/core/config_package.py": "0115d2ebd99d9250a9549039b312c7ea3429e3241cf82dfd36e8257d77f630a8",
+   "apps/api/app/core/config_package.py": "ae3d3a5cbd50d4e4ae75901f5aec17128532014b7edb46a530d0a4a3fc227e85",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
@@ -98,7 +98,7 @@
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
    "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
-   "apps/api/app/core/phase12_settings.py": "ffdd1520b81f31bf6f04e3fa3ee6f0386ae209b1c6d0a35c9780ea87a0438c2a",
+   "apps/api/app/core/phase12_settings.py": "379f5468a40a376bd05d050f448909498e08292e723e626be3bb175710b1d764",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/safe_input.py": "6f0475c6c09062c0103f7f973f65706a88a8605a0430a0e54c581ac3876023fb",
    "apps/api/app/core/schema_upgrades.py": "6c16017aab0f230f84c657bd174ade94d5d035017d19f6c1d83ca6ac3aef558c",
@@ -148,6 +148,13 @@
    "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
+   "apps/api/app/services/rollout/__init__.py": "10b52644c49a120fb3cd61d10d41a0f66b43e4d530ceaae8fb81f3f7ae97fdaa",
+   "apps/api/app/services/rollout/cohort.py": "fc075f224819d64b8425ae656a1dd50576a0bcf8e2fe64933a0e0d3cd0733c8b",
+   "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
+   "apps/api/app/services/rollout/records.py": "d85bae935f0ac2f58fe0f465a953ed30492879f43a129a6603bf0a40eaf38f3e",
+   "apps/api/app/services/rollout/rollback_freeze.py": "232d9f209159796d6edd84c9735c13201cafb023a910932c7cfb7e5eb6efff60",
+   "apps/api/app/services/rollout/stage_order.py": "329266818c796f0862db96bdaf3d33fbcf9e24eefaae4cf9c6f790f70d4f7370",
+   "apps/api/app/services/rollout/stages.py": "e5c9922cb98c76fc1ac36785f202dc686b51a487092b2b1c1f85b937aebf553b",
    "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
    "apps/api/app/services/span_store.py": "eb056aef700a427faeb9998dba772a84c52afc24092c8ab3de51126405e02857",
    "apps/api/app/services/spans.py": "2b8fed615787020546c7a1770eef14ae3e16793f207be077ba8c0321dc4cc0f4",
@@ -189,6 +196,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "4a155b92ec21fed1d41000217964533ec964892767322ea0dd7b89c6b46468a9"
+  "sha256": "0bcf080f71b7a0eb4591dd862b085b501ff8201404d59124f3034ce1f3cc32b6"
  }
 }
