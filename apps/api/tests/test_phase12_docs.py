@@ -904,9 +904,9 @@ def test_decision_documents_keep_the_offline_and_live_boundaries():
     rows = {r[0]: r for r in _table(spec, "| # | Item | Who | State |")}
     assert rows["DI-426"][3] == "Open" and "frontend" in rows["DI-426"][1]
     assert "tutor.v1.legacy_guard_withheld" in rows["DI-427"][1]
-    assert "PD-250..PD-267" in rows["DI-402"][1]
+    assert "PD-250..PD-268" in rows["DI-402"][1] and rows["DI-400"][1].count("PD-250..PD-268") == 2
     assert "DI-403" in rows["DI-400"][1] and "DI-400" in rows["DI-403"][1]
-    assert "PD-267" in {r[0] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
+    assert {"PD-267", "PD-268"} <= {r[0] for r in _table(spec, "| # | Decision | Plan text | Default applied | Where |")}
     for text in (spec, runbook):
         assert "rollout_plan.py --decide" in text and "promotion_authorized" in text
         for field in ("incident_not_attributed", "stop_basis", "operator_statement", "supplied_slis",

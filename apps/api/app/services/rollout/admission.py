@@ -21,7 +21,6 @@ CONDITIONS = ("main_ci", "tagged_health_ready", "build_provenance", "image_scan"
               "schema_window", "slo_catalogue", "escalation_share", "no_open_stop", "rollback_freeze")
 REPORTS = ("provenance", "record_kind", "image_scan", "recommission", "restore_drill", "mixed_ledger", "tutor_policy")
 EXIT_REQUIRED = "refused: ROLLOUT_CONTROLLER needs the verified Phase 12 exit (DI-400)"
-WEBSITE_LIMIT = "refused: website canary has no evidence source (DI-426)"
 NO_TAG = "refused: incumbent has no tag"
 NO_SHARE = "refused: escalation share not reported"
 HIGH_SHARE = "refused: escalation share above 10%"
@@ -63,7 +62,7 @@ def shadow(environment, package):
 
 
 def _parts(packet, scope, answer):
-    expected = decision.PACKET_KEYS + REPORTS
+    expected = decision.packet_keys(scope.service) + REPORTS
     if scope.service == "qcai-api":
         expected += ("incumbent_ready",)
     if set(packet) - set(expected):
@@ -342,6 +341,18 @@ def _after_window(ctx, export, reports, signals):
         signals.add("hold_sli_miss", metric=name)
 
 
+def _after_website(data, ctx, export, signals):
+    """The same rule for the website, from the part of its request counts that follows --until."""
+    parts = decision.website_counts(data, ctx, export).values.get("parts")
+    if not parts or not export.end > ctx.scope.until:
+        return
+    signals.warnings.append("warning: outside service levels after --until await the next report")
+    after = parts["after"]
+    if after["other_revisions"] or after["unattributed"] or any(after[side]["unreadable"] for side in records.SIDES):
+        signals.hold("refused: request counts after --until not established")
+    decision.website_misses(after, signals)
+
+
 def _signals(data, ctx, answer, reports, index, question_set):
     signals = decision.Assessment()
     for name in ("ranking_rows", "x5_closures"):
@@ -364,7 +375,10 @@ def _signals(data, ctx, answer, reports, index, question_set):
     if ctx.scope.stage == "canary":
         try:
             decision._window(data, ctx, export, statement, smoke, reports, signals)
-            _after_window(ctx, export, reports, signals)
+            if ctx.scope.service == records.WEBSITE:
+                _after_website(data, ctx, export, signals)
+            else:
+                _after_window(ctx, export, reports, signals)
         except decision.BAD_EVIDENCE:
             signals.hold("refused: export: window evidence malformed")
     for trigger, _ in sorted(signals.bases.get("stop_the_line", ())):
@@ -414,8 +428,6 @@ class _CohortHold:
 
 def _ladder(ctx, requested, answer, signals, package_for_major, manifest):
     scope = ctx.scope
-    if scope.service == "qcai-frontend" and requested in PROTECTED_STAGES:
-        answer.refuse(WEBSITE_LIMIT)
     if requested == "production" and not ctx.canary_pass:
         answer.refuse("refused: passed canary record missing")
     held = False

@@ -417,7 +417,8 @@ def _pair(stage="canary", *, service=SERVICE, same=False):
             "recorded_utc": "2027-01-01T00:00:00Z", "record_version": 3, "kind": "deployment",
             "services": [{"service": SERVICE, "traffic": [{"percent": 100, "revision": OLD[0]}],
                           "health": {"commit": "7"*40}}]})
-        data.update(smoke=d.smoke(service, previous), recommission=MISSING, mixed_ledger=MISSING, supplied_slis=MISSING)
+        data.update(smoke=d.smoke(service, previous), recommission=MISSING, mixed_ledger=MISSING, supplied_slis=MISSING,
+                    request_counts=MISSING)
         data["image_scan"]["service"] = service
         data["operator_statement"].update(service=service, candidate=d.identity(scope["candidate"]))
         data["export"]["lines"] = []
@@ -653,11 +654,9 @@ def test_no_web_admission_depends_on_api_only_files(stage):
     data, scope = _pair(stage, service="qcai-frontend")
     answer = _admit(data, scope, schema=None, manifest=None)
     assert "incumbent_ready" not in data and not answer.failed_conditions, answer.problems
+    assert answer.decision == "admitted"
     if stage == "canary":
-        assert answer.problems == ["refused: website canary has no evidence source (DI-426)"]
-        assert answer.decision == "refused" and not answer.record
-    else:
-        assert answer.decision == "admitted"
+        assert answer.record["share"] == 10 and answer.record["reason"] == "evidence_missing"
     data["incumbent_ready"] = MISSING
     assert "refused: packet: unexpected field" in _admit(data, scope).problems
 

@@ -446,6 +446,10 @@ EXTERNAL_STOPS = ("stop_the_line", "cusum_alarm", "smoke_failed")
 ROLLBACK_ORDER = ("stop_the_line", "eg_sli_miss", "ot_sli_miss", "sample_deadline")
 HOLD_ORDER = ("shared_ot_miss", "hold_sli_miss", "evidence_missing")
 STAGE_HOSTS = {"qcai-api": "https://api.qantumlearn.academy", "qcai-frontend": "https://qantumlearn.academy"}
+# The website writes no request lines of its own. Its canary is judged from the platform's request log (PD-268).
+WEBSITE = "qcai-frontend"
+WEBSITE_SLIS = ("frontend-ready-availability", "privacy-incidents")
+WEBSITE_REQUESTS = "website-request-success"
 
 
 class StageRefused(ValueError):
@@ -627,6 +631,32 @@ def _metric_missed(entry, raw):
     return {">=": value < goal, "<=": value > goal, "==": value != goal}[objective["comparator"]]
 
 
+def website_missed(good, counted):
+    """The objective is 199/200. One failure in a sample below 200 could still meet it, so it is no miss yet."""
+    return (counted - good) * 200 > max(counted, MINIMUM_ANSWER_REQUESTS)
+
+
+def _website_requests(raw):
+    """Good over counted requests, never shortened. None if the side has no measurement."""
+    if raw == _gap("not_established"):
+        return None
+    _require(_matches(raw, r"(?:0|[1-9][0-9]{0,17})/[1-9][0-9]{0,17}"), "invalid website request count")
+    good, counted = map(int, raw.split("/"))
+    _require(good <= counted, "invalid website request count")
+    return good, counted
+
+
+def _website_causes(pair, total):
+    """Judge the request share of both sides. A measured total must be the candidate's own denominator."""
+    _fields(pair, SIDES)
+    new, old = (_website_requests(pair[key]) for key in SIDES)
+    _require(total == _gap("not_established") or total == (new[1] if new else 0), "contradictory website request counts")
+    causes = set() if new and old else {"evidence_missing"}
+    if new and website_missed(*new):
+        causes.add("shared_ot_miss" if old and website_missed(*old) else "ot_sli_miss")
+    return causes
+
+
 def _replay(stage, catalogue, recorded):
     """One half-open observation window for every measurement, on both sides."""
     window, total, timely, slis = (stage[k] for k in ("window", "answer_requests", "timely_answer_requests", "slis"))
@@ -651,10 +681,16 @@ def _replay(stage, catalogue, recorded):
     if slis == missing:
         causes.add("evidence_missing")
     else:
-        _fields(slis, catalogue)
+        website = stage["service"] == WEBSITE
+        _fields(slis, (*catalogue, WEBSITE_REQUESTS) if website else catalogue)
+        if website:
+            causes |= _website_causes(slis[WEBSITE_REQUESTS], total)
         for name, entry in catalogue.items():
             pair = slis[name]
             _fields(pair, SIDES)
+            if website and name not in WEBSITE_SLIS:
+                _require(all(pair[key] == _gap("not_applicable") for key in SIDES), "website row is not applicable")
+                continue
             if _incident_gap(entry, pair):
                 causes.add("evidence_missing")
                 if pair["candidate"] != _gap("incident_not_attributed"):

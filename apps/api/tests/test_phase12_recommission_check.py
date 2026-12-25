@@ -785,3 +785,5 @@ def test_operator_instructions_distinguish_fixture_checks_from_blocked_live_evid
             assert name in section
         assert "recommission gate missing" not in text and "Only unchanged evidence qualifies" not in text
     assert "candidate's worker last" in book
+    assert "scripts/export_ranking_log.py --environment" in section and "--output" in section
+    assert "copies stored text verbatim" in section

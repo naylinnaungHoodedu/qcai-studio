@@ -775,7 +775,11 @@ def capture_window(package, service, step, when, since, until, outcome="passed",
                        "until": _stamp(START + timedelta(hours=until))}
     if reason == "evidence_missing" and until - since >= 24:
         stage["answer_requests"] = stage["timely_answer_requests"] = 3
-    if reason == "shared_ot_miss":
+        if service == WEB:
+            stage["slis"]["website-request-success"]["candidate"] = "3/3"
+    if reason == "shared_ot_miss" and service == WEB:
+        stage["slis"]["website-request-success"] = dict.fromkeys(SIDES, "198/200")
+    elif reason == "shared_ot_miss":
         stage["slis"]["api-availability"] = dict.fromkeys(SIDES, "0/1")
     elif reason == "hold_sli_miss":
         stage["slis"]["escalation-share"]["candidate"] = "11/100"
@@ -839,8 +843,8 @@ def test_an_unknown_share_or_another_scope_is_not_a_zero(package, service):
     assert t._recheck(package, [*rows, snapshot(package, other, 20, "ordinary"), passed]) == 4
 
 
-@pytest.mark.parametrize("service", [SERVICE, WEB])
-@pytest.mark.parametrize("reason", ["hold_sli_miss", "shared_ot_miss"])
+# No row of a website stage can give hold_sli_miss (PD-268).
+@pytest.mark.parametrize("service,reason", [(SERVICE, "hold_sli_miss"), (SERVICE, "shared_ot_miss"), (WEB, "shared_ot_miss")])
 @pytest.mark.parametrize("step", ["canary", "production"])
 def test_an_undated_miss_cannot_be_overruled_with_an_older_pass(package, service, reason, step):
     rows = _ladder(package, service)[:3]
@@ -886,7 +890,8 @@ def test_pause_or_rollback_must_end_before_containment(package, service, outcome
 def test_production_replacement_soak_must_follow_last_zero(package, service):
     rows = _ladder(package, service)[:3]
     rows.append(capture_window(package, service, "canary", 26, 1, 25))
-    rows.append(capture_window(package, service, "production", 52, 26, 52, "held", "hold_sli_miss", 10))
+    miss = "shared_ot_miss" if service == WEB else "hold_sli_miss"
+    rows.append(capture_window(package, service, "production", 52, 26, 52, "held", miss, 10))
     rows.append(snapshot(package, service, 53, "refusal"))
     bad = capture_window(package, service, "production", 80, 52, 77)
     with pytest.raises(records.StageRefused):

@@ -12,7 +12,7 @@ from app.services.rollout.stage_order import OrderRefused, assess_stage_order
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.stop_events import assess_stop_events
-from app.services.rollout.triggers import assess_soak, compare_slos, instant
+from app.services.rollout.triggers import assess_soak, compare_slos, continuous_split, instant
 
 
 CAUSES = ("stop_the_line", "cusum_alarm", "eg_sli_miss", "ot_sli_miss", "smoke_failed", "sample_deadline",
@@ -23,6 +23,7 @@ UNAVAILABLE = {"not_measured": "not_established"}
 UNREACHABLE = {"not_measured": "unreachable"}
 UNREPORTED = {"not_measured": "not_reported_by_service"}
 MISSING = {"not_measured": "not_supplied"}
+NOT_APPLICABLE = {"not_measured": "not_applicable"}
 MODES = ("uuidv7", "replay-only")
 INVALID_HISTORY = "refused: deployment history not established; use the by-name rollback of the runbook"
 INVALID_STAGE = "refused: stage record of the candidate invalid"
@@ -30,6 +31,11 @@ NO_STAGE = "refused: stage record of the candidate missing"
 NO_TRAFFIC = "refused: live traffic not established"
 NO_MANIFEST = "refused: the incumbent's manifest not established"
 BAD_EVIDENCE = (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, ArithmeticError, RuntimeError)
+
+
+def packet_keys(service):
+    """Only the website is judged from the platform's request log. For the API that part is an unexpected field."""
+    return PACKET_KEYS + (("request_counts",) if service == records.WEBSITE else ())
 
 
 @dataclass(frozen=True)
@@ -505,7 +511,9 @@ def _chart(packet, ctx, export, start, end, created, answer):
     lines = _cut(export.chart, start, end)
     args = dict(service=scope.service, candidate=scope.candidate, since=start, until=end)
     try:
-        chart = assess_cusum(evidence, lines, ctx.package, **args)
+        # The website ranks nothing and reports no package, so it has no chart. An exported alarm still counts.
+        chart = ({"decision": "pass", "state": "not_applicable", "problems": [], "stop_the_line": False}
+                 if scope.service == records.WEBSITE else assess_cusum(evidence, lines, ctx.package, **args))
     except BAD_EVIDENCE:
         chart = {"decision": "hold", "state": "unreported", "problems": ["chart input invalid"],
                  "stop_the_line": False}
@@ -737,10 +745,125 @@ def _supplied_only(ctx, supplied, answer):
     answer.measurements["slis"] = slis
 
 
+def website_counts(packet, ctx, export):
+    scope = ctx.scope
+    split = min((at for at in (ctx.split_at, scope.since) if at is not None), default=None)
+    return results.read_request_counts(packet.get("request_counts", MISSING), now=scope.now, candidate=scope.candidate,
+                                       incumbent=ctx.incumbent, since=scope.since, until=scope.until, split=split,
+                                       export_end=export.end)
+
+
+def _counted(row):
+    return row["2xx"] + row["3xx"] + row["5xx"]
+
+
+def website_share(part, side):
+    """Good and counted requests. A line that cannot be read or attributed may only confirm a miss (D-58)."""
+    row = part[side]
+    unknown = row["unreadable"] + part["unattributed"]
+    counted = _counted(row) + unknown
+    good = counted - row["5xx"]
+    if counted == unknown or (unknown and not records.website_missed(good, counted)):
+        return None
+    return good, counted
+
+
+def website_misses(part, answer):
+    new, old = (website_share(part, side) for side in records.SIDES)
+    if new and records.website_missed(*new):
+        shared = old and records.website_missed(*old)
+        answer.add("shared_ot_miss" if shared else "ot_sli_miss", metric=records.WEBSITE_REQUESTS)
+
+
+def _website_levels(ctx, parts, statement, supplied, answer):
+    """Two catalogue rows and the request share. Every other row is recorded as not applicable."""
+    slis = {entry.id: dict.fromkeys(records.SIDES, NOT_APPLICABLE) for entry in ctx.package.operations.slo}
+    slis.update({name: dict.fromkeys(records.SIDES, UNAVAILABLE) for name in records.WEBSITE_SLIS})
+    privacy = statement.values.get("privacy")
+    if privacy:
+        # A confirmed incident of the candidate is already a stop through the statement.
+        slis["privacy-incidents"] = privacy
+    shares = {side: website_share(parts["window"], side) if parts else None for side in records.SIDES}
+    slis[records.WEBSITE_REQUESTS] = {side: f"{share[0]}/{share[1]}" if share else UNAVAILABLE
+                                      for side, share in shares.items()}
+    answer.measurements["slis"] = slis
+    _supplied_only(ctx, supplied, answer)
+    if parts:
+        website_misses(parts["window"], answer)
+    measured = answer.measurements["slis"]
+    if any(not isinstance(value, str) for name in (*records.WEBSITE_SLIS, records.WEBSITE_REQUESTS)
+           for value in measured[name].values()):
+        answer.hold("refused: service levels not fully measured")
+
+
+def _website_split(split, export, answer):
+    """Seven days after the split the sample is full or the attempt ends. A later window cannot reset this."""
+    start = instant(split["since"])
+    if export.end - start < records.SAMPLE_DEADLINE:
+        return
+    row = split["candidate"]
+    counted = _counted(row)
+    if counted >= records.MINIMUM_ANSWER_REQUESTS:
+        return
+    # Lines may be missing after a long silence, so a small count proves no shortage. An empty log is one silence.
+    if (split["unattributed"] or counted + row["unreadable"] >= records.MINIMUM_ANSWER_REQUESTS
+            or split["longest_silence_s"] > results.SILENCE_LIMIT_S):
+        answer.hold("refused: request_counts: split volume unknown")
+    else:
+        answer.add("sample_deadline", evidence=("sample_deadline", "log_export"))
+
+
+def _website_sample(parts):
+    """The candidate's requests in the window and in its first seven days, or nothing if the volume is unknown."""
+    window, timely = parts["window"], parts["window_timely"]
+    row = window["candidate"]
+    if window["unattributed"] or (row["unreadable"] and website_share(window, "candidate") is None):
+        return None
+    total, early = (_counted(part["candidate"]) + part["candidate"]["unreadable"] for part in (window, timely))
+    if early < records.MINIMUM_ANSWER_REQUESTS and timely["longest_silence_s"] > results.SILENCE_LIMIT_S:
+        return None
+    return total, early
+
+
+def _website_window(packet, ctx, export, statement, answer):
+    scope = ctx.scope
+    counts = website_counts(packet, ctx, export)
+    if counts.problem:
+        answer.hold(counts.problem)
+    supplied = results.read_supplied_slis(packet.get("supplied_slis", MISSING), package=ctx.package,
+                                          now=scope.now, candidate=scope.candidate, incumbent=ctx.incumbent,
+                                          since=scope.since, until=scope.until, names=results.WEBSITE_SUPPLIED)
+    if supplied.problem:
+        answer.hold(supplied.problem)
+    parts = counts.values.get("parts")
+    if ctx.package:
+        _website_levels(ctx, parts, statement, supplied, answer)
+    if parts and ctx.canary_pass is None:
+        _website_split(parts["split"], export, answer)
+    sample = _website_sample(parts) if parts else None
+    if sample is None or not continuous_split(packet.get("traffic_intervals"), service=scope.service,
+                                              candidate=scope.candidate, incumbent=ctx.incumbent,
+                                              since=scope.since, until=scope.until):
+        answer.hold("refused: observation interval or sample requirement unmet")
+        return
+    total, timely = sample
+    answer.measurements.update(window={"since": _utc(scope.since), "until": _utc(scope.until)},
+                               answer_requests=total, timely_answer_requests=timely)
+    elapsed = scope.until - scope.since
+    enough = timely >= records.MINIMUM_ANSWER_REQUESTS
+    if elapsed >= records.SAMPLE_DEADLINE and not enough and ctx.canary_pass is None:
+        answer.add("sample_deadline", evidence=("sample_deadline", "log_export"))
+    elif elapsed < records.MINIMUM_SOAK or not enough:
+        answer.hold("refused: observation interval or sample requirement unmet")
+
+
 def _window(packet, ctx, export, statement, smoke, reports, answer):
     scope = ctx.scope
     if ctx.opening is None:
         answer.hold("refused: opening record missing")
+    if scope.service == records.WEBSITE:
+        _website_window(packet, ctx, export, statement, answer)
+        return
     routes = reports.slo_report.ANSWER_ROUTES
     _split_clock(ctx, export, statement, smoke, routes, answer)
     supplied = results.read_supplied_slis(packet.get("supplied_slis", MISSING), package=ctx.package,
@@ -915,9 +1038,10 @@ def decide(packet, scope, *, reports, package_for_major, default_package, questi
     answer = Assessment()
     if not isinstance(packet, dict):
         packet = {}
-    if set(packet) - set(PACKET_KEYS):
+    keys = packet_keys(scope.service)
+    if set(packet) - set(keys):
         answer.hold("refused: packet: unexpected field")
-    for name in PACKET_KEYS:
+    for name in keys:
         if name not in packet:
             answer.hold(f"refused: packet: missing {name}")
     for problem in ctx.problems:
