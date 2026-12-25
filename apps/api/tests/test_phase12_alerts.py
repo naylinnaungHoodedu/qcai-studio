@@ -300,29 +300,128 @@ def _links(text, parent, deployment):
     return targets
 
 
-def _procedures(text, deployment, book):
+def _plan_codes(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from scripts import rollout_plan
+    from test_phase12_rollback_plan import _bound_api, _call_plan
+
+    packet, scope, manifest = _bound_api(tmp_path)
+
+    def decide(data, target=manifest, *, operator=False):
+        return _call_plan(monkeypatch, capsys, data, scope, target, operator=operator)[0]
+
+    rollback = (decide(packet, operator=True), decide(packet, tmp_path / "missing.json", operator=True),
+                decide({k: v for k, v in packet.items() if k != "ready"}), decide(packet), decide(b"{"))
+
+    def admission(verdict):
+        answer = SimpleNamespace(decision=verdict, causes=[verdict], breached={}, problems=[], record=None, warnings=[])
+        return rollout_plan._admission_plan(SimpleNamespace(admit="internal"), answer)[0]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rollout_plan, "_admit", Mock(side_effect=OSError))
+        unreadable = rollout_plan.main(["--admit", "internal"])
+        capsys.readouterr()
+    return rollback, (admission("refused"), admission("admitted"), unreadable)
+
+
+def _stage_codes(monkeypatch, capsys):
+    from io import StringIO
+    import sys
+    from scripts import rollout_stage
+    from test_phase12_rollback_plan import _guard_args, _stage_input
+
+    def run(tool, args, packet):
+        monkeypatch.setattr(sys, "stdin", StringIO(packet))
+        code = tool.main(args)
+        capsys.readouterr()
+        return code
+
+    def check(outcome):
+        monkeypatch.setattr(rollout_guard, "_check_window", lambda *_, **kwargs: {"decision": outcome})
+        return run(rollout_guard, ["--check-canary-window", *_guard_args()[1:]], "{}")
+
+    hold = check("hold")
+    assert hold == check("rollback")
+    args, valid = _stage_input("--check")
+    stage = run(rollout_stage, args, "{}"), run(rollout_stage, args, valid.decode())
+
+    def freeze(files):
+        args = ["--check-freeze", "--action", "canary", "--service", freeze_cases.SERVICE,
+                "--records-tree", freeze_cases._pin(files)]
+        return run(rollout_stage, args, json.dumps({"record_files": files}))
+
+    first = freeze_cases._event(1)
+    return (hold, check("pass")), stage, (freeze(first | freeze_cases._event(3, release=3)), freeze(first))
+
+
+def _report_codes(tmp_path, monkeypatch, capsys):
+    import test_phase12_recommission_check as reports
+
+    with monkeypatch.context() as patch:
+        data, scope, _, args, _, _ = reports._setup(patch, tmp_path)
+
+        def report(packet):
+            return reports._command(patch, capsys, args, packet, now=scope["now"])[0]
+
+        return report({k: v for k, v in data.items() if k != "ready"}), report(data), report(b"{")
+
+
+def _sample_codes(tmp_path, monkeypatch, capsys):
+    import test_phase12_corpus_refresh as corpus
+    import test_phase12_x6_audit as audit
+    from scripts import phase12_packet, rollout_drill
+
+    def unreadable(tool, *args):
+        def fail(*args):
+            raise phase12_packet.Unreadable("input")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(phase12_packet, "read_file", fail)
+            patch.setattr(phase12_packet, "read_stdin", fail)
+            patch.setattr(rollout_drill, "rehearse", fail)
+            result = tool.main(list(args))
+            capsys.readouterr()
+            return result
+
+    covered, empty = (audit.judged(monkeypatch, change)[0] for change in (audit.nothing, audit.empty))
+    x6 = covered, empty, unreadable(audit.command, "--check")
+    refresh = (corpus.refresh.plan(corpus.OLD, corpus.NEW)[0], corpus.refresh.plan(corpus.OLD, corpus.OLD)[0],
+               unreadable(corpus.refresh, "--plan", "--from-manifest", "old", "--to-manifest", "new"))
+    monkeypatch.setattr(phase12_packet, "now", lambda: corpus.NOW)
+    export = corpus.small_export(corpus.built_spans()[:1])
+    clean = corpus.citations.check(export)[0]
+    corpus._other_text(export)
+    citations = clean, corpus.citations.check(export)[0], unreadable(corpus.citations, "--environment", "development")
+
+    # Exercise the offline result reader only. Never inject a drill fault into the pytest database.
+    sample = json.loads(rollout_drill.SAMPLE.read_bytes())
+    match = rollout_drill._result(sample, "check")[0]
+    changed = tmp_path / "drift.json"
+    changed.write_bytes(b"drift")
+    monkeypatch.setattr(rollout_drill, "SAMPLE", changed)
+    drift = rollout_drill._result(sample, "check")[0]
+    sample["control"]["repeated"] = False
+    sample["state"] = "failed"
+    drill = match, drift, rollout_drill._result(sample, "check")[0], unreadable(rollout_drill, "--check")
+    return x6, refresh, citations, drill
+
+
+def _procedures(text, deployment, book, expected):
     rows = _rows(text, VERDICT_HEADER)
-    expected = {
-        "Rollback decision": "rollout_plan.py --decide",
-        "Failed smoke": "post_release_smoke.py --judge",
-        "Canary check": "rollout_guard.py --check-canary-window",
-        "Refused admission": "rollout_plan.py --admit",
-        "Stage record check": "rollout_stage.py --check",
-        "Freeze": "rollout_stage.py --check-freeze",
-        "Re-commissioning check": "recommission_check.py --report",
-        "X6 audit": "x6_quarterly_audit.py",
-        "Corpus refresh": "corpus_refresh.py",
-        "Stored citations": "check_citations_resolvable.py",
-        "Fault drill": "rollout_drill.py --check",
-    }
     assert rows.keys() == expected.keys()
+    assert "Exit 2 indicates incorrect arguments or a refused harness database." in text
+    for source in (deployment, book):
+        assert "fresh live traffic export and repeat `--decide`" in source
+        assert "until the tagged `/health` responses of both revisions confirm the same mode" in source
+        assert "with approval for that revision, and with the same manual checks as below" in source
+        assert "Only the project owner may act outside that release or without the required approval" in source
     for name, (tool, link) in rows.items():
-        assert f"`{expected[name]}`" in tool, name
-        [target] = _links(link, OBSERVE.parent, deployment)
-        if name in {"Rollback decision", "Failed smoke"}:
-            assert target == "runbooks/canary-rollback.md"
-        else:
-            assert target.startswith("deployment.md#")
+        command, target, codes = expected[name]
+        assert tool.startswith(f"`{command}` "), name
+        # Codes follow the order of outcomes in the row, including repetitions. A set would hide swaps.
+        assert tuple(map(int, re.findall(r"\b\d+\b", tool))) == codes, name
+        assert _links(link, OBSERVE.parent, deployment) == [target], name
     assert "exit 1 for both hold and rollback" in rows["Canary check"][0]
     assert "`decision`" in rows["Canary check"][0] and "`--decide`" in rows["Canary check"][0]
     links = _links(book, BOOKS, deployment)
@@ -333,17 +432,48 @@ def _procedures(text, deployment, book):
     assert "remains a rollback trigger even if `--decide` holds" in deployment
 
 
-def test_verdict_and_runbook_links_resolve_and_canary_exit_one_is_ambiguous():
+def test_verdict_and_runbook_links_resolve_and_canary_exit_one_is_ambiguous(tmp_path, monkeypatch, capsys):
+    rollback, admission = _plan_codes(tmp_path, monkeypatch, capsys)
+    with monkeypatch.context() as local:
+        window, stage, freeze = _stage_codes(local, capsys)
+    report = _report_codes(tmp_path, monkeypatch, capsys)
+    x6, refresh, citations, drill = _sample_codes(tmp_path, monkeypatch, capsys)
+    smoke = (post_release_smoke.EXIT_FAILED, post_release_smoke.EXIT_REFUSED,
+             post_release_smoke.EXIT_OK, post_release_smoke.EXIT_UNREADABLE)
+    corpus = "deployment.md#corpus-refresh-and-stored-citations-w12-13-pd-263"
+    expected = {
+        "Rollback decision": ("rollout_plan.py --decide", "runbooks/canary-rollback.md", rollback),
+        "Failed smoke": ("post_release_smoke.py --judge", "runbooks/canary-rollback.md", smoke),
+        "Canary check": ("rollout_guard.py --check-canary-window", "deployment.md#decide-the-current-stage-offline", window),
+        "Refused admission": ("rollout_plan.py --admit", "deployment.md#admission-to-the-next-stage-w12-05", admission),
+        "Stage record check": ("rollout_stage.py --check", "deployment.md#verify-the-committed-history-offline", stage),
+        "Freeze": ("rollout_stage.py --check-freeze", "deployment.md#freeze-after-two-rollbacks", freeze),
+        "Re-commissioning check": ("recommission_check.py --report", "deployment.md#re-commissioning-check-w12-10-w12-11", report),
+        "X6 audit": ("x6_quarterly_audit.py", "deployment.md#quarterly-x6-audit-w12-12-ac-12-5", x6),
+        "Corpus refresh": ("corpus_refresh.py", corpus, refresh),
+        "Stored citations": ("check_citations_resolvable.py", corpus, citations),
+        "Fault drill": ("rollout_drill.py --check", "deployment.md#fault-drills-in-ci-w12-17", drill),
+    }
     text, deployment, book = map(_read, (OBSERVE, DEPLOY, BOOK))
-    _procedures(text, deployment, book)
+    _procedures(text, deployment, book, expected)
+    for name, (tool, link) in _rows(text, VERDICT_HEADER).items():
+        row = f"| {name} | {tool} | {link} |"
+        assert text.count(row) == 1
+        first, second, *_ = expected[name][2]
+        swap = {str(first): str(second), str(second): str(first)}
+        changed = re.sub(r"\b\d+\b", lambda m: swap.get(m[0], m[0]), tool)
+        wrong = "deployment.md#rollback"
+        for fault in (row.replace(tool, changed), row.replace(expected[name][1], wrong)):
+            with pytest.raises(AssertionError, match=name):
+                _procedures(text.replace(row, fault), deployment, book, expected)
     with pytest.raises(AssertionError):
-        _procedures(text, deployment.replace("### Freeze after two rollbacks", "### Renamed"), book)
+        _procedures(text, deployment.replace("### Freeze after two rollbacks", "### Renamed"), book, expected)
     for link, wrong in (("#rollback)", "#missing)"), ("../FREEZE.md", "../deployment.md"),
                         ("../../monitoring/stop-the-line.md", "../deployment.md")):
         with pytest.raises(AssertionError):
-            _procedures(text, deployment, book.replace(link, wrong))
+            _procedures(text, deployment, book.replace(link, wrong), expected)
     with pytest.raises(AssertionError):
-        _procedures(text.replace("exit 1 for both hold and rollback", "exit 1 for hold"), deployment, book)
+        _procedures(text.replace("exit 1 for both hold and rollback", "exit 1 for hold"), deployment, book, expected)
 
 
 def _phase12_tables(text):
