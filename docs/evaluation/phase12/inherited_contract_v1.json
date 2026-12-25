@@ -420,6 +420,9 @@
       "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
+      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": null,
+      "module setup": "619e338cf730a586e88e6b36703f0c2a0316e361b6fc671657ff4f4364b41a9e",
+      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "706ca62dd306374635364989b54aee359296085b4817beb1aad59207d298039b",
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": null
     },
@@ -502,6 +505,9 @@
       "OTHER_OPEN_11C": "cc5ed45e6a32b62c6fbb44917d6fd9aa103a695db03ae04f6f0068e6972793b0",
       "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
       "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7"
+    },
+    "test_phase5_acceptance.py": {
+      "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
     },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"

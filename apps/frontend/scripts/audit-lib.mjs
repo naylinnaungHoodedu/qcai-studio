@@ -1159,6 +1159,15 @@ export function loadMeasurements(run) {
   return present;
 }
 
+// LAB-01: the page Lighthouse opens before it starts a run's trace (its blankPage setting, about:blank by default). The
+// site sends Cross-Origin-Opener-Policy, so a step from about:blank to a page moves to another browser process while
+// the trace already runs. When tracing reaches that process too late, navigationStart is lost and the run ends in
+// NO_NAVSTART. A small file of the site itself makes the change before the trace starts. Local trial of 2026-12-25:
+// 16 of 120 runs lost from about:blank, none of 120 from robots.txt, none of 120 from about:blank without the header.
+export function labStartPage(base) {
+  return new URL("/robots.txt", base).toString();
+}
+
 // The entry a replaced run leaves in the record: its attempt, its runtime error and its own values, so a finite value
 // that a configured gate reads (Codex's lab evidence of 2026-12-13: a NO_NAVSTART run with accessibility 1.0) survives.
 export function replacedRun(attempt, once) {

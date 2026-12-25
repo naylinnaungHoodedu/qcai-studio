@@ -26,6 +26,7 @@ import {
   FLOW_INP_BELOW,
   FLOW_STEPS,
   judgeFlow,
+  labStartPage,
   parseAuditArgs,
   PRESETS,
   FLOW_RUNS,
@@ -69,7 +70,7 @@ async function runFlowOnce(browser, options, preset, run) {
     const flow = await startFlow(page, {
       name: `lesson flow (${preset}, run ${run + 1})`,
       config: preset === "desktop" ? desktopConfig : undefined,
-      flags: { logLevel: "error" },
+      flags: { logLevel: "error", blankPage: labStartPage(url) },
     });
     await flow.navigate(url, { name: "load" });
     const rendered = checkRendered(entry.expect, { ...(await observePage(page)), status, failedResponses },

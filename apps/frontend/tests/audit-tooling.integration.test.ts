@@ -31,6 +31,7 @@ import {
   judgeMetrics,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
+  labStartPage,
   LAYOUT_ROOT_FONTS,
   LAYOUT_WIDTHS,
   judgeVitalsCheck,
@@ -926,7 +927,7 @@ test("the Lighthouse runner reads the host's benchmark index from three navigati
   const source = scriptSource("run-lighthouse-audit.mjs");
   const calibrated = source.indexOf("const host = calibrateCpu(await calibrationIndexes(port, new URL(CPU_CALIBRATION.path, options.base).toString()));");
   assert.ok(calibrated > 0 && calibrated < source.indexOf("for (const page of DEFAULT_PAGES)"), "the calibration comes before the page loop");
-  assert.match(source, /for \(let sample = 0; sample < CPU_CALIBRATION\.samples; sample \+= 1\) \{\n\s+const result = await lighthouse\(url, \{ port, logLevel: "error", output: "json", onlyAudits: \["network-requests"\] \}\);\n\s+indexes\.push\(result\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null\);/);
+  assert.match(source, /for \(let sample = 0; sample < CPU_CALIBRATION\.samples; sample \+= 1\) \{\n\s+const result = await lighthouse\(url, \{ port, logLevel: "error", output: "json", onlyAudits: \["network-requests"\], blankPage: labStartPage\(url\) \}\);\n\s+indexes\.push\(result\?\.lhr\?\.environment\?\.benchmarkIndex \?\? null\);/);
   assert.match(source, /onlyAudits: \[\.\.\.LAB_DETAIL_AUDITS\],/);
   // Each run's values are lighthouseRunValues' (audit-lib.mjs, R81-02): its index, applied multiplier and LCP detail.
   assert.match(source, /run: \{ \.\.\.lighthouseRunValues\(lhr, categories\),/);
@@ -1498,4 +1499,21 @@ test("the layout runner forces the video's states, opens each width on its prese
   assert.doesNotMatch(handler, /return \{ respond/);
   assert.match(browser, /\} else if \(action\.deferred\) \{\n\s+void action\.deferred\.then\(\(respond\) => request\.respond\(respond\)\)\.catch\(\(\) => undefined\);/);
   assert.match(browser, /return \[videoHandler\(state\.video\)\];/);
+});
+
+test("each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)", () => {
+  // LAB-01: Lighthouse changes the browser process before the trace starts, not while it runs.
+  assert.equal(labStartPage("http://localhost:3000/builder?from=x#top"), "http://localhost:3000/robots.txt");
+  assert.equal(labStartPage("http://127.0.0.1:3000"), "http://127.0.0.1:3000/robots.txt");
+  const audit = scriptSource("run-lighthouse-audit.mjs");
+  const flow = scriptSource("run-lighthouse-flow.mjs");
+  // The calibration, the audited runs and the flow: every place that starts Lighthouse, and there is no other.
+  assert.match(audit, /onlyAudits: \["network-requests"\], blankPage: labStartPage\(url\) \}\)/);
+  assert.match(audit, /output: "json",\n {4}blankPage: labStartPage\(targetUrl\),\n {2}\};/);
+  assert.match(flow, /flags: \{ logLevel: "error", blankPage: labStartPage\(url\) \},/);
+  assert.equal(audit.match(/await lighthouse\(/g)?.length, 2);
+  assert.equal(flow.match(/startFlow\(/g)?.length, 1);
+  // The file exists on the site, and the site's opener policy covers it as well.
+  assert.match(readFileSync(join(FRONTEND, "src/app/robots.ts"), "utf-8"), /export default function robots\(\)/);
+  assert.match(readFileSync(join(FRONTEND, "next.config.ts"), "utf-8"), /key: "Cross-Origin-Opener-Policy", value: "same-origin"/);
 });
