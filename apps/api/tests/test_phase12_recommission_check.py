@@ -1090,7 +1090,14 @@ def test_research_path_checks_both_spellings_but_accepts_external_private_eviden
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows extended-length names")
-def test_windows_extended_checkout_names_are_still_research_paths():
+def test_windows_extended_checkout_names_are_still_research_paths(monkeypatch):
     extended = "\\\\?\\" + str(ROOT)
     assert ladder.research_path(Path(extended) / "evaluation" / "alias.json")
     assert not ladder.research_path(Path(extended) / "docs" / "evaluation" / "phase7" / "golden_run_v1.json")
+    # Lexical UNC names only. No resolution on the network.
+    with monkeypatch.context() as change:
+        change.setattr(Path, "resolve", lambda self: self)
+        change.setattr(ladder, "ROOT", Path("//fixture.invalid/share/checkout"))
+        unc = Path("//?/UNC/fixture.invalid/share/checkout")
+        assert ladder.research_path(unc/"lqs"/"x")
+        assert not ladder.research_path(unc/"docs"/"evaluation"/"phase7"/"x")

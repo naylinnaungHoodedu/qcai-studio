@@ -50,13 +50,18 @@ def _forbidden(name):
             or any(data_planes.glob_match(path, pat.lower()) for pat in policy.licensed_volume_globs))
 
 
+def _wildcard(text):
+    return re.search(r"(?:^|[^\w])docs/evaluation/[^/\s]*[*?\[]", text.replace("\\", "/"), re.I)
+
+
 def _mentions(text, *, chain=False):
     """A command, option, or path literal. Check traversal both as written and after normalization."""
     if isinstance(text, bytes):
         text = text.decode("utf-8", errors="replace")
+    # Fail closed on dotted module names, including filenames such as evaluation.json and docs/evaluation.md.
     if WORDS.search(text) or re.search(r"(?<!\w)evaluation\.\w", text, re.I):
         return True
-    if not chain and re.search(r"(?:^|[^\w])docs/evaluation/[^/\s]*[*?\[]", text.replace("\\", "/"), re.I):
+    if not chain and _wildcard(text):
         return True
     for token in re.findall(r"[\w./*-]+", text.replace("\\", "/")):
         if token.lower() == "evaluation" and token != text.strip():
@@ -308,8 +313,11 @@ def _strings(tree, module):
                     words.append(part.value)
                 else:
                     scan(part, function)
-                    words.append("*")
-            if _mentions("/".join(words), chain=True):
+                    words.append(None)
+            # A literal wildcard can cross into phase10. A computed part is inspected at runtime.
+            literal = "/".join(word if word is not None else "<computed>" for word in words)
+            chain = "/".join(word if word is not None else "*" for word in words)
+            if _wildcard(literal) or _mentions(chain, chain=True):
                 problems.append(node.lineno)
         elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
             if function in exemptions and exemptions[function][node.value]:
@@ -385,6 +393,11 @@ def audit(event, args):
             raise PermissionError("unexpected SQLite URI")
         path = Path(raw)
         for spelling in (path.absolute(), path.resolve()):
+            text = spelling.as_posix()
+            if text.lower().startswith("//?/unc/"):
+                spelling = Path("//" + text[8:])
+            elif text.startswith("//?/"):
+                spelling = Path(text[4:])
             if not spelling.is_relative_to(root):
                 continue
             rel = spelling.relative_to(root).as_posix()
@@ -522,6 +535,11 @@ def test_dotted_byte_and_wildcard_literals_are_checked():
                     '"docs/evaluation/*/x"', '"docs/evaluation/phase*/x"', '"docs/evaluation/phase1?/x"'):
         assert _strings(ast.parse(literal if literal.startswith("import") else "a = " + literal), "scripts.test")
     assert not _strings(ast.parse('a = b"docs/evaluation/phase7/x"'), "scripts.test")
+    for path in ('ROOT / "docs/evaluation/*/ulqs_items.json"', 'base / "docs" / "evaluation" / "*" / "x"',
+                 'base / "docs/evaluation" / "phase1?" / "x"', 'base / "docs" / "evaluation/ph[0-9]/x"'):
+        assert _strings(ast.parse("a = " + path), "scripts.test")
+    computed = ast.parse('a = base / "docs" / "evaluation" / phase / "x"')
+    assert not _strings(computed, "scripts.test")
 
 
 def test_the_graph_inspects_both_imports_and_strings_in_indirect_tools(tmp_path):
@@ -549,6 +567,24 @@ for kind in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.s
              "os.fork", "os.forkpty", "_winapi.CreateProcess"):
     expect_denied(kind, "synthetic")
 expect_denied("sqlite3.connect", str(root / "evaluation/fixtures/x.db"))
+expect_denied("sqlite3.connect", (root / "evaluation/fixtures/x.db").as_uri() + "?mode=ro")
 for stem in """ + repr(sorted(HARNESS)) + """:
     expect_denied("open", str(root / "scripts" / (stem + ".py")))
+""")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length names")
+def test_audit_hook_rejects_extended_paths_without_contacting_a_share(tmp_path):
+    _probe(tmp_path, "", [], {}, """
+# Synthetic audit events, never filesystem operations on a share.
+Path.resolve = lambda self: self
+for prefix, ordinary in [("//?/" + root.as_posix(), root),
+                         ("//?/UNC/fixture.invalid/share/root", Path("//fixture.invalid/share/root"))]:
+    root = ordinary
+    for kind in ("open", "sqlite3.connect"):
+        denied = prefix + "/evaluation/x.db"
+        expect_denied(kind, denied)
+        previous = len(blocked)
+        sys.audit(kind, prefix + "/docs/evaluation/phase7/x.db")
+        assert len(blocked) == previous
 """)

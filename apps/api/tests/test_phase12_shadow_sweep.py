@@ -1,7 +1,9 @@
 """AC-12-1. Observe real learner journeys on both sides of the shadow switches, entirely in process."""
 
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from dataclasses import dataclass, field, replace
 import json
 import logging
@@ -9,12 +11,13 @@ import re
 import time
 from types import SimpleNamespace
 from typing import Literal, get_args, get_origin
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.pool import StaticPool
 
 from app.core import authorization as authz, db
@@ -23,14 +26,14 @@ from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET, Settings, get_settin
 from app.core.config_package import get_config_package
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
 from app.core.structured_logging import FIELDS
-from app.db_models import QuizAttempt, ResponseLedgerRecord
+from app.db_models import LearningPulse, QAInteraction, QuizAttempt, ResponseLedgerRecord
 from app.gateway.controls import clear_shared_controls
 from app.gateway.gateway import reset_process_gateway
 from app.main import app
-from app.services import store
+from app.services import retrieval_metrics, store
 from app.services.ledger import LEGACY_APPENDS
 from app.services.ranking.hook import SHADOW_GENERATION
-from app.services.tutor_pipeline.metrics import TWO_PASS_METRICS
+from app.services.tutor_pipeline.metrics import LEDGER_METRICS, TWO_PASS_METRICS
 from app.services.tutor_pipeline.pipeline import TwoPassPipeline
 from app.services.v2_panel.cache import reset_process_cache
 from app.services.v3.scan import run_scan as queue_scan
@@ -94,7 +97,7 @@ EXCLUDED = {
     "static course content and saved notes": (
         "GET /content/course", "GET /content/lessons/{lesson_slug}", "GET /content/modules/{module_slug}",
         "GET /content/lessons/{lesson_slug}/notes", "POST /content/lessons/{lesson_slug}/notes"),
-    "arena reads no tutor turns": ("GET /arena/leaderboard", "GET /arena/me", "GET /arena/status", "POST /arena/ticket"),
+    "public arena status and leaderboard do not resolve a learner": ("GET /arena/leaderboard", "GET /arena/status"),
     "project submissions and assessments": (
         "GET /projects/catalog", "GET /projects/my-submissions", "GET /projects/review-queue", "POST /projects/reviews",
         "POST /projects/submissions", "DELETE /projects/submissions/{submission_id}"),
@@ -108,7 +111,8 @@ EXCLUDED = {
     "support intake": ("POST /support/requests",),
 }
 DIFFERENCES = {"flag": "POST /v3/flags", "bearer": "POST /assistant/chat",
-               "reserved": "POST /assistant/chat", "status": "GET /ready"}
+               "reserved": "POST /assistant/chat", "status": "GET /ready",
+               "arena-profile": "GET /arena/me", "arena-ticket": "POST /arena/ticket"}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -371,14 +375,32 @@ class Journey:
         assert list(self.replies) == list(STEPS)
 
 
-UUID = re.compile(r"(?<![a-f0-9])(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?![a-f0-9])")
+UUID = re.compile(r"(?<!claim-)(?<![a-f0-9])(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?![a-f0-9])")
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
 ROW = re.compile(r'("(?:id|attempt_id)":\s*)\d+')
+
+
+def _shadow_only_claims(rows):
+    """A claim id is content-derived. Exempt only ids already bound to the corresponding delivered turn."""
+    if not rows:
+        return set()
+    ids = re.compile(r"claim-[0-9a-f]{32}")
+    parents = {row.shadowed_response_id for row in rows}
+    with db.SessionLocal() as session:
+        query = select(ResponseLedgerRecord.response_id, ResponseLedgerRecord.entry).where(
+            ResponseLedgerRecord.response_id.in_(parents), ResponseLedgerRecord.delivery != "shadow")
+        delivered = {key: set(ids.findall(entry)) for key, entry in session.execute(query)}
+    hidden = set()
+    for row in rows:
+        hidden.update(set(ids.findall(row.entry)) - delivered.get(row.shadowed_response_id, set()))
+    return hidden
 
 
 def _raw_check(replies, rows, results):
     raw = "\n".join(part for response in replies for part in (response.text, str(response.headers.multi_items())))
     assert not re.search("shadow-" + UUID.pattern, raw)
+    for claim in _shadow_only_claims(rows):
+        assert claim not in raw
     for row in rows:
         for token in (row.response_id, row.entry_sha256, row.record_hash):
             assert token not in raw
@@ -562,15 +584,43 @@ def _switch(change, settings, profile, options):
     return flags
 
 
+@contextmanager
+def _sweep_clock():
+    # Both the calendar and the events it groups need the same date across UTC midnight. Stamp
+    # only the three synthetic activity sources in the disposable database, in insertion order.
+    anchor = learning_intelligence.datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    tick = 0
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return anchor.astimezone(tz) if tz else anchor.replace(tzinfo=None)
+
+    def stamp(_mapper, connection, item):
+        nonlocal tick
+        assert connection.engine is db.engine
+        tick += 1
+        item.created_at = anchor - timedelta(hours=1) + timedelta(seconds=tick)
+
+    with ExitStack() as stack:
+        change = stack.enter_context(pytest.MonkeyPatch.context())
+        change.setattr(learning_intelligence, "datetime", Fixed)
+        for model in (QuizAttempt, QAInteraction, LearningPulse):
+            event.listen(model, "before_insert", stamp)
+            stack.callback(event.remove, model, "before_insert", stamp)
+        yield
+
+
 def _sweep(profile, caplog, *, only_all=False):
     caplog.set_level(logging.INFO, logger="qcai.tutor")
-    with pytest.MonkeyPatch.context() as change:
+    with pytest.MonkeyPatch.context() as change, _sweep_clock():
         choices = dict(_profiles(profile))
         settings = _configure(change, profile, **choices["all"])
         rank.commission_static(db.SessionLocal, settings=settings)
         if profile == DEV:
             rank.commission_candidate(db.SessionLocal, "fake-delta-v1", settings=settings, clean=200)
         assert choices["all"]["two_pass_tutor"] == "shadow"
+        results = []
         for name, options in choices.items():
             if only_all and name not in {"off", "all"}:
                 continue
@@ -582,6 +632,7 @@ def _sweep(profile, caplog, *, only_all=False):
             with _capture(run):
                 run.run(settings)
             events = [getattr(record, FIELDS, {}).get("event") for record in caplog.records]
+            results.extend(run.results)
             _evidence(run, flags, events, previous)
             if profile == DEV and name == "all":
                 _ignored_mode_controls(run, flags, events, previous)
@@ -602,6 +653,7 @@ def _sweep(profile, caplog, *, only_all=False):
                 if profile == DEV:
                     assert run.replies["quiz"].json()["attempt_id"] != first_attempt
                 _equal(reference, _snapshot(run))
+        _ready_pair(settings, profile, results)
 
 
 def _grounded(route):
@@ -625,39 +677,86 @@ def _grounded(route):
                 assert len(run.rows) == int(name != "off")
                 if name == "off":
                     reference = _snapshot(run)
+                    request = deepcopy(probe.client.calls)
                 else:
+                    if request != probe.client.calls:
+                        raise AssertionError("changed grounded provider request")
                     _equal(reference, _snapshot(run))
 
 
-def _ready_pair(settings, profile):
-    baseline, active = (_settings(profile, **dict(_profiles(profile))[name]) for name in ("off", "all"))
+def _ready_fields(reply, mode):
+    assert reply.status_code == 200
+    body = reply.json()
+    for key in FLAGS:
+        effective = key + "_mode" if key in ("ehmf", "ranking") else key
+        assert body.pop(key + "_setting") == body.pop(effective) == getattr(mode, key)
+    assert body["ehmf"]["stop"].pop("revert_required") is (None if mode.ehmf == "off" else False)
+    assert body["ranking"]["stop"].pop("stopped") is (None if mode.ranking == "off" else False)
+    shadow = body["slis"]["two_pass_shadow"]
+    assert set(shadow) == {"scheduled", "phase2_bound_claim_ratio_baseline"}
+    scheduled = shadow.pop("scheduled")
+    assert type(scheduled) is int and scheduled == TWO_PASS_METRICS.snapshot(None)["scheduled"]
+    return (body, _headers(reply, lambda v: UUID.sub("<id>", v))), scheduled
+
+
+def _ready_pair(settings, profile, results):
+    rows = _shadow_rows()
+    assert rows and results and any(r.rendered for r in results)
     observations = []
-    for mode in (baseline, active):
+    for name in ("off", "all"):
+        mode = _settings(profile, **dict(_profiles(profile))[name])
         with pytest.MonkeyPatch.context() as change:
             for key in FLAGS:
                 change.setattr(settings, key, getattr(mode, key))
             reply = _client().get("/ready")
-        assert reply.status_code == 200
-        body = reply.json()
-        for key in FLAGS:
-            effective = key + "_mode" if key in ("ehmf", "ranking") else key
-            assert body.pop(key + "_setting") == body.pop(effective) == getattr(mode, key)
-        assert body["ehmf"]["stop"].pop("revert_required") is (None if mode is baseline else False)
-        assert body["ranking"]["stop"].pop("stopped") is (None if mode is baseline else False)
-        scheduled = body["slis"]["two_pass_shadow"].pop("scheduled")
-        assert type(scheduled) is int and scheduled == TWO_PASS_METRICS.snapshot(None)["scheduled"]
-        observations.append((body, _headers(reply, lambda v: UUID.sub("<id>", v))))
-        _raw_check([reply], _shadow_rows(), [])
+        _raw_check([reply], rows, results)
+        observations.append(_ready_fields(reply, mode))
     assert observations[0] == observations[1]
 
 
-@pytest.mark.parametrize("profile", [DEV, PROD])
-def test_only_the_four_documented_mode_differences_are_exercised(profile, isolated):
-    assert DIFFERENCES == {"flag": "POST /v3/flags", "bearer": "POST /assistant/chat",
-                           "reserved": "POST /assistant/chat", "status": "GET /ready"}
+def _ready_turn(browser, headers, settings, run, active):
+    """Measure both sides of a real delivery with fresh counters. Fix only the latency input."""
+    class Timed(retrieval_metrics.RetrievalMetrics):
+        def record_decision(self, surface, mode, gate, abstained, reason, latency_ms):
+            super().record_decision(surface, mode, gate, abstained, reason, 1.0)
+
     with pytest.MonkeyPatch.context() as change:
+        LEDGER_METRICS.reset()
+        TWO_PASS_METRICS.reset()
+        change.setattr(retrieval_metrics, "METRICS", Timed())
+        before = run.replies["before"] = _client().get("/ready")
+        start, scheduled = _ready_fields(before, settings)
+        own = run.visit(browser, "answer", json={"message": fake.QUESTION}, headers=headers)
+        assert own.json()["decision"] == "answer" and LEGACY_APPENDS.drain(10)
+        after = run.replies["after"] = _client().get("/ready")
+        end, now = _ready_fields(after, settings)
+        assert scheduled == 0 and now == int(active)
+        assert end[0]["slis"]["tutor_ledger"]["appended"]["legacy"] == 1
+        return own, (start, end)
+
+
+def _arena_subject(run, settings, active):
+    # Only the planner varies. With the other write protections on the subject check is always active.
+    with pytest.MonkeyPatch.context() as change:
+        bearer = phase8._offline_bearer_claims(change, "off", {})
+        for key in (*FLAGS, "learner_privacy", "learner_sync"):
+            change.setattr(settings, key, "shadow" if active and key == "learner_planner" else "off")
+        for step in ("arena-profile", "arena-ticket"):
+            method, path = DIFFERENCES[step].split()
+            reply = _client().request(method, path, headers=bearer)
+            assert reply.status_code == (401 if active else 200)
+            run.replies[step] = reply
+
+
+@pytest.mark.parametrize("profile", [DEV, PROD])
+def test_only_the_five_documented_mode_differences_are_exercised(profile, isolated):
+    assert DIFFERENCES == {"flag": "POST /v3/flags", "bearer": "POST /assistant/chat",
+                           "reserved": "POST /assistant/chat", "status": "GET /ready",
+                           "arena-profile": "GET /arena/me", "arena-ticket": "POST /arena/ticket"}
+    # These singletons are imported by name throughout the app. Reset the counters without
+    # leaving their replacement dictionaries or the measured counts in any other test.
+    with pytest.MonkeyPatch.context() as change, patch.dict(vars(LEDGER_METRICS)), patch.dict(vars(TWO_PASS_METRICS)):
         settings = _configure(change, profile)
-        _ready_pair(settings, profile)
         for mode in ("off", "all"):
             active = mode == "all"
             _switch(change, settings, profile, dict(_profiles(profile))[mode])
@@ -668,11 +767,18 @@ def test_only_the_four_documented_mode_differences_are_exercised(profile, isolat
                 if profile == PROD:
                     browser = run.account("signup")
                     headers = {}
-                own = run.visit(browser, "answer", json={"message": fake.QUESTION}, headers=headers)
+                own, readings = _ready_turn(browser, headers, settings, run, active)
+                if not active:
+                    baseline = readings
+                else:
+                    # After verifying the settings, stops and scheduled count, compare everything
+                    # before and after. Only effects already visible on the same off turn may remain.
+                    assert baseline == readings
                 flag = browser.post("/v3/flags", json={"response_id": own.json()["turn_id"]}, headers=headers)
                 assert flag.status_code == (200 if active and profile == DEV else 404)
                 run.replies["flag"] = flag
                 if profile == DEV:
+                    _arena_subject(run, settings, active)
                     with change.context() as auth:
                         bearer = phase8._offline_bearer_claims(auth, "off", {})
                         missing = _client().post("/assistant/chat", headers=bearer, json={"message": fake.QUESTION})
@@ -685,6 +791,7 @@ def test_only_the_four_documented_mode_differences_are_exercised(profile, isolat
                                                   json={"message": fake.QUESTION})
                         assert reserved.status_code == (403 if active else 200)
                         run.replies["reserved"] = reserved
+        _ready_pair(settings, profile, run.results)
 
 
 def _ignored_mode_controls(run, flags, events, previous):
@@ -724,7 +831,8 @@ def test_identical_errors_leaks_and_one_sided_response_changes_are_detected():
                 _check_status("answer", profile, status)
         with pytest.raises(AssertionError):
             _check_status("hidden", profile, 200)
-    record = SimpleNamespace(response_id="shadow-" + str(uuid4()), record_hash="a"*64, entry_sha256="b"*64)
+    record = SimpleNamespace(response_id="shadow-" + str(uuid4()), record_hash="a"*64, entry_sha256="b"*64,
+                             shadowed_response_id="turn-" + str(uuid4()), entry="{}")
     rendering = SimpleNamespace(rendered=SimpleNamespace(text='A "synthetic" internal rendering.'))
     for token in (record.response_id, record.record_hash, record.entry_sha256, rendering.rendered.text,
                   "shadow-" + str(uuid4()), *phase3.PEDAGOGICAL_STRINGS):
@@ -766,3 +874,66 @@ def test_export_binds_each_server_operation_to_the_current_quiz_attempt():
     for change in ({"operation_id": "quiz-v2-804-attempt"}, {"logical_counter": 2}, {"replica_id": "other"}):
         with pytest.raises(AssertionError):
             _equal(first, export(804, change=change))
+
+
+def test_shadow_claim_ids_remain_visible_to_both_guards():
+    from httpx import Response
+
+    def body(digit):
+        return Response(200, json={"claim": "claim-" + digit*32})
+
+    with pytest.raises(AssertionError, match="changed answer"):
+        _equal(_snapshot(Journey(DEV, {"answer": body("1")})), _snapshot(Journey(DEV, {"answer": body("2")})))
+    hidden = SimpleNamespace(response_id="shadow-" + str(uuid4()), record_hash="a"*64, entry_sha256="b"*64,
+                             shadowed_response_id="turn-" + str(uuid4()), entry=body("1").text)
+    _raw_check([body("2")], [hidden], [])
+    with pytest.raises(AssertionError):
+        _raw_check([body("1")], [hidden], [])
+
+
+def test_grounded_comparison_is_sensitive_to_a_prompt_change(isolated, monkeypatch):
+    install = fake.install_grounded_service
+
+    def altered(change, probe):
+        service = install(change, probe)
+        factory = probe.factory
+
+        def wrap(key):
+            client = factory(key)
+            if service.settings.two_pass_tutor == "shadow":
+                send = client.beta.messages.stream
+
+                def stream(**arguments):
+                    arguments["system"] += " An extra instruction."
+                    return send(**arguments)
+
+                change.setattr(client.beta.messages, "stream", stream)
+            return client
+
+        service.claude_client_factory = wrap
+        return service
+
+    monkeypatch.setattr(fake, "install_grounded_service", altered)
+    with pytest.raises(AssertionError, match="provider request"):
+        _grounded("/assistant/chat")
+
+
+def test_dashboard_calendar_survives_a_midnight_rollover(monkeypatch):
+    class WallClock(datetime):
+        instant = datetime(2026, 12, 24, 23, 59, 59, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr(learning_intelligence, "datetime", WallClock)
+    with db.SessionLocal() as session:
+        def calendar():
+            return (learning_intelligence._daily_activity(session, "calendar-fixture"),
+                    learning_intelligence._activity_heatmap(session, "calendar-fixture"))
+
+        with _sweep_clock():
+            initial = calendar()
+            WallClock.instant += timedelta(seconds=2)
+            assert initial == calendar()
+        assert initial != calendar()
