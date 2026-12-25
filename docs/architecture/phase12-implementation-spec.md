@@ -716,6 +716,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_alerts.py` checks the rollback alert, external sources, causes, holds and runbook links. It derives alert coverage from filters and metrics, verifies offline instructions, checks the switch inventory and replays a documented freeze clearance.
 
+`apps/api/tests/test_phase12_package.py` checks the rollout policy against the stage, SLI, freeze, refresh and audit decisions. It mutates the entire block and separates the historical grammar from current values.
+
 ### 13.3 Changes to existing tests
 
 | Test module | Declaration | Reason |

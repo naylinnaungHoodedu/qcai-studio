@@ -9491,6 +9491,21 @@
       "test_phase5_docs_the_spec_ends_in_one_review_history_table": "856744b0d00be46a4c264d18c31afc12c5c95e6e5d662a714cafc0c678327cf5",
       "test_phase5_docs_the_records_name_the_merge_and_the_cited_main_run": "def4876e43e4d4af9c5c65be0b8c1ac0476f9c9eb023cea8c445afcb73229960",
       "test_plan_13_6_flag_combinations_never_disable_v1_or_deliver_unverified_text": "81714d336c57ca7b149b9f535a69090172a5d812799e331af347aa4f83780341"
+    },
+    "test_phase12_package.py": {
+      "predecessor": "24f0f352bbe23854e501976c41f5a64342f575b22bee2e214f55deea2863bded",
+      "draft": "13e8740b556a91a0473726e7a1b5de8e0dc39bd23b76969493a2b4b0c2ec08f2",
+      "_check": "7561f7727290158df6640e716ef0e2f73697a1b24779180bf779ed344424cf4d",
+      "test_policy_is_provisional_and_preserves_order": "26f5f3b128ae2fe7f99d08b7845f0c981633a7308bec97f086225c2aeb9fd698",
+      "_variants": "cfd966df1fb68b6e6255bab5ca866298e486f275ddcd51372f0eb9651ad90a71",
+      "test_newest_refuses_every_single_edit": "778218e398511c50e6faba72e8c690ab1002ed4af1f351bb84db5ae5063c5d0e",
+      "test_flag_policy_and_bad_containers_never_raise": "5570cf62ac2df70d0bea25463a0cd7b8ebcf48c6deec8dd1bd90ed8c44e2fe77",
+      "test_older_valid_variation_and_invalid_shapes": "271df10a48d1c303e732ab5a55c539a48a34d02e6960dc7544c9a811a6b0b40b",
+      "test_groups_cover_the_packages_own_catalogue": "56d4ce047b50a4540f214d71f70d5c5becbe5150232d2e625da573199f438a2e",
+      "test_only_latest_is_bound_to_current_policy": "32b2ab70e3983e0bd227593cdf46a678d1d79c753c5e076ca50f489c6a531c99",
+      "_miss": "6a869d478d92181a546ea54de99918ab76e06bb5b63fb0c075f2289180370751",
+      "test_groups_agree_with_executable_decisions": "1bdc738fd5a28b523c4a54414f1871f0bfddf5768c19f6131d20a5d106bf2eb3",
+      "test_refresh_and_audit_match_the_offline_tools": "ea268157a218e2335b5b0e6201f3a13c623d9f7a75dbf38cb03882f379c6fb4b"
     }
   },
   "removed_on_main": [],
