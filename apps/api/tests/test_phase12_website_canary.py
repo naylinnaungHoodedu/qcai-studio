@@ -1018,3 +1018,155 @@ def test_the_runbook_reads_no_address_path_or_agent_of_a_visitor():
     assert "max(counted, 200)" in spec and "three hours" in spec and results.SILENCE_LIMIT_S == 3*3600
     for text in (section, spec):
         assert "export_request_counts.py" in text and "4xx" in text
+
+
+# The API release behind the website. Both commands read the same deployment records.
+
+RELEASED = d.sides()[1][0]
+API_COMMIT = "refused: smoke: {}: api_commit"
+
+
+def _routed(monkeypatch, capsys, package, step, *records, failed=False, smoke_commit="7"*40):
+    """Run the real --decide canary or --admit production with API records that follow the website smoke."""
+    import test_phase12_ladder_plan as ladder
+    from test_phase12_rollback_freeze import _pin
+    from test_phase12_rollback_plan import _call_plan
+
+    if step == "decide":
+        packet, scope = web_case(package)
+    else:
+        packet, scope = passed_web(package, lines=traffic(), again=traffic(), read_until=READ_UNTIL)
+    base = json.loads(packet["record_files"]["2027-01-01T000000Z_000001_0000.json"])
+    base["services"][0]["health"]["commit"] = packet["smoke"]["api_commit"] = smoke_commit
+    packet["record_files"]["2027-01-01T000000Z_000001_0000.json"] = json.dumps(base)
+    if failed:
+        packet["smoke"]["out_of_scope"]["cited"] = 1
+    end = d.datetime.fromisoformat(packet["smoke"]["finished_utc"])
+    for number, build in enumerate(records, 1):
+        record = build(end + timedelta(seconds=number))
+        name = record["recorded_utc"].replace(":", "")
+        name += ".json" if "stage" in record["services"][0] else "_000001_0000.json"
+        packet["record_files"][name] = json.dumps(record)
+    scope["records_tree"] = _pin(packet["record_files"])
+    if step == "decide":
+        return _call_plan(monkeypatch, capsys, packet, scope, None)
+    return ladder._command(monkeypatch, capsys, ladder._args(scope, "production"), packet, now=scope["now"])
+
+
+def _ordinary(commit="8"*40, shares=((RELEASED, 100),), **labels):
+    """An ordinary record from the entry builder of the deployment tool."""
+    from scripts import deployment_record as writer
+
+    def build(when):
+        names = {name for name, _ in shares}
+        revisions = {name: {"metadata": {"creationTimestamp": "2027-01-01T00:00:00Z"},
+                            "status": {"imageDigest": f"{d.REGISTRY}/{d.API}@sha256:" + "4"*64}} for name in names}
+        row = writer.service_entry(
+            d.API, "https://api.qantumlearn.academy",
+            {"status": {"url": "https://qcai-api-abc.a.run.app",
+                        "traffic": [{"revisionName": name, "percent": share} for name, share in shares]}},
+            revisions, {"status": "ok", "commit": commit, **labels}, commit, {"status": "ready", "commit": commit})
+        assert row["problems"] == []
+        return {"recorded_utc": d.utc(when), "record_version": 3, "kind": "deployment", "services": [row]}
+    return build
+
+
+STEPS = ("decide", "admit")
+
+
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("label", ["", " ", "unknown", None, GAP, "DEVELOPMENT", "development"])
+def test_an_unclear_environment_never_brings_an_older_api_release_back(package, monkeypatch, capsys, step, label):
+    known = isinstance(label, str) and label.lower() == "development"
+    code, result = _routed(monkeypatch, capsys, package, step, _ordinary(environment=label))
+    assert code == 1 and API_COMMIT.format("other_candidate" if known else "missing") in result["problems"]
+    code, result = _routed(monkeypatch, capsys, package, step, _ordinary(environment=label), failed=True)
+    # Only a known move of the API takes the failure away. Neither command goes up.
+    assert ("smoke_failed" in result["causes"]) is not known
+    assert code == (1 if known or step == "admit" else 3)
+    if step == "decide":
+        assert len(result["plan"]) == (0 if known else 1)
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_an_api_record_of_a_real_other_environment_changes_nothing(package, monkeypatch, capsys, step):
+    for labels in ({"environment": "preview"}, {"environment": "staging"}, {"environment": "Production"}):
+        assert _routed(monkeypatch, capsys, package, step, _ordinary(**labels))[0] == 0
+        code, result = _routed(monkeypatch, capsys, package, step, _ordinary(**labels), failed=True)
+        assert code == (3 if step == "decide" else 1) and "smoke_failed" in result["causes"]
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_an_older_ordinary_record_without_an_environment_still_decides(package, monkeypatch, capsys, step):
+    assert _routed(monkeypatch, capsys, package, step, _ordinary("7"*40))[0] == 0
+    code, result = _routed(monkeypatch, capsys, package, step, _ordinary())
+    assert code == 1 and API_COMMIT.format("other_candidate") in result["problems"]
+
+
+ONE, TWO = "qcai-api-00001-abc", "qcai-api-00002-abc"
+
+
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("shares,state", [
+    (((ONE, 60), (ONE, 40)), None), (((ONE, 100), (TWO, 0)), None), (((ONE, 60), (TWO, 40)), "other_candidate"),
+    (((ONE, 50), (TWO, 10), (ONE, 40)), "other_candidate"), (((ONE, 60), (ONE, 30)), "missing")])
+def test_two_routes_to_one_api_revision_are_not_a_split(package, monkeypatch, capsys, step, shares, state):
+    record = _ordinary("7"*40, shares)
+    code, result = _routed(monkeypatch, capsys, package, step, record)
+    assert code == (0 if state is None else 1), result["problems"]
+    assert state is None or API_COMMIT.format(state) in result["problems"]
+    code, result = _routed(monkeypatch, capsys, package, step, record, failed=True)
+    assert ("smoke_failed" in result["causes"]) is (state != "other_candidate")
+    assert code == (3 if step == "decide" and state != "other_candidate" else 1)
+
+
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("damage,good", [
+    ({"ready": {"commit": {"not_measured": False}}}, False), ({"ready": {"commit": {"not_measured": []}}}, False),
+    ({"ready": {"commit": {"not_measured": "not_supplied", "commit": "8"*40}}}, False),
+    ({"ready": "private-marker"}, False), ({"ready": {"not_measured": "unreachable", "commit": "8"*40}}, False),
+    ({"health": {"commit": {"not_measured": "private-marker"}}}, False), ({"health": "private-marker"}, False),
+    ({"dormant": (ONE, "5"*64)}, False), ({"dormant": (ONE, "4"*64)}, True), ({"dormant": (TWO, "5"*64)}, True),
+    ({"ready": {"not_measured": "unreachable"}}, True),
+    ({"health": {"commit": {"not_measured": "not_reported_by_service"}}}, True)])
+def test_a_damaged_api_record_neither_passes_nor_takes_a_failure_away(package, monkeypatch, capsys, step, damage, good):
+    def record(when):
+        row = _ordinary("7"*40, ((ONE, 60), (ONE, 40)))(when)
+        service = row["services"][0]
+        service.update({name: value for name, value in damage.items() if name != "dormant"})
+        if "dormant" in damage:
+            name, image = damage["dormant"]
+            service["traffic"].append(dict(service["traffic"][0], revision=name, percent=0, tag="old",
+                                           image_digest=f"{d.REGISTRY}/{d.API}@sha256:{image}"))
+        return row
+
+    code, result = _routed(monkeypatch, capsys, package, step, record)
+    assert code == (0 if good else 1), result["problems"]
+    assert good or API_COMMIT.format("missing") in result["problems"]
+    code, result = _routed(monkeypatch, capsys, package, step, record, failed=True)
+    assert code == (3 if step == "decide" else 1) and "smoke_failed" in result["causes"]
+
+
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("outcome", ["passed", "rolled_back"])
+@pytest.mark.parametrize("repeated", [False, True])
+def test_an_api_shadow_with_repeated_routes_keeps_the_website_verdict(
+        package, monkeypatch, capsys, step, outcome, repeated):
+    def shadow(when):
+        stage = t._example(package, "shadow", outcome=outcome,
+                           reason="checks_passed" if outcome == "passed" else "smoke_failed")
+        seen = t._observation(stage, when)
+        for row in seen["traffic"]:
+            row["created_utc"] = None
+        if repeated:
+            row = next(row for row in seen["traffic"] if row["revision"] == ONE)
+            seen["traffic"].append(dict(row, tag=None, percent=40))
+            row["percent"] = 60
+        return t._build(package, stage, seen)
+
+    code, result = _routed(monkeypatch, capsys, package, step, shadow, smoke_commit="1"*40)
+    assert code == 0, result["problems"]
+    code, result = _routed(monkeypatch, capsys, package, step, shadow, smoke_commit="1"*40, failed=True)
+    assert "smoke_failed" in result["causes"] and code == (3 if step == "decide" else 1)
+    if step == "decide":
+        assert len(result["plan"]) == 1

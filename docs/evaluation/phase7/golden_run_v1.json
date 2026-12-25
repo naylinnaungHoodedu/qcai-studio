@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-25T02:41:33+00:00",
- "commit": "22fc96ad85410a979a7cfcc0ef3b340ed0a67004",
+ "created_at": "2026-12-25T14:53:59+00:00",
+ "commit": "24cd81799aa7a94a0571fd086005ab4a341b9e5b",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -622,14 +622,14 @@
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
    "apps/api/app/services/rollout/__init__.py": "10b52644c49a120fb3cd61d10d41a0f66b43e4d530ceaae8fb81f3f7ae97fdaa",
-   "apps/api/app/services/rollout/admission.py": "99526fdf32da5c570546cf5926f0cca54c91c5c2fc94a5858aa7a28a6c89a684",
+   "apps/api/app/services/rollout/admission.py": "8c769fd6d7f92fe8c07e2b4270c86e01c9c4067e90face33ed0549ea53fa983d",
    "apps/api/app/services/rollout/canary_cusum.py": "616199b22688d8806fce489c796a7aef21ddf60b9bb655487b79f13145e1d8ae",
    "apps/api/app/services/rollout/cohort.py": "fc075f224819d64b8425ae656a1dd50576a0bcf8e2fe64933a0e0d3cd0733c8b",
-   "apps/api/app/services/rollout/decision.py": "f7d76fbe565befb4c6c3cea6a4cb5c3c0255065328feb4320f7e20ca44b2d2cd",
+   "apps/api/app/services/rollout/decision.py": "3674fbc8732e321ebc8216b283d2617c9b92f6d37315089e6d50cd28959dc8b5",
    "apps/api/app/services/rollout/provenance.py": "a398e6272799e400de5642b116313e3fa8ec082ec5037aa6c52445d14b0961d1",
    "apps/api/app/services/rollout/recommission_gate.py": "d29278a9556f6964d93d89c23a03e8dc1f66ed34c3087ac05b86670c43f84852",
    "apps/api/app/services/rollout/records.py": "d85bae935f0ac2f58fe0f465a953ed30492879f43a129a6603bf0a40eaf38f3e",
-   "apps/api/app/services/rollout/results.py": "8a39c9496cbdc58e6a72e6d75728206ae11aa4e3c9c9076ae322de325f315a01",
+   "apps/api/app/services/rollout/results.py": "aacd9a1595036be9b5b28c6b7267ae76973e114530d8845ea45535cde50c4773",
    "apps/api/app/services/rollout/rollback_freeze.py": "232d9f209159796d6edd84c9735c13201cafb023a910932c7cfb7e5eb6efff60",
    "apps/api/app/services/rollout/schema_window.py": "972cb8d14383d76fd8cd6e67dffcd6545ac8c39df6ac00d59651f86cfc8f6647",
    "apps/api/app/services/rollout/stage_order.py": "329266818c796f0862db96bdaf3d33fbcf9e24eefaae4cf9c6f790f70d4f7370",
@@ -731,6 +731,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "11b2cd1df695868338e2e2b0959f2b3e39b38338b77fa2f649a1848281d09502"
+  "sha256": "1a3410b21b53097056dce3a7a00c150b9023d3c1184aad7cd4d4765306940b82"
  }
 }
