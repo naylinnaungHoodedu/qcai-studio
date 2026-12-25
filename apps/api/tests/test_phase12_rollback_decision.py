@@ -317,8 +317,12 @@ def test_only_a_later_api_record_shows_that_the_api_moved(commit):
         assert read_smoke(data, WEB, api_recorded=when).state == "passed"
 
 
+def _routes(*pairs):
+    return [{"revision": f"qcai-api-{number:05d}-abc", "percent": share} for number, share in pairs]
+
+
 def _api_record(when, commit="7"*40, *, environment=None, **entry):
-    row = {"service": API, "traffic": [{"percent": 100}], "ready": {"commit": commit}}
+    row = {"service": API, "traffic": _routes((7, 100)), "ready": {"commit": commit}}
     if environment:
         row["health"] = {"commit": commit, "environment": environment}
     return "name", {"recorded_utc": utc(when), "kind": "deployment", "services": [row | entry]}
@@ -334,7 +338,7 @@ def test_the_newest_api_record_of_the_environment_decides():
     assert _api_release(old, new) == ("7"*40, START)
     # An unknown newest release is not replaced by an older one.
     assert _api_release(old, _api_record(START, MISSING))[0] is None
-    assert _api_release(old, _api_record(START, traffic=[{"percent": 10}, {"percent": 90}])) == (results.API_SPLIT, START)
+    assert _api_release(old, _api_record(START, traffic=_routes((8, 10), (7, 90)))) == (results.API_SPLIT, START)
     # A record without a readable time cannot be placed before or after the smoke.
     for value in (None, "private-marker", "2027-01-12T10:30:00"):
         _, undated = _api_record(START)
@@ -346,7 +350,6 @@ def test_the_newest_api_record_of_the_environment_decides():
     assert _api_release(old, _api_record(START, environment="production")) == ("6"*40, OPENED)
     assert _api_release(old, _api_record(START, stage={"environment": "production"})) == ("6"*40, OPENED)
     assert _api_release(old, _api_record(START, environment="development")) == ("7"*40, START)
-    assert _api_release(old, _api_record(START, health={"environment": MISSING})) == ("7"*40, START)
     assert _api_release(_api_record(START, environment="production")) == (None, None)
     # A refused attempt or another service says nothing about the API release.
     refused = _api_record(START)
@@ -354,8 +357,49 @@ def test_the_newest_api_record_of_the_environment_decides():
     assert _api_release(old, refused, _api_record(START, service=WEB)) == ("6"*40, OPENED)
 
 
+@pytest.mark.parametrize("stage,health,expected", [
+    ({}, {}, "used"), ({"environment": "development"}, {}, "used"), ({}, {"environment": "DEVELOPMENT"}, "used"),
+    ({"environment": "development"}, {"environment": "Development"}, "used"),
+    ({}, {"environment": "Preview"}, "skipped"), ({"environment": "staging"}, {}, "skipped"),
+    ({"environment": "production"}, {"environment": "Production"}, "skipped"),
+    # A gap says that the label is not known. That is not the older record that has no label.
+    *(({}, {"environment": label}, "unknown") for label in ("", " ", "dev", " production", None, 0, ["production"], MISSING)),
+    ({"environment": ""}, {}, "unknown"), ({"environment": "development"}, {"environment": "production"}, "unknown"),
+    ({"environment": "production"}, {"environment": "development"}, "unknown"),
+    ({"environment": "production"}, {"environment": "staging"}, "unknown"),
+    ({"environment": "production"}, {"environment": MISSING}, "unknown")])
+def test_only_another_supported_environment_takes_a_record_out(stage, health, expected):
+    old, new = _api_record(OPENED, "6"*40), _api_record(START, stage=stage, health=health)
+    assert _api_release(old, new)[0] == {"used": "7"*40, "skipped": "6"*40, "unknown": None}[expected]
+
+
+def test_one_record_with_two_api_entries_names_no_release():
+    old, new = _api_record(OPENED, "6"*40), _api_record(START, environment="production")
+    new[1]["services"] += _api_record(START)[1]["services"]
+    assert _api_release(old, new) == (None, None)
+
+
+@pytest.mark.parametrize("traffic,expected", [
+    (_routes((7, 60), (7, 40)), "7"*40), (_routes((8, 0), (7, 60), (7, 40)), "7"*40),
+    ([*_routes((7, 100)), {"revision": None, "percent": 0}], "7"*40),
+    (_routes((7, 50), (7, 10), (8, 40)), results.API_SPLIT),
+    *((rows, None) for rows in (
+        [], None, _routes((7, 60)), _routes((7, 60), (8, 60)), _routes((7, 100), (7, 100)), [{"percent": 100}],
+        [*_routes((7, 60)), {"percent": 40}], [*_routes((7, 60)), {"revision": " ", "percent": 40}],
+        [*_routes((7, 60)), {"revision": "private-marker", "percent": 40}],
+        [dict(row, image_digest=image) for row, image in zip(_routes((7, 60), (7, 40)), "ab")]))])
+def test_the_shares_are_added_per_revision_before_a_split_is_seen(traffic, expected):
+    assert _api_release(_api_record(OPENED, "6"*40), _api_record(START, traffic=traffic))[0] == expected
+
+
+@pytest.mark.parametrize("bad", ["100", True, 100.0, -1, None])
+def test_a_share_that_is_not_a_count_is_no_known_split(bad):
+    record = _api_record(START, traffic=[*_routes((7, 100)), *_routes((8, bad))])
+    assert _api_release(_api_record(OPENED, "6"*40), record) == (None, None)
+
+
 def test_a_rolled_back_api_record_names_the_release_that_serves_again():
-    row = _api_record(START, "6"*40, traffic=[{"percent": 0}, {"percent": 100}],
+    row = _api_record(START, "6"*40, traffic=_routes((7, 0), (6, 100)),
                       stage={"environment": "development", "outcome": "rolled_back"})
     assert _api_release(_api_record(OPENED), row) == ("6"*40, START)
     failed = smoke(WEB)
@@ -368,9 +412,12 @@ def test_a_rolled_back_api_record_names_the_release_that_serves_again():
 
 
 @pytest.mark.parametrize("ready,health,expected", [
-    ("7"*40, None, "7"*40), (None, "7"*40, "7"*40), (MISSING, "7"*40, "7"*40), ("7"*12, "7"*40, "7"*40),
+    ("7"*40, None, "7"*40), (None, "7"*40, "7"*40), (MISSING, "7"*40, "7"*40), ({"not_measured": "unreachable"}, "7"*40, "7"*40),
     ("7"*40, MISSING, "7"*40), ("7"*40, "7"*40, "7"*40), (MISSING, MISSING, None),
-    ("7"*40, "8"*40, None), ("8"*40, "7"*40, None)])  # Two different answers do not name one release.
+    ("7"*40, "8"*40, None), ("8"*40, "7"*40, None),  # Two different answers do not name one release.
+    # A value that is there but is no full commit is a different answer, not a gap.
+    ("7"*12, "7"*40, None), ("8"*12, "7"*40, None), ("unknown", "7"*40, None), (8, "7"*40, None),
+    (["7"*40], "7"*40, None), ("7"*40, "7"*12, None), ("7"*40, "", None)])
 def test_api_release_takes_a_full_commit_from_either_response(ready, health, expected):
     assert _api_release(_api_record(START, ready={"commit": ready}, health={"commit": health}))[0] == expected
     assert _api_release(_api_record(START, ready=None, health={"commit": health}))[0] == (

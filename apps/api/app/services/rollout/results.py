@@ -19,6 +19,7 @@ from app.services.rollout.tutor_policy import EXCLUDED_FROM, NO_CLAUDE_EVIDENCE_
 
 PACKET_LIMIT = 64 * 1024 * 1024
 REQUEST_READ_LIMIT = 256 * 1024 * 1024  # One read of the platform request log, from the split on.
+ENVIRONMENTS = ("development", "preview", "staging", "production")
 
 
 def _finite_number(text):
@@ -161,7 +162,7 @@ def _identity(result, data, expected, field="candidate", *, digest=True):
 
 def _scope(result, data, service, environment, candidate):
     _need(data["service"] in SERVICES, "service")
-    _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
+    _need(data["environment"] in ENVIRONMENTS, "environment")
     result.match(service == data["service"], "service")
     result.match(environment == data["environment"], "environment")
     _identity(result, data["candidate"], candidate)
@@ -870,7 +871,7 @@ def read_recommission(result, data, *, now, service, environment, candidate, inc
     """Judge only requirements derived from independently observed releases (PD-262)."""
     checked = _stamp(data["checked_utc"], "checked_utc", now)
     _need(data["service"] in SERVICES, "service")
-    _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
+    _need(data["environment"] in ENVIRONMENTS, "environment")
     result.match(data["service"] == service, "service")
     result.match(data["environment"] == environment, "environment")
     _observed_release(result, "candidate", data["candidate"], candidate)

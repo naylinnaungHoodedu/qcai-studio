@@ -225,7 +225,7 @@ def _split_case(tmp_path, service, *, same=False):
     data, args = d.case(package, service, settings_only=same)
     # A single API revision served during this frontend smoke.
     release = {"recorded_utc": d.utc(d.START - d.timedelta(days=1)), "record_version": 3, "kind": "deployment",
-               "services": [{"service": d.API, "traffic": [{"percent": 100}], "ready": {"commit": "7"*40}}]}
+               "services": [{"service": d.API, "traffic": d._routes((7, 100)), "ready": {"commit": "7"*40}}]}
     data["record_files"]["2027-01-11T103000Z_123456_0000.json"] = json.dumps(release)
     args["records_tree"] = _pin(data["record_files"])
     data.update({k: d.MISSING for k in ("operator_statement", "main_ci", "supplied_slis", "traffic_intervals", "export")})
@@ -868,7 +868,7 @@ def _site_api_record(packet, scope, after, **entry):
 
     when = d.datetime.fromisoformat(packet["smoke"]["finished_utc"]) + after
     release = {"recorded_utc": d.utc(when), "record_version": 3, "kind": "deployment",
-               "services": [{"service": d.API, "traffic": [{"percent": 100}], **entry}]}
+               "services": [{"service": d.API, "traffic": d._routes((7, 100)), **entry}]}
     packet["record_files"][when.strftime("%Y-%m-%dT%H%M%SZ_123456_0000.json")] = json.dumps(release)
     scope["records_tree"] = _pin(packet["record_files"])
 
@@ -887,7 +887,7 @@ def test_a_failed_site_smoke_must_be_against_the_current_single_api_release(tmp_
     packet["smoke"]["out_of_scope"].update(abstained=9, cited=1)
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 3 and result["decision"] == "rollback" and "smoke_failed" in result["causes"]
-    traffic = [{"percent": 10}, {"percent": 90}] if split else [{"percent": 100}]
+    traffic = d._routes((8, 10), (7, 90)) if split else d._routes((8, 100))
     # One second after the smoke, so the API moved after it.
     _site_api_record(packet, scope, d.timedelta(seconds=1), traffic=traffic, ready={"commit": "8"*40})
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
@@ -965,7 +965,7 @@ def test_an_api_record_not_later_than_the_site_smoke_does_not_disprove_its_failu
     packet, scope, manifest = _split_case(tmp_path, d.WEB)
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert not any("refused: smoke" in problem for problem in result["problems"])
-    traffic = [{"percent": 10}, {"percent": 90}] if split else [{"percent": 100}]
+    traffic = d._routes((8, 10), (7, 90)) if split else d._routes((8, 100))
     _site_api_record(packet, scope, -d.timedelta(seconds=before), traffic=traffic, ready={"commit": "8"*40})
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 1 and "refused: smoke: missing: api_commit" in result["problems"]
@@ -1003,6 +1003,27 @@ def test_a_failed_shadow_smoke_survives_an_unknown_package(tmp_path, monkeypatch
     packet["smoke"]["out_of_scope"]["cited"] = 1
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 3 and result["cause"] == "smoke_failed" and not result["plan"]
+
+
+@pytest.mark.parametrize("damage", ["zeros", "older_package"])
+def test_a_failed_api_smoke_survives_a_damaged_package_pin(tmp_path, monkeypatch, capsys, damage):
+    """An invalid stage record leaves the package unknown. It does not show that the package differs."""
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _bound_api(tmp_path)
+    newest = max(name for name, text in packet["record_files"].items()
+                 if '"stage"' in text and scope["candidate"][0] in text)
+    record = json.loads(packet["record_files"][newest])
+    old = d.load_config_package(d.DEFAULT_PACKAGE_PATH.parent / "v10.json", governed=True)
+    record["services"][0]["stage"]["comparison_package"].update(
+        {"sha256": "0" * 64} if damage == "zeros" else {"version": old.package_version, "sha256": old.sha256})
+    packet["record_files"][newest] = json.dumps(record)
+    scope["records_tree"] = _pin(packet["record_files"])
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "refused: smoke: missing: config_package_sha256" in result["problems"]
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 4 and result["cause"] == "smoke_failed" and not result["plan"]
 
 
 @pytest.mark.parametrize("service", ["qcai-api", "qcai-frontend"])
