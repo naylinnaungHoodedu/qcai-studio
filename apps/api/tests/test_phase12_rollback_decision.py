@@ -845,9 +845,10 @@ def full_case(package, *, total=200, step="canary"):
         lines.extend([log(package, side, START, "tutor.v2.run", passed_v1=True, completed=True, cost_units=1),
                       log(package, side, START, "tutor.ledger.attempted", decision="answer"),
                       log(package, side, START, "tutor.ledger.appended", delivery="legacy",
-                          seq=1 if side == new else 2, record_hash="d"*64, duplicate=False),
-                      log(package, side, START, "v3.status", queue={"age_p90_s": 40}),
-                      log(package, side, START, "v3.scan", drawn_x6=1, deliveries=20)])
+                          seq=1 if side == new else 2, record_hash="d"*64, duplicate=False)])
+    job = (None, "0"*40)
+    lines.extend([log(package, job, START, "v3.status", queue={"age_p90_s": 40}),
+                  log(package, job, START, "v3.scan", drawn_x6=1, deliveries=20)])
     start = utc(START-timedelta(hours=2))
     interval = {"service": API, "since": utc(START), "until": utc(END),
                 "candidate": identity(new), "incumbent": identity(old),
@@ -937,7 +938,7 @@ def test_absent_candidate_package_still_counts_a_verified_event(package):
 
 @pytest.mark.parametrize("which", ["shared", "missing", "incumbent_good"])
 @pytest.mark.parametrize("name", ["api-availability", "latency-p95-read", "latency-p95-search", "latency-p95-answer",
-                                  "answer-rate", "v3-queue-age", "frontend-ready-availability", "correct-abstention",
+                                  "answer-rate", "frontend-ready-availability", "correct-abstention",
                                   "panel-availability"])
 def test_ac_12_2_a_candidate_ot_breach_never_yields_promote(package, which, name):
     data, scope = full_case(package)
@@ -956,8 +957,6 @@ def test_ac_12_2_a_candidate_ot_breach_never_yields_promote(package, which, name
                 line["status"] = 404 if missing else 500
             if name == "answer-rate" and line["event"] == "tutor.ledger.attempted":
                 line.update(event="other" if missing else line["event"], decision="abstain")
-            if name == "v3-queue-age" and line["event"] == "v3.status":
-                line["queue"] = {} if missing else {"age_p90_s": 300000}
             if name.startswith("latency-") and line.get("route") == {
                     "latency-p95-answer": "/assistant/chat", "latency-p95-search": "/search",
                     "latency-p95-read": "/health"}[name]:
@@ -1690,7 +1689,7 @@ def test_replay_must_close_x5_at_full_share_and_cover_every_canary_append(packag
     ("mode", "smoke: other_candidate: tutor_mode"),
     ("ranking", "ranking_rows: inconsistent chart evidence"),
     ("no_reply", "smoke: no_verdict: out_of_scope"),
-    ("soak", "observation interval or sample requirement unmet"),
+    ("soak", "canary window: minimum candidate requests not reached"),
 ])
 def test_each_missing_or_mismatched_observation_holds_a_complete_canary(package, change, problem):
     data, scope = full_case(package, total=199 if change == "soak" else 200)
@@ -1732,11 +1731,11 @@ def test_escalation_threshold_is_inclusive_and_a_miss_is_recorded_as_held(packag
     assert result.record["outcome"] == ("held" if numerator == 11 else "passed")
 
 
-def test_missing_candidate_status_alone_requires_a_held_record(package):
+def test_missing_job_status_alone_requires_a_held_record(package):
     data, scope = full_case(package)
     lines = data["export"]["lines"]
     lines.remove(next(row for row in lines if row["event"] == "v3.status"
-                      and row["versions"]["cloud_run_revision"] == sides()[0][0]))
+                      and row["versions"]["cloud_run_revision"] is None))
     result = assess(data, scope, package)
     assert result.decision == "hold" and result.record and result.record["outcome"] == "held"
     assert result.problems == ["refused: service levels not fully measured"]
@@ -1799,7 +1798,7 @@ def test_a_passed_canary_ends_both_deadlines_even_under_a_new_low_sample(package
                          "http.request", method="POST", route="/assistant/chat", status=200, latency_ms=500))
     answer = assess(data, scope, package)
     assert answer.decision == "hold" and "sample_deadline" not in answer.causes
-    assert "refused: observation interval or sample requirement unmet" in answer.problems
+    assert "refused: canary window: minimum candidate requests not reached" in answer.problems
 
 
 @pytest.mark.parametrize("change,problem", [
@@ -2014,7 +2013,10 @@ def test_the_opening_tag_binds_all_twelve_commit_characters(package):
 def test_unreadable_native_evidence_holds_without_erasing_the_window_or_an_independent_stop(package, event, field, name):
     data, scope = full_case(package)
     lines = data["export"]["lines"]
-    selected = [row for row in lines if row["event"] == event and row["versions"]["cloud_run_revision"] == sides()[0][0]]
+    job = event in ("v3.status", "v3.scan")
+    revision = None if job else sides()[0][0]
+    selected = [row for row in lines if row["event"] == event and row["versions"]["cloud_run_revision"] == revision]
+    assert selected
     for row in selected[:12 if field == "latency_ms" else 1]:
         row[field] = None
     result = assess(data, scope, package)
@@ -2022,7 +2024,7 @@ def test_unreadable_native_evidence_holds_without_erasing_the_window_or_an_indep
     assert "refused: service levels not fully measured" in result.problems
     assert result.record["outcome"] == "held" and result.record["answer_requests"] == 200
     assert result.record["slis"][name]["candidate"] == {"not_measured": "not_established"}
-    assert result.record["slis"][name]["incumbent"] != {"not_measured": "not_established"}
+    assert (result.record["slis"][name]["incumbent"] == {"not_measured": "not_established"}) is job
     lines.append(log(package, sides()[0], START, "gateway.stopped", origin="instance", reason="secret_in_logs"))
     stopped = assess(data, scope, package)
     assert stopped.decision == "rollback" and stopped.causes == ["stop_the_line", "evidence_missing"]

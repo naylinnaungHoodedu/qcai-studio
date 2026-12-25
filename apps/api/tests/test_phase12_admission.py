@@ -726,10 +726,10 @@ def test_production_requires_both_sample_and_window_even_beside_a_passing_record
     data, scope = _pair("production")
     data["export"]["lines"].remove(next(line for line in data["export"]["lines"]
                                          if line["event"] == "http.request" and line["method"] == "POST"))
-    assert "refused: observation interval or sample requirement unmet" in _admit(data, scope).problems
+    assert "refused: canary window: minimum candidate requests not reached" in _admit(data, scope).problems
     data, scope = _pair("production")
     data["traffic_intervals"][0]["since"] = d.utc(scope["since"] + timedelta(seconds=1))
-    assert "refused: observation interval or sample requirement unmet" in _admit(data, scope).problems
+    assert "refused: canary window: traffic_intervals leave a gap or do not match --since and --until" in _admit(data, scope).problems
     scope["since"] += timedelta(seconds=1)
     data["supplied_slis"]["since"] = d.utc(scope["since"])
     assert _admit(data, scope).decision == "refused"

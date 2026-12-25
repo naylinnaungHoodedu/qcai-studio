@@ -26,6 +26,8 @@ def package():
 def _report(package, *, errors=0, old_errors=0):
     lines = _requests(CANARY, CANARY_COMMIT, ok=400-errors, server_errors=errors)
     lines += _requests(INCUMBENT, INCUMBENT_COMMIT, ok=400-old_errors, server_errors=old_errors)
+    lines += [{"time": START.isoformat(), "event": "v3.status", "queue": {"age_p90_s": 30}},
+              {"time": START.isoformat(), "event": "v3.scan", "drawn_x6": 1, "deliveries": 20}]
     return SR.report(lines, package, since=START, until=END, canary=CANARY, incumbent=INCUMBENT)
 
 
@@ -36,8 +38,12 @@ def _assess(package, report):
                         since=START, until=END, native_count_fields=native_count_fields(package))
 
 
+def _missing_sides(name):
+    return {side: [name] for side in ("canary", "incumbent")} if name in ("v3-queue-age", "audit-coverage") else {"canary": [name]}
+
+
 def _row(report, side, metric):
-    name = report["comparison"][side]["revision"]
+    name = "unknown" if metric in ("v3-queue-age", "audit-coverage") else report["comparison"][side]["revision"]
     return next(row["slis"][metric] for row in report["revisions"] if row["revision"] == name)
 
 
@@ -288,7 +294,10 @@ def test_one_unknown_cannot_create_or_mask_a_confirmed_native_miss(package, name
     report = _complete_fixture(package)
     _row(report, "canary", name).update(result)
     decision = _assess(package, report)
-    assert decision["decision"] == "rollback" and decision["rollback_slis"] == [name]
+    if name == "v3-queue-age":
+        assert decision["decision"] == "hold" and decision["shared_ot_misses"] == [name]
+    else:
+        assert decision["decision"] == "rollback" and decision["rollback_slis"] == [name]
 
 
 @pytest.mark.parametrize("kind,method,route,limit", [
@@ -393,7 +402,9 @@ def test_a_missing_cost_or_completion_cannot_become_a_reported_average(package, 
 
 def test_empty_queue_unrun_panel_and_nonlegacy_deliveries_are_not_corrupt_samples(package):
     empty = dict(event="v3.status", queue={"open": 0, "age_p90_s": None})
-    assert _native_row(package, "v3-queue-age", [empty])["counts"] == {"status_lines": 0}
+    sample = _native_row(package, "v3-queue-age", [empty, empty])
+    assert sample["counts"] == {"status_lines": 2} and sample["value"] == "0/1" and sample["meets"] is True
+    assert _native_row(package, "v3-queue-age", [empty, dict(empty, queue={"age_p90_s": 9})])["counts"] == {"status_lines": 1}
     assert _native_row(package, "v3-queue-age", [empty, dict(empty, queue={"age_p90_s": 0})])["value"] == "0/1"
     assert _native_row(package, "verification-completion", [])["value"] is None
     skipped = dict(event="tutor.v2.run", passed_v1=False, completed=False, alignment=None, panel_mode=None)
@@ -424,7 +435,7 @@ def test_a_native_gap_is_never_a_pass_or_an_outside_observation(package, name):
     row = _row(report, "canary", name)
     row["counts"]["unreadable"] = 1
     result = _assess(package, report)
-    assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+    assert result["decision"] == "hold" and result["not_reported"] == _missing_sides(name)
 
 
 @pytest.mark.parametrize("name,value,counts,change", [
@@ -441,11 +452,12 @@ def test_only_feasible_best_case_counts_can_confirm_a_miss(package, name, value,
     report = _complete_fixture(package)
     row = _row(report, "canary", name)
     row.update(value=value, meets=False, counts=dict(counts, unreadable=1))
-    assert _assess(package, report)["rollback_slis"] == [name]
+    key = "shared_ot_misses" if name == "v3-queue-age" else "rollback_slis"
+    assert _assess(package, report)[key] == [name]
     for altered in (change, {"unexpected": 1}):
         row["counts"] = dict(counts, unreadable=1) | altered
         result = _assess(package, report)
-        assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+        assert result["decision"] == "hold" and result["not_reported"] == _missing_sides(name)
 
 
 def test_a_partial_queue_measurement_cannot_report_fractional_seconds(package):
@@ -453,9 +465,10 @@ def test_a_partial_queue_measurement_cannot_report_fractional_seconds(package):
     row = _row(report, "canary", "v3-queue-age")
     row.update(value="518401/2", meets=False, counts={"status_lines": 1, "unreadable": 1})
     decision = _assess(package, report)
-    assert decision["decision"] == "hold" and decision["not_reported"] == {"canary": ["v3-queue-age"]}
+    assert decision["decision"] == "hold" and decision["not_reported"] == _missing_sides("v3-queue-age")
     row["value"] = "259201/1"
-    assert _assess(package, report)["rollback_slis"] == ["v3-queue-age"]
+    shared = _assess(package, report)
+    assert shared["decision"] == "hold" and shared["shared_ot_misses"] == ["v3-queue-age"]
 
 
 @pytest.mark.parametrize("name,value,counts", [
@@ -468,7 +481,7 @@ def test_an_unsupported_gap_cannot_confirm_even_a_miss(package, name, value, cou
     row = _row(report, "canary", name)
     row.update(value=value, meets=False, counts=dict(counts, unreadable=1))
     result = _assess(package, report)
-    assert result["decision"] == "hold" and result["not_reported"] == {"canary": [name]}
+    assert result["decision"] == "hold" and result["not_reported"] == _missing_sides(name)
 
 
 @pytest.mark.parametrize("bad", [[], {"bad": True}, 4, True])

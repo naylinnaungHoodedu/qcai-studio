@@ -804,7 +804,7 @@ def test_phase12_real_canary_and_contract_limits_are_explicit():
     assert V3_QUEUE_DEFAULT_ELSEWHERE == "off"
     assert items["DI-431"][3] == items["DI-432"][3] == "Open"
     for term in ("v3-queue-age", "audit-coverage", "v3.status", "v3.scan", "serving revision",
-                 "empty queue", "V3_QUEUE", "W12-20"):
+                 "empty queue", "V3_QUEUE", "W12-20", "DI-95", "environment"):
         assert term in items["DI-431"][1], term
     assert re.search(r"\bDI-41\b", items["DI-432"][1]) and "promoted" in items["DI-432"][1]
     database = spec.split("## 8. Database", 1)[1].split("## 9.", 1)[0]
@@ -829,8 +829,13 @@ def test_phase12_runbook_keeps_operational_prerequisites_before_their_steps():
     before = runbook.split("#### Verify the proposed action", 1)[1].split("10/90", 1)[0]
     assert all(term in before for term in ("DI-431", "V3_QUEUE", "v3-queue-age", "audit-coverage"))
     decision = runbook.split("#### Interpret the decision and preserve evidence", 1)[1].split("\n### ", 1)[0]
-    assert all(term in decision for term in ("observation interval or sample requirement unmet", "answer_requests",
-                                              "traffic intervals", "request lines"))
+    from app.services.rollout.decision import WINDOW_PROBLEMS
+
+    assert all(decision.count(message) == 1 for message in WINDOW_PROBLEMS.values())
+    assert "observation interval or sample requirement unmet" not in decision
+    assert all(term in decision for term in ("traffic intervals", "request lines"))
+    rule = "After `--until` only `v3.status` and `v3.scan` lines of the V3 job may stand without a revision."
+    assert runbook.count(rule) == SPEC.read_text(encoding="utf-8").count(rule) == 1
     assert "--from-package 11 --to-package 12" in runbook
 
 
