@@ -245,7 +245,7 @@ def controls(work, **options):
     def result(name, seen):
         return tool._assemble(base.observation, expected | {name: seen}, batches["switched"].observation, True)
 
-    def corrupt_body(source, path, number, edit, *, invalid=True):
+    def corrupt_body(source, path, number, edit):
         batch = batches[source]
         responses = batch.responses.copy()
         index = next(i for i, (q, p, *_) in enumerate(responses) if p == path and q == tool.QUESTIONS[number])
@@ -254,7 +254,7 @@ def controls(work, **options):
         edit(body)
         responses[index] = (q, p, status, json.dumps(body, separators=(",", ":")).encode())
         counts = tool._body_counts(responses)
-        assert counts["unverified_deliveries"] == int(invalid)
+        assert counts["unverified_deliveries"] == 1
         seen = batch.observation | counts
         if source != "retrieval_failure":
             seen["bodies_as_control"] = tool._bodies(replace(batch, responses=responses)) == tool._bodies(base)
@@ -277,11 +277,34 @@ def controls(work, **options):
         lambda b: b.update(turn_id="shadow-" + "f"*32),
     ):
         corrupt_body("provider_outage", path, 0, edit)
-    corrupt_body("provider_outage", path, 0, lambda b: b.update(decision_reason="different"), invalid=False)
+    def relabel(body):
+        citation = body["citations"][0]
+        old = citation["section_title"]
+        citation["section_title"] = "invented section"
+        # Keep all three labels consistent with one another. The registry must still reject them.
+        title = citation["source_title"]
+        marker = f"({title}, {old})"
+        assert marker in body["answer"]
+        body["answer"] = body["answer"].replace(marker, f"({title}, invented section)", 1)
+        body["evidence"]["spans"][0]["label"] = title + " — invented section"
+    corrupt_body("provider_outage", path, 0, relabel)
+    corrupt_body("provider_outage", path, 1, lambda b: b.pop("claims"))
+    for route in ("/qa/ask", path, "/tutor/turns"):
+        for edit in (
+            lambda b: b.update(extra="invented"),
+            lambda b: b["citations"][0].update(timestamp_label="invented"),
+            lambda b: b["citations"][0].update(extra="invented"),
+            lambda b: b["evidence"]["spans"][0].update(label="invented"),
+            lambda b: b["evidence"]["spans"][0].update(extra="invented"),
+        ):
+            corrupt_body("provider_outage", route, 0, edit)
+        corrupt_body("provider_outage", route, 1, lambda b: b["evidence"].update(extra=True))
+    corrupt_body("provider_outage", path, 0, lambda b: b["claims"][0].update(extra=True))
+    corrupt_body("provider_outage", path, 0, lambda b: b.update(decision_reason="different"))
     corrupt_body("provider_outage", path, 1, lambda b: b.update(citations=[citation]))
     corrupt_body("provider_outage", path, 1, lambda b: b.update(claims=first["claims"]))
     corrupt_body("provider_outage", "/qa/ask", 0, lambda b: b.update(claims=first["claims"]))
-    for key in ("excerpt", "title", "source_title"):
+    for key in ("excerpt", "title", "source_title", "timestamp_label", "extra"):
         corrupt_body("provider_outage", "/search", 0, lambda b: b[0].update({key: "invented"}))
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(extra=1))
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(detail=citation["excerpt"]))
@@ -325,7 +348,7 @@ def controls(work, **options):
     assert wrong["questions_match"] is False and wrong["unverified_deliveries"] == 0
 
     # Reuse measured batches to change just one step in the actual rehearsal, including its last control.
-    def replay(change):
+    def replay(change, *, both_controls=False):
         import contextlib
         import io
         seen = []
@@ -334,7 +357,9 @@ def controls(work, **options):
             if key == "control" and seen:
                 key = "last"
             seen.append(key)
-            return change(key) if key == change.step else batches["control" if key == "last" else key]
+            if key == change.step or (both_controls and name == "control"):
+                return change(key)
+            return batches["control" if key == "last" else key]
         with patch.dict(scope, _start=lambda: None, _exercise=once):
             record = tool.rehearse()
         assert change.step in seen
@@ -386,24 +411,33 @@ def controls(work, **options):
     def interrupted(_):
         raise RuntimeError("PRIVATE-MEASUREMENT-MARKER")
     interrupted.step = "control"
-    assert "PRIVATE-MEASUREMENT-MARKER" not in json.dumps(replay(interrupted))
+    incomplete = replay(interrupted, both_controls=True)
+    assert "PRIVATE-MEASUREMENT-MARKER" not in json.dumps(incomplete)
+    assert incomplete["control"] == tool.UNMEASURED | {"repeated": False}
+    assert incomplete["drills"][-1]["observed"] == tool.UNMEASURED
+
+    def malformed(key):
+        return replace(batches[key], observation=batches[key].observation | {"extra": True})
+    malformed.step = "provider_outage"
+    assert replay(malformed)["drills"][0]["observed"] == tool.UNMEASURED
     with patch.dict(scope, _breach=lambda *args: interrupted(None)):
         missing = tool._observe_breach(batches["retrieval_failure"], base)
         assert missing["measurement"] == "failed" and missing["unverified_deliveries"] is None
         failed(result("sli_breach", missing))
 
-    # A long host pause during a fake response cannot change the gateway decision.
+    # Exceed the pipeline's two-second budget once at each seam, on separate controls.
     import time
-    real_verify = tool.FakeAdapter.verify
-    slept = []
-    def paused(*args, **kw):
-        if not slept:
-            slept.append(True)
-            time.sleep(0.70)
-        return real_verify(*args, **kw)
-    with patch.object(tool.FakeAdapter, "verify", paused):
-        assert tool._exercise("control", queries, base).observation == base.observation
-    assert slept
+    for owner, method in ((tool.shadow_pipeline, "retrieve"), (tool.FakeAdapter, "verify")):
+        original = getattr(owner, method)
+        slept = []
+        def paused(*args, **kw):
+            if not slept:
+                slept.append(True)
+                time.sleep(2.2)
+            return original(*args, **kw)
+        with patch.object(owner, method, paused):
+            assert tool._exercise("control", queries, base).observation == base.observation, method
+        assert slept
 
     # Remove fault injection, then leave only one member or one insert healthy.
     def healthy(registry, name):
@@ -505,7 +539,10 @@ def test_real_child_refuses_corrupt_bodies_missing_faults_and_overwrites(tmp_pat
     assert result.returncode == 0 and result.stdout.strip() == b"controls checked"
 
 
-def test_a_file_database_has_a_fixed_refusal_without_its_name(tmp_path):
+def test_a_file_database_has_a_fixed_refusal_without_its_name(tmp_path, monkeypatch):
+    # A caller can choose --basetemp outside the parent process's temporary directory.
+    for name in ("TEMP", "TMP", "TMPDIR"):
+        monkeypatch.setenv(name, str(tmp_path))
     program = CHILD.replace('sys.argv = [script, *sys.argv[3:]]', '''
 import os
 os.environ["DATABASE_URL"] = "sqlite:///" + (Path.cwd() / "never-create.sqlite").as_posix()

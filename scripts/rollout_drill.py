@@ -44,9 +44,10 @@ from app.gateway.controls import clear_shared_controls
 from app.gateway.gateway import ModelGateway
 from app.gateway.registry import registry_for
 from app.main import _initialize_database, app
-from app.schemas import Citation
+from app.schemas import AssistantChatResponse, Citation, QAResponse, SearchResult, TutorTurnResponse
 from app.services import ledger, store
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, contain_answer
+from app.services.evidence_panel import build_evidence_panel, panel_conflicts
 from app.services.rollout.triggers import compare_slos
 from app.services.tutor_pipeline import pipeline as shadow_pipeline
 from app.services.tutor_pipeline.pipeline import TwoPassPipeline
@@ -93,12 +94,21 @@ def _metadata():
     }
 
 
+def _closed_body(schema, data):
+    # Pydantic can silently drop unknown fields. Check the whole wire object, nested keys included.
+    return isinstance(data, dict) and _same(schema.model_validate(data).model_dump(mode="json"), data)
+
+
 def _span_ok(citation, *, search=False):
     span_id = citation["span_id"]
     digest = citation["content_hash"]
     span = store.get_course_store().span_registry.get(span_id)
+    # The current public span records have no video timestamp. Their wire label must be null.
     if (not span or not digest or citation["source_title"] != span.source_title
-            or citation["title" if search else "section_title"] != span.section_title):
+            or citation["title" if search else "section_title"] != span.section_title
+            or citation["timestamp_label"] != getattr(span, "timestamp_label", None)
+            or citation["source_filename"] != span.source_filename
+            or citation["source_kind"] != ("lesson" if span.item_kind == "authored" else "document")):
         return False
     return quotation_problem(citation["excerpt"], [span_id], {span_id: digest},
                              store.get_span_resolver(), get_config_package()) is None
@@ -110,7 +120,11 @@ def _verified(path, status, body):
     if status != 200 or "shadow-" in json.dumps(body):
         return False
     if path == "/search":
-        return isinstance(body, list) and all(_span_ok(item, search=True) for item in body)
+        return isinstance(body, list) and all(_closed_body(SearchResult, item) and _span_ok(item, search=True)
+                                              for item in body)
+    schema = {"/qa/ask": QAResponse, "/assistant/chat": AssistantChatResponse, "/tutor/turns": TutorTurnResponse}
+    if not _closed_body(schema[path], body):
+        return False
     # This experiment uses only the lexical engine and extractive generator. No remote fallback is enabled.
     if body["retrieval_mode"] != f"lexical-{EXTRACTIVE_MODE}":
         return False
@@ -125,15 +139,21 @@ def _verified(path, status, body):
     citations = body["citations"]
     if not isinstance(citations, list) or not all(_span_ok(item) for item in citations):
         return False
-    if body["decision"] == "abstain":
-        return not citations and body.get("claims", []) == [] and body["answer"] == ABSTENTION
     settings = get_settings()
     expected = contain_answer([Citation.model_validate(c) for c in citations],
                               get_corpus_registry(settings), settings=settings)
+    panel = build_evidence_panel(decision=expected.decision, citations=expected.citations,
+                                 retrieval_mode=body["retrieval_mode"], settings=settings,
+                                 conflicts=panel_conflicts(expected, get_config_package(settings)))
+    if not _same(body["evidence"], panel.model_dump(mode="json")):
+        return False
+    if path != "/qa/ask" and (body["model"] != EXTRACTIVE_MODE or body["decision_reason"] != expected.reason
+                              or not _same(body["claims"], [c.model_dump(mode="json") for c in expected.claims])):
+        return False
+    if body["decision"] == "abstain":
+        return not citations and body["answer"] == ABSTENTION
     return (body["decision"] == expected.decision == "answer" and body["answer"] == expected.answer
-            and (path == "/qa/ask" or _same(body["claims"], [c.model_dump(mode="json") for c in expected.claims]))
-            and len(expected.citations) == len(citations)
-            and all(c["excerpt"] == e.excerpt for c, e in zip(citations, expected.citations)))
+            and _same(citations, [c.model_dump(mode="json") for c in expected.citations]))
 
 
 @dataclass
@@ -292,9 +312,9 @@ def _inject(fault, switched, batch):
     registry = registry_for(get_config_package(), settings)
     adapters = _adapters(registry, fault)
     clear_shared_controls()
-    # A delayed host must not turn a deterministic fake adapter result into a gateway timeout.
+    # Isolate both the per-adapter deadline and the overall two-pass budget from host pauses.
     gateway = ModelGateway(budget=DailyBudget(100000), adapters=adapters, secret_store={}, clock=lambda: 0.0)
-    pipeline = TwoPassPipeline(service.retrieval_engine, settings, gateway=gateway,
+    pipeline = TwoPassPipeline(service.retrieval_engine, settings, gateway=gateway, clock=lambda: 0.0,
                                adapter_registry=registry, cache=ProcessEvidentialCache())
     run = pipeline.run
     append = shadow_pipeline.append_ledger_entry

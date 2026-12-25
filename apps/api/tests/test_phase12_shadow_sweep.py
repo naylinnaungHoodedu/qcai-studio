@@ -40,7 +40,7 @@ from app.services.v3.scan import run_scan as queue_scan
 import ranking_fakes as rank
 import rollout_fakes as fake
 from test_authorization import ROUTE_KEYS
-import test_claude_tutor  # noqa: F401 - load the fake provider before varying V1
+import test_claude_tutor  # Load the fake provider before varying V1.
 from test_learner_facing_texts import COACH_REQUEST, ROLE_WITH_TOP_GAP, learning_intelligence
 import test_phase3_acceptance as phase3
 import test_phase8_routes as phase8
@@ -165,7 +165,7 @@ def test_plan_j_shadow_stage_records_exist_and_no_learner_body_changes(isolated,
 
 
 @pytest.mark.parametrize("route", fake.CHAT_ROUTES)
-def test_grounded_pair_keeps_one_fake_call_and_the_entire_answer(route, isolated):
+def test_grounded_thread_keeps_both_requests_and_responses(route, isolated):
     _grounded(route)
 
 
@@ -608,12 +608,12 @@ def _sweep_clock():
         for model in (QuizAttempt, QAInteraction, LearningPulse):
             event.listen(model, "before_insert", stamp)
             stack.callback(event.remove, model, "before_insert", stamp)
-        yield
+        yield Fixed
 
 
 def _sweep(profile, caplog, *, only_all=False):
     caplog.set_level(logging.INFO, logger="qcai.tutor")
-    with pytest.MonkeyPatch.context() as change, _sweep_clock():
+    with pytest.MonkeyPatch.context() as change, _sweep_clock() as fixed_clock:
         choices = dict(_profiles(profile))
         settings = _configure(change, profile, **choices["all"])
         rank.commission_static(db.SessionLocal, settings=settings)
@@ -629,6 +629,7 @@ def _sweep(profile, caplog, *, only_all=False):
             run = Journey(profile)
             previous = SHADOW_GENERATION.copy()
             caplog.clear()
+            assert learning_intelligence.datetime is fixed_clock and fixed_clock is not datetime
             with _capture(run):
                 run.run(settings)
             events = [getattr(record, FIELDS, {}).get("event") for record in caplog.records]
@@ -668,13 +669,31 @@ def _grounded(route):
                 for key, value in flags.items():
                     inner.setattr(service.settings, key, value)
                 run = Journey(DEV)
-                with _capture(run):
-                    answer = fake.answer_request(_client(), "POST", route)
-                    run.replies["grounded"] = answer
-                assert answer.status_code == 200 and answer.json()["provider"] == "anthropic"
-                assert answer.json()["decision"] == "answer" and answer.json()["citations"]
-                assert probe.call_count == 1
-                assert len(run.rows) == int(name != "off")
+                browser = _client()
+                identity = "phase12-" + uuid4().hex
+                browser.headers.update({"x-demo-user": identity, "x-demo-role": "learner", "x-forwarded-for": identity})
+                try:
+                    with _capture(run):
+                        first = browser.post(route, json={"message": fake.QUESTION})
+                        assert first.status_code == 200 and probe.call_count == 1
+                        run.replies["grounded"] = first
+                        thread = first.json()["thread_id"]
+                        assert thread
+                        # The first shadow only runs after delivery. A leak can first affect the next request.
+                        probe.client.outcomes.append(test_claude_tutor.final_message(test_claude_tutor.answer_payload("S1")))
+                        run.replies["follow"] = browser.post(route, json={"message": "Why does it matter?", "thread_id": thread})
+                finally:
+                    browser.close()
+                for answer in run.replies.values():
+                    assert answer.status_code == 200 and answer.json()["provider"] == "anthropic"
+                    assert answer.json()["decision"] == "answer" and answer.json()["citations"]
+                    assert answer.json()["thread_id"] == thread
+                assert probe.call_count == 2
+                follow = probe.client.calls[1]["messages"][0]["content"][-1]["text"]
+                assert "Previous question:" in follow and fake.QUESTION in follow and "Why does it matter?" in follow
+                turns = [r.json()["turn_id"] for r in run.replies.values()]
+                assert len(set(turns)) == 2
+                assert [r.shadowed_response_id for r in run.rows] == (turns if name != "off" else [])
                 if name == "off":
                     reference = _snapshot(run)
                     request = deepcopy(probe.client.calls)
@@ -900,11 +919,17 @@ def test_grounded_comparison_is_sensitive_to_a_prompt_change(isolated, monkeypat
 
         def wrap(key):
             client = factory(key)
-            if service.settings.two_pass_tutor == "shadow":
+            if service.settings.two_pass_tutor == "shadow" and not probe.call_count:
                 send = client.beta.messages.stream
 
                 def stream(**arguments):
-                    arguments["system"] += " An extra instruction."
+                    if probe.call_count == altered_turn:
+                        if altered_turn == 0:
+                            arguments["system"] += " An extra instruction."
+                        else:
+                            block = arguments["messages"][0]["content"][-1]
+                            assert "Previous question:" in block["text"]
+                            block["text"] = block["text"].replace("Previous question:", "Previous question: shadow answer.")
                     return send(**arguments)
 
                 change.setattr(client.beta.messages, "stream", stream)
@@ -914,8 +939,9 @@ def test_grounded_comparison_is_sensitive_to_a_prompt_change(isolated, monkeypat
         return service
 
     monkeypatch.setattr(fake, "install_grounded_service", altered)
-    with pytest.raises(AssertionError, match="provider request"):
-        _grounded("/assistant/chat")
+    for altered_turn in (0, 1):
+        with pytest.raises(AssertionError, match="provider request"):
+            _grounded("/assistant/chat")
 
 
 def test_dashboard_calendar_survives_a_midnight_rollover(monkeypatch):
@@ -928,12 +954,30 @@ def test_dashboard_calendar_survives_a_midnight_rollover(monkeypatch):
 
     monkeypatch.setattr(learning_intelligence, "datetime", WallClock)
     with db.SessionLocal() as session:
+        user = "calendar-" + uuid4().hex
+
+        def add_activity():
+            # Supply the moving wall time to make every missing stamp observable on any test date.
+            common = {"user_id": user, "created_at": WallClock.instant}
+            session.add_all([QuizAttempt(**common, lesson_slug=phase8.LESSON, score=0, responses={}),
+                             QAInteraction(**common, question=fake.QUESTION, answer="fixture", citations=[]),
+                             LearningPulse(**common, session_minutes=10)])
+            session.flush()
+
         def calendar():
-            return (learning_intelligence._daily_activity(session, "calendar-fixture"),
-                    learning_intelligence._activity_heatmap(session, "calendar-fixture"))
+            return (learning_intelligence._daily_activity(session, user),
+                    learning_intelligence._activity_heatmap(session, user))
 
         with _sweep_clock():
+            add_activity()
             initial = calendar()
+            assert all(series[-1].events == 3 for series in initial)
             WallClock.instant += timedelta(seconds=2)
             assert initial == calendar()
-        assert initial != calendar()
+            add_activity()
+            final = calendar()
+            for early, late in zip(initial, final, strict=True):
+                assert early[-1].date == late[-1].date == "2026-12-24"
+                assert late[-1].events == 6 and early[:-1] == late[:-1]
+        assert calendar() != final
+        session.rollback()

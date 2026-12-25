@@ -51,7 +51,10 @@ def _forbidden(name):
 
 
 def _wildcard(text):
-    return re.search(r"(?:^|[^\w])docs/evaluation/[^/\s]*[*?\[]", text.replace("\\", "/"), re.I)
+    written = text.replace("\\", "/")
+    # Normalization exposes split paths but can also erase a written wildcard before "..".
+    pattern = r"(?:^|[^\w])docs/evaluation/[^/\s]*[*?\[]"
+    return any(re.search(pattern, path, re.I) for path in (written, posixpath.normpath(written)))
 
 
 def _mentions(text, *, chain=False):
@@ -535,11 +538,16 @@ def test_dotted_byte_and_wildcard_literals_are_checked():
                     '"docs/evaluation/*/x"', '"docs/evaluation/phase*/x"', '"docs/evaluation/phase1?/x"'):
         assert _strings(ast.parse(literal if literal.startswith("import") else "a = " + literal), "scripts.test")
     assert not _strings(ast.parse('a = b"docs/evaluation/phase7/x"'), "scripts.test")
-    for path in ('ROOT / "docs/evaluation/*/ulqs_items.json"', 'base / "docs" / "evaluation" / "*" / "x"',
+    for path in ('REPO_ROOT / "docs/evaluation/" / "*" / "ulqs_items.json"',
+                 'base / "docs/./evaluation/*"', 'base / "docs/evaluation/./*/x"',
+                 'base / "docs/evaluation/phase7/../*/x"', r'base / r"docs\.\evaluation\*\x"',
+                 'base / "docs/evaluation/*/../phase7/x"',
+                 'ROOT / "docs/evaluation/*/ulqs_items.json"', 'base / "docs" / "evaluation" / "*" / "x"',
                  'base / "docs/evaluation" / "phase1?" / "x"', 'base / "docs" / "evaluation/ph[0-9]/x"'):
         assert _strings(ast.parse("a = " + path), "scripts.test")
     computed = ast.parse('a = base / "docs" / "evaluation" / phase / "x"')
     assert not _strings(computed, "scripts.test")
+    assert not _strings(ast.parse('a = base / "docs/evaluation/" / "phase7" / "*.json"'), "scripts.test")
 
 
 def test_the_graph_inspects_both_imports_and_strings_in_indirect_tools(tmp_path):
