@@ -8,7 +8,7 @@ package; a stop-the-line trigger without its row, a row that is not SEV-1, an al
 different runbook and a missing "Named source:"; a condition value that differs from the package value it copies, burn
 policies that differ from the package's and an undefined metric; a runbook Severity section that names another
 severity; an SLO row without its alert; a search-only filter used as a metric; a dashboard tile with an undefined
-metric; an SLO burn threshold that no share of bad events can reach. --plan prints the gcloud commands and runs none: the module imports
+metric; an SLO burn threshold that no share of bad events can reach; a percentile threshold on a counter. --plan prints the gcloud commands and runs none: the module imports
 no process API, and a run with every process API replaced by a recorder records no call.
 
 Nothing here writes into the checkout or creates anything in the cloud.
@@ -400,7 +400,8 @@ def test_every_slo_alert_can_fire(package, tmp_path):
     for name in ("answer-rate", "correct-abstention"):
         breach = alerts[name]["conditions"][1]["policies"]["breach"]
         assert breach == {"burn_rate": "1", "window_hours": 6, "confirm_minutes": 30, "severity": "SEV-2", "notification": "sev2-daily-digest"}
-    # A total failure meets every policy of a row, and the most severe of them is at least the row's own severity.
+    # A total failure meets every defined policy of a row, and the most severe of them is at least the row's own severity.
+    # This reads the definitions: --plan prints some of these policies disabled.
     for name in found:
         [policies] = [condition["policies"] for condition in alerts[name]["conditions"] if "policies" in condition]
         assert min(policy["severity"] for policy in policies.values()) <= alerts[name]["severity"], name
@@ -462,8 +463,10 @@ def test_each_printed_policy_notifies_the_channel_of_its_own_severity(package):
     # five minutes of failing probes, not a share of events, so it is not one of them.
     text = "\n".join(MC.plan_lines(REPO_ROOT, package))
     for name in burned:
-        assert (f"# {name}: its page policy is printed disabled. One bad event can meet its threshold when there are few events,"
-                " and the confirm time does not prevent this. Do not enable it before D-06 fixes a minimum number of events") in text, name
+        start = "While neither /ready check (api-ready, frontend-ready) runs, one" if name in ("api-availability", "latency-p95-read") else "One"
+        assert (f"# {name}: its page policy is printed disabled. {start} bad event can meet its threshold when there are few events,"
+                " and the confirm time does not prevent this. Do not enable it before D-06 fixes a minimum number of learner requests"
+                " and this script adds it to the policy. Until then a full failure opens at most a SEV-3 ticket from this row.") in text, name
     assert "# frontend-ready-availability: its page policy is printed disabled" not in text
     # The answer rate: the breach of its objective goes to the digest, and stays off while the row is report-first.
     answer = policies["answer-rate-breach"]
@@ -472,7 +475,8 @@ def test_each_printed_policy_notifies_the_channel_of_its_own_severity(package):
     assert {name for name, body in policies.items() if body.get("enabled") is False} == {
         "answer-rate-breach", *(f"{name}-page" for name in burned)}
     assert "# answer-rate: its breach policy is a proposed deviation from PD-79 that waits for D-06." in text
-    assert "# answer-rate: report first. Its policy is printed disabled; enable it only after 28 days of reporting." in text
+    assert ("# answer-rate: report first. Its policy is printed disabled. Enable it only after both: 28 days of reporting, and the D-06"
+            " decision on this policy and on a minimum number of events") in text
     assert "# frontend-ready-availability: its ticket burn has no platform condition" in text
     # Every alert with a platform condition keeps its events: no log filter is lost when an alert has several policies.
     definitions = MC.read_definitions(REPO_ROOT)
@@ -511,7 +515,8 @@ def test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for(package, 
                 assert kinds[metric[1]] == kinds[total[1]] == "counter", name
                 assert threshold["aggregations"] == threshold["denominatorAggregations"], name
                 assert threshold["aggregations"][0]["crossSeriesReducer"] == "REDUCE_SUM", name
-            elif metric and kinds[metric[1]] == "distribution":
+            elif metric:
+                assert kinds[metric[1]] == "distribution", name
                 assert threshold["aggregations"][0]["perSeriesAligner"].startswith("ALIGN_PERCENTILE_"), name
             if "uptime_check" in threshold["filter"]:
                 assert re.search(r'metric\.labels\.check_id="CHECK_ID_OF_[a-z-]+"', threshold["filter"]), name
@@ -535,6 +540,96 @@ def test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for(package, 
         "alert shadow-pipeline-faults condition 2: metric 'v1-latency' has two resource types; a threshold needs a metric with one"]
     with pytest.raises(MC.DefinitionError, match="v1-latency"):
         MC.plan_lines(root, package)
+
+    # A counter has no percentile: --check fails on a threshold that would read one, whichever percentile it asks for.
+    assert kinds["v1-runs"] == "counter"
+    for aggregation in ("p95", "max"):
+        root = _copy(tmp_path / aggregation)
+        _edit_json(root, "infra/monitoring/alerts/events.json", lambda data: next(
+            alert for alert in data["alerts"] if alert["id"] == "shadow-pipeline-faults")["conditions"][1].update(
+                metric="v1-runs", aggregation=aggregation))
+        assert MC.check(root, package) == [
+            "alert shadow-pipeline-faults condition 2: metric 'v1-runs' is a counter; a percentile threshold needs a distribution metric"]
+
+
+def test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide(package):
+    readme = (REPO_ROOT / "infra/monitoring/README.md").read_text(encoding="utf-8")
+    text = "\n".join(MC.plan_lines(REPO_ROOT, package))
+    definitions = MC.read_definitions(REPO_ROOT)
+    alerts = {alert["id"]: alert for alert in definitions["slo_alerts_file"]["alerts"]}
+    rows = {name: condition for name, alert in alerts.items() for condition in alert["conditions"] if condition["kind"] == "burn_rate"}
+    spec = importlib.util.spec_from_file_location("slo_report_for_uptime_checks", REPO_ROOT / "scripts" / "slo_report.py")
+    slo_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(slo_report)
+
+    # Every uptime check causes requests on the API, and they enter the SLIs that read every route. The API's own checks
+    # ask it directly. frontend-ready counts as one GET /ready on the API, because the website's /ready route asks the
+    # API's /ready on each GET (a repeated attempt after no answer would add one more). A new check needs its entry here.
+    api_routes = {"frontend-ready": "/ready", "api-ready": "/ready", "api-health": "/health"}
+    checks = definitions["uptime"]
+    assert {check["id"]: check["path"] for check in checks} == api_routes
+    website_ready = (REPO_ROOT / "apps/frontend/src/app/ready/route.ts").read_text(encoding="utf-8")
+    assert all(part in website_ready for part in ('dynamic = "force-dynamic"', "${normalizedPath}/ready`", "await fetch(readyUrl, {",
+                                                  'cache: "no-store"', "API_READY_MAX_ATTEMPTS = 2;", "API_READY_TIMEOUT_MS = 6500;"))
+    lines = [{"payload": {"event": "http.request", "method": "GET", "route": api_routes[check["id"]], "status": 200, "latency_ms": 5}} for check in checks]
+    counted = set()
+    for entry in package.operations.slo:
+        if entry.id in rows and entry.id not in slo_report.NOT_COMPUTED:
+            counts = slo_report.compute_sli(entry, lines, Fraction("14.4"))["counts"]
+            if any(value == len(lines) for value in counts.values()):
+                counted.add(entry.id)
+    assert counted == {row for row in rows if MC.counts_uptime_checks(row)} == {"api-availability", "latency-p95-read"}
+    for row in rows:
+        assert (f"# {row}: its total also counts the requests that the three uptime checks cause on the API, as good requests" in text) == (row in counted), row
+
+    # The README's arithmetic, with its assumption of 3 probing places: the least number of bad requests, when no other
+    # request is good, whose share is above the threshold.
+    hourly = {check["id"]: 60 // check["period_minutes"] for check in checks}
+    per_place = sum(hourly.values())
+    for check in checks:
+        sent = ", sent by the website" if check["id"] == "frontend-ready" else ""
+        assert f"| `{check['id']}` | GET `{api_routes[check['id']]}`{sent} | {hourly[check['id']]} |" in readme, check["id"]
+    assert f"| All three | | {per_place} |" in readme and "\n- 3 places probe." in readme
+    assert "\n- Production's website asks the `qcai-api` service." in readme and "a repeated attempt that reaches the API adds one more request" in readme
+    for row in sorted(counted):
+        for name, policy in rows[row]["policies"].items():
+            good, share = 3 * per_place * policy["window_hours"], MC.alert_share(policy, rows[row]["error_budget"])
+            bad = next(count for count in range(1, 10_000) if Fraction(count, count + good) > share)
+            hours = "1 hour" if policy["window_hours"] == 1 else f"{policy['window_hours']} hours"
+            state = " (disabled)" if name == "page" else ""
+            assert f"| `{row}-{name}`{state} | {bad} | {hours} |" in readme, (row, name, bad)
+    # One /ready check from one place is enough to end the "one event" case, and a slow /ready alone is above both read
+    # latency thresholds.
+    ready = [hourly[name] for name, route in api_routes.items() if route == "/ready"]
+    for row in counted:
+        assert all(Fraction(1, min(ready) * policy["window_hours"] + 1) < MC.alert_share(policy, rows[row]["error_budget"])
+                   for policy in rows[row]["policies"].values()), row
+    assert Fraction(sum(ready), per_place) > max(MC.alert_share(policy, "1/20") for policy in rows["latency-p95-read"]["policies"].values())
+
+    # What each burn row has for a missed objective (docs/operations/slo.md) equals the printed policies: the frontend row
+    # and the row without an error budget are in the list too.
+    printed = _printed_policies(REPO_ROOT, package)
+    found = {}
+    for name, alert in alerts.items():
+        for condition in alert["conditions"]:
+            if condition["kind"] in ("burn_rate", "uptime_burn_rate"):
+                body = printed.get(f"{name}-breach")
+                if body is not None:
+                    found[name] = "enabled" if body.get("enabled", True) else "disabled"
+                else:
+                    found[name] = "no input" if condition["error_budget"] and "breach" in condition["policies"] else "none"
+    assert found == MC.breach_states(package)
+    assert found["panel-availability"] == "none" and "enabled" not in found.values()
+    doc = MC.render_slo_doc(package)
+    assert ("- no SEV-2 policy: `api-availability`, `frontend-ready-availability`, `latency-p95-read`, `latency-p95-search`,"
+            " `latency-p95-answer`, `panel-availability`\n") in doc
+    assert "because the row has no input: `correct-abstention`\n" in doc
+    assert "- a breach policy that `--plan` prints disabled: `answer-rate`\n- a breach policy that `--plan` prints enabled: none\n" in doc
+    # The rows slo.md says the report by hand does not compute.
+    assert {row for row in found if row in slo_report.NOT_COMPUTED} == {"frontend-ready-availability", "correct-abstention", "panel-availability"}
+    # The rows with a disabled page are named with its cost.
+    disabled = [row for row in found if printed.get(f"{row}-page", {}).get("enabled") is False]
+    assert f"a full failure of one of the rows with a disabled page ({', '.join(f'`{row}`' for row in disabled)}) opens at most a SEV-3 ticket" in doc
 
 
 def test_check_rejects_a_runbook_severity_that_differs_from_its_alert(package, tmp_path):

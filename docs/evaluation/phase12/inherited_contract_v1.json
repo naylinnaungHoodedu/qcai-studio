@@ -479,7 +479,8 @@
       "_printed_policies": null,
       "test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for": null,
       "test_each_printed_policy_notifies_the_channel_of_its_own_severity": null,
-      "test_every_slo_alert_can_fire": null
+      "test_every_slo_alert_can_fire": null,
+      "test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide": null
     },
     "test_phase11_media_delivery.py": {
       "_check_the_plan_at_the_current_images_release": null,

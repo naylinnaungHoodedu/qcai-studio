@@ -32,7 +32,7 @@ Severity, First 15 minutes, Mitigate, Verify, Record) and a link to deployment.m
 generated files and docs/operations/slo.md equal what the package generates (the SLO catalogue check); every
 stop-the-line trigger has a SEV-1 alert, a named event or non-runtime source and a runbook; a condition that copies a
 package value equals it; every burn threshold can be reached (GREATEST_ALERT_SHARE); a threshold reads a metric with one
-resource type. The frontend diagnostic filters (logger "frontend", outside the registry) are "search only": never a
+resource type, and a percentile threshold reads a distribution metric. The frontend diagnostic filters (logger "frontend", outside the registry) are "search only": never a
 metric or an alert.
 
 Nothing is created: alert policies, log metrics, uptime checks, dashboards and channels are cloud writes under D-05.
@@ -364,21 +364,47 @@ def _threshold_rows(package: ConfigPackage) -> list[str]:
     return rows
 
 
-def _rows_by_policy(package: ConfigPackage) -> tuple[list[str], list[str]]:
-    """The rows with a burn threshold, as (rows that have a breach policy, rows that have none)."""
-    with_breach, without = [], []
+def breach_states(package: ConfigPackage) -> dict[str, str]:
+    """What each burn row has for a missed objective, a row without an error budget included: "none" (no breach policy),
+    "no input" (a breach policy that --plan cannot print yet), "disabled" (printed disabled) or "enabled"."""
+    states = {}
     for entry in package.operations.slo:
-        budget = error_budget(entry) if entry.burn_policy in ("burn_rate", "report_first") else None
-        if budget is not None:
-            (with_breach if "breach" in _row_burn_policies(package, budget, entry.severity) else without).append(f"`{entry.id}`")
-    return with_breach, without
+        if entry.burn_policy not in ("burn_rate", "report_first"):
+            continue
+        budget = error_budget(entry)
+        if budget is None or "breach" not in _row_burn_policies(package, budget, entry.severity):
+            states[entry.id] = "none"
+        elif SLO_SIGNALS[entry.id].get("no_input"):
+            states[entry.id] = "no input"
+        else:
+            states[entry.id] = "disabled" if entry.burn_policy == "report_first" else "enabled"
+    return states
+
+
+def counts_uptime_checks(row: str) -> bool:
+    """Whether the total of an SLO row counts the requests that the uptime checks cause on the API: its filter reads the
+    http.request lines of GET requests and is not limited to named routes. The website check frontend-ready causes such
+    requests too, because the website's /ready asks the API's /ready."""
+    total = SLO_SIGNALS.get(row, {}).get("total") or ""
+    return ('jsonPayload.event="http.request"' in total and 'jsonPayload.method="POST"' not in total
+            and " AND jsonPayload.route=" not in total)
+
+
+def _names(rows: list[str]) -> str:
+    return ", ".join(f"`{row}`" for row in rows) or "none"
 
 
 def render_slo_doc(package: ConfigPackage) -> str:
     """docs/operations/slo.md, generated from the package's operations.slo (the SLO catalogue)."""
     operations = package.operations
+    entries = {entry.id: entry for entry in operations.slo}
     page, ticket = operations.burn_policies["page"], operations.burn_policies["ticket"]
-    with_breach, without_breach = _rows_by_policy(package)
+    states = breach_states(package)
+    in_state = {state: _names([row for row in states if states[row] == state]) for state in ("none", "no input", "disabled", "enabled")}
+    with_breach = _names([row for row in states if states[row] != "none"])
+    probed = _names([row for row in states if counts_uptime_checks(row)])
+    single = _names([row for row in states if "page" in _row_burn_policies(package, error_budget(entries[row]), entries[row].severity)
+                     and error_budget(entries[row]) is not None and "total" in SLO_SIGNALS[row]])
     lines = [
         "# Service level objectives (Phase 11, plan 13.7)",
         "",
@@ -402,8 +428,8 @@ def render_slo_doc(package: ConfigPackage) -> str:
         f"| page | {page['burn_rate']} | {page['window_hours']} h | {page['confirm_minutes']} min | {page['severity']} | {ROUTING[page['severity']]} |",
         f"| ticket | {ticket['burn_rate']} | {ticket['window_hours']} h | {ticket['confirm_minutes']} min | {ticket['severity']} | {ROUTING[ticket['severity']]} |",
         "",
-        f"A report-first row is reported for its first {operations.report_first_days} days, then alerts under the policies"
-        " below. SEV-1 pages; SEV-2 goes to one daily digest issue; SEV-3 is a ticket (`docs/operations/incident-process.md`).",
+        f"A report-first row is reported for its first {operations.report_first_days} days. After that, and after the D-06"
+        " decisions below, it can alert. SEV-1 pages; SEV-2 goes to one daily digest issue; SEV-3 is a ticket (`docs/operations/incident-process.md`).",
         "",
         "## Alert thresholds",
         "",
@@ -413,18 +439,35 @@ def render_slo_doc(package: ConfigPackage) -> str:
         f" alerts when the row misses its own objective (burn rate 1) over the ticket policy's window, {ticket['window_hours']} h, with"
         " the row's severity. With the ticket policy alone, a total failure would be less severe than a missed objective.",
         "",
-        f"**The breach policy is a proposal that waits for D-06.** Rows: {', '.join(with_breach) or 'none'}. PD-79 names only the page"
+        f"**The breach policy is a proposal that waits for D-06.** Rows: {with_breach}. PD-79 names only the page"
         " and ticket policies, so this is a proposed deviation from it (`docs/architecture/phase11-implementation-spec.md`, \"PD-79"
         " amendment (ALERT-01)\").",
         "",
         "**One event can be enough.** The package fixes no minimum number of events for these rows. With little traffic, one bad event"
         " can be above a threshold. The confirm time does not prevent this, because the event stays in the sum of the whole window."
-        " `scripts/monitoring_config.py --plan` therefore prints each page policy that counts log lines disabled, until D-06 fixes a minimum.",
+        f" `scripts/monitoring_config.py --plan` therefore prints each page policy that counts log lines disabled: {single}. D-06 must fix"
+        " a minimum first.",
         "",
-        "**No alert in the table below reads the objective's own window.** A breach policy is an early sign over a shorter window. These rows have no"
-        f" automatic SEV-2 alert (`{ROUTING['SEV-2']}`) for a missed objective at all: {', '.join(without_breach) or 'none'}."
-        " `scripts/slo_report.py` can be run by hand. It reports per Cloud Run revision, over the lines and times given to it, and"
-        " gives no total for the environment. It does not cover `frontend-ready-availability`, which is not in the log lines.",
+        f"**The uptime checks change this for some rows.** The totals of these rows also count the requests that the three uptime checks cause on the"
+        f" API (`/ready` and `/health`): {probed}. The check of the website counts too, because the website's `/ready` asks the API's `/ready`."
+        " While one of the two `/ready` checks runs, one event is not enough for these rows. The opposite problem"
+        " appears: the checks count as good requests, so a failure of every learner request can stay below the thresholds when there are"
+        " few learners. `infra/monitoring/README.md` gives the numbers. A minimum under D-06 must count learner requests, not the checks.",
+        "",
+        f"**The cost of the disabled pages.** Until D-06, a full failure of one of the rows with a disabled page ({single}) opens at most a"
+        " SEV-3 ticket from that row: no page and no digest entry. The `service-outage` alert pages only when a `/ready` check fails too.",
+        "",
+        "**No alert in the table below reads the objective's own window.** A breach policy is an early sign over a shorter window."
+        f" For a missed objective, the rows of the table have these SEV-2 alerts (`{ROUTING['SEV-2']}`):",
+        "",
+        f"- no SEV-2 policy: {in_state['none']}",
+        f"- a breach policy that cannot be created yet, because the row has no input: {in_state['no input']}",
+        f"- a breach policy that `--plan` prints disabled: {in_state['disabled']}",
+        f"- a breach policy that `--plan` prints enabled: {in_state['enabled']}",
+        "",
+        "`scripts/slo_report.py` can be run by hand. It reports per Cloud Run revision, over the lines and times given to it, and"
+        " gives no total for the environment. It does not compute `frontend-ready-availability`, `correct-abstention` or"
+        " `panel-availability`.",
         "",
         "| Id | Error budget | Greatest burn rate | Page above | Ticket above | Breach above |",
         "|---|---|---|---|---|---|",
@@ -596,8 +639,14 @@ def _two_resource_problems(names: list[str | None], where: str, metrics: dict[st
             for name in names if metrics.get(name) == "any"]
 
 
-def _condition_problems(condition: dict[str, Any], where: str, *, severity: str, metrics: dict[str, str], checks: set[str],
-                        package: ConfigPackage, root: Path) -> list[str]:
+def _aligner(condition: dict[str, Any]) -> str:
+    """How a metric_threshold reads its metric. A log-based distribution has no maximum to align to, so "max" reads its
+    99th percentile."""
+    return "ALIGN_PERCENTILE_95" if condition.get("aggregation") == "p95" else "ALIGN_PERCENTILE_99"
+
+
+def _condition_problems(condition: dict[str, Any], where: str, *, severity: str, metrics: dict[str, str], kinds: dict[str, str],
+                        checks: set[str], package: ConfigPackage, root: Path) -> list[str]:
     kind = condition.get("kind")
     if kind not in CONDITION_KINDS:
         return [f"{where}: condition kind must be one of {', '.join(CONDITION_KINDS)}"]
@@ -610,6 +659,9 @@ def _condition_problems(condition: dict[str, Any], where: str, *, severity: str,
         names = [condition.get("metric")] if kind == "metric_threshold" else [condition.get("numerator"), condition.get("denominator")]
         problems += [f"{where}: metric {name!r} is not defined" for name in names if name not in metrics]
         problems += _two_resource_problems(names, where, metrics)
+        if kind == "metric_threshold" and _aligner(condition).startswith("ALIGN_PERCENTILE_"):
+            problems += [f"{where}: metric {name!r} is a {kinds[name]}; a percentile threshold needs a distribution metric"
+                         for name in names if name in metrics and kinds[name] != "distribution"]
         if condition.get("comparator") not in (">", "<", ">=", "<="):
             problems.append(f"{where}: comparator must be >, <, >= or <=")
         try:
@@ -672,7 +724,7 @@ def _alert_problems(alert: dict[str, Any], where: str, **context) -> list[str]:
         conditions = []
     for index, condition in enumerate(conditions):
         problems += _condition_problems(condition, f"{where} condition {index + 1}", severity=severity, metrics=context["metrics"],
-                                        checks=context["checks"], package=context["package"], root=context["root"])
+                                        kinds=context["kinds"], checks=context["checks"], package=context["package"], root=context["root"])
     problems += _runbook_problems(context["root"], alert, where)
     return problems
 
@@ -717,7 +769,8 @@ def check(root: Path, package: ConfigPackage) -> list[str]:
     alerts = list(definitions["event_alerts"]) + list(slo_alerts_file.get("alerts", []))
     alert_ids = [alert.get("id") for alert in alerts]
     problems += [f"alert {name} is defined twice" for name in sorted({a for a in alert_ids if alert_ids.count(a) > 1})]
-    context = {"metrics": {metric.get("id"): metric.get("resource") for metric in metrics}, "checks": check_ids, "package": package, "root": root, "channels": channels}
+    context = {"metrics": {metric.get("id"): metric.get("resource") for metric in metrics},
+               "kinds": {metric.get("id"): metric.get("kind") for metric in metrics}, "checks": check_ids, "package": package, "root": root, "channels": channels}
     for index, alert in enumerate(alerts):
         problems += _alert_problems(alert, f"alert {index + 1}", **context)
 
@@ -825,11 +878,10 @@ def _policy_conditions(condition: dict[str, Any], title: str, severity: str, met
     if kind == "log_match":
         return [("", severity, {"displayName": title, "conditionMatchedLog": {"filter": full_filter(condition["resource"], condition["filter"])}})]
     if kind == "metric_threshold":
-        # A log-based distribution has no maximum to align to, so "max" reads its 99th percentile.
         return [("", severity, {"displayName": title, "conditionThreshold": {
             "filter": _metric_filter(condition["metric"], metrics), "comparison": "COMPARISON_GT" if ">" in condition["comparator"] else "COMPARISON_LT",
             "thresholdValue": float(Fraction(str(condition["value"]))), "duration": f"{condition.get('duration_minutes', 0) * 60}s",
-            "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_PERCENTILE_95" if condition.get("aggregation") == "p95" else "ALIGN_PERCENTILE_99"}]}})]
+            "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": _aligner(condition)}]}})]
     if kind == "burn_rate" and condition.get("bad_metric") and condition.get("error_budget"):
         out = []
         for name, policy in condition["policies"].items():
@@ -923,9 +975,17 @@ def plan_lines(root: Path, package: ConfigPackage) -> list[str]:
     metrics = {metric["id"]: metric["resource"] for metric in list(definitions["event_metrics"]) + list(definitions["slo_metrics_file"]["metrics"])}
     for alert in list(definitions["event_alerts"]) + list(definitions["slo_alerts_file"]["alerts"]):
         policies = _alert_policies(alert, metrics)
+        probed = counts_uptime_checks(alert["id"])
+        if probed:
+            out.append(f"# {alert['id']}: its total also counts the requests that the three uptime checks cause on the API, as good requests"
+                       " (frontend-ready causes them through the website). While they run,"
+                       " a failure of every learner request can stay below both thresholds when there are few learners"
+                       " (infra/monitoring/README.md).")
         for condition in alert["conditions"]:
             if condition["kind"] == "report_first" and policies:
-                out.append(f"# {alert['id']}: report first. Its policy is printed disabled; enable it only after {condition['days']} days of reporting.")
+                out.append(f"# {alert['id']}: report first. Its policy is printed disabled. Enable it only after both:"
+                           f" {condition['days']} days of reporting, and the D-06 decision on this policy and on a minimum number of events"
+                           " (one bad event can meet its threshold when there are few events).")
             elif not _policy_conditions(condition, alert["title"], alert["severity"], metrics):
                 out.append(f"# {alert['id']}: its {condition['kind']} condition has no platform condition "
                            f"({condition.get('source') or condition.get('no_input') or condition.get('no_budget') or (RATIO_NOTE if condition['kind'] == 'metric_ratio_threshold' else 'reported, not alerted')}).")
@@ -935,9 +995,11 @@ def plan_lines(root: Path, package: ConfigPackage) -> list[str]:
             if name == f"{alert['id']}-breach":
                 out.append(f"# {alert['id']}: its breach policy is a proposed deviation from PD-79 that waits for D-06.")
             if name == f"{alert['id']}-page" and body.get("enabled") is False:
-                out.append(f"# {alert['id']}: its page policy is printed disabled. One bad event can meet its threshold when there are few events,"
-                           " and the confirm time does not prevent this. Do not enable it before D-06 fixes a minimum number of events"
-                           " and this script adds it to the policy.")
+                out.append(f"# {alert['id']}: its page policy is printed disabled. "
+                           + ("While neither /ready check (api-ready, frontend-ready) runs, one" if probed else "One")
+                           + " bad event can meet its threshold when there are few events, and the confirm time does not prevent this."
+                           " Do not enable it before D-06 fixes a minimum number of learner requests and this script adds it to the policy."
+                           " Until then a full failure opens at most a SEV-3 ticket from this row.")
             out += ["# cloud write, D-05 approval", f"cat > {name}.policy.json <<'JSON'", json.dumps(body, indent=2), "JSON",
                     f"gcloud alpha monitoring policies create --project {PROJECT} --policy-from-file={name}.policy.json"]
     return out
