@@ -308,7 +308,7 @@ Every step below is a D-05 cloud write (Platform Owner approval each time); noth
 - `python -m app.workers.v3_queue export-gold --path P [--all]`: the applied items' final gold rows (every row with `--all`) to a path outside the application tree and the repository checkout (it refuses either, `v3.gold_export_refused`, exit 2). **Handling the export.** Each line holds a gold label: claim ids and span ids of public-corpus claims, the labels, `ledger_seq` and keyed digests of response and reviewer ids, so while those turns exist it is pseudonymous learner-linked data. Keep it only on an encrypted disk of the operator workstation (or a store the Platform Owner names), never in the repository, a ticket, chat, CI or a shared drive (plan L627-628: gold labels "MUST NOT enter the public repository, CI artifacts, logs or releases"). Once the tables are dropped it is the only copy of the gold rows and no command restores them: its retention is the open plan 12.8 decision (DI-45), so record where it is held in the release evidence until the PO and PI decide.
 
 **Export the X6 audit snapshot of a quarter (AC-12-5, read only).** `python scripts/export_x6_audit_snapshot.py --environment production --quarter 2027-Q1 --reviewers <file> --output <new file>` writes what `scripts/x6_quarterly_audit.py` reads: the quarter's deliveries with their draw values, the reviews of the X6 deliveries, the chain check and the counts of what no audit can reach.
-- Run it after the quarter has ended (UTC), after a scan that reached the quarter's last delivery, on the operator workstation from a checkout of the serving commit. The environment, the transaction, the output file and the exit codes are those of the citation export in the Phase 2 runbook. The packages of that checkout decide the draw values.
+- A production read needs its own approval and a database role that can only read. Run it after the quarter has ended (UTC), after a scan that reached the quarter's last delivery, on the operator workstation from a checkout of the serving commit. The environment, the transaction, the output file and the exit codes are those of the citation export in the Phase 2 runbook. The packages of that checkout decide the draw values.
 - An open item is `not_reviewable` when no reviewer can take it: a cited span is not in the build of that checkout or may not be quoted from it, or the ledger record cannot be read. The governance setting decides what may be quoted, so give the process the same `ENFORCE_CORPUS_GOVERNANCE` and `CORPUS_MANIFEST_PATH` as the serving revision, and leave out what that revision does not set. Outside development the command refuses to run without governance (`governance_off`).
 - `--reviewers` names the owner's private file, which gives each reviewer account a person key (`p-` and 32 hexadecimal digits). It is needed as soon as one round of the quarter has a reviewer. The file links accounts to persons: keep it outside any Git checkout, and use the same key for the same person in every quarter.
 - The snapshot holds no account, response id, verdict or text, but the draw value (a public hash of a response id), the delivery time and the ledger number each let a holder of the database, the request logs or the gold export find the row. Keep the snapshot under the handling rule of the gold export above, not in the same place as a gold export or the `--reviewers` file, and record its deletion date.
@@ -565,7 +565,9 @@ Only snapshots that name the requested project, region and service enter the rol
 
 ### Configuration package transition (W12-02)
 
-The package merge itself moves no traffic. Before the separately approved release, check the candidate and the retained predecessor from the repository root.
+The package merge itself moves no traffic. No traffic goes to a package 12 revision before the switch to bm25f-v1 is released (DI-24) or a numbered decision allows this release under p1-floor (P2-12-D-65, point 10).
+
+Before the separately approved release, check the candidate and the retained predecessor from the repository root.
 
 ```text
 python scripts/config_package.py --check
@@ -677,7 +679,7 @@ The JSON file of the question set must keep LF line ends in every checkout (`.gi
 The tool is offline and changes nothing. While the reviewer pool is unstaffed (D-18) it refuses outside development, so a real audit is not possible yet (DI-406). Do these steps in the operator's private workspace, outside every Git checkout.
 
 1. Wait until the quarter is over in UTC, the V3 scan has reached its last delivery and the X6 reviews are closed. Finish open X6 reviews before a corpus refresh: an open review whose cited span left the build can no longer be done.
-2. Export the snapshot. `DATABASE_URL` and `ENVIRONMENT` must be set for this command ("Export the X6 audit snapshot of a quarter"). `$REVIEWERS` is the owner's private file of accounts and person keys. It is needed as soon as one round of the quarter has a reviewer; without a round leave the option out.
+2. Export the snapshot. A production read needs its own approval and a database role that can only read. `DATABASE_URL` and `ENVIRONMENT` must be set for this command ("Export the X6 audit snapshot of a quarter"). `$REVIEWERS` is the owner's private file of accounts and person keys. It is needed as soon as one round of the quarter has a reviewer; without a round leave the option out.
 
 ```bash
 python scripts/export_x6_audit_snapshot.py --environment production --quarter 2027-Q1 --reviewers "$REVIEWERS" --output "$SNAPSHOT"
@@ -881,14 +883,15 @@ Use `--decide` to evaluate the stage where the candidate stands. Use `--admit` f
 | 4 | `image_scan` | Both scans cover this digest within seven days. The database predates or equals the vulnerability scan by at most 48 hours. OD-3 is open, so no real scanner qualifies. |
 | 5 | `restore_drill` | API only. Development uses green main CI. Elsewhere the successful Tier C drill has the incumbent schema, ended within 92 days and finished after the last successful production stage for this service. An unreadable or inconsistent history gives `refused: last production record not established`. |
 | 6 | `recommission` | API only. W12-10 binds both observed packages, manifest hashes, corpus versions, retrieval gates and threshold versions. Changes require a golden pass and repository rows. Changed models also require their passes and the target set. A positive `capped_models` count blocks admission. Only observed ranking off permits `ranking_off`. |
-| 7 | `schema_window` | API only. Both migration fingerprints identify the supplied heads. The interval is expand-only, including an authenticated empty interval. |
+| 7 | `schema_window` | API only. Both migration fingerprints identify the supplied heads. The interval is expand-only, including an authenticated empty interval. Take and verify a backup before the migration job. Stop if verification fails. Record the backup ID. Admission does not verify the backup (PD-264, DI-415). |
 | 8 | `slo_catalogue` | The verified comparison package contains the service-level catalogue. |
-| 9 | `escalation_share` | API only. Each side reports at most 10%. Before the split the observation covers exactly seven days ending at most 24 hours ago. A stale report or a report for another pair has its own refusal. Production uses the measured canary window. |
+| 9 | `escalation_share` | API only. The environment share must be at most 10%. Use the same share and delivery count for both revisions. Before the split the observation covers exactly seven days ending at most 24 hours ago. A stale report or a report for another pair has its own refusal. Production uses the measured canary window. |
 | 10 | `no_open_stop` | Check the smoke of the current stage, the candidate log since creation, the chart, the incident index, the operator statement and CI. A stop or missing evidence blocks advancement. |
 | 11 | `rollback_freeze` | Before canary and production, check the service's own consecutive rollback history and any clearance against the complete trusted records tree. |
 
 #### Prepare the additional reports
 
+- Read the V-3 escalation share for the environment once for the required window. Enter the same share (`value`) and delivery count (`observations`) for both sides in `supplied_slis.rows.escalation-share`. If there are no deliveries, stop. A missing denominator cannot establish a zero share.
 - Use the deployment's bound `provenance` result and `record_kind`. `refused: OD-3 / unbound provenance` rules out an archive exception. `refused: OD-3` means a qualifying image scan has not been established. The `image_scan` evidence needs the vulnerability and licensed-text halves. Do not substitute synthetic results for live observations.
 - For an API stage take `incumbent_ready` at the incumbent's own tagged URL. Preserve `url`, `http_status` and `body`, or the `unreachable` gap. For both readiness responses verify status, revision, commit, package SHA-256, corpus version, `retrieval_gate` and `threshold_version`. Use the tag that matches the actual origin, including its suffix. An untagged old revision gives `refused: incumbent has no tag`. Before API canary, confirm `governance_enforced` is true on the incumbent and `source_assets` and `source_assets_approved` are equal nonnegative whole numbers. On `refused: incumbent /ready service checks failed`, stop and check the served assets and approvals. Collect `recommission` for that same pair. Use the W12-10 and W12-11 check below for both changed and unchanged pairs. Record the full tagged package versions and the observed ranking and gateway modes.
 - Supply the Tier C `restore_drill` in the existing drill format. Preserve the CLI reports for the three counts, comparison and two verifications. Step identifiers must match their commands and the comparison table totals must match the counts. Use `Z` or `+00:00` for the four drill times. If the history check fails, restore the complete trusted deployment record set before reassessing the drill. On `refused: restore-drill record missing (DI-154)`, obtain the reviewed record. On `refused: SLO catalogue missing`, verify the comparison package pin and checkout. For `refused: escalation share not reported` or `refused: escalation share above 10%`, stop and review the outside report.
@@ -896,6 +899,8 @@ Use `--decide` to evaluate the stage where the candidate stands. Use `--admit` f
 - `refused: ROLLOUT_CONTROLLER needs the verified Phase 12 exit (DI-400)` requires an owner decision and a verified shipped exit. Do not advance on this refusal. A website canary needs the request counts of "Measure a website canary" (DI-426).
 
 #### Verify the proposed action
+
+**Hold the API canary (DI-431).** The current judge needs `v3-queue-age` and `audit-coverage` per serving revision. The V3 job emits `v3.status` and `v3.scan` without a serving revision. An empty queue supplies no age. `V3_QUEUE` defaults to off outside development. With real logs the API cannot establish these measurements and the decision holds. Keep the hold while the queue is off. Do not assign job events to a revision or substitute zeros. W12-20 is separate.
 
 Internal and cohort plans leave traffic at zero. Record their measured outcomes through the current-stage procedure. Before canary, verify the incumbent is a safe return even after the proposed split. The two proposed lines are the 10/90 change and the read-only traffic export. ASSUMPTION A-21 remains open. After an approved change, verify the actual shares and commit the held opening record before the smoke. Keep both tags through the split.
 
@@ -910,7 +915,7 @@ Use explicit evidence paths without `..`, secret-like names or licensed filename
 1. Compare the package majors and the two retrieval gates. Supply both manifests to check for corpus changes. Without them the plan flags the corpus as `not_compared`. It cannot detect threshold changes until the tagged observations arrive.
 
 ```bash
-python scripts/recommission_check.py --plan --environment development --from-package 10 --to-package 11 --from-gate bm25f-v1 --to-gate bm25f-v1 --from-manifest "${INCUMBENT_MANIFEST:?}" --to-manifest corpus/public/manifest.json
+python scripts/recommission_check.py --plan --environment development --from-package 11 --to-package 12 --from-gate bm25f-v1 --to-gate bm25f-v1 --from-manifest "${INCUMBENT_MANIFEST:?}" --to-manifest corpus/public/manifest.json
 ```
 
 2. For a change, wait for green main CI on the exact candidate and produce a fresh fixture record with `python scripts/run_golden_set.py --write <file-outside-checkout>`. The committed report generally predates the candidate. Compare all inputs and outcomes. If the gate is `p1-floor`, stop for DI-428 or first release the switch to `bm25f-v1` separately. The fixture uses an all-approved corpus and cannot establish production quality.
@@ -987,6 +992,8 @@ A real website canary still needs the verified exit (DI-400), an accepted scanne
 **What this measurement does not see.** A failure that shows only as 4xx: a page or script file that is missing in one build, or 429 when no instance is free. Compare the 4xx counts of both sides by eye. A missing source map (`.map`) is harmless, because no visitor needs it. The website passes on faults of the API, so a short API fault can hit only the candidate and send it back.
 
 #### Interpret the decision and preserve evidence
+
+For `refused: observation interval or sample requirement unmet`, check `answer_requests`. A count, including zero, means wait for the required time or more requests within the deadline. If the count is absent, repair the traffic intervals or request lines and assess the corrected evidence. Waiting alone cannot repair missing inputs.
 
 For the first shadow, establish zero candidate traffic and a consistent history. A pass with no earlier stage for the candidate emits a warning and no projected record. Prepare the first `shadow` stage file from the operator evidence table. Record `passed`, `checks_passed`, an empty `stop_basis`, the 0/100 shares, both release identities and observations, the candidate package and the `no_split` gaps. Use the stage writer and check the resulting history before continuing.
 

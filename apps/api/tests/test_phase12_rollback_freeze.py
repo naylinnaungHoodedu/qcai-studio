@@ -224,7 +224,7 @@ def test_untrustworthy_freeze_history_holds(monkeypatch, capsys, fault):
 
 
 @pytest.mark.parametrize(("field", "value"), [("clears", "2026-11-01T000001Z.json"), ("owner_role", "Reviewer"),
-                                             ("decision", ""), ("recorded_utc", "2026-11-01T00:00:00Z")])
+                                             ("service", "qcai-frontend"), ("decision", ""), ("recorded_utc", "2026-11-01T00:00:00Z")])
 def test_only_a_dated_owner_clearance_for_this_freeze_reopens_canaries(monkeypatch, capsys, field, value):
     clear = json.loads(_clearing()[CLEAR])
     clear[field] = value

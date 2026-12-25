@@ -120,3 +120,50 @@ def test_ac_12_3_production_records_the_engaged_retrieval_switch(monkeypatch):
 
     safe = Settings(_env_file=None, **PRODUCTION, retrieval_kill_switch="abstain_only")
     assert _override_details(monkeypatch, safe) == {"retrieval_kill_switch_abstain_only": True}
+
+
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
+def test_ac_12_3_protective_values_survive_settings_resolution_in_every_environment(environment):
+    from itertools import product
+    from app.core.claude_tutor_settings import ClaudeTutorSettings
+    from app.core.phase12_settings import KILL_SWITCHES, PHASE12_FLAGS
+
+    switches = {
+        "retrieval_kill_switch": ("none", "abstain_only"),
+        "model_gateway_kill_switch": ("none", "abstain_only", "pre_verified_only"),
+        "model_gateway_disabled_adapters": ([], ["claude-tutor", "fixture-adapter"]),
+        "model_egress_providers": ([], ["fixture-provider"]),
+    }
+    assert {name.upper() for name in switches} | {"TUTOR_CLAUDE_MODE"} == set(KILL_SWITCHES)
+    assert ClaudeTutorSettings(_env_file=None, mode="off").mode == "off"
+    for values in product(*switches.values()):
+        chosen = dict(zip(switches, values, strict=True))
+        settings = Settings(_env_file=None, environment=environment, **chosen)
+        assert {name: getattr(settings, name) for name in switches} == chosen
+        for name, (_, default) in PHASE12_FLAGS.items():
+            assert getattr(settings, name) == (default if environment == "development" else "off")
+        if environment != "development":
+            assert settings.v1_pipeline == "shadow"
+            with pytest.raises(ValidationError, match="V1_PIPELINE=off is refused"):
+                Settings(_env_file=None, environment=environment, v1_pipeline="off", **chosen)
+
+
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
+def test_ac_12_3_rollout_combinations_cannot_reopen_disabled_access_before_exit(environment):
+    from itertools import product
+    from app.core.phase12_settings import PHASE12_FLAGS
+
+    guard = dict(retrieval_kill_switch="abstain_only", model_gateway_kill_switch="pre_verified_only",
+                 model_gateway_disabled_adapters=["claude-tutor"], model_egress_providers=[])
+    for values in product(*(options for options, _ in PHASE12_FLAGS.values())):
+        flags = dict(zip(PHASE12_FLAGS, values, strict=True))
+        if environment != "development":
+            with pytest.raises(ValidationError, match="V1_PIPELINE=off is refused"):
+                Settings(_env_file=None, environment=environment, v1_pipeline="off", **flags, **guard)
+            if any(value != "off" for value in values):
+                with pytest.raises(ValidationError, match="phase12_exit_passed is false"):
+                    Settings(_env_file=None, environment=environment, **flags, **guard)
+                continue
+        settings = Settings(_env_file=None, environment=environment, **flags, **guard)
+        assert {name: getattr(settings, name) for name in guard} == guard
+        assert {name: getattr(settings, name) for name in flags} == flags

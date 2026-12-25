@@ -27,9 +27,9 @@ mechanisms; it is no evidence for any acceptance criterion.
    hours and at least 200 answer requests, whichever comes later. After 7 days without enough requests the candidate goes
    back.
 4. **A closed list of triggers** (PD-256, PD-257, PD-260). A stop-the-line event, a CUSUM alarm, a missed service level, a
-   failed smoke, the sample deadline or the operator's own decision sends a candidate back. Only an operational target
-   (OT) that both revisions miss in the same window holds instead. An evidence gate (EG) sends the candidate back also
-   when both miss it. A missing measurement holds and is never read as a pass. Each cause for going back comes before a
+   failed smoke, the sample deadline or the operator's own decision sends a candidate back. Two misses hold instead: an operational target (OT)
+   that both revisions miss in the same window, and an escalation share above its limit. An evidence gate (EG) sends
+   the candidate back also when both miss it. A missing measurement holds and is never read as a pass. Each cause for going back comes before a
    missing measurement and before a shared OT miss.
 5. **"Automatic" means one printed command that a person runs** (DI-404). The decision tool names the recorded incumbent
    and prints at most one traffic command. It never runs it.
@@ -46,9 +46,10 @@ mechanisms; it is no evidence for any acceptance criterion.
 10. **Append-only version-4 records** (PD-265). Each stage leaves one record in `deploy/records/` with both sides, the
     measurements and the reason. A record is judged by the configuration package that it names, so a later package does not
     change an old verdict.
-11. **Checks after a release** (PD-260, PD-261, PD-263). A fixed set of public questions, of which the out-of-scope ones
-    must abstain; an audit of the X6 draw for each quarter by someone who neither wrote nor approved a release; and a
-    corpus refresh with two approvers, a rights review of each changed item and a check of every stored citation.
+11. **Checks after a release** (PD-260, PD-261, PD-263). The smoke uses fixed public questions and requires abstention on
+    out-of-scope questions. Each quarter, someone who neither wrote nor approved a release audits the X6 draw.
+    A corpus refresh requires two approvers, a rights review of each changed item and a check of the citations stored in
+    answers and tutor turns. The report names the stores that it leaves out in `not_covered` (P2-12-D-55).
 12. **Limits of a grounded stage.** A stage or smoke with the Claude tutor on needs the recorded owner decision P2-12-D-29
     and its daily limit. Claude answers stay outside re-commissioning, CUSUM and the X6 draw and give no evidence for
     AC-12-4 or AC-12-5 (DI-409).
