@@ -36,6 +36,7 @@ import {
   CPU_CALIBRATION,
   LAB_BUDGET,
   LAB_DETAIL_AUDITS,
+  labStartPage,
   lanternScriptEvaluations,
   lighthouseRunProblems,
   lighthouseRunValues,
@@ -104,7 +105,7 @@ function formatScore(value) {
 async function calibrationIndexes(port, url) {
   const indexes = [];
   for (let sample = 0; sample < CPU_CALIBRATION.samples; sample += 1) {
-    const result = await lighthouse(url, { port, logLevel: "error", output: "json", onlyAudits: ["network-requests"] });
+    const result = await lighthouse(url, { port, logLevel: "error", output: "json", onlyAudits: ["network-requests"], blankPage: labStartPage(url) });
     indexes.push(result?.lhr?.environment?.benchmarkIndex ?? null);
   }
   return indexes;
@@ -138,6 +139,7 @@ async function runOnce(port, targetUrl, preset, categories, mobile) {
     onlyCategories: categories,
     onlyAudits: [...LAB_DETAIL_AUDITS],
     output: "json",
+    blankPage: labStartPage(targetUrl),
   };
   const result = await lighthouse(targetUrl, flags, preset === "desktop" ? desktopConfig : mobile);
   if (!result) {

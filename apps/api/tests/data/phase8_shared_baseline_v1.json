@@ -6703,7 +6703,7 @@
       "a Lighthouse run that ends in a runtime error alone is replaced, one per three runs, and kept; a measured run never is": "4b33e60fd882975aabbc041aaf578fef2c805c3bce7c4e4bf2adb0e4c12c9f4c"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
-      "module setup": "619e338cf730a586e88e6b36703f0c2a0316e361b6fc671657ff4f4364b41a9e",
+      "module setup": "41787d30ffe87488fefbbcfcc914f8ab59bbc3b92d2b71f44288fe5e6a3c0daa",
       "route list equals ROUTE_TEMPLATES of web_vitals_routes.py and the unserved set is exactly /review": "e2e9cacb3f88e9bfcbc8b61b082ec4f1e824b261816e9b3d56ff9843ace36ea1",
       "a wrong status, missing marker, not-found panel, error boundary or unlisted API failure fails the cell": "d01bbb892e219b4a1c5fbea5a5cff5dc334b229b47d73bfd742cd97c7568ad24",
       "a 429 can never be allowed": "d17fd9a25c83ea7401834aa6cce71d7c88b6fcd630e4f7c13a98c45ec2f4d15f",
@@ -6733,7 +6733,7 @@
       "the host's benchmark index is the median of three calibration navigations; fewer, NaN, zero or a negative index is refused": "738f7f53c10be940c7180950beb860375ed36add2808ab9f1e839ab483663c19",
       "a lab run without its benchmark index, applied CPU multiplier, LCP element or LCP breakdown fails the summary, whose bounds stay at 0.1, 2500 ms and 200 ms": "b927f7e2a6a3369777a05d60598fcf21c91831b2783404c8cb10858eed78b5fd",
       "the LCP element, its breakdown, the observed LCP and the server response are read from Lighthouse 13's result, never its page text": "20f32fd09938e66d27221163b80c0f25e1ca01024d114b229005f6214d47a54e",
-      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "706ca62dd306374635364989b54aee359296085b4817beb1aad59207d298039b",
+      "the Lighthouse runner reads the host's benchmark index from three navigations of /health before any page and keeps each run's index, multiplier and LCP detail": "955193850eda3fca4fdd03a3f58a9ff2f2de45f368624dabe3904b10acf57b82",
       "the flow runner keeps each run's benchmark index and records that its timespans run unthrottled": "c671744c4c6f56c3c2961aab337ecae6c8cec2ae40f4997c1fb39a96a90cb884",
       "an open critical item carries every selector and the node count of the cells it covers": "01d2164715c7dfbbf225abcbb53f0b864c4907f67bcc697bcca0e8a38f536e67",
       "the mobile CPU multiplier is 4 x the host's median index / R, and a host outside the band [2, 8] fails, never clamped (L81-1)": "26cb9a75de0ea9f39bc976b3dfc8ff08f932b5baa4730f28e00e5986435f2cec",
@@ -6749,7 +6749,8 @@
       "the assessment line counts each bound of the runs with a value and the first paint of the runs counted (the pre-push review, assess-2)": "786d88905a1402349227bed90ec07d10361f836804676f543e0f5e0ba81f0dc3",
       "the full and metrics modes calibrate the host and the a11y mode does not (the pre-push review, l81-4)": "6742ee0d50ec382745b51cb79a15f624f078152223ff91ca3b91f5cb5ab7cd51",
       "the document is the main document URL's last Document response, so a final URL with a fragment still finds it (the pre-push review, r8101-1)": "e4a8f4069706112c649dcae2a4ba2670c416276f428d832022aff435a1ab3d25",
-      "the walk presses no key on another control before the opened chat has moved focus to its message field": "4573b8a40ecf29895c56fae10e65e331e71091ef08271d0548778e24519eb688"
+      "the walk presses no key on another control before the opened chat has moved focus to its message field": "4573b8a40ecf29895c56fae10e65e331e71091ef08271d0548778e24519eb688",
+      "each Lighthouse navigation starts from a file of the audited site, not from about:blank (LAB-01)": "f5f51694e0dc897696824ffb033f132ef58c58642c7ced5388b6afcdcf67f246"
     },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "module setup": "97fef58ef40ef1827d552174c3a85d2502f722957ab1dcce34c3a86b1b596255",
