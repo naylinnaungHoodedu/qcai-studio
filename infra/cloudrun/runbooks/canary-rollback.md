@@ -36,9 +36,9 @@ SEV-2 determines how to record the incident. **Act at once.** The digest route d
 
 - Exit 3 with a plan. Confirm approval and containment on the named incumbent. Containment set only on the candidate does not protect the incumbent. Check its tagged `/health` immediately before moving traffic to it.
 - Exit 3 with an empty plan. The candidate has zero traffic. Check which revision actually serves before recording the incumbent's share.
-- Exit 4 with an unsafe target. There is no command. If paid-request modes differ, a withdrawn item is approved, a third revision serves or the incumbent is absent, do not use that target. Identify another safe revision by name under the [rollback limits](../deployment.md#rollback).
+- Exit 4 with an unsafe target. There is no command. If live traffic is unknown, take a fresh live traffic export and repeat `--decide` first. If either paid-request mode is unrecorded, treat the target as unsafe until the tagged `/health` responses of both revisions confirm the same mode. If paid-request modes differ, a withdrawn item is approved, a third revision serves or the incumbent is absent, do not use that target. Identify another safe revision by name under the [rollback limits](../deployment.md#rollback), with approval for that revision, and with the same manual checks as below.
 - Exit 4 with incomplete evidence. Missing or invalid history, stage records or a manifest file must not delay an approved [return by name](../deployment.md#rollback). Verify the intended target, compatibility, withdrawals, containment and tagged `/health` by hand first. Return only to a verified safe target and then repair the evidence.
-- A freeze never blocks a rollback. A return within an approved canary release is an ordinary step. For action outside that release or without the required approval, [emergency rule 4](../FREEZE.md) requires a dated entry and a SEV-1 incident record within 24 hours.
+- A freeze never blocks a rollback. A return within an approved canary release is an ordinary step. Only the project owner may act outside that release or without the required approval. In that case [emergency rule 4](../FREEZE.md) requires a dated entry and a SEV-1 incident record within 24 hours.
 
 ## Verify
 

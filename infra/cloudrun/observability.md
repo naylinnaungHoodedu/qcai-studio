@@ -387,7 +387,7 @@ The table lists selection by name only. The `chain-integrity` wildcard `event_ty
 
 ### Offline verdicts
 
-Only the first two rows feed the `canary-rollback` operator check. Read the full report for the release under assessment. Exit 2 indicates incorrect arguments. Other uses of exit 2 are shown in the table. Exit 5 indicates an input or output failure for tools that use it.
+Only the first two rows feed the `canary-rollback` operator check. Read the full report for the release under assessment. Exit 2 indicates incorrect arguments or a refused harness database. Other uses of exit 2 are shown in the table. Exit 5 indicates an input or output failure for tools that use it.
 
 | Verdict | Tool and exit code | Procedure |
 |---|---|---|

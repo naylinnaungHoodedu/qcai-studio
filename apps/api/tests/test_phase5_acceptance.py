@@ -1487,6 +1487,7 @@ def test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_e
     infra = REPO_ROOT / "infra" / "cloudrun"
     # The observability runbook's Phase 5 table: every row has the header's two cells, and every event of spec 10.4 is named.
     slis = (infra / "observability.md").read_text(encoding="utf-8").split("## Phase 5 SLIs: gateway and V2 (plan Phase 5 I)", 1)[1]
+    slis, _ = slis.split("\n## Phase 12 ")
     rows = [line for line in slis.splitlines() if line.startswith("|")]
     assert rows[0] == "| SLI or event | Log-based metric or alert |"
     cells = [len(re.findall(r"(?<!\\)\|", line)) for line in rows]
