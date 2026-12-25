@@ -16,12 +16,12 @@ The definitions:
   infra/monitoring/metrics/slo.json         generated: one bad and one total metric per log-sourced SLO row
   infra/monitoring/alerts/events.json       alert policies from observability.md's alerting filters and the
                                             stop-the-line triggers, plus the frontend filters kept "search only"
-  infra/monitoring/alerts/slo.json          generated: one alert policy per SLO row that names a runbook
+  infra/monitoring/alerts/slo.json          generated: one alert per SLO row that names a runbook
   infra/monitoring/uptime/checks.json       uptime checks
   infra/monitoring/dashboards/*.json        dashboards (tiles name metrics)
   infra/monitoring/notification-channels.md the channel names (names only, never an address)
   infra/monitoring/stop-the-line.md         one row per plan L2380-2381 trigger, read by --check
-  infra/cloudrun/runbooks/<alert-id>.md     one runbook per alert policy
+  infra/cloudrun/runbooks/<alert-id>.md     one runbook per alert (--plan prints one policy per severity of an alert)
 
 --check enforces: every alerting and metric filter names exactly one registered discriminator (jsonPayload.event,
 jsonPayload.event_type with its details keys, or jsonPayload.job; app/core/log_events.py) and only fields registered
@@ -31,7 +31,7 @@ one daily digest, SEV-3 is a ticket), at least one condition and an existing run
 Severity, First 15 minutes, Mitigate, Verify, Record) and a link to deployment.md, and every runbook has an alert; the
 generated files and docs/operations/slo.md equal what the package generates (the SLO catalogue check); every
 stop-the-line trigger has a SEV-1 alert, a named event or non-runtime source and a runbook; a condition that copies a
-package value equals it. The frontend diagnostic filters (logger "frontend", outside the registry) are "search only":
+package value equals it; every burn threshold can be reached (GREATEST_ALERT_SHARE). The frontend diagnostic filters (logger "frontend", outside the registry) are "search only":
 never a metric or an alert.
 
 Nothing is created: alert policies, log metrics, uptime checks, dashboards and channels are cloud writes under D-05.
@@ -68,6 +68,13 @@ RESOURCES = {
 ROUTING = {"SEV-1": "sev1-page", "SEV-2": "sev2-daily-digest", "SEV-3": "sev3-ticket"}
 # Cloud Monitoring's own policy severity for each.
 POLICY_SEVERITY = {"SEV-1": "CRITICAL", "SEV-2": "ERROR", "SEV-3": "WARNING"}
+# A burn condition fires when the share of bad events is above burn rate x error budget. That share is at most 1, so the
+# greatest burn rate a row can have is 1 / error budget. A threshold above this share is not used: near 1 almost every
+# event of the whole window must be bad, so a total failure would alert only when the window is nearly over, or never.
+GREATEST_ALERT_SHARE = Fraction(9, 10)
+# The shortest time between two notifications of one log-match policy: a page repeats after 5 minutes, the digest is
+# daily, and a ticket repeats after an hour.
+NOTIFICATION_RATE_LIMIT = {"SEV-1": "300s", "SEV-2": "86400s", "SEV-3": "3600s"}
 RUNBOOK_SECTIONS = ("## Signal", "## Severity", "## First 15 minutes", "## Mitigate", "## Verify", "## Record")
 RUNBOOK_DIR = "infra/cloudrun/runbooks"
 INCIDENT_INDEX = "docs/operations/incidents/INDEX.md"
@@ -252,6 +259,22 @@ def _burn_policies(package: ConfigPackage) -> dict[str, dict[str, Any]]:
     return policies
 
 
+def alert_share(policy: dict[str, Any], budget: str) -> Fraction:
+    """The share of bad events above which a burn policy fires."""
+    return Fraction(policy["burn_rate"]) * Fraction(budget)
+
+
+def _row_burn_policies(package: ConfigPackage, budget: str | None, severity: str) -> dict[str, dict[str, Any]]:
+    """The burn policies one row can use: the package's page and ticket policies whose threshold can be reached. When
+    neither can, the row alerts on a miss of its own objective (burn rate 1) with its own severity, over the ticket
+    policy's window and confirm time, the longest the package names."""
+    policies = _burn_policies(package)
+    if budget is None:
+        return policies
+    usable = {name: policy for name, policy in policies.items() if alert_share(policy, budget) <= GREATEST_ALERT_SHARE}
+    return usable or {"breach": {**policies["ticket"], "burn_rate": "1", "severity": severity, "notification": ROUTING[severity]}}
+
+
 def generate_slo_metrics(package: ConfigPackage) -> dict[str, Any]:
     metrics = []
     for entry in package.operations.slo:
@@ -286,12 +309,13 @@ def _slo_conditions(entry, package: ConfigPackage) -> list[dict[str, Any]]:
                  "value": str(entry.objective["target"]), "duration_minutes": 0}]
     if policy == "any_miss":
         return [{"kind": "log_match", "resource": signal["resource"], "filter": signal["bad"]}]
+    budget = error_budget(entry)
+    policies = _row_burn_policies(package, budget, entry.severity)
     if "uptime" in signal:
-        burn = {"kind": "uptime_burn_rate", "check": signal["uptime"], "error_budget": error_budget(entry),
-                "policies": _burn_policies(package)}
+        burn = {"kind": "uptime_burn_rate", "check": signal["uptime"], "error_budget": budget, "policies": policies}
     else:
         burn = {"kind": "burn_rate", "bad_metric": f"slo-{entry.id}-bad" if signal.get("bad") or "latency_field" in signal else None,
-                "total_metric": f"slo-{entry.id}-total", "error_budget": error_budget(entry), "policies": _burn_policies(package)}
+                "total_metric": f"slo-{entry.id}-total", "error_budget": budget, "policies": policies}
         if burn["bad_metric"] is None:
             burn["no_input"] = signal["no_input"]
         if burn["error_budget"] is None and burn["bad_metric"] is not None:
@@ -315,6 +339,23 @@ def generate_slo_alerts(package: ConfigPackage) -> dict[str, Any]:
 
 def _cell(text: Any) -> str:
     return "" if text is None else str(text).replace("|", "\\|")
+
+
+def _threshold_rows(package: ConfigPackage) -> list[str]:
+    rows = []
+    for entry in package.operations.slo:
+        if entry.burn_policy not in ("burn_rate", "report_first"):
+            continue
+        budget = error_budget(entry)
+        if budget is None:
+            rows.append(f"| `{entry.id}` | none (D-06) | not known | not set | not set | not set |")
+            continue
+        policies = _row_burn_policies(package, budget, entry.severity)
+        cells = [f"{alert_share(policies[name], budget)} ({policies[name]['severity']})" if name in policies else "not used"
+                 for name in ("page", "ticket", "breach")]
+        greatest = 1 / Fraction(budget) if Fraction(budget) else "no limit"
+        rows.append(f"| `{entry.id}` | {budget} | {greatest} | " + " | ".join(cells) + " |")
+    return rows
 
 
 def render_slo_doc(package: ConfigPackage) -> str:
@@ -344,8 +385,20 @@ def render_slo_doc(package: ConfigPackage) -> str:
         f"| page | {page['burn_rate']} | {page['window_hours']} h | {page['confirm_minutes']} min | {page['severity']} | {ROUTING[page['severity']]} |",
         f"| ticket | {ticket['burn_rate']} | {ticket['window_hours']} h | {ticket['confirm_minutes']} min | {ticket['severity']} | {ROUTING[ticket['severity']]} |",
         "",
-        f"A report-first row is reported for its first {operations.report_first_days} days, then alerts under the burn"
-        " policies. SEV-1 pages; SEV-2 goes to one daily digest issue; SEV-3 is a ticket (`docs/operations/incident-process.md`).",
+        f"A report-first row is reported for its first {operations.report_first_days} days, then alerts under the policies"
+        " below. SEV-1 pages; SEV-2 goes to one daily digest issue; SEV-3 is a ticket (`docs/operations/incident-process.md`).",
+        "",
+        "## Alert thresholds",
+        "",
+        "A burn policy fires when the share of bad events in its window is above the burn rate times the error budget. The share"
+        " is at most 1, so the greatest possible burn rate is 1 divided by the budget. A policy whose threshold is above"
+        f" {GREATEST_ALERT_SHARE} of the events is not used for that row. A row that can use neither policy alerts when it misses its"
+        f" own objective (burn rate 1) over the ticket policy's window, {ticket['window_hours']} h, with the row's severity. This is"
+        " an early sign and not the objective's own window, which `scripts/slo_report.py` computes from exported lines.",
+        "",
+        "| Id | Error budget | Greatest burn rate | Page above | Ticket above | Breach above |",
+        "|---|---|---|---|---|---|",
+        *_threshold_rows(package),
         "",
         "## Catalogue",
         "",
@@ -482,7 +535,32 @@ def _runbook_problems(root: Path, alert: dict[str, Any], where: str) -> list[str
     return problems
 
 
-def _condition_problems(condition: dict[str, Any], where: str, *, metrics: set[str], checks: set[str],
+def _burn_threshold_problems(condition: dict[str, Any], where: str, package: ConfigPackage, severity: str) -> list[str]:
+    """The burn policies are the package's own, and each can fire for a share of bad events that can happen."""
+    budget = condition.get("error_budget")
+    try:
+        expected = _row_burn_policies(package, budget, severity)
+    except (ValueError, ZeroDivisionError, TypeError):
+        return [f"{where}: error_budget must be a number"]
+    problems = []
+    policies = condition.get("policies")
+    if policies != expected:
+        problems.append(f"{where}: the burn policies must equal the package's page and ticket policies and their routing")
+    if budget is None or not isinstance(policies, dict):
+        return problems
+    for name, policy in policies.items():
+        try:
+            share = alert_share(policy, budget)
+        except (KeyError, ValueError, ZeroDivisionError, TypeError):
+            problems.append(f"{where}: the {name} policy needs a burn rate")
+            continue
+        if share > GREATEST_ALERT_SHARE:
+            problems.append(f"{where}: the {name} policy cannot fire: it needs a bad share above {share}, and the lint allows"
+                            f" at most {GREATEST_ALERT_SHARE}")
+    return problems
+
+
+def _condition_problems(condition: dict[str, Any], where: str, *, severity: str, metrics: set[str], checks: set[str],
                         package: ConfigPackage, root: Path) -> list[str]:
     kind = condition.get("kind")
     if kind not in CONDITION_KINDS:
@@ -520,8 +598,7 @@ def _condition_problems(condition: dict[str, Any], where: str, *, metrics: set[s
             problems.append(f"{where}: uptime check {condition.get('check')!r} is not defined")
         if condition.get("error_budget") is None and not (condition.get("no_budget") or condition.get("no_input")):
             problems.append(f"{where}: a burn rate with no error budget says why (no_budget)")
-        if condition.get("policies") != _burn_policies(package):
-            problems.append(f"{where}: the burn policies must equal the package's page and ticket policies and their routing")
+        problems += _burn_threshold_problems(condition, where, package, severity)
     elif kind == "uptime_failure":
         if condition.get("check") not in checks:
             problems.append(f"{where}: uptime check {condition.get('check')!r} is not defined")
@@ -556,7 +633,7 @@ def _alert_problems(alert: dict[str, Any], where: str, **context) -> list[str]:
         problems.append(f"{where}: needs at least one condition")
         conditions = []
     for index, condition in enumerate(conditions):
-        problems += _condition_problems(condition, f"{where} condition {index + 1}", metrics=context["metrics"],
+        problems += _condition_problems(condition, f"{where} condition {index + 1}", severity=severity, metrics=context["metrics"],
                                         checks=context["checks"], package=context["package"], root=context["root"])
     problems += _runbook_problems(context["root"], alert, where)
     return problems
@@ -696,38 +773,84 @@ def _metric_type(name: str) -> str:
     return f'metric.type="logging.googleapis.com/user/{name}"'
 
 
-def _policy_condition(condition: dict[str, Any], title: str) -> list[dict[str, Any]]:
+def _metric_filter(name: str, metrics: dict[str, str]) -> str:
+    """A log-based metric's filter for a threshold, with the resource types its lines come from."""
+    types = {"api": ("cloud_run_revision",), "job": ("cloud_run_job",), "any": ("cloud_run_revision", "cloud_run_job")}[metrics[name]]
+    resource = f'"{types[0]}"' if len(types) == 1 else "one_of(" + ", ".join(f'"{name_}"' for name_ in types) + ")"
+    return f"resource.type={resource} AND {_metric_type(name)}"
+
+
+def _policy_conditions(condition: dict[str, Any], title: str, severity: str, metrics: dict[str, str]) -> list[tuple[str, str, dict[str, Any]]]:
+    """The platform conditions of one definition, each as (burn policy name or "", severity, condition body)."""
     kind = condition["kind"]
     if kind == "log_match":
-        return [{"displayName": title, "conditionMatchedLog": {"filter": full_filter(condition["resource"], condition["filter"])}}]
+        return [("", severity, {"displayName": title, "conditionMatchedLog": {"filter": full_filter(condition["resource"], condition["filter"])}})]
     if kind == "metric_threshold":
-        return [{"displayName": title, "conditionThreshold": {
-            "filter": _metric_type(condition["metric"]), "comparison": "COMPARISON_GT" if ">" in condition["comparator"] else "COMPARISON_LT",
+        # A log-based distribution has no maximum to align to, so "max" reads its 99th percentile.
+        return [("", severity, {"displayName": title, "conditionThreshold": {
+            "filter": _metric_filter(condition["metric"], metrics), "comparison": "COMPARISON_GT" if ">" in condition["comparator"] else "COMPARISON_LT",
             "thresholdValue": float(Fraction(str(condition["value"]))), "duration": f"{condition.get('duration_minutes', 0) * 60}s",
-            "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_PERCENTILE_95" if condition.get("aggregation") == "p95" else "ALIGN_MAX"}]}}]
+            "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_PERCENTILE_95" if condition.get("aggregation") == "p95" else "ALIGN_PERCENTILE_99"}]}})]
     if kind == "metric_ratio_threshold":
-        return [{"displayName": title, "conditionThreshold": {
-            "filter": _metric_type(condition["numerator"]), "denominatorFilter": _metric_type(condition["denominator"]),
+        return [("", severity, {"displayName": title, "conditionThreshold": {
+            "filter": _metric_filter(condition["numerator"], metrics), "denominatorFilter": _metric_filter(condition["denominator"], metrics),
             "comparison": "COMPARISON_LT" if "<" in condition["comparator"] else "COMPARISON_GT",
-            "thresholdValue": float(Fraction(str(condition["value"]))), "duration": "0s"}}]
+            "thresholdValue": float(Fraction(str(condition["value"]))), "duration": "0s"}})]
     if kind == "burn_rate" and condition.get("bad_metric") and condition.get("error_budget"):
         out = []
         for name, policy in condition["policies"].items():
-            threshold = Fraction(policy["burn_rate"]) * Fraction(condition["error_budget"])
-            out.append({"displayName": f"{title}: {name} burn ({policy['severity']}, {policy['notification']})", "conditionThreshold": {
-                "filter": _metric_type(condition["bad_metric"]), "denominatorFilter": _metric_type(condition["total_metric"]),
-                "comparison": "COMPARISON_GT", "thresholdValue": float(threshold), "duration": f"{policy['confirm_minutes'] * 60}s",
-                "aggregations": [{"alignmentPeriod": f"{policy['window_hours'] * 3600}s", "perSeriesAligner": "ALIGN_SUM"}],
-                "denominatorAggregations": [{"alignmentPeriod": f"{policy['window_hours'] * 3600}s", "perSeriesAligner": "ALIGN_SUM"}]}})
+            # Summed over all revisions: the package counts each SLO per environment.
+            aggregation = {"alignmentPeriod": f"{policy['window_hours'] * 3600}s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM"}
+            out.append((name, policy["severity"], {"displayName": f"{title}: {name} burn ({policy['severity']}, {policy['notification']})", "conditionThreshold": {
+                "filter": _metric_filter(condition["bad_metric"], metrics), "denominatorFilter": _metric_filter(condition["total_metric"], metrics),
+                "comparison": "COMPARISON_GT", "thresholdValue": float(alert_share(policy, condition["error_budget"])),
+                "duration": f"{policy['confirm_minutes'] * 60}s",
+                "aggregations": [aggregation], "denominatorAggregations": [dict(aggregation)]}}))
         return out
     if kind in ("uptime_failure", "uptime_burn_rate"):
-        # An uptime burn is approximated by failing checks for the page policy's confirm time.
-        minutes = condition["policies"]["page"]["confirm_minutes"] if kind == "uptime_burn_rate" else condition["duration_minutes"]
-        return [{"displayName": title, "conditionThreshold": {
-            "filter": f'metric.type="monitoring.googleapis.com/uptime_check/check_passed" AND metric.labels.check_id="{condition["check"]}"',
+        # An uptime burn is approximated by failing checks for the page policy's confirm time, so only the page is built.
+        if kind == "uptime_burn_rate" and "page" not in condition["policies"]:
+            return []
+        page = condition["policies"]["page"] if kind == "uptime_burn_rate" else None
+        minutes = page["confirm_minutes"] if page else condition["duration_minutes"]
+        return [("page" if page else "", page["severity"] if page else severity, {"displayName": title, "conditionThreshold": {
+            "filter": 'resource.type="uptime_url" AND metric.type="monitoring.googleapis.com/uptime_check/check_passed"'
+                      f' AND metric.labels.check_id="CHECK_ID_OF_{condition["check"]}"',
             "comparison": "COMPARISON_GT", "thresholdValue": 1, "duration": f"{minutes * 60}s",
-            "aggregations": [{"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_NEXT_OLDER", "crossSeriesReducer": "REDUCE_COUNT_FALSE"}]}}]
+            "aggregations": [{"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_NEXT_OLDER", "crossSeriesReducer": "REDUCE_COUNT_FALSE"}]}})]
     return []  # report_first, incident_record, external and a burn rate with no input: no platform condition
+
+
+def _alert_policies(alert: dict[str, Any], metrics: dict[str, str]) -> list[tuple[str, dict[str, Any]]]:
+    """The policies of one alert, as (file name, body). A policy has one severity and notifies all its channels for each
+    of its conditions, so each severity of an alert gets its own policy; a log-match condition stands alone in its policy
+    and has a notification rate limit."""
+    groups: list[tuple[str, str, list[dict[str, Any]]]] = []
+    for condition in alert["conditions"]:
+        for name, severity, body in _policy_conditions(condition, alert["title"], alert["severity"], metrics):
+            same = next((group for group in groups if group[:2] == (name, severity) and "conditionMatchedLog" not in group[2][0]), None)
+            if same is None or "conditionMatchedLog" in body:
+                groups.append((name, severity, [body]))
+            else:
+                same[2].append(body)
+    report_first = any(condition["kind"] == "report_first" for condition in alert["conditions"])
+    policies = []
+    plain = 0
+    for name, severity, conditions in groups:
+        if name:
+            suffix = f"-{name}"
+        else:
+            plain += 1
+            suffix = f"-{plain}" if plain > 1 else ""
+        body: dict[str, Any] = {"displayName": f"{alert['id']}{suffix}: {alert['title']}", "combiner": "OR", "severity": POLICY_SEVERITY[severity],
+                                "conditions": conditions, "notificationChannels": [f"CHANNEL_ID_OF_{ROUTING[severity]}"],
+                                "documentation": {"content": f"{severity}. Runbook: {alert['runbook']}", "mimeType": "text/markdown"}}
+        if "conditionMatchedLog" in conditions[0]:
+            body["alertStrategy"] = {"notificationRateLimit": {"period": NOTIFICATION_RATE_LIMIT[severity]}}
+        if report_first:
+            body["enabled"] = False
+        policies.append((f"{alert['id']}{suffix}", body))
+    return policies
 
 
 def plan_lines(root: Path, package: ConfigPackage) -> list[str]:
@@ -754,24 +877,22 @@ def plan_lines(root: Path, package: ConfigPackage) -> list[str]:
                 f"gcloud monitoring uptime create {check_['id']} --project {PROJECT} --resource-type=uptime-url "
                 f"--resource-labels=host={check_['host']},project_id={PROJECT} --path={check_['path']} --protocol=https "
                 f"--period={check_.get('period_minutes', 1)} --timeout={check_.get('timeout_s', 10)}{matcher}"]
-    out.append("\n# Alert policies.")
+    out.append("\n# Alert policies: one for each severity of an alert and for each log-match condition. CHANNEL_ID_OF_ and\n"
+               "# CHECK_ID_OF_ stand for the identifiers the platform gives when the channel or check is created.")
+    metrics = {metric["id"]: metric["resource"] for metric in list(definitions["event_metrics"]) + list(definitions["slo_metrics_file"]["metrics"])}
     for alert in list(definitions["event_alerts"]) + list(definitions["slo_alerts_file"]["alerts"]):
-        conditions = []
-        notes = []
+        policies = _alert_policies(alert, metrics)
         for condition in alert["conditions"]:
-            built = _policy_condition(condition, alert["title"])
-            conditions += built
-            if not built:
-                notes.append(f"# {alert['id']}: its {condition['kind']} condition has no platform condition "
-                             f"({condition.get('source') or condition.get('no_input') or condition.get('no_budget') or 'reported, not alerted'}).")
-        out += notes
-        if not conditions:
-            continue
-        body = {"displayName": f"{alert['id']}: {alert['title']}", "combiner": "OR", "severity": POLICY_SEVERITY[alert["severity"]],
-                "conditions": conditions, "notificationChannels": [f"CHANNEL_ID_OF_{alert['notification']}"],
-                "documentation": {"content": f"{alert['severity']}. Runbook: {alert['runbook']}", "mimeType": "text/markdown"}}
-        out += ["# cloud write, D-05 approval", f"cat > {alert['id']}.policy.json <<'JSON'", json.dumps(body, indent=2), "JSON",
-                f"gcloud alpha monitoring policies create --project {PROJECT} --policy-from-file={alert['id']}.policy.json"]
+            if condition["kind"] == "report_first" and policies:
+                out.append(f"# {alert['id']}: report first. Its policy is printed disabled; enable it only after {condition['days']} days of reporting.")
+            elif not _policy_conditions(condition, alert["title"], alert["severity"], metrics):
+                out.append(f"# {alert['id']}: its {condition['kind']} condition has no platform condition "
+                           f"({condition.get('source') or condition.get('no_input') or condition.get('no_budget') or 'reported, not alerted'}).")
+            elif condition["kind"] == "uptime_burn_rate" and "ticket" in condition["policies"]:
+                out.append(f"# {alert['id']}: its ticket burn has no platform condition (only the page burn is approximated, by failing checks).")
+        for name, body in policies:
+            out += ["# cloud write, D-05 approval", f"cat > {name}.policy.json <<'JSON'", json.dumps(body, indent=2), "JSON",
+                    f"gcloud alpha monitoring policies create --project {PROJECT} --policy-from-file={name}.policy.json"]
     return out
 
 

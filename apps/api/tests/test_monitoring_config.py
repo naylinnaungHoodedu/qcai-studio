@@ -8,7 +8,7 @@ package; a stop-the-line trigger without its row, a row that is not SEV-1, an al
 different runbook and a missing "Named source:"; a condition value that differs from the package value it copies, burn
 policies that differ from the package's and an undefined metric; a runbook Severity section that names another
 severity; an SLO row without its alert; a search-only filter used as a metric; a dashboard tile with an undefined
-metric. --plan prints the gcloud commands and runs none: the module imports
+metric; an SLO burn threshold that no share of bad events can reach. --plan prints the gcloud commands and runs none: the module imports
 no process API, and a run with every process API replaced by a recorder records no call.
 
 Nothing here writes into the checkout or creates anything in the cloud.
@@ -17,6 +17,8 @@ Nothing here writes into the checkout or creates anything in the cloud.
 from __future__ import annotations
 
 import ast
+import dataclasses
+from fractions import Fraction
 import importlib.util
 import json
 import os
@@ -359,6 +361,143 @@ def test_check_rejects_a_condition_that_breaks_a_rule(package, tmp_path):
     root = _copy(tmp_path / "burn-routing")
     _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: burn(data)["policies"]["ticket"].update(notification="sev1-page"))
     assert "alert api-availability condition 1: the burn policies must equal the package's page and ticket policies and their routing" in MC.check(root, package)
+
+
+def _printed_policies(root: Path, package) -> dict[str, dict]:
+    """The alert-policy bodies that --plan prints, by file name."""
+    text = "\n".join(MC.plan_lines(root, package))
+    found = re.findall(r"^cat > (\S+)\.policy\.json <<'JSON'\n(.*?)\nJSON$", text, flags=re.MULTILINE | re.DOTALL)
+    policies = {name: json.loads(body) for name, body in found}
+    assert len(policies) == len(found) == text.count("gcloud alpha monitoring policies create"), "two policies share a file name"
+    return policies
+
+
+def test_every_slo_alert_can_fire(package, tmp_path):
+    # A burn condition compares the share of bad events with burn rate x error budget. That share is at most 1, so a
+    # threshold near or above 1 is an alert that never fires (ALERT-01: the answer rate had 7.2 and 3).
+    alerts = {alert["id"]: alert for alert in MC.read_definitions(REPO_ROOT)["slo_alerts_file"]["alerts"]}
+    page, ticket = Fraction("14.4"), Fraction("6")
+    expected = {
+        "api-availability": {"page": page / 200, "ticket": ticket / 200},
+        "frontend-ready-availability": {"page": page / 200, "ticket": ticket / 200},
+        "latency-p95-read": {"page": page / 20, "ticket": ticket / 20},
+        "latency-p95-search": {"page": page / 20, "ticket": ticket / 20},
+        "latency-p95-answer": {"page": page / 20, "ticket": ticket / 20},
+        # Budget 1/2: no burn above 2 exists, so the row alerts when it misses its own objective.
+        "answer-rate": {"breach": Fraction(1, 2)},
+        # Budget 1/10: no burn above 10 exists, so the page policy (14.4) cannot be met.
+        "correct-abstention": {"ticket": Fraction(6, 10)},
+    }
+    found = {}
+    for name, alert in alerts.items():
+        for condition in alert["conditions"]:
+            if condition["kind"] in ("burn_rate", "uptime_burn_rate") and condition["error_budget"]:
+                found[name] = {key: Fraction(policy["burn_rate"]) * Fraction(condition["error_budget"])
+                               for key, policy in condition["policies"].items()}
+    assert found == expected
+    assert all(0 < share <= MC.GREATEST_ALERT_SHARE < 1 for shares in found.values() for share in shares.values())
+    breach = alerts["answer-rate"]["conditions"][1]["policies"]["breach"]
+    assert breach == {"burn_rate": "1", "window_hours": 6, "confirm_minutes": 30, "severity": "SEV-2", "notification": "sev2-daily-digest"}
+
+    # The definition before ALERT-01, planted: --check names both thresholds that cannot be reached.
+    def answer_rate(data):
+        return next(alert for alert in data["alerts"] if alert["id"] == "answer-rate")["conditions"][1]
+
+    root = _copy(tmp_path / "answer-rate")
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: answer_rate(data).update(policies=MC._burn_policies(package)))
+    problems = MC.check(root, package)
+    for name, share in (("page", "36/5"), ("ticket", "3")):
+        assert (f"alert answer-rate condition 2: the {name} policy cannot fire: it needs a bad share above {share}, and the lint"
+                " allows at most 9/10") in problems, problems
+    # An error budget that is not a number is a problem, not a crash.
+    _edit_json(root, "infra/monitoring/alerts/slo.json", lambda data: answer_rate(data).update(error_budget="half"))
+    assert "alert answer-rate condition 2: error_budget must be a number" in MC.check(root, package)
+
+    # A later SLO row: its unusable policies are left out, and a row that no condition can serve fails the check.
+    def with_target(numerator, denominator):
+        entries = tuple(dataclasses.replace(entry, objective={**entry.objective, "target": {"numerator": numerator, "denominator": denominator}})
+                        if entry.id == "api-availability" else entry for entry in package.operations.slo)
+        return dataclasses.replace(package, operations=dataclasses.replace(package.operations, slo=entries))
+
+    def generated(changed):
+        return next(alert for alert in MC.generate_slo_alerts(changed)["alerts"] if alert["id"] == "api-availability")["conditions"][0]
+
+    assert set(generated(with_target(15, 16))["policies"]) == {"page", "ticket"}  # 14.4/16 is 9/10, the greatest share allowed
+    assert set(generated(with_target(14, 15))["policies"]) == {"ticket"}
+    assert set(generated(with_target(4, 5))["policies"]) == {"breach"}
+    root = _copy(tmp_path / "hopeless")
+    hopeless = with_target(1, 20)
+    MC.write_generated(root, hopeless)
+    assert MC.check(root, hopeless) == [
+        "alert api-availability condition 1: the breach policy cannot fire: it needs a bad share above 19/20, and the lint allows at most 9/10"]
+
+
+def test_each_printed_policy_notifies_the_channel_of_its_own_severity(package):
+    # docs/operations/incident-process.md, Routing: a fast burn uses the page policy (SEV-1) and pages, a slow burn uses
+    # the ticket policy (SEV-3), and a breach of the objective is a SEV-2. A Cloud Monitoring policy notifies all its
+    # channels for each of its conditions, so each severity needs its own policy.
+    policies = _printed_policies(REPO_ROOT, package)
+    channels = {"CRITICAL": ["CHANNEL_ID_OF_sev1-page"], "ERROR": ["CHANNEL_ID_OF_sev2-daily-digest"], "WARNING": ["CHANNEL_ID_OF_sev3-ticket"]}
+    for name, body in policies.items():
+        assert body["notificationChannels"] == channels[body["severity"]], name
+    burned = ("api-availability", "latency-p95-read", "latency-p95-search", "latency-p95-answer")
+    for name in burned:
+        assert name not in policies
+        for suffix, severity, window, confirm in (("page", "CRITICAL", "3600s", "300s"), ("ticket", "WARNING", "21600s", "1800s")):
+            body = policies[f"{name}-{suffix}"]
+            [condition] = body["conditions"]
+            threshold = condition["conditionThreshold"]
+            assert body["severity"] == severity and threshold["duration"] == confirm, name
+            assert [row["alignmentPeriod"] for row in threshold["aggregations"] + threshold["denominatorAggregations"]] == [window, window]
+            assert f"infra/cloudrun/runbooks/{name}.md" in body["documentation"]["content"]
+    assert policies["frontend-ready-availability-page"]["severity"] == "CRITICAL"
+    # The answer rate: the breach of its objective goes to the digest, and stays off while the row is report-first.
+    answer = policies["answer-rate-breach"]
+    [condition] = answer["conditions"]
+    assert answer["severity"] == "ERROR" and condition["conditionThreshold"]["thresholdValue"] == 0.5
+    assert {name for name, body in policies.items() if body.get("enabled") is False} == {"answer-rate-breach"}
+    text = "\n".join(MC.plan_lines(REPO_ROOT, package))
+    assert "# answer-rate: report first. Its policy is printed disabled; enable it only after 28 days of reporting." in text
+    assert "# frontend-ready-availability: its ticket burn has no platform condition" in text
+    # Every alert with a platform condition keeps its events: no log filter is lost when an alert has several policies.
+    definitions = MC.read_definitions(REPO_ROOT)
+    wanted = sorted(MC.full_filter(condition["resource"], condition["filter"])
+                    for alert in definitions["event_alerts"] + definitions["slo_alerts_file"]["alerts"]
+                    for condition in alert["conditions"] if condition["kind"] == "log_match")
+    printed = sorted(condition["conditionMatchedLog"]["filter"] for body in policies.values()
+                     for condition in body["conditions"] if "conditionMatchedLog" in condition)
+    assert printed == wanted
+
+
+def test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for(package):
+    # From knowledge of the API, to be confirmed in its documentation (infra/monitoring/README.md): a log-match
+    # condition is alone in its policy, which then needs a notification rate limit; a threshold filter names a resource
+    # type; a distribution is aligned to a percentile; a ratio aligns and reduces both sides alike.
+    definitions = MC.read_definitions(REPO_ROOT)
+    kinds = {metric["id"]: metric["kind"] for metric in definitions["event_metrics"] + definitions["slo_metrics_file"]["metrics"]}
+    limits = {"CRITICAL": "300s", "ERROR": "86400s", "WARNING": "3600s"}
+    for name, body in _printed_policies(REPO_ROOT, package).items():
+        matched = [condition for condition in body["conditions"] if "conditionMatchedLog" in condition]
+        if matched:
+            assert len(body["conditions"]) == 1, name
+            assert body["alertStrategy"] == {"notificationRateLimit": {"period": limits[body["severity"]]}}, name
+        else:
+            assert "alertStrategy" not in body, name
+        for condition in body["conditions"]:
+            threshold = condition.get("conditionThreshold")
+            if threshold is None:
+                continue
+            assert threshold["filter"].count("resource.type=") == 1 and threshold["filter"].count("metric.type=") == 1, name
+            metric = re.search(r"logging\.googleapis\.com/user/([a-z0-9-]+)", threshold["filter"])
+            if "denominatorFilter" in threshold:
+                assert threshold["denominatorFilter"].count("resource.type=") == 1, name
+                if metric and kinds[metric[1]] == "counter":
+                    assert threshold["aggregations"] == threshold["denominatorAggregations"], name
+                    assert threshold["aggregations"][0]["crossSeriesReducer"] == "REDUCE_SUM", name
+            elif metric and kinds[metric[1]] == "distribution":
+                assert threshold["aggregations"][0]["perSeriesAligner"].startswith("ALIGN_PERCENTILE_"), name
+            if "uptime_check" in threshold["filter"]:
+                assert re.search(r'metric\.labels\.check_id="CHECK_ID_OF_[a-z-]+"', threshold["filter"]), name
 
 
 def test_check_rejects_a_runbook_severity_that_differs_from_its_alert(package, tmp_path):

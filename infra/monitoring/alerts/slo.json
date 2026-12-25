@@ -197,19 +197,12 @@
           "total_metric": "slo-answer-rate-total",
           "error_budget": "1/2",
           "policies": {
-            "page": {
-              "burn_rate": "14.4",
-              "window_hours": 1,
-              "confirm_minutes": 5,
-              "severity": "SEV-1",
-              "notification": "sev1-page"
-            },
-            "ticket": {
-              "burn_rate": "6",
+            "breach": {
+              "burn_rate": "1",
               "window_hours": 6,
               "confirm_minutes": 30,
-              "severity": "SEV-3",
-              "notification": "sev3-ticket"
+              "severity": "SEV-2",
+              "notification": "sev2-daily-digest"
             }
           }
         }
@@ -233,13 +226,6 @@
           "total_metric": "slo-correct-abstention-total",
           "error_budget": "1/10",
           "policies": {
-            "page": {
-              "burn_rate": "14.4",
-              "window_hours": 1,
-              "confirm_minutes": 5,
-              "severity": "SEV-1",
-              "notification": "sev1-page"
-            },
             "ticket": {
               "burn_rate": "6",
               "window_hours": 6,

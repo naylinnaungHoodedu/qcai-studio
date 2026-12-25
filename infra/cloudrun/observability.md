@@ -327,7 +327,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Phase 11 SLIs: operations (slice 11-A)
 
-**Not set up yet.** Phase 11 defines the log-based metrics, alert policies, uptime checks, dashboards and notification channels as code in `infra/monitoring/` (design E19), and `infra/cloudrun/runbooks/` holds one runbook per alert policy. Nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05. This status also covers the Phase 8 metrics above, whose section carries no banner of its own. Every value is provisional until D-06 and D-18 are decided (exit P).
+**Not set up yet.** Phase 11 defines the log-based metrics, alert policies, uptime checks, dashboards and notification channels as code in `infra/monitoring/` (design E19), and `infra/cloudrun/runbooks/` holds one runbook per alert. Nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05. This status also covers the Phase 8 metrics above, whose section carries no banner of its own. Every value is provisional until D-06 and D-18 are decided (exit P).
 
 | SLI or event | Log-based metric or alert |
 |---|---|

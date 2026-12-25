@@ -4566,7 +4566,11 @@
       "test_check_rejects_a_search_only_filter_as_a_metric": "a2d85c0a88c31650b49e991452b1c4b00d10c9af12e8cd7f244884649a13459a",
       "test_check_rejects_a_dashboard_tile_with_an_undefined_metric": "efd0fe6c06a50279f59957818336cb9bcc184086b99a67a7091ef1b9f9b0ec88",
       "_registered_routes": "5ba517039f09976ed1044731e248c81e3a9ecdb5974a8887e0f8b94c4d26a809",
-      "test_the_slo_route_classes_are_one_list_of_registered_routes": "e728b10ac30971aa2647259bd328b7669e8dd6bc1c4492e94b375b1d4559782d"
+      "test_the_slo_route_classes_are_one_list_of_registered_routes": "e728b10ac30971aa2647259bd328b7669e8dd6bc1c4492e94b375b1d4559782d",
+      "_printed_policies": "79879c8e615fa09c7ad8c7111324122913a6effbff9d4ad806b7f0920c68b4c2",
+      "test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for": "ce6b58dfa9217f4a12bc4aad960bd668a728aad085defe840566c2bb4d431fcf",
+      "test_each_printed_policy_notifies_the_channel_of_its_own_severity": "d024aab10328e38671f26ba1f1bde5e0e738c808939d9ed0507666215f66e6c5",
+      "test_every_slo_alert_can_fire": "ba6d29a3eb2d198fd3a8a0d5db264ae647849528fb912b0bcd7ec1dd4fe756fd"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
