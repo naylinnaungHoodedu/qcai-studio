@@ -304,8 +304,13 @@ def controls(work, **options):
     corrupt_body("provider_outage", path, 1, lambda b: b.update(citations=[citation]))
     corrupt_body("provider_outage", path, 1, lambda b: b.update(claims=first["claims"]))
     corrupt_body("provider_outage", "/qa/ask", 0, lambda b: b.update(claims=first["claims"]))
-    for key in ("excerpt", "title", "source_title", "timestamp_label", "extra"):
+    for key in ("excerpt", "title", "source_title", "timestamp_label", "source_filename", "extra"):
         corrupt_body("provider_outage", "/search", 0, lambda b: b[0].update({key: "invented"}))
+
+    def wrong_kind(body):
+        kind = body[0]["source_kind"]
+        body[0]["source_kind"] = {"lesson": "document", "document": "lesson"}[kind]
+    corrupt_body("provider_outage", "/search", 0, wrong_kind)
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(extra=1))
     corrupt_body("retrieval_failure", path, 0, lambda b: b.update(detail=citation["excerpt"]))
     for status, raw in ((429, b"{}"), (200, b"broken"), (403, b"{}"), (200, b"null")):
@@ -371,6 +376,23 @@ def controls(work, **options):
             assert json.loads(output.getvalue()) == record
             assert not target.exists()
         return record
+
+    # Corrupt the builder shared by all three routes and the drill's own comparison.
+    # Both sides agree on the invented text. Only the registry disagrees.
+    from app.services import evidence_panel
+    span_link = evidence_panel.EvidenceSpanLink
+
+    def invented_label(**fields):
+        fields["label"] += " Invented sentence."
+        return span_link(**fields)
+
+    def corrupt_builder(_):
+        with patch.object(evidence_panel, "EvidenceSpanLink", invented_label):
+            altered = tool._exercise("control", queries)
+        assert altered.observation == base.observation | {"unverified_deliveries": 3}
+        return altered
+    corrupt_builder.step = "control"
+    assert replay(corrupt_builder, both_controls=True)["control"]["repeated"]
 
     def different_last(_):
         return batches["provider_outage"]

@@ -147,6 +147,16 @@ def _verified(path, status, body):
                                  conflicts=panel_conflicts(expected, get_config_package(settings)))
     if not _same(body["evidence"], panel.model_dump(mode="json")):
         return False
+    # Both sides use the same panel builder. Check each link independently against its cited span.
+    registry = store.get_course_store().span_registry
+    links = body["evidence"]["spans"]
+    if len(links) != len(citations):
+        return False
+    for link, citation in zip(links, citations):
+        span = registry.get(citation["span_id"])
+        if (span is None or link["span_id"] != citation["span_id"]
+                or link["label"] != f"{span.source_title} — {span.section_title}"):
+            return False
     if path != "/qa/ask" and (body["model"] != EXTRACTIVE_MODE or body["decision_reason"] != expected.reason
                               or not _same(body["claims"], [c.model_dump(mode="json") for c in expected.claims])):
         return False
