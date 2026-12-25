@@ -52,7 +52,8 @@ def _command(monkeypatch, capsys, args, data, *, now=d.NOW, synthetic=True, mani
             m.setattr(cli, "ACCEPTED_SCANNERS", gates.SCANNERS, raising=False)
         m.setattr(cli, "read_migrations", lambda directory: gates._schema()[0], raising=False)
         if manifest is None:
-            m.setattr(cli, "_manifest", lambda path: ("corpus-"+"e"*16, False))
+            m.setattr(cli, "recommission_files", lambda *args: (gates._files(), {}))
+            m.setattr(cli, "_rollback_observation", lambda _: ("corpus-"+"e"*16, False))
         if data is None:
             m.setattr(sys, "stdin", None)  # Shadow may never wait for input.
         else:
@@ -241,7 +242,9 @@ def test_verified_capture_of_an_incumbent_manifest_is_required_for_the_split(tmp
     path = tmp_path/"public.json"
     args = _args(scope, "canary", path)
     assert _command(monkeypatch, capsys, args, data, manifest=path)[0] == 1
+    monkeypatch.setattr(cli, "CANDIDATE_MANIFEST", path)
     path.write_text(json.dumps(MANIFESTS[1]), encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
     version = MANIFESTS[1]["corpus_version"]
     for field in ("ready", "incumbent_ready"):
         data[field]["body"]["corpus_version"] = version
@@ -436,7 +439,7 @@ def test_admission_documentation_matches_the_conditions_and_operator_limits():
                      "outside", "next report", "promotion_authorized", "cohort_held", "W12-10"):
             assert name in section, name
         assert "Exit 0 for admitted, 1 for refused." in section
-    for refusal in (admission.NO_GATE, admission.NO_SHARE, admission.HIGH_SHARE, admission.EXIT_REQUIRED,
+    for refusal in (admission.NO_SHARE, admission.HIGH_SHARE, admission.EXIT_REQUIRED,
                     admission.NO_TAG, "refused: OD-3 / unbound provenance",
                     "refused: restore-drill record missing (DI-154)", "refused: SLO catalogue missing"):
         assert refusal in book
@@ -489,7 +492,16 @@ def test_shadow_rejects_invalid_arguments_before_building_a_command(service, opt
 def test_admission_refuses_a_secret_like_name_before_reading_any_manifest(tmp_path, monkeypatch, capsys):
     data, scope = gates._pair()
     path = tmp_path / ".env.synthetic.json"  # A name only. No file is created.
-    monkeypatch.setattr(cli, "_manifest", lambda _: pytest.fail("unexpected manifest read"))
+    regular, read_bytes = cli._regular, Path.read_bytes
+
+    def no_read(candidate):
+        if candidate == path:
+            pytest.fail("path read before approval")
+        return read_bytes(candidate)
+
+    monkeypatch.setattr(cli, "_regular", lambda candidate: candidate == path or regular(candidate))
+    monkeypatch.setattr(Path, "read_bytes", no_read)
+    monkeypatch.setattr(cli.rollback_by_digest, "read_target_manifest", lambda _: pytest.fail("unexpected manifest read"))
     code, result = _command(monkeypatch, capsys, _args(scope, "canary", path), data, manifest=path)
     assert code == 2 and result["problems"] == ["refused: arguments: public manifest required"]
 

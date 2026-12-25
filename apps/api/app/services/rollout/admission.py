@@ -7,7 +7,7 @@ operator's way back. Only the CLI can render a command, and only from an admitte
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from app.services.rollout import decision, records, results, stages
+from app.services.rollout import decision, recommission_gate, records, results, stages
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.provenance import stage_provenance_problems
 from app.services.rollout.rollback_freeze import PROTECTED_STAGES, assess_freeze
@@ -22,7 +22,6 @@ CONDITIONS = ("main_ci", "tagged_health_ready", "build_provenance", "image_scan"
 REPORTS = ("provenance", "record_kind", "image_scan", "recommission", "restore_drill", "mixed_ledger", "tutor_policy")
 EXIT_REQUIRED = "refused: ROLLOUT_CONTROLLER needs the verified Phase 12 exit (DI-400)"
 NO_TAG = "refused: incumbent has no tag"
-NO_GATE = "refused: recommission gate missing (W12-10)"
 NO_SHARE = "refused: escalation share not reported"
 HIGH_SHARE = "refused: escalation share above 10%"
 
@@ -187,26 +186,67 @@ def _measured(side, ready, identity):
             ready.get("retrieval_gate"), ready.get("threshold_version"))
 
 
-def _recommission(data, ctx, answer, requested):
+@dataclass(frozen=True)
+class MeasuredPair:
+    candidate: tuple | None
+    incumbent: tuple | None
+    tutor_mode: str | None
+    ranking_mode: str | None
+    binding: recommission_gate.Binding
+
+    def judge(self, report, scope, answer):
+        observed = results.read_recommission(report, now=scope.now, service=scope.service,
+                                              environment=scope.environment, candidate=self.candidate,
+                                              incumbent=self.incumbent, tutor_mode=self.tutor_mode,
+                                              ranking_mode=self.ranking_mode, binding=self.binding)
+        if observed.problem:
+            answer.refuse(observed.problem, "recommission")
+        if self.binding.required and self.binding.required.shortfall:
+            answer.refuse(recommission_gate.SHORT_SET, "recommission")
+        if self.tutor_mode == "grounded":
+            answer.warnings.append(recommission_gate.TUTOR_WARNING)
+
+
+def _incumbent_package(ready, package_for_major):
+    if not isinstance(ready, dict):
+        return None
+    pin = {"version": ready.get("config_package_version"), "sha256": ready.get("config_package_sha256")}
+    try:
+        major = records._comparison_major({"comparison_package": pin})
+        package = package_for_major(major)
+        if package and package.package_version == pin["version"] and package.sha256 == pin["sha256"]:
+            return package
+    except decision.BAD_EVIDENCE:
+        pass
+    return None
+
+
+def measure_pair(data, ctx, answer, *, files, package_for_major, ci):
+    """Bind both tools to the same measured pair, independently of the requested stage and report."""
     scope = ctx.scope
     stage = ctx.stage if ctx.latest_valid else {}
     old_ready = _incumbent_ready(data, ctx, answer)
+    new = _measured(stage.get("candidate"), ctx.ready, scope.candidate)
+    old = _measured(stage.get("incumbent"), old_ready, ctx.incumbent)
+    ready = ctx.ready or {}
+    package = ctx.package if ctx.package and ctx.package.package_version == ready.get("config_package_version") else None
+    previous = _incumbent_package(old_ready, package_for_major) if old else None
+    binding = recommission_gate.bind(candidate=new, incumbent=old, package=package, previous=previous,
+                                     environment=scope.environment, gateway=ready.get("model_gateway"),
+                                     ci_passed=ci.state == "passed", files=files)
+    # /health emits claude_tutor only while grounded. An absent endpoint is never an observation of off.
+    mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
+    return MeasuredPair(new, old, mode, ready.get("ranking_mode"), binding), old_ready
+
+
+def _recommission(data, ctx, answer, requested, *, files, package_for_major, ci):
+    pair, old_ready = measure_pair(data, ctx, answer, files=files, package_for_major=package_for_major, ci=ci)
     if requested == "canary" and isinstance(old_ready, dict):
         served, approved = old_ready.get("source_assets"), old_ready.get("source_assets_approved")
         if (old_ready.get("governance_enforced") is not True or type(served) is not int
                 or type(approved) is not int or served < 0 or served != approved):
             answer.refuse("refused: incumbent /ready service checks failed", "tagged_health_ready")
-    new = _measured(stage.get("candidate"), ctx.ready, scope.candidate)
-    old = _measured(stage.get("incumbent"), old_ready, ctx.incumbent)
-    mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
-    observed = results.read_recommission(data.get("recommission", decision.MISSING), now=scope.now,
-                                          service=scope.service, environment=scope.environment, candidate=new,
-                                          incumbent=old, tutor_mode=mode,
-                                          ranking_mode=ctx.ready.get("ranking_mode") if ctx.ready else None)
-    if observed.problem:
-        answer.refuse(observed.problem, "recommission")
-    if observed.state == "failed" or (new and old and new[3:] != old[3:]):
-        answer.refuse(NO_GATE, "recommission")
+    pair.judge(data.get("recommission", decision.MISSING), ctx.scope, answer)
 
 
 def _mixed_ledger(data, ctx, answer):
@@ -428,7 +468,7 @@ def _ladder(ctx, requested, answer, signals, package_for_major, manifest):
 
 
 def admit(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest,
-          schema, utc_day, scanners=frozenset()):
+          schema, utc_day, scanners=frozenset(), files=None):
     """Judge the step requested by the caller against the stage that currently serves."""
     requested = scope.stage
     if requested == "shadow":
@@ -445,7 +485,7 @@ def admit(packet, scope, *, reports, package_for_major, default_package, questio
     ci = _build(data, ctx, answer, scanners)
     if scope.service == "qcai-api":
         _restore_and_schema(data, ctx, answer, schema, ci)
-        _recommission(data, ctx, answer, requested)
+        _recommission(data, ctx, answer, requested, files=files, package_for_major=package_for_major, ci=ci)
         _grounded(data, ctx, answer)
         if requested == "canary":
             _mixed_ledger(data, ctx, answer)

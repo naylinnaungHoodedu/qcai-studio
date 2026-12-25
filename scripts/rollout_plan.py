@@ -9,8 +9,10 @@ Exit 0 for promote, 1 for hold, 2 for wrong arguments, 3 for rollback with a saf
 """
 
 import argparse
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -29,7 +31,7 @@ if str(API_ROOT) not in sys.path:
 from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, load_config_package
 from app.services.rollout.decision import BAD_EVIDENCE, Scope, decide
 from app.core.data_planes import is_licensed_volume_path, is_private_plane_path, is_secret_like_name
-from app.services.rollout import admission, results
+from app.services.rollout import admission, recommission_gate, results
 from app.services.rollout.records import STAGE_PERCENT
 from app.services.rollout.schema_window import REVISION_ID, WindowRefused, read_migrations
 from app.services.rollout.stage_order import STAGES
@@ -44,6 +46,8 @@ else:
     import slo_report
 
 
+CANDIDATE_MANIFEST = ROOT / "corpus/public/manifest.json"
+GOLDEN = ROOT / "docs/evaluation/phase7/golden_run_v1.json"
 SMOKE_SET = ROOT / "docs/evaluation/phase12/smoke_set_v1.json"
 SMOKE_SHA256 = "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a"
 INCIDENTS = ROOT / "docs/operations/incidents/INDEX.md"
@@ -239,7 +243,7 @@ def _admission_arguments(argv, now):
     return args, scope
 
 
-def _public_manifest(path, package):
+def _public_path(path, package):
     """A path supplied to an admission plan must stay on the public plane, including after resolution."""
     if package is None:
         raise _Usage("refused: public manifest policy missing")
@@ -254,7 +258,75 @@ def _public_manifest(path, package):
                 raise _Usage("refused: arguments: public manifest required")
     except (OSError, RuntimeError):
         raise _Usage("refused: arguments: public manifest required") from None
-    return _manifest(path)
+
+
+@dataclass(frozen=True)
+class _Capture:
+    """The planner asks its input for read_bytes and a diagnostic name. Never reopen the original."""
+    raw: bytes
+    name: str = "manifest.json"
+
+    def read_bytes(self):
+        return self.raw
+
+
+def _public_manifest(path, package):
+    _public_path(path, package)
+    return _capture_manifest(path)
+
+
+def _capture_manifest(path, *, checkout=False):
+    try:
+        if not _regular(path) or (checkout and not path.resolve().is_relative_to(ROOT)):
+            return None, None
+        capture = _Capture(path.read_bytes())
+        digest = canonical_sha256(results.decode_packet(capture.raw))
+        manifest = rollback_by_digest.read_target_manifest(capture)
+        return (manifest["corpus_version"], digest), manifest
+    except (rollback_by_digest.RollbackRefused, *BAD_EVIDENCE):
+        return None, None
+
+
+def _row_hashes():
+    rows = {}
+    for row, paths in recommission_gate.ROW_FILES.items():
+        try:
+            if all(_regular(ROOT / path) and (ROOT / path).resolve().is_relative_to(ROOT) for path in paths):
+                rows[row] = {path: sha256((ROOT / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+                             for path in paths}
+        except BAD_EVIDENCE:
+            continue
+    return rows
+
+
+def _committed_golden():
+    try:
+        if _regular(GOLDEN) and GOLDEN.resolve().is_relative_to(ROOT):
+            report = results.decode_packet(GOLDEN.read_bytes())
+            if (report["report"] == "qcai-ehmf-golden-run" and report["format_version"] == 1
+                    and report["configuration"]["gate"] in ("bm25f-v1", "p1-floor")):
+                return report
+    except BAD_EVIDENCE:
+        pass
+    return None
+
+
+def recommission_files(path, package, golden):
+    old, manifest = _public_manifest(path, package)
+    new, _ = _capture_manifest(CANDIDATE_MANIFEST, checkout=True)
+    files = recommission_gate.Files(old, new, _row_hashes(), golden["configuration"]["gate"] if golden else None)
+    return files, manifest
+
+
+def _rollback_observation(manifest):
+    try:
+        withdrawals = rollback_by_digest.DEFAULT_WITHDRAWALS
+        if manifest and _regular(withdrawals):
+            retired = rollback_by_digest.load_withdrawals(withdrawals)
+            return manifest["corpus_version"], bool(rollback_by_digest.withdrawn_approvals(manifest, retired))
+    except (rollback_by_digest.RollbackRefused, *BAD_EVIDENCE):
+        pass
+    return None
 
 
 def _schema_evidence(args):
@@ -306,9 +378,11 @@ def _admit(argv, now):
         return _admission_plan(args, admission.shadow(args.environment, default))
     packet = _read_packet()
     api = args.service == "qcai-api"
+    files, manifest = (recommission_files(args.incumbent_manifest, default, _committed_golden())
+                       if api else (None, None))
     answer = admission.admit(packet, scope, reports=rollout_guard, package_for_major=by_major,
                              default_package=default, question_set=_question_set(), index=_index(),
-                             manifest=_public_manifest(args.incumbent_manifest, default) if api else None,
+                             manifest=_rollback_observation(manifest) if api else None, files=files,
                              schema=_schema_evidence(args) if api else None, utc_day=args.utc_day,
                              scanners=ACCEPTED_SCANNERS)
     return _admission_plan(args, answer)
