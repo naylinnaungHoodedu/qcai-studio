@@ -500,6 +500,9 @@
       "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
       "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7"
     },
+    "test_phase5_acceptance.py": {
+      "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
+    },
     "test_provider_attempts.py": {
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
     },

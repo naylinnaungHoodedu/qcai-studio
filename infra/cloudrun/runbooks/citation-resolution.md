@@ -18,6 +18,7 @@ SEV-1. Any miss is an incident: it pages (`sev1-page`).
 ## Mitigate
 
 - Run the citation migration (Phase 2 runbook in [deployment.md](../deployment.md)) or roll back to the corpus version that resolves.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

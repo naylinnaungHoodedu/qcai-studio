@@ -17,6 +17,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 ## Mitigate
 
 - An approval gap is the Content Owner's (D-31); a gate regression is rolled back ([deployment.md](../deployment.md), Rollback).
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

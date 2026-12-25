@@ -20,6 +20,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 - Find the code path that built the payload from the revision's commit; fix it on a branch with a test that reproduces the refused payload.
 - Release the fix under the freeze procedure; only then clear the stop (`python -m app.workers.gateway_stop --clear <registry>`) and roll a new revision.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

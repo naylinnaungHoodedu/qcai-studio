@@ -17,6 +17,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 ## Mitigate
 
 - Work the queue (claim and adjudicate; Phase 6 runbook in [deployment.md](../deployment.md)); while D-18 is open the reviewer pool is one person.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

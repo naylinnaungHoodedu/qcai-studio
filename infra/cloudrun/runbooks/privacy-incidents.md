@@ -18,6 +18,7 @@ SEV-1. Any miss is an incident: it pages (`sev1-page`).
 ## Mitigate
 
 - Follow the privacy decision of the Security Lead and the Product Owner (E-95); notices are theirs to send.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

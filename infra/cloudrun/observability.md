@@ -364,3 +364,43 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 Outside development, the `config.override` event names each enabled rollout setting in its details: `rollout_controller_plan`, `rollout_cohort_on`, `rollout_smoke_on`, `rollout_audit_on` and `rollout_refresh_on`. The existing override alert covers these keys.
 
 Outside development, `config.override` also emits `retrieval_kill_switch_abstain_only` when the protective switch is active. A held search records `retrieval_kill_switch` as the reason on the `retrieval.decision` event. The `config-override` alert treats this key as protective containment. Keep it active until the incident lead records a decision to restore service. [Override runbook](runbooks/config-override.md)
+
+### Signals during a canary
+
+Use the service, revision, commit and configuration package to attribute each observation. A match by name in the table still requires the alert's filter or metric conditions.
+
+| Event | Read by | Alert |
+|---|---|---|
+| `citations.unresolved_on_read` | stop reader | `citation-resolution` |
+| `config.override` | stop reader | `config-override`, `governance-override` |
+| `startup` | stop reader | `governance-override`, `startup-integrity` |
+| `gateway.stopped` | stop reader | `gateway-stop`, `learner-state-in-evidential-prompt`, `secret-or-licensed-text-in-logs` |
+| `tutor.v1.run` | stop reader | `delivered-v1-hard-failure`, `shadow-pipeline-faults` |
+| `tutor.v1.legacy_guard_withheld` | stop reader | `delivered-v1-hard-failure` |
+| `ranking.sustained_alarm` | canary chart and stop reader | `sustained-cusum-alarm` |
+| `v3.x5_event` | canary chart | `x5-event` |
+| `ranking.alarm` | canary chart | none — `x5-event` through `v3.x5_event` in the same transaction |
+| `tutor.ledger.appended` | canary chart | none — normal receipt for an append |
+| `retrieval.decision` | operator | none — `config-override` identifies the protective switch at startup |
+
+The table lists selection by name only. The `chain-integrity` wildcard `event_type:*` with `recorded=false` also selects every unrecorded security event, including `config.override`. The `shadow-pipeline-faults` policy reads `tutor.v1.run` through the `v1-latency` metric. The ranking scan commits its alarm with an X5 event. The offline canary chart uses the candidate's own stream, separate from the model and model-cluster streams.
+
+### Offline verdicts
+
+Only the first two rows feed the `canary-rollback` operator check. Read the full report for the release under assessment. Exit 2 indicates incorrect arguments or a refused harness database. Other uses of exit 2 are shown in the table. Exit 5 indicates an input or output failure for tools that use it.
+
+| Verdict | Tool and exit code | Procedure |
+|---|---|---|
+| Rollback decision | `rollout_plan.py --decide` returns 3 for a safe plan or no traffic to move, 4 for no safe target, 1 for hold, 0 for promote and 5 for a read or write failure. | [Canary rollback](runbooks/canary-rollback.md) |
+| Failed smoke | `post_release_smoke.py --judge` returns 3 for failure, 1 for unusable evidence, 0 for success and 5 for a read or write failure. | [Canary rollback](runbooks/canary-rollback.md) |
+| Canary check | `rollout_guard.py --check-canary-window` returns exit 1 for both hold and rollback, 0 for pass. Read `decision`, then run `--decide`. | [Decide the current stage](deployment.md#decide-the-current-stage-offline) |
+| Refused admission | `rollout_plan.py --admit` returns 1 for refusal, 0 for admission and 5 for a read or write failure. | [Admission](deployment.md#admission-to-the-next-stage-w12-05) |
+| Stage record check | `rollout_stage.py --check` returns 1 for problems and 0 for consistent records. | [Verify committed history](deployment.md#verify-the-committed-history-offline) |
+| Freeze | `rollout_stage.py --check-freeze` for canary returns 1 for a freeze or unknown history and 0 for clear. | [Freeze after two rollbacks](deployment.md#freeze-after-two-rollbacks) |
+| Re-commissioning check | `recommission_check.py --report` returns 1 for problems, 0 for a complete report and 5 for a read or write failure. | [Re-commissioning](deployment.md#re-commissioning-check-w12-10-w12-11) |
+| X6 audit | `x6_quarterly_audit.py` returns 0 for covered, 1 for any other audit state and 2 for usage or unreadable data. | [Quarterly X6 audit](deployment.md#quarterly-x6-audit-w12-12-ac-12-5) |
+| Corpus refresh | `corpus_refresh.py` returns 0 for success, 1 for refusal or sample drift and 2 for usage or unreadable data. | [Corpus refresh](deployment.md#corpus-refresh-and-stored-citations-w12-13-pd-263) |
+| Stored citations | `check_citations_resolvable.py` returns 0 for a clean check, 1 for problems and 2 for usage or unreadable data. | [Stored citations](deployment.md#corpus-refresh-and-stored-citations-w12-13-pd-263) |
+| Fault drill | `rollout_drill.py --check` returns 0 for a match, 1 for sample drift, 3 for a failed drill and 5 for a read or write failure. | [Fault drills in CI](deployment.md#fault-drills-in-ci-w12-17) |
+
+These verdicts appear only where the tools run. The alert definitions cannot distinguish a candidate from the incumbent. A quiet alert gives no assurance about the candidate. Compare revisions with `slo_report.py --canary REV --incumbent REV`. These rollout checks are defined, not created in the cloud. No platform policy handles the external results.
