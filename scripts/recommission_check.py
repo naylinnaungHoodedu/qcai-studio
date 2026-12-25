@@ -189,6 +189,8 @@ def _input(path, package):
     if path is None or not package:
         return None
     try:
+        if ladder.research_path(path):
+            raise _PathRefused
         for raw in (path, path.resolve()):
             text = str(raw).replace("\\", "/").lower()
             if (".." in text.split("/") or ladder.is_secret_like_name(text, package.boundary)

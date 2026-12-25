@@ -243,6 +243,16 @@ def _admission_arguments(argv, now):
     return args, scope
 
 
+def research_path(path: Path) -> bool:
+    """Recommission evidence may be private outside this checkout. Check both names of a link."""
+    for name in (path.absolute(), path.resolve()):
+        if name.is_relative_to(ROOT):
+            relative = name.relative_to(ROOT).as_posix().replace("\\", "/").lower()
+            if (relative + "/").startswith(("evaluation/", "lqs/", "docs/evaluation/phase10/", "corpus/private/")):
+                return True
+    return False
+
+
 def _public_path(path, package):
     """A path supplied to an admission plan must stay on the public plane, including after resolution."""
     if package is None:

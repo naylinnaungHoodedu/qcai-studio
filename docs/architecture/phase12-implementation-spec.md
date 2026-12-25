@@ -38,7 +38,7 @@ Phase 12 owns the offline rollout mechanisms. Two services have independent rele
 | 22 | Main-track stop event and counters | Consume DI-319's event and DI-318's counters when available. Keep a handover for a missing trigger. |
 | 23 | Identifiers and architecture decisions | Reserve PD-250–299, DI-400–499 and ADR-014 for this track. |
 | 24 | Dependency files | Main-track or owner controlled. A dependency-changing merge requires the prescribed environment refresh. |
-| 25 | Image inputs and infrastructure definitions | Read for boundary checks. Changes belong to the infrastructure and Phase 11 tracks. |
+| 25 | Image inputs and infrastructure definitions | Read for boundary checks. P2-12-D-63 permits only the three root context exclusions and comment in `.dockerignore` for W12-16. All other changes belong to the infrastructure and Phase 11 tracks. |
 | 26 | Phase 12 files | Own the specification, rollout service modules, settings module, plan-only tools, tests and synthetic evaluation records. Operational evidence uses the established review and release channels. P2-12-D-58 additionally authorizes incomplete native measurements in `scripts/slo_report.py`, the HTTP status path in `scripts/rollout_guard.py` and the matching counter check in `triggers.py`. |
 | 27 | Branch agent instructions | Appendix B is the sole branch-rules change. Escalate a later concurrent edit before resolving it. |
 | 28 | Phase 10 repository-wide test infrastructure | Keep the existing conftest, ignore rules, source tests and research-plane boundaries. |
@@ -160,6 +160,8 @@ The four rows we can repeat in this repository use main CI and the candidate che
 - The golden run approves all public items in a separate fixture manifest. Its corpus version can differ from the served corpus. A licence-only edit can leave the served version unchanged. Detection depends on the operator supplying the actual incumbent manifest because readiness omits its hash.
 - A ranking pass names an adapter and version, with no package, model ID or skipped count. The reader subtracts generated queries from the package item count. An earlier pass under the same version can count across package releases. Reusing a version for a different model can make the log ambiguous. The release rule is that a new `model_id` needs a version text that this adapter never had. A removed generator can remain capped in replay forever and is excluded from the live count.
 - Activating `MODEL_GATEWAY` or semantic retrieval without changing the measured inputs is outside PD-262. Either switch requires a separate owner-approved release. The golden counts and record hash, ranking-log observations and refresh-record hash depend on operator files. A digest alone cannot establish their provenance.
+
+**Research inputs (W12-16).** No digest-bound scan report is required before the shadow stage. PD-252 requires the report only above shadow. At shadow, the two context checks and CI's scan of its own image cover paths. CI does not scan the pushed image or run the licensed passage check. A clean path check cannot establish passage clearance for a digest (R-26, DI-429, DI-403).
 
 ## 2. Architecture
 
@@ -357,6 +359,7 @@ A rollback decision is available even with `ROLLOUT_CONTROLLER` off. It never ch
 | W12-06 | Under §0.1 rows 13, 15, 17 and 18, the standalone writer, pure records module and offline check extend the deployment history. The inherited edits follow P2-12-D-44 and both trace tables. |
 | W12-07 | Under §0.1 rows 18, 26 and 30, `scripts/rollout_guard.py` checks metrics, the combined canary window and CUSUM. `triggers.py`, `canary_cusum.py`, `stop_events.py` and `rollback_freeze.py` evaluate supplied evidence. The P1 modules `results.py` and `decision.py` validate outside evidence, decide and test a prospective record in memory. Only `scripts/rollout_plan.py` formats the proposed traffic command. No script moves traffic. |
 | W12-10, W12-11 | The pure `services/rollout/recommission_gate.py` derives the required evidence. The admission and results modules check it. The offline `scripts/recommission_check.py` and `scripts/rollout_plan.py` share the pair measurement and governed manifest captures. No process, database, provider or traffic action is needed for the check. |
+| W12-16 | The research boundary tests check both builds, rollout sources and offline runs. The root `.dockerignore` excludes three research trees. `rollout_plan.research_path` protects recommission evidence before `recommission_check._input` reads it. |
 | Verification and docs | Phase 12 tests and `rollout_fakes.py`, the declaration helper updates under row 15, the linked evaluation reports under row 17, the appended runbook and strategy sections under rows 7, 14 and 18, and the two inherited guard corrections under row 32. |
 
 ## 8. Database
@@ -567,6 +570,12 @@ P2-12-D-61 closes the offline mechanism for W12-10 and W12-11. Run `scripts/reco
 
 The `qcai-recommission` envelope stays at format version 1 and expires after 24 hours. A step that is unnecessary uses the `no_change` gap. Missing required evidence uses `missing`, including an unavailable golden run, cap count or all five pass fields together. Unneeded evidence fails. A wrong identity, model list or reproducible step hash gives `other_candidate`. Failed or skipped queries, wrong counts, incomplete citation resolution and positive caps fail. Zero citations and missing coverage yield `no_verdict`. The independent DI-409 check reads both cardinalities from the candidate package.
 
+### Research boundary (W12-16)
+
+`test_plan_h_no_rollout_tool_or_image_references_the_research_harness` checks the two build steps, pins the exact commit check and binds the API Dockerfile to the root and the frontend Dockerfile to `apps/frontend`. The pin needs review if the command changes. The test expands each local COPY against tracked names and synthetic probes, including parent directory matches, before applying ignore rules. It checks every stage, requires the reviewed base repositories and accepts copies only from earlier stages or checked local inputs. The root ignore file independently removes `evaluation/`, `lqs/` and `docs/evaluation/phase10/`. Public golden fixtures remain available. Contents of base images, scripts started by RUN and `docker-compose.yml` require separate review or an applicable image scan.
+
+The tools are checked through their repository imports. The test examines literals and path chains in scripts and rollout modules and probes offline commands in fresh processes. It rejects research opens, child processes and external connections. It does not execute `deploy_by_digest.py`, `rollback_by_digest.py` or `deployment_record.py`. Dynamically built names in those tools and on unexercised paths remain outside that proof. The evidence reader rejects both supplied and resolved names inside the three research trees or `corpus/private/`. A private folder outside the checkout can still hold operator evidence under the existing filename and path rules.
+
 ## 13. Tests
 
 ### 13.1 Acceptance and plan-item map
@@ -586,7 +595,7 @@ The rows below are obligations for the implementation. The mutation column descr
 | J-smoke | Public post-release smoke | Exercise the public out-of-scope abstentions and provenance of every prompt; check the three D-29 conditions independently. | Accepting a missing cap check or treating generated Claude text as verified must fail. | DI-412 |
 | J-drills | Injected failures | Exercise provider outage, retrieval failure, V2-panel loss, ledger write failure and an SLI breach in process with tutor mode off. | An unverified delivery or a drill record lacking its observed outcome must fail. | DI-405 |
 | G | Expand-only migration window | Exercise the previous application's database contract on both dialects and reject contracting changes. | A narrowing or destructive migration admitted to a canary must fail. | DI-415 |
-| H | Product opt-in and fixture boundaries | Use synthetic cohort membership, verify research consent stays separate and reject non-public probes and missing per-image scan evidence. | Admitting held enrolment or an unapproved fixture must fail. | DI-407, DI-403 |
+| H | Product opt-in and fixture boundaries | Use synthetic cohorts separate from research consent. Check both image contexts, tool imports and opens, public manifests and digest-bound scan evidence above shadow. | Fail on held enrolment, research inputs, a broader context, a missing ignore rule or an early evidence read. | DI-407, DI-403, DI-429 |
 | I | Comparative SLIs | Read the Phase 11 catalogue and compare the same SLI in the same time window across both named revisions. | Treating absent observations as a pass must fail. | DI-414 |
 | L | Two-rollback freeze | Freeze new canaries after two consecutive rollbacks on the same service until a dated clearing record. | A counter that crosses services, or a freeze that blocks a rollback, must fail. | DI-402 |
 | D5 | Section 15 re-commissioning | Derive all 19 IDs from the plan quotation. Check both HR-3 forms, CI commands and eight named tests for F-1, F-2, V-1 and V-3. | Drop a row, rename a test or accept a changed step hash and the check fails. | DI-409, DI-428 |
@@ -653,6 +662,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 `apps/api/tests/test_phase12_recommission_gate.py` compares measured releases and manifest hashes, distinguishes generators from verifiers, exercises exact step hashes and enforces the shipped golden-set threshold above shadow.
 
 `apps/api/tests/test_phase12_recommission_check.py` checks both offline commands, fresh golden outcomes, ranking-chain replay and Section 15 coverage. Compares 5,000 reports with admission and verifies X5 and rollback independence.
+
+`apps/api/tests/test_phase12_research_boundary.py` checks both Dockerfiles and Cloud Build contexts, the independent ignore rules, the tool import graph, path literals and isolated process observations with planted violations.
 
 ### 13.3 Changes to existing tests
 
@@ -764,6 +775,8 @@ For 12-5 on 2026-12-24, 22 in-memory mutations failed the intended R1–R20 chec
 
 On 2026-12-25 the review controls detected 47 of 47 in-memory substitutions. These included attributing an earlier model's pass to a different generator, hiding a static name clash, swapping or duplicating the captured manifests, bypassing the withdrawal list, accepting an inconsistent golden result, dropping each path check for each evidence option, binding the wrong environment and accepting excess citations or generated counts. The controls also exercised the panel cutoff, missing gateway mode, plan instructions and operator wording.
 
+W12-16 controls cover a changed build context, extra commands, earlier stages, external copies, wildcard and continued sources, ambiguous syntax, missing ignore patterns, imports, repeated exceptions, and computed file names. The manifest test stops on entry to the reader and checks each exact refusal. All three recommission inputs have pre-open checks and a resolved alias case. The public golden record and external private directory remain accepted.
+
 ## 14. CI changes
 
 Slice 12-1 changes no workflow step. The API and evaluation jobs discover its tests through the existing paths. Planned changes are the superseded-version readability check directly after the last predecessor step and report validators after the Python SBOM check, before upload. Every added command must use the existing job, action pins and permitted one-line run syntax. For the smoke set, the audit sample and the refresh sample pytest runs the validators (`--check`). Slice 12-4 adds no CI step.
@@ -833,6 +846,7 @@ These are design requirements. Evidence of their implementation and of operator 
 | DI-426 | The frontend canary has an offline mechanism since PD-268. No real one has run. It does not see a failure that shows only as 4xx, for example a script file that is missing between two builds, or 429. A short API fault that hits only the candidate can send it back. Blocked by: a real website canary, with an approved probe of `/ready` on both tagged addresses, the verified exit (DI-400) and an accepted scanner (OD-3). | Phase 12 / PfO | Open |
 | DI-427 | Closed 2026-12-24 after the main-track Claude producer merged at `e5fa0412` (#99). The reader counts the `claude_` reason codes under V1.1 and V1.2 in `tutor.v1.legacy_guard_withheld` as `delivered_v1_hard_failure`. | Main track | Closed |
 | DI-428 | Extend golden coverage to p1-floor. Its current neg-strip-01 case is unrealizable. A change requiring a golden run at that gate stays blocked until coverage exists or an independently approved switch to bm25f-v1 is released. Blocked by: a reviewed p1-floor fixture set, gate-specific run and corresponding package pin under P2-12-D-61. | Main track / PI | Open |
+| DI-429 | No scanner produces `image_scan.licensed_text` for a real candidate digest. The boundary report lacks the digest and its passage counts omit some unreadable or skipped inputs. OD-3 remains open. Blocked by: the private fingerprint file (D-14) and a main-track change to `scan_boundary.py` (11-D) to account for every input and bind the evidence to the image. | Main track / PfO | Open |
 
 ## 17. Verification, work order and exit
 
