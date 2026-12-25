@@ -420,6 +420,7 @@
       "builder, dashboard, and project workspaces label authored text fields": "2b02c2aaa31abcda0f4e5b1a1dc8895eb0fadac4d7e5c59993c1a8a4f5d098b4"
     },
     "apps/frontend/tests/audit-tooling.integration.test.ts": {
+      "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": null
     },
     "apps/frontend/tests/citation-cards.integration.test.ts": {

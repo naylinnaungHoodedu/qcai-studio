@@ -6,7 +6,8 @@
 // the chat with Escape and with the close button and records whether focus returns to the launcher. On the phone chat
 // state (plan C8) the panel is modal: the walk records that the page behind it is inert and that Tab stays inside it,
 // then after each of Escape, the close button, a client-side navigation and a resize to 1280 px counts the elements
-// left inert. One JSON record, written inside --out only.
+// left inert. After Escape and the close button, focus must also be on the launcher again. One JSON record, written
+// inside --out only.
 //
 // Usage: node ./scripts/run-keyboard-walk.mjs --base-url http://localhost:3000 --api-url http://127.0.0.1:8000
 //          --out <dir> --commit <ci-sha | sha> [--env ci|local] [--report-only]
@@ -165,9 +166,9 @@ async function checkModalPanel(page, lessonPath) {
   const step = async (name, action) => {
     try {
       await action();
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const returned = await launcherFocused(page);
       const after = await modalState(page);
-      result.steps.push({ step: name, open: after.open, modal: after.modal, inertLeft: after.inertLeft });
+      result.steps.push({ step: name, open: after.open, modal: after.modal, inertLeft: after.inertLeft, returned });
     } catch (error) {
       result.steps.push({ step: name, problem: error instanceof Error ? error.message.split("\n")[0] : String(error) });
     }
