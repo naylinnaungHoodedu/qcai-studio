@@ -17,7 +17,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.pool import StaticPool
 
 from app.core import authorization as authz, db
@@ -162,6 +162,8 @@ def test_ac_12_1_every_shadow_mode_and_stage_combination_delivers_no_shadow_outp
 
 def test_plan_j_shadow_stage_records_exist_and_no_learner_body_changes(isolated, caplog):
     _sweep(PROD, caplog, only_all=True)
+    # Reuse the private database only after the full readiness scan and all journey comparisons.
+    _capture_controls()
 
 
 @pytest.mark.parametrize("route", fake.CHAT_ROUTES)
@@ -255,10 +257,35 @@ def _client():
     return TestClient(app, base_url="https://testserver", client=("2001:db8::" + uuid4().hex[:4] + ":" + uuid4().hex[:4], 50000))
 
 
-def _shadow_rows():
+def _shadow_position():
+    record = ResponseLedgerRecord
     with db.SessionLocal() as session:
-        rows = select(ResponseLedgerRecord).where(ResponseLedgerRecord.delivery == "shadow").order_by(ResponseLedgerRecord.seq)
-        return list(session.scalars(rows))
+        last, count = session.execute(
+            select(func.max(record.seq), func.count()).where(record.delivery == "shadow")
+        ).one()
+        return last or 0, count
+
+
+def _shadow_rows(*, after=None, previous=0):
+    # Only the readiness comparison needs the entire history. Never filter a journey by its expected turns.
+    record = ResponseLedgerRecord
+    query = select(record).where(record.delivery == "shadow")
+    if after is not None:
+        query = query.where(record.seq > after)
+    with db.SessionLocal() as session:
+        rows = list(session.scalars(query.order_by(record.seq)))
+        if after is not None:
+            total = session.scalar(select(func.count()).select_from(record).where(record.delivery == "shadow"))
+            assert total == previous + len(rows), "shadow count"
+        return rows
+
+
+def _hidden_id(turn):
+    record = ResponseLedgerRecord
+    with db.SessionLocal() as session:
+        return session.scalar(select(record.response_id).where(
+            record.delivery == "shadow", record.shadowed_response_id == turn
+        ).order_by(record.seq).limit(1))
 
 
 def _scan(settings):
@@ -349,7 +376,7 @@ class Journey:
         self.visit(user, "operation", json=phase8.batch(ident, 1, "fixture", version))
         for step, body in (("own", answer), ("own-abstain", abstention)):
             self.visit(user, step, path_args={"response_id": body["turn_id"]})
-        hidden = next((r.response_id for r in _shadow_rows() if r.shadowed_response_id == answer["turn_id"]), None)
+        hidden = _hidden_id(answer["turn_id"])
         assert bool(hidden) == (settings.two_pass_tutor == "shadow")
         self.visit(user, "hidden", path_args={"response_id": hidden or "shadow-" + str(uuid4())})
         self.visit(user, "export")
@@ -506,7 +533,7 @@ def _equal(left, right):
 @contextmanager
 def _capture(run):
     real = TwoPassPipeline.run
-    before = len(_shadow_rows())
+    last, previous = _shadow_position()
 
     def observe(self, *args, **kwargs):
         result = real(self, *args, **kwargs)
@@ -517,8 +544,12 @@ def _capture(run):
         change.setattr(TwoPassPipeline, "run", observe)
         yield
     assert LEGACY_APPENDS.drain(10)
-    run.rows = _shadow_rows()[before:]
+    run.rows = _shadow_rows(after=last, previous=previous)
     _raw_check(run.replies.values(), run.rows, run.results)
+
+
+def _check_links(rows, turns, copies):
+    assert Counter(row.shadowed_response_id for row in rows) == Counter(turns * copies), "shadow turn links"
 
 
 def _evidence(run, flags, events, previous):
@@ -528,12 +559,12 @@ def _evidence(run, flags, events, previous):
              if run.replies[k].status_code == 200]
     assert len(set(turns)) == len(turns) == (6 if run.profile == DEV else 5)
     copies = 2 if flags.get("ranking_shadow_generation") else 1
-    expected = Counter(turns * copies) if flags["two_pass_tutor"] == "shadow" else Counter()
-    assert Counter(row.shadowed_response_id for row in run.rows) == expected
+    active = flags["two_pass_tutor"] == "shadow"
+    _check_links(run.rows, turns, copies if active else 0)
     assert Counter(row.response_id for row in run.rows) == Counter(r.response_id for r in run.results)
     assert SHADOW_GENERATION["failed"] == previous["failed"]
     assert SHADOW_GENERATION["runs"] - previous["runs"] == (len(turns) if copies == 2 else 0)
-    if not expected:
+    if not active:
         return
     if flags["learner_planner"] == "shadow":
         assert "learner.planner.shadow" in events
@@ -820,6 +851,11 @@ def _ignored_mode_controls(run, flags, events, previous):
             _evidence(observation, flags, history, previous)
 
     refused(replace(run, rows=[], results=[]))
+    # Keep the row count, response IDs, verification results and entries intact.
+    for turn in ("turn-" + str(uuid4()), run.rows[1].shadowed_response_id):
+        changed = SimpleNamespace(entry=run.rows[0].entry, response_id=run.rows[0].response_id,
+                                  shadowed_response_id=turn)
+        refused(replace(run, rows=[changed, *run.rows[1:]]))
     refused(run, [e for e in events if e != "learner.planner.shadow"])
     queue, ranking = run.scan
     refused(replace(run, scan=(replace(queue, items_created=0), ranking)))
@@ -839,6 +875,51 @@ def _ignored_mode_controls(run, flags, events, previous):
         rows[index] = SimpleNamespace(entry=json.dumps(entry), shadowed_response_id=row.shadowed_response_id,
                                       response_id=row.response_id)
         refused(replace(run, rows=rows))
+
+
+def _capture_controls():
+    """Append real rows with wrong and duplicate links. Only the hidden-ID lookup may filter by turn."""
+    from httpx import Response
+
+    def append(turn):
+        entry = phase3.make_entry(delivery="shadow", shadowed_response_id=turn)
+        phase3.append_ledger_entry(entry, session_factory=db.SessionLocal, budget_ms=5000)
+        return entry.response_id
+
+    first, second, other = ("turn-" + str(uuid4()) for _ in range(3))
+    _, earlier = _shadow_position()
+    old = append(other)
+    loaded = []
+
+    def track(row, context):
+        loaded.append(row.response_id)
+
+    def capture(turns):
+        run = Journey(DEV, {"answer": Response(200, json={"turn_id": first})})
+        loaded.clear()
+        with _capture(run):
+            ids = [append(turn) for turn in turns]
+        assert [row.response_id for row in run.rows] == ids
+        assert loaded == ids  # No earlier shadow payload was loaded, even to count it.
+        return run.rows
+
+    event.listen(ResponseLedgerRecord, "load", track)
+    try:
+        pair = capture([first, second])
+        _check_links(pair, [first, second], 1)
+        assert _hidden_id(first) == pair[0].response_id and _hidden_id(other) == old
+        assert loaded == [row.response_id for row in pair]
+        for wrong in ([first, other], [first, first]):
+            rows = capture(wrong)
+            with pytest.raises(AssertionError, match="shadow turn"):
+                _check_links(rows, [first, second], 1)
+    finally:
+        event.remove(ResponseLedgerRecord, "load", track)
+
+    assert _hidden_id(first) == pair[0].response_id
+    assert len(_shadow_rows()) == earlier + 7
+    with pytest.raises(AssertionError, match="shadow count"):
+        _shadow_rows(after=pair[-1].seq, previous=earlier + 2)  # Omits the seed.
 
 
 def test_identical_errors_leaks_and_one_sided_response_changes_are_detected():
