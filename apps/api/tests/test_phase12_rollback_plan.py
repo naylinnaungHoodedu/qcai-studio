@@ -862,6 +862,17 @@ def test_operational_stop_beats_a_held_cohort_and_uses_no_historical_opt_in(monk
                                            "disposition": "held", "reason": "cohort disabled"}
 
 
+def _site_api_record(packet, scope, after, **entry):
+    """Add an API record at a distance from the end of the website's smoke."""
+    import test_phase12_rollback_decision as d
+
+    when = d.datetime.fromisoformat(packet["smoke"]["finished_utc"]) + after
+    release = {"recorded_utc": d.utc(when), "record_version": 3, "kind": "deployment",
+               "services": [{"service": d.API, "traffic": [{"percent": 100}], **entry}]}
+    packet["record_files"][when.strftime("%Y-%m-%dT%H%M%SZ_123456_0000.json")] = json.dumps(release)
+    scope["records_tree"] = _pin(packet["record_files"])
+
+
 @pytest.mark.parametrize("split", [True, False])
 def test_a_failed_site_smoke_must_be_against_the_current_single_api_release(tmp_path, monkeypatch, capsys, split):
     import test_phase12_rollback_decision as d
@@ -877,10 +888,8 @@ def test_a_failed_site_smoke_must_be_against_the_current_single_api_release(tmp_
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 3 and result["decision"] == "rollback" and "smoke_failed" in result["causes"]
     traffic = [{"percent": 10}, {"percent": 90}] if split else [{"percent": 100}]
-    latest = {"recorded_utc": "2027-01-11T11:00:00Z", "record_version": 3, "kind": "deployment",
-              "services": [{"service": d.API, "traffic": traffic, "ready": {"commit": "8"*40}}]}
-    packet["record_files"]["2027-01-11T110000Z_123456_0000.json"] = json.dumps(latest)
-    scope["records_tree"] = _pin(packet["record_files"])
+    # One second after the smoke, so the API moved after it.
+    _site_api_record(packet, scope, d.timedelta(seconds=1), traffic=traffic, ready={"commit": "8"*40})
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 1 and result["decision"] == "hold" and "smoke_failed" not in result["causes"]
     assert "refused: smoke: other_candidate: api_commit" in result["problems"]
@@ -945,6 +954,37 @@ def test_a_failed_site_smoke_survives_an_unknown_api_release(tmp_path, monkeypat
     packet["smoke"]["out_of_scope"]["cited"] = 1
     code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
     assert code == 3 and result["cause"] == "smoke_failed" and len(result["plan"]) == 1
+
+
+@pytest.mark.parametrize("split", [True, False])
+@pytest.mark.parametrize("before", [0, 1, 300, 7200])  # The same second, during the smoke and before it.
+def test_an_api_record_not_later_than_the_site_smoke_does_not_disprove_its_failure(
+        tmp_path, monkeypatch, capsys, before, split):
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _split_case(tmp_path, d.WEB)
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert not any("refused: smoke" in problem for problem in result["problems"])
+    traffic = [{"percent": 10}, {"percent": 90}] if split else [{"percent": 100}]
+    _site_api_record(packet, scope, -d.timedelta(seconds=before), traffic=traffic, ready={"commit": "8"*40})
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "refused: smoke: missing: api_commit" in result["problems"]
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["cause"] == "smoke_failed" and len(result["plan"]) == 1
+
+
+def test_an_api_record_of_another_environment_does_not_disprove_a_failed_site_smoke(tmp_path, monkeypatch, capsys):
+    import test_phase12_rollback_decision as d
+
+    packet, scope, manifest = _split_case(tmp_path, d.WEB)
+    packet["smoke"]["out_of_scope"]["cited"] = 1
+    _site_api_record(packet, scope, d.timedelta(seconds=1), health={"commit": "8"*40, "environment": "production"})
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 3 and result["cause"] == "smoke_failed" and len(result["plan"]) == 1
+    _site_api_record(packet, scope, d.timedelta(seconds=1), health={"commit": "8"*40, "environment": "development"})
+    code, result = _call_plan(monkeypatch, capsys, packet, scope, manifest)
+    assert code == 1 and "refused: smoke: other_candidate: api_commit" in result["problems"] and not result["plan"]
 
 
 def test_a_failed_shadow_smoke_survives_an_unknown_package(tmp_path, monkeypatch, capsys):

@@ -311,10 +311,12 @@ API_SPLIT = {"not_measured": "api_split"}
 @_report("smoke", "service environment stage candidate api_commit config_package_sha256 question_set_sha256 "
          "tutor_mode tutor_scope started_utc finished_utc out_of_scope in_scope")
 def read_smoke(result, data, *, now, service, environment, stage, candidate, api_commit, package_sha,
-               question_set, tutor_mode, opened, since, export_end):
+               question_set, tutor_mode, opened, since, export_end, api_recorded=None):
     """The operator's inputs always bind the candidate. What is read about it later can be unknown (None).
 
     An unknown value blocks a pass but does not disprove a failure. A value that is known to differ refuses both.
+    For the website, an API record that differs shows a move only if it is later than the smoke. Otherwise it can
+    be out of date, so the present API release is unknown.
     """
     if question_set is None:
         result.mark("missing", "question_set")
@@ -354,7 +356,11 @@ def read_smoke(result, data, *, now, service, environment, stage, candidate, api
         _need(data["config_package_sha256"] == {"not_measured": "not_reported_by_service"}, "config_package_sha256")
     if not split:
         _text(data["api_commit"], COMMIT, "api_commit")
-        observed("api_commit", candidate[1] if service == "qcai-api" else api_commit)
+        if service == "qcai-api":
+            api_commit = candidate[1]
+        elif data["api_commit"] != api_commit and (api_recorded is None or api_recorded <= end):
+            api_commit = None
+        observed("api_commit", api_commit)
 
     bad_out = out["cited"] or out["abstained"] + out["no_reply"] != out["asked"]
     bad_in = inside["verified"] + inside["abstained"] + inside["generated"] + inside["no_reply"] != inside["asked"]
