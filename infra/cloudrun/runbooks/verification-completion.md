@@ -18,6 +18,7 @@ SEV-1. Any miss is an incident: it pages (`sev1-page`).
 ## Mitigate
 
 - Fix the panel's cause; if unverified content reached a learner, it is SEV-1 by plan 13.8; roll back ([deployment.md](../deployment.md), Phase 5 runbook).
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

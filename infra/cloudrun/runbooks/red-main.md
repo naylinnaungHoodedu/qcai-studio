@@ -19,6 +19,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 - Revert the commit that turned main red, or merge a fix with the test that caught it. Never weaken a test to turn main green.
 - A release waits for a green run on its exact commit ([deployment.md](../deployment.md), build one commit).
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

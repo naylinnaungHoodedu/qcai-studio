@@ -19,6 +19,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 
 - A new revision: roll the API back by revision name ([deployment.md](../deployment.md), Rollback).
 - A dependency (database, provider): see `database-connectivity` and `gateway-stop`.
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 

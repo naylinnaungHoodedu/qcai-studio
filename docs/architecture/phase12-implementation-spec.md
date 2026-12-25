@@ -709,6 +709,8 @@ The following inherited tests establish prerequisites. Each Phase 12 observation
 
 `apps/api/tests/test_phase12_rollout_drill.py` runs five failures with guarded SQLite children, checks exact containment, independent persistence evidence and SLI decisions, and rejects edited or misleading drill records.
 
+`apps/api/tests/test_phase12_alerts.py` checks the rollback operator alert, its two external conditions, the seven causes, three holds, exit codes and links from the stop and SLO runbooks.
+
 ### 13.3 Changes to existing tests
 
 | Test module | Declaration | Reason |

@@ -32,6 +32,7 @@ There is one runbook per alert policy, at `infra/cloudrun/runbooks/<alert-id>.md
 - Package v9's SLO rows (PD-79, PD-80, PD-85, with the PD-35 and PD-37 reuses). The page burn policy (SEV-1) pages, the ticket burn policy (SEV-3) opens a ticket, and an SLO breach (SEV-2) goes to the daily digest.
 - The spend cap (AC-11-8): the alert `gateway-spend-cap` on `gateway.budget_exhausted`, which is logged once per registry and window across instances, and on the 80% event `gateway.budget_alert`.
 - Routing for one maintainer: only SEV-1 pages (stop-the-line, outage, fast burn), SEV-2 goes to one daily digest issue, and SEV-3 is a ticket (plan L1792 residual).
+- Phase 12 adds the `canary-rollback` operator check with two external sources and no platform policy.
 
 ## Not covered here
 

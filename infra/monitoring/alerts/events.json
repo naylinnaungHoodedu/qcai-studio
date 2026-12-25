@@ -391,6 +391,26 @@
           "filter": "jsonPayload.event=\"asset_store.hash_mismatch\""
         }
       ]
+    },
+    {
+      "id": "canary-rollback",
+      "title": "Canary rollback operator check",
+      "origin": "PD-256, infra/cloudrun/observability.md, Phase 12 SLIs: rollout",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/canary-rollback.md",
+      "conditions": [
+        {
+          "kind": "external",
+          "source": "The offline decision requests rollback with exit 3 (safe plan or nothing to move) or exit 4 (no safe target).",
+          "query": "python scripts/rollout_plan.py --decide STAGE"
+        },
+        {
+          "kind": "external",
+          "source": "The stage smoke failed with exit 3.",
+          "query": "python scripts/post_release_smoke.py --judge"
+        }
+      ]
     }
   ],
   "search_only": [

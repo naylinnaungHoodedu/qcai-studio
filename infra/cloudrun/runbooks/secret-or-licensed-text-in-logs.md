@@ -21,6 +21,7 @@ SEV-1. A stop-the-line trigger (plan L2380-2381; `infra/monitoring/stop-the-line
 
 - Ask the Platform Owner to restrict or purge the affected log entries at the hosting layer (a cloud write, D-05).
 - Fix the logging call (the field rule of `apps/api/tests/test_log_events.py`) or remove the text from the tree; roll a new revision ([deployment.md](../deployment.md)).
+- During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify
 
