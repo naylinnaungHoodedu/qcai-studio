@@ -708,7 +708,7 @@ def case(package, service=API, *, settings_only=False, split=True, incumbent_mod
 def load_context(packet, scope, package):
     from app.services.rollout import decision
 
-    by_major = lambda major: package if major == 11 else None
+    by_major = lambda major: package if major == int(package.package_version.split(".")[0]) else None
     return decision.context(packet, decision.Scope(**scope), package_for_major=by_major, default_package=package)
 
 
@@ -867,7 +867,7 @@ def assess(packet, args, package, *, index=INDEX, operator=False, manifest=("cor
     from scripts import rollout_guard
 
     return decision.decide(packet, decision.Scope(**args, operator_rollback=operator), reports=rollout_guard,
-                           package_for_major=load or (lambda major: package if major == 11 else None),
+                           package_for_major=load or (lambda major: package if major == int(package.package_version.split(".")[0]) else None),
                            default_package=package, question_set=QUESTIONS, index=index, manifest=manifest)
 
 

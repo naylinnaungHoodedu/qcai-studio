@@ -8,11 +8,19 @@ import pytest
 from app.services.rollout import results
 
 
+def _package():
+    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+
+    return load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
+
+
 NOW = datetime(2027, 1, 13, 11, tzinfo=UTC)
 SERVICE = "qcai-api"
 NEW = ("qcai-api-00110-abc", "1"*40, "sha256:"+"2"*64)
 OLD = ("qcai-api-00109-def", "3"*40, "sha256:"+"4"*64)
-VERSION = "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+SHIPPED = _package()
+VERSION = SHIPPED.sha256
+MAJOR = int(SHIPPED.package_version.split(".")[0])
 BINDING = (VERSION, "corpus-0123456789abcdef", "bm25f-v1", "abstention-p2-v1")
 SCANNERS = frozenset({("synthetic-test", "1")})
 MISSING = {"not_measured": "not_supplied"}
@@ -369,12 +377,6 @@ def test_each_counter_and_age_is_required_even_if_a_scan_is_incomplete():
     assert _read(data).state == "failed"
 
 
-def _package():
-    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
-
-    return load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
-
-
 def _pair(stage="canary", *, service=SERVICE, same=False):
     import json
     import test_phase12_rollback_decision as d
@@ -439,7 +441,7 @@ def _admit(data, scope, **changes):
     from scripts import rollout_guard
 
     pkg = _package()
-    arguments = dict(reports=rollout_guard, default_package=pkg, package_for_major=lambda n: pkg if n == 11 else None,
+    arguments = dict(reports=rollout_guard, default_package=pkg, package_for_major=lambda n: pkg if n == MAJOR else None,
                      question_set=d.QUESTIONS, index=d.INDEX, manifest=("corpus-"+"e"*16, False),
                      schema=_schema(), scanners=SCANNERS, utc_day=scope["now"].date(), files=_files())
     return admission.admit(data, decision.Scope(**scope), **(arguments | changes))

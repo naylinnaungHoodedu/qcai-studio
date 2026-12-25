@@ -334,7 +334,7 @@ def _release(package, stage, *, model=True):
     report["incumbent"].update(config_package_sha256=old.sha256)
     data["recommission"] = report
     files = _files(tuple(report["incumbent"].values()), tuple(report["candidate"].values()))
-    return data, scope, dict(package_for_major={11: package, 10: old}.get, files=files)
+    return data, scope, dict(package_for_major={evidence.MAJOR: package, 10: old}.get, files=files)
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -353,7 +353,7 @@ def test_incumbent_package_must_resolve_by_its_own_major_and_exact_pin(package, 
     old = options["package_for_major"](10)
 
     def lookup(n):
-        if n == 11:
+        if n == evidence.MAJOR:
             return package
         assert n == 10
         if fault == "unreadable":
@@ -511,7 +511,7 @@ def test_measure_pair_uses_the_registry_of_the_release_environment(package, regi
     candidate = in_production(package, "second" if region == "production" else "first")
     if region == "development":
         candidate = _member(candidate, member.adapter_id, model_version="second")
-    lookup = {10: old, 11: candidate}.get
+    lookup = {10: old, evidence.MAJOR: candidate}.get
     # Reuse a fully checked history, then vary only the registry selected by the scope.
     tagged = replace(decision.Scope(**scope), stage="shadow")
     ctx = decision.context(data, tagged, package_for_major=lookup, default_package=candidate)
