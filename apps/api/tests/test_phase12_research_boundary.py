@@ -452,7 +452,7 @@ def test_the_hook_stops_dynamic_names_before_any_read(tmp_path, expression):
 
 
 OFFLINE = ("post_release_smoke", "corpus_refresh", "x6_quarterly_audit", "rollout_plan", "recommission_check",
-           "check_schema_window", "rollout_stage", "rollout_guard", "check_citations_resolvable", "export_request_counts")
+           "rollout_drill", "check_schema_window", "rollout_stage", "rollout_guard", "check_citations_resolvable", "export_request_counts")
 
 
 def _example(tool):

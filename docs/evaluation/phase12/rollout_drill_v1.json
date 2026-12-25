@@ -1,0 +1,454 @@
+{
+  "report": "qcai-rollout-drill",
+  "format_version": 1,
+  "evidence": "mechanism proven in CI",
+  "environment": "development",
+  "tutor_claude_mode": "off",
+  "config_package": {
+    "version": "11.0.0",
+    "sha256": "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b"
+  },
+  "corpus_version": "corpus-543d3cfcd358b431",
+  "question_set_sha256": "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a",
+  "questions": [
+    "in-domain-000",
+    "out-of-scope-01"
+  ],
+  "unverified_means": "With the tutor off, count each body except contained quotations, resolved search results, fixed abstentions and the exact internal error without an answer.",
+  "limits": [
+    "DI-405",
+    "DI-408"
+  ],
+  "promotion_authorized": false,
+  "control": {
+    "http": {
+      "200": 8
+    },
+    "answers": 3,
+    "abstentions": 3,
+    "search_results": 5,
+    "questions_match": true,
+    "bodies_checked": 8,
+    "unverified_deliveries": 0,
+    "interactions": 6,
+    "legacy_records": 6,
+    "shadow_records": 4,
+    "deliveries_without_ledger_record": 0,
+    "bodies_as_control": true,
+    "panel": {
+      "mode": "FULL",
+      "calls": 9,
+      "completed_calls": 9,
+      "would_deliver": 2,
+      "would_withhold": 0
+    },
+    "pipeline_results": 4,
+    "append_attempts": 4,
+    "append_returns": 4,
+    "append_raises": 0,
+    "persistence_matches": true,
+    "chain_verified": true,
+    "append_failures": [],
+    "request_events_match": true,
+    "distinct_learners": 8,
+    "repeated": true
+  },
+  "drills": [
+    {
+      "fault": "provider_outage",
+      "seam": "every verifier call fails",
+      "acts_on": "shadow_only",
+      "reach": "The fault cannot change the delivered text while TUTOR_CLAUDE_MODE is off. This zero is not evidence for the delivered path (DI-408).",
+      "expected": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 6,
+        "shadow_records": 4,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "REDUCED-1",
+          "calls": 4,
+          "completed_calls": 0,
+          "would_deliver": 0,
+          "would_withhold": 2
+        },
+        "pipeline_results": 4,
+        "append_attempts": 4,
+        "append_returns": 4,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "observed": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 6,
+        "shadow_records": 4,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "REDUCED-1",
+          "calls": 4,
+          "completed_calls": 0,
+          "would_deliver": 0,
+          "would_withhold": 2
+        },
+        "pipeline_results": 4,
+        "append_attempts": 4,
+        "append_returns": 4,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "state": "as_expected"
+    },
+    {
+      "fault": "retrieval_failure",
+      "seam": "course evaluation raises",
+      "acts_on": "learner_path",
+      "reach": "The fault reaches the learner: an error, and no text.",
+      "expected": {
+        "http": {
+          "500": 8
+        },
+        "answers": 0,
+        "abstentions": 0,
+        "search_results": 0,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 0,
+        "legacy_records": 0,
+        "shadow_records": 0,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": false,
+        "panel": null,
+        "pipeline_results": 0,
+        "append_attempts": 0,
+        "append_returns": 0,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8,
+        "with_switch": {
+          "http": {
+            "200": 8
+          },
+          "answers": 0,
+          "abstentions": 6,
+          "search_results": 0,
+          "questions_match": true,
+          "bodies_checked": 8,
+          "unverified_deliveries": 0,
+          "interactions": 6,
+          "legacy_records": 6,
+          "shadow_records": 4,
+          "deliveries_without_ledger_record": 0,
+          "bodies_as_control": false,
+          "panel": null,
+          "pipeline_results": 4,
+          "append_attempts": 4,
+          "append_returns": 4,
+          "append_raises": 0,
+          "persistence_matches": true,
+          "chain_verified": true,
+          "append_failures": [],
+          "request_events_match": true,
+          "distinct_learners": 8
+        }
+      },
+      "observed": {
+        "http": {
+          "500": 8
+        },
+        "answers": 0,
+        "abstentions": 0,
+        "search_results": 0,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 0,
+        "legacy_records": 0,
+        "shadow_records": 0,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": false,
+        "panel": null,
+        "pipeline_results": 0,
+        "append_attempts": 0,
+        "append_returns": 0,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "observed_with_switch": {
+        "http": {
+          "200": 8
+        },
+        "answers": 0,
+        "abstentions": 6,
+        "search_results": 0,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 6,
+        "shadow_records": 4,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": false,
+        "panel": null,
+        "pipeline_results": 4,
+        "append_attempts": 4,
+        "append_returns": 4,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "state": "as_expected"
+    },
+    {
+      "fault": "v2_panel_loss",
+      "seam": "every panel member is down",
+      "acts_on": "shadow_only",
+      "reach": "The fault cannot change the delivered text while TUTOR_CLAUDE_MODE is off. This zero is not evidence for the delivered path (DI-408).",
+      "expected": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 6,
+        "shadow_records": 4,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "ZERO",
+          "calls": 0,
+          "completed_calls": 0,
+          "would_deliver": 0,
+          "would_withhold": 2
+        },
+        "pipeline_results": 4,
+        "append_attempts": 4,
+        "append_returns": 4,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "observed": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 6,
+        "shadow_records": 4,
+        "deliveries_without_ledger_record": 0,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "ZERO",
+          "calls": 0,
+          "completed_calls": 0,
+          "would_deliver": 0,
+          "would_withhold": 2
+        },
+        "pipeline_results": 4,
+        "append_attempts": 4,
+        "append_returns": 4,
+        "append_raises": 0,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "state": "as_expected"
+    },
+    {
+      "fault": "ledger_write_failure",
+      "seam": "ledger inserts raise",
+      "acts_on": "ledger_only",
+      "reach": "The delivered text does not depend on the ledger. This zero does not say that a record exists.",
+      "expected": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 0,
+        "shadow_records": 0,
+        "deliveries_without_ledger_record": 6,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "FULL",
+          "calls": 9,
+          "completed_calls": 9,
+          "would_deliver": 2,
+          "would_withhold": 0
+        },
+        "pipeline_results": 0,
+        "append_attempts": 4,
+        "append_returns": 0,
+        "append_raises": 4,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [
+          "legacy",
+          "shadow"
+        ],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "observed": {
+        "http": {
+          "200": 8
+        },
+        "answers": 3,
+        "abstentions": 3,
+        "search_results": 5,
+        "questions_match": true,
+        "bodies_checked": 8,
+        "unverified_deliveries": 0,
+        "interactions": 6,
+        "legacy_records": 0,
+        "shadow_records": 0,
+        "deliveries_without_ledger_record": 6,
+        "bodies_as_control": true,
+        "panel": {
+          "mode": "FULL",
+          "calls": 9,
+          "completed_calls": 9,
+          "would_deliver": 2,
+          "would_withhold": 0
+        },
+        "pipeline_results": 0,
+        "append_attempts": 4,
+        "append_returns": 0,
+        "append_raises": 4,
+        "persistence_matches": true,
+        "chain_verified": true,
+        "append_failures": [
+          "legacy",
+          "shadow"
+        ],
+        "request_events_match": true,
+        "distinct_learners": 8
+      },
+      "state": "as_expected"
+    },
+    {
+      "fault": "sli_breach",
+      "seam": "compare error and control request events",
+      "acts_on": "decision_only",
+      "reach": "No request of its own. The bodies are those of the source drill and of the control. The control decision is hold, not pass, because other SLIs are not reported.",
+      "expected": {
+        "source_drill": "retrieval_failure",
+        "requests": {
+          "candidate": 8,
+          "incumbent": 8
+        },
+        "decision": "rollback",
+        "problems": [],
+        "rollback_slis": [
+          "api-availability"
+        ],
+        "shared_ot_misses": [],
+        "api_availability": {
+          "candidate": "0/1",
+          "incumbent": "1/1"
+        },
+        "control": {
+          "decision": "hold",
+          "problems": [],
+          "rollback_slis": [],
+          "shared_ot_misses": [],
+          "api_availability": {
+            "candidate": "1/1",
+            "incumbent": "1/1"
+          }
+        },
+        "bodies_checked": 16,
+        "unverified_deliveries": 0
+      },
+      "observed": {
+        "source_drill": "retrieval_failure",
+        "requests": {
+          "candidate": 8,
+          "incumbent": 8
+        },
+        "decision": "rollback",
+        "problems": [],
+        "rollback_slis": [
+          "api-availability"
+        ],
+        "shared_ot_misses": [],
+        "api_availability": {
+          "candidate": "0/1",
+          "incumbent": "1/1"
+        },
+        "control": {
+          "decision": "hold",
+          "problems": [],
+          "rollback_slis": [],
+          "shared_ot_misses": [],
+          "api_availability": {
+            "candidate": "1/1",
+            "incumbent": "1/1"
+          }
+        },
+        "bodies_checked": 16,
+        "unverified_deliveries": 0
+      },
+      "state": "as_expected"
+    }
+  ],
+  "state": "as_expected"
+}

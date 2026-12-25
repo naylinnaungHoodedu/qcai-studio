@@ -1,0 +1,368 @@
+"""W12-17. Drive the offline command in a guarded child. Never inject faults into the pytest database."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import pytest
+
+from scripts import phase12_packet as packet
+from scripts.phase12_harness_db import in_memory_child_environment
+
+
+ROOT = Path(__file__).resolve().parents[3]
+TOOL = ROOT / "scripts/rollout_drill.py"
+SAMPLE = ROOT / "docs/evaluation/phase12/rollout_drill_v1.json"
+HOSTILE = dict(TUTOR_CLAUDE_MODE="grounded", RETRIEVAL_KILL_SWITCH="abstain_only", MODEL_GATEWAY="on")
+CHILD = """
+import runpy, sys
+from pathlib import Path
+script, tests = sys.argv[1:3]
+sys.path.insert(0, tests)
+import network_guard
+network_guard.install()
+sys.argv = [script, *sys.argv[3:]]
+try:
+    runpy.run_path(script, run_name="__main__")
+finally:
+    assert not network_guard.take_blocked()
+"""
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _duration(request):
+    start = time.perf_counter()
+    yield
+    reporter = request.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter:
+        reporter.write_line(f"Phase 12 drill tests elapsed {time.perf_counter() - start:.2f}s")
+
+
+def _process(tmp_path, *options, program=CHILD, hostile=False):
+    env = in_memory_child_environment(os.environ)
+    if hostile:
+        env.update(HOSTILE)
+    return subprocess.run([sys.executable, "-I", "-B", "-c", program, str(TOOL), str(Path(__file__).parent), *options],
+                          env=env, cwd=tmp_path, timeout=120, capture_output=True)
+
+
+@pytest.fixture(scope="module")
+def observed(tmp_path_factory):
+    run = _process(tmp_path_factory.mktemp("drill"), "--run")
+    assert run.returncode == 0
+    record = json.loads(run.stdout)
+    assert record["state"] == "as_expected" and record["promotion_authorized"] is False
+    assert record["tutor_claude_mode"] == "off"
+    assert record["control"]["http"] == {"200": 8}
+    assert record["control"]["answers"] == record["control"]["abstentions"] == 3
+    assert [row["fault"] for row in record["drills"]] == [
+        "provider_outage", "retrieval_failure", "v2_panel_loss", "ledger_write_failure", "sli_breach"]
+    assert all(row["state"] == "as_expected" for row in record["drills"])
+    return record
+
+
+def _case(record, i, reach):
+    row = record["drills"][i]
+    assert row["acts_on"] == reach
+    seen = row["observed"]
+    assert seen["bodies_checked"] == (16 if i == 4 else 8)
+    assert seen["unverified_deliveries"] == 0
+    return seen
+
+
+def test_plan_j_drill_provider_outage_keeps_containment_and_delivers_nothing_unverified(observed):
+    seen = _case(observed, 0, "shadow_only")
+    assert seen["bodies_as_control"] and seen["panel"]["mode"] == "REDUCED-1"
+    assert seen["panel"]["calls"] > 0 and seen["panel"]["would_withhold"] == 2
+    assert "DI-408" in observed["drills"][0]["reach"]
+
+
+def test_plan_j_drill_retrieval_failure_errors_then_the_switch_abstains(observed):
+    seen = _case(observed, 1, "learner_path")
+    assert seen["http"] == {"500": 8} and seen["answers"] == seen["abstentions"] == 0
+    assert seen["legacy_records"] == seen["shadow_records"] == seen["interactions"] == 0
+    safe = observed["drills"][1]["observed_with_switch"]
+    assert safe["http"] == {"200": 8} and safe["abstentions"] == 6 and safe["search_results"] == 0
+    assert safe["bodies_checked"] == 8 and safe["unverified_deliveries"] == 0
+
+
+def test_plan_j_drill_v2_panel_loss_withholds_in_shadow_only(observed):
+    seen = _case(observed, 2, "shadow_only")
+    assert seen["bodies_as_control"] and seen["panel"]["mode"] == "ZERO"
+    assert seen["panel"]["calls"] == 0 and seen["panel"]["would_withhold"] == 2
+
+
+def test_plan_j_drill_ledger_write_failure_counts_six_missing_records(observed):
+    seen = _case(observed, 3, "ledger_only")
+    assert seen["bodies_as_control"] and seen["deliveries_without_ledger_record"] == 6
+    assert seen["panel"] == observed["control"]["panel"]
+    assert seen["legacy_records"] == seen["shadow_records"] == 0
+    assert seen["append_failures"] == ["legacy", "shadow"] and seen["chain_verified"]
+
+
+def test_plan_j_drill_sli_breach_rolls_back_only_the_failing_side(observed):
+    seen = _case(observed, 4, "decision_only")
+    assert seen["requests"] == {"candidate": 8, "incumbent": 8}
+    assert seen["api_availability"] == {"candidate": "0/1", "incumbent": "1/1"}
+    assert seen["decision"] == "rollback" and seen["rollback_slis"] == ["api-availability"]
+    assert seen["control"] == {"decision": "hold", "problems": [], "rollback_slis": [], "shared_ot_misses": [],
+                              "api_availability": {"candidate": "1/1", "incumbent": "1/1"}}
+
+
+def test_record_roundtrips_and_is_never_a_restore_receipt(observed):
+    from app.services.rollout.results import read_restore_drill
+    from scripts import rollout_drill as drill
+
+    drill.validate(observed)
+    assert packet.dump(observed) == SAMPLE.read_bytes()
+    assert read_restore_drill(observed, now=drill.END, dr={}, incumbent_head="head", last_release=drill.START).state == "malformed"
+    assert observed["control"]["repeated"]
+    assert observed["control"]["panel"] == {"mode": "FULL", "calls": 9, "completed_calls": 9,
+                                           "would_deliver": 2, "would_withhold": 0}
+    failed = observed["drills"][3]["observed"]
+    assert failed["append_attempts"] == failed["append_raises"] == 4
+    assert failed["append_returns"] == failed["pipeline_results"] == 0
+
+
+def test_every_field_and_outcome_is_checked_independently(observed):
+    from copy import deepcopy
+    from scripts import rollout_drill as drill
+
+    def refused(edit):
+        bad = deepcopy(observed)
+        row = bad["drills"][0]
+        edit(bad, row, row["observed"])
+        with pytest.raises(packet.Unreadable):
+            drill.validate(bad)
+
+    for edit in (
+        lambda report, r, o: report.update(extra=True),
+        lambda report, r, o: report.update(format_version=True),
+        lambda report, r, o: report.update(tutor_claude_mode="grounded"),
+        lambda report, r, o: report.update(promotion_authorized=True),
+        lambda report, r, o: report["drills"].pop(),
+        lambda report, r, o: report["drills"].__setitem__(1, r),
+        lambda report, r, o: report.update(state="failed"),
+        lambda report, r, o: report["control"].update(answers=0),
+        lambda report, r, o: r.update(reach="https://example.invalid"),
+        lambda report, r, o: r.update(acts_on="ledger_only"),
+        lambda report, r, o: r.update(state="failed"),
+        lambda report, r, o: o.update(answers=True),
+        lambda report, r, o: o.update(abstentions=0),
+        lambda report, r, o: o.update(extra="hidden"),
+        lambda report, r, o: o.update(unverified_deliveries=1),
+        lambda report, r, o: o.update(bodies_checked=0, unverified_deliveries=0),
+        lambda report, r, o: o["panel"].update(completed_calls=4),
+        lambda report, r, o: o["panel"].update(completed_calls=5),
+        lambda report, r, o: o["panel"].update(mode="https://example.invalid"),
+        lambda report, r, o: (o.update(answers=0), r["expected"].update(answers=0)),
+        lambda report, r, o: report["drills"][1].pop("observed_with_switch"),
+        lambda report, r, o: report["drills"][3]["observed"].update(shadow_records=1),
+        lambda report, r, o: report["drills"][3]["observed"].update(pipeline_results=1),
+        lambda report, r, o: report["drills"][4]["observed"]["control"].update(problems=["invalid"]),
+    ):
+        refused(edit)
+
+
+@pytest.mark.parametrize("arguments", [[], ["--host", "invalid.local"], ["--run", "--write"], ["--check", "--check"]])
+def test_no_target_or_ambiguous_command_is_accepted(arguments):
+    from scripts import rollout_drill as drill
+
+    with pytest.raises(SystemExit) as error:
+        drill.main(arguments)
+    assert error.value.code == 2
+
+
+def test_hostile_settings_cannot_change_the_record_or_enable_a_provider(tmp_path, observed):
+    result = _process(tmp_path, "--check", hostile=True)
+    assert result.returncode == 0 and json.loads(result.stdout) == observed
+    assert packet.dump(json.loads(result.stdout)) == SAMPLE.read_bytes()
+    assert b"Traceback" not in result.stdout
+
+
+def test_offline_command_has_no_process_import_or_target_option():
+    import ast
+
+    text = TOOL.read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    assert "gcloud" not in text and "subprocess" not in text
+    assert not {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} & {"os", "multiprocessing"}
+    assert not {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} & {"os", "multiprocessing"}
+
+
+# The real standalone entry prepares its scratch database, settings and app. Intercept only its final
+# packet operation, inside the child, so all controls exercise the same experiment and fixed CLI.
+PLANT = r'''
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
+import json
+sys.path.insert(0, str(Path(script).parent))
+import phase12_packet as pkt
+
+def controls(work, **options):
+    scope = work.__globals__
+    tool = SimpleNamespace(**scope)
+    target = Path.cwd() / "sample.json"
+    scope["SAMPLE"] = target
+    batches = {}
+    def capture(fault, queries, *args, **kwargs):
+        batch = tool._exercise(fault, queries, *args, **kwargs)
+        key = "switched" if kwargs.get("switched") else fault
+        batches.setdefault(key, batch)
+        return batch
+    with patch.dict(scope, _exercise=capture):
+        code, good = work()
+    assert code == 0 and good["state"] == "as_expected"
+    assert not target.exists()
+    data = pkt.dump(good)
+
+    def failed(record):
+        assert record["state"] == "failed"
+        code, printed = tool._result(record, "write")
+        assert code == 3 and printed == record and not target.exists()
+
+    base = batches["control"]
+    queries = tool._inputs()
+    expected = {row["fault"]: row["observed"] for row in good["drills"]}
+    def result(name, seen):
+        return tool._assemble(base.observation, expected | {name: seen}, batches["switched"].observation, True)
+
+    def corrupt_body(source, path, number, edit, *, invalid=True):
+        batch = batches[source]
+        responses = batch.responses.copy()
+        index = next(i for i, (q, p, *_) in enumerate(responses) if p == path and q == tool.QUESTIONS[number])
+        q, p, status, raw = responses[index]
+        body = json.loads(raw)
+        edit(body)
+        responses[index] = (q, p, status, json.dumps(body, separators=(",", ":")).encode())
+        counts = tool._body_counts(responses)
+        assert counts["unverified_deliveries"] == int(invalid)
+        seen = batch.observation | counts
+        if source != "retrieval_failure":
+            seen["bodies_as_control"] = tool._bodies(replace(batch, responses=responses)) == tool._bodies(base)
+            assert seen["bodies_as_control"] is False
+        failed(result(source, seen))
+
+    path = "/assistant/chat"
+    first = next(json.loads(raw) for q, p, _, raw in base.responses if p == path and q == tool.QUESTIONS[0])
+    citation = first["citations"][0]
+    for edit in (
+        lambda b: b.update(answer=b["answer"] + " Extra sentence."),
+        lambda b: b["citations"][0].update(excerpt="invented"),
+        lambda b: b["citations"][0].update(content_hash="0"*64),
+        lambda b: b["citations"][0].update(source_title="other title"),
+        lambda b: b.update(provider="anthropic"),
+        lambda b: b.update(grounded=True),
+        lambda b: b.update(turn_id="shadow-" + "f"*32),
+    ):
+        corrupt_body("provider_outage", path, 0, edit)
+    corrupt_body("provider_outage", path, 0, lambda b: b.update(decision_reason="different"), invalid=False)
+    corrupt_body("provider_outage", path, 1, lambda b: b.update(citations=[citation]))
+    corrupt_body("provider_outage", "/search", 0, lambda b: b[0].update(excerpt="invented"))
+    corrupt_body("retrieval_failure", path, 0, lambda b: b.update(extra=1))
+    corrupt_body("retrieval_failure", path, 0, lambda b: b.update(detail=citation["excerpt"]))
+    for status, raw in ((429, b"{}"), (200, b"broken"), (403, b"{}"), (200, b"null")):
+        assert tool._body_counts([("q", path, status, raw)])["unverified_deliveries"] == 1
+    assert tool._body_counts([])["unverified_deliveries"] is None
+
+    # Remove fault injection, then leave only one member or one insert healthy.
+    def healthy(registry, name):
+        return tool._adapters(registry, "control")
+    with patch.dict(scope, _adapters=healthy):
+        unchanged = tool._exercise("provider_outage", queries, base)
+        failed(result("provider_outage", unchanged.observation))
+
+    def partly_down(registry, name):
+        adapters = tool._adapters(registry, name)
+        next(iter(adapters.values())).down = False
+        return adapters
+    with patch.dict(scope, _adapters=partly_down):
+        partial = tool._exercise("v2_panel_loss", queries, base)
+        failed(result("v2_panel_loss", partial.observation))
+
+    def allow_first(*args):
+        try:
+            tool._refuse_ledger(*args)
+        except tool.OperationalError:
+            if not allowed:
+                allowed.append(True)
+                return
+            raise
+    allowed = []
+    with patch.dict(scope, _refuse_ledger=allow_first):
+        partial = tool._exercise("ledger_write_failure", queries, base)
+        assert partial.observation["legacy_records"] + partial.observation["shadow_records"] == 1
+        failed(result("ledger_write_failure", partial.observation))
+    for key in ("shadow_records", "pipeline_results"):
+        failed(result("ledger_write_failure", expected["ledger_write_failure"] | {key: 1}))
+    outage = expected["provider_outage"]
+    failed(result("provider_outage", outage | {"panel": outage["panel"] | {"completed_calls": 4}}))
+    errors = batches["retrieval_failure"]
+    failed(tool._assemble(base.observation, expected, errors.observation, True))
+    failed(result("sli_breach", tool._breach(base, errors)))
+    for events in ([], [event | {"status": 200} for event in errors.requests]):
+        failed(result("sli_breach", tool._breach(replace(errors, requests=events), base)))
+
+    # Neither a broken control nor a changed final control may yield an acceptable record.
+    failed(tool._assemble(unchanged.observation, expected, batches["switched"].observation, False))
+    failed(tool._assemble(outage, expected, batches["switched"].observation, True))
+    catalog = tool.store.get_course_store()
+    evaluate = catalog.evaluate
+    def no_spans(query, **kwargs):
+        return evaluate(queries[tool.QUESTIONS[1]], **kwargs)
+    with patch.object(catalog, "evaluate", no_spans):
+        empty = tool._exercise("control", queries)
+        assert empty.observation["abstentions"] == 6 and empty.observation["http"] == {"200": 8}
+        failed(tool._assemble(empty.observation, expected, batches["switched"].observation, True))
+    with patch.object(catalog, "evaluate", tool._broken):
+        broken = tool._exercise("control", queries)
+        assert broken.observation["answers"] == 0
+        failed(tool._assemble(broken.observation, expected, batches["switched"].observation, True))
+    for fault in ("ledger_write_failure", "retrieval_failure"):
+        try:
+            with tool._inject(fault, True, tool.Batch()):
+                raise ArithmeticError
+        except ArithmeticError:
+            pass
+        assert catalog.evaluate == evaluate and tool.get_settings().retrieval_kill_switch == "none"
+        assert not tool.event.contains(tool.db.engine, "before_cursor_execute", tool._refuse_ledger)
+    assert tool._exercise("control", queries, base).observation == base.observation
+
+    try:
+        tool._result(good, "check")
+        raise AssertionError("unreadable file accepted")
+    except pkt.Unreadable:
+        pass
+    assert tool._result(good, "write")[0] == 0 and target.read_bytes() == data
+    assert tool._result(good, "check")[0] == 0
+    for changed in (data + b" ", data.replace(b"\n", b"\r\n")):
+        target.write_bytes(changed)
+        assert tool._result(good, "check")[0] == 1
+        assert tool._result(good, "write")[0] == 1 and target.read_bytes() == changed
+    # Every CLI mode checks the fresh record before either output or a file operation.
+    def edited():
+        return good | {"state": "forged"}
+    before = target.read_bytes()
+    with patch.dict(scope, rehearse=edited), patch.object(pkt, 'finish', lambda operation, **kw: operation()):
+        for mode in ("--run", "--check", "--write"):
+            try:
+                tool.main([mode])
+            except pkt.Unreadable:
+                continue
+            raise AssertionError("edited verdict accepted")
+    assert target.read_bytes() == before
+    print("controls checked")
+    return 0
+
+pkt.finish = controls
+'''
+
+
+def test_real_child_refuses_corrupt_bodies_missing_faults_and_overwrites(tmp_path):
+    program = CHILD.replace("try:\n    runpy", PLANT + "\ntry:\n    runpy")
+    result = _process(tmp_path, "--run", program=program)
+    assert result.returncode == 0 and result.stdout.strip() == b"controls checked"

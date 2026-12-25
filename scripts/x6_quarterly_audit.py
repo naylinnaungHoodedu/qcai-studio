@@ -71,14 +71,13 @@ import argparse
 from collections import Counter
 from datetime import UTC, datetime
 import hashlib
-import os
 from pathlib import Path
 import re
 import sys
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from phase12_harness_db import prepare_or_exit
+    from phase12_harness_db import isolate_settings, prepare_or_exit
     prepare_or_exit()
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -95,11 +94,7 @@ else:
 try:
     from app.core.config import Settings
     if __name__ == "__main__":
-        # app.core.db builds the application's settings when it is imported. This tool needs none of them, so no variable
-        # and no settings file may change or stop it. Only the database address stays, as prepare_or_exit left it.
-        Settings.model_config["env_file"] = None
-        for name in [name for name in os.environ if name.lower() in Settings.model_fields and name != "DATABASE_URL"]:
-            del os.environ[name]
+        isolate_settings(Settings)
     from app.core import config_package
     from app.core.reviewer_access import REVIEWER_ROLE, reviewer_admitted
     from app.services.v3.rules import DRAW_RULE
