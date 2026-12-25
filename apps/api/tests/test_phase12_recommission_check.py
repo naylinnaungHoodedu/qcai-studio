@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import replace
 import io
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -953,7 +954,10 @@ def test_admitting_a_split_checks_the_actual_withdrawal_list(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("part", ["golden_run", "refresh_record", "ranking_log"])
-@pytest.mark.parametrize("kind", ["parent", "secret", "licensed"])
+@pytest.mark.parametrize("kind", [
+    "parent", "secret", "licensed", "evaluation/fixtures/seeded_faults_v1.json", "lqs/manifest.jsonl",
+    "docs/evaluation/phase10/synthetic_run_record_v1.json", "corpus/private/private-marker.json", "resolved",
+])
 def test_evidence_paths_are_refused_by_part_before_any_read(tmp_path, monkeypatch, capsys, part, kind):
     data, scope, options, args, _, _ = _setup(monkeypatch, tmp_path, model=part == "ranking_log")
     if part == "refresh_record":
@@ -962,7 +966,12 @@ def test_evidence_paths_are_refused_by_part_before_any_read(tmp_path, monkeypatc
     if part == "golden_run":
         args = args[:-2]
     path = {"parent": tmp_path/"sub"/".."/"private-marker.json",
-            "secret": tmp_path/".env.private-marker", "licensed": tmp_path/"private-marker.pdf"}[kind]
+            "secret": tmp_path/".env.private-marker", "licensed": tmp_path/"private-marker.pdf",
+            "resolved": tmp_path/"alias.json"}.get(kind, ROOT / kind)
+    if kind == "resolved":
+        resolve = Path.resolve
+        monkeypatch.setattr(Path, "resolve", lambda p, *a, **kw: ROOT/"evaluation"/"alias.json"
+                            if p == path else resolve(p, *a, **kw))
     # No file is created. Pretend the synthetic name is a regular file to detect a dropped guard.
     regular, opened = ladder._regular, Path.open
 
@@ -1062,3 +1071,33 @@ def test_recommission_runbook_and_spec_state_the_evidence_limits():
     assert "golden run alone" not in rule
     for term in ("F-1", "F-2", "V-1", "V-3", "`generate`", "`from_version`", "`model_seen`", "`model_change`"):
         assert term in rule
+
+
+def test_research_path_checks_both_spellings_but_accepts_external_private_evidence(tmp_path, monkeypatch):
+    from scripts import recommission_check as cli
+
+    package = evidence._package()
+    outside = tmp_path / "private" / "log.json"
+    outside.parent.mkdir()
+    outside.write_bytes(b'{"ok":true}')
+    assert cli._input(outside, package) == {"ok": True}
+    assert cli._input(ROOT/"docs/evaluation/phase7/golden_run_v1.json", package)
+    given = ROOT / "evaluation".upper() / "alias.json"
+    resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda p, *a, **kw: outside if p == given else resolve(p, *a, **kw))
+    with pytest.raises(cli._PathRefused):
+        cli._input(given, package)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length names")
+def test_windows_extended_checkout_names_are_still_research_paths(monkeypatch):
+    extended = "\\\\?\\" + str(ROOT)
+    assert ladder.research_path(Path(extended) / "evaluation" / "alias.json")
+    assert not ladder.research_path(Path(extended) / "docs" / "evaluation" / "phase7" / "golden_run_v1.json")
+    # Lexical UNC names only. No resolution on the network.
+    with monkeypatch.context() as change:
+        change.setattr(Path, "resolve", lambda self: self)
+        change.setattr(ladder, "ROOT", Path("//fixture.invalid/share/checkout"))
+        unc = Path("//?/UNC/fixture.invalid/share/checkout")
+        assert ladder.research_path(unc/"lqs"/"x")
+        assert not ladder.research_path(unc/"docs"/"evaluation"/"phase7"/"x")

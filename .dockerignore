@@ -29,6 +29,10 @@ lqs/private/
 **/*.private.json
 **/*.private.jsonl
 docs/thesis/ethics/private/
+# Phase 12, plan H. Keep research inputs and reports out of the root context.
+evaluation/
+lqs/
+docs/evaluation/phase10/
 # Secrets, local state and release bundles never enter a build context (task 2.8; R-33).
 .env
 .env.*

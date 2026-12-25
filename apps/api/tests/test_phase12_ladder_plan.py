@@ -153,16 +153,18 @@ def test_shadow_takes_no_observation_options(monkeypatch, capsys, flag):
     assert code == 2
 
 
-@pytest.mark.parametrize("name", ["lqs/private-marker.json", "evaluation/private-marker.json",
+@pytest.mark.parametrize("name", ["lqs/manifest.jsonl", "evaluation/fixtures/seeded_faults_v1.json",
+                                   "lqs/private-marker.json", "evaluation/private-marker.json",
                                    "corpus/private/private-marker.json", r"LQS\private-marker.json",
                                    "evaluation/../private-marker.json"])
 def test_plan_h_a_stage_plan_citing_a_non_public_fixture_is_refused(monkeypatch, capsys, name):
     data, scope = gates._pair()
-    monkeypatch.setattr(cli, "_manifest", lambda path: pytest.fail("private path reached the file reader"))
-    code, _ = _command(monkeypatch, capsys, _args(scope, "canary", name), data, manifest=name)
-    assert code in (1, 2)
-    code, _ = _command(monkeypatch, capsys, _args(scope, "canary"), data | {"fixture": name})
-    assert code == 1
+    monkeypatch.setattr(cli, "_capture_manifest", lambda *a, **kw: pytest.fail("private path reached the reader"))
+    code, result = _command(monkeypatch, capsys, _args(scope, "canary", name), data, manifest=name)
+    assert code == 2 and result["problems"] == ["refused: arguments: public manifest required"]
+    assert not result["plan"]
+    code, result = _command(monkeypatch, capsys, _args(scope, "canary"), data | {"fixture": name})
+    assert code == 1 and result["problems"] == ["refused: packet: unexpected field"]
 
 
 def test_a_forged_scanner_cannot_turn_a_report_into_authority(monkeypatch, capsys):

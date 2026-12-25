@@ -90,5 +90,13 @@ def prepare_or_exit(*, scratch_root=None):
         raise SystemExit(2) from None
 
 
+def isolate_settings(settings_class):
+    """Keep only the validated database address before the CLI imports app.core.db."""
+    settings_class.model_config["env_file"] = None
+    for name in tuple(os.environ):
+        if name.lower() in settings_class.model_fields and name != "DATABASE_URL":
+            del os.environ[name]
+
+
 if __name__ == "__main__":
     prepare_or_exit()
