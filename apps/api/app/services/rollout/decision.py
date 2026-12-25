@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from app.services.rollout import records, results, stages
 from app.services.rollout.rollback_freeze import committed_history
-from app.services.rollout.stage_order import OrderRefused, assess_stage_order
+from app.services.rollout.stage_order import OrderRefused, assess_stage_order, observed_shares
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.stop_events import assess_stop_events
@@ -57,7 +57,7 @@ class Scope:
     def __post_init__(self):
         if (not isinstance(self.candidate, tuple) or len(self.candidate) != 3
                 or not stages.valid_release_identity(self.service, *self.candidate)
-                or self.environment not in ("development", "preview", "staging", "production")
+                or self.environment not in results.ENVIRONMENTS
                 or self.stage not in records.STAGE_PERCENT
                 or not isinstance(self.repository, str)
                 or not re.fullmatch(r"https://github\.com/[A-Za-z0-9-]{1,39}/qcai-studio", self.repository)
@@ -565,21 +565,61 @@ def _check_signals(packet, ctx, export, answer):
         answer.hold("refused: chart: incomplete replay or open X5 window")
 
 
-def _api_commit(history):
-    """Use the current API release, never an older single revision behind a split."""
+def _record_environment(entry):
+    """The one supported environment that all labels of the record name, None without a label.
+
+    The API reports its setting as written and compares it without case. Any other label, a gap included, does not
+    establish an environment.
+    """
+    labels = [part["environment"] for part in (entry.get("stage"), entry.get("health"))
+              if isinstance(part, dict) and "environment" in part]
+    names = {label.lower() if isinstance(label, str) else None for label in labels}
+    if labels and (len(names) != 1 or not names <= set(results.ENVIRONMENTS)):
+        raise ValueError("environment of the API record not established")
+    return names.pop() if names else None
+
+
+def _recorded_api(entry):
+    """The one API commit that the record shows, a split between two revisions, or None if neither is established."""
+    shares = observed_shares(entry, "qcai-api")
+    if shares is None or not all(records._revision(name, "qcai-api") for name in shares):
+        return None
+    if len(shares) > 1:
+        return results.API_SPLIT
+    images = {row.get("image_digest") for row in entry["traffic"] if row["percent"]} - {None}
+    answers = [part.get("commit") for part in (entry.get("ready"), entry.get("health")) if isinstance(part, dict)]
+    commits = [value for value in answers if value is not None and not (isinstance(value, dict) and "not_measured" in value)]
+    # Two different answers or images do not name one release. An answer that is no full commit differs from every one.
+    if (not commits or len(images) > 1 or any(value != commits[0] for value in commits)
+            or not isinstance(commits[0], str) or not results.COMMIT.fullmatch(commits[0])):
+        return None
+    return commits[0]
+
+
+def _api_commit(history, environment):
+    """The API release of the newest record and the time of that record. A release of None is unknown.
+
+    An older record never replaces a newest one that shows a split, no commit or no clear environment. Only a record
+    that names another supported environment is not used.
+    """
     for _, row in reversed(history or []):
         if row.get("kind", "deployment") != "deployment":
             continue
-        for entry in row["services"]:
-            if entry.get("service") == "qcai-api":
-                shares = [r for r in entry["traffic"] if r["percent"]]
-                if len(shares) == 1 and shares[0]["percent"] == 100:
-                    return entry.get("ready", {}).get("commit") or entry.get("health", {}).get("commit")
-                return None
-    return None
+        entries = [entry for entry in row["services"] if entry.get("service") == "qcai-api"]
+        if not entries:
+            continue
+        try:
+            entry, = entries
+            if _record_environment(entry) not in (None, environment):
+                continue
+            recorded = instant(row.get("recorded_utc"))
+            return (None, None) if recorded is None else (_recorded_api(entry), recorded)
+        except BAD_EVIDENCE:
+            return None, None
+    return None, None
 
 
-def _external(packet, ctx, export, answer, index, question_set):
+def _external(packet, ctx, export, answer, index, question_set, question_set_sha256):
     scope = ctx.scope
     ci = results.read_main_ci(packet.get("main_ci", MISSING), now=scope.now, repository=scope.repository,
                               commit=scope.candidate[1])
@@ -598,13 +638,17 @@ def _external(packet, ctx, export, answer, index, question_set):
     opened = (ctx.opening if scope.stage == "canary" else ctx.full_at if scope.stage == "production"
               else new["created"] if new else None)
     try:
-        api_commit = scope.candidate[1] if scope.service == "qcai-api" else _api_commit(ctx.history)
+        api_commit, api_recorded = ((scope.candidate[1], None) if scope.service == "qcai-api"
+                                    else _api_commit(ctx.history, scope.environment))
     except BAD_EVIDENCE:
-        api_commit = None
+        api_commit = api_recorded = None
     mode = ctx.health.get("claude_tutor", "off") if ctx.health else None
     smoke = results.read_smoke(packet.get("smoke", MISSING), now=scope.now, service=scope.service,
                                environment=scope.environment, stage=scope.stage, candidate=scope.candidate,
-                               api_commit=api_commit, package_sha=ctx.package_hash, question_set=question_set,
+                               api_commit=api_commit, api_recorded=api_recorded,
+                               # An invalid stage record does not establish the package.
+                               package_sha=ctx.package_hash if ctx.latest is None or ctx.latest_valid else None,
+                               question_set=question_set, question_set_sha256=question_set_sha256,
                                tutor_mode=mode, opened=opened, since=scope.since, export_end=export.end)
     if smoke.state == "failed":
         answer.add("smoke_failed", evidence=("smoke_failed", "result"))
@@ -1032,7 +1076,8 @@ def _record_decision(ctx, answer, load):
                 return
 
 
-def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest):
+def decide(packet, scope, *, reports, package_for_major, default_package, question_set, index, manifest,
+           question_set_sha256=None):
     """Combine independent conditions without allowing missing measurements to suppress a known stop."""
     ctx = context(packet, scope, package_for_major=package_for_major, default_package=default_package)
     answer = Assessment()
@@ -1063,7 +1108,7 @@ def decide(packet, scope, *, reports, package_for_major, default_package, questi
     if scope.stage == "production" and (ctx.full_at is None or ctx.canary_pass is None):
         answer.hold("refused: no committed promotion")
     export = _export(packet, ctx, reports, answer)
-    statement, smoke = _external(packet, ctx, export, answer, index, question_set)
+    statement, smoke = _external(packet, ctx, export, answer, index, question_set, question_set_sha256)
     try:
         _check_signals(packet, ctx, export, answer)
     except BAD_EVIDENCE:

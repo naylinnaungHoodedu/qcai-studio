@@ -19,6 +19,7 @@ from app.services.rollout.tutor_policy import EXCLUDED_FROM, NO_CLAUDE_EVIDENCE_
 
 PACKET_LIMIT = 64 * 1024 * 1024
 REQUEST_READ_LIMIT = 256 * 1024 * 1024  # One read of the platform request log, from the split on.
+ENVIRONMENTS = ("development", "preview", "staging", "production")
 
 
 def _finite_number(text):
@@ -161,7 +162,7 @@ def _identity(result, data, expected, field="candidate", *, digest=True):
 
 def _scope(result, data, service, environment, candidate):
     _need(data["service"] in SERVICES, "service")
-    _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
+    _need(data["environment"] in ENVIRONMENTS, "environment")
     result.match(service == data["service"], "service")
     result.match(environment == data["environment"], "environment")
     _identity(result, data["candidate"], candidate)
@@ -304,41 +305,67 @@ def _smoke_scope(scope):
         _need(isinstance(values, list) and len(values) == len(expected) and all(x in values for x in expected), key)
 
 
+TUTOR_MODES = ("off", "grounded")
+API_SPLIT = {"not_measured": "api_split"}
+
+
 @_report("smoke", "service environment stage candidate api_commit config_package_sha256 question_set_sha256 "
          "tutor_mode tutor_scope started_utc finished_utc out_of_scope in_scope")
 def read_smoke(result, data, *, now, service, environment, stage, candidate, api_commit, package_sha,
-               question_set, tutor_mode, opened, since, export_end):
-    if question_set is None:
+               question_set, tutor_mode, opened, since, export_end, api_recorded=None, question_set_sha256=None):
+    """The operator's inputs always bind the candidate. What is read about it later can be unknown (None).
+
+    An unknown value blocks a pass but does not disprove a failure. A value that is known to differ refuses both.
+    For the website, an API record that differs shows a move only if it is later than the smoke. Otherwise it can
+    be out of date, so the present API release is unknown.
+    If the question set cannot be read, its pinned hash still binds the report. Only the counts of the questions
+    stay unchecked. Without the hash too, nothing binds the report to the questions.
+    """
+    if question_set is not None:
+        question_set_sha256 = canonical_sha256(question_set)
+    elif question_set_sha256 is None:
         result.mark("missing", "question_set")
         return
     _scope(result, data, service, environment, candidate)
     _need(data["stage"] in STAGES, "stage")
     result.match(data["stage"] == stage, "stage")
+    unknown = [] if question_set is not None else ["question_set"]
+
+    def observed(field, value):
+        if value is None:
+            unknown.append(field)
+        else:
+            result.match(data[field] == value, field)
+
     start = _stamp(data["started_utc"], "started_utc", now)
     end = _stamp(data["finished_utc"], "finished_utc", now)
     _need(start <= end, "finished_utc")
     mode, scope = data["tutor_mode"], data["tutor_scope"]
-    _need(mode in ("off", "grounded"), "tutor_mode")
+    _need(mode in TUTOR_MODES, "tutor_mode")
     out = _smoke_counts(data, "out_of_scope", "asked abstained cited server_error no_reply")
     inside = _smoke_counts(data, "in_scope", "asked verified abstained generated server_error no_reply")
     _need(out["cited"] <= out["asked"], "out_of_scope.cited")
     _need(not inside["generated"] or mode == "grounded", "tutor_mode")
     _text(data["question_set_sha256"], SHA256, "question_set_sha256")
-    result.match(data["question_set_sha256"] == canonical_sha256(question_set), "question_set_sha256")
-    for group in ("out_of_scope", "in_scope"):
+    result.match(data["question_set_sha256"] == question_set_sha256, "question_set_sha256")
+    for group in ("out_of_scope", "in_scope") if question_set is not None else ():
         _need(isinstance(question_set[group], list) and question_set[group], "question_set")
         result.match(data[group]["asked"] == len(question_set[group]), group + ".asked")
-    split = data["api_commit"] == {"not_measured": "api_split"}
+    split = data["api_commit"] == API_SPLIT
     if data["service"] == "qcai-api":
         _need(not split, "api_commit")
         _text(data["config_package_sha256"], SHA256, "config_package_sha256")
-        result.match(data["config_package_sha256"] == package_sha, "config_package_sha256")
-        result.match(mode == tutor_mode, "tutor_mode")
+        observed("config_package_sha256", package_sha)
+        observed("tutor_mode", tutor_mode if tutor_mode in TUTOR_MODES else None)
     else:
         _need(data["config_package_sha256"] == {"not_measured": "not_reported_by_service"}, "config_package_sha256")
     if not split:
         _text(data["api_commit"], COMMIT, "api_commit")
-        result.match(data["api_commit"] == (candidate[1] if service == "qcai-api" else api_commit), "api_commit")
+        if service == "qcai-api":
+            api_commit = candidate[1]
+        elif data["api_commit"] != api_commit and (api_recorded is None or api_recorded <= end):
+            api_commit = None
+        observed("api_commit", api_commit)
 
     bad_out = out["cited"] or out["abstained"] + out["no_reply"] != out["asked"]
     bad_in = inside["verified"] + inside["abstained"] + inside["generated"] + inside["no_reply"] != inside["asked"]
@@ -362,6 +389,8 @@ def read_smoke(result, data, *, now, service, environment, stage, candidate, api
         result.mark("stale", "started_utc")
     if bound is None or not (timedelta(minutes=int(window)) <= bound - end <= WEEK):
         result.mark("stale", "finished_utc")
+    if unknown and result.state not in ("other_candidate", "failed"):
+        result.mark("missing", unknown[0])
     result.values.update(start=start, end=end)
 
 
@@ -842,7 +871,7 @@ def read_recommission(result, data, *, now, service, environment, candidate, inc
     """Judge only requirements derived from independently observed releases (PD-262)."""
     checked = _stamp(data["checked_utc"], "checked_utc", now)
     _need(data["service"] in SERVICES, "service")
-    _need(data["environment"] in ("development", "preview", "staging", "production"), "environment")
+    _need(data["environment"] in ENVIRONMENTS, "environment")
     result.match(data["service"] == service, "service")
     result.match(data["environment"] == environment, "environment")
     _observed_release(result, "candidate", data["candidate"], candidate)
