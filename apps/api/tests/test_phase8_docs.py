@@ -484,7 +484,9 @@ def test_phase8_docs_spec_section_10_names_every_learner_event_in_code():
         events.update(re.findall(r'"((?:learner|subject)\.[a-z_.]+|analytics\.consent_withheld)"',
                                 path.read_text(encoding="utf-8")))
     assert events and all(f"`{name}`" in _section(10) for name in events), events
-    observability = (ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8").split("\n## Phase 8 ", 1)[1]
+    observability = (ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
+    assert observability.count("\n## Phase 12 ") == 1
+    observability = observability.split("\n## Phase 8 ", 1)[1].split("\n## Phase 12 ", 1)[0]
     assert {len(re.findall(r"(?<!\\)\|", line)) for line in observability.splitlines() if line.startswith("|")} == {3}
     erasure_time = next(line for line in observability.splitlines() if line.startswith("| Erasure time |"))
     assert all(value in erasure_time for value in ('"account.delete"', '"learner.erasure"', "details.duration_ms"))

@@ -224,7 +224,9 @@ def test_the_alert_and_the_runbooks_cover_a_withheld_claude_answer():
         (line,) = [line for line in (REPO_ROOT / path).read_text(encoding="utf-8").splitlines() if line.startswith(start)]
         return line
 
-    row = text("infra/cloudrun/observability.md", f"| `{EVENT}` |")
+    observability = (REPO_ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
+    (phase4,) = re.findall(r"^## Phase 4 SLIs[^\n]*\n(.*?)(?=^## )", observability, re.MULTILINE | re.DOTALL)
+    (row,) = [line for line in phase4.splitlines() if line.startswith(f"| `{EVENT}` |")]
     (listed,) = re.findall(r"`surface` `tutor`: V1\.1 with (.+?), V1\.2 with (.+?);", row)
     assert [set(re.findall(r"`(claude_\w+)`", codes)) for codes in listed] == [
         {code for code, check in CHECKS.items() if check == wanted} for wanted in ("V1.1", "V1.2")]
