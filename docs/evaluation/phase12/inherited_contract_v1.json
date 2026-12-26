@@ -687,7 +687,8 @@
       "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
     },
     "test_phase6_acceptance.py": {
-      "test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_head": "ca5845b0d40abb4515c5e1af6e1b0bfdee0f4deb149c8cd114b649e4344fd87e"
+      "test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_head": "ca5845b0d40abb4515c5e1af6e1b0bfdee0f4deb149c8cd114b649e4344fd87e",
+      "test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows": "358bda7af6ce3b2ca4b782d197d5c3982342239de18aa2c4e6d064dcca299dae"
     },
     "test_phase7_acceptance.py": {
       "test_ac_7_6_a_package_version_that_is_not_major_minor_patch_is_a_refusal_not_a_traceback": "09ccb8853bc8eb789f5d783e15b0f7b4c9cb6c07ab8d5959372bfb90ab1417ab",

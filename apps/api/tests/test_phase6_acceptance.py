@@ -746,11 +746,12 @@ def test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows(f
     from app.core.db import Base
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_TABLES
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_REVISION, SLICE_A_TABLES
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     assert script.get_heads() == [SCHEMA_REVISION]
-    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE11_REVISION
+    assert script.get_revision(SCHEMA_REVISION).down_revision == SLICE_A_REVISION
+    assert script.get_revision(SLICE_A_REVISION).down_revision == PHASE11_REVISION
     assert script.get_revision(PHASE11_REVISION).down_revision == PHASE8_REVISION
     assert script.get_revision(PHASE8_REVISION).down_revision == PHASE9_REVISION
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
