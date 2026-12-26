@@ -2,24 +2,29 @@
 title Grounded and local tutor responses
 actor Learner
 participant "Tutor orchestrator" as Tutor
+participant "Retrieval engine" as Retrieval
 participant "Lesson selector" as Selector
 participant "Claude tutor gateway" as Gateway
 participant "Anthropic" as Provider
 database "Thread and turn history" as Store
 Learner -> Tutor : question in an authorized thread
-Tutor -> Selector : question and local context
-Selector --> Tutor : eligible authored lessons or course readings
-opt Grounded mode, evidence and all dispatch gates open
-  Tutor -> Gateway : selected passages and relevant question context
-  Gateway -> Provider : redacted question, at most one earlier question, up to four passages
-  Provider --> Gateway : candidate answer and local passage IDs
-  Gateway --> Tutor : parsed outcome with citation checks
+Tutor -> Retrieval : resolved query
+Retrieval --> Tutor : candidate spans for local quotation
+opt Grounded mode on and principal present
+  Tutor -> Selector : question and local context
+  Selector --> Tutor : eligible authored lessons or course readings
+  opt Eligible passages and all dispatch gates open
+    Tutor -> Gateway : selected passages and relevant question context
+    Gateway -> Provider : question and at most one earlier question (both redacted), up to four passages
+    Provider --> Gateway : candidate answer and local passage IDs
+    Gateway --> Tutor : parsed outcome with citation checks
+  end
 end
 alt Grounded answer accepted for delivery
   Tutor -> Store : answer and citations
   Tutor --> Learner : labelled answer with sources
 else Local containment or abstention
-  Tutor -> Store : approved quotation or abstention
+  Tutor -> Store : approved quotation from retrieved spans or abstention
   Tutor --> Learner : local answer or abstention
 end
 legend

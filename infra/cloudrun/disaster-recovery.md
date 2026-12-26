@@ -72,7 +72,8 @@ A restore brings back every account erased after the backup. The repoint is bloc
 The API reaches the database through the Cloud SQL connector named by `CLOUD_SQL_CONNECTION_NAME`, a plain variable. The repoint redeploys the serving commit's digest with that one variable changed. `--update-env` accepts only `CLOUD_SQL_CONNECTION_NAME`, and the repointed revision gets its own tag `c-<commit[:12]>-r<6 hex>`, never the serving revision's tag (whether the CLI moves an existing tag is INFERRED).
 
 ```bash
-python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance>             # the plan only
+# the plan only
+python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance>
 python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --execute --no-pin
 ```
 
