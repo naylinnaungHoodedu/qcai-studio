@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { postAnalyticsEvent, recordQuizAttempt } from "@/lib/api";
-import { feedbackFor, resultLabel } from "@/lib/quiz-feedback";
+import { feedbackFor, feedbackForAnswer, resultLabel } from "@/lib/quiz-feedback";
 import { QuizAttemptResult, QuizQuestion } from "@/lib/types";
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -15,6 +15,8 @@ function toErrorMessage(error: unknown, fallback: string): string {
 // The feedback arrives after a network call, so the save result is announced in a live region (WCAG 2.1 4.1.3), and
 // each question's input names its feedback (aria-describedby). The server's exact-match verdict is labelled as such for
 // a short answer (resultLabel): only a choice item is called correct or not correct.
+// The saved attempt keeps the answers that were submitted with it: the learner can change an answer after the save, or
+// while it runs, and a verdict is shown only beside the answer it was given for (feedbackForAnswer).
 export function QuizPanel({
   lessonSlug,
   questions,
@@ -25,7 +27,7 @@ export function QuizPanel({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [savedAttempt, setSavedAttempt] = useState<QuizAttemptResult | null>(null);
+  const [savedAttempt, setSavedAttempt] = useState<(QuizAttemptResult & { submitted: Record<string, string> }) | null>(null);
 
   const answeredCount = useMemo(() => {
     return questions.reduce((total, question) => {
@@ -42,7 +44,7 @@ export function QuizPanel({
     setSaveError(null);
     try {
       const result = await recordQuizAttempt(lessonSlug, answers);
-      setSavedAttempt(result);
+      setSavedAttempt({ ...result, submitted: answers });
       void postAnalyticsEvent("quiz_attempt_saved", lessonSlug, {
         answered_count: answeredCount,
         question_count: questions.length,
@@ -65,7 +67,11 @@ export function QuizPanel({
       </div>
       <div className="stack">
         {questions.map((question, index) => {
-          const feedback = feedbackFor(question.id, savedAttempt);
+          const feedback = feedbackForAnswer(
+            feedbackFor(question.id, savedAttempt),
+            savedAttempt?.submitted[question.id],
+            answers[question.id],
+          );
           const feedbackId = `quiz-feedback-${question.id}`;
           const describedBy = feedback.state === "none" ? undefined : feedbackId;
           const result = resultLabel(question, feedback);
@@ -125,6 +131,11 @@ export function QuizPanel({
               {feedback.state === "unanswered" ? (
                 <p className="muted" id={feedbackId}>
                   Answer this question and save an attempt to see its rubric.
+                </p>
+              ) : null}
+              {feedback.state === "changed" ? (
+                <p className="muted" id={feedbackId}>
+                  Changed since the last save.
                 </p>
               ) : null}
             </article>

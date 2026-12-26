@@ -1244,9 +1244,8 @@ def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollb
     # outcome over all records, with the target's own manifest, is the one that they call for: a plan, or exactly the
     # refusal of a settings change or an intervening canary (_check_the_rollback_outcome). At the first release of
     # the current image a settings change is absent, but the split still blocks a protected digest plan
-    # (_check_the_plan_at_the_current_images_release). The commits need the history: a depth-1 checkout (the Postgres jobs)
-    # skips, and with QCAI_REQUIRE_BASE_COMPARISON=1 (the api-and-evaluation job, which checks out the whole history) a
-    # missing commit fails.
+    # (_check_the_plan_at_the_current_images_release). A missing commit fails in a full clone and whenever
+    # QCAI_REQUIRE_BASE_COMPARISON=1. Only an optional comparison in a shallow checkout may skip.
     stage = _script("stage_assets")
     rollback = stage.rollback_by_digest
     records = rollback.scoped_records(rollback.load_records(rollback.DEFAULT_RECORDS), "qcai-api", rollback.DEFAULT_PROJECT,
@@ -1258,10 +1257,13 @@ def test_every_committed_release_manifest_passes_the_governed_read_and_the_rollb
             blob = subprocess.run(["git", "cat-file", "blob", f"{commit}:corpus/public/manifest.json"], cwd=REPO_ROOT,
                                   capture_output=True, timeout=120)
             if blob.returncode != 0:
-                message = f"commit {commit[:12]} is not in this checkout (a depth-1 clone)"
-                if os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
+                shallow = subprocess.check_output(
+                    ["git", "rev-parse", "--is-shallow-repository"], cwd=REPO_ROOT, text=True
+                ).strip() == "true"
+                message = f"commit {commit[:12]} is not in this checkout"
+                if not shallow or os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
                     pytest.fail(message)
-                pytest.skip(message)
+                pytest.skip(message + " (a shallow clone)")
             target.parent.mkdir(parents=True)
             target.write_bytes(blob.stdout)
         return target

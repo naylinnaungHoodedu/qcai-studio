@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { QuizPanel } from "@/components/quiz-panel";
 import { fetchLesson } from "@/lib/api";
+import { readBySlug } from "@/lib/lesson-reads";
 import { buildPageMetadata } from "@/lib/metadata";
 import { publicQuestions } from "@/lib/quiz-feedback";
 
@@ -12,13 +13,14 @@ type QuizPageProps = {
 
 export async function generateMetadata({ params }: QuizPageProps): Promise<Metadata> {
   const { lessonSlug } = await params;
-  const lesson = await fetchLesson(lessonSlug).catch(() => null);
+  // FE-02: null is a missing page; undefined is a failed read, which the page throws on and which is never "noindex".
+  const lesson = await readBySlug(lessonSlug, fetchLesson).catch(() => undefined);
   if (!lesson) {
     return buildPageMetadata({
       title: "Quiz unavailable",
       description: "The requested QC+AI quiz could not be loaded.",
       path: `/quiz/${lessonSlug}`,
-      index: false,
+      index: lesson === undefined,
     });
   }
 
@@ -31,7 +33,7 @@ export async function generateMetadata({ params }: QuizPageProps): Promise<Metad
 
 export default async function QuizPage({ params }: QuizPageProps) {
   const { lessonSlug } = await params;
-  const lesson = await fetchLesson(lessonSlug).catch(() => null);
+  const lesson = await readBySlug(lessonSlug, fetchLesson);
   if (!lesson) {
     notFound();
   }

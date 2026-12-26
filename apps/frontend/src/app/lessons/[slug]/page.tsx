@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -13,6 +14,7 @@ import {
   LESSON_SLUG_PATTERN,
   coursePathCopy,
   nullIfNotFound,
+  readBySlug,
   settleWithin,
 } from "@/lib/lesson-reads";
 import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib/course-media";
@@ -25,16 +27,35 @@ type LessonPageProps = {
   params: Promise<{ slug: string }>;
 };
 
+// After a failed read Next.js answers with the error page and builds the metadata again in the same request. The failure is
+// remembered, so that the lesson is not read, and waited for, a second time.
+const failedReads = new WeakSet<object>();
+
+async function requestKey(): Promise<object> {
+  try {
+    return await headers();
+  } catch {
+    return {}; // Outside a request (a test) nothing is remembered.
+  }
+}
+
 export async function generateMetadata({ params }: LessonPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const lesson = LESSON_SLUG_PATTERN.test(slug) ? await fetchLesson(slug).catch(() => null) : null;
+  // null is a missing lesson; undefined is a failed read, which the page throws on and which is never "noindex" (FE-02).
+  const request = await requestKey();
+  const lesson = failedReads.has(request)
+    ? undefined
+    : await readBySlug(slug, fetchLesson).catch(() => {
+        failedReads.add(request);
+        return undefined;
+      });
 
   if (!lesson) {
     return buildPageMetadata({
       title: "Lesson unavailable",
       description: "The requested QC+AI lesson could not be loaded.",
       path: `/lessons/${slug}`,
-      index: false,
+      index: lesson === undefined,
     });
   }
 
