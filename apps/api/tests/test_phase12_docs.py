@@ -666,13 +666,22 @@ def test_phase12_contract_needs_the_writer_serialization(monkeypatch):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
+def _require_integration_base():
+    import os
+
+    readable = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
+    if readable.returncode:
+        shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT, text=True)
+        if shallow.strip() != "true" or os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") == "1":
+            pytest.fail("required Phase 12 integration base is unreadable")
+        pytest.skip("integration base absent in shallow checkout")
+
+
 def test_phase12_contract_writer_reproduces_the_committed_contract(tmp_path):
     import os
     import sys
 
-    readable = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
-    if readable.returncode:
-        pytest.skip("integration base absent in shallow checkout")
+    _require_integration_base()
     target = tmp_path / INHERITED.name
     # The section 13.3 command itself, in a fresh interpreter and writing to a scratch file: it reproduces the contract
     # and imports no application module, so the caller's database settings play no part.
@@ -903,9 +912,7 @@ def test_slice_12_2_tracks_the_stage_record_and_11d_reader_dependencies():
 
 
 def test_inherited_contract_cannot_add_an_event_to_the_integration_base(monkeypatch):
-    readable = subprocess.run(["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"], cwd=ROOT, capture_output=True)
-    if readable.returncode:
-        pytest.skip("integration base absent in shallow checkout")
+    _require_integration_base()
     read_bytes = Path.read_bytes
     contract = json.loads(read_bytes(INHERITED))
     contract["event_names"].append("example.base_registration")
@@ -1154,3 +1161,32 @@ def test_review_history_records_both_decision_rounds_and_the_verified_head():
         assert value in evidence
     assert "132 single faults" in spec.split("## 13. Tests", 1)[1].split("## 14. ", 1)[0]
     assert "P2-12-D-58" in spec and "`unreadable`" in spec
+
+
+@pytest.mark.parametrize("guard", ["writer", "event"])
+@pytest.mark.parametrize("shallow,required,skips", [
+    ("false", False, False), ("false", True, False), ("true", False, True), ("true", True, False),
+])
+def test_integration_guards_skip_only_an_optional_shallow_comparison(monkeypatch, tmp_path, guard, shallow, required, skips):
+    if required:
+        monkeypatch.setenv("QCAI_REQUIRE_BASE_COMPARISON", "1")
+    else:
+        monkeypatch.delenv("QCAI_REQUIRE_BASE_COMPARISON", raising=False)
+
+    def missing(args, **kwargs):
+        assert args == ["git", "cat-file", "-e", INTEGRATION_BASE + "^{commit}"]
+        return subprocess.CompletedProcess(args, 128, b"", b"")
+
+    def depth(args, **kwargs):
+        assert args == ["git", "rev-parse", "--is-shallow-repository"]
+        return shallow + "\n"
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    monkeypatch.setattr(subprocess, "check_output", depth)
+    # Capture skips as well as failures so the regression cannot itself silently skip.
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as result:
+        if guard == "writer":
+            test_phase12_contract_writer_reproduces_the_committed_contract(tmp_path)
+        else:
+            test_inherited_contract_cannot_add_an_event_to_the_integration_base(monkeypatch)
+    assert result.type is (pytest.skip.Exception if skips else pytest.fail.Exception)

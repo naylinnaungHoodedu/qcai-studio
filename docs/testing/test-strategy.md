@@ -434,6 +434,14 @@ Every test module Phase 10 added, with what it proves, then every existing modul
 
 `apps/frontend/tests/tutor-submission.integration.test.ts` covers key lifetime, session ownership, stored request bytes and the proxy forwarding the original header. The independent restart rehearsal uses disposable PostgreSQL databases and a fake transport. It interrupts separate processes before dispatch, after the send right commits, at stream opening, after settlement and after the response commits.
 
+## Grounded tutor and integration checks
+
+| Check | Regression evidence |
+|---|---|
+| F2-CLAUDE | `test_claude_tutor.py::test_first_question_sends_identical_claude_arguments_for_three_learners` reuses the Phase 3 seed helper. Mastery, notes, quiz attempts, profile, page path and supplied history differ. Every byte of the fake client's serialized keyword arguments must agree on the same first question and lesson. P2-12-D-27 permits a learner's own earlier question on a follow-up within that thread. |
+| Tutor deadlines | Narrow wall-clock margins risk intermittent failures on slow runners. No failure was attributed to those margins. A controlled clock measures the remaining retrieval budget, and events keep stream close or context exit blocked until the test observes the result. |
+| Integration base | `test_phase12_docs.py::test_integration_guards_skip_only_an_optional_shallow_comparison` checks both contract comparisons. An unreadable base fails in a full clone and whenever `QCAI_REQUIRE_BASE_COMPARISON=1`. Only an optional shallow comparison may skip. |
+
 ## Public site texts
 
 `apps/frontend/tests/public-facts.integration.test.ts` holds public texts to the data and code they describe: the simulation counts in the rendered pages and their structured data, in the audit's expected heading and in the README; no framework version in the About page or the architecture notes; the arena shown as offline while the API refuses `ARENA_ENABLED` outside development, and each visit to its page showing that visit's own reads, not an answer that the browser kept; email accounts, which need no external provider; no AI feedback promised on the home page or the projects page, whose feedback comes from rules; guest activity linked to the browser, and both kinds of source of an AI answer; the recent updates in date order; no finished work in the roadmap; and the README's line and the privacy page's sentence on hybrid retrieval, with sign-in, the tutor's processor and the inactive search code in separate paragraphs. `PROJECT_SUMMARY.md` must open with the note that marks it as a dated snapshot. When a count, a switch or a default changes, the test fails until the text follows.
@@ -938,7 +946,13 @@ The D5 test checks the Section 15 quotation against the four CI-backed rows and 
 | `apps/api/tests/test_baseline_refresh.py` | `test_check_mode_reports_drift_and_writes_nothing` | The checkout check leaves out modules listed in `removed_on_main`, which `--check` refuses by design, so a traced removal of an inherited module passes (row 32). |
 | `apps/api/tests/test_check_sbom.py` | `test_npm_sbom_fails_on_a_wrong_version` | Read the locked version of the optional Next.js package from the lock file, so that a package update does not change the test (main track; SEC-01). |
 | `apps/api/tests/test_claude_tutor.py` | `GROUNDED` | Give the shared grounded settings an expiry far in the future, because many tests go through the service, which reads the real clock: from the default expiry (2026-12-25T00:00:00Z) on, they would all find the gate closed (main track; module of P2-12-D-18). |
+| `apps/api/tests/test_claude_tutor.py` | `_CleanupBarrier` | Synchronize cleanup and response checks with events and a bounded hang safeguard. |
+| `apps/api/tests/test_claude_tutor.py` | `_blocking_client` | Wait for the fake stream to start before simulating the request deadline. |
+| `apps/api/tests/test_claude_tutor.py` | `test_a_slow_stream_close_never_holds_the_turn_past_its_deadline` | Prove the abandoned stream closes off the response path while cleanup is blocked. |
+| `apps/api/tests/test_claude_tutor.py` | `test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup` | Check delivery and measured settlement before allowing context exit to finish. |
 | `apps/api/tests/test_claude_tutor.py` | `test_each_closed_gate_makes_no_call` | Its two expired rows now name the default settings themselves, so they still prove that the default expiry closes the gate (main track; module of P2-12-D-18). |
+| `apps/api/tests/test_claude_tutor.py` | `test_first_question_sends_identical_claude_arguments_for_three_learners` | F2-CLAUDE compares all first-turn client arguments for three independently seeded learners on the same lesson. |
+| `apps/api/tests/test_claude_tutor.py` | `test_slow_retrieval_shortens_the_claude_wait` | Use the gateway clock seam to check the exact remaining wait and require a response before close finishes. |
 | `apps/api/tests/test_cloud_write_gate.py` | `PLAN_ONLY` | `rollout_plan.py` prints traffic commands and joins the plan-only class (row 30). Rule and earlier names are unchanged. |
 | `apps/api/tests/test_config_package.py` | `V11_RAW` | Retain the readings package as an explicit predecessor fixture for v12. |
 | `apps/api/tests/test_config_package.py` | `_the_unedited_copies_load` | Include v11 in the positive controls for both structural matrices. Retain the original Phase 8 pin. |

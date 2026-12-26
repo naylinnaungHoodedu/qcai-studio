@@ -458,7 +458,13 @@
     },
     "test_claude_tutor.py": {
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
-      "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"
+      "_CleanupBarrier": null,
+      "_blocking_client": "4fd99a66a82449bb2febe27fe8d92f8b1d80e2cc38bf756f8e165c27d62daab4",
+      "test_a_slow_stream_close_never_holds_the_turn_past_its_deadline": "76f20ce18e3eace9da38095b338128add9452816ee3939c020726f811fba0bfa",
+      "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
+      "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea",
+      "test_first_question_sends_identical_claude_arguments_for_three_learners": null,
+      "test_slow_retrieval_shortens_the_claude_wait": "0f7b36f5c2c84b508532618eaa1f2c7b390d0773e42a2418d4e85d3aebb35521"
     },
     "test_cloud_write_gate.py": {
       "PLAN_ONLY": "8b6e3bc00d64ad1d00c4f8ada45bcdc5453451b879f00689a6e51992324b317a"
