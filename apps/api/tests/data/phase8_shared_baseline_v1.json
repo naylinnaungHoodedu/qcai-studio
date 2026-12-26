@@ -4620,9 +4620,9 @@
       "_expected_plan": "1bc8885aa4fda3bd122da86dc54d7ba8bde8b3e6ccba488af7d173cce705fd8d",
       "_plan_problems": "a4fa5ae57b732bb6b0695efd4a204617aebaa36cee9454421b2a8ac582ab7093",
       "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": "8fcff3fda47d843d19e9140d2517c4fc09381bf1bc2e050d631df6933de89eaa",
-      "_tutor_failure_definitions": "36cd7e59c65f95198f724a3049191bbe4611e2537bb2ea72ee54424c16b3c421",
-      "test_tutor_failure_filters_on_structured_log_lines": "9996089fb81bc9d304030f3473c9d21c3fd1afbd0db66227537a6fd9e9a49c02",
-      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": "10187ad852b5172d168b4d4e8c5be139a9101b3e3a940de9ed0eb4c4850378ae"
+      "_tutor_failure_definitions": "0ce366ac992b0abd71cd47c6a3597842d78853aa2eb51d0ce78b4a7224c76e74",
+      "test_tutor_failure_filters_on_structured_log_lines": "cad220a67c4b1a51bad6c0af3074fa1eee8a89adfbb7bac84f2e791df251cbcc",
+      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": "05ded4bcca8e89e9bdb170fe8075df6a1351fce76976073dd1eb6682ae71a37a"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -9791,7 +9791,8 @@
       "test_intended_states_are_quiet": "127d1534eb6d5ec4cca21ae9b4a5f8e08f50c66efadf7366c038d102edf95d84",
       "test_gate_change_after_the_reservation_is_reported_without_spending": "302c297386ad10207bb18a8f3e792015407f1db7e52bbcf315dba0e653b49bb0",
       "test_pure_gate_queries_do_not_emit_an_operator_warning": "54bbf3a66d5cb6b32ac874d65d62afd309a8f96787c59632bbfba0ff39c5208c",
-      "test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_closed": "438b1e05bbecd0e91e1cfa4b241323be9e8a6b67ffc07e4c6048c954d60583ae"
+      "test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_closed": "438b1e05bbecd0e91e1cfa4b241323be9e8a6b67ffc07e4c6048c954d60583ae",
+      "test_gate_counter_matches_the_actual_warning_and_only_the_three_reasons": "6be3a585d598b79c1e57b8a3645c8af9bf08accff588b59b5f86c873f78c8c8d"
     },
     "test_scheduled_jobs.py": {
       "ROOT": "1fdb9655d355f076050e4abaeb3d9d66183e0e169f9145ec35b79f9f443de948",

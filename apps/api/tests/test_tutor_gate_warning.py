@@ -188,3 +188,25 @@ def test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_cl
     monkeypatch.setattr(tutor.LOGGER, "warning", failed_log)
     assert tutor.observed_closed_reason(OPEN, GROUNDED, secrets=Secrets({})) == "no_key"
     assert attempts == [1]
+
+
+@pytest.mark.parametrize("reason", REASONS)
+def test_gate_counter_matches_the_actual_warning_and_only_the_three_reasons(caplog, reason):
+    import json
+    from pathlib import Path
+
+    from app.core.structured_logging import JsonLineFormatter
+    from scripts import monitoring_config as monitor
+
+    assert set(REASONS) == set(tutor._REPAIRABLE_GATES)
+    assert tutor.observed_closed_reason(_blocked(reason), GROUNDED, now=datetime(2030, 1, 1, tzinfo=UTC),
+                                        secrets=Secrets({})) == reason
+    assert _warnings(caplog) == [reason]
+    row, = [r for r in caplog.records if getattr(r, FIELDS, {}).get("event") == EVENT]
+    payload = json.loads(JsonLineFormatter().format(row))
+    assert payload["event"] == EVENT and payload["reason"] == reason
+    metrics = monitor.read_definitions(Path(__file__).resolve().parents[3])["event_metrics"]
+    gate, = [metric for metric in metrics if EVENT in metric["filter"]]
+    assert gate["id"] == "claude-tutor-gate-closed"
+    choices = " OR ".join(json.dumps(r) for r in REASONS)
+    assert gate["filter"] == f'jsonPayload.event="{EVENT}" AND jsonPayload.reason=({choices})'
