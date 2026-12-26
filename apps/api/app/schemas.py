@@ -1,6 +1,6 @@
 from datetime import datetime
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
@@ -275,6 +275,38 @@ class QAResponse(BaseModel):
     _ledger: Any = PrivateAttr(default=None)
 
 
+class StoredCitation(Citation):
+    # DI-24: the older flat array keeps its wire format. Numbered sources never expose this signal.
+    near_floor: bool = Field(default=False, exclude=True)
+
+
+class _NumberedSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    number: int = Field(gt=0, strict=True)
+
+
+class WithheldSource(_NumberedSource):
+    state: Literal["withheld"]
+
+
+class LabelledSource(_NumberedSource):
+    state: Literal["shown", "unresolved"]
+    citation: StoredCitation
+
+    @model_validator(mode="after")
+    def consistent_label(self):
+        if self.state == "shown":
+            if self.citation.resolution != "resolved" or self.citation.label is not None:
+                raise ValueError("shown requires a resolved citation")
+        elif (self.citation.resolution != "legacy_unresolved" or not self.citation.provisional
+              or self.citation.label != "unverified historical reference"):
+            raise ValueError("unresolved requires the provisional historical label")
+        return self
+
+
+StoredSource = Annotated[WithheldSource | LabelledSource, Field(discriminator="state")]
+
+
 class QAHistoryItem(BaseModel):
     id: int
     lesson_slug: str | None = None
@@ -287,6 +319,7 @@ class QAHistoryItem(BaseModel):
     # Phase 4 (V1.7, AC-4-6): the conflict labels of the stored answer's quotations, the rule the evidence panel uses;
     # present only when its quoted passages conflict, so the item otherwise keeps its keys.
     conflicts: "list[EvidenceConflict] | None" = Field(default=None, exclude_if=lambda value: value is None)
+    sources: list[StoredSource] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 ASSISTANT_HISTORY_MAX_MESSAGES = 8
@@ -502,6 +535,7 @@ class TutorMessageRead(BaseModel):
     # P2-12-D-18: "anthropic" on a stored reply that Claude generated (its turn's provider), so the thread read labels it
     # again; omitted otherwise, so every other message keeps its keys.
     generated_by: Literal["anthropic"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    sources: list[StoredSource] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TutorThreadDetail(TutorThreadRead):

@@ -79,7 +79,7 @@ Plan Phase 2 I lists five SLIs: "citation resolution rate (100%), duplicate ids 
 | Source | Fields | Severity |
 |---|---|---|
 | Each retrieval (`logger` `qcai.retrieval`, `event: "retrieval.decision"`) | `surface`, `mode`, `gate`, `abstained`, `reason`, `results`, `near_floor`, `top_score`, `latency_ms`, `index_version`, `threshold_version`. **No query text and no identity.** | INFO |
-| Citations per Q&A, assistant or tutor response, or per history read that withheld one (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
+| Citations per Q&A, assistant or tutor response, or per Q&A history or tutor thread read that withheld one for lack of approval (malformed entries excluded) (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
 | A stored citation that no longer resolves (`event: "citations.unresolved_on_read"`) | none | WARNING |
 | Manifest drift (`event: "corpus.drift"`) | `item_id` or `drifted`, `details` | WARNING in development; start-up fails in a governed build |
 | Semantic index misaligned (`event: "semantic.misaligned"`) | `expected`, `found` | WARNING |
@@ -347,6 +347,17 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Routing | Only SEV-1 pages (stop-the-line, outage, fast burn). The stop-the-line triggers privacy incident and red main have no policy and send no e-mail, and neither does licensed text in logs, which has no runtime event (`infra/monitoring/stop-the-line.md`). SEV-2 is for one daily digest issue and SEV-3 is for a ticket. The planned channels send e-mails; the issues are written by hand (`infra/monitoring/notification-channels.md`; `docs/operations/incident-process.md`) |
 | Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
 | Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |
+
+## Grounded tutor failures
+
+**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
+
+| Counter | Log match after the API resource clause |
+|---|---|
+| `claude-tutor-call-errors` | `jsonPayload.event="claude_tutor.call" AND jsonPayload.reason=("error" OR "deadline")` |
+| `claude-tutor-internal-failures` | `jsonPayload.event="claude_tutor.failed"` |
+| `claude-tutor-warmup-failures` | `jsonPayload.event="claude_tutor.warmup" AND jsonPayload.status="failed"` |
+| `claude-tutor-invalid-settings` | `jsonPayload.event="claude_tutor.settings_invalid"` |
 
 ## Phase 11 media (slice 11-D)
 

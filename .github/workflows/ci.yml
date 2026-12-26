@@ -7,9 +7,16 @@ on:
 permissions:
   contents: read
 
+# The current PR events share refs/pull/<number>/merge. Give each push (including tags)
+# its own group so even pending evidence runs cannot displace one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   api-and-evaluation:
     runs-on: ubuntu-latest
+    timeout-minutes: 100
     # Phase 11 (content): on a pull_request run of slice 11-B's branch its changed-file record is compared with git (D6-02).
     # This job checks out the whole history, so origin/<base> and the merge base exist before pytest, and sets
     # QCAI_REQUIRE_BASE_COMPARISON, under which a base that is not fetched, or shallow, fails that test instead of
@@ -180,7 +187,7 @@ jobs:
       # unresolved import and a boundary or content finding. --commit is GITHUB_SHA, the merge commit that
       # actions/checkout checks out on a pull_request event, and the packager refuses another HEAD. It packages the bytes
       # at HEAD, so it needs no Git LFS content and no history. On a failure the step prints the scan report (paths,
-      # lines and rules, never a value) and keeps the packager's exit code.
+      # lines and rules, never a value. Protected names are withheld.) It keeps the packager's exit code.
       - if: github.event_name == 'pull_request'
         run: |
           python tools/package_release.py --check --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/release-check" || {
@@ -225,6 +232,7 @@ jobs:
   # fingerprints (D-14).
   api-image-boundary-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -257,6 +265,7 @@ jobs:
   api-postgres-driver:
     name: api-postgres (${{ matrix.driver }})
     runs-on: ubuntu-latest
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -341,11 +350,13 @@ jobs:
     if: always()
     needs: [api-postgres-driver]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - run: test "${{ needs.api-postgres-driver.result }}" = "success"
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -595,6 +606,7 @@ jobs:
   release-artifacts:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # Phase 11 (media): the checkout's defaults are enough. On a tag push they fetch that one tag and check out the
       # commit it names, the packager's rule (the tag names HEAD), and leave the media as Git LFS pointers, which no

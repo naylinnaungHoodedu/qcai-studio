@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { closeOpenNavGroups } from "@/lib/nav-disclosure";
 import { PRIMARY_NAV_ITEMS } from "@/lib/navigation";
@@ -19,6 +19,7 @@ function isActiveHref(pathname: string, href: string): boolean {
 export function PrimaryNav() {
   const pathname = usePathname();
   const shellRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [openMenuPathname, setOpenMenuPathname] = useState<string | null>(null);
   const isMenuOpen = openMenuPathname === pathname;
@@ -32,36 +33,51 @@ export function PrimaryNav() {
     closeOpenNavGroups(navRef.current);
   }, [pathname]);
 
-  useEffect(() => {
-    if (!isMenuOpen) {
+  // A click outside closes the menu and any open group. The click decides where focus goes.
+  const handlePointerDown = useEffectEvent((event: PointerEvent) => {
+    if (event.target instanceof Node && shellRef.current?.contains(event.target)) {
+      return;
+    }
+    handleNavAction();
+  });
+
+  // Escape closes what is open and moves focus to the control that opened it: the Menu button on a phone, the group's
+  // heading on a desktop. Focus in another part of the page stays there. The chat panel stops its own Escape.
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape") {
       return;
     }
 
-    function handlePointerDown(event: PointerEvent) {
-      if (event.target instanceof Node && shellRef.current?.contains(event.target)) {
+    const active = document.activeElement;
+    const toggle = toggleRef.current;
+    const group = navRef.current?.contains(active) ? active?.closest("details[open]") : null;
+    if (isMenuOpen) {
+      handleNavAction();
+      // The button is hidden when the window was made wide with the menu open; the group's heading is the control then.
+      if (toggle?.getClientRects().length) {
+        if (!active || active === document.body || shellRef.current?.contains(active)) {
+          toggle.focus();
+        }
         return;
       }
-
-      setOpenMenuPathname(null);
-      closeOpenNavGroups(navRef.current);
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
-        return;
-      }
-
-      setOpenMenuPathname(null);
-      closeOpenNavGroups(navRef.current);
+    if (group) {
+      group.removeAttribute("open");
+      group.querySelector("summary")?.focus();
     }
+  });
 
+  // Added once, before the chat can add its own window listener: an Escape that closes the menu has then moved focus off
+  // the body, and the chat, which takes only an Escape from the body there, stays open.
+  useEffect(() => {
     window.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isMenuOpen]);
+  }, []);
 
   return (
     <div className="site-nav-shell" ref={shellRef}>
@@ -70,6 +86,7 @@ export function PrimaryNav() {
         aria-expanded={isMenuOpen}
         className="site-nav-toggle"
         onClick={() => setOpenMenuPathname((current) => (current === pathname ? null : pathname))}
+        ref={toggleRef}
         type="button"
       >
         <span>{isMenuOpen ? "Close menu" : "Menu"}</span>

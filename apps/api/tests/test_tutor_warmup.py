@@ -109,7 +109,7 @@ def test_a_failed_step_is_logged_by_class_and_never_raises(steps, monkeypatch, c
     with caplog.at_level(logging.INFO, logger="qcai.gateway"):
         tutor_warmup.finish(_start(), STORE)
     (line,) = _lines(caplog)
-    assert line["error"] == "RuntimeError" and FAKE_KEY not in caplog.text
+    assert line["status"] == "failed" and line["error"] == "RuntimeError" and FAKE_KEY not in caplog.text
     assert steps == {"_import_sdk": [], "_build_client": ["import"], "_build_index": ["import", "client"]}[step]
 
 

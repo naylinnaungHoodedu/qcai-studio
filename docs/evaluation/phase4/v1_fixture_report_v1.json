@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T00:28:12+00:00",
- "commit": "cf567201f18c065d766e31ec5ed4d2af97d2e17a",
+ "created_at": "2026-12-26T06:36:07+00:00",
+ "commit": "4e991d26b8f53891f973de5e05416a94dc45e95b",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 9.126,
+    "p95_ms": 16.075,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 9.337,
+    "p95_ms": 13.406,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 7.878,
+  "p95_ms": 12.855,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2550,7 +2550,7 @@
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
    "apps/api/app/core/config.py": "e90c54aa8175bdb45080ac6f820a1657730bde4846524e66734670e9abcfaab2",
-   "apps/api/app/core/config_package.py": "ae3d3a5cbd50d4e4ae75901f5aec17128532014b7edb46a530d0a4a3fc227e85",
+   "apps/api/app/core/config_package.py": "2cd6730ff527f3d3de588f9dff1e161320e1b47e53d6f0ce526dd4096d1f4297",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
@@ -2571,7 +2571,7 @@
    "apps/api/app/gateway/pinning.py": "287551250014af40b3655c83a02e57998515422fd05f55b112351b9bbe2b4594",
    "apps/api/app/gateway/registry.py": "98d6f094cf40503bf5053c2112d793150adb5fa9dbe293e8eaa07ec32bb3bb38",
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
-   "apps/api/app/schemas.py": "b28bc992d26ae8c605c4a4d7c1018e4af01014dd9de906bfffc7f1484940773e",
+   "apps/api/app/schemas.py": "d6a5ab190ff03a6b42c68ea054d898067b0c6ef9fed6f80894f4aa396f319d4d",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
    "apps/api/app/services/content_assembler.py": "8c6450317f9013ec65e7f32dbb30c3fcd425e1decdbf2be2a22509fdb2957881",
@@ -2582,9 +2582,9 @@
    "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/ledger.py": "2a1f0e390d723463f02d830816dec9fd872efeb030a0557b55cc05bdadadf2ab",
+   "apps/api/app/services/ledger.py": "b6ddb62163f77dedec2f9027375dc1e5ebfc6ad232b850270cd53b1d1d78193c",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
-   "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
+   "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
@@ -2599,7 +2599,7 @@
    "apps/api/app/services/rollout/rollback_freeze.py": "232d9f209159796d6edd84c9735c13201cafb023a910932c7cfb7e5eb6efff60",
    "apps/api/app/services/rollout/stage_order.py": "329266818c796f0862db96bdaf3d33fbcf9e24eefaae4cf9c6f790f70d4f7370",
    "apps/api/app/services/rollout/stages.py": "e5c9922cb98c76fc1ac36785f202dc686b51a487092b2b1c1f85b937aebf553b",
-   "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
+   "apps/api/app/services/span_resolver.py": "38970c25ee9e10ccfe9bded195c940bb8f0e7c76e2e7c9674611f99a076d5d3f",
    "apps/api/app/services/spans.py": "2b8fed615787020546c7a1770eef14ae3e16793f207be077ba8c0321dc4cc0f4",
    "apps/api/app/services/text_splitter.py": "0216ae1c1717af31840d2477979a7a825bf98511ecb344422cd74d4fe3143f6b",
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
@@ -2645,6 +2645,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "b667db6503306bee989d60955a7eb8e2f062782cbe820311a80d257b66996ade"
+  "sha256": "b6a0410fa28e7fd85240dabbd97b6cb56b77a229f3fb645801da9350a4db107b"
  }
 }
