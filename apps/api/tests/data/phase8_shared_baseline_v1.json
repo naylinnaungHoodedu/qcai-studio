@@ -9614,13 +9614,14 @@
       "test_governed_read_counts_approval_losses_once_per_surface": "35306df826ed802db753f6b187f66391552ce2f4870bf9aaf129add35d73adc1",
       "test_unidentified_legacy_reference_stays_hidden_under_full_approval": "1b20d6250aadef34d2c89748ab960424ae515bddd7fd91b94c0a4665e4a58c27",
       "_other_file": "dddfabfd9a2137e274e718c6d84730b0ec6aa3c35403e6651c678f3942091bed",
-      "test_stop_signal_requires_failed_native_verification_without_withdrawal": "5047ca892a255174987a01d4fa58e1d55c498313f2dfbbe02fe00f852a858b61",
+      "test_stop_signal_requires_failed_native_verification_without_withdrawal": "adffd726f5df564a0d486c6992f336a59bd3a1a0a2259b4e7d20ddfb0d7ea8e8",
       "test_both_ids_are_checked_before_legacy_labelling_even_for_retired_spans": "0886209f8ffd625a0473f29c36e79a7b23900894ed6c99e37b3276eaaa5fc64c",
       "test_zero_schema_is_labelled_and_retired_reference_by_chunk_id_alone_resolves": "77133b6e592b9512873a89c474718a7158b600253e5abdea735216e9730c95e6",
       "test_conflict_positions_include_withheld_entries": "f8e467dc19156ee12e296535fbc4e7fe973ada33fe744543d38e5ee0276ec58d",
       "_history_rows": "89253c06b0fc40269d7eb39ddadfb09c4bbc4322a0bc13a66a323ae33b1a11b5",
       "test_history_pages_follow_the_original_order_including_timestamp_ties_and_large_offsets": "94139463ee09ad2f247ef09617fb12211c3c01992bd6c132cca12f55d974ea2b",
-      "test_history_batches_positive_and_negative_resolutions_across_a_whole_page": "d954c604ae4e79fd22de9a55a0a07f54fa0654507cc234455c779f8d773d7a12"
+      "test_history_batches_positive_and_negative_resolutions_across_a_whole_page": "d954c604ae4e79fd22de9a55a0a07f54fa0654507cc234455c779f8d773d7a12",
+      "test_each_identity_conflict_is_found_from_its_own_row_alone": "e26d7d74d0e87704336f576e9502d819143f3ba91c26804952f7530d41583f16"
     }
   },
   "removed_on_main": [],

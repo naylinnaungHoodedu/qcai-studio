@@ -379,6 +379,7 @@ def _other_file(native):
 @pytest.mark.parametrize("case,signals", [
     ("wrong_item", 1), ("wrong_pair", 1), ("wrong_filename", 0), ("withdrawn", 0),
     ("withdrawn_wrong_item", 0), ("bad_hash", 1), ("unknown", 0), ("legacy_conflict", 0),
+    ("legacy_wrong_item", 0), ("old_schema_wrong_item", 0), ("private_item", 0),
 ])
 def test_stop_signal_requires_failed_native_verification_without_withdrawal(monkeypatch, caplog, case, signals):
     native = _citation()
@@ -392,13 +393,21 @@ def test_stop_signal_requires_failed_native_verification_without_withdrawal(monk
         "bad_hash": dict(content_hash="0"*64),
         "unknown": dict(item_id="other-id", citation_schema=7),
         "legacy_conflict": dict(item_id=item, source_filename=other, resolution="legacy_unresolved"),
+        "legacy_wrong_item": dict(item_id="other-id", resolution="legacy_unresolved"),
+        "old_schema_wrong_item": dict(item_id="other-id", citation_schema=1),
+        "private_item": dict(item_id="other-id"),
     }
     if case.startswith("withdrawn"):
         monkeypatch.setattr(CorpusRegistry, "is_withdrawn", lambda self, name: True)
+    if case == "private_item":
+        monkeypatch.setattr(CorpusRegistry, "is_private_item", lambda self, ident: ident == "other-id")
     url, headers = _save([dict(native, **changes[case])])
     for path in (url, "/qa/history"):
         caplog.clear()
-        response = client.get(path, headers=headers)
+        with caplog.at_level(logging.INFO, logger="qcai.citations"):
+            response = client.get(path, headers=headers)
+        # The withheld counter belongs to governed builds only.
+        assert not _logged(caplog, "citations.delivered")
         assert response.status_code == 200
         row = response.json()[0] if path == "/qa/history" else response.json()["messages"][-1]
         assert _logged(caplog, "citations.unresolved_on_read") == [{"event": "citations.unresolved_on_read"}] * signals
@@ -436,6 +445,33 @@ def test_both_ids_are_checked_before_legacy_labelling_even_for_retired_spans(mon
         assert [src.model_dump() for src in sources] == [
             {"number": i, "state": "withheld"} for i in range(1, len(bad)+1)
         ]
+        db.rollback()
+
+
+def test_each_identity_conflict_is_found_from_its_own_row_alone():
+    native = _citation()
+    shared = get_span_resolver()
+    _, item = _other_file(native)
+    foreign = next(r for r in shared.store.span_registry.records if r.item_id == item)
+    settings = get_settings()
+    retired = "span-" + uuid4().hex * 2
+    absent = "span-" + "b" * 64
+    with SessionLocal() as db:
+        persist_spans(db, [replace(foreign, span_id=retired)], corpus_version="past", registered_by="migration")
+
+        def state(raw, session):
+            # One reader per entry: a neighbour in the same batch must not supply the lookup.
+            source, = stored_sources([raw], resolver=shared.for_history(db, [raw]), db=session, settings=settings,
+                                     registry=get_corpus_registry(settings))
+            return source.state
+
+        assert state(native, db) == "shown"
+        # The span verifies, but the second ID names another item.
+        assert state(dict(native, chunk_id=retired), db) == "withheld"
+        assert state(dict(native, span_id=absent, chunk_id=retired), db) == "withheld"
+        # Without a session only the current build can name the item.
+        assert state(dict(native, chunk_id=foreign.span_id), None) == "withheld"
+        assert state(dict(native, resolution="legacy_unresolved", span_id=foreign.span_id), None) == "withheld"
         db.rollback()
 
 
