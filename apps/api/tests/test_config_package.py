@@ -19,11 +19,10 @@ from app.core.config import Settings
 from app.core.config_package import (
     DEFAULT_PACKAGE_PATH,
     EHMF_SCHEMA_VERSION,
+    FIRST_RETAINED_SCHEMA,
     LATEST_SCHEMA_VERSION,
     OPERATIONS_SCHEMA_VERSION,
     RANKING_SCHEMA_VERSION,
-    V7_PACKAGE_PATH,
-    V8_PACKAGE_PATH,
     V9_PACKAGE_PATH,
     V10_PACKAGE_PATH,
     V11_PACKAGE_PATH,
@@ -48,9 +47,9 @@ V4_RAW = json.loads(history_path(4).read_text(encoding="utf-8"))
 # The Phase 6 and 7 package forms below are archived inputs, outside the runtime image.
 V5_RAW = json.loads(history_path(5).read_text(encoding="utf-8"))
 V6_RAW = json.loads(history_path(6).read_text(encoding="utf-8"))
-V7_RAW = json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))
-# Package v8 (Phase 8), readable for one release after Phase 11 (DI-151): the v9 tests below read it explicitly.
-V8_RAW = json.loads(V8_PACKAGE_PATH.read_text(encoding="utf-8"))
+V7_RAW = json.loads(history_path(7).read_text(encoding="utf-8"))
+# The Phase 8 predecessor is archived for v9 lineage checks (DI-151).
+V8_RAW = json.loads(history_path(8).read_text(encoding="utf-8"))
 # Package v9 (Phase 11), readable for one release after the R-18 correction (P2-12-D-16): the v9 tests below read it
 # explicitly.
 V9_RAW = json.loads(V9_PACKAGE_PATH.read_text(encoding="utf-8"))
@@ -934,7 +933,7 @@ def _the_unedited_copies_load(tmp_path: Path) -> None:
     for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
         path = _write(tmp_path, json.loads(json.dumps(base)))
         parse_fixture(path)
-        if base["schema_version"] >= 7:
+        if base["schema_version"] >= FIRST_RETAINED_SCHEMA:
             load_config_package(path, governed=False)
 
 
@@ -1058,7 +1057,7 @@ def test_v9_loads_its_windows_and_operations_and_a_settled_real_member_with_its_
 
 
 def test_v9_refuses_a_zero_cost_real_member():
-    # Design E22b: from v9 a non-fake member costs at least 1 unit a call; v8 stays readable with its own rule (minimum 0).
+    # Design E22b: from v9 a non-fake member costs at least 1 unit a call; the archived v8 parser still permits 0.
     _v9_refused(lambda p: _with_real_member(p, cost=0), "cost_units_per_call must be >= 1 for a non-fake member")
     v8 = json.loads(json.dumps(V8_RAW))
     _with_real_member(v8, cost=0)
@@ -1203,13 +1202,13 @@ def test_v9_refuses_a_missing_provider_calls_per_minute_environment():
                 "must be an integer >= 0")
 
 
-def test_v8_still_loads():
-    # Package v8 (Phase 8) stays readable for one release after Phase 11 (DI-151): it loads governed, with no
-    # operations block and no windows, and is v9's supersedes pin.
-    package = load_config_package(V8_PACKAGE_PATH, governed=True)
+def test_v8_still_loads(tmp_path):
+    # The historical v8 form still parses and pins the v9 predecessor. Startup must refuse it.
+    package = historical_package(8, tmp_path)
     assert package.hash_verified and package.package_version == "8.0.0" and package.schema_version == 8 and not package.is_default_path
-    assert package.sha256 == recorded_sha256(V8_PACKAGE_PATH) == canonical_sha256(V8_RAW) == V9_RAW["supersedes"]["sha256"]
+    assert package.sha256 == recorded_sha256(history_path(8)) == canonical_sha256(V8_RAW) == V9_RAW["supersedes"]["sha256"]
     assert package.operations is None and package.ranking is not None
+    assert check_historical_pipeline(package) == []
     assert (package.gateway.monthly_units, package.gateway.provider_daily_units, package.gateway.provider_calls_per_minute) == (None, None, None)
 
 
@@ -1266,7 +1265,7 @@ def test_ci_checks_the_shipped_package_and_every_retained_package_by_path():
         f"python scripts/config_package.py --check --path {path.relative_to(REPO_ROOT).as_posix()}" for path in retained]
     assert _ci_package_checks(workflow) == expected
     assert retained[-1] == V11_PACKAGE_PATH
-    assert [path.name for path in retained] == [f"v{n}.json" for n in range(7, LATEST_SCHEMA_VERSION)]
+    assert [path.name for path in retained] == [f"v{n}.json" for n in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION)]
     # Control: a workflow without one retained version's step fails the comparison.
     dropped = workflow.replace(f"\n      - run: {expected[-1]}", "", 1)
     assert dropped != workflow and _ci_package_checks(dropped) != expected
@@ -1345,12 +1344,12 @@ def test_the_v11_edits_v12_changes_are_exactly_the_ones_it_makes():
     assert canonical_json(flags) == canonical_json(V11_RAW["flag_policy"])
 
 
-@pytest.mark.parametrize("number", range(1, 7))
+@pytest.mark.parametrize("number", range(1, FIRST_RETAINED_SCHEMA))
 def test_retired_package_cannot_be_selected_at_startup(number, tmp_path, monkeypatch):
     from app import main
     from app.core.config_package import get_config_package
 
-    available = ", ".join(f"v{version}.json" for version in range(7, LATEST_SCHEMA_VERSION + 1))
+    available = ", ".join(f"v{version}.json" for version in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION + 1))
     original = DEFAULT_PACKAGE_PATH.with_name(f"v{number}.json")
     for setting in (f"v{number}", f"v{number}.json", str(original), str(tmp_path / "do-not-print" / original.name)):
         for governed in (False, True):
@@ -1364,11 +1363,11 @@ def test_retired_package_cannot_be_selected_at_startup(number, tmp_path, monkeyp
                 main._initialize_database()
 
 
-def test_runtime_inventory_and_its_ci_checks_start_at_seven():
+def test_runtime_inventory_and_its_ci_checks_follow_the_retained_floor():
     from app.core import config_package
 
     folder = config_package.DEFAULT_PACKAGE_PATH.parent
-    expected = {f"v{n}.json" for n in range(7, LATEST_SCHEMA_VERSION + 1)}
+    expected = {f"v{n}.json" for n in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION + 1)}
     assert {p.name for p in folder.glob("v*.json")} == expected
     assert {p.name for p in folder.glob("v*.json.sha256")} == {name + ".sha256" for name in expected}
     assert {p.path.name for p in config_package.shipped_packages()} == expected
@@ -1377,13 +1376,13 @@ def test_runtime_inventory_and_its_ci_checks_start_at_seven():
     for package in config_package.shipped_packages():
         assert package.hash_verified and package.path.stem == f"v{package.schema_version}"
         assert check_tutor_pipeline_package(package, structural=True) == []
-    for number in range(1, 7):
+    for number in range(1, FIRST_RETAINED_SCHEMA):
         assert not hasattr(config_package, f"V{number}_PACKAGE_PATH")
     assert (folder / "misconceptions" / "v1.json").is_file()
     assert (folder / "schemas").is_dir() and DEFAULT_PACKAGE_PATH.name == f"v{LATEST_SCHEMA_VERSION}.json"
 
 
-@pytest.mark.parametrize("number", range(1, 7))
+@pytest.mark.parametrize("number", range(1, FIRST_RETAINED_SCHEMA))
 def test_a_renamed_historical_file_never_becomes_a_runtime_override(tmp_path, number):
     from app.core.config_package import get_config_package
 
@@ -1394,26 +1393,27 @@ def test_a_renamed_historical_file_never_becomes_a_runtime_override(tmp_path, nu
     for governed in (True, False):
         with pytest.raises(ConfigPackageError, match="retired") as error:
             get_config_package(Settings(config_package_path=str(path), enforce_corpus_governance=governed))
-        assert "v7.json" in str(error.value) and DEFAULT_PACKAGE_PATH.name in str(error.value)
+        assert f"v{FIRST_RETAINED_SCHEMA}.json" in str(error.value) and DEFAULT_PACKAGE_PATH.name in str(error.value)
         assert "do-not-print" not in str(error.value)
         with pytest.raises(ConfigPackageError, match="retired"):
             load_config_package(path, governed=governed)
 
 
 def test_a_retired_major_cannot_be_claimed_by_a_retained_schema(tmp_path):
-    for number in range(1, 7):
+    for number in range(1, FIRST_RETAINED_SCHEMA):
         path = _write(tmp_path, dict(RAW, package_version=f"{number}.0.0"))
         with pytest.raises(ConfigPackageError, match="retired"):
             load_config_package(path, governed=True)
 
 
-def test_stale_file_left_beside_the_runtime_packages_is_not_an_audit_pin(tmp_path, monkeypatch):
+@pytest.mark.parametrize("number", range(1, FIRST_RETAINED_SCHEMA))
+def test_stale_file_left_beside_the_runtime_packages_is_not_an_audit_pin(tmp_path, monkeypatch, number):
     from app.core import config_package
     import shutil
 
-    stale = historical_package(6)
+    stale = historical_package(number)
     local_default = tmp_path / DEFAULT_PACKAGE_PATH.name
-    for original in (history_path(6), DEFAULT_PACKAGE_PATH):
+    for original in (stale.path, DEFAULT_PACKAGE_PATH):
         for path in (original, original.with_suffix(".json.sha256")):
             shutil.copyfile(path, tmp_path / path.name)
     monkeypatch.setattr(config_package, "DEFAULT_PACKAGE_PATH", local_default)

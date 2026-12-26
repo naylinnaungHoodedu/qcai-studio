@@ -1,8 +1,8 @@
 {
  "report": "qcai-v3-residual-report",
  "format_version": 1,
- "created_at": "2026-12-26T09:46:32+00:00",
- "commit": "1729c8e33864bc109bf7a96eba4d340b3d8a48e8",
+ "created_at": "2026-12-26T10:29:11+00:00",
+ "commit": "27dc4ea81f4aa7663980b566b3b2da536a8f0b7c",
  "evidence_class": "synthetic telemetry, not research results (plan Phase 6 H: audit counts are telemetry, not research results)",
  "public_corpus_only": true,
  "config_package": {
@@ -90,7 +90,7 @@
    "apps/api/app/core/claude_tutor_settings.py": "0c84890e3c5315bbb184a640ab1ca4a2cb3dc6cc029c28fd147e6dbaac8d9fa2",
    "apps/api/app/core/client_identity.py": "7bf606a779fcbef81a18feccaca9e8668e5d97d97b6e2ed5ec296ae652664e15",
    "apps/api/app/core/config.py": "4fbfb0c91a7d99376a234ab6274a9934344a1313fce7058aeb437ca9a9bc0e57",
-   "apps/api/app/core/config_package.py": "6660fdfb428e3235bf30c9d75b3ef5d41964a4491063c91b5423cc96ea6771f4",
+   "apps/api/app/core/config_package.py": "ad238ad15906b6738429aa0e210c31193b183100dea1123241973b3306bb2439",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
@@ -165,7 +165,7 @@
    "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
    "apps/api/app/services/turn_idempotency.py": "8c5111dd231cf47ad47c725546fcfff034a84878b5fb8bc33a4b0290334b4264",
    "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
-   "apps/api/app/services/tutor_pipeline/__init__.py": "71cdb75b75718fce1223195ed3319eddfc3b401259b1fb07072814fb78449324",
+   "apps/api/app/services/tutor_pipeline/__init__.py": "83c8cfc784abad40031969b5fb768264d87512aab6470922e3418ceab9795b7b",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
    "apps/api/app/services/tutor_pipeline/metrics.py": "525b2c52c517d84b6dd642b4a3ac9a92e19c4cdce3415b4d7ca3b1a01a6e3f18",
@@ -197,6 +197,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v3_residual_report.py": "d48830044991aae212323bebf542267ac3d7464cdf5fb98852aef2a577d8b905"
   },
-  "sha256": "b0ba3ab2c7efa10362f5fad53268919669ba4d9708111723167f54d7b367d2b3"
+  "sha256": "c09495955a23c3f7783fb9ec381f458e9678750b415641d73e3434f91b29bb50"
  }
 }

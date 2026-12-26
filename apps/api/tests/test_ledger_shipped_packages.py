@@ -28,7 +28,8 @@ MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8")
 @pytest.fixture(scope="module")
 def packages():
     folder = config_package.DEFAULT_PACKAGE_PATH.parent
-    return {n: config_package.load_config_package(folder / f"v{n}.json", governed=True) for n in (8, 9, 10, 11, 12)}
+    return {n: config_package.load_config_package(folder / f"v{n}.json", governed=True)
+            for n in range(config_package.FIRST_RETAINED_SCHEMA, config_package.LATEST_SCHEMA_VERSION + 1)}
 
 
 def _entry(package, prompt=None, model=MODELS[0]):
@@ -81,7 +82,8 @@ def test_released_claude_pins_are_independent_of_the_running_writer(packages, mo
 @pytest.mark.parametrize("n,prompt", [(8, LESSON), (9, READING), (10, READING), (10, INITIAL),
                                        (11, INITIAL), (12, INITIAL), (12, "d" * 64)])
 def test_claude_digest_cannot_move_to_another_package(packages, n, prompt):
-    p = packages[n]
+    # Exercise the archived v8 shape without adding it to the trusted runtime inventory.
+    p = historical_package(n) if n < config_package.FIRST_RETAINED_SCHEMA else packages[n]
     entry = _entry(p, prompt).model_dump(mode="json")
     assert ledger._provenance_problems(1, entry, ledger.ledger_params(p), p.v1, ledger.phase5_blocks(p)) == [
         "seq 1 provenance.evidential_prompt_hash is not the package pin"]
@@ -326,7 +328,7 @@ def test_every_retired_package_stamp_refuses_the_audit_without_breaking_the_chai
         isolated, fresh_database_url, capsys):
     _, factory = isolated
     # Use the real historical digests, including a known major without ledger pins.
-    for number in range(1, 7):
+    for number in range(1, config_package.FIRST_RETAINED_SCHEMA):
         retired = historical_package(number)
         _append(factory, _stamp(make_entry(), retired))
         with factory() as db:
@@ -343,4 +345,4 @@ def test_every_retired_package_stamp_refuses_the_audit_without_breaking_the_chai
     assert _load_verify_script().main(["--database-url", fresh_database_url, "--check-provenance"]) == 1
     cli = json.loads(capsys.readouterr().out)
     assert cli["status"] == "provenance_incomplete" and cli["provenance"] == worker["provenance"]
-    assert cli["provenance"]["checked"] == 1 and cli["provenance"]["not_compared"] == 6
+    assert cli["provenance"]["checked"] == 1 and cli["provenance"]["not_compared"] == config_package.FIRST_RETAINED_SCHEMA - 1

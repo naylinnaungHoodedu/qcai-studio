@@ -22,10 +22,10 @@
    "D-14": "open",
    "D-15": "recommended"
   },
-  "package_version": "7.0.0",
-  "path": "apps/api/app/config_package/v7.json",
+  "package_version": "12.0.0",
+  "path": "apps/api/app/config_package/v12.json",
   "pinned_by": "explicit path and sha256",
-  "sha256": "30c65633a31a5f06d6f985f0bdc62af761171415fd43800ae4c43b4e8c0fd5e6"
+  "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
  },
  "provisional": true,
  "record": "pinned-configuration-v1",

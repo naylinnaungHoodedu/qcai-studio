@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, delete, event, insert, select, text, updat
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
-from app.core.config_package import get_config_package
+from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, get_config_package
 from app.core.db import Base, engine as suite_engine
 from app.core.schema_upgrades import run_schema_upgrades
 from app.db_models import (QAInteraction, ResponseLedgerHead, ResponseLedgerRecord, TutorThread, TutorTurn, V3Claim, V3Draw, V3Event,
@@ -26,6 +26,7 @@ from app.services.v3 import metrics, queue
 from app.services.v3.draw import draw_trigger, u64
 from app.services.v3.scan import scan_until_done
 from scripts import export_x6_audit_snapshot as command, read_only_export as shared
+from package_history import history_path
 from tutor_fakes import make_entry
 import v3_fakes
 
@@ -508,7 +509,11 @@ def test_the_draw_value_uses_the_seed_of_the_package_that_drew(quarter, key_file
 
 def test_every_shipped_package_with_a_draw_is_known():
     shipped = command.shipped_draws()
-    assert len(shipped) >= 7 and shipped[PACKAGE.sha256].draw_seed == SEED
+    files = [json.loads(path.read_text(encoding="utf-8")) for path in DEFAULT_PACKAGE_PATH.parent.glob("v*.json")]
+    assert set(shipped) == {canonical_sha256(raw) for raw in files if raw.get("v3")} and shipped[PACKAGE.sha256].draw_seed == SEED
+    # A retired package is not known, so a quarter with one of its draws is refused (draw_not_known) and never counted.
+    retired = json.loads(history_path(6).read_text(encoding="utf-8"))
+    assert retired["v3"] and canonical_sha256(retired) not in shipped
 
 
 # created_at as the application writes it, and as the server default writes it on SQLite: without a fraction.

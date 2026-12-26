@@ -448,13 +448,13 @@ def test_admission_uses_the_exact_files_of_each_row_and_only_normalises_crlf(tmp
 
 
 def test_a_new_generation_role_is_an_addition_even_when_an_identity_already_verifies(package):
-    from scripts import rollout_plan
+    from package_history import historical_package
 
     before = _member(package, capabilities=("verify",))
     added, = _requirements(before, package).models
     assert (added.adapter_id, added.kind, added.from_version, added.can_pass) == (DELTA, "generator", "none", True)
     for old, new in ((replace(package, ranking=None), package),
-                     (rollout_plan._package(6), rollout_plan._package(7))):
+                     (historical_package(6), historical_package(7))):
         changes = {row.adapter_id: row for row in _requirements(old, new).models}
         assert {STATIC, DELTA} <= changes.keys()
         assert all(changes[name].from_version == "none" and changes[name].can_pass for name in (STATIC, DELTA))

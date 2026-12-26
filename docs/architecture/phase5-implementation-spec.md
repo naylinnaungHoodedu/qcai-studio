@@ -1,6 +1,6 @@
 # QC+AI Studio — Phase 5 Implementation Spec
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Provider-neutral gateway and V2 (plan L1357-1436)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -1417,7 +1417,7 @@ The v1 and v2 package checks were retained at the time and have since been retir
 4. **Records and docs.** `run_v2_fixtures.py` and its report; the re-written Phase 3 and 4 records (their `inputs` hash every imported module); the docs, ADRs, runbooks, env example, CI and test strategy; the BEP records and registers.
 5. **Review rounds.** Each round's fixes in their own commits, after the build (section 18 names them).
 
-**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+**Package retirement.** The v1 to v8 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Commands.** `<py>` is the scratch venv's python.
 

@@ -7,7 +7,7 @@
     "files": {
       "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
       "apps/api/app/core/config.py": "4fbfb0c91a7d99376a234ab6274a9934344a1313fce7058aeb437ca9a9bc0e57",
-      "apps/api/app/core/config_package.py": "6660fdfb428e3235bf30c9d75b3ef5d41964a4491063c91b5423cc96ea6771f4",
+      "apps/api/app/core/config_package.py": "ad238ad15906b6738429aa0e210c31193b183100dea1123241973b3306bb2439",
       "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
       "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
       "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
@@ -82,7 +82,7 @@
       "apps/api/app/services/transcripts.py": "70e4f4ff833386a9aa13746147ddeeffc65a862e19ec39aa2afc9aaad922022f",
       "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
       "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
-      "apps/api/app/services/tutor_pipeline/__init__.py": "71cdb75b75718fce1223195ed3319eddfc3b401259b1fb07072814fb78449324",
+      "apps/api/app/services/tutor_pipeline/__init__.py": "83c8cfc784abad40031969b5fb768264d87512aab6470922e3418ceab9795b7b",
       "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
       "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
       "apps/api/app/services/tutor_pipeline/evidential.py": "3a1bdcdae820dded1b18ec6de20774f0ecf649c123fa166c62168460ffceb85b",
@@ -129,7 +129,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "9eecaddf5638a1aa465cac6c59a8001e202e3689e46f3f307ca43c2b7f5a0762"
+    "sha256": "6addae9c449fc244c64eb05ef46d8be7cc1378681648dd7703531b9dc5e8b4cb"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",

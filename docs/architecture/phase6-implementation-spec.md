@@ -1,6 +1,6 @@
 # QC+AI Studio — Phase 6 Implementation Spec
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## V3 audit and adjudication operations (plan L1439-1498)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -1940,7 +1940,7 @@ These rows are unchanged; the registers' rule is never to edit other phases' row
 2. **The build:** package v5, loader, settings and package check; the database (models, the revision, the guards); the V3 services, reviewer access, routes, the ledger route's gate, the authorization matrix, `main.py`, the worker, the V2 integration (4.13); the frontend (11); the residual report and the three re-written records (12.2); docs, ADRs, runbooks, env example, CI and the test strategy; with their tests and the changed tests of 13.3. The BEP records, registers and checks follow outside the repository.
 3. **Review rounds:** each round's fixes in their own commits, after the build (section 18 names them).
 
-**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+**Package retirement.** The v1 to v8 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Commands** (`<py>` is the scratch venv's python):
 

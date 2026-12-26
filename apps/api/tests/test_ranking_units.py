@@ -15,7 +15,6 @@ from app.core.config_package import (
     EHMF_SCHEMA_VERSION,
     LATEST_SCHEMA_VERSION,
     RANKING_SCHEMA_VERSION,
-    V7_PACKAGE_PATH,
     LEARNER_SCHEMA_VERSION,
     ConfigPackageError,
     load_config_package,
@@ -241,15 +240,18 @@ def test_outcome_rule_order_cluster_and_tier():
 # ------------------------------------------------------------------------------------------------- the package
 
 
-def test_the_ranking_schema_number_is_one_constant_and_no_schema_rule_compares_with_a_literal_number():
+def test_the_ranking_schema_number_is_one_constant_and_no_schema_rule_compares_with_a_literal_number(tmp_path):
     # E16: renumbering the Phase 9 package edits one constant (ranking.vocabulary.RANKING_FIRST_MAJOR); the loader's names
     # and bound follow it, and the shipped package carries the same number as its schema and its major.
-    first = load_config_package(V7_PACKAGE_PATH, governed=True)
+    from package_history import check_historical_pipeline, historical_package
+
+    first = historical_package(RANKING_FIRST_MAJOR, tmp_path)
+    assert check_historical_pipeline(first) == []
     assert RANKING_SCHEMA_VERSION == RANKING_FIRST_MAJOR == first.schema_version
     # Since Phase 11 (design E4 QC-03) a later package bump edits nothing here: the shipped schema is LATEST_SCHEMA_VERSION,
     # at or after the learner schema, and LATEST_SCHEMA_VERSION is assigned from the newest named schema constant.
     assert PACKAGE.schema_version == LATEST_SCHEMA_VERSION >= LEARNER_SCHEMA_VERSION
-    assert first.package_version == f"{RANKING_FIRST_MAJOR}.0.0" and V7_PACKAGE_PATH.name == f"v{RANKING_FIRST_MAJOR}.json"
+    assert first.package_version == f"{RANKING_FIRST_MAJOR}.0.0" and first.path.name == f"v{RANKING_FIRST_MAJOR}.json"
     assert DEFAULT_PACKAGE_PATH.name == f"v{LATEST_SCHEMA_VERSION}.json" and PACKAGE.ranking == first.ranking
     assert EHMF_SCHEMA_VERSION == 6
     loader = ast.parse((API_ROOT / "app" / "core" / "config_package.py").read_text(encoding="utf-8"))

@@ -28,8 +28,8 @@ ratified under DI-140). The Phase 10 exit is not passed (DI-129).
    quarter of the live items second-rated (rounded up in each stratum), in exact arithmetic. A main-round rating of a unit
    its item does not own, or made under another rubric than the one the record names, is refused.
 5. The seven arms are data: GATE plus a declared ablation, with a parity check (AC-10-2).
-6. The runner pins the package by path and sha256 (the synthetic spec pins v7, named once as `planes.PINNED_PACKAGE`,
-   which stays readable under DI-317 while v8 ships; v8 keeps v7's boundary block), the items, the catalog, the arms and
+6. The runner pins the package by path and sha256 (originally v7 while v8 shipped, now v12 under DI-146,
+   named once as `planes.PINNED_PACKAGE` with the same boundary), the items, the catalog, the arms and
    the analysis plan; seeds are hashed. Stub and recorded runs repeat byte for byte. Live runs are refused here; owner
    decisions are read only from a committed package (an entry of the package history that is a `vN.json` of the package
    directory), so hold H12 refuses every run over non-synthetic data while no committed package the spec pins decides

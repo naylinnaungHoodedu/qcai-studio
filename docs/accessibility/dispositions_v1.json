@@ -8,7 +8,8 @@
     "reviewer_kind says who wrote an entry, 'human' or 'ai' (L81-4). An AI-written entry can only be 'open: DI-n'. 'not applicable: <why>' is a human's decision and needs a committed human record under docs/accessibility/manual/ whose Commit is the entry's audited_commit (DI-187).",
     "video-caption can only be 'open: DI-184'. color-contrast is never dispositioned: each incomplete passes on its computed contrast or fails.",
     "aria-valid-attr-value: the tutor launcher's aria-controls names the panel, which is mounted only while open, and the launcher also has aria-haspopup, so axe cannot tell whether the reference is valid. A person decides (DI-187).",
-    "video-caption: no captions or transcript track exists for the served videos (plan F10). The owner supplies captions or a written severity ruling (DI-184)."
+    "video-caption: no captions or transcript track exists for the served videos (plan F10). The owner supplies captions or a written severity ruling (DI-184).",
+    "2026-12-26: the 33 aria-valid-attr-value entries were decided again, because teaching-assistant-chat.tsx changed (stored sources of an answer). The launcher's code is unchanged, the panel keeps its id, and CI run 51927778443 lists the same 132 critical incompletes as main run 51927701095. They stay open (DI-187)."
   ],
   "dispositions": [
     {
@@ -21,12 +22,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -40,12 +41,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -59,12 +60,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -78,12 +79,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -97,12 +98,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -116,12 +117,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -135,12 +136,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -154,12 +155,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -173,12 +174,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -192,12 +193,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -211,12 +212,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -230,12 +231,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -249,12 +250,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -268,12 +269,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -287,12 +288,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -306,12 +307,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -325,12 +326,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -344,12 +345,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -363,12 +364,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -382,12 +383,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -401,12 +402,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -420,12 +421,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -439,12 +440,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -458,12 +459,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -477,12 +478,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -496,12 +497,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -515,12 +516,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -534,12 +535,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -553,12 +554,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -572,12 +573,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -591,12 +592,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -610,12 +611,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },
@@ -629,12 +630,12 @@
       "reason": "open: DI-187",
       "reviewer_role": "build agent (AI), plan C10; no human review yet",
       "reviewer_kind": "ai",
-      "date": "2026-12-06",
-      "audited_commit": "42ab32da29f366f4346dae7d9406e25c749869e2",
+      "date": "2026-12-26",
+      "audited_commit": "c86693907547a7da7e2c756db90d8e8d6d6f1d6c",
       "files": [
         {
           "path": "apps/frontend/src/components/teaching-assistant-chat.tsx",
-          "sha256": "be9cb38ab4d1a402d903156663bcf5f192481042cb9f426c79d15dfd7e5b0e8f"
+          "sha256": "cedd337a0974cd6631e2722346d77591bc0e48ae9886656f3f8163e39897fab6"
         }
       ]
     },

@@ -1,6 +1,6 @@
 # QC+AI Studio: Phase 8 implementation spec
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 
 Learner adaptation and privacy-preserving record, upgrade plan lines 1557-1614. The branch was cut at `98f7cc4`. The current integration base is Phase 9 main at `d366e20`, integrated in merge `832a431`.
 
@@ -103,7 +103,7 @@ With privacy enabled, both erasure routes call the same service to lock the prin
 
 Package v8 (8.0.0, SHA-256 `c14d28f110f0ddcf89aab4717ccd5e6555cba15ad6a266468b67b662229d1904`) supersedes Phase 9's v7 (7.0.0, SHA-256 `30c65633a31a5f06d6f985f0bdc62af761171415fd43800ae4c43b4e8c0fd5e6`). It adds the provisional learner settings, `phase8_exit_passed: false`, and D-26 and D-27. The EHMF block, including `config_version.first_package: "6.0.0"`, the `ranking-params-v1` block, and the V3 gold-label schema pin carry forward unchanged.
 
-The loader accepts integer schemas 1 through 8. Its upper bound `LATEST_SCHEMA_VERSION` uses `LEARNER_SCHEMA_VERSION` (8). EHMF checks apply from schema 6 onward, ranking checks from schema 7 onward, and learner checks from schema 8 onward. `EHMF_SCHEMA_VERSION` and `EHMF_FIRST_MAJOR` stay at 6. `RANKING_SCHEMA_VERSION` reads `RANKING_FIRST_MAJOR` (7). DI-317 tracks v7 readability. The golden-set runner appends v8 after the committed v6 and v7 entries. CI verifies that the base history is an unchanged prefix.
+At the Phase 8 merge the loader accepted integer schemas 1 through 8 and `LATEST_SCHEMA_VERSION` used `LEARNER_SCHEMA_VERSION` (8). Today `FIRST_RETAINED_SCHEMA` is the lower bound for runtime loading. EHMF checks apply from schema 6 onward, ranking checks from schema 7 onward, and learner checks from schema 8 onward. `EHMF_SCHEMA_VERSION` and `EHMF_FIRST_MAJOR` stay at 6. `RANKING_SCHEMA_VERSION` reads `RANKING_FIRST_MAJOR` (7). DI-317 records the retirement of v7. The golden-set runner appends v8 after the committed v6 and v7 entries. CI verifies that the base history is an unchanged prefix.
 
 The loader compares each engineering sub-block with the code policy. `sync` records the active replica cap, retirement order and retry limits. `assessment` has the attempt limit, window and completion threshold. `planner` has the bands, budget, renderer hand-back and harness levels. `privacy` records NDJSON export, canonical receipt hashing, audit retention and guard retention. The provisional marker, authority, consent version and consent-class policy are validated separately.
 
@@ -291,9 +291,7 @@ The quota helper test names the case where principal and subject match. The one-
 
 ## 14. CI changes
 
-Phase 8 adds two commands to the `api-and-evaluation` job.
-
-- `python scripts/config_package.py --check --path apps/api/app/config_package/v7.json` follows the shipped-package check and keeps the oldest retained package readable under DI-317.
+Phase 8 added two commands to the `api-and-evaluation` job. DI-317 retired the v7 predecessor check. The following Phase 8 command remains.
 - `python scripts/run_invariance_harness.py --check docs/evaluation/phase8/invariance_harness_report_v1.json` follows `capture_public_payloads.py`, which verifies the public-response freeze.
 
 The existing golden-set step checks the golden-set record of the shipped package (`8.0.0` at the Phase 8 merge) and verifies that the package history starts with the committed base-branch prefix (`--base-ref FETCH_HEAD`). The existing pytest step verifies the committed erasure proof through `test_plan_f_the_committed_erasure_proof_matches_a_fresh_run`. Both PostgreSQL drivers run the API suite.
@@ -346,7 +344,7 @@ The defaults are provisional. Each row names the code or artifact that enforces 
 | DI-314 | Publish approved consent-class disclosure. AC-8-7 covers the cookie and storage inventory. Blocked by: open D-27 and D-05. | Product Owner, Principal Investigator | Deferred |
 | DI-315 | Re-review R-51 at the Phase 8 exit. Production carries the existing client mastery path until `LEARNER_SYNC` is enabled. Blocked by: open D-24, D-05, and DI-300. | Product Owner | Open |
 | DI-316 | Closed 2026-11-22 by owner decision P2-12-D-05 following the rule-12 question. Account erasure keeps independently submitted support requests on the 540-day rule. `services/learner_record_privacy.py` and `services/erasure.py` record and enforce that scope. | Product Owner | Closed |
-| DI-317 | Remove v7 and its Phase 8 readability check after one release. Blocked by: a production release after the Phase 8 merge, under D-05. The append-only golden-set history retains the v7 entry. | Engineering | Deferred |
+| DI-317 | Closed 2026-12-26 after the v7 pair and CI check left the runtime inventory. The [1 December deployment](../../deploy/records/2026-12-01T211502Z.json) records v9 after the Phase 8 merge. The v7 pair is archived under test data, its runtime selection and CI step are retired, and the golden-set history retains its entry. The harness re-pin is verified (DI-146). | Engineering | Closed |
 | DI-318 | Dedicated counters at runtime evidential contract refusals and `ToolNotVisible` in `tutor_pipeline/contracts.py` and `gateway/tools.py`. Round 1 stopped these changes under rule 12 and the shared-file rule in §0.1. The owner answered the round-2 question by assigning both reserved changes to the main track. The Phase 8 harness and sync signals operate independently. | Engineering (main track) | Handed over |
 | DI-319 | Wire the runtime stop-the-line trigger for learner state in an evidential prompt (plan 13.6). Blocked on the shared-file boundary in §0.1 for `tutor_pipeline/contracts.py` and `gateway/tools.py` until the Phase 8 merge. The owner accepted the main-track assignment. CI still fails on harness violations and an explicit operator run sets the shared planner stop. | Engineering (main track) | Handed over |
 | DI-320 | Closed 2026-11-24 by owner decision P2-12-D-06 under the bump-docstring exception in §0.1. The owner authorized only the shipped-package wording in `tutor_pipeline/contracts.py`. Phase 8 updated that wording and restored the inherited assertion in `test_phase4_docs_the_code_texts_name_the_shipped_package`. | Product Owner | Closed |
@@ -361,8 +359,9 @@ Run Python checks from the repository root, using isolated scratch databases for
 
 ```text
 python scripts/config_package.py --check
-python scripts/config_package.py --check --path apps/api/app/config_package/v8.json
-python scripts/config_package.py --check --path apps/api/app/config_package/v7.json
+python scripts/config_package.py --check --path apps/api/app/config_package/v9.json
+python scripts/config_package.py --check --path apps/api/app/config_package/v10.json
+python scripts/config_package.py --check --path apps/api/app/config_package/v11.json
 python scripts/replay_tutor_plans.py --check docs/evaluation/phase3/three_plan_replay_v1.json
 python scripts/run_v1_fixtures.py --check docs/evaluation/phase4/v1_fixture_report_v1.json
 python scripts/run_v2_fixtures.py --check docs/evaluation/phase5/v2_fixture_report_v1.json
