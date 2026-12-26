@@ -10,21 +10,21 @@ Audit-chain integrity: the security log, the response ledger and the gold chain.
 
 ## Severity
 
-SEV-2, to the daily digest (`sev2-daily-digest`): an audit chain is broken or an audit record is missing.
+SEV-2, to the daily digest (`sev2-daily-digest`): an audit chain is broken, an audit record is missing, or a ledger record's provenance differs or could not be compared.
 
 ## First 15 minutes
 
-1. Read the job's `problems`, `first_seq`, `last_seq` and `head_hash`. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`).
+1. Read the job's `problems`, `first_seq`, `last_seq` and `head_hash`. Read the lines in Logs Explorer with the condition's filter after its resource clause (`infra/monitoring/alerts/`); each line carries `versions` (commit, `cloud_run_revision`, `schema_revision`, the package version and sha256, `corpus_version`). For `provenance_mismatch` and `provenance_incomplete` the chain itself is sound and the top-level `problems` is empty. Read `problems`, `not_compared`, `by_package` and `unknown_hash_prefixes` inside the `provenance` block, and follow the Provenance audit in [deployment.md](../deployment.md) (Phase 3). For `provenance_incomplete` first check whether the job image is older than the package that wrote the records.
 2. Do not repair a chain in place; keep the database as it is for the investigation.
 
 ## Mitigate
 
-- Run the verifier again read-only (`python -m app.workers.security_log`, `python -m app.workers.response_ledger`, `python -m app.workers.v3_queue verify-gold`).
+- Run the verifier again read-only (`python -m app.workers.security_log`, `python -m app.workers.response_ledger`, `python -m app.workers.v3_queue verify-gold`). For a provenance status add `--check-provenance` to the response-ledger command. Without it the job does not check provenance and can report `ok`.
 - A restore is decided only under the disaster-recovery runbook; deployment steps are in [deployment.md](../deployment.md) (Phase 3 and Phase 6 runbooks).
 
 ## Verify
 
-- The next verify run reports ok and an unchanged head.
+- The next verify run, with the same options as the run that alerted, reports ok and a chain that still reaches the earlier head (`--expect-head SEQ:HASH` for the response ledger).
 
 ## Record
 

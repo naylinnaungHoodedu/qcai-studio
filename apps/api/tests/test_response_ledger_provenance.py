@@ -150,8 +150,13 @@ def test_l7_the_provenance_audit_passes_on_the_records_the_code_writes_and_names
     with factory() as db:
         audit = ledger_provenance(db, PACKAGE)
     # Phase 7 adds the read-time config_version counts (plan Phase 7 G; R-e): every record here stamps the shipped package.
+    from app.core.config_package import shipped_packages
+
+    expected = {p.package_version: {"checked": 4 if p.sha256 == PACKAGE.sha256 else 0, "not_compared": 0}
+                for p in shipped_packages()}
     assert audit == {"package_version": PACKAGE.package_version, "package_sha256": PACKAGE.sha256, "records": 4, "checked": 4, "other_package": 0,
-                     "config_versions": {PACKAGE.package_version: 4}, "problem_count": 0, "problems": []}
+                     "config_versions": {PACKAGE.package_version: 4}, "problem_count": 0, "problems": [],
+                     "by_package": expected, "not_compared": 0, "unknown_package": 0, "unknown_hash_prefixes": {}}
     legacy_entry = build_legacy_entry(_legacy(claims=CLAIM), settings=settings, package=PACKAGE, manifest_sha256=None)
     budget = 5000
     append_ledger_entry(_changed(legacy_entry, entry_provenance={"evidential_prompt_hash": "d" * 64}), session_factory=factory, budget_ms=budget)
