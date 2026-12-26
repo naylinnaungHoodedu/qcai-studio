@@ -83,7 +83,9 @@ def test_dr_repoint_line_carries_the_owner_exception_flags():
     deploy = _deploy_module()
     text = DR_RUNBOOK.read_text(encoding="utf-8").replace("\r\n", "\n")
     repoint = text.split("## Repoint\n", 1)[1].split("\n## ", 1)[0]
-    commands = [line.split("  #", 1)[0].strip() for line in repoint.splitlines() if line.startswith("python scripts/deploy_by_digest.py ")]
+    commands = [line.strip() for line in repoint.splitlines() if line.startswith("python scripts/deploy_by_digest.py ")]
+    # Recovery appends the archive flags to each literal command. A trailing comment swallows them.
+    assert all("#" not in line for line in commands)
     deployment = _text(DEPLOYMENT).split("## Phase 11: disaster recovery and the migrations in the image (slice 11-A)\n", 1)[1].split("\n## ", 1)[0]
     (line,) = [line for line in deployment.splitlines() if "--update-env CLOUD_SQL_CONNECTION_NAME=" in line]
     (plan,) = re.findall(r"`(python scripts/deploy_by_digest\.py [^`]+)`", line)
@@ -138,7 +140,8 @@ def test_threat_model_names_the_unmet_controls_with_their_decisions():
     assert "every current build is an uploaded archive" not in row and "builder id" in in_place
     for needed in ("signature verification of provenance or image (OD-3)",
                    "image OS-package SBOM and an image vulnerability scan (OD-3)",
-                   "raw provenance", "step-image digests inside Cloud Build", "D-05"):
+                   "raw provenance document of the serving digests is still needed (D-05, DI-170)",
+                   "effect of `VERIFIED` and of the step-image digests needs approved build evidence (D-05, DI-171)"):
         assert needed in not_yet, needed
     # What is in place is what the code has: the checker, the proof, the audits, the SBOM check, VERIFIED and the gate.
     for needed in ("`scripts/check_supply_chain_pins.py --check`", "`git ls-remote`", "`--prove`", "`npm audit --omit=dev --audit-level=high`",

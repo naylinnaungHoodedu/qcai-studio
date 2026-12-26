@@ -13,10 +13,12 @@ rectangle "QC+AI Studio" {
   R --> S : grounded response, local quotation or abstention
 }
 rectangle "Anthropic" as A
-G --> A : gated request with redacted question, up to one earlier question and up to four passages
+G --> A : question and at most one earlier question (both redacted), up to four passages
 A --> G : candidate and passage IDs
 note bottom of G
-  No thread ID or prior answer in the prompt.
+  No account or thread ID, progress, other learner state
+  or prior answer is added to the prompt.
+  Only approved course material is evidence.
   Personal details in free text can survive redaction.
   See apps/api/app/gateway/claude_tutor.py
   and docs/security/payload-register.md.
