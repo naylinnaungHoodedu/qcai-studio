@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -26,10 +27,28 @@ type LessonPageProps = {
   params: Promise<{ slug: string }>;
 };
 
+// After a failed read Next.js answers with the error page and builds the metadata again in the same request. The failure is
+// remembered, so that the lesson is not read, and waited for, a second time.
+const failedReads = new WeakSet<object>();
+
+async function requestKey(): Promise<object> {
+  try {
+    return await headers();
+  } catch {
+    return {}; // Outside a request (a test) nothing is remembered.
+  }
+}
+
 export async function generateMetadata({ params }: LessonPageProps): Promise<Metadata> {
   const { slug } = await params;
   // null is a missing lesson; undefined is a failed read, which the page throws on and which is never "noindex" (FE-02).
-  const lesson = await readBySlug(slug, fetchLesson).catch(() => undefined);
+  const request = await requestKey();
+  const lesson = failedReads.has(request)
+    ? undefined
+    : await readBySlug(slug, fetchLesson).catch(() => {
+        failedReads.add(request);
+        return undefined;
+      });
 
   if (!lesson) {
     return buildPageMetadata({

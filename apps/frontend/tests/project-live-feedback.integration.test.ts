@@ -86,7 +86,7 @@ const answer = (summary: string) => ({
 const DRAFT = "The classical baseline comes first. ".repeat(6).trim();
 const FAILED = /Automatic feedback could not be loaded/;
 
-type Sent = { content: string; project_slug: string; answer: (summary: string) => void; fail: () => void };
+type Sent = { content: string; context_type: string; project_slug: string; answer: (summary: string) => void; fail: () => void };
 
 async function openStudio(t: TestContext) {
   const { document, container } = fakeDocument();
@@ -310,4 +310,39 @@ test("a submitted draft keeps the feedback that it had, and an answer that comes
   await wait(2000);
   assert.doesNotMatch(text(), /Late answer\./);
   assert.equal(sent.length, 2);
+});
+
+test("a draft of 180 characters is checked, and its late failure is not said for a newer draft", async (t) => {
+  const { sent, text, type, wait } = await openStudio(t);
+  await type("x".repeat(180));
+  await wait(700);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].context_type, "project_submission");
+  await type(`${DRAFT} More.`);
+  sent[0].fail();
+  await wait(300);
+  assert.equal(sent.length, 1, "the newer draft still waits for its check");
+  assert.doesNotMatch(text(), FAILED);
+});
+
+test("changed notes or another project take the shown feedback or failure away", async (t) => {
+  const { choose, sent, text, type, wait } = await openStudio(t);
+  const changes = [
+    () => type("A constraint.", "Implementation notes"),
+    () => act(async () => choose("Chemistry brief")),
+  ];
+  for (const change of changes) {
+    for (const outcome of ["answer", "fail"] as const) {
+      await act(async () => choose("Routing brief"));
+      await type(DRAFT);
+      await wait(700);
+      sent.at(-1)?.[outcome]("Shown answer.");
+      await wait(100);
+      const shown = outcome === "answer" ? /Shown answer\./ : FAILED;
+      assert.match(text(), shown);
+      await change();
+      assert.doesNotMatch(text(), shown);
+    }
+  }
+  assert.equal(sent.length, 4);
 });
