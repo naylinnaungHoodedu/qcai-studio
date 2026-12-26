@@ -350,7 +350,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Grounded tutor failures
 
-**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert.
+**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
 
 | Counter | Log match after the API resource clause |
 |---|---|

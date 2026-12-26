@@ -1053,6 +1053,14 @@ def _tutor_failure_definitions():
     ("call", {"decision": "abstain", "reason": "refusal", "stop_reason": "refusal"}, None),
     ("call", {"decision": "none", "reason": "daily_cap"}, None),
     ("call", {"decision": "none", "reason": "principal_cap"}, None),
+    ("call", {"decision": "abstain", "reason": "max_tokens"}, None),
+    ("call", {"decision": "abstain", "reason": "unparsable"}, None),
+    ("call", {"decision": "abstain", "reason": "no_citation"}, None),
+    ("call", {"decision": "abstain", "reason": "citation_not_sent"}, None),
+    ("call", {"decision": "abstain", "reason": "accounting_overrun"}, None),
+    ("call", {"decision": "none", "reason": "kill_switch"}, None),
+    ("call", {"decision": "none", "reason": "expired"}, None),
+    ("call", {"decision": "none", "reason": "submission_closed"}, None),
 ])
 def test_tutor_failure_filters_on_structured_log_lines(event, fields, expected):
     import logging
@@ -1105,4 +1113,13 @@ def test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure(
                    "claude_tutor.call", "claude_tutor.failed", "claude_tutor.warmup", "claude_tutor.settings_invalid"):
         assert phrase in runbook
     guide = (REPO_ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
-    assert "runbooks/claude-tutor-failures.md" in guide and all(m["id"] in guide for m in metrics)
+    assert "runbooks/claude-tutor-failures.md" in guide
+    for metric in metrics:
+        assert f"| `{metric['id']}` | `{metric['filter']}` |" in guide.splitlines()
+    for phrase in ("Roll back **by revision name**", "Never restore unprotected paid dispatch",
+                   "Do not increase a cap", "`principal_cap`"):
+        assert phrase in runbook
+    deployment = (REPO_ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} (.+)$", deployment, re.M)}
+    anchors = re.findall(r"\]\(\.\./deployment\.md#([^)]+)\)", runbook)
+    assert anchors and set(anchors) <= slugs
