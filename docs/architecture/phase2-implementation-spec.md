@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 2 Implementation Spec (reviewed revision)
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Corpus, span identity and retrieval integrity
 
 Repository: `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`. Branch: `phase2/span-identity`, cut from `origin/main` `a257dd11`. Plan: `D:\QC_AI_Studio\QC_AI_Studio_Ultimate_Software_Upgrade_Plan.txt`. The Phase 2 block is at L1155-1222, and sections 11.1-11.6 are at L2082-2179.
@@ -1617,7 +1619,7 @@ The SLIs follow plan Phase 2 I: citation resolution rate 100%; duplicate span id
 
 | Setting (env) | Default | Rationale |
 |---|---|---|
-| `CONFIG_PACKAGE_PATH` | Packaged `v1.json` | For tests. A non-default path outside development raises a `config.override` event [R19]. |
+| `CONFIG_PACKAGE_PATH` | `DEFAULT_PACKAGE_PATH` | For tests. A non-default path outside development raises a `config.override` event [R19]. |
 | `RETRIEVAL_GATE` | `None`: `bm25f-v1` in development, `p1-floor` elsewhere | Freeze (conflict 26). `p1-floor` is the approved containment. The switch is a D-05 remediation release (R-15) and logs a `config.override` event. |
 | `SEMANTIC_RETRIEVAL_ENABLED` | `false` | Task 2.5. Off whatever keys are set. Since Phase 5 the backend embeds only through the model gateway, which gives it no embedder: it names the first check that fails (`openai-embeddings` in `MODEL_EGRESS_PROVIDERS`, D-23, PD-22; closed D-07, D-12 and Q-09 and the Q-15 review; a pinned model in package v4's `gateway.embeddings`; a budget; an open gateway; `OPENAI_API_KEY`), and last plan H's bar on the learner's query text (Phase 5 spec 4.19). Effective only in a process that aligned span-id vectors; `/ready` `semantic_enabled` is the effective state and `semantic_setting` the setting. |
 | `ALLOW_P1_FLOOR_WITH_DOCUMENTS` | `false` | Conflict 29 stop (plan Phase 2 L). Outside development, start-up and `validate_corpus.py --check-recall-stop` refuse document spans under `p1-floor` unless this owner override is set; it logs a `config.override` event. |

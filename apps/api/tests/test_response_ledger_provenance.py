@@ -22,6 +22,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from package_history import history_path
 from app.core.config import Settings
 from app.core.config_package import DEFAULT_PACKAGE_PATH, ConfigPackageError, get_config_package, parse_config_package
 from app.core.db import Base
@@ -52,7 +53,7 @@ REPO_ROOT = API_ROOT.parents[1]
 SPEC = (REPO_ROOT / "docs" / "architecture" / "phase3-implementation-spec.md").read_text(encoding="utf-8")
 RUNBOOK = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8").split("## Phase 3", 1)[1]
 OBSERVABILITY = (REPO_ROOT / "infra" / "cloudrun" / "observability.md").read_text(encoding="utf-8").split("## Phase 3", 1)[1]
-V2_RAW = json.loads((API_ROOT / "app" / "config_package" / "v2.json").read_text(encoding="utf-8"))
+V2_RAW = json.loads(history_path(2).read_text(encoding="utf-8"))
 PACKAGE = get_config_package(Settings())
 PARAMS = PACKAGE.tutor_pipeline
 MULTI_CLAIM = "Explain why quantum logistics needs both problem reduction before execution and routing control during compilation."

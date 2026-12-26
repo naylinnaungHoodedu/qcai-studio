@@ -91,7 +91,9 @@ def test_tier1_withheld_caches_per_session_factory_logs_transitions_and_fails_cl
     stop.reset_stop_cache()
     assert stop.tier1_withheld(SETTINGS, PACKAGE, session_factory=broken) is True
     assert any("could not be read" in record.getMessage() and record.levelname == "WARNING" for record in caplog.records)
-    assert stop.tier1_withheld(SETTINGS, get_config_package(Settings(config_package_path=str(PACKAGE.path.parent / "v4.json"))),
+    from package_history import historical_package
+
+    assert stop.tier1_withheld(SETTINGS, historical_package(4),
                                session_factory=broken) is False   # a package without a v3 block reads no stop
     assert isinstance(events, list)
 

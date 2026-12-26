@@ -146,9 +146,9 @@ def test_the_phase_7_package_number_is_read_from_one_constant_per_side():
     # read EHMF_SCHEMA_VERSION and the ledger's config_version reads EHMF_FIRST_MAJOR; the two are equal, and v6 (the first
     # package with an ehmf block, read explicitly since Phase 9 ships v7) is that schema and that major. The shipped
     # package's own number is test_ranking_units' (RANKING_SCHEMA_VERSION, Phase 9).
-    from app.core.config_package import V6_PACKAGE_PATH
+    from package_history import history_path
 
-    v6 = json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))
+    v6 = json.loads(history_path(6).read_text(encoding="utf-8"))
     assert EHMF_SCHEMA_VERSION == vocabulary.EHMF_FIRST_MAJOR == v6["schema_version"] == int(v6["package_version"].split(".")[0])
     assert PACKAGE.schema_version >= EHMF_SCHEMA_VERSION and int(SHIPPED_VERSION.split(".")[0]) == PACKAGE.schema_version
     assert PACKAGE.raw["ehmf"]["config_version"]["first_package"] == f"{vocabulary.EHMF_FIRST_MAJOR}.0.0"
@@ -186,7 +186,9 @@ def test_v6_the_loader_refuses_what_the_plan_or_the_code_fixes(tmp_path, edit, m
 def test_v6_a_later_6_x_package_loads_and_v5_v4_still_parse(tmp_path):
     later = load_config_package(package_copy(tmp_path, lambda raw: raw.update(package_version=NEXT_PATCH)), governed=False)
     assert later.package_version == NEXT_PATCH and later.ehmf is not None
-    v5 = load_config_package(PACKAGE.path.with_name("v5.json"), governed=True)
+    from package_history import historical_package
+
+    v5 = historical_package(5)
     assert v5.v3.x2_types == ("A", "B") and PACKAGE.v3.x2_types is None
     assert PACKAGE.v3.severity["disclosed_conflict"] == 0 and PACKAGE.v3.severity["C"] == Fraction(3, 5)
 
