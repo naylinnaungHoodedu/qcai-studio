@@ -46,14 +46,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect as sa_inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from package_history import historical_package
 from app.api.routes import assistant as assistant_route
 from app.api.routes import qa as qa_route
 from app.api.routes import search as search_route
 from app.api.routes import spans as spans_route
 from app.core.config import DEVELOPMENT_GUEST_TOKEN_SECRET, Settings, get_settings
 from app.core.config_package import (
-    V1_PACKAGE_PATH,
-    V2_PACKAGE_PATH,
     ConfigPackageError,
     canonical_sha256,
     clear_config_package_cache,
@@ -887,9 +886,9 @@ def test_ac_2_8_the_ci_gate_exits_1_on_a_bound_near_duplicate_pair_and_passes_th
     capsys.readouterr()
     package = json.loads(get_config_package(Settings()).path.read_text(encoding="utf-8"))
     package["owner_decisions"]["Q-10"] = {**package["owner_decisions"]["Q-10"], "state": "resolved-for-this-test", "unbound_items": []}
-    package_path = tmp_path / "v1.json"
+    package_path = tmp_path / "candidate.json"
     package_path.write_text(json.dumps(package), encoding="utf-8")
-    (tmp_path / "v1.json.sha256").write_text(canonical_sha256(package) + "\n", encoding="utf-8")
+    (tmp_path / "candidate.json.sha256").write_text(canonical_sha256(package) + "\n", encoding="utf-8")
 
     def rebind(payload):
         for item in payload["items"]:
@@ -1253,8 +1252,8 @@ def test_plan_h_thresholds_are_provisional_until_phase_4(monkeypatch):
     # Phase 2 made them provisional until Phase 4 (packages v1 and v2, and the record, say so); Phase 4 did not lift
     # that, so package v3 keeps them provisional until Q-22 sets them (DI-52).
     assert package.abstention.provisional is True and package.abstention.provisional_until == "Q-22 (DI-52)"
-    for older in (V1_PACKAGE_PATH, V2_PACKAGE_PATH):
-        abstention = load_config_package(older, governed=True).abstention
+    for number in (1, 2):
+        abstention = historical_package(number).abstention
         assert abstention.provisional is True and abstention.provisional_until == record["provisional_until"] == "Phase 4"
     assert package.abstention.calibration_record_sha256 == canonical_sha256(record)
     assert (record["selection"]["floor"], record["selection"]["margin"]) == (package.abstention.floor, package.abstention.margin)
@@ -1574,7 +1573,7 @@ def _startup(database_url: str, extra_env: dict[str, str]) -> subprocess.Complet
 
 @pytest.mark.parametrize("damage", ["tampered", "invalid"])
 def test_d9_an_invalid_or_tampered_configuration_package_stops_governed_start_up_before_any_table_exists(fresh_database_url, tmp_path, damage):
-    package_path = tmp_path / "v1.json"
+    package_path = tmp_path / "candidate.json"
     payload = json.loads(get_config_package(Settings()).path.read_text(encoding="utf-8"))
     sidecar = canonical_sha256(payload)
     if damage == "tampered":
@@ -1582,7 +1581,7 @@ def test_d9_an_invalid_or_tampered_configuration_package_stops_governed_start_up
     else:
         payload["retrieval"]["k1"] = -1
     package_path.write_text(json.dumps(payload), encoding="utf-8")
-    (tmp_path / "v1.json.sha256").write_text(sidecar + "\r\n", encoding="utf-8")
+    (tmp_path / "candidate.json.sha256").write_text(sidecar + "\r\n", encoding="utf-8")
     completed = _startup(fresh_database_url, {"CONFIG_PACKAGE_PATH": str(package_path), "ENFORCE_CORPUS_GOVERNANCE": "true",
                                               "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
     assert completed.returncode != 0

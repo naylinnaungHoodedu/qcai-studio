@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 6 Implementation Spec
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## V3 audit and adjudication operations (plan L1439-1498)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -931,7 +933,8 @@ def item_view(db: Session, row: Any, *, store: Any, corpus_registry: Any, now: d
 
 **`python -m app.workers.v3_queue`** (in-image; logger `qcai.worker`). Exit 0 on success, 1 when a check fails, 2 on usage or a refusal.
 - `scan [--limit N] [--until-done]` (refused when the mode is off): logs `v3.scan_finished` (`scans`, `last`), or `v3.scan_refused` (`reason`) with exit 2.
-- `status`: logs `v3.status` with the mode, `slis` and the stop. Outside development it is the only SLI source while D-18 is open (`GET /v3/metrics` refuses every caller there); its schedule is DI-95.
+- `status` logs `v3.status` with the mode, SLIs and stop. The worker remains the only SLI source outside development while D-18 is open.
+- `cycle` checks the V3 package with `structural=False`, scans at most 20 pages of 500 and takes fresh status even when scanning is refused or fails. The 600-second deadline reserves the last 60 seconds for status. A short page closes the scan. One aggregate `v3.scan` reports the completed pages once. A bound or failure yields `done=false` and no coverage counters. Unavailable status emits `queue=null`. Exit 0 requires completion and status, 1 means a failure or partial scan, 2 means refusal or usage. See DI-95.
 - `verify-gold [--expect-head SEQ:HASH]`: logs `v3.gold_verified` with the count, the head and the problems.
 - `export-gold --path P [--all]`: logs `v3.gold_exported` (`count`, `applied_only`), or `v3.gold_export_refused` with exit 2 for a path inside the application tree or the repository checkout.
 
@@ -1016,8 +1019,8 @@ def item_view(db: Session, row: Any, *, store: Any, corpus_registry: Any, now: d
 ### 5.2 Loader (`app/core/config_package.py`)
 
 **Paths and versions.**
-- `DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v5.json"`; `V4_PACKAGE_PATH` is added.
-- `schema_version in (1, 2, 3, 4, 5)`; the message becomes "'schema_version' must be 1, 2, 3, 4 or 5". Every `>= 4` rule applies to 5.
+- Phase 6 shipped v5 and retained v4. Both are now historical test data.
+- At the Phase 6 merge, `schema_version in (1, 2, 3, 4, 5)`; the message becomes "'schema_version' must be 1, 2, 3, 4 or 5". Every `>= 4` rule applies to 5.
 - `ConfigPackage` gains `v3: "V3Params | None" = None`.
 - `FlagPolicy` gains `phase6_exit_passed: bool = False` and `phase6_exit_evidence: str | None = None`.
 
@@ -1317,7 +1320,7 @@ The check order is `_check_v1_package`, `_check_gateway_package`, `_check_v3_pac
 
 | Event | Logger | Fields | Severity |
 |---|---|---|---|
-| `v3.scan` | `qcai.v3` | `from_seq`, `to_seq`, `records`, `deliveries`, `drawn_x6`, `drawn_x5`, `items_created`, `items_updated`, `model_changes`, `unparsed`, `done` | INFO |
+| `v3.scan` | `qcai.v3` for manual pages or `qcai.worker` for the scheduled aggregate | `from_seq`, `to_seq`, `records`, `deliveries`, `drawn_x6`, `drawn_x5`, `items_created`, `items_updated`, `model_changes`, `unparsed`, `done` | INFO |
 | `v3.trigger_after_close` | `qcai.v3` | `item_id`, `triggers` | INFO |
 | `v3.adjudicated` | `qcai.v3` | `item_id`, `review_round`, `subject`, `state`, `agreement` (second round only); not for a duplicate | INFO |
 | `v3.applied` | `qcai.v3` | `item_id`, `final_gold_seq`; not for a duplicate | INFO |
@@ -1657,7 +1660,7 @@ Security events are read ordered by `seq`. A test that counts denials uses `monk
 
 1. **`test_config_package.py`.**
    - The shipped package is "8.0.0", schema 8, with `package.v3` set. Phase 6 checks its version-specific contract by loading v5.
-   - `V4_RAW` reads `V4_PACKAGE_PATH` for `test_v4_keeps_every_v3_value_but_the_listed_changes` and for every `test_v4_*` assertion on v4-only values.
+   - `V4_RAW` reads the v4 fixture for `test_v4_keeps_every_v3_value_but_the_listed_changes` and for every `test_v4_*` assertion on v4-only values.
    - `test_v4_structural_errors_always_stop_the_load` applies its refusals to every package file from `v4.json` through the shipped package (`v4.json` to `v8.json` with Phase 8). On v5 it replaces the no-op `schema_version=5` with `LATEST_SCHEMA_VERSION + 1`, one past the shipped schema.
    - `test_v3_structural_errors_always_stop_the_load` applies its refusals to v3.json, v4.json and v5.
    - `test_v3_stays_readable_for_one_release` compares `canonical_sha256(V3_RAW)` with `V4_RAW["supersedes"]["sha256"]`.
@@ -1801,6 +1804,8 @@ Every row below has been performed: a run reverts the rule, runs the tests named
 
 ## 14. CI changes (`.github/workflows/ci.yml`, job `api-and-evaluation`)
 
+The block records this phase's original CI changes. Its predecessor package check has been retired. See the [current workflow](../../.github/workflows/ci.yml).
+
 After the v3 package check:
 
 ```yaml
@@ -1811,7 +1816,7 @@ After the v3 package check:
       - run: python scripts/run_v3_residual_report.py --check docs/evaluation/phase6/v3_residual_report_v1.json
 ```
 
-The v1, v2 and v3 checks stay. The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both API suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
+The v1, v2 and v3 package checks were retained at the time and have since been retired (DI-42, DI-63, DI-84). The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both API suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
 
 ---
 
@@ -1900,12 +1905,12 @@ The v1, v2 and v3 checks stay. The PostgreSQL matrix, the frontend job, `api-ima
 | DI-92 | Plan P "one staging audit cycle": a scan, draw, adjudication, double review and apply cycle on staging. Blocked by: a staging deployment with `V3_QUEUE=shadow` set there (a cloud write and deploy under D-05; `on` is refused before the exit) and the OPEN owner decision D-18 (a staffed pool, DI-91). | PfO / PO, then Eng | Not started |
 | DI-93 | Plan task 4 "recalibration via Phase 7 change control (Loop 4) [Evidence E-74]": applying gold labels to thresholds, weights or the critical registry, and releasing any withheld item. Phase 6 exports the applied labels (`python -m app.workers.v3_queue export-gold`) and applies nothing. Blocked by: the OPEN owner decisions D-06 and D-25 (a label changes the thresholds, weights or critical registry the PI owns) and learner-facing capability outside development (releasing a withheld item changes what a learner is delivered, D-05); the plan routes both through Phase 7 change control (task 4). | MLE (Phase 7) | Deferred |
 | DI-94 | Hold H10 (D-08; blocks "P6 experts; P10, P12 cohorts") and research labelling (plan Phase 6 C non-goal; D-14, D-15): expert reviewers for research use, a research-plane gold store and any labelling of the licensed corpus or ULQS. Plan L627-628 places "the V3 gold store" in "the private research data plane [Decision D-14] [Assumption A-13]", while L2593-2594 measures deployment-form HR-3 in production from the 5% draw (spec conflict 2). Phase 6's gold store is the deployment form's: production-plane labels about public-corpus spans only, kept out of the public repository, CI artifacts, logs and releases; the research-plane store waits for D-14. Blocked by: the OPEN owner decisions D-08 and D-14 (PI) and hold H10. | PI | Deferred |
-| DI-95 | The Phase 6 log-based metrics and alerts (plan I: the escalation share, the queue-age p90 alert [Risk R-40], the draw rate, double-review agreement and the residual bound), and the scheduled job that emits their source. Outside development, while D-18 is open, `GET /v3/metrics` refuses every caller, so the worker's `v3.status` line is the only SLI source, and it is logged only when `python -m app.workers.v3_queue status` runs. Proposed: a Cloud Run job running `status` hourly (the stop's sample interval) and, wherever `V3_QUEUE` is not off, `scan --until-done` before it, owned by the Platform Owner. Blocked by: a cloud write under D-05. | PfO | Defined, not created |
+| DI-95 | The V3 worker has a bounded cycle and a [proposed schedule](../../infra/cloudrun/scheduled-jobs.md). While D-18 is open the worker's status line is the only SLI source outside development. The Platform Owner must verify a staffed reviewer pool before any activation. Job creation and scheduling require owner approval under D-05. Existing monitoring cannot express a missed invocation. Check the last successful execution manually. Thresholds remain open under D-06. | PfO | Defined, not created |
 | DI-96 | The CUSUM statistic and its alarm (6.3 "CUSUM p0/p1/h (11)", "0.05/0.15/4.0 [PROV]"), the sustained-alarm stop-the-line (13.6) and "promotions held" (6.3): Phase 9 computes the statistic and delivers each alarm through `app.services.v3.events.record_cusum_alarm` (contract `cusum-alarm-v1`); Phase 6 tests the interface with synthetic alarms only. Blocked by: the OPEN owner decision D-06 (p0, p1 and h are [PROV] thresholds the PI owns) and learner-facing capability outside development (the stop-the-line and the held promotions act on delivered content, D-05); the plan builds the statistic in Phase 9 (design E1). | MLE (Phase 9) | Deferred |
 | DI-97 | The delivered path's V3 behaviour: a learner-facing "looks wrong" control with its privacy disclosure (the flag record is a new personal-data class), the flag intake outside development, and the X1 hold and the V3 stop on delivered two-pass content (with DI-59 and DI-85). The flag intake is an API route behind `V3_QUEUE` in development only, and no frontend control exists. A legacy delivery that quotes a held claim's span text is not checked against the holds (development only, where the registry is synthetic). Blocked by: learner-facing capability outside development (D-05), the Phase 5 exit (DI-74) and the delivered two-pass path (DI-59). | PO, then Eng | Deferred |
 | DI-98 | Ratify PD-32..PD-39, including D-06's operator values (the 10% double review, the queue-age SLO, the stop and its measure) and the 15.3 counting rule. Blocked by: owner decisions (PI, PO; D-06 OPEN). | PI / PO | Open |
 | DI-99 | Plan 16.1 "the X6 auditor MUST NOT audit their own change [Risk R-35]" for code, configuration and corpus changes. Phase 6 refuses a reviewer's second round on an item and an adjudicator's apply on erasable per-round records. No record names who authored the change an item audits (one author made every commit, E-63). An erased reviewer's rounds leave only the gold rows' digests, so that person's independence on those items is no longer checkable. Blocked by: the OPEN owner decision D-18: the rule needs a pool of more than one person, and comparing a reviewer with the author of a change needs the pool's record of who each reviewer is, a staffing fact no repository change can supply (Phase 6 builds the per-round refusal it can enforce). | PO, then Eng | Open |
-| DI-100 | Remove configuration package v4 after one release, with its CI step. Blocked by: a production release under D-05 (v4 stays readable for the release after the Phase 6 merge). | Eng | Deferred |
+| DI-100 | Closed 2026-12-26 in source only. Configuration package v4, its sidecar, runtime path constant and CI step were removed from the shipped set. [Test fixtures](../../apps/api/tests/data/config_package_history/) retain the historical form. Deployment of this removal remains unverified. | Eng | Closed |
 | DI-101 | X3 for `/qa/ask` answers: a qa- record names no learner by design (Phase 3 spec R-a), so no owner check can admit a flag on it; X3 covers tutor turns only. Blocked by: an owner decision on linking Q&A answers to their askers (a privacy change; the Phase 8 learner record, D-27 OPEN). | PO, then Eng (P8) | Deferred |
 | DI-102 | Dawid-Skene weights (plan Phase 6 C: "Dawid-Skene before 200 gold claims [Evidence E-84]" is a non-goal; arbitration rule 5): `/v3/metrics` reports the labelled claims; tier-3 reliability weights wait for at least 200 gold claims. Blocked by: the OPEN owner decision D-18 (200 gold claims need a staffed pool, DI-91). | MLE / PI | Deferred |
 | DI-103 | An operator path to clear or acknowledge a tripped V3 stop outside development. Under the `V3_QUEUE=shadow` override (which DI-92's staging audit cycle needs), the scan creates items that nobody can close while D-18 is open: no reviewer is admitted, and an item citing a span that is not quotable (D-31) is not reviewable. The stop then trips 120 h after the first such item and stays: only adjudication by an admitted reviewer clears it, and nothing short of the Phase 6 downgrade, which drops the gold evidence, resets it. It acts on the shadow pipeline's tier 1 only, and the runbook warns before the override is set. Plan L makes the stop "operator policy, set under Decision D-06", so a clear path is the owner's to define. Blocked by: the OPEN owner decisions D-06 (operator policy) and D-18 (DI-91). | PO / PI, then Eng | Open |
@@ -1934,6 +1939,8 @@ These rows are unchanged; the registers' rule is never to edit other phases' row
    - Mutation check: the pre-merge texts restored fail both the new test and the BEP check.
 2. **The build:** package v5, loader, settings and package check; the database (models, the revision, the guards); the V3 services, reviewer access, routes, the ledger route's gate, the authorization matrix, `main.py`, the worker, the V2 integration (4.13); the frontend (11); the residual report and the three re-written records (12.2); docs, ADRs, runbooks, env example, CI and the test strategy; with their tests and the changed tests of 13.3. The BEP records, registers and checks follow outside the repository.
 3. **Review rounds:** each round's fixes in their own commits, after the build (section 18 names them).
+
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Commands** (`<py>` is the scratch venv's python):
 

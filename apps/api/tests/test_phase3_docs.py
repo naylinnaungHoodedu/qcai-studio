@@ -25,6 +25,7 @@ import pg8000.exceptions
 import pg8000.legacy
 from sqlalchemy.dialects.postgresql.pg8000 import PGDialect_pg8000
 
+from package_history import history_path
 from app.core import db as db_module
 from app.core.config import Settings
 from app.core.config_package import DEFAULT_PACKAGE_PATH
@@ -54,8 +55,8 @@ ADR_005 = (REPO_ROOT / "docs" / "adr" / "ADR-005-abstention-gate.md").read_text(
 STRATEGY = (REPO_ROOT / "docs" / "testing" / "test-strategy.md").read_text(encoding="utf-8")
 RECORD = json.loads((REPO_ROOT / "docs" / "evaluation" / "phase3" / "three_plan_replay_v1.json").read_text(encoding="utf-8"))
 ADR_001 = (REPO_ROOT / "docs" / "adr" / "ADR-001-grounding-separation.md").read_text(encoding="utf-8")
-V1_RAW = json.loads((API_ROOT / "app" / "config_package" / "v1.json").read_text(encoding="utf-8"))
-V2_RAW = json.loads((API_ROOT / "app" / "config_package" / "v2.json").read_text(encoding="utf-8"))
+V1_RAW = json.loads(history_path(1).read_text(encoding="utf-8"))
+V2_RAW = json.loads(history_path(2).read_text(encoding="utf-8"))
 AUTHORITATIVE_SPEC = SPEC.split("## 18. Implementation record", 1)[0]
 CI = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
@@ -1127,7 +1128,12 @@ def _names(section: str, relative: str) -> bool:
 def test_l2_spec_section_7_names_every_production_file_the_phase_changes():
     section = _section_7()
     for relative in PRODUCTION_FILES:
-        assert (API_ROOT / relative).exists(), relative
+        # Section 7 records the original Phase 3 changes. Both old artifacts now live only in test data.
+        if relative in {"app/config_package/v2.json", "app/config_package/v2.json.sha256"}:
+            assert not (API_ROOT / relative).exists()
+            assert (history_path(2).parent / Path(relative).name).is_file()
+        else:
+            assert (API_ROOT / relative).exists(), relative
         assert _names(section, relative), relative
     # The tutor_pipeline package is listed module by module.
     for path in (API_ROOT / "app" / "services" / "tutor_pipeline").glob("*.py"):

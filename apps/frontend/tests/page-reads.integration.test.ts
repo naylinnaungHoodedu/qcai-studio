@@ -353,12 +353,13 @@ test("while the builder's scenarios load, the page says only that they load", as
   const loading = render(page, client);
   assert.match(loading, /Loading scenarios\.\.\..*Loading the workbench\.\.\./);
   assert.doesNotMatch(loading, none);
-  // Once the browser's own read has failed too, the learner is told to try again.
+  // Once the browser's own read has failed too, the page says that, not that there is no scenario, and offers a new try.
   for (const { queryKey } of entries(client, "builder-scenarios")) {
     await client.prefetchQuery({ queryKey, queryFn: () => Promise.reject(new Error("unavailable")) });
   }
   const failed = render(page, client);
-  assert.match(failed, /No scenario available .*No scenario available yet .*Refresh the page to retry/);
+  assert.match(failed, /The scenarios could not be loaded\. Try again .*Scenarios not loaded .*Try again/);
+  assert.doesNotMatch(failed, none);
   assert.doesNotMatch(failed, /Loading scenarios|Loading the workbench|All concepts have been placed/);
   // A scenario whose concepts are all on the graph (this one has none) still says so.
   assert.match(render(await visitPage(t, BuilderPage, 1), browserCache()), /All concepts have been placed on the graph\./);

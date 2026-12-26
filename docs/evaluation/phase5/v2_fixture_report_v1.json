@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T05:01:47+00:00",
- "commit": "e3d853c45b1e90d17babc982d994cf5ef100bdac",
+ "created_at": "2026-12-26T09:46:13+00:00",
+ "commit": "1729c8e33864bc109bf7a96eba4d340b3d8a48e8",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.041,
-   "panel": 8.709
+   "gateway_call": 0.039,
+   "panel": 6.864
   }
  },
  "result": "pass",
@@ -236,8 +236,8 @@
   "rule": "imported-repository-modules-sha256-lf-v1",
   "files": {
    "apps/api/app/__init__.py": "a45661633011b095a62071507cf3309e100424dd64d34feabf2cc6d084696348",
-   "apps/api/app/core/config.py": "e90c54aa8175bdb45080ac6f820a1657730bde4846524e66734670e9abcfaab2",
-   "apps/api/app/core/config_package.py": "2cd6730ff527f3d3de588f9dff1e161320e1b47e53d6f0ce526dd4096d1f4297",
+   "apps/api/app/core/config.py": "4fbfb0c91a7d99376a234ab6274a9934344a1313fce7058aeb437ca9a9bc0e57",
+   "apps/api/app/core/config_package.py": "6660fdfb428e3235bf30c9d75b3ef5d41964a4491063c91b5423cc96ea6771f4",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
@@ -268,7 +268,7 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/schemas.py": "b28bc992d26ae8c605c4a4d7c1018e4af01014dd9de906bfffc7f1484940773e",
+   "apps/api/app/schemas.py": "d6a5ab190ff03a6b42c68ea054d898067b0c6ef9fed6f80894f4aa396f319d4d",
    "apps/api/app/services/claim_gate.py": "dd3fa79d6a39f3cf30141471622e0f487059eaa80669332c1eab7d5adbe6ca28",
    "apps/api/app/services/contained_answers.py": "b32a28b65f294fb7de09229679ca2503666de9c45e8179f1f4f52c0302c96e99",
    "apps/api/app/services/content_assembler.py": "8c6450317f9013ec65e7f32dbb30c3fcd425e1decdbf2be2a22509fdb2957881",
@@ -283,9 +283,9 @@
    "apps/api/app/services/erasure.py": "6185ce9949c5d9419ced3c731b0ea077a7ffffcbc61a28b46af133a172d776fe",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
-   "apps/api/app/services/ledger.py": "b6ddb62163f77dedec2f9027375dc1e5ebfc6ad232b850270cd53b1d1d78193c",
+   "apps/api/app/services/ledger.py": "f02dc864532c61cd363d1876be36ba11e1405d82306861371c5e600221ff052e",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
-   "apps/api/app/services/provenance.py": "cbea0a9970dac7fe17b653e1308d26b99846e92d0c9e04b5b15be4c3a96e5857",
+   "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
    "apps/api/app/services/provider_billing.py": "49f6bf4ba4cc159ba6aac42273fac3167c8b79e93c5169ab973a9f1a9e38f3e6",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
@@ -302,14 +302,15 @@
    "apps/api/app/services/rollout/rollback_freeze.py": "232d9f209159796d6edd84c9735c13201cafb023a910932c7cfb7e5eb6efff60",
    "apps/api/app/services/rollout/stage_order.py": "329266818c796f0862db96bdaf3d33fbcf9e24eefaae4cf9c6f790f70d4f7370",
    "apps/api/app/services/rollout/stages.py": "e5c9922cb98c76fc1ac36785f202dc686b51a487092b2b1c1f85b937aebf553b",
-   "apps/api/app/services/span_resolver.py": "681d34b15b471ee685a38023676782847184304078373d21dd40de451b8e4442",
+   "apps/api/app/services/span_resolver.py": "38970c25ee9e10ccfe9bded195c940bb8f0e7c76e2e7c9674611f99a076d5d3f",
    "apps/api/app/services/spans.py": "2b8fed615787020546c7a1770eef14ae3e16793f207be077ba8c0321dc4cc0f4",
    "apps/api/app/services/text_splitter.py": "0216ae1c1717af31840d2477979a7a825bf98511ecb344422cd74d4fe3143f6b",
    "apps/api/app/services/text_utils.py": "dd37e0c66bb965d3183b46b727ae523f059737eee577614f83da58eae55153af",
    "apps/api/app/services/transcript_contract.py": "f6e9ef793c9b878d7a6d121c53310f199c4912481a6754fae0ecf40d2b953f28",
    "apps/api/app/services/transcripts.py": "70e4f4ff833386a9aa13746147ddeeffc65a862e19ec39aa2afc9aaad922022f",
    "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
-   "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
+   "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
+   "apps/api/app/services/tutor_pipeline/__init__.py": "71cdb75b75718fce1223195ed3319eddfc3b401259b1fb07072814fb78449324",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
    "apps/api/app/services/tutor_pipeline/evidential.py": "3a1bdcdae820dded1b18ec6de20774f0ecf649c123fa166c62168460ffceb85b",
@@ -353,6 +354,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "7b62db93d6f7d19d12c8bf68eedbcba2f74e4ffaac8f19d48db2880c0d8d36fb"
+  "sha256": "6d161b043ee83ae98f16411d2e32d55b6d1c6392b9ec4a36a4620305e3e78cfa"
  }
 }

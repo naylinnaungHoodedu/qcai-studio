@@ -296,6 +296,8 @@ export function buildRecord(reports, { commit, checkout, run }) {
       // L81-1: the timespans run unthrottled; each run's benchmark index.
       timespans_throttled: flow.timespansThrottled ?? null,
       benchmark_indexes: (flow.benchmark ?? []).map((item) => ({ preset: item.preset, run: item.run, benchmark_index: item.benchmarkIndex ?? null })),
+      // FE-10: each replaced run by its attempt, as the lab's replaced_runs.
+      replaced_runs: (flow.replaced ?? []).map((entry) => ({ preset: entry.preset, run: entry.run ?? null, problem: entry.problem ?? null })),
     } : null,
     keyboard: walk ? {
       theme: walk.theme,

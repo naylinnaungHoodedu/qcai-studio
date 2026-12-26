@@ -334,18 +334,20 @@ def test_the_flag_policy_and_owner_decisions_the_ranking_needs(tmp_path):
 def test_package_v6_refuses_a_fake_generate_rule(tmp_path):
     import shutil
 
-    from app.core.config_package import V6_PACKAGE_PATH, canonical_sha256
+    from app.core.config_package import canonical_sha256
+    from package_history import historical_package, history_path, parse_fixture
 
     target = tmp_path / "config_package"
-    shutil.copytree(V6_PACKAGE_PATH.parent, target)
+    target.mkdir()
+    shutil.copyfile(history_path(6), target / "v6.json")
     path = target / "v6.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     next(m for m in payload["gateway"]["registries"]["development"] if m["adapter_id"] == "fake-delta-v1")["fake"]["generate_rule"] = "extractive-clone-v1"
     path.write_text(json.dumps(payload), encoding="utf-8")
     path.with_name("v6.json.sha256").write_text(canonical_sha256(payload) + "\n", encoding="utf-8")
     with pytest.raises(ConfigPackageError, match=f"needs package v{RANKING_SCHEMA_VERSION}"):
-        load_config_package(path, governed=False)
-    v6 = load_config_package(V6_PACKAGE_PATH, governed=False)
+        parse_fixture(path)
+    v6 = historical_package(6)
     assert v6.ranking is None and v6.v3.queue_reasons == ("v1_3_flag", "v1_8_misconception", "v2_correction_exhausted", "v2_degraded_withheld")
     assert PACKAGE.v3.queue_reasons[-1] == "ranking_empty_eligible_set"
 

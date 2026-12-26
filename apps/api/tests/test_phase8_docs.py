@@ -397,7 +397,8 @@ def test_phase8_docs_section_14_names_the_ci_steps_phase8_adds():
     assert re.findall(r"(?m)^- `([^`]+)`", section) == marked
     v7, invariance = marked
     assert v7.endswith("--check --path apps/api/app/config_package/v7.json")
-    assert v7.replace("/v7.json", "/v6.json") == runs[runs.index(v7) - 1]
+    assert runs[runs.index(v7) - 1] == "python scripts/config_package.py --check"
+    assert not any(v7.replace("/v7.json", f"/v{n}.json") in runs for n in range(1, 7))
     assert "run_invariance_harness.py --check" in invariance
     assert "capture_public_payloads.py --check" in runs[runs.index(invariance) - 1]
     assert "DI-317" in section
@@ -754,9 +755,10 @@ PACKAGE_CHAIN_SOURCES = "`apps/api/app/config_package/` and `docs/evaluation/pha
 
 
 def _package_files(directory=APP / "config_package"):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """All generations for historical checks, with only the retained suffix coming from the runtime folder."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _phase_package(packages, phase):
@@ -860,7 +862,7 @@ def _check_shipped_package_texts(texts, packages, latest):
     phase7 = texts["phase7 spec"]
     loader7, cli7 = (phase7.split(f"\n### {section} ", 1)[1].split("\n### ", 1)[0] for section in ("5.2", "5.3"))
     assert f"`DEFAULT_PACKAGE_PATH` names the shipped package (see {sources}; v{eight} with Phase 8)." in loader7
-    assert "The loader accepts schemas 1 to `LATEST_SCHEMA_VERSION`." in loader7
+    assert "The runtime accepts schemas 7 to `LATEST_SCHEMA_VERSION`." in loader7
     assert f"The default path is the shipped package (`DEFAULT_PACKAGE_PATH`; v{eight} with Phase 8)." in cli7
     acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
     inherited = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
@@ -917,7 +919,7 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
         assert not any(stale in text.lower() for stale in (
             "default path is v6", "`default_package_path` is v6", "schema_version` 1-6", "51f4ba0",
         ))
-    assert all(value in loader for value in ("`EHMF_SCHEMA_VERSION` (6)", "`V6_PACKAGE_PATH`", "`V7_PACKAGE_PATH`", "DI-317"))
+    assert all(value in loader for value in ("`EHMF_SCHEMA_VERSION` (6)", "test data", "`V7_PACKAGE_PATH`", "DI-317"))
     acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
     inherited_tests = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
     strategy = (ROOT / "docs/testing/test-strategy.md").read_text(encoding="utf-8")
@@ -927,7 +929,7 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
     assert "reads v6 explicitly" in acceptance
     assert "first EHMF package" in acceptance and "independent loader ceiling" in acceptance
     for text in (inherited_tests, phase7_strategy):
-        assert "`V6_PACKAGE_PATH`" in text and "DI-317" in text
+        assert "test data" in text and "DI-317" in text
     revision = r"(20\d{6}_phase\w+)"
     head_claim = re.compile(
         rf"\bhead(?: of `?\w+(?:\.py)?`?)?\s+(?:(?:is|at)\s+)?`?{revision}`?|"

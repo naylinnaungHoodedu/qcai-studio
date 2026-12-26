@@ -69,12 +69,17 @@ MODEL_GATEWAY=on, EHMF=on) and the development fake adapters. It is a change-con
 
 ## Rollback
 
-"Reload the prior package" (plan Phase 7 L): a stop only follows a change between two packages with an ehmf block, from v6 onward. The prior package is the version named in `from_config_version`. To restore the prior release, deploy the prior image digest. `/ready` then reports its `config_package_version` and
-`config_package_sha256`, which the version history records for that version. With it in force the stop state reads `reverted` and
-`/ready` reports `ehmf.stop.revert_required` false. Reloading v5 (readable for one release, DI-112; no ehmf block) is
-not a revert of the stop: it turns EHMF off (`/ready` `ehmf` null, no stop read). Record the stops first
-(`python -m app.workers.ehmf status`; under a package without an ehmf block it logs `ehmf.status_refused` with the rows
-and exits 2). Nothing writes configuration automatically (D-05): the rising-A/B stop only reports "revert required" on
+"Reload the prior package" (plan Phase 7 L) refers to the version in `from_config_version`. A stop only follows a
+change between two packages with an `ehmf` block. Record the stops first under the package in force with
+`python -m app.workers.ehmf status`. To revert the stop, deploy the prior image digest. Compare `config_package_version`
+and `config_package_sha256` on `/ready` with the version history for that version. The stop state then reads `reverted`
+and `/ready` reports `ehmf.stop.revert_required` false.
+
+Package v5 is retired and refused at start-up (DI-112). It can neither revert the stop nor turn EHMF off.
+Set `EHMF=off` to turn EHMF off. The status command's `ehmf.status_refused` result (rows and exit 2) covers a
+missing `ehmf` block. Every retained package has that block.
+
+Nothing writes configuration automatically (D-05): the rising-A/B stop only reports "revert required" on
 `/ready` and raises the audit draw to 1/5; the revert is the operator's (plan L's automatic revert is DI-114).
 
 ## The library edit path
@@ -95,6 +100,8 @@ writes the paraphrase and applies it as a library edit above (DI-113). B2/D span
 same way (`ehmf.retrieval_penalty`, empty as shipped; D-06 owns the factor).
 
 ## Renumbering the Phase 7 package
+
+**Historical procedure.** This contingency applied before numbering was settled. Do not renumber a released package or its test data. Versions 1–6 are now retired. Keep the existing version history and use the current change procedure for a new release.
 
 Phase 7 landed with v6. The conditional procedure below applied before Phase 7 reached `main`. The committed v6 history now serves as the prefix for later packages.
 

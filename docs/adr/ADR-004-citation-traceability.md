@@ -74,9 +74,11 @@ Status: accepted for Phase 2 engineering. It implements plan tasks 2.2-2.4 and P
 AC-2-3 reads: "Every stored or returned citation resolves". This revision, the spec and the tests (`tests/test_phase2_acceptance.py`) read it as follows:
 - every citation the Phase 2 pipeline stores or returns resolves: it is `resolved`, the resolver finds it, and its `content_hash` is equal;
 - every migrated citation resolves;
-- a `legacy_unresolved` citation is never returned as resolved. It is either withheld, or labelled `legacy_unresolved`, `provisional: true` and "unverified historical reference". Two cases are withheld:
+- a `legacy_unresolved` citation is never returned as resolved. It is either withheld, or labelled `legacy_unresolved`, `provisional: true` and "unverified historical reference". These cases are withheld:
   - answers stored before containment (R1.2);
   - in governed builds, citations of items the manifest does not approve [R13].
+  - in governed builds, a legacy citation naming neither a file nor an item, because its approval cannot be checked.
+  - in every mode, citations of withdrawn, unbound or private items, entries with conflicting stored identities and malformed entries.
 
 ### The provisional marker (plan G; AC-1-13)
 - `provisional = not (CITATION_PROVISIONAL_LIFT_ENABLED and resolution == "resolved")`.

@@ -7,6 +7,7 @@ import json
 import pytest
 from sqlalchemy import event
 
+from package_history import historical_package
 from app.core import config_package
 from app.core.config import Settings
 from app.gateway import claude_tutor
@@ -27,7 +28,7 @@ MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8")
 @pytest.fixture(scope="module")
 def packages():
     folder = config_package.DEFAULT_PACKAGE_PATH.parent
-    return {n: config_package.load_config_package(folder / f"v{n}.json", governed=True) for n in (1, 8, 9, 10, 11, 12)}
+    return {n: config_package.load_config_package(folder / f"v{n}.json", governed=True) for n in (8, 9, 10, 11, 12)}
 
 
 def _entry(package, prompt=None, model=MODELS[0]):
@@ -128,12 +129,17 @@ def test_old_package_checker_and_clone_pins_cannot_be_borrowed_from_active(isola
     ]
 
 
-def test_first_ten_unknown_prefixes_only_and_no_v1_ledger_pins(isolated, packages):
+def test_first_ten_unknown_prefixes_only_and_no_v1_ledger_pins(isolated, monkeypatch):
+    # Exercise the earlier inventory with a registered, pinless v1 as well as a missing digest.
+    # The runtime inventory without v1 has a separate refusal test below.
+    inventory = config_package.shipped_packages()
+    legacy = historical_package(1)
+    monkeypatch.setattr(config_package, "shipped_packages", lambda **kwargs: (legacy, *inventory))
     _, factory = isolated
     digests = [f"{i:012x}" + "a" * 52 for i in range(13)] + ["0" * 12 + "b" * 52]
     for digest in digests:
         _append(factory, _stamp(make_entry(), replace(PACKAGE, sha256=digest)))
-    _append(factory, _stamp(make_entry(), packages[1]))
+    _append(factory, _stamp(make_entry(), legacy))
     with factory() as db:
         report = ledger.ledger_provenance(db, PACKAGE)
     assert report["records"] == report["not_compared"] == 15 and report["checked"] == 0
@@ -314,3 +320,27 @@ def test_too_deeply_nested_entry_is_a_problem_not_a_crash(monkeypatch):
         json.loads(raw)
     monkeypatch.setattr(ledger, "_provenance_rows", lambda db: iter([(1, raw)]))
     assert ledger.ledger_provenance(None, PACKAGE)["problems"] == ["seq 1 entry is not a JSON object"]
+
+
+def test_every_retired_package_stamp_refuses_the_audit_without_breaking_the_chain(
+        isolated, fresh_database_url, capsys):
+    _, factory = isolated
+    # Use the real historical digests, including a known major without ledger pins.
+    for number in range(1, 7):
+        retired = historical_package(number)
+        _append(factory, _stamp(make_entry(), retired))
+        with factory() as db:
+            assert ledger.verify_response_ledger(db).ok
+            report = ledger.ledger_provenance(db, PACKAGE)
+        assert report["records"] == report["not_compared"] == report["unknown_package"] == number
+        assert retired.package_version not in report["by_package"]
+        assert report["checked"] == report["problem_count"] == 0
+        assert ledger.ledger_check_status(True, report) == "provenance_incomplete"
+
+    _append(factory, _entry(PACKAGE))
+    rc, worker = _run_worker(fresh_database_url, "--check-provenance")
+    assert (rc, worker["status"], worker["severity"]) == (1, "provenance_incomplete", "ERROR")
+    assert _load_verify_script().main(["--database-url", fresh_database_url, "--check-provenance"]) == 1
+    cli = json.loads(capsys.readouterr().out)
+    assert cli["status"] == "provenance_incomplete" and cli["provenance"] == worker["provenance"]
+    assert cli["provenance"]["checked"] == 1 and cli["provenance"]["not_compared"] == 6

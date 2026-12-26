@@ -421,6 +421,41 @@ def closed_reason(settings: Any, claude: ClaudeTutorSettings | None = None, *, n
     return None
 
 
+_REPAIRABLE_GATES = ("no_key", "adapter_disabled", "egress_not_opted_in")
+_gate_observation_lock = threading.Lock()
+_observed_gate_reason: str | None = None
+
+
+def observed_closed_reason(settings: Any, claude: ClaudeTutorSettings | None = None, *, now: datetime | None = None,
+                           secrets: SecretStore | None = None) -> str | None:
+    """Observe an existing warmup or dispatch check, without making an additional secret or database read."""
+    global _observed_gate_reason
+    reason = closed_reason(settings, claude, now=now, secrets=secrets)
+    # Replay-only deployments deliberately contain new requests. A healthy or intentional closure
+    # clears the last warning so a later recurrence is observable even in a long-lived process.
+    repair = None
+    if reason in _REPAIRABLE_GATES:
+        try:
+            replay_only = (not getattr(settings, "tutor_provider_attempts_enabled", False)
+                           and (getattr(settings, "tutor_provider_attempts_cutover", None) is not None
+                                or provider_attempts.cutover_observed()))
+        except Exception:  # noqa: BLE001 - telemetry must not change a refusal or the refund path
+            return reason
+        repair = None if replay_only else reason
+    with _gate_observation_lock:
+        if repair == _observed_gate_reason:
+            return reason
+        _observed_gate_reason = repair
+    if repair is not None:
+        try:
+            LOGGER.warning("Grounded tutor configuration needs attention", extra={FIELDS: {
+                "event": "claude_tutor.gate_closed", "reason": repair,
+            }})
+        except Exception:  # noqa: BLE001 - telemetry must not change a refusal or the refund path
+            pass
+    return reason
+
+
 def is_enabled(settings: Any, claude: ClaudeTutorSettings | None = None, *, now: datetime | None = None,
                secrets: SecretStore | None = None) -> bool:
     return closed_reason(settings, claude, now=now, secrets=secrets) is None
@@ -760,7 +795,7 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
     clock_given = now is not None
     now = now or _utc_now()
     secrets = secrets or EnvironmentSecretStore()
-    if closed_reason(settings, claude, now=now, secrets=secrets) is not None:
+    if observed_closed_reason(settings, claude, now=now, secrets=secrets) is not None:
         return None
     passages = list(passages)[:MAX_PASSAGES]
     if not passages or not principal or not (question.strip() or earlier.strip()):
@@ -821,7 +856,7 @@ def _answer(question, passages, *, principal, settings, claude, secrets, client_
         may be sent now, or None. Read here (gate 9) and by the worker again after it builds the client, immediately
         before it opens the stream."""
         current = now + timedelta(seconds=time.monotonic() - began) if clock_given else _utc_now()
-        reason = closed_reason(settings, requested, now=current, secrets=secrets)
+        reason = observed_closed_reason(settings, requested, now=current, secrets=secrets)
         if reason is None and owner is None and provider_attempts.unfenced_dispatch_blocked():
             return "protected_dispatch_required"
         if reason is None and time.monotonic() >= deadline:

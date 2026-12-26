@@ -79,7 +79,7 @@ Plan Phase 2 I lists five SLIs: "citation resolution rate (100%), duplicate ids 
 | Source | Fields | Severity |
 |---|---|---|
 | Each retrieval (`logger` `qcai.retrieval`, `event: "retrieval.decision"`) | `surface`, `mode`, `gate`, `abstained`, `reason`, `results`, `near_floor`, `top_score`, `latency_ms`, `index_version`, `threshold_version`. **No query text and no identity.** | INFO |
-| Citations per Q&A, assistant or tutor response, or per history read that withheld one (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
+| Citations per Q&A, assistant or tutor response, or per Q&A history or tutor thread read that withheld one for lack of approval (malformed entries excluded) (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
 | A stored citation that no longer resolves (`event: "citations.unresolved_on_read"`) | none | WARNING |
 | Manifest drift (`event: "corpus.drift"`) | `item_id` or `drifted`, `details` | WARNING in development; start-up fails in a governed build |
 | Semantic index misaligned (`event: "semantic.misaligned"`) | `expected`, `found` | WARNING |
@@ -219,7 +219,7 @@ The Phase 5 events log on `qcai.gateway` (the `gateway.*` events) or `qcai.tutor
 
 **Not set up yet** (DI-95). Creating log-based metrics and alerts is a cloud write (Platform Owner approval each time).
 
-Plan Phase 6 I: "Escalation share (V-3 <= 10% is a Table XVII gate, EG/OT per Section 15 [Evidence E-105]; production SLO [Decision D-06]); queue age p90 alert [Risk R-40]." The SLIs are reported, per database, by the reviewer-only `GET /v3/metrics` and the worker's `python -m app.workers.v3_queue status` line (`v3.status`), never by the public `/ready`, which carries the static V3 values only (`v3_queue`, `v3_queue_setting`, `phase6_exit_passed`, `v3`). **Outside development the worker's line is the only source** while D-18 is open: `GET /v3/metrics` refuses every caller there (401 without a credential; otherwise 403 and `authz.denied`, `required` `role:reviewer` or `reviewer_pool:D-18`). The line is logged only when `status` runs, so the queue-age alert needs a schedule: DI-95 defines a Cloud Run job running `status` hourly (the stop's sample interval) and, wherever `V3_QUEUE` is not off, `scan --until-done` before it, owned by the Platform Owner (not created; a cloud write). Ratios are `k/n` strings. Every value below is report only and provisional (PD-37; D-06 open):
+Plan Phase 6 I: "Escalation share (V-3 <= 10% is a Table XVII gate, EG/OT per Section 15 [Evidence E-105]; production SLO [Decision D-06]); queue age p90 alert [Risk R-40]." The SLIs are reported, per database, by the reviewer-only `GET /v3/metrics` and the worker's `python -m app.workers.v3_queue status` line (`v3.status`), never by the public `/ready`, which carries the static V3 values only (`v3_queue`, `v3_queue_setting`, `phase6_exit_passed`, `v3`). **Outside development the worker's line is the only source** while D-18 is open: `GET /v3/metrics` refuses every caller there (401 without a credential; otherwise 403 and `authz.denied`, `required` `role:reviewer` or `reviewer_pool:D-18`). The manual status command and the proposed [scheduled cycle](scheduled-jobs.md) both produce this line. DI-95 remains unscheduled. Ratios are `k/n` strings. Every value below is report only and provisional (PD-37; D-06 open):
 - **Escalation share (V-3):** learner deliveries the scan considered in the last 7 days with an item whose triggers include X1-X4 (audits X5 and X6 are proof tests, plan 15.3), over those deliveries; a shadow record's item counts on the delivery it shadowed. At most 1/10.
 - **Queue age:** the open items' age p90 (nearest rank; the alert's measure, plan I) and the oldest open item's age (the stop's measure) against the 72-hour SLO.
 - **Draws:** deliveries considered, drawn X6 (1/20) and X5 (1/5 inside an X5 window), and the deliveries that are not auditable, each class apart: the pre-ledger deliveries of plan G (`tutor_turns` from an image that keeps no ledger, `qa_before_ledger`), the turns created while the ledger kill switch was off (`ledger_disabled`), lost appends (`lost_records`, a Phase 3 plan L stop) and appends still inside the coverage horizon (`pending`).
@@ -350,7 +350,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Grounded tutor failures
 
-**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
+**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. For the four failure filters below, one matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
 
 | Counter | Log match after the API resource clause |
 |---|---|
@@ -358,6 +358,16 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | `claude-tutor-internal-failures` | `jsonPayload.event="claude_tutor.failed"` |
 | `claude-tutor-warmup-failures` | `jsonPayload.event="claude_tutor.warmup" AND jsonPayload.status="failed"` |
 | `claude-tutor-invalid-settings` | `jsonPayload.event="claude_tutor.settings_invalid"` |
+
+### Grounded tutor gates
+
+**Prepared only.** The API warning `claude_tutor.gate_closed` has a separate counter with no labels, no alert policy and no threshold (DI-433, D-06). No cloud resource has been created for it. The [tutor runbook](runbooks/claude-tutor-failures.md#grounded-tutor-gates) covers the three reasons.
+
+| Counter | Log match after the API resource clause |
+|---|---|
+| `claude-tutor-gate-closed` | `jsonPayload.event="claude_tutor.gate_closed" AND jsonPayload.reason=("no_key" OR "adapter_disabled" OR "egress_not_opted_in")` |
+
+Count one observation per matching warning. A process logs at startup or on a changed fault, and can log again after recovery. Counts depend on instance starts and reason changes. They cannot measure affected requests, unique learners, costs or outage duration. Intentional containment, expiry, kill switches and cap refusals do not qualify.
 
 ## Phase 11 media (slice 11-D)
 
@@ -369,6 +379,12 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Hash mismatch | `jsonPayload.event="asset_store.hash_mismatch"` (`item_id` only): under `MEDIA_VERIFY=sha256` (PD-114) the background verification found a present object whose hash or size differs from the manifest's, or that could not be read. The instance never serves it again (404) and the catalogue built at start-up keeps it until the next start hashes it again (SC-11D-11). A counter (`asset-store-hash-mismatch`) and the SEV-1 alert `asset-store-hash-mismatch` |
 | Verification done | `jsonPayload.event="asset_store.verification_done"` (`verified`, `mismatched`, `seconds`): one line per instance under `MEDIA_VERIFY=sha256`, when every present object has been hashed. Until then an unverified object is 503 with `Retry-After: 30`. No metric or alert: read it in Logs Explorer |
 | `/ready` `slis.asset_store` | Two strings and seven counts, never an id, a path or a hash (PD-118): `mode` (`checkout` or `mount`), `verify` (`size` or `sha256` under mount; `none` under checkout, where the media store is not used), `approved` (as `source_assets_approved`), `present` (approved, not withdrawn and servable now: under mount the store's present, size-checked objects, read live; under checkout the files on disk), `missing` (`approved` less `withdrawn` and `present`), `verified`, `unverified` and `mismatched` (under `MEDIA_VERIFY=sha256` they add up to `present`; otherwise 0) and `withdrawn` (approved and listed). A withdrawn or missing approved item lowers `source_assets`, so the synthetic probe's `source_assets == source_assets_approved` fails too. No metric or alert |
+
+## Scheduled worker coverage
+
+The [proposed scheduled jobs](scheduled-jobs.md) have no missing-execution alert. The renderer supports log matches and measured policies but cannot express a scheduled job that emitted no event. For DI-33 and DI-95 check the last successful execution and log time against one planned interval. A missing run leaves an evidence gap. No absence duration or notification policy is approved (D-06).
+
+The scheduled cycle reports one aggregate `v3.scan` after a short final page. On partial or failed scans it reports `done=false` without draw or delivery counters. A failed or refused package check and an unreadable status give `v3.status` with `queue=null`, never a synthetic zero. D-66 treats a genuinely empty queue with a positive scan as an observation.
 
 ## Phase 12 SLIs: rollout
 

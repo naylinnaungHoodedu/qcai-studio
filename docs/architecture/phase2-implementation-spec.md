@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 2 Implementation Spec (reviewed revision)
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Corpus, span identity and retrieval integrity
 
 Repository: `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`. Branch: `phase2/span-identity`, cut from `origin/main` `a257dd11`. Plan: `D:\QC_AI_Studio\QC_AI_Studio_Ultimate_Software_Upgrade_Plan.txt`. The Phase 2 block is at L1155-1222, and sections 11.1-11.6 are at L2082-2179.
@@ -160,11 +162,13 @@ At floor 4.70 the governed figures fall to 4 and 1.
 AC-2-3 reads: "Every stored or returned citation resolves". This spec, its tests and the ADR-004 revision read it as follows:
 - every citation the Phase 2 pipeline stores or returns resolves: `resolution == "resolved"`, found by the resolver, with an equal `content_hash`;
 - every migrated citation resolves;
-- a `legacy_unresolved` citation is never returned as resolved. It is either withheld, or explicitly labelled with `resolution="legacy_unresolved"`, `provisional=true` and `label="unverified historical reference"`. Two cases are withheld:
+- a `legacy_unresolved` citation is never returned as resolved. It is either withheld, or explicitly labelled with `resolution="legacy_unresolved"`, `provisional=true` and `label="unverified historical reference"`. These cases are withheld:
   - pre-containment rows (R1.2);
   - in governed builds, citations of items that are not approved [R13].
+  - in governed builds, a legacy citation naming neither a file nor an item, because its approval cannot be checked.
+  - in every mode, citations of withdrawn, unbound or private items, entries with conflicting stored identities and malformed entries.
 
-The frontend does not render history citations today (qa-panel renders only the answer text), so the label lives in the payload.
+Clients can continue to read the existing history fields. A client displaying numbered sources uses the supplied `number` even when an earlier entry is withheld. Older responses may omit `sources`.
 
 ---
 
@@ -1322,13 +1326,13 @@ def label_stored_citation(raw: Any, *, resolver: "SpanResolver", db: Session | N
                           registry: CorpusRegistry) -> Citation | None
 ```
 
-**`label_stored_citation`** returns `None` (withheld) when either holds:
-- the dict is not a valid shape;
-- in a governed build, the citation's `source_filename` is set and `registry.is_public_asset(source_filename)` is false [R13].
+**`label_stored_citation`** withholds malformed entries and unknown schemas. The reader accepts integer schemas 0, 1 and 2, with the existing default for a missing schema. A named file must pass `is_servable_asset` at read time, including binding and withdrawal in every mode. Its canonical item ID must agree with any stored ID. Private items and conflicting identities are withheld [R13]. Authored lessons have no filename. Their public, bound curriculum item must remain available and outside withdrawals. Development without a manifest can read authored references and label unidentified legacy references as unverified. A governed reader withholds unidentified legacy references, even when every item is approved.
 
 Otherwise it works as follows:
 - A v0, v1 or non-resolved v2 citation is returned as `legacy_unresolved`, labelled, with `provisional=True`.
-- A resolved v2 citation is re-verified. If verification fails, it is downgraded to `not_resolvable_on_read` and a WARNING `citations.unresolved_on_read` is logged.
+- A resolved v2 citation is re-verified. A failed verification logs `citations.unresolved_on_read` once at WARNING. A servable native citation withheld for a conflicting identity also logs this event when it does not verify. A withdrawal alone emits no such event. An approved reference with no identity conflict that fails verification is marked `not_resolvable_on_read`.
+
+Re-verification proves the identity and the content hash of the span. The stored title and excerpt are returned as saved and are not compared with the span text.
 
 ### 4.16 NEW `apps/api/app/services/span_resolver.py`
 ```python
@@ -1395,7 +1399,9 @@ def contain_answer(citations: list[Citation], registry: CorpusRegistry, spans: S
 - `ask_question` calls `persist_cited_spans` before commit.
 - `_history_item`:
   - withdrawn rows are unchanged (R1.2);
-  - other rows use `[c for c in (label_stored_citation(raw, …, registry=get_corpus_registry(settings)) for raw in record.citations or []) if c is not None]` [R13].
+  - `stored_sources` numbers the saved array from one before filtering, preserving duplicates and withheld positions. Each entry passes through `label_stored_citation`. The existing `citations` list still contains the labelled subset in order [R13].
+  - Both saved reads optionally return `sources`. Each entry has `number` and `state`. A `shown` or `unresolved` entry includes its labelled `citation` without `near_floor`. A `withheld` entry has only the number and state, including when all entries are withheld. An absent, empty or non-array value omits `sources`. The resolver batches registered identities once per response and keeps them only for the request.
+  - `QAInteraction` stores no decision. Both current writers store no citations on abstention. A historical row with citations cannot by itself prove that an abstention occurred. The reader uses its saved list, without inferring a decision from answer text.
 
 **MOD `assistant.py`:** calls `persist_cited_spans` before commit (idempotent).
 
@@ -1550,7 +1556,7 @@ qcai_dev.db
 | `GET /search` | P1 floor 6 over legacy chunks (with video chapters and colliding ids) | The same P1 floor and scores over the span index; chapters excluded; `chunk_id == span_id`. Governed D-31 output is identical to today apart from the ids | BM25F with coverage-v1, floor and margin from the package, `near_floor`, scores on the BM25 scale |
 | `POST /qa/ask` | Quotes approved document citations | Quotes only citations the span registry verifies, with the span's own text; write-through; `provisional` true unless the lift flag is on | Same |
 | `POST /assistant/chat` | Same as Q&A | Same; claims cite v2 span ids | Same |
-| `GET /qa/history` | Pre-containment rows withheld | Unchanged for withheld rows. Other rows are dual-read and labelled; in governed builds, citations of unapproved items are withheld | Same |
+| `GET /qa/history` | Pre-containment rows withheld | Other rows keep labelled `citations` and add optional `sources` in the original numbered positions. Approval is checked again at read time. | Same |
 | `GET /spans/{id}` | n/a | 404 (disabled) | Development: enabled (2.6) |
 | `GET /source-assets/*` | Approved only (governed) | Approved, bound and public-plane only; plane guard on every path | Same |
 | `GET /content/*` | Lessons with chapters | The 2026 video is never attached to `clinical-and-kernel-qcai-systems` (as video, chapters or `source_assets`) | Same |
@@ -1613,7 +1619,7 @@ The SLIs follow plan Phase 2 I: citation resolution rate 100%; duplicate span id
 
 | Setting (env) | Default | Rationale |
 |---|---|---|
-| `CONFIG_PACKAGE_PATH` | Packaged `v1.json` | For tests. A non-default path outside development raises a `config.override` event [R19]. |
+| `CONFIG_PACKAGE_PATH` | `DEFAULT_PACKAGE_PATH` | For tests. A non-default path outside development raises a `config.override` event [R19]. |
 | `RETRIEVAL_GATE` | `None`: `bm25f-v1` in development, `p1-floor` elsewhere | Freeze (conflict 26). `p1-floor` is the approved containment. The switch is a D-05 remediation release (R-15) and logs a `config.override` event. |
 | `SEMANTIC_RETRIEVAL_ENABLED` | `false` | Task 2.5. Off whatever keys are set. Since Phase 5 the backend embeds only through the model gateway, which gives it no embedder: it names the first check that fails (`openai-embeddings` in `MODEL_EGRESS_PROVIDERS`, D-23, PD-22; closed D-07, D-12 and Q-09 and the Q-15 review; a pinned model in package v4's `gateway.embeddings`; a budget; an open gateway; `OPENAI_API_KEY`), and last plan H's bar on the learner's query text (Phase 5 spec 4.19). Effective only in a process that aligned span-id vectors; `/ready` `semantic_enabled` is the effective state and `semantic_setting` the setting. |
 | `ALLOW_P1_FLOOR_WITH_DOCUMENTS` | `false` | Conflict 29 stop (plan Phase 2 L). Outside development, start-up and `validate_corpus.py --check-recall-stop` refuse document spans under `p1-floor` unless this owner override is set; it logs a `config.override` event. |
@@ -2003,7 +2009,7 @@ cd D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio
 **Follow-ups**
 - Frontend rendering of `resolution`, `label` and `near_floor`. The history panel does not render citations today.
 - Removing the v1 dual-read after two releases, and manifest 1.0 after one.
-- `scripts/make_passage_fingerprints.py`, if it was deferred under [R26].
+- The original R26 filename is historical. Use the [Phase 10 builder](../../scripts/build_licensed_fingerprints.py) in the research plane. Keep its inputs and salted outputs out of the public release.
 
 ---
 
@@ -2021,7 +2027,7 @@ The committed code and data are authoritative. Each item below is a refinement w
 3. **`IndexEntry` lives in `lexical_index.py`** and is re-exported through `content_assembler`'s imports, to avoid an import cycle. `ScoredEntry` gained an optional `lesson_slug` (the p1-floor boost lesson).
 4. **`RetrievalEngine.search` gained a keyword-only `surface` argument** (default `"search"`) for the decision log and SLIs. It is not learner input, and the AC-2-9 signature allowlist includes it.
 5. **`/ready` reported the package's bm25f-v1 thresholds** whatever the gate. Superseded by item 20: it now reports the thresholds in force (the active gate's) and the calibrated bm25f-v1 values under `bm25f_v1_calibrated` (6.2).
-6. **`citations.delivered` is logged by `retrieval_metrics.record_citations`**, which also feeds the `/ready` SLIs: once per Q&A, assistant and tutor response, and once per `/qa/history` read that withheld a citation.
+6. **`citations.delivered` is logged by `retrieval_metrics.record_citations`**, which also feeds the `/ready` SLIs: once per Q&A, assistant and tutor response, and once per Q&A history item or tutor thread read that withheld a citation for missing approval in a governed build. Malformed entries do not count. The thread read sums all eligible linked replies before emitting one line.
 7. **`persist_spans` counts inserted rows with `RETURNING`**, because psycopg reports rowcount -1 for the multi-row `ON CONFLICT DO NOTHING` insert.
 8. **Matched spans are registered in the same transaction as the migrated rows** (per 500-row batch), so a crash cannot leave migrated citations whose spans are unregistered.
 9. **The API image cannot import `evaluation/`**, so the migration report uses its own Wilson interval. A unit test checks that it agrees with `evaluation.qcai_eval.statistics.wilson_interval`. The calibration script, which runs from the repository, uses the harness function.
@@ -2031,7 +2037,7 @@ The committed code and data are authoritative. Each item below is a refinement w
 13. **`test_corpus_spans_table.py` asserts the TRUNCATE guard on PostgreSQL, and the trigger set on SQLite,** instead of skipping on SQLite (no new skips).
 14. **`.gitattributes` pins LF** for `corpus/public/manifest.json` and this file.
 15. **The local v1.0.0 release zip (part 1) fails the boundary scan by name:** five secret-like names, not opened. It is recorded in `docs/evaluation/phase2/boundary_scan_2026-11-19.json` and is the existing Action 10/29 item. The CI-equivalent scans pass.
-16. **`scripts/make_passage_fingerprints.py` was deferred** (D-14), as the spec allowed [R26].
+16. **Passage fingerprints (D-14, R26).** Phase 2 deferred `scripts/make_passage_fingerprints.py`. Phase 10 implemented the licensed-text output under [build_licensed_fingerprints.py](../../scripts/build_licensed_fingerprints.py). The [boundary scanner](../../scripts/scan_boundary.py) reads that format. This records tool availability only.
 
 **Review fix round (2026-11-19).** Each item answers a confirmed review finding.
 

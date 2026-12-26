@@ -36,7 +36,7 @@ The database tier: the Cloud SQL instance `qcai-db` (PostgreSQL 16) with every t
 
 Restore, count, verify, then and only then connect any API or job. The retention job is paused before all of them.
 
-1. **Pause the retention job first.** The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore starts, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass):
+1. **Pause the retention job first.** Pause the triggers for any existing [ledger and V3 jobs](scheduled-jobs.md) here too and drain active executions. After verification and erasure clearance, repoint and verify each existing job before resuming it in step 7. The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore starts, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass):
 
 ```bash
 gcloud scheduler jobs pause qcai-retention-daily --location us-central1   # cloud write, D-05 approval
@@ -72,11 +72,14 @@ A restore brings back every account erased after the backup. The repoint is bloc
 The API reaches the database through the Cloud SQL connector named by `CLOUD_SQL_CONNECTION_NAME`, a plain variable. The repoint redeploys the serving commit's digest with that one variable changed. `--update-env` accepts only `CLOUD_SQL_CONNECTION_NAME`, and the repointed revision gets its own tag `c-<commit[:12]>-r<6 hex>`, never the serving revision's tag (whether the CLI moves an existing tag is INFERRED).
 
 ```bash
-python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --allow-unbound-provenance --owner-exception <incident reference>             # the plan only
-python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --allow-unbound-provenance --owner-exception <incident reference> --execute --no-pin
+# the plan only
+python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance>
+python scripts/deploy_by_digest.py --service qcai-api --commit <serving commit> --digest <serving digest> --update-env CLOUD_SQL_CONNECTION_NAME=<project>:us-central1:<restored-instance> --execute --no-pin
 ```
 
-The repoint passes the same provenance gate as every deploy (design E17f): the script reads the serving digest's provenance and builds no deploy command unless it verifies. While OD-3 is open every image is built from an uploaded archive, so the repoint needs `--allow-unbound-provenance --owner-exception <incident reference>`, the owner's approval of that exception; the result then says "commit binding unverified", which is never a pass. A refusal exits 3 before any deploy command and is recorded before any retry.
+The repoint passes the same provenance gate as every deploy. Use the plan above for a bound image without an exception. Verify the serving digest and commit before executing. The [24 December record](../../deploy/records/2026-12-24T070052Z_563573_0000.json) shows both services bound. Signature verification remains open under OD-3.
+
+Only for an approved archive refused as `archive_source`, append `--allow-unbound-provenance --owner-exception <incident reference>` to both commands. [The verifier](../../scripts/deploy_by_digest.py) records "commit binding unverified", which is never a pass. No exception overrides a builder, repository or commit mismatch. A refusal exits 3 before any deploy command and must be recorded before any retry.
 
 The second command is a Cloud Run write (D-05 approval). It stops before traffic moves when the tagged URL's `/health` does not report the commit; the printed `update-traffic` command then moves traffic. The retention job, paused since order step 1, follows the API:
 

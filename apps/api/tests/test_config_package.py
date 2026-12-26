@@ -1,6 +1,6 @@
 """Configuration package (plan Phase 2 P; decision D9; Phase 2 spec 2.5, 4.2; Phase 3 P "schemas in configuration
 package v2", Phase 3 spec section 5; Phase 4 P "fixture hashes in configuration package v3", Phase 4 spec section 5;
-Phase 5 spec section 5 (package v4); Phase 6 spec section 5 (package v5, the shipped package))."""
+Phase 5 spec section 5 (package v4); Phase 6 spec section 5 (package v5)). Versions 1 to 6 are historical test inputs only."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import types
 
 import pytest
 
+from package_history import check_historical_pipeline, historical_package, history_path, parse_fixture
 from app.core.config import Settings
 from app.core.config_package import (
     DEFAULT_PACKAGE_PATH,
@@ -21,12 +22,6 @@ from app.core.config_package import (
     LATEST_SCHEMA_VERSION,
     OPERATIONS_SCHEMA_VERSION,
     RANKING_SCHEMA_VERSION,
-    V1_PACKAGE_PATH,
-    V2_PACKAGE_PATH,
-    V3_PACKAGE_PATH,
-    V4_PACKAGE_PATH,
-    V5_PACKAGE_PATH,
-    V6_PACKAGE_PATH,
     V7_PACKAGE_PATH,
     V8_PACKAGE_PATH,
     V9_PACKAGE_PATH,
@@ -47,13 +42,12 @@ API_APP = REPO_ROOT / "apps" / "api" / "app"
 # apps/api/Dockerfile: WORKDIR /app and COPY apps/api/app ./app, so the image holds each module under /app/app.
 IMAGE_APP = PurePosixPath("/app/app")
 RAW = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
-V2_RAW = json.loads(V2_PACKAGE_PATH.read_text(encoding="utf-8"))
-V3_RAW = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
-V4_RAW = json.loads(V4_PACKAGE_PATH.read_text(encoding="utf-8"))
-# Package v5 (Phase 6), readable for one release after Phase 7 (DI-112): the v5 tests below read it explicitly.
-V5_RAW = json.loads(V5_PACKAGE_PATH.read_text(encoding="utf-8"))
-# Package v6 (Phase 7), readable for one release after Phase 9 (DI-126): the v6 tests below read it explicitly.
-V6_RAW = json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))
+V2_RAW = json.loads(history_path(2).read_text(encoding="utf-8"))
+V3_RAW = json.loads(history_path(3).read_text(encoding="utf-8"))
+V4_RAW = json.loads(history_path(4).read_text(encoding="utf-8"))
+# The Phase 6 and 7 package forms below are archived inputs, outside the runtime image.
+V5_RAW = json.loads(history_path(5).read_text(encoding="utf-8"))
+V6_RAW = json.loads(history_path(6).read_text(encoding="utf-8"))
 V7_RAW = json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))
 # Package v8 (Phase 8), readable for one release after Phase 11 (DI-151): the v9 tests below read it explicitly.
 V8_RAW = json.loads(V8_PACKAGE_PATH.read_text(encoding="utf-8"))
@@ -67,15 +61,14 @@ V11_RAW = json.loads(V11_PACKAGE_PATH.read_text(encoding="utf-8"))
 
 
 def _write(tmp_path: Path, payload: dict, *, sidecar: str | None = None) -> Path:
-    path = tmp_path / "v1.json"
+    path = tmp_path / "candidate.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
-    (tmp_path / "v1.json.sha256").write_text((sidecar or canonical_sha256(payload)) + "\n", encoding="utf-8")
+    (tmp_path / "candidate.json.sha256").write_text((sidecar or canonical_sha256(payload)) + "\n", encoding="utf-8")
     return path
 
 
 def test_the_shipped_package_validates_and_matches_its_hash():
-    # Phase 9: the shipped package is the first with a ranking block (v7, 7.0.0: schema and major RANKING_SCHEMA_VERSION, the
-    # loader's latest schema, read from the loader so a renumbering edits one constant, E16); the 6.0.0 assertions are
+    # Phase 9 introduced the ranking block in v7. Read the current schema from the loader. The 6.0.0 assertions are
     # test_v6_stays_readable_for_one_release's (v6 read explicitly); the 5.0.0 assertions are
     # test_v5_keeps_every_v4_value_but_the_listed_changes's (v5 read explicitly); the 4.0.0, 3.0.0, 2.0.0 and 1.0.0 assertions are
     # test_v4_stays_readable_for_one_release's, test_v3_stays_readable_for_one_release's,
@@ -102,9 +95,9 @@ def test_a_hash_mismatch_stops_a_governed_load_and_warns_in_development(tmp_path
 
 
 def test_a_crlf_sidecar_reads_the_same_hash(tmp_path):
-    path = tmp_path / "v1.json"
+    path = tmp_path / "candidate.json"
     path.write_text(json.dumps(RAW, indent=2).replace("\n", "\r\n"), encoding="utf-8")
-    (tmp_path / "v1.json.sha256").write_bytes((canonical_sha256(RAW) + "\r\n").encode())
+    (tmp_path / "candidate.json.sha256").write_bytes((canonical_sha256(RAW) + "\r\n").encode())
     assert load_config_package(path, governed=True).hash_verified
 
 
@@ -170,22 +163,22 @@ def test_a_numeric_d30_legacy_threshold_loads_and_is_what_the_migration_reads(tm
 
 # --- Package v2 (Phase 3) ---
 
-V1_RAW = json.loads(V1_PACKAGE_PATH.read_text(encoding="utf-8"))
+V1_RAW = json.loads(history_path(1).read_text(encoding="utf-8"))
 V1_BLOCKS = ("span_identity", "corpus_version", "gates", "retrieval", "semantic", "near_duplicate", "legacy_citations", "boundary")
 
 
 def test_v1_stays_readable_for_one_release():
-    package = load_config_package(V1_PACKAGE_PATH, governed=True)
+    package = historical_package(1)
     assert package.hash_verified and package.package_version == "1.0.0" and package.schema_version == 1
-    assert package.sha256 == recorded_sha256(V1_PACKAGE_PATH) == canonical_sha256(V1_RAW)
+    assert package.sha256 == recorded_sha256(history_path(1)) == canonical_sha256(V1_RAW)
     assert package.tutor_pipeline is None and package.flag_policy.phase4_exit_passed is False
     assert not package.is_default_path
 
 
 def test_package_v2_keeps_every_phase_2_value_of_v1():
-    # Package v2 itself (the default is v3 since Phase 4; v3's own lineage test is test_v3_keeps_every_v2_value_but_the_listed_changes).
-    v2 = load_config_package(V2_PACKAGE_PATH, governed=True)
-    v1 = load_config_package(V1_PACKAGE_PATH, governed=True)
+    # The v2 and v1 blocks are compared directly from the immutable fixture data.
+    v2 = historical_package(2)
+    v1 = historical_package(1)
     for block in V1_BLOCKS:
         assert V2_RAW[block] == V1_RAW[block], block
     lineage = dict(V2_RAW["abstention"])
@@ -243,11 +236,12 @@ def _schema_path_edit(value: str):
 )
 @pytest.mark.parametrize("package", ["v2", "v3"])
 def test_v2_structural_errors_always_stop_the_load(tmp_path, edit, package):
-    # The Phase 3 refusals, on package v2 itself (it stays readable for one release, DI-63) and on the shipped package
-    # v3, so a schema-3 branch of the loader cannot stop refusing one of them unnoticed.
+    # Check structural refusal separately from retirement so a missing rule cannot hide behind the version floor.
     payload = json.loads(json.dumps(V2_RAW if package == "v2" else RAW))
     edit(payload)
     path = _write(tmp_path, payload)
+    with pytest.raises(ConfigPackageError):
+        parse_fixture(path)
     for governed in (True, False):
         with pytest.raises(ConfigPackageError):
             load_config_package(path, governed=governed)
@@ -281,14 +275,13 @@ def test_on_is_refused_unless_phase4_exit_passed(tmp_path):
 V3_CHANGED_TUTOR_KEYS = {"schemas", "ledger", "unused_provenance_fields"}
 
 
-def test_v2_stays_readable_for_one_release():
-    from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
+def test_v2_stays_readable_for_one_release(tmp_path):
 
-    package = load_config_package(V2_PACKAGE_PATH, governed=True)
+    package = historical_package(2, tmp_path)
     assert package.hash_verified and package.package_version == "2.0.0" and package.schema_version == 2 and package.v1 is None
-    assert package.sha256 == recorded_sha256(V2_PACKAGE_PATH) == canonical_sha256(V2_RAW) == V3_RAW["supersedes"]["sha256"]
+    assert package.sha256 == recorded_sha256(history_path(2)) == canonical_sha256(V2_RAW) == V3_RAW["supersedes"]["sha256"]
     assert not package.is_default_path
-    assert check_tutor_pipeline_package(package, structural=True) == []
+    assert check_historical_pipeline(package) == []
 
 
 def test_v3_keeps_every_v2_value_but_the_listed_changes():
@@ -346,7 +339,7 @@ def test_v3_keeps_every_v2_value_but_the_listed_changes():
     for block in ("resolver", "evidential", "pedagogical"):
         assert V3_RAW["tutor_pipeline"][block]["prompt_hash"] == V2_RAW["tutor_pipeline"][block]["prompt_hash"]
     package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
-    assert package.retrieval_sha256 == load_config_package(V2_PACKAGE_PATH, governed=True).retrieval_sha256
+    assert package.retrieval_sha256 == historical_package(2).retrieval_sha256
     v1 = package.v1
     assert v1.checker_hosting == v1.checker_model_id == "none" and v1.library_entries == () and v1.d20_rule == "withhold-all-flagged-v1"
     assert dict(v1.answer_rate_floor) == {"bm25f-v1": (166, 174), "p1-floor": (146, 174)} and v1.p95_budget_ms == 250
@@ -426,12 +419,13 @@ def test_v3_keeps_every_v2_value_but_the_listed_changes():
     ],
 )
 def test_v3_structural_errors_always_stop_the_load(tmp_path, edit):
-    # Each refusal holds for v3.json, still readable, for v4.json and for the shipped v5, which keep every v3 block (Phase 5
-    # spec 13.3; Phase 6 spec 13.3).
+    # Check both archived forms and the shipped package against every v3 rule.
     for base in (V3_RAW, V4_RAW, RAW):
         payload = json.loads(json.dumps(base))
         edit(payload)
         path = _write(tmp_path, payload)
+        with pytest.raises(ConfigPackageError):
+            parse_fixture(path)
         for governed in (True, False):
             with pytest.raises(ConfigPackageError):
                 load_config_package(path, governed=governed)
@@ -513,19 +507,18 @@ V4_SCHEMAS = {"LedgerEntryV3": "schemas/ledger-entry.v3.schema.json", "V2Verdict
               "V2AlignmentVerdict": "schemas/v2-alignment-verdict.v1.schema.json"}
 
 
-def test_v3_stays_readable_for_one_release():
-    from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
+def test_v3_stays_readable_for_one_release(tmp_path):
     from app.services.v1_checks.package_check import check_v1_package
 
-    package = load_config_package(V3_PACKAGE_PATH, governed=True)
+    package = historical_package(3, tmp_path)
     assert package.hash_verified and package.package_version == "3.0.0" and package.schema_version == 3 and not package.is_default_path
     assert package.gateway is None and package.v2 is None and package.tools is None and package.flag_policy.phase5_exit_passed is False
-    assert package.sha256 == recorded_sha256(V3_PACKAGE_PATH) == canonical_sha256(V3_RAW) == V4_RAW["supersedes"]["sha256"]
-    assert check_tutor_pipeline_package(package, structural=True) == [] and check_v1_package(package, structural=True) == []
+    assert package.sha256 == recorded_sha256(history_path(3)) == canonical_sha256(V3_RAW) == V4_RAW["supersedes"]["sha256"]
+    assert check_historical_pipeline(package) == [] and check_v1_package(package, structural=True) == []
 
 
 def test_v4_keeps_every_v3_value_but_the_listed_changes():
-    # Package v4 (v4.json, readable for one release after the Phase 6 merge, DI-100) against v3.
+    # Compare the archived Phase 5 and Phase 4 forms.
     assert (V4_RAW["package_version"], V4_RAW["schema_version"], V4_RAW["phase"]) == ("4.0.0", 4, "5")
     assert V4_RAW["supersedes"] == {"package_version": "3.0.0", "sha256": canonical_sha256(V3_RAW), "readable_until": "the release after the Phase 5 merge"}
     assert set(V4_RAW) == set(V3_RAW) | V4_NEW_BLOCKS
@@ -625,7 +618,7 @@ def test_v4_keeps_every_v3_value_but_the_listed_changes():
     ],
 )
 def test_v4_structural_errors_always_stop_the_load(tmp_path, edit):
-    # The retained packages and the shipped package apply the v4 checks. The schema_version=5 assignment has no
+    # Both the archived and retained forms apply the v4 checks. The schema_version=5 assignment has no
     # effect on v5, so use the first invalid schema for that case.
     _the_unedited_copies_load(tmp_path)
     for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
@@ -634,6 +627,8 @@ def test_v4_structural_errors_always_stop_the_load(tmp_path, edit):
         if base is V5_RAW and payload == base:
             payload["schema_version"] = LATEST_SCHEMA_VERSION + 1
         path = _write(tmp_path, payload)
+        with pytest.raises(ConfigPackageError):
+            parse_fixture(path)
         for governed in (True, False):
             with pytest.raises(ConfigPackageError):
                 load_config_package(path, governed=governed)
@@ -651,22 +646,22 @@ def test_v4_names_the_entry_schema_whose_provenance_fields_it_fills(tmp_path):
         payload = json.loads(json.dumps(base))
         payload["tutor_pipeline"]["unused_provenance_fields"] = ["tool_contract_version"]
         with pytest.raises(ConfigPackageError, match="its entry schema, ledger-entry-v3, fills every provenance field"):
-            load_config_package(_write(tmp_path, payload), governed=True)
+            parse_fixture(_write(tmp_path, payload))
         assert base["tutor_pipeline"]["ledger"]["entry_schema"] == "ledger-entry-v3"
         assert {base["gateway"][block]["scope"] for block in ("budgets", "cache", "stop")} == {"database"} and base["gateway"]["stop"]["clear"] == "operator"
         assert base["flag_policy"]["model_gateway"]["stop"] == "off_until_cleared"
         assert all(base["v2"][block]["provisional"] is True for block in ("tiers", "voting", "correction", "degraded", "alignment"))
 
 
-def test_gateway_package_check_problems():
+def test_gateway_package_check_problems(tmp_path):
     import dataclasses
 
     from app.gateway.package_check import check_gateway_package
 
     package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
     assert check_gateway_package(package, structural=True) == []
-    assert check_gateway_package(load_config_package(V4_PACKAGE_PATH, governed=True), structural=True) == []
-    assert check_gateway_package(load_config_package(V3_PACKAGE_PATH, governed=True), structural=False) == [
+    assert check_gateway_package(historical_package(4, tmp_path), structural=True) == []
+    assert check_gateway_package(historical_package(3, tmp_path), structural=False) == [
         "the configuration package has no gateway, v2 or tools block (package v4 is required)"]
     cases = {
         "tools: the contract file does not match its pinned sha256": dataclasses.replace(
@@ -690,26 +685,25 @@ def test_gateway_package_check_problems():
 V5_SCHEMAS = {"V3GoldLabel": "schemas/v3-gold-label.v1.schema.json", "V3CusumAlarm": "schemas/v3-cusum-alarm.v1.schema.json"}
 
 
-def test_v4_stays_readable_for_one_release():
+def test_v4_stays_readable_for_one_release(tmp_path):
     from app.gateway.package_check import check_gateway_package
-    from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
     from app.services.v1_checks.package_check import check_v1_package
 
-    package = load_config_package(V4_PACKAGE_PATH, governed=True)
+    package = historical_package(4, tmp_path)
     assert package.hash_verified and package.package_version == "4.0.0" and package.schema_version == 4 and not package.is_default_path
     assert package.v3 is None and package.flag_policy.phase6_exit_passed is False and package.gateway is not None
-    assert package.sha256 == recorded_sha256(V4_PACKAGE_PATH) == canonical_sha256(V4_RAW) == V5_RAW["supersedes"]["sha256"]
+    assert package.sha256 == recorded_sha256(history_path(4)) == canonical_sha256(V4_RAW) == V5_RAW["supersedes"]["sha256"]
     assert package.sha256 == "9cb984081c89c6f0d3b44cc36b38d3332383b76038734b4e21983d319c23408c"
-    assert check_tutor_pipeline_package(package, structural=True) == [] and check_v1_package(package, structural=True) == []
+    assert check_historical_pipeline(package) == [] and check_v1_package(package, structural=True) == []
     assert check_gateway_package(package, structural=True) == []
 
 
-def test_v6_stays_readable_for_one_release():
+def test_v6_stays_readable_for_one_release(tmp_path):
     # Phase 7's shipped-package assertions, on v6 read explicitly since Phase 9 ships v7 (DI-126).
-    package = load_config_package(V6_PACKAGE_PATH, governed=True)
+    package = historical_package(6, tmp_path)
     assert package.hash_verified and package.package_version == f"{EHMF_SCHEMA_VERSION}.0.0" and package.schema_version == EHMF_SCHEMA_VERSION
     assert package.ehmf is not None and package.ranking is None and V6_RAW["supersedes"]["sha256"] == canonical_sha256(V5_RAW)
-    assert package.sha256 == recorded_sha256(V6_PACKAGE_PATH) == canonical_sha256(V6_RAW)
+    assert package.sha256 == recorded_sha256(history_path(6)) == canonical_sha256(V6_RAW)
     # Its pinned V3 schemas are the four-reason gold label (Phase 9 spec conflict 28), so its structural check passes.
     from app.services.v3.contracts import GoldLabelV6Schema, v3_schema_models
     from app.services.v3.package_check import check_v3_package
@@ -721,7 +715,7 @@ def test_v6_stays_readable_for_one_release():
     pin = {"version": "v3-gold-label-v1", "path": "schemas/v3-gold-label.v1.schema.json",
            "sha256": "880a55b8e72e1d357629219b2166550dfa954ce21a343768ad79138f68e9fc57"}
     assert V5_RAW["v3"]["schemas"]["V3GoldLabel"] == pin == V6_RAW["v3"]["schemas"]["V3GoldLabel"]
-    committed = json.loads((V6_PACKAGE_PATH.parent / pin["path"]).read_text(encoding="utf-8"))
+    committed = json.loads((DEFAULT_PACKAGE_PATH.parent / pin["path"]).read_text(encoding="utf-8"))
     assert canonical_sha256(committed) == pin["sha256"] and committed == GoldLabelV6Schema.model_json_schema(mode="validation")
     assert committed["properties"]["reasons"]["maxItems"] == 4
     for schema in (5, 6):
@@ -730,7 +724,7 @@ def test_v6_stays_readable_for_one_release():
     assert RAW["v3"]["schemas"]["V3GoldLabel"]["path"] != pin["path"]
     history = json.loads((REPO_ROOT / "docs" / "evaluation" / "phase7" / "package_versions.json").read_text(encoding="utf-8"))
     assert history["entries"][0] == {"version": "6.0.0", "sha256": canonical_sha256(V6_RAW)} and V7_RAW["supersedes"]["sha256"] == canonical_sha256(V6_RAW)
-    v5 = load_config_package(V5_PACKAGE_PATH, governed=False)
+    v5 = historical_package(5, tmp_path)
     assert v5.hash_verified and v5.sha256 == canonical_sha256(V5_RAW) == V6_RAW["supersedes"]["sha256"]
     assert check_v3_package(v5, structural=True) == []
 
@@ -805,7 +799,7 @@ def test_v5_keeps_every_v4_value_but_the_listed_changes():
     assert registries["development"]["synthetic"] is True
     assert v3["draw"]["rate"] == {"numerator": 1, "denominator": 20} and v3["triggers"]["x5"]["audit_rate"] == {"numerator": 1, "denominator": 5}
     assert v3["workflow"]["double_review"]["rate"] == {"numerator": 1, "denominator": 10} and v3["reviewers"]["pool"] == "unstaffed"
-    package = load_config_package(V5_PACKAGE_PATH, governed=True)
+    package = historical_package(5)
     assert package.v3.critical_registry_for("development") == tuple(entry["claim_id"] for entry in registries["development"]["claims"])
     assert package.v3.critical_registry_for("staging") == package.v3.critical_registry_for("production") == ()
     assert package.v3.critical_registry_for("preview") == ()  # an unnamed environment reads the default registry
@@ -919,6 +913,8 @@ def test_v5_structural_errors_always_stop_the_load(tmp_path, edit):
         payload = json.loads(json.dumps(base))
         edit(payload)
         path = _write(tmp_path, payload)
+        with pytest.raises(ConfigPackageError):
+            parse_fixture(path)
         for governed in (True, False):
             with pytest.raises(ConfigPackageError):
                 load_config_package(path, governed=governed)
@@ -936,7 +932,10 @@ def _v5_edit_applies_to_v6(edit, base=V6_RAW) -> bool:
 def _the_unedited_copies_load(tmp_path: Path) -> None:
     """The control: each base, written as the edited copies are, loads, so a refusal is the edit's."""
     for base in (V4_RAW, V5_RAW, V6_RAW, V7_RAW, V8_RAW, V9_RAW, V10_RAW, V11_RAW, RAW):
-        load_config_package(_write(tmp_path, json.loads(json.dumps(base))), governed=False)
+        path = _write(tmp_path, json.loads(json.dumps(base)))
+        parse_fixture(path)
+        if base["schema_version"] >= 7:
+            load_config_package(path, governed=False)
 
 
 def test_the_v5_edits_v6_changes_are_exactly_the_three_it_makes():
@@ -956,7 +955,7 @@ def test_v3_package_check_problems():
 
     package = load_config_package(DEFAULT_PACKAGE_PATH, governed=True)
     assert check_v3_package(package, structural=True) == []
-    assert check_v3_package(load_config_package(V4_PACKAGE_PATH, governed=True), structural=False) == [
+    assert check_v3_package(historical_package(4), structural=False) == [
         "the configuration package has no v3 block (package v5 is required)"]
     pins = dict(package.v3.schemas)
     cases = {
@@ -1266,7 +1265,8 @@ def test_ci_checks_the_shipped_package_and_every_retained_package_by_path():
     expected = ["python scripts/config_package.py --check"] + [
         f"python scripts/config_package.py --check --path {path.relative_to(REPO_ROOT).as_posix()}" for path in retained]
     assert _ci_package_checks(workflow) == expected
-    assert retained[-1] == V11_PACKAGE_PATH and len(retained) == LATEST_SCHEMA_VERSION - 1
+    assert retained[-1] == V11_PACKAGE_PATH
+    assert [path.name for path in retained] == [f"v{n}.json" for n in range(7, LATEST_SCHEMA_VERSION)]
     # Control: a workflow without one retained version's step fails the comparison.
     dropped = workflow.replace(f"\n      - run: {expected[-1]}", "", 1)
     assert dropped != workflow and _ci_package_checks(dropped) != expected
@@ -1343,3 +1343,79 @@ def test_the_v11_edits_v12_changes_are_exactly_the_ones_it_makes():
     assert all(name in flags["authority"][len(original):] for name in ("PD-250", "DI-400"))
     flags["authority"] = original
     assert canonical_json(flags) == canonical_json(V11_RAW["flag_policy"])
+
+
+@pytest.mark.parametrize("number", range(1, 7))
+def test_retired_package_cannot_be_selected_at_startup(number, tmp_path, monkeypatch):
+    from app import main
+    from app.core.config_package import get_config_package
+
+    available = ", ".join(f"v{version}.json" for version in range(7, LATEST_SCHEMA_VERSION + 1))
+    original = DEFAULT_PACKAGE_PATH.with_name(f"v{number}.json")
+    for setting in (f"v{number}", f"v{number}.json", str(original), str(tmp_path / "do-not-print" / original.name)):
+        for governed in (False, True):
+            settings = Settings(config_package_path=setting, enforce_corpus_governance=governed)
+            with pytest.raises(ConfigPackageError) as error:
+                get_config_package(settings)
+            assert "retired" in str(error.value) and available in str(error.value)
+            assert "do-not-print" not in str(error.value)
+            monkeypatch.setattr(main, "settings", settings)
+            with pytest.raises(ConfigPackageError, match="retired"):
+                main._initialize_database()
+
+
+def test_runtime_inventory_and_its_ci_checks_start_at_seven():
+    from app.core import config_package
+
+    folder = config_package.DEFAULT_PACKAGE_PATH.parent
+    expected = {f"v{n}.json" for n in range(7, LATEST_SCHEMA_VERSION + 1)}
+    assert {p.name for p in folder.glob("v*.json")} == expected
+    assert {p.name for p in folder.glob("v*.json.sha256")} == {name + ".sha256" for name in expected}
+    assert {p.path.name for p in config_package.shipped_packages()} == expected
+    from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
+
+    for package in config_package.shipped_packages():
+        assert package.hash_verified and package.path.stem == f"v{package.schema_version}"
+        assert check_tutor_pipeline_package(package, structural=True) == []
+    for number in range(1, 7):
+        assert not hasattr(config_package, f"V{number}_PACKAGE_PATH")
+    assert (folder / "misconceptions" / "v1.json").is_file()
+    assert (folder / "schemas").is_dir() and DEFAULT_PACKAGE_PATH.name == f"v{LATEST_SCHEMA_VERSION}.json"
+
+
+@pytest.mark.parametrize("number", range(1, 7))
+def test_a_renamed_historical_file_never_becomes_a_runtime_override(tmp_path, number):
+    from app.core.config_package import get_config_package
+
+    archived = historical_package(number)
+    path = tmp_path / "do-not-print.json"
+    path.write_bytes(history_path(number).read_bytes())
+    path.with_suffix(".json.sha256").write_text(archived.sha256 + "\n", encoding="utf-8")
+    for governed in (True, False):
+        with pytest.raises(ConfigPackageError, match="retired") as error:
+            get_config_package(Settings(config_package_path=str(path), enforce_corpus_governance=governed))
+        assert "v7.json" in str(error.value) and DEFAULT_PACKAGE_PATH.name in str(error.value)
+        assert "do-not-print" not in str(error.value)
+        with pytest.raises(ConfigPackageError, match="retired"):
+            load_config_package(path, governed=governed)
+
+
+def test_a_retired_major_cannot_be_claimed_by_a_retained_schema(tmp_path):
+    for number in range(1, 7):
+        path = _write(tmp_path, dict(RAW, package_version=f"{number}.0.0"))
+        with pytest.raises(ConfigPackageError, match="retired"):
+            load_config_package(path, governed=True)
+
+
+def test_stale_file_left_beside_the_runtime_packages_is_not_an_audit_pin(tmp_path, monkeypatch):
+    from app.core import config_package
+    import shutil
+
+    stale = historical_package(6)
+    local_default = tmp_path / DEFAULT_PACKAGE_PATH.name
+    for original in (history_path(6), DEFAULT_PACKAGE_PATH):
+        for path in (original, original.with_suffix(".json.sha256")):
+            shutil.copyfile(path, tmp_path / path.name)
+    monkeypatch.setattr(config_package, "DEFAULT_PACKAGE_PATH", local_default)
+    assert [p.sha256 for p in config_package.shipped_packages()] == [canonical_sha256(RAW)]
+    assert stale.sha256 != canonical_sha256(RAW)

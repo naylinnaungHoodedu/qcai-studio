@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
+import { actionError, ignoreHeldKey, LiveStatus, useKeptFocus } from "@/components/live-status";
 import { deleteAccount, loginAccount, logoutAccount, registerAccount } from "@/lib/api";
 import type { UserProfile } from "@/lib/types";
 
 
 type AccountConsoleProps = {
   initialUser: UserProfile | null;
+  // False when the session check itself failed: then nobody knows if the learner is signed in.
+  sessionChecked: boolean;
   auth0Configured: boolean;
   statusMessage: string | null;
 };
@@ -39,14 +42,7 @@ function describeIdentity(user: UserProfile | null): string {
   return "Authenticated learner session";
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  return "The account action did not complete cleanly. Retry the request.";
-}
-
-export function AccountConsole({ initialUser, auth0Configured, statusMessage }: AccountConsoleProps) {
+export function AccountConsole({ initialUser, sessionChecked, auth0Configured, statusMessage }: AccountConsoleProps) {
   const router = useRouter();
   const [registerEmail, setRegisterEmail] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
@@ -56,6 +52,9 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
   const [message, setMessage] = useState(statusMessage ?? "");
   const [errorMessage, setErrorMessage] = useState("");
   const [isPending, startTransition] = useTransition();
+  const running = useRef(false);
+  const [isChecking, startChecking] = useTransition();
+  const [headingRef, rememberFocus] = useKeptFocus<HTMLHeadingElement>();
 
   const guestUser = isGuestUser(initialUser);
   const localUser = initialUser?.auth_provider === "local";
@@ -66,50 +65,102 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
     router.refresh();
   }
 
+  // One action at a time, until its result is on the screen. The ref also covers the short time between a press and the
+  // render that shows the run.
   function runAction(action: () => Promise<string>) {
+    if (running.current || isPending) {
+      return;
+    }
+    running.current = true;
+    rememberFocus();
+    setMessage("");
     setErrorMessage("");
-    startTransition(() => {
-      void (async () => {
-        try {
-          const nextMessage = await action();
-          refreshPage(nextMessage);
-        } catch (error) {
-          setErrorMessage(formatError(error));
-        }
-      })();
+    startTransition(async () => {
+      try {
+        const nextMessage = await action();
+        refreshPage(nextMessage);
+      } catch (error) {
+        setErrorMessage(actionError(error, "We could not confirm that this worked. You can try again."));
+      } finally {
+        running.current = false;
+      }
     });
+  }
+
+  // The transition lasts until the new answer is on the screen, a failed check again included.
+  function checkAgain() {
+    if (!isChecking) {
+      rememberFocus();
+      startChecking(() => router.refresh());
+    }
   }
 
   return (
     <div className="page-stack">
-      {message ? <div className="success-banner">{message}</div> : null}
-      {errorMessage ? <div className="error-banner">{errorMessage}</div> : null}
+      {/* As LiveStatus: the live region is always on the page, and the banner is its visible copy. */}
+      <div aria-live="polite" className="sr-only" role="status">
+        {errorMessage || message}
+      </div>
+      {message ? (
+        <div aria-hidden="true" className="success-banner">
+          {message}
+        </div>
+      ) : null}
+      {errorMessage ? (
+        <div aria-hidden="true" className="error-banner">
+          {errorMessage}
+        </div>
+      ) : null}
 
       <div className="two-column-grid account-grid">
         <section className="panel">
           <div className="panel-header">
             <div>
               <p className="eyebrow">Current session</p>
-              <h2>Identity and controls</h2>
+              <h2 ref={headingRef} tabIndex={-1}>
+                Identity and controls
+              </h2>
             </div>
           </div>
           <div className="stack">
-            <article className="citation-card">
-              <strong>{describeIdentity(initialUser)}</strong>
-              <p className="muted">{initialUser?.email ?? initialUser?.user_id ?? "Anonymous request"}</p>
-              <p>
-                {guestUser
-                  ? "Guest activity is browser-bound. Create an account or sign in to keep a reusable identity."
-                  : "Your learner activity now resolves against a stable account identity for this browser session."}
-              </p>
-            </article>
+            <LiveStatus>
+              {sessionChecked
+                ? null
+                : isChecking
+                  ? "Checking again..."
+                  : "We could not check if you are signed in. You may still be signed in."}
+            </LiveStatus>
+            {sessionChecked ? (
+              <article className="citation-card">
+                <strong>{describeIdentity(initialUser)}</strong>
+                <p className="muted">{initialUser?.email ?? initialUser?.user_id ?? "Anonymous request"}</p>
+                <p>
+                  {guestUser
+                    ? "Guest activity is browser-bound. Create an account or sign in to keep a reusable identity."
+                    : "Your learner activity now resolves against a stable account identity for this browser session."}
+                </p>
+              </article>
+            ) : (
+              <div className="button-row">
+                <button
+                  aria-disabled={isChecking}
+                  className="primary-button"
+                  onClick={checkAgain}
+                  onKeyDown={ignoreHeldKey}
+                  type="button"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
 
-            {localUser ? (
+            {!sessionChecked ? null : localUser ? (
               <div className="stack">
                 <div className="button-row">
                   <button
                     className="secondary-button"
-                    disabled={isPending}
+                    aria-disabled={isPending}
+                    onKeyDown={ignoreHeldKey}
                     onClick={() =>
                       runAction(async () => {
                         await logoutAccount();
@@ -127,6 +178,7 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
 
                 <form
                   className="account-form danger-panel"
+                  onKeyDown={ignoreHeldKey}
                   onSubmit={(event) => {
                     event.preventDefault();
                     runAction(async () => {
@@ -147,7 +199,7 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
                       value={deletePassword}
                     />
                   </label>
-                  <button className="secondary-button destructive-button" disabled={isPending} type="submit">
+                  <button className="secondary-button destructive-button" aria-disabled={isPending} type="submit">
                     Delete user account
                   </button>
                 </form>
@@ -171,13 +223,18 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
           <div className="panel-header">
             <div>
               <p className="eyebrow">Account system</p>
-              <h2>{guestUser ? "Create or access an account" : "Provider details"}</h2>
+              <h2>
+                {!sessionChecked ? "Account options" : guestUser ? "Create or access an account" : "Provider details"}
+              </h2>
             </div>
           </div>
-          {guestUser ? (
+          {!sessionChecked ? (
+            <p className="muted">These options appear here after a successful check.</p>
+          ) : guestUser ? (
             <div className="stack">
               <form
                 className="account-form"
+                onKeyDown={ignoreHeldKey}
                 onSubmit={(event) => {
                   event.preventDefault();
                   runAction(async () => {
@@ -209,13 +266,14 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
                     value={registerPassword}
                   />
                 </label>
-                <button className="primary-button" disabled={isPending} type="submit">
+                <button className="primary-button" aria-disabled={isPending} type="submit">
                   Create account
                 </button>
               </form>
 
               <form
                 className="account-form"
+                onKeyDown={ignoreHeldKey}
                 onSubmit={(event) => {
                   event.preventDefault();
                   runAction(async () => {
@@ -246,7 +304,7 @@ export function AccountConsole({ initialUser, auth0Configured, statusMessage }: 
                     value={loginPassword}
                   />
                 </label>
-                <button className="secondary-button" disabled={isPending} type="submit">
+                <button className="secondary-button" aria-disabled={isPending} type="submit">
                   Sign in
                 </button>
               </form>

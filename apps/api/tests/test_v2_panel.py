@@ -200,7 +200,8 @@ def test_the_v3_stop_reads_the_pipeline_s_own_database():
 
 
 def test_critical_for_reads_the_environment_s_registry():
-    from app.core.config_package import V4_PACKAGE_PATH, get_config_package, load_config_package
+    from app.core.config_package import get_config_package
+    from package_history import historical_package
     from app.services.v2_panel.tiers import critical_for
     import v3_fakes
 
@@ -208,7 +209,7 @@ def test_critical_for_reads_the_environment_s_registry():
     claim = v3_fakes.CRITICAL_CLAIMS[0]
     assert critical_for(claim, package, environment="development") and critical_for(claim, package, environment="DEVELOPMENT")
     assert not any(critical_for(claim, package, environment=name) for name in ("staging", "production", "preview"))
-    v4 = load_config_package(V4_PACKAGE_PATH, governed=True)
+    v4 = historical_package(4)
     assert not critical_for(claim, v4, environment="development")   # v4's empty v2.correction.critical_registry
     registry = make_registry(("fake-alpha", "fake-beta", "fake-gamma"))
     entry = run(v2_pipeline(gateway=fresh_gateway(adapters=adapters_of(registry)), registry=registry), v3_fakes.CRITICAL_QUERY).entry

@@ -5,6 +5,7 @@ import { AccountConsole } from "@/components/account-console";
 import { ListPlaceholder } from "@/components/page-state";
 import { isAuth0Configured } from "@/lib/auth";
 import { fetchMe } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
 import { buildPageMetadata } from "@/lib/metadata";
 
 
@@ -42,8 +43,19 @@ function describeAuthState(status: string | null): string | null {
 async function AccountConsoleData({ searchParams }: AccountPageProps) {
   const { auth } = await searchParams;
   const statusMessage = describeAuthState(auth ?? null);
-  const user = await fetchMe().catch(() => null);
-  return <AccountConsole auth0Configured={isAuth0Configured()} initialUser={user} statusMessage={statusMessage} />;
+  // Only a 401 is an answer that nobody is signed in. After any other failure the state is unknown.
+  const session = await fetchMe().then(
+    (user) => ({ user, checked: true }),
+    (error: unknown) => ({ user: null, checked: error instanceof ApiError && error.status === 401 }),
+  );
+  return (
+    <AccountConsole
+      auth0Configured={isAuth0Configured()}
+      initialUser={session.user}
+      sessionChecked={session.checked}
+      statusMessage={statusMessage}
+    />
+  );
 }
 
 function AccountConsoleFallback() {

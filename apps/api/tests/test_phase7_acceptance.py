@@ -17,11 +17,11 @@ import sys
 import pytest
 from pydantic import ValidationError
 
+from package_history import check_historical_pipeline, historical_package, history_path
 from app.core.config import Settings
 from app.core.config_package import (
     DEFAULT_PACKAGE_PATH,
     EHMF_SCHEMA_VERSION,
-    V5_PACKAGE_PATH,
     ConfigPackageError,
     get_config_package,
     load_config_package,
@@ -503,11 +503,11 @@ def test_ac_7_6_the_base_ref_reads_the_committed_history_and_ci_passes_the_base_
 
 
 def test_ac_7_6_a_package_version_that_is_not_major_minor_patch_is_a_refusal_not_a_traceback(tmp_path, capsys):
-    # The loader checks only the major part of package_version, so "6.1.0-rc1" loads; the gate refuses it (exit 2) in
-    # both modes instead of raising, and writes nothing.
+    # A retained major reaches the release gate. The suffix must be its reason for refusal.
     golden = scripts_module("run_golden_set")
-    odd_path = package_copy(tmp_path / "a", lambda raw: raw.update(package_version="6.1.0-rc1"))
-    assert load_config_package(odd_path, governed=False).package_version == "6.1.0-rc1"
+    odd_version = f"{PACKAGE.schema_version}.1.0-rc1"
+    odd_path = package_copy(tmp_path / "a", lambda raw: raw.update(package_version=odd_version))
+    assert load_config_package(odd_path, governed=False).package_version == odd_version
     history = tmp_path / "history.json"
     history.write_bytes(golden.DEFAULT_HISTORY.read_bytes())
     target = tmp_path / "run.json"
@@ -752,21 +752,20 @@ def test_plan_g_earlier_ledger_rows_read_as_config_version_pre_phase_7(tmp_path)
     assert versions == ["pre-phase-7", SHIPPED, SHIPPED]
 
 
-def test_plan_g_v5_stays_readable_and_v6_parses_v1_to_v4_records():
+def test_plan_g_v5_stays_readable_and_v6_parses_v1_to_v4_records(tmp_path):
     from app.services.tutor_pipeline.package_check import check_tutor_pipeline_package
 
-    v5 = load_config_package(V5_PACKAGE_PATH, governed=True)
+    v5 = historical_package(5, tmp_path)
     assert v5.v3.trigger_registry_version == "x-triggers-v1" and v5.ehmf is None
-    assert check_tutor_pipeline_package(v5, structural=True) == []
-    v4 = load_config_package(V5_PACKAGE_PATH.with_name("v4.json"), governed=True)
-    assert check_tutor_pipeline_package(v4, structural=True) == []
+    assert check_historical_pipeline(v5) == []
+    v4 = historical_package(4, tmp_path)
+    assert check_historical_pipeline(v4) == []
     # v6 (the first package with an ehmf block) is read explicitly since Phase 9 ships v7, which keeps every v6 rule.
-    from app.core.config_package import V6_PACKAGE_PATH
 
-    v6 = load_config_package(V6_PACKAGE_PATH, governed=True)
-    assert V6_PACKAGE_PATH.name == f"v{EHMF_SCHEMA_VERSION}.json" and v6.schema_version == EHMF_SCHEMA_VERSION == vocabulary.EHMF_FIRST_MAJOR
+    v6 = historical_package(6, tmp_path)
+    assert history_path(6).name == f"v{EHMF_SCHEMA_VERSION}.json" and v6.schema_version == EHMF_SCHEMA_VERSION == vocabulary.EHMF_FIRST_MAJOR
     assert v6.v3.trigger_registry_version == "x-triggers-v2" and PACKAGE.v3.trigger_registry_version == "x-triggers-v2"
-    assert check_tutor_pipeline_package(v6, structural=True) == [] and check_tutor_pipeline_package(PACKAGE, structural=True) == []
+    assert check_historical_pipeline(v6) == [] and check_tutor_pipeline_package(PACKAGE, structural=True) == []
 
 
 # ===================================================================================================== plan I
@@ -993,14 +992,13 @@ def test_plan_l_reloading_the_prior_package_clears_the_revert_state(tmp_path, mo
     # block) turns EHMF off: not_evaluated with no read, and the worker's status refuses but still logs the stop rows.
     from datetime import UTC, datetime
 
-    from app.core.config_package import load_config_package as load
     from app.services.ehmf.stop import detect, process_stop_state, reset_stop_cache
     from app.workers import ehmf as worker
     from v3_fakes import fresh_v3_sessions
 
     package_next = load_config_package(package_copy(tmp_path, lambda raw: raw.update(package_version=NEXT_PATCH)), governed=False)
     settings = ehmf_settings("shadow")
-    v5 = load(V5_PACKAGE_PATH, governed=True)
+    v5 = historical_package(5)
     with fresh_v3_sessions() as (factory, _engine):
         _seed_stop_simple(factory)
         with factory() as db:
@@ -1863,7 +1861,7 @@ def test_the_ehmf_vocabulary_lives_in_one_module():
     from app.services.v2_panel.rules import verifier_prompt_hash
 
     assert verifier_prompt_hash() == PACKAGE.raw["v2"]["prompt"]["verifier_prompt_hash"]
-    v5 = json.loads(V5_PACKAGE_PATH.read_text(encoding="utf-8"))
+    v5 = json.loads(history_path(5).read_text(encoding="utf-8"))
     assert v5["v2"]["prompt"]["verifier_prompt_hash"] == verifier_prompt_hash()
     assert v5["tutor_pipeline"]["schemas"]["V2VerdictRequest"]["sha256"] == PACKAGE.raw["tutor_pipeline"]["schemas"]["V2VerdictRequest"]["sha256"]
 

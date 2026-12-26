@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 3 Implementation Spec (reviewed)
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Provenance-first two-channel tutor (plan L1225-1284)
 
 Repository: `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`. Branch: `phase3/two-channel-tutor`, cut from `origin/main` `72f1b5e` (Phase 2 merged, PR #34).
@@ -1070,7 +1072,7 @@ def build_evidence_panel(*, decision: str, citations: list[Citation], retrieval_
 - v2 is a copy of v1 with: `package_version: "2.0.0"`, `schema_version: 2`, `phase: "3"`, `created: "2026-11-19"`, and the additions below.
 - Blocks copied unchanged: `span_identity`, `corpus_version`, `gates`, `retrieval`, `semantic`, `near_duplicate`, `legacy_citations`, `boundary`. `abstention` gains only `calibrated_with_package_version`. `owner_decisions` keeps `D-17`, `D-30`, `Q-10` and `PLAN-11.3` unchanged and adds `D-19`, `D-12`, `PLAN-3.3` and `PLAN-12.8`.
 - `retrieval_sha256` is unchanged, so `index_version` and `corpus_version` are unchanged.
-- Sidecar: `v2.json.sha256`. `v1.json` and its sidecar stay readable for one release (DI-42).
+- Sidecar: `v2.json.sha256`. The v1 and v2 sidecars now accompany the historical tests only (DI-42, DI-63).
 - The listing below is `v2.json` with long strings shortened (`…`) and the v1 blocks left out; `v2.json` is the source of truth. The `owner_decisions.D-12` path and the `evidential` block are given in full, and a test compares the D-12 path with the package. Every block whose values have no plan text is marked `provisional: true` with an `authority` naming its register row (`tutor_pipeline`, `budgets`, `idempotency`, `flag_policy`), and the loader refuses it unmarked (5.2).
 
 ```json
@@ -1110,7 +1112,7 @@ def build_evidence_panel(*, decision: str, citations: list[Citation], retrieval_
 
 ### 5.2 Loader (`app/core/config_package.py`)
 
-**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`), historically `.../v2.json` with Phase 3, `.../v3.json` with Phase 4 (its spec 5.2, which adds `V2_PACKAGE_PATH`), `.../v4.json` with Phase 5 (its spec 5.2, which adds `V3_PACKAGE_PATH`), `.../v5.json` with Phase 6 (its spec 5.2, which adds `V4_PACKAGE_PATH`), `.../v6.json` with Phase 7 (its spec 5.2, which adds `V5_PACKAGE_PATH`), `.../v7.json` with Phase 9 (its spec 5.2, which adds `V6_PACKAGE_PATH`), and `.../v8.json` with Phase 8 (its spec 5, which adds `V7_PACKAGE_PATH`), and each later package with its own phase (whose spec adds its predecessor's readable path); add `V1_PACKAGE_PATH`; `WIRED_GENERATORS = frozenset({"extractive-d19-v1"})` ("D-12 open: no provider generator is wired (hold H6)"); `TUTOR_SCHEMA_NAMES` (the 8 names in 5.1).
+**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`), historically `.../v2.json` with Phase 3, `.../v3.json` with Phase 4 (its spec 5.2, which adds `V2_PACKAGE_PATH`), `.../v4.json` with Phase 5 (its spec 5.2, which adds `V3_PACKAGE_PATH`), `.../v5.json` with Phase 6 (its spec 5.2, which adds `V4_PACKAGE_PATH`), `.../v6.json` with Phase 7 (its spec 5.2, which adds `V5_PACKAGE_PATH`), `.../v7.json` with Phase 9 (its spec 5.2, which adds `V6_PACKAGE_PATH`), and `.../v8.json` with Phase 8 (its spec 5, which adds `V7_PACKAGE_PATH`), and each later package with its own phase (whose spec adds its predecessor's readable path); the v1 through v6 constants have been retired; `WIRED_GENERATORS = frozenset({"extractive-d19-v1"})` ("D-12 open: no provider generator is wired (hold H6)"); `TUTOR_SCHEMA_NAMES` (the 8 names in 5.1).
 
 **Parsing.** `parse_config_package` accepts `schema_version` 1 to `LATEST_SCHEMA_VERSION`, the shipped package's schema (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`): 1 or 2, 3 since Phase 4, 4 since Phase 5, 5 since Phase 6, and 6 since Phase 7, and 7 since Phase 9, and 8 since Phase 8, and each later schema since its own phase (their specs 5.2). For 1: `tutor_pipeline=None`, `flag_policy=FlagPolicy(False, None)`. For 2, any failure raises `ConfigPackageError`, governed or not:
 - `supersedes` is an object with `package_version` and a 64-hex `sha256`;
@@ -1731,7 +1733,7 @@ def downgrade():
 
 ### 13.3 Existing tests expected to change (intent kept; the commit message gives the reason)
 
-1. **`test_config_package.py::test_the_shipped_package_validates_and_matches_its_hash`** asserts the shipped package's version for `DEFAULT_PACKAGE_PATH` (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; historically 2.0.0 for Phase 3's v2; 3.0.0 for Phase 4's v3; 4.0.0 for Phase 5's v4; 8.0.0 for Phase 8's v8, whose spec 13.3 reads v7 explicitly; 7.0.0 for Phase 9's v7, whose spec 13.3 reads v6 explicitly; 6.0.0 for Phase 7's v6, whose spec 13.3 reads v5 explicitly; 5.0.0 for Phase 6's v5, whose spec 13.3 moves the 4.0.0 assertions to `test_v4_stays_readable_for_one_release`, as Phase 5's moved the 3.0.0 assertions to `test_v3_stays_readable_for_one_release` and Phase 4's the 2.0.0 assertions to `test_v2_stays_readable_for_one_release`); the v1 assertions move to `test_v1_stays_readable_for_one_release` (loads `V1_PACKAGE_PATH`, 1.0.0, hash verified). Reason: plan P "schemas in configuration package v2". `RAW` reads the shipped package (`DEFAULT_PACKAGE_PATH`) and `V2_RAW` reads v2; the 24 parametrised structural edits apply to both (`test_v2_structural_errors_always_stop_the_load`, Phase 4 spec 13.3 item 1).
+1. **`test_config_package.py::test_the_shipped_package_validates_and_matches_its_hash`** asserts the shipped package's version for `DEFAULT_PACKAGE_PATH` (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; historically 2.0.0 for Phase 3's v2; 3.0.0 for Phase 4's v3; 4.0.0 for Phase 5's v4; 8.0.0 for Phase 8's v8, whose spec 13.3 reads v7 explicitly; 7.0.0 for Phase 9's v7, whose spec 13.3 reads v6 explicitly; 6.0.0 for Phase 7's v6, whose spec 13.3 reads v5 explicitly; 5.0.0 for Phase 6's v5, whose spec 13.3 moves the 4.0.0 assertions to `test_v4_stays_readable_for_one_release`, as Phase 5's moved the 3.0.0 assertions to `test_v3_stays_readable_for_one_release` and Phase 4's the 2.0.0 assertions to `test_v2_stays_readable_for_one_release`); the v1 assertions move to `test_v1_stays_readable_for_one_release` (loads the 1.0.0 test fixture and verifies its hash). Reason: plan P "schemas in configuration package v2". `RAW` reads the shipped package (`DEFAULT_PACKAGE_PATH`) and `V2_RAW` reads v2; the 24 parametrised structural edits apply to both (`test_v2_structural_errors_always_stop_the_load`, Phase 4 spec 13.3 item 1).
 2. **`test_phase2_acceptance.py::test_d9_ready_reports_the_configuration_package_corpus_gate_and_slis`**: `"1.0.0"` becomes `package.package_version` (intent: "reports the package in force"); `set(slis) == {4 keys}` becomes `set(slis) == {4 keys} | {"tutor_ledger", "two_pass_shadow"}` (still exact).
 3. **`test_authorization.py`**: `OWNERSHIP_TESTED` adds `("POST", "/tutor/turns")` and `("GET", "/ledger/responses/{response_id}")`; `_concrete` adds `"response_id": "turn-00000000-0000-0000-0000-000000000000"`; two new ownership tests: `test_another_learners_thread_cannot_be_continued_through_tutor_turns` (404, no message written) and `test_another_learners_ledger_record_reads_as_missing` (owner 200; intruder response equals the missing-id response; shadow id 404 for the owner). Strengthens the matrix rule.
 4. **`apps/frontend/tests/answer-wording.integration.test.ts`:** `ANSWER_SURFACES` adds `components/evidence-panel.tsx` and `lib/evidence-panel.ts`. Stricter.
@@ -1747,6 +1749,8 @@ Later changes to existing tests are listed, with their reasons, in the commit me
 ---
 
 ## 14. CI changes (`.github/workflows/ci.yml`)
+
+The block records this phase's original CI changes. Its predecessor package check has been retired. See the [current workflow](../../.github/workflows/ci.yml).
 
 `api-and-evaluation`, after the existing `config_package.py --check` step:
 
@@ -1810,7 +1814,7 @@ The registers in `BEP-2-12/00_meta` (`PROVISIONAL_DEFAULTS_REGISTER.md`, `DEFERR
 |---|---|---|---|
 | DI-31 | A cited green CI run for AC-3-1..AC-3-6 (plan Phase 3 P), on `main`. PR #35 ran green on its head `82ded75` (runs 44722532183 and 44722541714) and was squash-merged as `078bc75` on 2026-11-20 (tree identical to `82ded75`); main run 44723513394 (push, at `078bc75`) passed every job (api-and-evaluation, frontend, api-postgres (psycopg), api-postgres (pg8000) on PostgreSQL 16, api-postgres, api-image-boundary-scan; release-artifacts skipped by design): the cited run. | Eng | Closed (main run 44723513394) |
 | DI-32 | Production shadow enablement (`TWO_PASS_TUTOR=shadow` outside development): D-05, CPU for background tasks, keep-alive and thread-pool effects (section 9); plan H applies to real learner questions. | PfO / PO | Not started |
-| DI-33 | The daily off-DB ledger digest (7.5): schedule `python -m app.workers.response_ledger` and keep the logged head (a cloud write). | PfO, then Eng | Worker built; not scheduled |
+| DI-33 | The daily off-DB ledger digest (7.5) uses `python -m app.workers.response_ledger --check-provenance`. The existing verifier and [proposed schedule](../../infra/cloudrun/scheduled-jobs.md) are ready. Job creation, off-database retention of each head and independent continuity checks await owner approval under D-05. The alert definitions cannot detect an absent run. | PfO, then Eng | Worker built, schedule proposed |
 | DI-34 | The evidence-panel production rollout (`EVIDENCE_PANEL_ENABLED` outside development; D-05), which completes the task 1.11 label precondition in production; the panel for reloaded threads; the trust indicator. | PO | Deferred |
 | DI-35 | D-12 and hold H6, the provider decision; wiring a provider generator is Phase 5, through the gateway. | PO, counsel | Open (PD-09) |
 | DI-36 | F-1 cannot be measured before a two-pass response is delivered (Phase 4 exit). | MLE | Not measurable in Phase 3 |
@@ -1819,7 +1823,7 @@ The registers in `BEP-2-12/00_meta` (`PROVISIONAL_DEFAULTS_REGISTER.md`, `DEFERR
 | DI-39 | `/qa/ask` deliveries are ledgered (`test_c8_*`); the cited run is DI-31. | MLE | Closed in code |
 | DI-40 | Idempotency-Key on `POST /tutor/turns` (`test_c9_*`, `test_e7_*`, `test_f13_*`); the privacy disclosure of the retry record and client keys come with the Phase 4 enablement. | Eng | Closed in code |
 | DI-41 | The contract step after the dual-write release: retire `_resolve_query` and the `TutorTurn` provenance columns once two-pass delivers. | Eng (Phase 4+) | Deferred |
-| DI-42 | Remove configuration package v1 after one release, with its CI check. | Eng | Deferred |
+| DI-42 | Closed 2026-12-26 in source only. Configuration package v1, its sidecar, runtime path constant and CI step were removed from the shipped set. [Test fixtures](../../apps/api/tests/data/config_package_history/) retain the historical form. Deployment of this removal remains unverified. | Eng | Closed |
 | DI-43 | LQ-1 and E3 learner-state invariance with the real learner model (Phases 8 and 10). | MLE / PI | Out of Phase 3 scope |
 | DI-44 | Span routes in the frontend proxy's public patterns. | Eng | Closed |
 | DI-45 | Ledger retention period (plan 12.8: "OPEN DECISION. Retention period (Product Owner; Principal Investigator consulted); proposed default release life plus 24 months."). The ledger is retained, machine-readable in the package (`owner_decisions.PLAN-12.8`); the proposed default is recorded but not applied, as it is not a default form engineering may apply. | PO / PI | Open (owner decision) |
@@ -1828,11 +1832,13 @@ The registers in `BEP-2-12/00_meta` (`PROVISIONAL_DEFAULTS_REGISTER.md`, `DEFERR
 | DI-48 | Read and record the Cloud Run CPU allocation before the Phase 3 release; it decides how the coverage stops are read (always-on rules until recorded). | PfO | Open (a cloud read) |
 | DI-49 | F-2 (plan 15.1, "Zero learner-state fields in evidential-pass prompts") uses the CI contract test AC-3-1. The 15.2 static check of logged prompts has no input because prompts are never logged. The read-only `python -m app.workers.response_ledger --check-provenance` audit compares each ledger stamp against its shipped package and registered Claude releases (4.12, `test_l7_*`, `test_ledger_shipped_packages.py`). It cannot establish the content of a request. The first all-package production run is still required under D-05. | MLE / SL | Met by AC-3-1. All-package audit built, not yet run in production. |
 | DI-50 | The Phase 3 log-based metrics and alerts (observability.md), a cloud write. | PfO, then Eng | Defined; not created |
-| DI-51 | The floating chat's contrast in the opt-in light theme (pre-existing production styling; ships with a D-05 release). Repaired in the style sheet on the main track (P2-12-D-02): the chat panel keeps the dark theme's tokens in the light theme (`apps/frontend/tests/contrast.integration.test.ts`). Closes with: the release. | PO (D-05), then Eng | Open |
+| DI-51 | The floating chat's contrast in the opt-in light theme (originally a production styling issue). Repaired in the style sheet on the main track (P2-12-D-02): the chat panel keeps the dark theme's tokens in the light theme (`apps/frontend/tests/contrast.integration.test.ts`). The [24 December rollout](../../deploy/records/2026-12-24T070052Z_563573_0000.json) shipped `a7905e28` with the [theme-independent chat tokens](../../apps/frontend/src/app/globals.css). | PO (D-05), then Eng | Released |
 
 ---
 
 ## 17. Verification and exit
+
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Verification** (all must pass; `<py>` is the scratch venv's python):
 

@@ -1,13 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 
+import { ignoreHeldKey } from "@/components/live-status";
 import { postAnalyticsEvent, searchContent } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
 import { SearchResult } from "@/lib/types";
 
-function toErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+// The API does not accept this query. Its rule is a length of 1 to 500 characters, and the page sends no empty one.
+function isRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 422;
+}
+
+// What the reader can do about a failed search. The API's own words are shown only for too many requests: for a refused
+// query they are a validator's. Any other failure has no known cause here.
+function searchFailureHint(error: unknown): string {
+  if (isRefused(error)) {
+    return "It was not accepted. A search can have at most 500 characters.";
+  }
+  return error instanceof ApiError && error.status === 429 ? error.message : "Please try again.";
+}
+
+const SHOWN_QUERY_LENGTH = 80;
+
+// A query inside a sentence of the page: one line, cut to a readable length, and set apart from the sentence's own
+// direction of writing.
+function QueryName({ query }: { query: string }) {
+  const characters = Array.from(query.replace(/\s+/g, " "));
+  const shown =
+    characters.length > SHOWN_QUERY_LENGTH ? `${characters.slice(0, SHOWN_QUERY_LENGTH).join("")}…` : characters.join("");
+  return <bdi>“{shown}”</bdi>;
 }
 
 // Starter queries so a first-time visitor is never staring at a blank box.
@@ -21,29 +44,41 @@ const EXAMPLE_QUERIES = [
 
 export function SearchPageView() {
   const [query, setQuery] = useState("QUBO logistics");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The last search that was answered, the last one that failed since, and the one that is running.
+  const [answer, setAnswer] = useState<{ query: string; results: SearchResult[] } | null>(null);
+  const [failure, setFailure] = useState<{ query: string; hint: string; refused: boolean } | null>(null);
+  const [runningQuery, setRunningQuery] = useState<string | null>(null);
+  // The buttons are not disabled while a search runs, because a disabled button loses the focus; this stops a second one.
+  const isRunning = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const loading = runningQuery !== null;
+  const results = answer?.results ?? [];
 
   async function runSearch(rawQuery: string) {
     const trimmed = rawQuery.trim();
-    if (!trimmed) {
+    if (!trimmed || isRunning.current) {
       return;
     }
-    setLoading(true);
-    setError(null);
+    isRunning.current = true;
+    setRunningQuery(trimmed);
     try {
       const nextResults = await searchContent(trimmed);
-      setResults(nextResults);
+      // The "Try again" button leaves with the failure, so the focus moves on to what it brought.
+      if (retryButton.current && document.activeElement === retryButton.current) {
+        resultsHeading.current?.focus({ preventScroll: true });
+      }
+      setAnswer({ query: trimmed, results: nextResults });
+      setFailure(null);
       void postAnalyticsEvent("course_search_ran", undefined, {
         query: trimmed,
         result_count: nextResults.length,
       }).catch(() => null);
     } catch (error) {
-      setResults([]);
-      setError(toErrorMessage(error, "Could not search the corpus right now."));
+      setFailure({ query: trimmed, hint: searchFailureHint(error), refused: isRefused(error) });
     } finally {
-      setLoading(false);
+      isRunning.current = false;
+      setRunningQuery(null);
     }
   }
 
@@ -53,8 +88,28 @@ export function SearchPageView() {
   }
 
   function applyExample(example: string) {
+    if (isRunning.current) {
+      return;
+    }
     setQuery(example);
     void runSearch(example);
+  }
+
+  // Empty until the first search, so a first visit announces nothing.
+  let status = null;
+  if (runningQuery !== null) {
+    status = <>Searching for <QueryName query={runningQuery} />...</>;
+  } else if (failure) {
+    status = (
+      <>
+        The search for <QueryName query={failure.query} /> did not finish. {failure.hint}
+        {answer?.results.length ? <> The results below are from your search for <QueryName query={answer.query} />.</> : null}
+      </>
+    );
+  } else if (answer?.results.length) {
+    status = <>{answer.results.length} {answer.results.length === 1 ? "result" : "results"} for <QueryName query={answer.query} />.</>;
+  } else if (answer) {
+    status = <>Nothing found for <QueryName query={answer.query} />. Try other words, or one of the examples.</>;
   }
 
   return (
@@ -74,7 +129,7 @@ export function SearchPageView() {
             rows={3}
             value={query}
           />
-          <button className="primary-button" disabled={loading} type="submit">
+          <button aria-disabled={loading} className="primary-button" onKeyDown={ignoreHeldKey} type="submit">
             {loading ? "Searching..." : "Search"}
           </button>
         </form>
@@ -82,19 +137,43 @@ export function SearchPageView() {
           <span className="eyebrow">Try an example</span>
           {EXAMPLE_QUERIES.map((example) => (
             <button
+              aria-disabled={loading}
               className="prompt-pill"
-              disabled={loading}
               key={example}
               onClick={() => applyExample(example)}
+              onKeyDown={ignoreHeldKey}
               type="button"
             >
               {example}
             </button>
           ))}
         </div>
-        {error ? <p className="muted">{error}</p> : null}
       </section>
       <section className="section-block">
+        <h2 className="sr-only" ref={resultsHeading} tabIndex={-1}>
+          Search results
+        </h2>
+        {status ? null : <p className="muted">Run a search to surface source-grounded evidence.</p>}
+        {/* One live region, kept in every state: what arrives inside it is announced. */}
+        <p className={status ? "muted" : "sr-only"} role="status" style={{ overflowWrap: "anywhere" }}>
+          {/* A new sentence is a new element, so none of its words count as moved. */}
+          <span key={loading ? "running" : failure ? "failed" : "answered"}>{status}</span>
+        </p>
+        {/* The same refused query would be refused again. */}
+        {failure && !failure.refused ? (
+          <div className="button-row" style={{ marginBottom: 16 }}>
+            <button
+              aria-disabled={loading}
+              className="secondary-button"
+              onClick={() => void runSearch(failure.query)}
+              onKeyDown={ignoreHeldKey}
+              ref={retryButton}
+              type="button"
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
         <div className="lesson-list">
           {results.map((result) => (
             <article className="citation-card" key={result.chunk_id}>
@@ -113,7 +192,6 @@ export function SearchPageView() {
               ) : null}
             </article>
           ))}
-          {!results.length ? <p className="muted">Run a search to surface source-grounded evidence.</p> : null}
         </div>
       </section>
     </div>

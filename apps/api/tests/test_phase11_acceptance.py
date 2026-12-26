@@ -115,8 +115,10 @@ def _load(name):
 
 
 def _package_files(directory):
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """All generations for historical checks, with only the retained suffix coming from the runtime folder."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _phase_package(packages, phase):
@@ -275,14 +277,16 @@ def test_phase11_a_dry_run_bump_needs_no_docstring_spec_or_guard_edit(tmp_path):
 
 
 @pytest.mark.parametrize("plant", [
-    ("Consistency of a configuration package of schema 2 or later", " (and v8 since Phase 8, the shipped package)"),
+    ("Consistency of a configuration package of schema 7 or later", " (and v8 since Phase 8, the shipped package)"),
     ("- **Configuration package:** no change and no version bump from Phase 10;", " The shipped package is v8."),
     ("The default path is the shipped package (DEFAULT_PACKAGE_PATH).", " The shipped package is v8."),
     ("**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package", " `.../v8.json`; the default path is v8"),
 ], ids=["package_check docstring", "phase10 section 6", "scripts/config_package.py docstring", "phase3 constants"])
 def test_phase11_the_dry_run_fails_on_a_planted_current_version_text(tmp_path, plant):
     # The dry run's own control: a text that names the shipped version again, planted into the texts it reads (never
-    # into the tree), makes it fail.
+    # into the tree), makes it fail. Each text still holds the sentence that the plant follows, or nothing is planted.
+    texts = [text for name in GUARD_CHECKS for text in getattr(_load(name), "_bump_texts", dict)().values()]
+    assert any(plant[0] in text for text in [*texts, *_span_texts().values()] if isinstance(text, str)), plant[0]
     with pytest.raises(AssertionError):
         _dry_run(tmp_path, plant)
 
