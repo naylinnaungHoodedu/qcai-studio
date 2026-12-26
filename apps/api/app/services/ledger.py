@@ -60,11 +60,13 @@ from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as Futur
 import contextvars
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import hashlib
 import json
 import logging
 import math
 from pathlib import Path
 import random
+import re
 import threading
 import time
 from typing import Any
@@ -76,12 +78,14 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import config_package
 from app.core.config import Settings, get_settings
 from app.core.config_package import ConfigPackage, TutorPipelineParams, canonical_sha256, get_config_package
 from app.core.db import CONNECT_TIMEOUT_S, DEAD_PEER_BOUND_S, SessionLocal
 from app.core.structured_logging import FIELDS
 from app.db_models import ResponseLedgerHead, ResponseLedgerRecord, TutorTurn
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, MAX_QUOTED_SPANS, QUOTATION_LEAD
+from app.services.tutor_identity import MODELS as _CLAUDE_MODELS, TutorIdentity
 from app.services.tutor_pipeline.bind import claim_id_for
 from app.services.tutor_pipeline.contracts import (
     ENTRY_SCHEMAS,
@@ -115,7 +119,7 @@ RECORD_HASH_RULE = "sha256(canonical{chain,seq,created_at,prev_hash,entry_sha256
 RETRYABLE_SQLSTATES = frozenset({"40P01", "40001"})
 # The Alembic revision this code expects (tested against the single head); stamped on every record (plan 13.5).
 SCHEMA_REVISION = "20261204_d21_outbox_slice_a"
-# The legacy contained path's ids and rule hash, stamped on every legacy record (the only records production writes).
+# The extractive path stamps these values. A grounded answer uses the Claude generator and prompt below.
 # Configuration package v2 pins all four (tutor_pipeline.legacy) and package_check requires them to agree, so the
 # provenance audit (ledger_provenance) has a pinned reference value (DI-49).
 LEGACY_PIPELINE_VERSION = "legacy-contained-v1"
@@ -641,8 +645,73 @@ def clone_prompt_hashes(package: ConfigPackage, *, environment: str | None) -> d
 # The course-readings prompt's digest (sha256 of its system prompt and output schema, as claude_tutor.PROMPT_SHA256 is
 # computed), registered before any writer stamps it (reader-first, RELEASE_PLAN_TUTOR_READINGS.md): a reader that knows
 # it verifies a reading record, and the readings release's rollback target is such a reader. The readings release
-# pins its own digest to this value.
+# pins its own digest to this value. The first writer was 2a82afc8, package v11.
 REGISTERED_READING_PROMPT_SHA256 = "a5290e9ea58b534b942493f2b62ad6df68da29b9aac854517d63779041032a9b"
+
+
+# DI-49. Release evidence and derivation are in Phase 3 spec 4.12. Pin the writer independently
+# of the imported module: an upgrade must neither invalidate an old prompt nor authorize it elsewhere.
+INITIAL_TUTOR_PROMPT_SHA256 = "8931ec8bdea8c1c2aca116077dd6cf0f94653bcaa603d2287b6f97b0d2fe5604"  # 8b3331ec
+LESSON_TUTOR_PROMPT_SHA256 = "5f3899a7e79f33bc6c00d4934d900e880d62e3b492758713dbc0c6057e77553b"  # 5e07010a
+_CLAUDE_GENERATOR = "claude-grounded-v1"
+# Roles are explicit. Ledger verification accepts every released prompt for this package, including
+# the original v9 writer. Readiness can describe only a package with both current roles and a schema.
+_REGISTERED_SCHEMA_SHA256 = "7154674b86f814c9f26d385551c81f3ffafe453e8a956c086d09f25ad7493f09"
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TutorPins:
+    lesson_prompt_sha256: str
+    reading_prompt_sha256: str | None = None
+    output_schema_sha256: str | None = None
+    initial_prompt_sha256: str | None = None
+
+    def allowed_prompts(self) -> tuple[str, ...]:
+        return tuple(value for value in (self.initial_prompt_sha256, self.lesson_prompt_sha256,
+                                         self.reading_prompt_sha256) if value is not None)
+
+
+_READING_PINS = _TutorPins(lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256,
+                           reading_prompt_sha256=REGISTERED_READING_PROMPT_SHA256,
+                           output_schema_sha256=_REGISTERED_SCHEMA_SHA256)
+_CLAUDE_PROMPTS = {
+    # v9: initial tutor, then lesson selection. v10: lesson only, including its reader-first release.
+    "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467": _TutorPins(
+        initial_prompt_sha256=INITIAL_TUTOR_PROMPT_SHA256, lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256),
+    "067aea091c7b9923dc93c14c259efada27433a7160be0ce0c8c3311385e9a81e": _TutorPins(
+        lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256),
+    # Readings first written at 2a82afc8 (v11), retained by the v12 writer.
+    "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b": _READING_PINS,
+    "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6": _READING_PINS,
+}
+
+
+def registered_tutor_identity(package_sha: str, model: str) -> tuple[TutorIdentity | None, list[str]]:
+    """Check the loaded writer against the audit registry, without letting it register its own pins."""
+    from app.gateway import claude_tutor
+
+    def digest(value: object) -> str:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    pins = _CLAUDE_PROMPTS.get(package_sha)
+    missing = [] if model in _CLAUDE_MODELS else ["configured_model"]
+    if pins is None:
+        return None, [*missing, "lesson_prompt_sha256", "reading_prompt_sha256", "output_schema_sha256"]
+    schema = claude_tutor.OUTPUT_SCHEMA
+    if digest(schema) != pins.output_schema_sha256:
+        missing.append("output_schema_sha256")
+    for name, system, writer_hash in (
+        ("lesson_prompt_sha256", claude_tutor.STABLE_SYSTEM_PROMPT, claude_tutor.PROMPT_SHA256),
+        ("reading_prompt_sha256", claude_tutor.READING_SYSTEM_PROMPT, claude_tutor.READING_PROMPT_SHA256),
+    ):
+        if not (getattr(pins, name) == writer_hash == digest({"system": system, "schema": schema})):
+            missing.append(name)
+    if missing:
+        return None, missing
+    return TutorIdentity(configured_model=model, lesson_prompt_sha256=pins.lesson_prompt_sha256,
+                         reading_prompt_sha256=pins.reading_prompt_sha256,
+                         output_schema_sha256=pins.output_schema_sha256), []
 
 
 def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineParams, v1: Any, phase5: Any,
@@ -659,23 +728,18 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
     versions = entry.get("versions") if isinstance(entry.get("versions"), dict) else {}
     pipeline = entry.get("pipeline")
     problems = []
-    if pipeline == params.legacy_pipeline_version and versions.get("generator_id") == _claude_generator_id():
-        # A delivered grounded Claude answer (P2-12-D-18): the package pins no Claude generator, so its record is checked
-        # against the module's own: the Claude prompt hash, a Claude model the call may have been served by, no
-        # pedagogical prompt and the legacy pipeline version.
-        from app.gateway import claude_tutor
-
-        # Reader-first compatibility for the reviewed course-readings prompt. The writer still stamps
-        # only its existing ordinary prompt. Every other digest retains the existing mismatch.
-        recorded = provenance.get("evidential_prompt_hash")
-        expected_prompt = recorded if recorded == REGISTERED_READING_PROMPT_SHA256 else claude_tutor.PROMPT_SHA256
+    if pipeline == params.legacy_pipeline_version and versions.get("generator_id") == _CLAUDE_GENERATOR:
+        digest = versions.get("config_package_sha256")
+        pins = _CLAUDE_PROMPTS.get(digest) if isinstance(digest, str) else None
+        allowed = pins.allowed_prompts() if pins is not None else ()
+        if provenance.get("evidential_prompt_hash") not in allowed:
+            problems.append(f"seq {seq} provenance.evidential_prompt_hash is not the package pin")
+        if provenance.get("generator_model_id") not in _CLAUDE_MODELS:
+            problems.append(f"seq {seq} provenance.generator_model_id is not a Claude model the tutor can be served by")
         expected = {
-            "provenance.evidential_prompt_hash": (recorded, expected_prompt),
             "provenance.pedagogical_prompt_hash": (provenance.get("pedagogical_prompt_hash"), None),
             "versions.pipeline_version": (versions.get("pipeline_version"), params.legacy_pipeline_version),
         }
-        if provenance.get("generator_model_id") not in claude_tutor.ANSWERING_MODELS:
-            problems.append(f"seq {seq} provenance.generator_model_id is not a Claude model the tutor can be served by")
     elif pipeline == params.legacy_pipeline_version:
         expected = {
             "provenance.evidential_prompt_hash": (provenance.get("evidential_prompt_hash"), params.legacy_containment_rule_hash),
@@ -693,7 +757,8 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
             "versions.pipeline_version": (versions.get("pipeline_version"), params.version),
             "resolved_question.resolver.prompt_hash": (resolver.get("prompt_hash"), params.resolver_prompt_hash),
         }
-        clone_hash = (clones or {}).get(versions.get("generator_id")) if entry.get("delivery") == "shadow" else None
+        generator = versions.get("generator_id")
+        clone_hash = (clones or {}).get(generator) if entry.get("delivery") == "shadow" and isinstance(generator, str) else None
         if clone_hash is not None:
             expected["provenance.evidential_prompt_hash"] = (provenance.get("evidential_prompt_hash"), clone_hash)
         elif versions.get("generator_id") not in params.generators_allowed:
@@ -728,50 +793,78 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
     return problems
 
 
-def _claude_generator_id() -> str:
-    from app.gateway import claude_tutor
+_PROVENANCE_PAGE = 500
 
-    return claude_tutor.GENERATOR_ID
+
+def _provenance_rows(db: Session):
+    """Fix an upper bound and page by key. Even a buffering driver sees only one bounded query at a time."""
+    last = db.scalar(select(func.max(ResponseLedgerRecord.seq)))
+    after = None
+    while last is not None and after != last:
+        page = select(ResponseLedgerRecord.seq, ResponseLedgerRecord.entry).where(ResponseLedgerRecord.seq <= last)
+        if after is not None:
+            page = page.where(ResponseLedgerRecord.seq > after)
+        rows = db.execute(page.order_by(ResponseLedgerRecord.seq).limit(_PROVENANCE_PAGE)).all()
+        if not rows:
+            break
+        yield from rows
+        after = rows[-1][0]
 
 
 def ledger_provenance(db: Session, package: ConfigPackage, *, environment: str | None = None) -> dict[str, Any]:
-    """F-2's audit until a provider prompt exists (plan 15.1 "Zero learner-state fields in evidential-pass prompts";
-    DI-49): no evidential prompt is logged or ledgered, so instead every record must name the pinned, learner-free
-    evidential input of its pipeline. A record stamped with the package in force (versions.config_package_sha256) is
-    compared with that package's pins:
-      legacy (tutor_pipeline.legacy)  provenance.evidential_prompt_hash is the containment rule hash, and the
-                                      generator model id, pipeline version and generator id are the legacy ids (no
-                                      pedagogical prompt);
-      two-pass (tutor_pipeline)       the evidential, pedagogical and resolver prompt hashes are the package's, the
-                                      pipeline version is its version, and the generator is one it allows;
-    and every claim carries its record's provenance. Only with environment "development" is a shadow record of a
-    development clone generator checked against its clone prompt hash (clone_prompt_hashes); otherwise, the default,
-    no generator is a clone. A record stamped with another package is counted
-    (other_package) and not compared: its pins are that package's. Counts and seq numbers only, never record text.
-    Read-only; run by the worker's and the script's --check-provenance."""
-    params = ledger_params(package)
-    clones = clone_prompt_hashes(package, environment=environment)
+    """Audit stored pins with each record's own verified shipped package (DI-49). No row or prompt is logged.
+
+    other_package still counts stamps different from the active one. Only not_compared measures the gap:
+    unknown hashes, a package without ledger pins, or an unreadable entry. The last is also a problem.
+    Bound the displayed errors, version buckets and unknown hash prefixes independently of ledger length.
+    """
+    shipped = config_package.shipped_packages(loaded=package)
+    inventory = {p.sha256: p for p in shipped}
+    pins = {p.sha256: (ledger_params(p), p.v1, phase5_blocks(p), clone_prompt_hashes(p, environment=environment))
+            for p in shipped if p.tutor_pipeline is not None}
+    by_package = {p.package_version: {"checked": 0, "not_compared": 0} for p in shipped}
     problems: list[str] = []
-    records = checked = other_package = 0
+    records = checked = other_package = unknown_package = problem_count = 0
     config_versions: dict[str, int] = {}
-    rows = db.execute(select(ResponseLedgerRecord.seq, ResponseLedgerRecord.entry).order_by(ResponseLedgerRecord.seq).execution_options(yield_per=500))
-    for seq, raw in rows:
+    prefixes: dict[str, int] = {}
+    for seq, raw in _provenance_rows(db):
         records += 1
         try:
             entry = json.loads(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             entry = None
         if not isinstance(entry, dict):
-            problems.append(f"seq {seq} entry is not a JSON object")
+            problem_count += 1
+            if len(problems) < _MAX_REPORTED_PROBLEMS:
+                problems.append(f"seq {seq} entry is not a JSON object")
             continue
         versions = entry.get("versions") if isinstance(entry.get("versions"), dict) else {}
         version = config_version_of(versions)
+        if version != "pre-phase-7" and version not in by_package:
+            version = "unregistered"
         config_versions[version] = config_versions.get(version, 0) + 1
-        if versions.get("config_package_sha256") != package.sha256:
+        digest = versions.get("config_package_sha256")
+        if digest != package.sha256:
             other_package += 1
+        bound = inventory.get(digest) if isinstance(digest, str) else None
+        if bound is None:
+            unknown_package += 1
+            if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+                prefix = digest[:12]
+                if prefix in prefixes or len(prefixes) < 10:
+                    prefixes[prefix] = prefixes.get(prefix, 0) + 1
             continue
+        row = by_package[bound.package_version]
+        if digest not in pins:
+            row["not_compared"] += 1
+            continue
+        row["checked"] += 1
         checked += 1
-        problems.extend(_provenance_problems(seq, entry, params, package.v1, phase5_blocks(package), clones))
+        issues = _provenance_problems(seq, entry, *pins[digest])
+        if versions.get("config_package_version") != bound.package_version:
+            issues.append(f"seq {seq} versions.config_package_version is not the package pin")
+        problem_count += len(issues)
+        problems.extend(issues[:_MAX_REPORTED_PROBLEMS - len(problems)])
     return {
         "package_version": package.package_version,
         "package_sha256": package.sha256,
@@ -779,9 +872,24 @@ def ledger_provenance(db: Session, package: ConfigPackage, *, environment: str |
         "checked": checked,
         "other_package": other_package,
         "config_versions": dict(sorted(config_versions.items())),
-        "problem_count": len(problems),
-        "problems": problems[:_MAX_REPORTED_PROBLEMS],
+        "by_package": by_package,
+        "not_compared": records - checked,
+        "unknown_package": unknown_package,
+        "unknown_hash_prefixes": prefixes,
+        "problem_count": problem_count,
+        "problems": problems,
     }
+
+
+def ledger_check_status(chain_ok: bool, provenance: dict[str, Any] | None) -> str:
+    """Both command surfaces give integrity errors precedence over incomplete coverage."""
+    if not chain_ok:
+        return "broken"
+    if provenance and provenance["problem_count"]:
+        return "provenance_mismatch"
+    if provenance and provenance["not_compared"]:
+        return "provenance_incomplete"
+    return "ok"
 
 
 def phase5_blocks(package: ConfigPackage) -> Any:

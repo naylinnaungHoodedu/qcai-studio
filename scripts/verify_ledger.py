@@ -15,14 +15,14 @@ and counts the /qa/ask records since then (a qa- record holds no id of its Q&A r
 per-process legacy_by_surface.qa.coverage_rate SLI, not a join). --export writes every row as one JSON object per
 line to a path outside the repository: the step before an Alembic downgrade. The restore that undoes the
 downgrade's drop is the worker's --restore (spec 18.7 E12); this script stays read-only. --check-provenance compares
-every record stamped with the shipped configuration package with that package's pins (ledger.ledger_provenance;
-F-2's audit until a provider prompt exists, DI-49); a difference sets status provenance_mismatch.
+each record with its own shipped package's pins. A mismatch gives provenance_mismatch, an uncompared row
+gives provenance_incomplete, and a broken chain takes precedence over either.
 
 The database URL comes from --database-url, else DATABASE_URL, and is never printed. This script builds a plain
 engine from that URL (development, CI, a local copy). Against production, use the in-image worker
 `python -m app.workers.response_ledger`, which has the same options and connects through the Cloud SQL connector
 (infra/cloudrun/deployment.md, Phase 3). Both use app.services.ledger.ledger_coverage and export_ledger.
-Exit codes: 0 ok, 1 the chain is broken or a provenance mismatch, 2 a usage or connection error.
+Exit codes: 0 ok, 1 broken chain, mismatched or incomplete provenance, 2 usage, package or connection error.
 """
 
 from __future__ import annotations
@@ -49,8 +49,10 @@ from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.core.config import get_settings, normalize_sqlite_database_url  # noqa: E402
-from app.core.config_package import get_config_package  # noqa: E402
-from app.services.ledger import export_ledger, ledger_coverage, ledger_provenance, parse_head, verify_response_ledger  # noqa: E402
+from app.core.config_package import ConfigPackageError, get_config_package  # noqa: E402
+from app.services.ledger import (  # noqa: E402
+    export_ledger, ledger_check_status, ledger_coverage, ledger_provenance, parse_head, verify_response_ledger,
+)
 
 # The worker's implementations, under this script's earlier names.
 coverage = ledger_coverage
@@ -120,8 +122,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.check_provenance:
                 settings = get_settings()   # a development clone record is accepted in development only (Phase 9 spec 4.12)
                 report["provenance"] = ledger_provenance(db, get_config_package(settings), environment=settings.environment)
-                if check.ok and report["provenance"]["problem_count"]:
-                    report["status"] = "provenance_mismatch"
+                report["status"] = ledger_check_status(check.ok, report["provenance"])
+    except ConfigPackageError:
+        print("verify_ledger: cannot verify shipped configuration packages", file=sys.stderr)
+        return 2
     except SQLAlchemyError as exc:
         print(f"verify_ledger: database error ({type(exc).__name__})", file=sys.stderr)
         return 2

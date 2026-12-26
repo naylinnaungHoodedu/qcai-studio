@@ -596,3 +596,22 @@ for prefix, ordinary in [("//?/" + root.as_posix(), root),
         sys.audit(kind, prefix + "/docs/evaluation/phase7/x.db")
         assert len(blocked) == previous
 """)
+
+
+def test_a_boundary_scan_cannot_attest_an_image_digest_or_clear_missing_text(tmp_path):
+    from test_boundary_scan import _args, _synthetic_scan, _tar_bytes
+    from test_phase12_admission import NEW, NOW, SCANNERS, SERVICE, _scan
+    from app.services.rollout import results
+
+    fingerprints, _ = _synthetic_scan(tmp_path)
+    image = tmp_path / ("a" * 64 + ".tar")
+    image.write_bytes(_tar_bytes({"clean.py": b"pass", "opaque": b"\x00\xff"}))
+    report = scan_boundary.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    assert report["scans"][0]["image_digest"] == "not bound"
+    assert report["passage_scan"]["files_not_read"] == 1
+    packet = _scan()
+    packet["licensed_text"]["files_not_read"] = report["passage_scan"]["files_not_read"]
+    arguments = dict(now=NOW, environment="development", service=SERVICE, digest=NEW[2], scanners=SCANNERS)
+    assert results.read_image_scan(packet, **arguments).state == "no_verdict"
+    packet["digest"] = report["scans"][0]["image_digest"]
+    assert results.read_image_scan(packet, **arguments).state == "malformed"

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
 import { fetchPublicWebVitalsSummary, fetchServiceHealth } from "@/lib/api";
+import { settleWithin } from "@/lib/lesson-reads";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
 import {
   BROWSER_CHECKS_IN_CI,
@@ -21,6 +22,8 @@ import { budgetView, fetchPublicWebVitalsBudget, fieldBuild } from "@/lib/web-vi
 // Phase 11 slice 11-C (plan C6; PD-109): the build this page was built from, inlined by `next build`; the field budget
 // is read for it only.
 const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA;
+// This read does not go through lib/api.ts, so it gets the same limit here as the reads there (SERVER_READ_LIMIT_MS).
+const BUDGET_READ_LIMIT_MS = 15000;
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Public Status and Operations",
@@ -39,7 +42,7 @@ export default async function StatusPage() {
   const [healthResult, vitalsResult, budgetResult] = await Promise.allSettled([
     fetchServiceHealth(),
     fetchPublicWebVitalsSummary(),
-    build === null ? Promise.resolve(null) : fetchPublicWebVitalsBudget(build),
+    settleWithin(build === null ? Promise.resolve(null) : fetchPublicWebVitalsBudget(build), BUDGET_READ_LIMIT_MS),
   ]);
 
   const health = healthResult.status === "fulfilled" ? healthResult.value : null;

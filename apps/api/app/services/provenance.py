@@ -16,12 +16,13 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
+from pydantic_core import PydanticSerializationError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.corpus_governance import CorpusRegistry
+from app.core.corpus_governance import AUTHORED_ITEM_ID, CorpusRegistry
 from app.core.structured_logging import FIELDS
-from app.schemas import Citation, SearchResult
+from app.schemas import Citation, LabelledSource, SearchResult, StoredCitation, StoredSource, WithheldSource
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.services.span_resolver import SpanResolver
@@ -71,6 +72,50 @@ def _unresolved(citation: Citation, reason: str | None, settings: Settings) -> C
     )
 
 
+def _approved(citation: Citation, registry: CorpusRegistry, settings: Settings) -> bool:
+    """Check both identities. A stale filename must not substitute for an item that lost approval."""
+    item, filename = citation.item_id, citation.source_filename
+    if item and registry.is_private_item(item):
+        return False
+    if filename:
+        if citation.citation_schema == CITATION_SCHEMA and citation.resolution == "resolved" and not item:
+            return False
+        return (registry.is_servable_asset(filename)
+                and (not item or registry.span_item_id(filename) == item))
+    if item == AUTHORED_ITEM_ID and citation.source_kind == "lesson":
+        # Public authored lessons have no file and do not use the document public_service flag.
+        authored = registry.authored_item
+        if authored is None:
+            return not settings.enforce_corpus_governance
+        return authored.plane == "public" and registry._item_bound(authored) and not registry._withdrawn(authored)
+    # Pre-migration, unidentified references may be displayed as unverified in development only.
+    return (not settings.enforce_corpus_governance and not item
+            and (citation.citation_schema < CITATION_SCHEMA or citation.resolution == "legacy_unresolved"))
+
+
+def _validated(raw: Any) -> Citation | None:
+    """Validate the wire representation too. A damaged string must never break an entire response."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        citation = Citation.model_validate(raw, strict=True)
+        citation.model_dump_json()
+    except (ValidationError, PydanticSerializationError):
+        return None
+    return citation if citation.citation_schema in (0, 1, CITATION_SCHEMA) else None
+
+
+def _report_unresolved() -> None:
+    LOGGER.warning("A stored citation no longer resolves", extra={FIELDS: {"event": "citations.unresolved_on_read"}})
+
+
+def _misidentified(citation: Citation, registry: CorpusRegistry) -> bool:
+    item, filename = citation.item_id, citation.source_filename
+    return bool(citation.citation_schema == CITATION_SCHEMA and citation.resolution == "resolved"
+                and item and filename and not registry.is_private_item(item)
+                and registry.is_servable_asset(filename) and registry.span_item_id(filename) != item)
+
+
 def label_stored_citation(
     raw: Any,
     *,
@@ -80,32 +125,56 @@ def label_stored_citation(
     registry: CorpusRegistry,
 ) -> Citation | None:
     """A stored citation as a learner may see it, or None when it is withheld."""
-    if not isinstance(raw, dict):
+    citation = _validated(raw)
+    if citation is None:
         return None
-    try:
-        citation = Citation.model_validate(raw)
-    except ValidationError:
+    if not _approved(citation, registry, settings):
+        # Loss of approval is not a verification failure. A false item ID on a still-servable
+        # file, however, must not suppress the existing canary stop when verification fails.
+        if _misidentified(citation, registry) and resolver.verify(citation, db) is None:
+            _report_unresolved()
         return None
-    if settings.enforce_corpus_governance and citation.source_filename and not registry.is_public_asset(citation.source_filename):
-        return None
-    if citation.citation_schema != CITATION_SCHEMA:
-        return _unresolved(citation, citation.unresolved_reason, settings)
-    if citation.resolution != "resolved":
-        return _unresolved(citation, citation.unresolved_reason, settings)
+
+    expected = citation.item_id
+    if not expected and citation.source_filename:
+        expected = registry.span_item_id(citation.source_filename)
+    conflict = False
+    for identifier in {citation.span_id, citation.chunk_id}:
+        if identifier:
+            items = resolver.known_items(identifier, db)
+            if any(registry.is_private_item(item) for item in items) or (expected and items and expected not in items):
+                conflict = True
+                break
+    if citation.citation_schema != CITATION_SCHEMA or citation.resolution != "resolved":
+        return None if conflict else _unresolved(citation, citation.unresolved_reason, settings)
     if resolver.verify(citation, db) is None:
-        LOGGER.warning(
-            "A stored citation no longer resolves; shown as unverified",
-            extra={FIELDS: {"event": "citations.unresolved_on_read"}},
-        )
-        return _unresolved(citation, "not_resolvable_on_read", settings)
+        _report_unresolved()
+        return None if conflict else _unresolved(citation, "not_resolvable_on_read", settings)
+    if conflict:
+        return None
     return citation.model_copy(update={"provisional": provisional_flag("resolved", settings), "label": None})
 
 
+def stored_sources(
+    stored: object, *, resolver: "SpanResolver", db: Session, settings: Settings, registry: CorpusRegistry,
+) -> list[StoredSource]:
+    """The position in the original list is the number in the answer, including holes and duplicates."""
+    sources: list[StoredSource] = []
+    if not isinstance(stored, list):
+        return sources
+    for number, raw in enumerate(stored, 1):
+        citation = label_stored_citation(raw, resolver=resolver, db=db, settings=settings, registry=registry)
+        if citation is None:
+            sources.append(WithheldSource(number=number, state="withheld"))
+        else:
+            state = "unresolved" if citation.resolution == "legacy_unresolved" else "shown"
+            sources.append(LabelledSource(number=number, state=state, citation=StoredCitation(**citation.model_dump())))
+    return sources
+
+
 def is_withheld_unapproved(raw: Any, *, settings: Settings, registry: CorpusRegistry) -> bool:
-    return bool(
-        settings.enforce_corpus_governance
-        and isinstance(raw, dict)
-        and isinstance(raw.get("source_filename"), str)
-        and raw["source_filename"]
-        and not registry.is_public_asset(raw["source_filename"])
-    )
+    """Count lost approval in governed reads. Malformed entries and unknown schemas do not count."""
+    if not settings.enforce_corpus_governance:
+        return False
+    citation = _validated(raw)
+    return citation is not None and not _approved(citation, registry, settings)

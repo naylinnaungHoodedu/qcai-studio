@@ -14,7 +14,7 @@ export function publicQuestions(questions: ReadonlyArray<QuizQuestion & Record<s
 }
 
 export type QuestionFeedback = {
-  state: "none" | "unanswered" | "correct" | "incorrect";
+  state: "none" | "unanswered" | "correct" | "incorrect" | "changed";
   answer?: string;
   explanation?: string;
 };
@@ -34,6 +34,20 @@ export function feedbackFor(questionId: string, result: QuizAttemptResult | null
     answer: item.answer ?? undefined,
     explanation: item.explanation ?? undefined,
   };
+}
+
+// The feedback for the answer that is selected now. A verdict belongs to the answer that was submitted, so any other
+// answer is "changed" until the next save, with no verdict, model answer or explanation. The comparison is exact, as the
+// server's scoring is; only blank text counts as no answer, so a question left empty keeps its "unanswered" hint.
+export function feedbackForAnswer(
+  feedback: QuestionFeedback,
+  submitted: string | undefined,
+  current: string | undefined,
+): QuestionFeedback {
+  if (feedback.state === "none" || current === submitted || (feedback.state === "unanswered" && !current?.trim())) {
+    return feedback;
+  }
+  return { state: "changed" };
 }
 
 // The per-question result line after a saved attempt, or null when there is none. The server decides `correct` by

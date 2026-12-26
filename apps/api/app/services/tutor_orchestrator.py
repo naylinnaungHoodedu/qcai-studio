@@ -42,6 +42,7 @@ from app.schemas import (
     AssistantChatResponse,
     EvidenceConflict,
     GroundedClaim,
+    StoredSource,
     TutorMessageRead,
     TutorThreadDetail,
     TutorThreadRead,
@@ -51,7 +52,9 @@ from app.gateway import claude_tutor
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, ContainedAnswer, contain_answer
 from app.services.evidence_panel import build_evidence_panel, panel_conflicts, stored_conflicts
 from app.services.ledger import LegacyDelivery, LegacyPreparationFailed, legacy_delivery_for, preparation_failed
+from app.services.provenance import is_withheld_unapproved, stored_sources
 from app.services.retrieval_metrics import record_citations
+from app.services.span_resolver import SpanResolver
 from app.services.span_store import persist_cited_spans
 from app.services.teaching_assistant import TeachingAssistantService
 from app.services.tutor_followups import TurnFollowups
@@ -64,8 +67,8 @@ from app.services.v1_checks.legacy_guard import guard_claude, guard_contained
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
 # The reply follows the learner's message by this much, and each turn follows the thread's latest message by it.
 MESSAGE_TICK = timedelta(microseconds=1)
-# A thread read returns its first THREAD_MESSAGES messages; their replies belong to at most half as many turns, so
-# reading the first THREAD_TURNS turns finds each reply's turn.
+# Display the newest messages in chronological order. Read the newest turns plus one
+# lookahead to detect an ambiguous timestamp across the turn cutoff.
 THREAD_MESSAGES = 100
 THREAD_TURNS = 100
 
@@ -106,7 +109,7 @@ def _withdrawn(message: TutorMessage) -> bool:
 
 
 def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | None = None,
-                  generated_by: str | None = None) -> TutorMessageRead:
+                  generated_by: str | None = None, sources: list[StoredSource] | None = None) -> TutorMessageRead:
     # A reply the uncontained build stored is withheld; the learner's own messages stay (R-16).
     withdrawn = _withdrawn(message)
     return TutorMessageRead(
@@ -117,6 +120,7 @@ def _message_read(message: TutorMessage, conflicts: list[EvidenceConflict] | Non
         withdrawn=withdrawn,
         conflicts=None if withdrawn else conflicts,
         generated_by=None if withdrawn else generated_by,
+        sources=sources if not withdrawn and message.role == "assistant" else None,
     )
 
 
@@ -135,56 +139,55 @@ def _claude_ledger_view(contained: ContainedAnswer) -> ContainedAnswer:
     return dataclasses.replace(contained, claims=claims)
 
 
-def _reply_generators(db: Session, thread_id: str, messages: list[TutorMessage]) -> dict[str, str]:
-    """P2-12-D-18: the id of each stored reply that Claude generated, mapped to "anthropic", so the thread read labels it
-    as the live reply was labelled. A reply's turn is found as _reply_conflicts finds it; only turns with provider
-    "anthropic" are read, so a thread without one costs one empty query."""
+@dataclasses.dataclass(frozen=True)
+class _SavedAnswer:
+    citations: list
+    provider: str
+
+
+def _reply_turns(db: Session, thread_id: str, messages: list[TutorMessage]) -> dict[str, _SavedAnswer]:
+    """Link once for the source list, provider and conflict labels, after thread authorization.
+
+    chat() timestamps the turn one MESSAGE_TICK before its reply (Phase 3 M5). Earlier database clocks used
+    the same instant. Never infer a link from text, position, or a timestamp shared by multiple turns.
+    """
     replies = [message for message in messages if message.role == "assistant" and not _withdrawn(message)]
     if not replies:
         return {}
-    stamps = db.scalars(
-        select(TutorTurn.created_at)
-        .where(TutorTurn.thread_id == thread_id, TutorTurn.provider == claude_tutor.PROVIDER, TutorTurn.decision == "answer")
-        .limit(THREAD_TURNS)
-    ).all()
-    generated = {_as_utc(stamp) for stamp in stamps}
-    return {
-        reply.id: claude_tutor.PROVIDER
-        for reply in replies
-        if _as_utc(reply.created_at) - MESSAGE_TICK in generated
-    }
-
-
-def _reply_conflicts(db: Session, thread_id: str, messages: list[TutorMessage], package) -> dict[str, list[EvidenceConflict]]:
-    """The V1.7 labels of each stored reply whose quoted passages conflict, by message id: the evidence panel's rule
-    over the citations of the reply's turn (AC-4-6 where a reply is shown again; Phase 4 spec 4.15).
-
-    A reply's turn is the thread's turn stamped one MESSAGE_TICK before it (chat() sets both times, Phase 3 spec M5),
-    or, for a reply the database clock stamped (before chat() set the times), the turn stamped at the same instant. An
-    instant two turns share links neither. Only a turn that answered is read, and only the first THREAD_TURNS turns,
-    which hold every reply of the first 100 messages."""
-    replies = [message for message in messages if message.role == "assistant" and not _withdrawn(message)]
-    if package.v1 is None or not replies:
-        return {}
     turns = db.execute(
-        select(TutorTurn.created_at, TutorTurn.decision, TutorTurn.citations)
-        .where(TutorTurn.thread_id == thread_id)
-        .order_by(TutorTurn.created_at.asc(), TutorTurn.id.asc())
-        .limit(THREAD_TURNS)
+        select(TutorTurn.created_at, TutorTurn.decision, TutorTurn.citations, TutorTurn.provider)
+        .join(TutorThread, TutorThread.id == TutorTurn.thread_id)
+        .where(TutorTurn.thread_id == thread_id, TutorTurn.user_id == TutorThread.user_id)
+        .order_by(TutorTurn.created_at.desc(), TutorTurn.id.desc())
+        .limit(THREAD_TURNS + 1)
     ).all()
-    by_time: dict[datetime, list[tuple[str, list]]] = {}
-    for created_at, decision, citations in turns:
-        by_time.setdefault(_as_utc(created_at), []).append((decision, citations or []))
-    found: dict[str, list[EvidenceConflict]] = {}
+    by_time: dict[datetime, _SavedAnswer | None] = {}
+    for created_at, decision, citations, provider in turns[:THREAD_TURNS]:
+        stamp = _as_utc(created_at)
+        if stamp in by_time or decision != "answer":
+            by_time[stamp] = None
+        else:
+            by_time[stamp] = _SavedAnswer(citations if isinstance(citations, list) else [], provider)
+    # The extra row can invalidate the boundary link but can never supply one.
+    if len(turns) > THREAD_TURNS and turns[-1].created_at == turns[-2].created_at:
+        by_time[_as_utc(turns[-1].created_at)] = None
+    found = {}
     for reply in replies:
-        stamped = _as_utc(reply.created_at)
-        linked = by_time.get(stamped - MESSAGE_TICK) or by_time.get(stamped) or []
-        if len(linked) != 1 or linked[0][0] != "answer":
-            continue
-        conflicts = stored_conflicts(linked[0][1], package)
-        if conflicts:
-            found[reply.id] = conflicts
+        stamp = _as_utc(reply.created_at)
+        linked = by_time.get(stamp - MESSAGE_TICK, by_time.get(stamp))
+        if linked is not None:
+            found[reply.id] = linked
     return found
+
+
+def _reply_conflicts(db: Session, thread_id: str, messages: list[TutorMessage], package, *,
+                     turns: dict[str, _SavedAnswer] | None = None) -> dict[str, list[EvidenceConflict]]:
+    """AC-4-6 uses the original positions, including citations now withheld."""
+    if package.v1 is None:
+        return {}
+    if turns is None:
+        turns = _reply_turns(db, thread_id, messages)
+    return {key: labels for key, turn in turns.items() if (labels := stored_conflicts(turn.citations, package))}
 
 
 class TutorOrchestrator:
@@ -212,16 +215,33 @@ class TutorOrchestrator:
         messages = list(db.scalars(
             select(TutorMessage)
             .where(TutorMessage.thread_id == thread.id)
-            .order_by(TutorMessage.created_at.asc(), TutorMessage.id.asc())
+            .order_by(TutorMessage.created_at.desc(), TutorMessage.id.desc())
             .limit(THREAD_MESSAGES)
         ).all())
+        messages.reverse()
         # AC-4-6 where a reply is shown again: its V1.7 labels, whatever EVIDENCE_PANEL_ENABLED says (spec 4.15).
-        conflicts = _reply_conflicts(db, thread.id, messages, get_config_package(self.settings))
-        generators = _reply_generators(db, thread.id, messages)
-        return TutorThreadDetail(
-            **self._thread_read(thread).model_dump(),
-            messages=[_message_read(message, conflicts.get(message.id), generators.get(message.id)) for message in messages],
-        )
+        turns = _reply_turns(db, thread.id, messages)
+        conflicts = _reply_conflicts(db, thread.id, messages, get_config_package(self.settings), turns=turns)
+        sources = {}
+        if any(turn.citations for turn in turns.values()):
+            registry = get_corpus_registry(self.settings)
+            resolver = SpanResolver(self._store()).for_history(db, (
+                raw for turn in turns.values() for raw in turn.citations
+            ))
+            withheld = sum(is_withheld_unapproved(raw, settings=self.settings, registry=registry)
+                           for turn in turns.values() for raw in turn.citations)
+            if withheld:
+                record_citations("tutor_history", 0, 0, withheld)
+            for key, turn in turns.items():
+                sources[key] = stored_sources(
+                    turn.citations, resolver=resolver, db=db, settings=self.settings, registry=registry,
+                )
+        result = []
+        for message in messages:
+            answer = turns.get(message.id)
+            generated = claude_tutor.PROVIDER if answer and answer.provider == claude_tutor.PROVIDER else None
+            result.append(_message_read(message, conflicts.get(message.id), generated, sources.get(message.id) or None))
+        return TutorThreadDetail(**self._thread_read(thread).model_dump(), messages=result)
 
     def chat(
         self, db: Session, user: AuthUser, payload: AssistantChatRequest, *, presentation_plan: str | None = None,
