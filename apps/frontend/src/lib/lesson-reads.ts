@@ -20,6 +20,12 @@ export function nullIfNotFound(error: unknown): null {
   throw error;
 }
 
+// FE-02: a page's read of the item its slug names: null when the item does not exist (a slug that cannot be one of the
+// course's, which is not read, or the API's 404). Any other failure is thrown on, so an outage reaches the error page.
+export async function readBySlug<T>(slug: string, read: (slug: string) => Promise<T>): Promise<T | null> {
+  return LESSON_SLUG_PATTERN.test(slug) ? read(slug).catch(nullIfNotFound) : null;
+}
+
 // R81-03 (P2-12-D-47): how long the lesson page waits, once it has the lesson, for the course overview it reads beside it.
 // The overview is cached for every page alike, so it is nearly always there first; this bounds a slow read of it.
 export const LESSON_COURSE_OVERVIEW_GRACE_MS = 200;
