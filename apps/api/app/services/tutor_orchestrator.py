@@ -52,7 +52,7 @@ from app.gateway import claude_tutor
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, ContainedAnswer, contain_answer
 from app.services.evidence_panel import build_evidence_panel, panel_conflicts, stored_conflicts
 from app.services.ledger import LegacyDelivery, LegacyPreparationFailed, legacy_delivery_for, preparation_failed
-from app.services.provenance import stored_sources
+from app.services.provenance import is_withheld_unapproved, stored_sources
 from app.services.retrieval_metrics import record_citations
 from app.services.span_resolver import SpanResolver
 from app.services.span_store import persist_cited_spans
@@ -224,6 +224,10 @@ class TutorOrchestrator:
             resolver = SpanResolver(self._store()).for_history(db, (
                 raw for turn in turns.values() for raw in turn.citations
             ))
+            withheld = sum(is_withheld_unapproved(raw, settings=self.settings, registry=registry)
+                           for turn in turns.values() for raw in turn.citations)
+            if withheld:
+                record_citations("tutor_history", 0, 0, withheld)
             for key, turn in turns.items():
                 sources[key] = stored_sources(
                     turn.citations, resolver=resolver, db=db, settings=self.settings, registry=registry,

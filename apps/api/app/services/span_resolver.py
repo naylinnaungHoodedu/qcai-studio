@@ -60,9 +60,9 @@ class SpanResolver:
         ids = set()
         for raw in entries:
             if isinstance(raw, dict):
-                span_id = raw.get("span_id") or raw.get("chunk_id")
-                if isinstance(span_id, str) and SPAN_ID_PATTERN.fullmatch(span_id):
-                    ids.add(span_id)
+                for span_id in (raw.get("span_id"), raw.get("chunk_id")):
+                    if isinstance(span_id, str) and SPAN_ID_PATTERN.fullmatch(span_id):
+                        ids.add(span_id)
         reader = copy(self)
         reader._history = {}
         if ids:
@@ -99,6 +99,16 @@ class SpanResolver:
             return list(db.scalars(select(CorpusSpan).where(CorpusSpan.span_id == span_id).order_by(CorpusSpan.id.asc())).all())
         except SQLAlchemyError:
             return []
+
+    def known_items(self, span_id: str, db: Session | None) -> set[str]:
+        """Internal denial check only. Include non-public identities and never return or log them to callers."""
+        if not isinstance(span_id, str) or not SPAN_ID_PATTERN.fullmatch(span_id):
+            return set()
+        items = {row.item_id for row in self._rows(span_id, db)}
+        current = self.store.span_registry.get(span_id)
+        if current is not None:
+            items.add(current.item_id)
+        return items
 
     def resolve_current(self, span_id: str) -> ResolvedSpan | None:
         return self.resolve(span_id, None)

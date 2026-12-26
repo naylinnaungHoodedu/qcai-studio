@@ -74,7 +74,7 @@ def read_question_history(
         select(QAInteraction)
         .where(*filters)
         .order_by(QAInteraction.created_at.desc(), QAInteraction.id.desc())
-        .offset(offset).limit(limit)
+        .offset(min(offset, 2**63 - 1)).limit(limit)
     ).all()
     entries = [raw for row in records if not stored_before_containment(row.created_at)
                and isinstance(row.citations, list) for raw in row.citations]
