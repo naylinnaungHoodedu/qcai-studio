@@ -26,7 +26,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.core.config_package import EHMF_SCHEMA_VERSION, WIRED_GENERATORS, ConfigPackage, canonical_sha256
+from app.core.config_package import FIRST_RETAINED_SCHEMA, WIRED_GENERATORS, ConfigPackage, canonical_sha256
 
 
 def schema_path(package: ConfigPackage, relative: str) -> Path:
@@ -107,9 +107,19 @@ def structural_problems(name: str, committed: dict[str, Any]) -> list[str]:
 
 
 def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) -> list[str]:
-    params = package.tutor_pipeline
-    if params is None:
+    from app.services.tutor_pipeline.contracts import LedgerEntryV4
+
+    if package.tutor_pipeline is None:
         return ["the configuration package has no tutor_pipeline block"]
+    if package.schema_version < FIRST_RETAINED_SCHEMA:
+        return ["retired configuration package"]
+    return _check_pins(package, structural=structural, entry_model=LedgerEntryV4, expected_entries=[
+        "ledger-entry-v1", "ledger-entry-v2", "ledger-entry-v3", "ledger-entry-v4",
+    ])
+
+
+def _check_pins(package: ConfigPackage, *, structural: bool, entry_model, expected_entries: list[str]) -> list[str]:
+    params = package.tutor_pipeline
     from app.services.tutor_pipeline.evidential import GENERATORS, evidential_prompt_hash
     from app.services.tutor_pipeline.render import pedagogical_prompt_hash
     from app.services.tutor_pipeline.resolve import resolver_prompt_hash
@@ -137,21 +147,14 @@ def check_tutor_pipeline_package(package: ConfigPackage, *, structural: bool) ->
     from app.services.claim_gate import SUBSET_CHECK_RULE
     from app.services.ledger import CHAIN, GENESIS_HASH, RECORD_HASH_RULE
     from app.services.tutor_pipeline.bind import BINDING_RULE
-    from app.services.tutor_pipeline.contracts import LedgerEntry, LedgerEntryV2, LedgerEntryV3, LedgerEntryV4
+    from app.services.tutor_pipeline.contracts import LedgerEntry
     from app.services.tutor_pipeline.retrieve import NEAR_MISS_RULE
     from app.services.tutor_pipeline.text import SENTENCE_RULE
 
-    # Package v3 (Phase 4 spec 5.3): the two-pass record is a ledger-entry-v2, and the package names every entry schema
-    # the ledger dispatches on; package v4 (Phase 5 spec 5.3): the newest record is a ledger-entry-v3; package v6 (Phase 7
-    # spec 5.2): a ledger-entry-v4. Each package names the entry schemas of its own version (v4 and v5 keep naming the
-    # three they knew, so they stay readable for one release, DI-112).
-    version = package.schema_version
-    entry_model = LedgerEntryV4 if version >= EHMF_SCHEMA_VERSION else LedgerEntryV3 if version >= 4 else LedgerEntryV2 if version >= 3 else LedgerEntry
-    if version >= 3:
-        named = list(((package.raw.get("tutor_pipeline") or {}).get("ledger") or {}).get("entry_schemas") or [])
-        expected = ["ledger-entry-v1", "ledger-entry-v2", *(["ledger-entry-v3"] if version >= 4 else []), *(["ledger-entry-v4"] if version >= EHMF_SCHEMA_VERSION else [])]
-        if named != expected:
-            problems.append(f"tutor_pipeline.ledger.entry_schemas in the package differ from the code's ({', '.join(expected)})")
+    # Every retained release writes v4 and must still describe all four ledger readers.
+    named = list(((package.raw.get("tutor_pipeline") or {}).get("ledger") or {}).get("entry_schemas") or [])
+    if named != expected_entries:
+        problems.append(f"tutor_pipeline.ledger.entry_schemas in the package differ from the code's ({', '.join(expected_entries)})")
     # The rule ids and names the package records must be the code's: a rule changed under its old id is a silent
     # change.
     rules = {

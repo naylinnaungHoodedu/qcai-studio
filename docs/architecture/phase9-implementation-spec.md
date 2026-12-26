@@ -1,4 +1,6 @@
 # QC+AI Studio: Phase 9 Implementation Spec
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Verified-trust ranking and drift control (plan L1616-1677)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -585,7 +587,7 @@ New files: `v7.json`, `v7.json.sha256` and `schemas/v3-gold-label.v1.r7.schema.j
 
 ### 5.2 Loader (`core/config_package.py`)
 
-- `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). `V7_PACKAGE_PATH` names the first ranking package and `V6_PACKAGE_PATH` names its predecessor.
+- `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). `V7_PACKAGE_PATH` names the first ranking package and the predecessor v6 is in test data.
 - `RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR` (imported from `ranking.vocabulary`, so the number is written once), and `LATEST_SCHEMA_VERSION` names the Phase 8 floor, `LEARNER_SCHEMA_VERSION`. The bound is `1 <= schema_version <= LATEST_SCHEMA_VERSION`. `EHMF_SCHEMA_VERSION` stays 6, and every `>= EHMF_SCHEMA_VERSION` rule applies to schemas 7 and 8.
 - `ConfigPackage.ranking: RankingParams | None` (`version`, `parameters_version`, the canonical `block`, `parameters_sha256`, `static_models`, `clusters`, `active_task_types`, `cluster_rule`, the golden-set pin, `report_path`, `stop_refresh_s`, `live_routing`, `provisional`); `FlagPolicy.phase9_exit_passed` and `phase9_exit_evidence`.
 - `_parse_ranking(raw, *, decisions, v2, ehmf, tutor)` refuses:
@@ -617,7 +619,7 @@ New files: `v7.json`, `v7.json.sha256` and `schemas/v3-gold-label.v1.r7.schema.j
 - The default path is the shipped package (`DEFAULT_PACKAGE_PATH`; v8 with Phase 8).
 - `--check` runs `check_ranking_package(structural=True)` for a package with a ranking block and prints a ranking summary.
 - `--rehash` copies `ehmf.golden_set`'s pin into the recommission pin; `--write-schemas` writes each package's V3 schemas from `v3_schema_models(schema_version)`.
-- CI keeps `--check --path v6.json` for one release (DI-126).
+- The former CI step for v6 has been retired (DI-126).
 
 ### 5.4 History and golden run
 
@@ -905,7 +907,7 @@ The fakes are in `ranking_fakes.py`: `ranking_settings()`, `Log` (a hand-built i
 ### 13.3 Existing tests that change (intent kept)
 
 The full list, with each reason, is in the BEP phase record and the test strategy's Phase 9 table. In short:
-- The tests that pinned the shipped package as v6 read v6 through `V6_PACKAGE_PATH`, or the shipped one through `LATEST_SCHEMA_VERSION` and the package; the Phase 4 doc tests read the shipped number from the package, not a literal.
+- The tests that pinned the shipped package as v6 read v6 through `tests/package_history.py`, or the shipped one through `LATEST_SCHEMA_VERSION` and the package; the Phase 4 doc tests read the shipped number from the package, not a literal.
 - `test_v6_stays_readable_for_one_release` also checks the v5 and v6 gold-label pins, the pinned file and both packages' sha256 (conflict 28).
 - The Alembic tests follow the head `20261128_phase11_operations`. The downgrade walks start with Phase 11, then the Phase 8, Phase 9, and Phase 7 steps and retain both guarded downgrades. The Phase 7 docs tests describe the current package and an explicit v6 load.
 - The Phase 7 golden-runner tests and the EHMF golden-runner test pass a temporary `--history`, and `test_ac_7_6_no_test_runs_a_golden_set_write_against_the_committed_history` keeps it so; the Phase 7 history test checks that the history ends with exactly one entry for the shipped package, the sidecar's sha256 (5.4).
@@ -921,7 +923,7 @@ Recorded in the BEP phase record, each with the test that failed: the skip rules
 ## 14. CI changes (`.github/workflows/ci.yml`)
 
 In the job `api-and-evaluation`, after the Phase 7 steps:
-- Add `python scripts/config_package.py --check --path apps/api/app/config_package/v6.json` (DI-126).
+- The original v6 check is retired (DI-126).
 - Add `python scripts/run_ranking_replay.py --check docs/evaluation/phase9/ranking_replay_v1.json` (exit 7 is the plan L stop).
 - The golden-set step is unchanged.
 
@@ -990,7 +992,7 @@ Every value is recorded `provisional: true` in v7 and is ratified under DI-117. 
 | DI-123 | The sustained-CUSUM stop-the-line on delivered content (13.6), with DI-96. Blocked by: freeze D-05 and the delivered path (DI-59, DI-85), which is learner-facing capability. | PO, then Eng | Deferred |
 | DI-124 | The research replay on E4 logs in the research plane. Blocked by: the OPEN decision D-14 (the research data plane) and D-15 (the research environment; recommended, not ratified), both Phase 10's. | PI / MLE | Deferred |
 | DI-125 | Log-based metrics, alerts and a scheduled ranking scan. Blocked by: a cloud write under freeze D-05. | PfO | Defined, not created |
-| DI-126 | Remove package v6 after one release, with its CI step. Blocked by: a production release (deploy) of package v7, under freeze D-05. | Eng | Deferred |
+| DI-126 | The v6 package and sidecar have moved to [test data](../../apps/api/tests/data/config_package_history/). Its runtime path constant and CI step have been removed. The [1 December deployment](../../deploy/records/2026-12-01T211502Z.json) records v9 and does not establish that v7 served. Blocked by: evidence of a v7 production deployment under D-05 or an explicit decision on that condition. No deployment of this change is claimed. | Eng | Open |
 | DI-127 | The pre-verified content branch of the fallback, with DI-83. Blocked by: Content Owner and PI content for a pre-verified store (DI-83). | CO / PI, then Eng | Deferred |
 | DI-128 | S_i needs the V1.3 entailment checker. Blocked by: the OPEN owner decision D-21. | PO, then Eng | Deferred |
 

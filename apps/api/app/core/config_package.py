@@ -2,7 +2,7 @@
 configuration package v2"; Phase 4 P: "fixture hashes in configuration package v3"; Phase 2 spec 2.5 and 4.2;
 Phase 3 spec section 5; Phase 4 spec section 5).
 
-A versioned JSON file shipped in the API image (apps/api/app/config_package/v3.json) that freezes every Phase 2
+A versioned JSON file shipped in the API image (apps/api/app/config_package/) freezes every Phase 2
 value: the span-identity scheme, the BM25 parameters and stopword list, the provisional abstention floor and
 margin, the near-duplicate thresholds, the D-30 legacy-citation rule, the provisional owner decisions (D-17, D-30,
 Q-10) and the boundary policy. Version 2 (Phase 3) copies every v1 block and adds the two-channel tutor: the
@@ -13,12 +13,11 @@ two_pass_tutor flag policy (phase4_exit_passed). Version 3 (Phase 4) copies ever
 (LedgerEntryV2) and adds the V1 checks (`v1`): rule ids and their hash, the lexicon, every V1 threshold and band
 (provisional, Q-22), the checker hosting (none, D-21), the misconception library (v0, empty, Q-14), the D-20 interim
 rule, the quiz-key disclosure rule (PD-21), the adversarial fixture set's hash and the plan L stop conditions; and the
-v1_pipeline flag policy. Version 4 (Phase 5, apps/api/app/config_package/v4.json) copies every v3 block, pins five more
+v1_pipeline flag policy. Version 4 (Phase 5) copies every v3 block, pins five more
 schemas (LedgerEntryV3 and the four gateway request and verdict contracts) and adds the model gateway (`gateway`: the
 adapter registry per environment, the pinning rule, the D-23 egress opt-in, budgets, the evidential cache, the payload
 policy, the stop guards and the retired settings), the V2 panel (`v2`: families, tiers, the voting matrix, correction,
-degraded modes, the alignment item), the tool contracts (`tools`) and the model_gateway flag policy. Version 5 (Phase 6,
-apps/api/app/config_package/v5.json) copies every v4 block and adds the V3 audit (`v3`: the trigger
+degraded modes, the alignment item), the tool contracts (`tools`) and the model_gateway flag policy. Version 5 (Phase 6) copies every v4 block and adds the V3 audit (`v3`: the trigger
 registry x-triggers-v1, the queue priority and its EHMF weights, the seeded audit draw, the adjudication workflow, the
 gold store, the critical-claim registry per environment, the queue-age SLO and the stop, the residual statistic, the
 reviewer gate and the two pinned V3 schemas), the v3_queue flag policy and the D-08, D-14 and D-18 owner decisions.
@@ -27,7 +26,7 @@ forward both contracts. The shipped package is the file DEFAULT_PACKAGE_PATH nam
 its phase's spec and listed in docs/evaluation/phase7/package_versions.json. Each earlier package that stays readable
 has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) and its own ci.yml --check step.
 Next to each file, <name>.json.sha256 holds the sha256 of its canonical JSON, so a CRLF checkout hashes the same.
-v4.json, v3.json, v2.json and v1.json stay readable for one release (DI-100, DI-84, DI-63, DI-42).
+The earlier v1 through v6 forms are historical test data only (DI-42, DI-63, DI-84, DI-100, DI-112, DI-126).
 
 Start-up loads and validates it before any database work. A structural error always stops start-up; a hash
 mismatch stops a governed build and is a logged warning in development. The loader never opens the calibration
@@ -94,16 +93,9 @@ V9_PACKAGE_PATH = PACKAGE_DIRECTORY / "v9.json"  # R-18 predecessor, retained fo
 V10_PACKAGE_PATH = PACKAGE_DIRECTORY / "v10.json"  # the readings predecessor, retained for one release (P2-12-D-38).
 V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
 V7_PACKAGE_PATH = PACKAGE_DIRECTORY / "v7.json"  # Phase 9 predecessor, retained under DI-317.
-# Package v6 stays readable for one release after the Phase 9 merge (DI-126; its own CI step).
-V6_PACKAGE_PATH = PACKAGE_DIRECTORY / "v6.json"
-# Package v5 stays readable for one release after the Phase 7 merge (DI-112; its own CI step).
-V5_PACKAGE_PATH = PACKAGE_DIRECTORY / "v5.json"
-# Readable for one release after the Phase 6 merge (DI-100), the Phase 5 merge (DI-84), the Phase 4 merge (DI-63) and
-# the Phase 3 merge (DI-42); CI checks each with config_package.py --check --path.
-V4_PACKAGE_PATH = PACKAGE_DIRECTORY / "v4.json"
-V3_PACKAGE_PATH = PACKAGE_DIRECTORY / "v3.json"
-V2_PACKAGE_PATH = PACKAGE_DIRECTORY / "v2.json"
-V1_PACKAGE_PATH = PACKAGE_DIRECTORY / "v1.json"
+# The parser still validates historical schemas for offline fixtures. Only retained packages
+# may configure an instance or supply the trusted digest inventory for a ledger audit.
+FIRST_RETAINED_SCHEMA = RANKING_SCHEMA_VERSION
 PACKAGE_NAME = "qcai-configuration-package"
 SPAN_SCHEME = "span-v2"
 P1_FLOOR_VERSION = "score-floor-p1-v1"
@@ -2610,11 +2602,31 @@ def _shown(path: Path) -> str:
     return path.name if shipped else "at the given path (the API's is CONFIG_PACKAGE_PATH)"
 
 
+def _retired_name(name: str) -> bool:
+    match = re.fullmatch(r"v([0-9]{1,3})(?:[.]json)?", name, flags=re.IGNORECASE)
+    return match is not None and 0 < int(match[1]) < FIRST_RETAINED_SCHEMA
+
+
+def _retired_error() -> ConfigPackageError:
+    # Do not echo a user-supplied path or package value.
+    available = ", ".join(f"v{n}.json" for n in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION + 1))
+    return ConfigPackageError(f"CONFIG_PACKAGE_PATH selects a retired configuration package. Available packages: {available}.")
+
+
 def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
+        if _retired_name(Path(path).name):
+            raise _retired_error() from None
         raise ConfigPackageError(f"Could not load the configuration package {_shown(Path(path))}: {read_problem(exc)}") from exc
+    # A renamed historical file must not become a valid override, even in development.
+    if isinstance(raw, dict):
+        version = raw.get("schema_version")
+        declared = raw.get("package_version")
+        major = declared.partition(".")[0] if isinstance(declared, str) else ""
+        if (type(version) is int and 0 < version < FIRST_RETAINED_SCHEMA) or _retired_name(f"v{major}"):
+            raise _retired_error()
     sha256 = canonical_sha256(raw)
     recorded = recorded_sha256(Path(path))
     hash_verified = recorded == sha256
@@ -2634,6 +2646,8 @@ def shipped_packages(*, loaded: ConfigPackage | None = None) -> tuple[ConfigPack
     """Read each shipped version once per audit. Never add a development override to the shipped inventory."""
     packages = []
     for path in sorted(DEFAULT_PACKAGE_PATH.parent.glob("v*.json")):
+        if _retired_name(path.name):
+            continue  # A stale file left on disk is not a shipped release.
         if (loaded is not None and loaded.path == path and loaded.hash_verified
                 and recorded_sha256(path) == loaded.sha256):
             packages.append(loaded)
@@ -2659,6 +2673,8 @@ def get_config_package(settings: Settings | None = None) -> ConfigPackage:
         from app.core.config import get_settings
 
         settings = get_settings()
+    if settings.config_package_path and _retired_name(Path(settings.config_package_path).name):
+        raise _retired_error()
     path = resolve_package_path(settings)
     key = (str(path), bool(settings.enforce_corpus_governance))
     with _LOCK:

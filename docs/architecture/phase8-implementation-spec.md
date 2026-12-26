@@ -1,5 +1,7 @@
 # QC+AI Studio: Phase 8 implementation spec
 
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+
 Learner adaptation and privacy-preserving record, upgrade plan lines 1557-1614. The branch was cut at `98f7cc4`. The current integration base is Phase 9 main at `d366e20`, integrated in merge `832a431`.
 
 Sections 0-17 describe the behaviour the code has and identify deferred integration work. Section 18 holds one history-table row per review round. This file is LF in every checkout (`.gitattributes`).
@@ -291,7 +293,7 @@ The quota helper test names the case where principal and subject match. The one-
 
 Phase 8 adds two commands to the `api-and-evaluation` job.
 
-- `python scripts/config_package.py --check --path apps/api/app/config_package/v7.json` follows Phase 9's v6 readability check and keeps the immediate predecessor readable under DI-317.
+- `python scripts/config_package.py --check --path apps/api/app/config_package/v7.json` follows the shipped-package check and keeps the oldest retained package readable under DI-317.
 - `python scripts/run_invariance_harness.py --check docs/evaluation/phase8/invariance_harness_report_v1.json` follows `capture_public_payloads.py`, which verifies the public-response freeze.
 
 The existing golden-set step checks the golden-set record of the shipped package (`8.0.0` at the Phase 8 merge) and verifies that the package history starts with the committed base-branch prefix (`--base-ref FETCH_HEAD`). The existing pytest step verifies the committed erasure proof through `test_plan_f_the_committed_erasure_proof_matches_a_fresh_run`. Both PostgreSQL drivers run the API suite.

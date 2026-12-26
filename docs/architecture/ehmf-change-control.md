@@ -96,6 +96,8 @@ same way (`ehmf.retrieval_penalty`, empty as shipped; D-06 owns the factor).
 
 ## Renumbering the Phase 7 package
 
+**Historical procedure.** This contingency applied before numbering was settled. Do not renumber a released package or its test data. Versions 1–6 are now retired. Keep the existing version history and use the current change procedure for a new release.
+
 Phase 7 landed with v6. The conditional procedure below applied before Phase 7 reached `main`. The committed v6 history now serves as the prefix for later packages.
 
 Phase 8 is built in parallel (branch `phase8/learner-record-privacy`) and also wants the next package number and

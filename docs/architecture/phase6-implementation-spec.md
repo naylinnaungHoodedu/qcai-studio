@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 6 Implementation Spec
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## V3 audit and adjudication operations (plan L1439-1498)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -1017,8 +1019,8 @@ def item_view(db: Session, row: Any, *, store: Any, corpus_registry: Any, now: d
 ### 5.2 Loader (`app/core/config_package.py`)
 
 **Paths and versions.**
-- `DEFAULT_PACKAGE_PATH = PACKAGE_DIRECTORY / "v5.json"`; `V4_PACKAGE_PATH` is added.
-- `schema_version in (1, 2, 3, 4, 5)`; the message becomes "'schema_version' must be 1, 2, 3, 4 or 5". Every `>= 4` rule applies to 5.
+- Phase 6 shipped v5 and retained v4. Both are now historical test data.
+- At the Phase 6 merge, `schema_version in (1, 2, 3, 4, 5)`; the message becomes "'schema_version' must be 1, 2, 3, 4 or 5". Every `>= 4` rule applies to 5.
 - `ConfigPackage` gains `v3: "V3Params | None" = None`.
 - `FlagPolicy` gains `phase6_exit_passed: bool = False` and `phase6_exit_evidence: str | None = None`.
 
@@ -1658,7 +1660,7 @@ Security events are read ordered by `seq`. A test that counts denials uses `monk
 
 1. **`test_config_package.py`.**
    - The shipped package is "8.0.0", schema 8, with `package.v3` set. Phase 6 checks its version-specific contract by loading v5.
-   - `V4_RAW` reads `V4_PACKAGE_PATH` for `test_v4_keeps_every_v3_value_but_the_listed_changes` and for every `test_v4_*` assertion on v4-only values.
+   - `V4_RAW` reads the v4 fixture for `test_v4_keeps_every_v3_value_but_the_listed_changes` and for every `test_v4_*` assertion on v4-only values.
    - `test_v4_structural_errors_always_stop_the_load` applies its refusals to every package file from `v4.json` through the shipped package (`v4.json` to `v8.json` with Phase 8). On v5 it replaces the no-op `schema_version=5` with `LATEST_SCHEMA_VERSION + 1`, one past the shipped schema.
    - `test_v3_structural_errors_always_stop_the_load` applies its refusals to v3.json, v4.json and v5.
    - `test_v3_stays_readable_for_one_release` compares `canonical_sha256(V3_RAW)` with `V4_RAW["supersedes"]["sha256"]`.
@@ -1802,6 +1804,8 @@ Every row below has been performed: a run reverts the rule, runs the tests named
 
 ## 14. CI changes (`.github/workflows/ci.yml`, job `api-and-evaluation`)
 
+The block records this phase's original CI changes. Its predecessor package check has been retired. See the [current workflow](../../.github/workflows/ci.yml).
+
 After the v3 package check:
 
 ```yaml
@@ -1906,7 +1910,7 @@ The v1, v2 and v3 checks stay. The PostgreSQL matrix, the frontend job, `api-ima
 | DI-97 | The delivered path's V3 behaviour: a learner-facing "looks wrong" control with its privacy disclosure (the flag record is a new personal-data class), the flag intake outside development, and the X1 hold and the V3 stop on delivered two-pass content (with DI-59 and DI-85). The flag intake is an API route behind `V3_QUEUE` in development only, and no frontend control exists. A legacy delivery that quotes a held claim's span text is not checked against the holds (development only, where the registry is synthetic). Blocked by: learner-facing capability outside development (D-05), the Phase 5 exit (DI-74) and the delivered two-pass path (DI-59). | PO, then Eng | Deferred |
 | DI-98 | Ratify PD-32..PD-39, including D-06's operator values (the 10% double review, the queue-age SLO, the stop and its measure) and the 15.3 counting rule. Blocked by: owner decisions (PI, PO; D-06 OPEN). | PI / PO | Open |
 | DI-99 | Plan 16.1 "the X6 auditor MUST NOT audit their own change [Risk R-35]" for code, configuration and corpus changes. Phase 6 refuses a reviewer's second round on an item and an adjudicator's apply on erasable per-round records. No record names who authored the change an item audits (one author made every commit, E-63). An erased reviewer's rounds leave only the gold rows' digests, so that person's independence on those items is no longer checkable. Blocked by: the OPEN owner decision D-18: the rule needs a pool of more than one person, and comparing a reviewer with the author of a change needs the pool's record of who each reviewer is, a staffing fact no repository change can supply (Phase 6 builds the per-round refusal it can enforce). | PO, then Eng | Open |
-| DI-100 | Remove configuration package v4 after one release, with its CI step. Blocked by: a production release under D-05 (v4 stays readable for the release after the Phase 6 merge). | Eng | Deferred |
+| DI-100 | Closed 2026-12-26 in source only. Configuration package v4, its sidecar, runtime path constant and CI step were removed from the shipped set. [Test fixtures](../../apps/api/tests/data/config_package_history/) retain the historical form. Deployment of this removal remains unverified. | Eng | Closed |
 | DI-101 | X3 for `/qa/ask` answers: a qa- record names no learner by design (Phase 3 spec R-a), so no owner check can admit a flag on it; X3 covers tutor turns only. Blocked by: an owner decision on linking Q&A answers to their askers (a privacy change; the Phase 8 learner record, D-27 OPEN). | PO, then Eng (P8) | Deferred |
 | DI-102 | Dawid-Skene weights (plan Phase 6 C: "Dawid-Skene before 200 gold claims [Evidence E-84]" is a non-goal; arbitration rule 5): `/v3/metrics` reports the labelled claims; tier-3 reliability weights wait for at least 200 gold claims. Blocked by: the OPEN owner decision D-18 (200 gold claims need a staffed pool, DI-91). | MLE / PI | Deferred |
 | DI-103 | An operator path to clear or acknowledge a tripped V3 stop outside development. Under the `V3_QUEUE=shadow` override (which DI-92's staging audit cycle needs), the scan creates items that nobody can close while D-18 is open: no reviewer is admitted, and an item citing a span that is not quotable (D-31) is not reviewable. The stop then trips 120 h after the first such item and stays: only adjudication by an admitted reviewer clears it, and nothing short of the Phase 6 downgrade, which drops the gold evidence, resets it. It acts on the shadow pipeline's tier 1 only, and the runbook warns before the override is set. Plan L makes the stop "operator policy, set under Decision D-06", so a clear path is the owner's to define. Blocked by: the OPEN owner decisions D-06 (operator policy) and D-18 (DI-91). | PO / PI, then Eng | Open |

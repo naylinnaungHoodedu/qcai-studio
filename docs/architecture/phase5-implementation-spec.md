@@ -1,4 +1,6 @@
 # QC+AI Studio — Phase 5 Implementation Spec
+
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Provider-neutral gateway and V2 (plan L1357-1436)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -937,7 +939,7 @@ The Phase 2 semantic backend embeds its index entries and its queries only throu
 
 ### 5.2 Loader (`app/core/config_package.py`)
 
-**Paths.** `DEFAULT_PACKAGE_PATH` is `v4.json`, and `V3_PACKAGE_PATH` is added.
+**Paths.** Phase 5 shipped v4 and retained v3. Both are now historical inputs under `apps/api/tests/data/config_package_history/`.
 
 **Schema versions.** `schema_version in (1, 2, 3, 4)`. Schema 4 applies every schema-3 rule with `TUTOR_SCHEMA_NAMES_V4`, `entry_schemas == LEDGER_ENTRY_SCHEMAS_V4` and `unused_provenance_fields == []` (its message: "its entry schema, ledger-entry-v3, fills every provenance field"). `GatewayParams` holds `budget_scope`, `stop_scope` and `cache_scope` (each `database`) and `embeddings` (an `EmbeddingSpec`, 4.19). `ConfigPackage` gains `gateway: GatewayParams | None = None`, `v2: V2Params | None = None` and `tools: ToolParams | None = None`. `FlagPolicy` gains `phase5_exit_passed: bool = False` and `phase5_exit_evidence: str | None = None`; its two existing fields are unchanged.
 
@@ -1289,8 +1291,8 @@ The script was run on the branch at the commit that adds it, before any `apps/ap
 
 ### 13.3 Existing tests that change (intent kept; each commit message gives the reason)
 
-1. **`test_config_package.py`:** the shipped package is "4.0.0", schema 4; `V3_RAW` reads v3 for `test_v3_keeps_every_v2_value_but_the_listed_changes` and `test_v2_stays_readable_for_one_release`; `test_v3_structural_errors_always_stop_the_load` applies its refusals to `v3.json` and to the shipped v4.
-2. **`test_phase4_acceptance.py`:** `body["config_package_version"] == PACKAGE.package_version`; the mixed chain runs with `model_gateway="off"` (its subject is the v2 record beside v1); the route turns expect `ledger-entry-v3`; `test_phase4_docs_the_ci_records_name_the_latest_branch_run` asserts the merge (E15); `test_phase4_docs_the_phase3_spec_states_what_phase4_changed` expects "with Phase 5", "for Phase 5's v4", `(1, 2, 3, 4)` and `RAW` reading v4; `test_phase4_docs_the_code_texts_name_the_shipped_package` expects "v4 since Phase 5" and compares the pin counts of v2, v3 and v4; `test_phase4_docs_name_every_q_22_value_and_the_package_s_provisional_until` reads `V3_PACKAGE_PATH`, the package whose values the Phase 4 spec's DI-52 row names.
+1. **`test_config_package.py`:** the package at the Phase 5 merge was "4.0.0", schema 4; `V3_RAW` reads v3 for `test_v3_keeps_every_v2_value_but_the_listed_changes` and `test_v2_stays_readable_for_one_release`; `test_v3_structural_errors_always_stop_the_load` applies its refusals to `v3.json` and to the Phase 5 release.
+2. **`test_phase4_acceptance.py`:** `body["config_package_version"] == PACKAGE.package_version`; the mixed chain runs with `model_gateway="off"` (its subject is the v2 record beside v1); the route turns expect `ledger-entry-v3`; `test_phase4_docs_the_ci_records_name_the_latest_branch_run` asserts the merge (E15); `test_phase4_docs_the_phase3_spec_states_what_phase4_changed` expects "with Phase 5", "for Phase 5's v4", `(1, 2, 3, 4)` and `RAW` reading v4; `test_phase4_docs_the_code_texts_name_the_shipped_package` expects "v4 since Phase 5" and compares the pin counts of v2, v3 and v4; `test_phase4_docs_name_every_q_22_value_and_the_package_s_provisional_until` reads the archived v3 test data, the package whose values the Phase 4 spec's DI-52 row names.
 3. **`v1_fakes.dev_pipeline`** builds `Settings(model_gateway="off")` when no settings are given (conflict 24); **`test_v1_aggregate_and_runner.py`** `test_shadow_and_enforce_records` and `test_a_v1_1_hard_failed_candidate_counts_its_claims_so_the_bound_claim_ratio_sees_them` construct with `model_gateway="off"`.
 4. **`v1_fakes.temp_package`** and **`test_v1_5_abstention.py`** write the copy under `DEFAULT_PACKAGE_PATH.name`.
 5. **`test_api.py`:** `test_teaching_assistant_uses_api_key_header_and_no_learner_state_in_the_prompt` and `test_provider_error_logs_no_key` are removed with `_ask_vertex`, the code they exercised; their AC-1-8 intent is carried by tests 13 and 4 and `test_gateway_adapters.py`. `test_teaching_assistant_quotes_approved_spans_and_never_calls_a_provider` sets `VERTEX_AI_API_KEY` in the environment, asserts the class holds no provider path, and keeps its assertions.
@@ -1326,6 +1328,8 @@ The other rules sections 4-12 describe have their tests (13.1, 13.2) but are not
 
 ## 14. CI changes (`.github/workflows/ci.yml`, job `api-and-evaluation`)
 
+The block records this phase's original CI changes. Its predecessor package check has been retired. See the [current workflow](../../.github/workflows/ci.yml).
+
 After the v2 package check:
 
 ```yaml
@@ -1339,7 +1343,7 @@ After the v2 package check:
       - run: python scripts/capture_public_payloads.py --check apps/api/tests/data/phase4_public_payloads_v1.json
 ```
 
-The v1 and v2 package checks stay (DI-42, DI-63). The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
+The v1 and v2 package checks were retained at the time and have since been retired (DI-42, DI-63). The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
 
 ---
 
@@ -1396,7 +1400,7 @@ The v1 and v2 package checks stay (DI-42, DI-63). The PostgreSQL matrix, the fro
 | DI-81 | Remove `VERTEX_AI_*` from the Cloud Run service, and retire or disable the old provider key and secret. Blocked by: cloud writes under D-05. | PfO | Not started |
 | DI-82 | The paper's learner band in the alignment item and novice-learner tier 1: need the Phase 8 learner model, an invariant-1 review and a Q-15 payload review. Blocked by: learner-facing capability outside development (the Phase 8 learner model; D-27 consent classes OPEN) and the Q-15 review (DI-71). | PI, then Eng (P8) | Deferred |
 | DI-83 | A pre-verified module content store (stage 4) for the zero-member path. Blocked by: an owner decision on which module content is pre-verified (CO, PI); under D-31 no asset is approved, so no such content may be served. | CO / PI, then Eng | Deferred |
-| DI-84 | Remove configuration package v3 after one release, with its CI step. Blocked by: a production release under D-05 (v3 stays readable for the release after the Phase 5 merge). | Eng | Deferred |
+| DI-84 | Closed 2026-12-26 in source only. Configuration package v3, its sidecar, runtime path constant and CI step were removed from the shipped set. [Test fixtures](../../apps/api/tests/data/config_package_history/) retain the historical form. Deployment of this removal remains unverified. | Eng | Closed |
 | DI-85 | The flag cutover after one release of shadow dual-run (plan G) and the delivered path's V2 behaviour (the degraded banner shown to learners, and the kill switches' abstention reaching them), with DI-59; plan 7.4's F-1 over delivered responses with DI-36. Blocked by: the Phase 5 exit (DI-74), a production release under D-05, and learner-facing capability outside development. | PO, then Eng | Deferred |
 | DI-86 | Plan 7.4 "tool names are UNVERIFIED / REQUIRES ACCESS [Assumption A-18]": reconcile the tool names of `mcp-tools-v1` (PD-31) with the paper's supplementary materials, then version the contracts again if they differ. Until then the names are this phase's own and provisional. Blocked by: A-18 ("Supplementary materials unavailable"; the Principal Investigator supplies them, Q-14), an UNVERIFIED input. | PI, then Eng | Open |
 | DI-87 | A shared, durable gateway stop (plan Phase 5 L "Stop on a payload violation, secret in logs or budget breach."). Closed: the stop is written to `gateway_stops`, every instance and every new process adopts it before its next eligibility decision or call (an embedding request included), only the operator's `python -m app.workers.gateway_stop --clear` removes the stored stop, and a stopped instance stays stopped until it is replaced (spec 4.5); evidence `test_plan_l_a_stop_is_shared_by_every_instance_and_lasts_until_an_operator_clears_it` and `test_an_embedding_request_adopts_a_stop_another_instance_wrote`. | Eng | Closed 2026-11-22 (the review-2 commit, spec 18) |

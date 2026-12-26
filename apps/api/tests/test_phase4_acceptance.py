@@ -27,11 +27,12 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect as sa_inspect, select
 from sqlalchemy.orm import sessionmaker
 
+from package_history import historical_package, history_path
 from app.api.routes import assistant as assistant_route
 from app.api.routes import ledger as ledger_route
 from app.api.routes import qa as qa_route
 from app.core.config import Settings
-from app.core.config_package import DEFAULT_PACKAGE_PATH, V2_PACKAGE_PATH, V3_PACKAGE_PATH, canonical_sha256, get_config_package, load_config_package
+from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, get_config_package, load_config_package
 from app.core.db import Base, SessionLocal
 from app.core.schema_upgrades import run_schema_upgrades
 from app.db_models import ResponseLedgerRecord
@@ -1184,13 +1185,17 @@ def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_
     env = {"DATABASE_URL": fresh_database_url, "PYTHONUNBUFFERED": "1"}
     off = _startup({**env, "ENVIRONMENT": "production", "V1_PIPELINE": "off"})
     assert off.returncode != 0 and "V1_PIPELINE=off" in off.stderr
-    governed = _startup({**env, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true", "CONFIG_PACKAGE_PATH": str(V2_PACKAGE_PATH),
+    governed = _startup({**env, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true", "CONFIG_PACKAGE_PATH": str(history_path(2)),
                          "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
-    assert governed.returncode != 0 and "no v1 block" in governed.stderr
+    assert governed.returncode != 0 and "retired configuration package" in governed.stderr
+    # The retired Phase 3 form still independently exercises the missing-block check.
+    from app.services.v1_checks.package_check import check_v1_package
+
+    assert check_v1_package(historical_package(2), structural=False) == ["the configuration package has no v1 block"]
     # Outside development a governance override does not reopen the development fallback (plan 13.6).
-    ungoverned = _startup({**env, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false", "CONFIG_PACKAGE_PATH": str(V2_PACKAGE_PATH),
+    ungoverned = _startup({**env, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false", "CONFIG_PACKAGE_PATH": str(history_path(2)),
                            "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
-    assert ungoverned.returncode != 0 and "ConfigPackageError: v1 checks: the configuration package has no v1 block" in ungoverned.stderr
+    assert ungoverned.returncode != 0 and "retired configuration package" in ungoverned.stderr
     probe = create_engine(fresh_database_url)
     try:
         assert set(sa_inspect(probe).get_table_names()) == set()
@@ -1299,7 +1304,7 @@ def test_phase4_docs_name_every_q_22_value_and_the_package_s_provisional_until()
     # The spec's DI-52 row names every value package v3 lists under owner_decisions.Q-22, and main.py's comment on
     # bm25f-v1's floor and margin states the package's abstention.provisional_until. Package v3 is the package this spec's
     # DI-52 row describes (the Phase 5 spec names v4's v2.voting; test_phase5_docs_quote_the_plan_and_state_the_current_rules).
-    raw = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw = json.loads(history_path(3).read_text(encoding="utf-8"))
     labels = {"v1.v1_5.x4_margin": "X4 margin", "abstention": "V1.5 floor and margin", "v1.v1_3.support_threshold": "V1.3 threshold",
               "v1.v1_7": "V1.7 alignment rule", "v1.v1_9.readability": "V1.9 band", "v1.stop": "stop values"}
     values = raw["owner_decisions"]["Q-22"]["provisional_values"]
@@ -1374,9 +1379,10 @@ def test_phase4_docs_the_phase3_spec_states_what_phase4_changed():
 
 
 def _package_files(directory=DEFAULT_PACKAGE_PATH.parent):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """All generations for historical checks, with only the retained suffix coming from the runtime folder."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _bump_texts():
@@ -1677,17 +1683,17 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     from app.services import tutor_followups, tutor_pipeline
     from app.services.tutor_pipeline import package_check
 
-    from app.core.config_package import LATEST_SCHEMA_VERSION, V4_PACKAGE_PATH, V5_PACKAGE_PATH, V6_PACKAGE_PATH, V7_PACKAGE_PATH
+    from app.core.config_package import LATEST_SCHEMA_VERSION, V7_PACKAGE_PATH
 
     raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v2 = json.loads(V2_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v3 = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v4 = json.loads(V4_PACKAGE_PATH.read_text(encoding="utf-8"))
+    v2 = json.loads(history_path(2).read_text(encoding="utf-8"))
+    v3 = json.loads(history_path(3).read_text(encoding="utf-8"))
+    v4 = json.loads(history_path(4).read_text(encoding="utf-8"))
     _check_code_texts_name_the_shipped_package(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     v2_schema = "schemas/ledger-entry.v2.schema.json"
     paths = {name: {entry["path"] for entry in package["tutor_pipeline"]["schemas"].values()}
              for name, package in (("latest", raw), ("v7", json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))),
-                                   ("v6", json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))), ("v5", json.loads(V5_PACKAGE_PATH.read_text(encoding="utf-8"))), ("v4", v4), ("v3", v3), ("v2", v2))}
+                                   ("v6", json.loads(history_path(6).read_text(encoding="utf-8"))), ("v5", json.loads(history_path(5).read_text(encoding="utf-8"))), ("v4", v4), ("v3", v3), ("v2", v2))}
     assert v2_schema in paths["v3"] and v2_schema not in paths["v2"] and len(paths["v3"]) == len(paths["v2"]) + 1
     assert paths["v3"] < paths["v4"] and len(paths["v4"]) == len(paths["v3"]) + 5 and paths["v4"] == paths["v5"]
     assert paths["v6"] == paths["v5"] | {"schemas/ledger-entry.v4.schema.json"}  # Phase 7: v6 adds the LedgerEntryV4 pin

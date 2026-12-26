@@ -162,7 +162,7 @@ class Settings(BaseSettings):
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])
     # Phase 2 (corpus, span identity, retrieval integrity). Every learner-visible change defaults to today's
     # behaviour outside development while the D-05 freeze holds (Phase 2 spec section 7).
-    # The configuration package v1 (app/config_package/v1.json) unless a test names another one.
+    # Defaults to the shipped package. A retired override stops startup before schema creation.
     config_package_path: str | None = None
     # "p1-floor": the approved P1-D-04 floor over the span index (today's results); "bm25f-v1": the Phase 2 BM25F
     # gate with the provisional calibrated floor and margin. None = bm25f-v1 in development, p1-floor elsewhere;

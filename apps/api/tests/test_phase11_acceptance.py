@@ -115,8 +115,10 @@ def _load(name):
 
 
 def _package_files(directory):
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """All generations for historical checks, with only the retained suffix coming from the runtime folder."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _phase_package(packages, phase):
