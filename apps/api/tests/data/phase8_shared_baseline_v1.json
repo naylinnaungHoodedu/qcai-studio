@@ -9604,7 +9604,11 @@
       "test_provenance_exit_precedence_for_empty_old_unknown_mixed_and_mismatch": "954c46d763dc4b835c130dd64c3c43e7f93d39999a2def14c9e64a7a46baa4e7",
       "test_old_clone_uses_its_own_shadow_hash_only_in_development": "881f4ac589e3c6a7a83fb267ff71e5f90795289063355924761a4ad7b1627bac",
       "test_unknown_override_is_not_a_shipped_package_and_reports_stay_bounded": "505bbf64dd307e6281d33bbcb91751bdc9fff1575f85f321e79ae532a2223687",
-      "test_no_untrusted_text_or_malformed_digest_in_the_report": "a32ca0a9c7c49a1349e009a399348a74b5f6c0ffc948130405a53c91d50b8b94"
+      "test_no_untrusted_text_or_malformed_digest_in_the_report": "a32ca0a9c7c49a1349e009a399348a74b5f6c0ffc948130405a53c91d50b8b94",
+      "test_claude_model_and_pedagogical_prompt_are_checked": "ea12b496ee647ae5a79ceb204837ca412552dc10bcc2a8650691886f3b0de610",
+      "test_audit_stops_at_the_upper_bound_read_first": "9b549b2f363857545e689faaadacc65114d8135af50173cccdd5e6342def4cc3",
+      "test_script_passes_the_environment_and_reports_a_package_error": "d39ab507619e6e10fc2c354286baf1e8ba59bcd8644d6ee7236a9a6d8ebbea5f",
+      "test_a_too_deeply_nested_entry_is_a_problem_not_a_crash": "4a5050da71a94c646044500c979a3df76ae7ae20d6324665c9757215b9978df8"
     }
   },
   "removed_on_main": [],

@@ -1134,7 +1134,7 @@ Fakes are in NEW `apps/api/tests/v1_fakes.py` (`AlwaysSupportedChecker`, `Always
 18. `test_ac_4_7_an_unavailable_or_late_checker_makes_the_decision_abstain` (raising, wrong type, late on an injected clock).
 
 **Plan G / L / D / I / H, invariants, freeze**
-19. `test_plan_g_ledger_v2_is_additive_and_old_records_still_verify` (a mixed chain verifies; `verify_ledger.py --check-provenance` exits 0; export and restore round-trip; a tampered v2 entry is refused as `entry fails ledger-entry-v2`; `pending_v3_intents`; runs on the session dialect).
+19. `test_plan_g_ledger_v2_is_additive_and_old_records_still_verify` (a mixed chain verifies; `verify_ledger.py` exits 0, and with `--check-provenance` it exits 1 with `provenance_incomplete`, because one synthetic record names an unshipped package: two compared, one not compared, no problem (DI-49); export and restore round-trip; a tampered v2 entry is refused as `entry fails ledger-entry-v2`; `pending_v3_intents`; runs on the session dialect).
 20. `test_plan_g_shadow_logs_disagreements_with_the_phase_3_decision_path`, with `test_plan_g_a_route_turn_s_shadow_record_compares_v1_with_the_decision_the_learner_received` (`/assistant/chat` and `/tutor/turns`: an answered, a guard-withheld and an off-topic turn; `comparison.legacy_decision`, `agrees_legacy` and the D-20 replacement on the route-produced shadow record).
 21. `test_plan_l_v1_1_and_v1_2_are_enforced_on_every_delivery_path_in_every_mode`, with `test_plan_l_the_unforged_answer_is_byte_identical_across_modes`.
 22. `test_plan_l_flag_back_to_shadow_restores_the_phase_3_decision_and_keeps_the_verdict`.

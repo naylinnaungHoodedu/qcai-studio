@@ -254,3 +254,63 @@ def test_no_untrusted_text_or_malformed_digest_in_the_report(monkeypatch):
     assert report["checked"] == 0 and report["not_compared"] == 6 and report["unknown_package"] == 4
     assert report["problem_count"] == 2 and report["unknown_hash_prefixes"] == {}
     assert "marker" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("n", (9, 10, 11, 12))
+def test_claude_model_and_pedagogical_prompt_are_checked(packages, n):
+    package = packages[n]
+    good = _entry(package, LESSON)
+    for change, problem in (
+        ({"generator_model_id": "some-other-model"},
+         "provenance.generator_model_id is not a Claude model the tutor can be served by"),
+        ({"pedagogical_prompt_hash": "d" * 64}, "provenance.pedagogical_prompt_hash is not the package pin"),
+    ):
+        bad = _changed(good, entry_provenance=change).model_dump(mode="json")
+        assert ledger._provenance_problems(
+            1, bad, ledger.ledger_params(package), package.v1, ledger.phase5_blocks(package)
+        ) == [f"seq 1 {problem}"]
+
+
+def test_audit_stops_at_the_upper_bound_read_first(isolated, monkeypatch):
+    _, factory = isolated
+    monkeypatch.setattr(ledger, "_PROVENANCE_PAGE", 2)  # Page two would have room for the later append.
+    for _ in range(3):
+        _append(factory, _entry(PACKAGE, LESSON))
+    with factory() as db:
+        rows = ledger._provenance_rows(db)
+        seen = [next(rows)[0]]
+        db.rollback()
+        _append(factory, _entry(PACKAGE, LESSON))
+        seen.extend(seq for seq, _ in rows)
+    assert seen == [1, 2, 3]
+
+
+def test_script_passes_the_environment_and_reports_a_package_error(fresh_database_url, isolated, monkeypatch, capsys):
+    script = _load_verify_script()
+    args = ["--database-url", fresh_database_url, "--check-provenance"]
+    seen = []
+
+    def audit(db, package, *, environment=None):
+        seen.append(environment)
+        return {"problem_count": 0, "not_compared": 0}
+
+    monkeypatch.setattr(script, "ledger_provenance", audit)
+    monkeypatch.setattr(script, "get_settings", lambda: Settings(environment="staging"))
+    assert script.main(args) == 0 and seen == ["staging"]
+
+    def refuse(*args, **kwargs):
+        raise config_package.ConfigPackageError("private detail")
+
+    monkeypatch.setattr(script, "ledger_provenance", refuse)
+    capsys.readouterr()
+    assert script.main(args) == 2
+    captured = capsys.readouterr()
+    assert "private detail" not in captured.err + captured.out
+
+
+def test_a_too_deeply_nested_entry_is_a_problem_not_a_crash(monkeypatch):
+    raw = "[" * 200_000
+    with pytest.raises(RecursionError):
+        json.loads(raw)
+    monkeypatch.setattr(ledger, "_provenance_rows", lambda db: iter([(1, raw)]))
+    assert ledger.ledger_provenance(None, PACKAGE)["problems"] == ["seq 1 entry is not a JSON object"]
