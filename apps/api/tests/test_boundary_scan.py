@@ -510,6 +510,8 @@ def test_media_headers_are_checked_under_key_like_names_without_fingerprints(tmp
 
 @pytest.mark.parametrize("name,header,reason", [
     ("a.mdb", b"", "database"), ("a.accdb", b"", "database"),
+    ("binary.mdb", b"\x00\x01\x00\x00Standard Jet DB", "database"),
+    ("binary.accdb", b"\x00\x01\x00\x00Standard ACE DB", "database"),
     ("jet", b"\x00\x01\x00\x00Standard Jet DB", "database"),
     ("ace", b"\x00\x01\x00\x00Standard ACE DB", "database"),
     ("x.md", b"\x89PNG\r\n\x1a\n", "undecodable"),
@@ -530,7 +532,7 @@ def test_an_unread_member_has_the_exact_reason_and_keeps_any_recoverable_hit(tmp
     counts = result["passage_scan"]
     _assert_partition(counts, 1)
     assert counts["not_read_by_reason"] == {reason: 1} and counts["files_scanned"] == 0
-    assert len(counts["files_with_hits"]) == int(reason == "undecodable")
+    assert len(counts["files_with_hits"]) == int(reason == "undecodable" or name in {"a.mdb", "a.accdb"})
 
 
 @pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
@@ -756,10 +758,10 @@ def test_word_revisions_are_separate_readings_and_box_text_is_not_duplicated():
         "<w:r><w:br/><w:t>two</w:t><w:cr/><w:t>three</w:t></w:r></w:p>"
     )
     text = scanner._text_of("sample.docx", _zip_data({"word/document.xml": xml}))
-    assert text.splitlines() == ["One new two three", "One old two three", "box"]
+    assert text.splitlines() == ["One new two three", "box", "One old two three", "box"]
 
 
-@pytest.mark.parametrize("fault", ["empty", "embedded", "oversized", "altChunk", "malformed", "clean"])
+@pytest.mark.parametrize("fault", ["empty", "embedded", "oversized", "altChunk", "malformed", "doctype", "clean"])
 def test_word_coverage_refuses_unexamined_parts_and_bounds_unpacked_size(tmp_path, monkeypatch, fault):
     fingerprints, _ = _synthetic_scan(tmp_path)
     body = "" if fault == "empty" else "<w:p><w:r><w:t>" + "a" * 4096 + "</w:t></w:r></w:p>"
@@ -770,6 +772,11 @@ def test_word_coverage_refuses_unexamined_parts_and_bounds_unpacked_size(tmp_pat
         parts["word/alternative.html"] = b"unknown"
     elif fault == "malformed":
         parts["word/footnotes.xml"] = b"<invalid"
+    elif fault == "doctype":
+        parts["word/document.xml"] = b'<!DOCTYPE w [<!ENTITY a "x">]>' + parts["word/document.xml"]
+    elif fault == "clean":
+        parts.update({"word/media/image1.png": b"\x89PNG\r\n\x1a\n\xff", "word/fonts/font1.odttf": b"\xff\x00",
+                      "word/_rels/document.xml.rels": b"<Relationships/>"})
     data = _zip_data(parts)
     if fault == "oversized":
         assert len(data) < sum(len(value) for value in parts.values())
@@ -806,3 +813,54 @@ def test_only_one_side_of_a_tracked_replacement_contains_the_whole_passage(tmp_p
     counts = result["passage_scan"]
     assert result["passage_scan_result"] == "fail" and counts["files_scanned"] == 1
     assert len(counts["files_with_hits"]) == 1
+
+
+def _word_scan(tmp_path, parts, fingerprints):
+    image = tmp_path / "parts.tar"
+    image.write_bytes(_tar_bytes({"sample.docx": _zip_data(parts)}))
+    result = scanner.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    counts = result["passage_scan"]
+    _assert_partition(counts, 1)
+    assert counts["files_scanned"] == 1 and counts["files_not_read"] == 0
+    assert len(counts["files_with_hits"]) == int(result["passage_scan_result"] == "fail")
+    return result["passage_scan_result"]
+
+
+@pytest.mark.parametrize("edit", ["<w:ins><w:r><w:t> zz</w:t></w:r></w:ins>",
+                                  "<w:del><w:r><w:delText> zz</w:delText></w:r></w:del>"])
+def test_a_passage_across_short_edited_paragraphs_is_found(tmp_path, edit):
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    words = passage.decode().split()
+    body = "".join(f"<w:p><w:r><w:t>{' '.join(words[i:i + 4])}</w:t></w:r>{edit}</w:p>"
+                   for i in range(0, len(words), 4))
+    assert _word_scan(tmp_path, {"word/document.xml": _word_xml(body)}, fingerprints) == "fail"
+
+
+def test_an_insertion_that_was_later_deleted_is_read(tmp_path):
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    body = ("<w:p><w:r><w:t>Clean.</w:t></w:r></w:p><w:p><w:ins><w:del><w:r><w:delText>" + passage.decode()
+            + "</w:delText></w:r></w:del></w:ins></w:p>")
+    assert _word_scan(tmp_path, {"word/document.xml": _word_xml(body)}, fingerprints) == "fail"
+
+
+@pytest.mark.parametrize("name", ["document.xml", "document2.xml"])
+@pytest.mark.parametrize("contains_passage", [False, True])
+def test_the_main_part_may_be_numbered(tmp_path, name, contains_passage):
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    text = passage.decode() if contains_passage else "Clean."
+    body = _word_xml(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+    assert _word_scan(tmp_path, {"word/" + name: body}, fingerprints) == ("fail" if contains_passage else "pass")
+
+
+def test_moved_text_and_word_separators_are_read():
+    xml = _word_xml("<w:p><w:moveFrom><w:r><w:t>gone</w:t></w:r></w:moveFrom><w:moveTo><w:r><w:t>came</w:t></w:r></w:moveTo>"
+                    "<w:r><w:noBreakHyphen/><w:t>a</w:t><w:ptab/><w:t>b</w:t></w:r></w:p>")
+    text = scanner._text_of("sample.docx", _zip_data({"word/document.xml": xml}))
+    assert text.splitlines() == ["came a b", "gone a b"]
+
+
+def test_an_input_error_never_prints_the_exception_text(tmp_path, capsys):
+    image = _linked_image(tmp_path, links=[], layers=["unprinted-marker"])
+    assert scanner.main(["--image-tar", str(image)]) == 2
+    captured = capsys.readouterr()
+    assert "unprinted-marker" not in captured.err + captured.out

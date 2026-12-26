@@ -997,14 +997,14 @@ def _binary_rule(head: bytes) -> str | None:
 
 
 def _word_paragraphs(data: bytes) -> str | None:
-    """Read both versions of each paragraph in every Word XML part, without repeating text boxes."""
+    """Read the current and the previous version of the whole document, grouping text by nearest paragraph."""
     from docx.oxml import parse_xml
 
-    blocks = []
+    readings, nested = ([], [], []), False
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if sum(entry.file_size for entry in archive.infolist()) > MAX_SCAN_BYTES:
             return None
-        if "word/document.xml" not in archive.namelist():
+        if not any(re.fullmatch(r"word/document\d*\.xml", name) for name in archive.namelist()):
             return None
         for info in archive.infolist():
             name = info.filename
@@ -1016,24 +1016,28 @@ def _word_paragraphs(data: bytes) -> str | None:
             part = parse_xml(archive.read(info))
             if part.getroottree().docinfo.doctype:
                 return None
-            for paragraph in part.iter("{*}p"):
-                current, previous = [], []
-                for node in paragraph.iter("{*}t", "{*}delText", "{*}tab", "{*}br", "{*}cr"):
-                    if next(node.iterancestors("{*}p"), None) is not paragraph:
-                        continue
+            own = {paragraph: [] for paragraph in part.iter("{*}p")}
+            for node in part.iter("{*}t", "{*}delText", "{*}tab", "{*}br", "{*}cr", "{*}ptab", "{*}noBreakHyphen"):
+                owner = next(node.iterancestors("{*}p"), None)
+                if owner is not None:
+                    own[owner].append(node)
+            for nodes in own.values():
+                rows = [], [], []
+                for node in nodes:
                     tag = node.tag.rsplit("}", 1)[-1]
                     text = (node.text or "") if tag in ("t", "delText") else " "
                     parents = {element.tag.rsplit("}", 1)[-1] for element in node.iterancestors()}
-                    if tag != "delText" and not parents.intersection({"del", "moveFrom"}):
-                        current.append(text)
-                    if not parents.intersection({"ins", "moveTo"}):
-                        previous.append(text)
-                new, old = "".join(current), "".join(previous)
-                if new.strip():
-                    blocks.append(new)
-                if old != new and old.strip():
-                    blocks.append(old)
-    return "\n".join(blocks) or None
+                    removed = tag == "delText" or bool(parents & {"del", "moveFrom"})
+                    added = bool(parents & {"ins", "moveTo"})
+                    nested = nested or (removed and added)
+                    for row, keep in zip(rows, (not removed, not added, True)):
+                        if keep:
+                            row.append(text)
+                for blocks, row in zip(readings, rows):
+                    if (joined := "".join(row)).strip():
+                        blocks.append(joined)
+    versions = readings if nested else readings[:2]
+    return "\n".join(dict.fromkeys("\n".join(blocks) for blocks in versions if blocks)) or None
 
 
 def _text_of(name: str, data: bytes) -> str | None:
@@ -1120,9 +1124,17 @@ def _scan_passages(entries, fingerprints, boundary, *, target=1, prefix=""):
             continue
         if kind == "not_read":
             missed[value] += 1
-            if value != "undecodable":
+            if value == "undecodable":
+                value = once().decode("utf-8", errors="replace")
+            elif value == "database" and name.lower().endswith((".mdb", ".accdb")):
+                # A new database suffix must not hide a positive match on a plain text file.
+                # Keep the database gap in all cases. Never extract runs from a database binary.
+                text = _text_of(name, once())
+                if text is None:
+                    continue
+                value = text
+            else:
                 continue
-            value = once().decode("utf-8", errors="replace")
         else:
             scanned += 1
         count = len(fingerprint_shingles(value, fingerprints["salt"], fingerprints["n"]) & fingerprints["set"])
