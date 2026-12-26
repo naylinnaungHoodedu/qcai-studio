@@ -1058,6 +1058,22 @@ select option:focus {
   list-style: none;
 }
 
+/* A file name used as a title and a web address in a quotation have no space to break at. */
+.citation-list,
+.qa-response {
+  overflow-wrap: anywhere;
+}
+
+/* The note on passages that may disagree, under the sources of a saved answer. */
+.citation-card > .citation-list + .assistant-evidence-panel {
+  margin-top: 12px;
+}
+
+/* A saved source that could not be verified again: the words say it, the weight only lifts them. */
+.citation-state {
+  font-weight: 600;
+}
+
 .citation-card h3 {
   font-size: 1rem;
   line-height: 1.4;
@@ -2925,6 +2941,7 @@ button:disabled,
   width: clamp(320px, calc(100vw - 136px), 438px);
   height: min(calc(100dvh - 32px), 780px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   border-radius: 30px;
@@ -2962,6 +2979,7 @@ button:disabled,
   display: grid;
   gap: 6px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .assistant-panel-badge {
@@ -2992,20 +3010,9 @@ button:disabled,
 }
 
 .assistant-status-line {
-  display: flex;
-  gap: 8px;
-  align-items: center;
   margin: 0;
   color: rgba(224, 232, 255, 0.78);
   font-size: 0.96rem;
-}
-
-.assistant-status-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: #1fd67a;
-  box-shadow: 0 0 0 5px rgba(31, 214, 122, 0.14);
 }
 
 .assistant-close-button {
@@ -3097,7 +3104,7 @@ button:disabled,
   border-color: rgba(255, 96, 134, 0.24);
 }
 
-/* Plan C9 (F8): an ordered list whose [n] is the position; its list style is removed, its role is not overridden. */
+/* Plan C9 (F8): an ordered list whose [n] is the source's number; its list style is removed, its role is not overridden. */
 .assistant-citation-list {
   display: grid;
   gap: 8px;
@@ -3123,6 +3130,11 @@ button:disabled,
 
 .assistant-citation span,
 .assistant-bubble-time {
+  color: var(--chat-muted);
+}
+
+.assistant-citation-withheld {
+  font-size: 0.82rem;
   color: var(--chat-muted);
 }
 
@@ -3623,6 +3635,11 @@ button:disabled,
 
   .assistant-compose textarea {
     font-size: 16px;
+  }
+
+  /* The full width of the other buttons on phones would squeeze it to its icon. */
+  .assistant-send-button {
+    width: 48px;
   }
 
   .assistant-bubble {

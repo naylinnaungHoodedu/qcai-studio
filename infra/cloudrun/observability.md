@@ -79,7 +79,7 @@ Plan Phase 2 I lists five SLIs: "citation resolution rate (100%), duplicate ids 
 | Source | Fields | Severity |
 |---|---|---|
 | Each retrieval (`logger` `qcai.retrieval`, `event: "retrieval.decision"`) | `surface`, `mode`, `gate`, `abstained`, `reason`, `results`, `near_floor`, `top_score`, `latency_ms`, `index_version`, `threshold_version`. **No query text and no identity.** | INFO |
-| Citations per Q&A, assistant or tutor response, or per history read that withheld one (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
+| Citations per Q&A, assistant or tutor response, or per Q&A history or tutor thread read that withheld one for lack of approval (malformed entries excluded) (`logger` `qcai.citations`, `event: "citations.delivered"`) | `surface`, `delivered`, `dropped_unresolved`, `withheld_unapproved` | INFO, or WARNING when `dropped_unresolved` > 0 |
 | A stored citation that no longer resolves (`event: "citations.unresolved_on_read"`) | none | WARNING |
 | Manifest drift (`event: "corpus.drift"`) | `item_id` or `drifted`, `details` | WARNING in development; start-up fails in a governed build |
 | Semantic index misaligned (`event: "semantic.misaligned"`) | `expected`, `found` | WARNING |

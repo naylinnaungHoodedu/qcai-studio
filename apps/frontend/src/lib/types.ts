@@ -157,6 +157,13 @@ export type QAResponse = {
   evidence?: EvidencePanelPayload | null;
 };
 
+export type AnswerCitation = QAResponse["citations"][number];
+
+// A source of a saved answer. number is the API's and fits the [n] in the answer; a withheld source has nothing else.
+export type StoredSource =
+  | { number: number; state: "shown" | "unresolved"; citation: AnswerCitation }
+  | { number: number; state: "withheld" };
+
 export type QAHistoryItem = {
   id: number;
   lesson_slug?: string | null;
@@ -178,6 +185,8 @@ export type QAHistoryItem = {
   created_at: string;
   // The stored answer predates containment and is withheld (R-16).
   withdrawn?: boolean;
+  // The answer's numbered sources; absent when the API has none to name or does not send them yet.
+  sources?: StoredSource[] | null;
   // Phase 4 (V1.7, AC-4-6): present only when the stored answer's quoted passages disagree.
   conflicts?: EvidenceConflictPayload[] | null;
 };
@@ -255,6 +264,8 @@ export type TutorThreadDetail = TutorThread & {
     created_at: string;
     // A stored tutor reply that predates containment is withheld (R-16).
     withdrawn?: boolean;
+    // A stored reply's numbered sources; absent when the API has none to name or does not send them yet.
+    sources?: StoredSource[] | null;
     // Phase 4 (V1.7, AC-4-6): present only on a stored reply whose quoted passages disagree.
     conflicts?: EvidenceConflictPayload[] | null;
     // P2-12-D-18: "anthropic" on a stored reply Claude wrote; absent otherwise.

@@ -28,7 +28,7 @@ test("frontend API client exposes the teaching assistant chat helper", () => {
 test("teaching assistant widget uses page context and renders the expected product copy", () => {
   assert.match(ASSISTANT_SOURCE, /usePathname/);
   assert.match(ASSISTANT_SOURCE, /Quantum Teaching Assistant/);
-  assert.match(ASSISTANT_SOURCE, /Online &amp; ready to help/);
+  assert.match(ASSISTANT_SOURCE, />Answers from the course material</);
   assert.match(ASSISTANT_SOURCE, /chatWithTeachingAssistant/);
   assert.match(ASSISTANT_SOURCE, /normalizeAssistantHistory/);
   assert.match(ASSISTANT_SOURCE, /page_path: pathname/);

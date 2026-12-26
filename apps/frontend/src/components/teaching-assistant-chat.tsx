@@ -2,15 +2,17 @@
 
 import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import { flushSync } from "react-dom";
 
-import { AssistantCitationList } from "@/components/citation-lists";
+import { AssistantCitationList, AssistantSourceList } from "@/components/citation-lists";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
 import { chatWithTeachingAssistant, fetchMe, fetchServiceHealth, fetchTutorThread, fetchTutorThreads, postAnalyticsEvent } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import { ASSISTANT_MODAL_QUERY, dockPageBesidePanel, inertBackground } from "@/lib/inert-background";
 import { scrollBehavior } from "@/lib/motion";
-import { AssistantChatMessage, AssistantChatResponse, EvidenceConflictPayload } from "@/lib/types";
+import { storedSources, type SourceView } from "@/lib/stored-sources";
+import { AssistantChatMessage, AssistantChatResponse, EvidenceConflictPayload, TutorThreadDetail } from "@/lib/types";
 
 import {
   beginSubmission, forgetSubmission, readSubmission, submissionExpired, submissionOwner,
@@ -23,6 +25,8 @@ type ChatBubble = {
   content: string;
   createdAt: string;
   citations?: AssistantChatResponse["citations"];
+  // A stored reply's sources with the API's numbers; a live reply has citations instead.
+  sources?: SourceView[];
   // Phase 3 (task 3.8): the evidence panel, only when the API sends one; stored history bubbles have none.
   evidence?: AssistantChatResponse["evidence"];
   // Phase 4 (V1.7, AC-4-6): a stored reply's conflict labels, which the thread read returns with it; the bubble shows
@@ -44,6 +48,36 @@ function buildWelcomeMessage(): ChatBubble {
       "Welcome to QC+AI Studio. Ask about quantum computing, course modules, or a specific concept and I will help from the course materials.",
     createdAt: new Date().toISOString(),
   };
+}
+
+function storedBubbles(thread: TutorThreadDetail): ChatBubble[] {
+  return thread.messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    createdAt: message.created_at,
+    sources: message.role === "assistant" ? storedSources(message) : [],
+    conflicts: message.conflicts ?? null,
+    aiGenerated: message.generated_by === "anthropic",
+  }));
+}
+
+// After a retry the stored conversation replaces the one on screen. A message that this page added itself has another
+// id there; its bubble is kept, so the log does not read an old message out again.
+function keepShownBubbles(shown: ChatBubble[], stored: ChatBubble[]): ChatBubble[] {
+  const storedIds = new Set(stored.map((bubble) => bubble.id));
+  const own = shown.filter((bubble) => !bubble.isError && !storedIds.has(bubble.id));
+  const shownIds = new Set(shown.map((bubble) => bubble.id));
+  return stored.map((bubble) => {
+    const index = shownIds.has(bubble.id) ? -1 : own.findIndex((item) => item.role === bubble.role && item.content === bubble.content);
+    return index < 0 ? bubble : own.splice(0, index + 1)[index];
+  });
+}
+
+// Resolves when the page as it is now has been drawn: the second callback runs after the first one's frame. Assistive
+// technology follows the drawn page, so two changes in one frame are one change to it. A hidden tab waits.
+function pageDrawn(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
 function toErrorMessage(error: unknown): string {
@@ -135,6 +169,8 @@ export function TeachingAssistantChat() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatBubble[]>(() => [buildWelcomeMessage()]);
   const [isSending, setIsSending] = useState(false);
+  // The log is read out only from the first question of this opening on, and never while old messages come in.
+  const [announces, setAnnounces] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingSubmission | null>(null);
@@ -190,6 +226,7 @@ export function TeachingAssistantChat() {
   useEffect(() => {
     const changed = () => {
       sessionEpoch.current++;
+      setAnnounces(false);
       setMessages([buildWelcomeMessage()]);
       setThreadId(null);
       setDraft("");
@@ -239,16 +276,9 @@ export function TeachingAssistantChat() {
         if (!active || epoch !== sessionEpoch.current || inFlight.current) return;
         setThreadId(detail.id);
         if (detail.messages.length) {
-          setMessages(
-            detail.messages.map((message) => ({
-              id: message.id,
-              role: message.role,
-              content: message.content,
-              createdAt: message.created_at,
-              conflicts: message.conflicts ?? null,
-              aiGenerated: message.generated_by === "anthropic",
-            })),
-          );
+          // A question that failed in the meantime has turned the announcements on.
+          flushSync(() => setAnnounces(false));
+          setMessages(storedBubbles(detail));
         }
       })
       .catch(() => null);
@@ -343,6 +373,7 @@ export function TeachingAssistantChat() {
     );
 
     setError(null);
+    setAnnounces(true);
     setIsSending(true);
     let operation: PendingSubmission | null = null;
     let retrying = false;
@@ -406,11 +437,23 @@ export function TeachingAssistantChat() {
       if (retrying && response.thread_id) {
         const thread = await fetchTutorThread(response.thread_id).catch(() => null);
         if (epoch !== sessionEpoch.current) return;
-        if (thread) {
-          setMessages(thread.messages.map((item) => ({
-            id: item.id, role: item.role, content: item.content, createdAt: item.created_at,
-            conflicts: item.conflicts ?? null, aiGenerated: item.generated_by === "anthropic",
-          })));
+        const stored = thread ? storedBubbles(thread) : [];
+        // The answer's place: right after its own question, else after a last message that is this question. An earlier
+        // equal question or answer alone is another turn: a long conversation comes back without its newest messages.
+        const asks = (item?: ChatBubble) => item?.role === "user" && item.content === message;
+        const matched = stored.findLastIndex((item, index) => item.role === "assistant" && item.content === response.answer && asks(stored[index - 1]));
+        const answerAt = matched >= 0 ? matched : asks(stored.at(-1)) ? stored.length : 0;
+        if (answerAt > 0) {
+          // First everything before the answer, silently; then the answer, read out. A conversation that does not hold
+          // the answer yet gets the live one.
+          const rest = stored.slice(answerAt);
+          const answer = rest[0]?.role === "assistant" ? rest : [assistantBubble, ...rest];
+          flushSync(() => setAnnounces(false));
+          flushSync(() => setMessages((current) => keepShownBubbles(current, stored.slice(0, answerAt))));
+          await pageDrawn();
+          if (epoch !== sessionEpoch.current) return;
+          flushSync(() => setAnnounces(true));
+          setMessages((current) => [...current, ...answer]);
         } else {
           setMessages((current) => [...current, assistantBubble]);
         }
@@ -461,6 +504,7 @@ export function TeachingAssistantChat() {
 
   function openAssistant() {
     setError(null);
+    setAnnounces(isSending);
     // Restore a pending question only after this opening has confirmed the current account.
     if (pending && pending.payload.message === draft.trim()) setDraft("");
     setIsOpen(true);
@@ -488,10 +532,7 @@ export function TeachingAssistantChat() {
               </div>
               <div className="assistant-panel-heading">
                 <strong id="assistant-panel-title">Quantum Teaching Assistant</strong>
-                <p className="assistant-status-line">
-                  <span className="assistant-status-dot" aria-hidden="true" />
-                  Online &amp; ready to help
-                </p>
+                <p className="assistant-status-line">Answers from the course material</p>
               </div>
             </div>
             <button
@@ -511,7 +552,7 @@ export function TeachingAssistantChat() {
             <div
               aria-busy={isSending}
               aria-label="Conversation"
-              aria-live="polite"
+              aria-live={announces ? "polite" : "off"}
               aria-relevant="additions text"
               className="assistant-transcript"
               ref={transcriptRef}
@@ -527,6 +568,7 @@ export function TeachingAssistantChat() {
                   <p>{message.content}</p>
                   {/* Plan C9 (F8): the sources as a named, ordered list; nothing when there are none. */}
                   <AssistantCitationList citations={message.citations} keyPrefix={message.id} />
+                  <AssistantSourceList keyPrefix={message.id} sources={message.sources ?? []} />
                   {message.evidence ? <EvidencePanel evidence={message.evidence} /> : <ConflictDisclosure conflicts={message.conflicts} />}
                   <time className="assistant-bubble-time" dateTime={message.createdAt}>
                     {formatTimestamp(message.createdAt)}

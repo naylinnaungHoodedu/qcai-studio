@@ -102,6 +102,43 @@ test("the log is focusable and named, stays busy while sending, and a status lin
   assert.match(CSS, /\.assistant-close-button \{\n {2}width: 44px;\n {2}height: 44px;/);
 });
 
+test("the send button keeps at least 44 by 44 pixels at every width, and the text field takes the rest", () => {
+  // The value a property has on an element with these classes, from the rules whose selector is one class: a later rule
+  // wins, and a rule in a media block counts where the block holds.
+  function classValue(css: string, classes: string[], property: string, width: number): string | undefined {
+    let value: string | undefined;
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const part of plain.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+\{[^{}]*\})/g)) {
+      const limit = part[1]?.match(/^\(max-width: (\d+)px\) $/);
+      if (part[1] && !(limit && width <= Number(limit[1]))) {
+        continue;
+      }
+      for (const block of cssBlocks(part[2] ?? part[3])) {
+        if (block.selector.split(",").some((item) => classes.includes(item.trim().replace(/^\./, "")))) {
+          value = block.body.match(new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`))?.[1] ?? value;
+        }
+      }
+    }
+    return value;
+  }
+  const button = CHAT.match(/className="([^"]*assistant-send-button[^"]*)"/);
+  assert.ok(button);
+  for (const width of [320, 390, 640, 641, 720, 980, 1280]) {
+    for (const property of ["width", "height"]) {
+      const value = classValue(CSS, button[1].split(" "), property, width) ?? "";
+      assert.match(value, /^\d+px$/, `${property} at ${width}`);
+      assert.ok(Number.parseInt(value) >= 44, `${property} is ${value} at ${width}`);
+    }
+  }
+  assert.match(CSS, /\.assistant-compose-input \{\n {2}display: grid;\n {2}grid-template-columns: minmax\(0, 1fr\) auto;/);
+  // Enlarged text must not make the content wider than the panel, which would cut the send and close buttons off.
+  assert.match(CSS, /\n\.assistant-panel \{[^}]*\n {2}display: grid;\n {2}grid-template-columns: minmax\(0, 1fr\);\n/);
+  assert.match(CSS, /\n\.assistant-panel-heading \{[^}]*\n {2}overflow-wrap: anywhere;\n\}/);
+  // The control: a full-width button on phones, as the shared rule makes the others, is found.
+  assert.equal(classValue(CSS, ["primary-button"], "width", 390), "100%");
+  assert.equal(classValue(CSS, ["primary-button"], "width", 641), undefined);
+});
+
 test("scrolling honours reduced motion: the helper, and every script scroll uses it", () => {
   const media = (matches: boolean) => (query: string) => {
     assert.equal(query, REDUCED_MOTION_QUERY);

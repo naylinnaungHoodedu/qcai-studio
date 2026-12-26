@@ -10,6 +10,8 @@ document whose item the manifest approves; under D-31 none is.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from copy import copy
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
@@ -51,6 +53,26 @@ class SpanResolver:
     def __init__(self, store: "CourseStore") -> None:
         self.store = store
         self._registry: CorpusRegistry | None = None
+        self._history: dict[str, list[CorpusSpan]] | None = None
+
+    def for_history(self, db: Session, entries: Iterable[object]) -> "SpanResolver":
+        """One request-local lookup, including negative results. Never cache session rows on the shared resolver."""
+        ids = set()
+        for raw in entries:
+            if isinstance(raw, dict):
+                for span_id in (raw.get("span_id"), raw.get("chunk_id")):
+                    if isinstance(span_id, str) and SPAN_ID_PATTERN.fullmatch(span_id):
+                        ids.add(span_id)
+        reader = copy(self)
+        reader._history = {}
+        if ids:
+            try:
+                rows = db.scalars(select(CorpusSpan).where(CorpusSpan.span_id.in_(ids)).order_by(CorpusSpan.id.asc()))
+                for row in rows:
+                    reader._history.setdefault(row.span_id, []).append(row)
+            except SQLAlchemyError:
+                reader._history.clear()
+        return reader
 
     @property
     def registry(self) -> CorpusRegistry:
@@ -71,10 +93,22 @@ class SpanResolver:
     def _rows(self, span_id: str, db: Session | None) -> list[CorpusSpan]:
         if db is None:
             return []
+        if self._history is not None:
+            return self._history.get(span_id, [])
         try:
             return list(db.scalars(select(CorpusSpan).where(CorpusSpan.span_id == span_id).order_by(CorpusSpan.id.asc())).all())
         except SQLAlchemyError:
             return []
+
+    def known_items(self, span_id: str, db: Session | None) -> set[str]:
+        """Internal denial check only. Include non-public identities and never return or log them to callers."""
+        if not isinstance(span_id, str) or not SPAN_ID_PATTERN.fullmatch(span_id):
+            return set()
+        items = {row.item_id for row in self._rows(span_id, db)}
+        current = self.store.span_registry.get(span_id)
+        if current is not None:
+            items.add(current.item_id)
+        return items
 
     def resolve_current(self, span_id: str) -> ResolvedSpan | None:
         return self.resolve(span_id, None)
