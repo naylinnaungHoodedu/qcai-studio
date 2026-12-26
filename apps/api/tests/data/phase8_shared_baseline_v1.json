@@ -10159,7 +10159,7 @@
       "test_only_keyed_submissions_retry_busy_authentication": "5366d0605c738e6d94a4bcf6a48fb852d019820388f2069cf853cb7db12eced0",
       "test_unrelated_database_failures_use_the_same_response_and_log": "9049d853c96daa7cb82588fe368dd8f418619f7148e0f942f6cd7a82c5ffda67",
       "test_missing_receipt_has_one_busy_warning_and_no_committed_row": "ef2a0eecfe8fbfd8e60d83fea8e1374eae84f321357910f1012cf623a39540e5",
-      "test_close_failure_preserves_retry_of_the_first_database_error": "bf9d2fdaecadcbcf83d87461a8c0adf5c68010b7ed2221a2a692f9277b8d0b1d",
+      "test_close_failure_preserves_retry_of_the_first_database_error": "4e5e7d64db1c7831c22c400d97a440364c07a0080d1b100cd0b14b3d57a9441b",
       "test_two_overlapping_reviews_from_one_reviewer_share_one_decision": "34424af41f62c5ddbba8324c7c3926129003f9996cd2d0c7984bfa5476c3a98b",
       "test_a_review_does_not_wait_for_a_stalled_writer": "65a051396075c3a692a0a3425386a118179682ea81f4a33a38565fe407d8d068",
       "test_a_review_reads_the_submission_again_and_joins_an_open_transaction": "f928a89a3073f3aff07f8474a2fcd969eac3ec0d2a69dbeeb1a29b9cbe2293f0"

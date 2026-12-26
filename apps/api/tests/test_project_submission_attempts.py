@@ -473,13 +473,15 @@ def test_close_failure_preserves_retry_of_the_first_database_error(studio, monke
 
     # Let the real request dependency handle cleanup. Only the first close fails.
     monkeypatch.delitem(app.dependency_overrides, get_db)
-    monkeypatch.setattr(database, "SessionLocal", lambda: BrokenSession(bind=studio[1]))
     # Avoid an earlier principal lookup on this deliberately broken session.
     from app.core.auth import AuthUser
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: AuthUser(
         user_id="writer", email=None, role="learner", provider="demo",
     ))
-    response = submit(str(uuid4()))
+    # Only for this request: the shared fixtures read the real factory when they clean up.
+    with monkeypatch.context() as patched:
+        patched.setattr(database, "SessionLocal", lambda: BrokenSession(bind=studio[1]))
+        response = submit(str(uuid4()))
     assert closed == [True]
     assert response.status_code == 503 and response.headers["retry-after"] == "1"
     assert_busy_warning(caplog, response, "55P03")
