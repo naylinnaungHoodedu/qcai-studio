@@ -11,6 +11,7 @@ import { courseFootprintNote } from "@/lib/course-media";
 import { CORE_CONCEPTS } from "@/lib/glossary";
 import { OVERVIEW_COURSE_REFERENCES } from "@/lib/course-references";
 import { buildPageMetadata } from "@/lib/metadata";
+import { SHELL_HOLD_MS, shownRead } from "@/lib/page-answer";
 import { FEATURE_AVAILABILITY } from "@/lib/public-status";
 import { COURSE_SCOPE_NOTE, GUEST_MODE_NOTES } from "@/lib/public-course";
 import { SITE_URL } from "@/lib/site";
@@ -25,7 +26,7 @@ export const metadata: Metadata = buildPageMetadata({
 // L81-2: the page component does not wait for the API, so a hard load paints the hero, its LCP element, from the shell.
 // Each part that shows the course overview is an async component inside its own Suspense boundary and streams in when
 // the API answers; the overview is read once per request. A part in the hero keeps its frame while it waits.
-const loadCourseOverview = cache(() => fetchCourseOverview().catch(() => null));
+const loadCourseOverview = cache(() => shownRead(fetchCourseOverview(), SHELL_HOLD_MS).catch(() => null));
 
 function StartCourseLink({ href }: { href: string }) {
   return (

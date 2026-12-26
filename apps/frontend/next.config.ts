@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
+import { PUBLIC_PAGE, WAITING_PAGE } from "./src/lib/page-cache";
+
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const PUBLIC_PAGE_CACHE_CONTROL = "public, max-age=0, s-maxage=300, stale-while-revalidate=86400";
 // Documents only. A browser obeys stale-while-revalidate for the router's own requests (header "RSC") too, and a page that
 // streams answers 200 even when its read fails. A second Retry was then answered with the stored failure, not the API's
 // new answer. Those requests keep Next.js's own no-store.
@@ -29,7 +30,9 @@ const nextConfig: NextConfig = {
         value: "max-age=31536000; includeSubDomains; preload",
       });
     }
-    const publicCacheHeaders = [{ key: "Cache-Control", value: PUBLIC_PAGE_CACHE_CONTROL }];
+    const publicCacheHeaders = [{ key: "Cache-Control", value: PUBLIC_PAGE }];
+    // For pages that show a read of the API: public only once src/lib/page-answer.ts knows that the reads succeeded.
+    const waitingCacheHeaders = [{ key: "Cache-Control", value: WAITING_PAGE }];
     return [
       {
         source: "/:path*",
@@ -38,12 +41,12 @@ const nextConfig: NextConfig = {
       {
         source: "/",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/about",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/attribution",
@@ -53,17 +56,17 @@ const nextConfig: NextConfig = {
       {
         source: "/modules",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/modules/:path*",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/lessons/:path*",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/simulations",
@@ -73,7 +76,7 @@ const nextConfig: NextConfig = {
       {
         source: "/syllabus",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/privacy",
@@ -93,7 +96,7 @@ const nextConfig: NextConfig = {
       {
         source: "/status",
         missing: DOCUMENT_REQUESTS_ONLY,
-        headers: publicCacheHeaders,
+        headers: waitingCacheHeaders,
       },
       {
         source: "/accessibility",

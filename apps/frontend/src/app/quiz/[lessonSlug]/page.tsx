@@ -5,6 +5,7 @@ import { QuizPanel } from "@/components/quiz-panel";
 import { fetchLesson } from "@/lib/api";
 import { readBySlug } from "@/lib/lesson-reads";
 import { buildPageMetadata } from "@/lib/metadata";
+import { pageOf } from "@/lib/page-answer";
 import { publicQuestions } from "@/lib/quiz-feedback";
 
 type QuizPageProps = {
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }: QuizPageProps): Promise<Metad
 
 export default async function QuizPage({ params }: QuizPageProps) {
   const { lessonSlug } = await params;
-  const lesson = await readBySlug(lessonSlug, fetchLesson);
+  const lesson = await pageOf(readBySlug(lessonSlug, fetchLesson));
   if (!lesson) {
     notFound();
   }

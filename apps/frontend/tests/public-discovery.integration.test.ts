@@ -192,7 +192,7 @@ test("public routes advertise revalidation-friendly cache headers", async () => 
   assert.equal(homeHeaders.headers[0]?.key, "Cache-Control");
   assert.equal(
     homeHeaders.headers[0]?.value,
-    "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+    "private, no-store", // It shows a read of the API: public once that succeeded (page-answer.integration.test.ts).
   );
   assert.ok(
     securityHeaders.headers.some(
@@ -210,7 +210,7 @@ test("public routes advertise revalidation-friendly cache headers", async () => 
   );
   assert.equal(
     statusHeaders.headers[0]?.value,
-    "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+    "private, no-store",
   );
   assert.equal(
     accessibilityHeaders.headers[0]?.value,
