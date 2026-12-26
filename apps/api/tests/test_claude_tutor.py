@@ -511,13 +511,27 @@ def test_a_call_blocked_before_the_stream_opens_is_abandoned_at_the_deadline(mon
     assert outcome is None and elapsed < 2.0
 
 
+def test_the_turn_waits_for_its_worker_for_exactly_the_time_left():
+    waited = []
+    claude_tutor._wait(SimpleNamespace(wait=waited.append), 2.0)
+    assert waited == [2.0]
+
+
 class _CleanupBarrier:
     """Keep cleanup unfinished until the test has observed the response. Timeouts only prevent hangs."""
 
-    def __init__(self):
+    def __init__(self, monkeypatch):
         self.entered = threading.Event()
         self.release = threading.Event()
         self.finished = threading.Event()
+        self.joined = []
+        join = threading.Thread.join
+
+        def recorded(thread, timeout=None):
+            self.joined.append(thread.name)
+            return join(thread, timeout)
+
+        monkeypatch.setattr(threading.Thread, "join", recorded)
 
     def block(self):
         self.entered.set()
@@ -527,6 +541,7 @@ class _CleanupBarrier:
     def check_response_returned_first(self):
         assert self.entered.wait(10.0)
         assert not self.finished.is_set()
+        assert not [name for name in self.joined if name.startswith("claude-tutor-")]
 
 
 def _blocking_client(monkeypatch, cleanup, released, waits):
@@ -563,7 +578,7 @@ def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(claude_tutor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 3.0)
-    cleanup, released, waits = _CleanupBarrier(), threading.Event(), []
+    cleanup, released, waits = _CleanupBarrier(monkeypatch), threading.Event(), []
     client = _blocking_client(monkeypatch, cleanup, released, waits)
     service = _service(client=client)
     search = service.retrieval_engine.search
@@ -2430,7 +2445,7 @@ def test_a_counter_fault_after_the_reservation_gives_the_money_back_and_sends_no
 
 def test_a_slow_stream_close_never_holds_the_turn_past_its_deadline(monkeypatch):
     """A deadline returns while a separate thread is still closing the abandoned stream."""
-    cleanup, released, waits = _CleanupBarrier(), threading.Event(), []
+    cleanup, released, waits = _CleanupBarrier(monkeypatch), threading.Event(), []
     client = _blocking_client(monkeypatch, cleanup, released, waits)
     try:
         outcome = call(client)
@@ -2579,7 +2594,7 @@ def test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_ba
 
 def test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup(monkeypatch):
     """The final message and settlement are observable before context exit can finish."""
-    cleanup = _CleanupBarrier()
+    cleanup = _CleanupBarrier(monkeypatch)
 
     class SlowExit(FakeStream):
         def __exit__(self, *_exc) -> bool:
@@ -2885,7 +2900,9 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
 def test_first_question_sends_identical_claude_arguments_for_three_learners():
     """F2-CLAUDE. D-27 permits an earlier question in the same thread to differ on a follow-up.
     These are first turns. Neither saved learner state nor client-supplied history is that earlier question.
+    A question in another thread of the same learner is not that earlier question and must not reach or shape the call.
     """
+    from app.db_models import TutorMessage, TutorThread
     from test_phase3_acceptance import seed_learner
 
     client = FakeAnthropicClient(*(final_message(answer_payload("S1")) for _ in range(3)))
@@ -2899,10 +2916,21 @@ def test_first_question_sends_identical_claude_arguments_for_three_learners():
 
     client.beta.messages.stream = capture
     tutor = TutorOrchestrator(_service(client=client), OPEN)
-    for index, mastery in enumerate((0.1, 0.5, 0.9), start=1):
+    learners = (
+        (0.1, "What is a barren plateau in variational circuits?"),
+        (0.5, "How does QAOA encode a MaxCut problem?"),
+        (0.9, "What does surface code distance mean?"),
+    )
+    for index, (mastery, other_question) in enumerate(learners, start=1):
         user = _user()
         marker = f"state-{uuid4().hex}"
         seed_learner(user.user_id, mastery, marker)
+        with SessionLocal() as db:
+            other = TutorThread(id=f"thread-{uuid4()}", user_id=user.user_id, title="Another conversation")
+            db.add(other)
+            db.flush()
+            db.add(TutorMessage(id=f"message-{uuid4()}", thread_id=other.id, role="user", content=other_question))
+            db.commit()
         request = AssistantChatRequest(
             message=QUESTION, lesson_slug="ai4qc-routing-and-optimization",
             page_path=f"/lessons/{marker}", history=[{"role": "user", "content": f"history {marker}"}],
@@ -2912,4 +2940,8 @@ def test_first_question_sends_identical_claude_arguments_for_three_learners():
             db.commit()
         assert response.provider == "anthropic" and response.citations
         assert len(sent) == index and QUESTION.encode() in sent[-1]
+        with SessionLocal() as db:
+            response = tutor.chat(db, user, AssistantChatRequest(message="Why?"))
+            db.commit()
+        assert response.provider == "none" and len(sent) == index
     assert sent[0] == sent[1] == sent[2]

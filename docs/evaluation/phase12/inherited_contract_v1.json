@@ -464,7 +464,8 @@
       "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
       "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea",
       "test_first_question_sends_identical_claude_arguments_for_three_learners": null,
-      "test_slow_retrieval_shortens_the_claude_wait": "0f7b36f5c2c84b508532618eaa1f2c7b390d0773e42a2418d4e85d3aebb35521"
+      "test_slow_retrieval_shortens_the_claude_wait": "0f7b36f5c2c84b508532618eaa1f2c7b390d0773e42a2418d4e85d3aebb35521",
+      "test_the_turn_waits_for_its_worker_for_exactly_the_time_left": null
     },
     "test_cloud_write_gate.py": {
       "PLAN_ONLY": "8b6e3bc00d64ad1d00c4f8ada45bcdc5453451b879f00689a6e51992324b317a"

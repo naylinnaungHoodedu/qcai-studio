@@ -538,6 +538,8 @@ def test_phase12_trace_rows_sort_in_code_point_order(monkeypatch):
 
 
 def test_phase12_inherited_test_edits_equal_both_trace_tables():
+    import os
+
     from scripts.refresh_test_baseline import module_path
 
     contract = json.loads(INHERITED.read_bytes())
@@ -561,7 +563,9 @@ def test_phase12_inherited_test_edits_equal_both_trace_tables():
         assert reconstructed == contract, "the contract differs from its reconstruction at the integration base"
     else:
         shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip()
-        assert shallow == b"true", "the integration base is unreadable in a full clone"
+        assert shallow == b"true" and os.environ.get("QCAI_REQUIRE_BASE_COMPARISON") != "1", (
+            "the integration base is unreadable in a full clone or where the comparison is required"
+        )
 
 
 @pytest.mark.parametrize("kind,message", [
@@ -635,7 +639,13 @@ def test_phase12_contract_names_the_integration_base(monkeypatch):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
-def test_phase12_unreadable_base_needs_a_shallow_clone(monkeypatch):
+@pytest.mark.parametrize("shallow", [b"false\n", b"true\n"])
+@pytest.mark.parametrize("required", [False, True])
+def test_phase12_unreadable_base_needs_a_shallow_clone(monkeypatch, shallow, required):
+    if required:
+        monkeypatch.setenv("QCAI_REQUIRE_BASE_COMPARISON", "1")
+    else:
+        monkeypatch.delenv("QCAI_REQUIRE_BASE_COMPARISON", raising=False)
     run, check_output = subprocess.run, subprocess.check_output
 
     def unreadable(args, *rest, **kwargs):
@@ -643,14 +653,17 @@ def test_phase12_unreadable_base_needs_a_shallow_clone(monkeypatch):
             return subprocess.CompletedProcess(args, 128, b"", b"")
         return run(args, *rest, **kwargs)
 
-    def full_clone(args, *rest, **kwargs):
+    def clone_depth(args, *rest, **kwargs):
         if args[:3] == ["git", "rev-parse", "--is-shallow-repository"]:
-            return b"false\n"
+            return shallow
         return check_output(args, *rest, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", unreadable)
-    monkeypatch.setattr(subprocess, "check_output", full_clone)
-    with pytest.raises(AssertionError, match="unreadable in a full clone"):
+    monkeypatch.setattr(subprocess, "check_output", clone_depth)
+    if shallow == b"true\n" and not required:
+        test_phase12_inherited_test_edits_equal_both_trace_tables()
+        return
+    with pytest.raises(AssertionError, match="unreadable in a full clone or where the comparison is required"):
         test_phase12_inherited_test_edits_equal_both_trace_tables()
 
 
