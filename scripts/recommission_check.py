@@ -29,6 +29,7 @@ from app.services.ranking.state import canonical
 from app.services.ranking.vocabulary import EVENT_KINDS
 from app.services.rollout import admission, decision, recommission_gate as gate, results
 from app.services.rollout.triggers import instant
+from app.services.tutor_identity import MEMBERS as TUTOR_MEMBERS, TutorIdentity
 
 
 _now = ladder._now
@@ -400,6 +401,25 @@ def _gaps(report):
         yield "models.recommission_pass_sha256"
 
 
+def _tutor_observations(incumbent, candidate):
+    """An advisory comparison only. Never copy readiness bodies into the strict report."""
+    old, new = TutorIdentity.from_ready(incumbent), TutorIdentity.from_ready(candidate)
+    if old is None or new is None:
+        for side, value in (("incumbent", old), ("candidate", new)):
+            if value is None:
+                yield f"warning: tutor identity: {side} not reported"
+        return
+    if old == new:
+        yield "warning: tutor identity unchanged"
+        return
+    for member in TUTOR_MEMBERS:
+        before, after = getattr(old, member), getattr(new, member)
+        if before != after:
+            if member != "configured_model":
+                before, after = before[:12], after[:12]
+            yield f"warning: tutor identity changed: {member}: {before} -> {after}"
+
+
 def _report(args, now):
     try:
         if not re.fullmatch("[0-9a-f]{40}", args.records_tree):
@@ -418,7 +438,9 @@ def _report(args, now):
     ci = results.read_main_ci(packet.get("main_ci", decision.MISSING), now=now, repository=args.repository,
                               commit=args.candidate_commit)
     answer = admission.Admission()
-    pair, _ = admission.measure_pair(packet, ctx, answer, files=files, package_for_major=load, ci=ci)
+    pair, incumbent_ready = admission.measure_pair(packet, ctx, answer, files=files, package_for_major=load, ci=ci)
+    observations = _tutor_observations(incumbent_ready if pair.incumbent else None,
+                                       ctx.ready if pair.candidate else None)
     problems = []
     report = _build_report(args, ctx, pair, files, golden, problems)
     if report:
@@ -430,7 +452,7 @@ def _report(args, now):
     elif pair.binding.required and pair.binding.required.shortfall:
         answer.refuse(gate.SHORT_SET)
     return int(bool(answer.problems or problems)), {
-        "recommission": report, "problems": answer.problems + problems, "warnings": [FIXTURES, *answer.warnings],
+        "recommission": report, "problems": answer.problems + problems, "warnings": [FIXTURES, *answer.warnings, *observations],
         "section_15": section_15(), "promotion_authorized": False}
 
 

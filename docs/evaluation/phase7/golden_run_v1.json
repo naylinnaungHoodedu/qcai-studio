@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-26T06:35:43+00:00",
- "commit": "4e991d26b8f53891f973de5e05416a94dc45e95b",
+ "created_at": "2026-12-26T07:04:04+00:00",
+ "commit": "75d0a7544f93c150974de4fd400b08fb1d400bfb",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -510,7 +510,7 @@
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
    "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
-   "apps/api/app/core/log_events.py": "bea3611400a8942ca0b56f5ebad6ff0678999a6f2ec27dbca3b3471066df27b0",
+   "apps/api/app/core/log_events.py": "2014a9e938a715dcae7596ad9f998719d71e56ce74c7cdc3965f60e5639262af",
    "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/media_store.py": "f85593ceeca675276ff0f9109dec45cec319ad674052581005618c829a4098e4",
@@ -530,7 +530,7 @@
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/budget.py": "b3d3c9b26d9fb1104462e166189e5474da55f247355cc63cee55b4a85a76cc9d",
-   "apps/api/app/gateway/claude_tutor.py": "4f3e1d4e0b8f7d78d5595038108c5e1e35d5e1413cc440c39d0d98e5e921c990",
+   "apps/api/app/gateway/claude_tutor.py": "90b70e6f9c227a8cb01fe6082e79739f35f8ad62391c83ecb775e05cb6db6888",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
    "apps/api/app/gateway/controls.py": "03a7ca121b2f4551d9940d2b9c22f7430e1d88213d984a774799a886c8fcba90",
    "apps/api/app/gateway/egress.py": "31aee5a07821fe6c53381e5b9d60be693cfa472adb07f56b0fa325e2398460a7",
@@ -544,8 +544,8 @@
    "apps/api/app/gateway/retired.py": "e5744df75d606a0d80cbf2ad51f13cbe9c6fd4684532df8ea917d83dc968b015",
    "apps/api/app/gateway/secrets.py": "9b56f045c7bcb19163ee82878e2948b3258a9607a766a1042fa19252564be82c",
    "apps/api/app/gateway/tools.py": "391ad72fcfe11684811684d7d0e19134bf6a9f8ffac41edfb0af164928a460a4",
-   "apps/api/app/gateway/tutor_warmup.py": "4042a7545c6675d53670110589fa61e042e807244daaba1bf1c9cf85eb461225",
-   "apps/api/app/main.py": "e06ad54d645646c9cfeb0d1ee1fd1515270b9d7be81a747b33ae7bf872ec4622",
+   "apps/api/app/gateway/tutor_warmup.py": "338913ab16c9ddd77cf0ec4f6432016dbb18c77f7b8c843e5d01ab22b635ce10",
+   "apps/api/app/main.py": "11da4f31ea0f60c113f11a37b167b5f4a09b80e8c32d18b73662d0044f11351c",
    "apps/api/app/schemas.py": "d6a5ab190ff03a6b42c68ea054d898067b0c6ef9fed6f80894f4aa396f319d4d",
    "apps/api/app/services/answer_history.py": "26c1d88655e8e8175ec724d30d7ea13e9884ae60734e88c5ce3c221d99983fab",
    "apps/api/app/services/arena_engine.py": "0ab99c76b237cafdce270a96470b9105fe8e4ce412a7ceb77dd7b169270e890c",
@@ -581,7 +581,7 @@
    "apps/api/app/services/learner_record_shadow.py": "9a265fbea512fe944db5010c705bf67da9f840d4cf2c79c62d66c87436b8aaea",
    "apps/api/app/services/learner_record_sync.py": "a0fc7a5953275c6bcc640fd74fea8755a1e07219bc30942e5d538be8213f411a",
    "apps/api/app/services/learning_intelligence.py": "26dd3b643666bc48fbaeb256adb8005a43704e40f923862ace4f479fd9a0aeda",
-   "apps/api/app/services/ledger.py": "b6ddb62163f77dedec2f9027375dc1e5ebfc6ad232b850270cd53b1d1d78193c",
+   "apps/api/app/services/ledger.py": "f02dc864532c61cd363d1876be36ba11e1405d82306861371c5e600221ff052e",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/local_accounts.py": "b0e13881124c700f12e32fcb6492c88beb3db8e3398ebda313a498e08209fc66",
    "apps/api/app/services/microlearning.py": "dfba8b3096c6034bf234c79ef8c51315d484f4a887349ba2825c8fc8e635e1f9",
@@ -651,6 +651,7 @@
    "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
    "apps/api/app/services/turn_idempotency.py": "8c5111dd231cf47ad47c725546fcfff034a84878b5fb8bc33a4b0290334b4264",
    "apps/api/app/services/tutor_followups.py": "d52efc233902963aecfd59ddf4c5096b43c1abde7c44884c7bd29883bd2e5b93",
+   "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
    "apps/api/app/services/tutor_orchestrator.py": "e8321cf9ed994be9a8d21324f94dc9c5bca9a1934c69e28359771efa8310616f",
    "apps/api/app/services/tutor_passages.py": "8f157a2111ed40bcd240a6f8ce74657043a23f055487ac6ea01c88747efbf1de",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
@@ -731,6 +732,6 @@
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "cdf61120273a9e32f6c751bf1217573e3931688ca412114f19a209105396171e"
+  "sha256": "f8fbbe21b0176d46083f256dac3a7ff779784b09196e2a54961bfb414f289eec"
  }
 }

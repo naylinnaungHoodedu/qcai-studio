@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-26T06:36:18+00:00",
- "commit": "4e991d26b8f53891f973de5e05416a94dc45e95b",
+ "created_at": "2026-12-26T07:04:31+00:00",
+ "commit": "75d0a7544f93c150974de4fd400b08fb1d400bfb",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -202,7 +202,7 @@
    "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/ledger.py": "b6ddb62163f77dedec2f9027375dc1e5ebfc6ad232b850270cd53b1d1d78193c",
+   "apps/api/app/services/ledger.py": "f02dc864532c61cd363d1876be36ba11e1405d82306861371c5e600221ff052e",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
@@ -226,6 +226,7 @@
    "apps/api/app/services/transcript_contract.py": "f6e9ef793c9b878d7a6d121c53310f199c4912481a6754fae0ecf40d2b953f28",
    "apps/api/app/services/transcripts.py": "70e4f4ff833386a9aa13746147ddeeffc65a862e19ec39aa2afc9aaad922022f",
    "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
+   "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
@@ -264,6 +265,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "cd9cff852b4c877348263dbc4e6f7d3b096a665a9e60bd906d911e8985e3ead1"
+  "sha256": "0b7594c42dd6792c5c185247d0385b5b249150e71f0512e8eb347fbb5c613dc3"
  }
 }

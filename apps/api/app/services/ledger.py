@@ -60,6 +60,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as Futur
 import contextvars
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import hashlib
 import json
 import logging
 import math
@@ -84,6 +85,7 @@ from app.core.db import CONNECT_TIMEOUT_S, DEAD_PEER_BOUND_S, SessionLocal
 from app.core.structured_logging import FIELDS
 from app.db_models import ResponseLedgerHead, ResponseLedgerRecord, TutorTurn
 from app.services.contained_answers import ABSTENTION, EXTRACTIVE_MODE, MAX_QUOTED_SPANS, QUOTATION_LEAD
+from app.services.tutor_identity import MODELS as _CLAUDE_MODELS, TutorIdentity
 from app.services.tutor_pipeline.bind import claim_id_for
 from app.services.tutor_pipeline.contracts import (
     ENTRY_SCHEMAS,
@@ -652,15 +654,64 @@ REGISTERED_READING_PROMPT_SHA256 = "a5290e9ea58b534b942493f2b62ad6df68da29b9aac8
 INITIAL_TUTOR_PROMPT_SHA256 = "8931ec8bdea8c1c2aca116077dd6cf0f94653bcaa603d2287b6f97b0d2fe5604"  # 8b3331ec
 LESSON_TUTOR_PROMPT_SHA256 = "5f3899a7e79f33bc6c00d4934d900e880d62e3b492758713dbc0c6057e77553b"  # 5e07010a
 _CLAUDE_GENERATOR = "claude-grounded-v1"
-_CLAUDE_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8")
+# Roles are explicit. Ledger verification accepts every released prompt for this package, including
+# the original v9 writer. Readiness can describe only a package with both current roles and a schema.
+_REGISTERED_SCHEMA_SHA256 = "7154674b86f814c9f26d385551c81f3ffafe453e8a956c086d09f25ad7493f09"
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TutorPins:
+    lesson_prompt_sha256: str
+    reading_prompt_sha256: str | None = None
+    output_schema_sha256: str | None = None
+    initial_prompt_sha256: str | None = None
+
+    def allowed_prompts(self) -> tuple[str, ...]:
+        return tuple(value for value in (self.initial_prompt_sha256, self.lesson_prompt_sha256,
+                                         self.reading_prompt_sha256) if value is not None)
+
+
+_READING_PINS = _TutorPins(lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256,
+                           reading_prompt_sha256=REGISTERED_READING_PROMPT_SHA256,
+                           output_schema_sha256=_REGISTERED_SCHEMA_SHA256)
 _CLAUDE_PROMPTS = {
     # v9: initial tutor, then lesson selection. v10: lesson only, including its reader-first release.
-    "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467": (INITIAL_TUTOR_PROMPT_SHA256, LESSON_TUTOR_PROMPT_SHA256),
-    "067aea091c7b9923dc93c14c259efada27433a7160be0ce0c8c3311385e9a81e": (LESSON_TUTOR_PROMPT_SHA256,),
+    "153ae1ab6f2df72de321993f5eb227e57f751edf8f81173c46124d3a6459f467": _TutorPins(
+        initial_prompt_sha256=INITIAL_TUTOR_PROMPT_SHA256, lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256),
+    "067aea091c7b9923dc93c14c259efada27433a7160be0ce0c8c3311385e9a81e": _TutorPins(
+        lesson_prompt_sha256=LESSON_TUTOR_PROMPT_SHA256),
     # Readings first written at 2a82afc8 (v11), retained by the v12 writer.
-    "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b": (LESSON_TUTOR_PROMPT_SHA256, REGISTERED_READING_PROMPT_SHA256),
-    "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6": (LESSON_TUTOR_PROMPT_SHA256, REGISTERED_READING_PROMPT_SHA256),
+    "c1c55f55b10a6963464bd608ef14541f3e8a11e55ef37c00950f85023033252b": _READING_PINS,
+    "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6": _READING_PINS,
 }
+
+
+def registered_tutor_identity(package_sha: str, model: str) -> tuple[TutorIdentity | None, list[str]]:
+    """Check the loaded writer against the audit registry, without letting it register its own pins."""
+    from app.gateway import claude_tutor
+
+    def digest(value: object) -> str:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    pins = _CLAUDE_PROMPTS.get(package_sha)
+    missing = [] if model in _CLAUDE_MODELS else ["configured_model"]
+    if pins is None:
+        return None, [*missing, "lesson_prompt_sha256", "reading_prompt_sha256", "output_schema_sha256"]
+    schema = claude_tutor.OUTPUT_SCHEMA
+    if digest(schema) != pins.output_schema_sha256:
+        missing.append("output_schema_sha256")
+    for name, system, writer_hash in (
+        ("lesson_prompt_sha256", claude_tutor.STABLE_SYSTEM_PROMPT, claude_tutor.PROMPT_SHA256),
+        ("reading_prompt_sha256", claude_tutor.READING_SYSTEM_PROMPT, claude_tutor.READING_PROMPT_SHA256),
+    ):
+        if not (getattr(pins, name) == writer_hash == digest({"system": system, "schema": schema})):
+            missing.append(name)
+    if missing:
+        return None, missing
+    return TutorIdentity(configured_model=model, lesson_prompt_sha256=pins.lesson_prompt_sha256,
+                         reading_prompt_sha256=pins.reading_prompt_sha256,
+                         output_schema_sha256=pins.output_schema_sha256), []
 
 
 def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineParams, v1: Any, phase5: Any,
@@ -679,7 +730,8 @@ def _provenance_problems(seq: int, entry: dict[str, Any], params: TutorPipelineP
     problems = []
     if pipeline == params.legacy_pipeline_version and versions.get("generator_id") == _CLAUDE_GENERATOR:
         digest = versions.get("config_package_sha256")
-        allowed = _CLAUDE_PROMPTS.get(digest, ()) if isinstance(digest, str) else ()
+        pins = _CLAUDE_PROMPTS.get(digest) if isinstance(digest, str) else None
+        allowed = pins.allowed_prompts() if pins is not None else ()
         if provenance.get("evidential_prompt_hash") not in allowed:
             problems.append(f"seq {seq} provenance.evidential_prompt_hash is not the package pin")
         if provenance.get("generator_model_id") not in _CLAUDE_MODELS:
