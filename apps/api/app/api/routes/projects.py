@@ -1,11 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.auth import AuthUser, get_current_user
 from app.core.db import get_db
+from app.core.exception_text import sqlstate
 from app.schemas import PeerReviewCreate, PeerReviewRead, ProjectBrief, ProjectSubmissionCreate, ProjectSubmissionRead, ReviewQueueItem
+from app.services.project_submission_attempts import submit_once
 from app.services.project_studio import (
     create_project_submission,
     list_project_catalog,
@@ -49,17 +52,12 @@ def create_submission(
     payload: ProjectSubmissionCreate,
     db: Session = Depends(get_db),
     user: AuthUser = Depends(get_current_user),
+    idempotency_key: Annotated[list[str] | None, Header(alias="Idempotency-Key")] = None,
 ):
     try:
-        return create_project_submission(
-            db,
-            user.user_id,
-            payload.project_slug,
-            payload.title,
-            payload.solution_summary,
-            payload.implementation_notes,
-            payload.confidence_level,
-        )
+        if idempotency_key is not None:
+            return submit_once(db, user.user_id, idempotency_key, payload)
+        return create_project_submission(db, user.user_id, payload)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -82,6 +80,11 @@ def create_peer_review(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DBAPIError as exc:
+        # The lock timeout ended the transaction, so no review was saved.
+        if sqlstate(exc) != "55P03":
+            raise
+        raise HTTPException(503, "This submission is busy. Try again.", headers={"Retry-After": "1"}) from exc
 
 
 @router.delete("/submissions/{submission_id}", response_model=ProjectSubmissionRead)

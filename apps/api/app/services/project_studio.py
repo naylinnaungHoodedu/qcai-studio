@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db_models import PeerReview, ProjectSubmission
@@ -6,6 +6,7 @@ from app.schemas import (
     PeerReviewRead,
     ProjectBrief,
     ProjectRubricCriterion,
+    ProjectSubmissionCreate,
     ProjectSubmissionRead,
     ReviewQueueItem,
 )
@@ -147,41 +148,38 @@ def list_project_catalog(db: Session) -> list[ProjectBrief]:
     return [_project_brief(project, submissions, reviews) for project in PROJECT_CATALOG]
 
 
-def create_project_submission(
-    db: Session,
-    user_id: str,
-    project_slug: str,
-    title: str,
-    solution_summary: str,
-    implementation_notes: str,
-    confidence_level: int,
-) -> ProjectSubmissionRead:
-    project = _PROJECT_INDEX.get(project_slug)
-    if not project:
+def project_submission_values(user_id: str, payload: ProjectSubmissionCreate) -> dict:
+    if payload.project_slug not in _PROJECT_INDEX:
         raise ValueError("Project not found.")
-    clean_title = sanitize_user_text(title, preserve_newlines=False)
-    clean_summary = sanitize_user_text(solution_summary)
-    clean_notes = sanitize_user_text(implementation_notes)
-    ai_summary, ai_recommendations = _build_feedback(project_slug, clean_summary, clean_notes)
-    submission = ProjectSubmission(
-        user_id=user_id,
-        project_slug=project_slug,
-        title=clean_title,
-        solution_summary=clean_summary,
-        implementation_notes=clean_notes,
-        confidence_level=confidence_level,
-        status="submitted",
-        is_deleted=False,
-        ai_feedback_summary=ai_summary,
-        ai_recommendations=ai_recommendations,
-    )
+    clean_title = sanitize_user_text(payload.title, preserve_newlines=False)
+    clean_summary = sanitize_user_text(payload.solution_summary)
+    clean_notes = sanitize_user_text(payload.implementation_notes)
+    ai_summary, ai_recommendations = _build_feedback(payload.project_slug, clean_summary, clean_notes)
+    return {
+        "user_id": user_id,
+        "project_slug": payload.project_slug,
+        "title": clean_title,
+        "solution_summary": clean_summary,
+        "implementation_notes": clean_notes,
+        "confidence_level": payload.confidence_level,
+        "status": "submitted",
+        "is_deleted": False,
+        "ai_feedback_summary": ai_summary,
+        "ai_recommendations": ai_recommendations,
+    }
+
+
+def create_project_submission(
+    db: Session, user_id: str, payload: ProjectSubmissionCreate,
+) -> ProjectSubmissionRead:
+    submission = ProjectSubmission(**project_submission_values(user_id, payload))
     db.add(submission)
     db.commit()
     db.refresh(submission)
-    return _submission_read(db, submission)
+    return project_submission_read(db, submission)
 
 
-def _submission_read(db: Session, submission: ProjectSubmission) -> ProjectSubmissionRead:
+def project_submission_read(db: Session, submission: ProjectSubmission) -> ProjectSubmissionRead:
     project = _PROJECT_INDEX.get(submission.project_slug)
     reviews = db.scalars(
         select(PeerReview).where(PeerReview.submission_id == submission.id).order_by(PeerReview.created_at.desc())
@@ -210,7 +208,7 @@ def list_user_submissions(db: Session, user_id: str, limit: int = 12, offset: in
         .where(ProjectSubmission.user_id == user_id)
         .order_by(ProjectSubmission.created_at.desc(), ProjectSubmission.id.desc())
     ).all()[offset : offset + limit]
-    return [_submission_read(db, submission) for submission in submissions]
+    return [project_submission_read(db, submission) for submission in submissions]
 
 
 def list_review_queue(db: Session, user_id: str, limit: int = 8, offset: int = 0) -> list[ReviewQueueItem]:
@@ -258,7 +256,22 @@ def submit_peer_review(
     rubric_scores: dict[str, int],
     feedback: str,
 ) -> PeerReviewRead:
-    submission = db.scalars(select(ProjectSubmission).where(ProjectSubmission.id == submission_id)).first()
+    # Serialize the duplicate check with its insert, even for the first review
+    # (there is no review row to lock yet). SQLite ignores FOR UPDATE and its
+    # legacy driver otherwise waits until the INSERT to start a transaction.
+    if db.get_bind().dialect.name == "sqlite":
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        # A stalled writer must not hold this request and its connection. The route answers with a 503.
+        db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    submission = db.scalar(
+        select(ProjectSubmission)
+        .where(ProjectSubmission.id == submission_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if not submission or submission.is_deleted:
         # One answer for missing and retracted, so sequential ids do not reveal which were retracted.
         raise LookupError("Submission not found.")
@@ -304,9 +317,9 @@ def retract_project_submission(db: Session, user_id: str, submission_id: int) ->
     if not submission:
         raise ValueError("Submission not found.")
     if submission.is_deleted:
-        return _submission_read(db, submission)
+        return project_submission_read(db, submission)
     submission.is_deleted = True
     submission.status = "retracted"
     db.commit()
     db.refresh(submission)
-    return _submission_read(db, submission)
+    return project_submission_read(db, submission)

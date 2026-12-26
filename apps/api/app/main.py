@@ -21,13 +21,14 @@ from fastapi.responses import JSONResponse, Response
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, DBAPIError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, OperationalError, TimeoutError as PoolTimeout
 
 from app.api.routes import admin, analytics, arena, assets, assistant, auth, builder, content, insights, learner_record, ledger, projects, qa, search, spans, support, tutor, v3
 from app.core.config_package import ConfigPackageError, get_config_package
 from app.core.corpus_governance import CorpusGovernanceError, DriftReport, current_withdrawals, get_corpus_registry, p1_floor_recall_stop
 from app.core.config import get_settings
-from app.core.db import Base, SessionLocal, engine
+from app.core.db import Base, ConnectTimeout, SessionLocal, engine
+from app.core.exception_text import sqlstate as _sqlstate
 from app.gateway import claude_tutor, tutor_warmup
 from app.gateway.retired import retired_secret_values, retired_settings_present
 from app.gateway.secrets import provider_secret_values
@@ -37,6 +38,7 @@ from app.core.request_protection import protect_guest_mutation_request
 from app.core.schema_upgrades import run_schema_upgrades
 from app.core.structured_logging import FIELDS, configure_logging, set_log_versions, startup_versions
 from app.services import provider_attempts
+from app.services.project_submission_attempts import ReceiptUnavailable, submission_busy
 from app.services.retention import run_retention_cleanup
 from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
@@ -677,28 +679,33 @@ async def unhandled_exception_handler(request, exc):
     )
 
 
-def _sqlstate(exc: DBAPIError) -> str | None:
-    """The PostgreSQL SQLSTATE of a driver error: psycopg's `sqlstate`/`pgcode`, or pg8000's field "C"."""
-    original = exc.orig
-    for attribute in ("sqlstate", "pgcode"):
-        code = getattr(original, attribute, None)
-        if isinstance(code, str):
-            return code
-    arguments = getattr(original, "args", ())
-    if arguments and isinstance(arguments[0], dict):
-        code = arguments[0].get("C")
-        return code if isinstance(code, str) else None
-    return None
-
-
+@app.exception_handler(ReceiptUnavailable)
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(ConnectTimeout)
 @app.exception_handler(DBAPIError)
-async def database_error_handler(request: Request, exc: DBAPIError):
+async def database_error_handler(request: Request, exc: DBAPIError | PoolTimeout | ConnectTimeout | ReceiptUnavailable):
+    code = _sqlstate(exc)
+    if request.scope.get("endpoint") is projects.create_submission and "idempotency-key" in request.headers:
+        if submission_busy(exc, code):
+            cause = exc.orig if isinstance(exc, DBAPIError) and isinstance(exc.orig, ConnectTimeout) else exc
+            LOGGER.warning(
+                "Temporary database failure on a project submission",
+                extra={FIELDS: {"event": "db.submission_busy", "route": route_template(request, ROUTE_INDEX),
+                                "request_id": _request_id(request), "cause": code or type(cause).__name__}},
+            )
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Retry this submission with the same key."},
+                headers={**_response_headers_for_request(request), "Retry-After": "1"},
+            )
+    if not isinstance(exc, DBAPIError):
+        return await unhandled_exception_handler(request, exc)
+
     # SQLSTATE class 22, "data exception": a client value the database cannot store or compare (a NUL character,
     # a string longer than its column, NaN in a json column, an integer out of range). SQLite accepts these, so
     # they surfaced only in production as HTTP 500 (Release R1.1). Refuse them; anything else stays a server error.
     # psycopg refuses some values (a NUL byte) before sending them, as a DBAPI DataError with no SQLSTATE; pg8000
     # sends them and reports the server's class-22 error.
-    code = _sqlstate(exc)
     if isinstance(exc, DataError) or (code is not None and code.startswith("22")):
         LOGGER.warning(
             "Refused a value the database cannot store",

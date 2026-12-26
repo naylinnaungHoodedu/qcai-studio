@@ -331,7 +331,7 @@ def test_phase8_docs_spec_headings_shapes_and_plan_quotes():
     create_all = next(line for line in stamps.splitlines() if "the tables came from `create_all`" in line)
     older_revisions = {revision for revision, head in revision_lines if not head}
     assert {revision for revision, head in revision_lines if head} == {SCHEMA_REVISION}
-    assert set(re.findall(r"`alembic stamp (20\d{6}_phase\w+)`", create_all)) == older_revisions | {"20261119_phase2_corpus_spans"}
+    assert set(re.findall(r"`alembic stamp (20\d{6}_[a-z0-9_]+)`", create_all)) == older_revisions | {"20261119_phase2_corpus_spans"}
     assert "`alembic stamp head`" in create_all and "Phase 8 image" in create_all and "Phase 8 tables" in create_all
     release_checks = rollout.split("**Before the release.**", 1)[1].split("**After the deploy.**", 1)[0]
     runs, _ = _api_ci_runs()

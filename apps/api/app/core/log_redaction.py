@@ -380,9 +380,9 @@ def _set_message(record: logging.LogRecord, message: Any, args: Any, left_out: l
 
 @contextmanager
 def refusal_printed(*kinds: type[Exception]) -> Iterator[None]:
-    """Around a start-up check that reads no table: a refusal of one of these classes prints its reason on stderr, masked
-    and on one line, and goes on unchanged, so its traceback follows without the text. Only for checks of the
-    configuration, the package, the manifest and the course files, whose texts our own code writes (P2-12-D-52)."""
+    """Print one masked line for a trusted refusal and propagate the original exception without its text in the trace.
+    Only configuration, package, manifest, course files and fixed receipt schema reasons may opt in.
+    No learner values, SQL parameters or database exception text (P2-12-D-52)."""
     try:
         yield
     except kinds as refusal:

@@ -27,6 +27,7 @@ CONSENT_CLASSES = ("adaptation", "analytics", "research")
 _PRIVATE_COLUMNS = frozenset(USER_KEY_COLUMNS) | {
     "password_hash", "session_token_hash", "principal_digest", "key_sha256",
     "claim_token", "payload_hash", "request_sha256",
+    "request_key_sha256", "request_body_sha256",
 }
 _CREDENTIAL_TABLES = {"user_sessions", "guest_revocations", "guest_legacy_upgrades", "learner_subjects"}
 

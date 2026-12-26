@@ -1919,9 +1919,9 @@ def test_plan_e_the_phase_7_downgrade_refuses_while_ehmf_stops_holds_rows_and_th
     from app.core.schema_upgrades import run_schema_upgrades
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_TABLES, PHASE9_REVISION, PHASE11_TABLES, SLICE_A_REVISION, SLICE_A_TABLES
+    from test_response_ledger_migrations import PHASE8_TABLES, PHASE9_REVISION, PHASE11_TABLES, PROJECT_SUBMISSION_REVISION, SLICE_A_TABLES
 
-    assert SCHEMA_REVISION == SLICE_A_REVISION
+    assert SCHEMA_REVISION == PROJECT_SUBMISSION_REVISION
     phase9 = {"ranking_events", "ranking_scans", "ranking_states", "ranking_incumbents"}
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
     engine = create_engine(fresh_database_url, connect_args=connect_args)
@@ -1942,7 +1942,7 @@ def test_plan_e_the_phase_7_downgrade_refuses_while_ehmf_stops_holds_rows_and_th
                     connection.execute(text(statement))
         engine.dispose()
         assert _alembic(fresh_database_url, "stamp", SCHEMA_REVISION).returncode == 0
-        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)  # Slice A, then the Phase 11 and Phase 8 steps
+        trimmed = _alembic(fresh_database_url, "downgrade", PHASE9_REVISION)  # project receipts, Slice A, then the Phase 11 and Phase 8 steps
         assert trimmed.returncode == 0, trimmed.stderr[-2000:]
         assert not (PHASE8_TABLES | PHASE11_TABLES | SLICE_A_TABLES) & set(sa_inspect(engine).get_table_names())
         engine.dispose()

@@ -1,8 +1,8 @@
 {
  "report": "qcai-three-plan-replay",
  "format_version": 1,
- "created_at": "2026-12-26T10:28:50+00:00",
- "commit": "27dc4ea81f4aa7663980b566b3b2da536a8f0b7c",
+ "created_at": "2026-12-26T18:46:20+00:00",
+ "commit": "51dff34e6c71c0478db54e81cb23eed8e9480efc",
  "evidence_class": "engineering replay on public-corpus fixtures; NOT E3 or LQ-1 evidence (plan Phase 3 H)",
  "public_corpus_only": true,
  "excluded_sources": [
@@ -174,15 +174,15 @@
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
    "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
-   "apps/api/app/core/exception_text.py": "8b03d14180ff74a6539b55adf1a98cdbc688e1521e29a8ae7aa97af0fdab3eff",
-   "apps/api/app/core/log_redaction.py": "0ff357df52a506bf0bfa73f897d2dc15f7f771869efef6f9dc5f178e8b790e1c",
+   "apps/api/app/core/exception_text.py": "7debffda2d18e374155b4bf522a2a12ebacce41c70ce0aa0b1de9cf208e87125",
+   "apps/api/app/core/log_redaction.py": "6c864f44a125eb8f679665615b799cbcb515c3d99450b71961e54e06103236c7",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
    "apps/api/app/core/phase12_settings.py": "9230287fcd5565c7856ccfe5ecb73ff45a4fe5f775f1a023a26286ff09f412ad",
    "apps/api/app/core/phase8_settings.py": "1573be43e1a809a7d63c9b875a51a4aa151f683de53772bae248e081e6e5048b",
    "apps/api/app/core/source_assets.py": "aa8a8012d18671ab1f1f115addc0edbd0af44413d2d8a771f0d7be1ca463c0fe",
    "apps/api/app/core/structured_logging.py": "8828563eb5723da93c5ce795e935403efa2b9c5fc087506fd388bae9d6c920bf",
    "apps/api/app/core/withdrawals.py": "db4133d3dd13e8b536ba3ff1fdffae4394fcb3346c4d9409cb333084232f1055",
-   "apps/api/app/db_models.py": "b6c53cdf6a34502de02b0071b88c885fe98a61a88261ddca054b8016e1b179f3",
+   "apps/api/app/db_models.py": "f9b0412b3e04a720a0f1703544f612a3087fb6415c11512456d91e965a6ec4c1",
    "apps/api/app/gateway/__init__.py": "f30aa888d009d0bfc94f7be7dcd0a67f371e323e2f2a33ade73b0a06e1b568f2",
    "apps/api/app/gateway/adapters.py": "6c9c0d934ce67e7797aa3f131c22a5f2c130e5f893a738b770aa702f1d9af99d",
    "apps/api/app/gateway/contracts.py": "aee71e23ee633a5d7f5b33c826f71528b21a38e843e2682843b4b739e78bdd61",
@@ -202,7 +202,7 @@
    "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/ledger.py": "f02dc864532c61cd363d1876be36ba11e1405d82306861371c5e600221ff052e",
+   "apps/api/app/services/ledger.py": "c13e2697ac0783c6020e53a203c1a35e9818cc8f68f2882b128470765d724460",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
    "apps/api/app/services/quiz_keys.py": "c839f3da7fce2abada021d5a454cada57ed209474db93abf479fc6a6ad538131",
@@ -265,6 +265,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/replay_tutor_plans.py": "287a264cea97c41d4e59c958c817c00d6a84e5b8f4d47dd76a867584cc11191a"
   },
-  "sha256": "4405c759914c67357d2e2c90c092f9b7215b9f8b8c0132f96b94f07bfbc60edb"
+  "sha256": "d840de6ee5ed74675b8fd1039cc8b58ecafd1c4c5fa62ba134c6e754ca3870a3"
  }
 }

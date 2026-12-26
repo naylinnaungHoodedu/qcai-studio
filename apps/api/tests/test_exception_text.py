@@ -2641,7 +2641,7 @@ def test_every_entry_point_installs_the_hooks_before_its_other_imports():
 
 
 def test_only_the_checks_of_the_configuration_print_a_reason():
-    """The places that may, and the classes each names. None of these checks reads a table."""
+    """The exact checks that may print fixed reasons. The receipt check inspects schema, never learner data."""
     found = []
     for path in sorted(APP_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -2653,6 +2653,7 @@ def test_only_the_checks_of_the_configuration_print_a_reason():
         ("config.py", "refusal_printed(ValidationError)", ["return Settings()"]),
         ("db.py", "refusal_printed(SettingRefused)",
          ["raise SettingRefused('DATABASE_URL must include a database name and username when CLOUD_SQL_CONNECTION_NAME is set.')"]),
+        ("schema_upgrades.py", "refusal_printed(receipts.ProjectSubmissionSchemaError)", ["_expand_project_submissions(engine)"]),
         ("main.py", "refusal_printed(ConfigPackageError, CorpusGovernanceError)", ["_check_corpus_before_any_table()"]),
         ("main.py", "refusal_printed(RuntimeError)", ["require_guest_token_secret(settings)"]),
         ("main.py", "refusal_printed(CorpusGovernanceError, SpanBuildError)", ["store = get_course_store()"]),

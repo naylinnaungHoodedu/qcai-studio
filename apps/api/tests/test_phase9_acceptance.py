@@ -2010,7 +2010,8 @@ def test_plan_e_the_phase_9_revision_is_additive_reversible_and_keeps_its_rows()
     config.set_main_option("script_location", str(API_ROOT / "alembic"))
     script = ScriptDirectory.from_config(config)
     assert script.get_heads() == [SCHEMA_REVISION]
-    assert script.get_revision(SCHEMA_REVISION).down_revision == "20261128_phase11_operations"
+    assert script.get_revision(SCHEMA_REVISION).down_revision == "20261204_d21_outbox_slice_a"
+    assert script.get_revision("20261204_d21_outbox_slice_a").down_revision == "20261128_phase11_operations"
     revision = script.get_revision("20261123_phase9_ranking")
     # The Phase 11 revision follows the Phase 8 one, which follows this one.
     assert script.get_revision("20261128_phase11_operations").down_revision == "20261123_phase8_learner"

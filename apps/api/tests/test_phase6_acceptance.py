@@ -746,11 +746,12 @@ def test_plan_g_the_phase_6_revision_is_additive_reversible_and_keeps_its_rows(f
     from app.core.db import Base
     from app.services.ledger import SCHEMA_REVISION
 
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_TABLES
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE8_TABLES, PHASE9_REVISION, PHASE9_TABLES, PHASE11_REVISION, PHASE11_TABLES, SLICE_A_REVISION, SLICE_A_TABLES
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     assert script.get_heads() == [SCHEMA_REVISION]
-    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE11_REVISION
+    assert script.get_revision(SCHEMA_REVISION).down_revision == SLICE_A_REVISION
+    assert script.get_revision(SLICE_A_REVISION).down_revision == PHASE11_REVISION
     assert script.get_revision(PHASE11_REVISION).down_revision == PHASE8_REVISION
     assert script.get_revision(PHASE8_REVISION).down_revision == PHASE9_REVISION
     connect_args = {"check_same_thread": False} if fresh_database_url.startswith("sqlite") else {}
@@ -1338,9 +1339,11 @@ def test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_h
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
     step = runbook.split("3. **Check the stamp:** `alembic current`.", 1)[1].split("\n4. ", 1)[0]
     # Slice A must retire its financial fences before an operator can start the Phase 11 downgrade sequence.
-    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261204_d21_outbox_slice_a"]
+    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261226_project_submission"]
     head_bullet = next(line for line in step.splitlines() if f"`{SCHEMA_REVISION} (head)`" in line)
-    assert "alembic downgrade 20261128_phase11_operations" in head_bullet and "refuses" in head_bullet
+    assert "alembic downgrade 20261204_d21_outbox_slice_a" in head_bullet and "refuses" in head_bullet
+    slice_a = next(line for line in step.splitlines() if line.strip().startswith("- `20261204_d21_outbox_slice_a`:"))
+    assert "alembic downgrade 20261128_phase11_operations" in slice_a and "refuses" in slice_a
     phase11_bullet = next(line for line in step.splitlines() if line.strip().startswith("- `20261128_phase11_operations`:"))
     assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in phase11_bullet
     assert phase11_bullet.index("allow_phase11_drop=true") < phase11_bullet.index("alembic downgrade 20261123_phase9_ranking")

@@ -109,6 +109,10 @@ def _transfer(db: Session, former: str, target: str, *, learner_only: bool) -> d
                 db.execute(delete(table).where(owner == former))
         columns = [table.c[key] for key in USER_KEY_COLUMNS if key in table.c]
         changes = {column.key: case((column == former, target), else_=column) for column in columns}
+        if name == "project_submissions":
+            # A claim transfers the work, never the guest's right to replay it.
+            # The target may have independently used exactly the same key.
+            changes.update(request_key_sha256=None, request_body_sha256=None)
         count = db.execute(update(table).where(or_(*(column == former for column in columns))).values(**changes)).rowcount
         if count:
             moved[name] = int(count)
