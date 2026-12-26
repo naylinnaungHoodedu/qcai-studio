@@ -144,7 +144,7 @@ def _ehmf_stop(db: Session, settings: Any, package: Any, *, now: datetime) -> No
 
 
 def run_scan(*, settings: Any, package: Any, session_factory: Callable[[], Session] = SessionLocal, now: datetime | None = None,
-             limit: int = 500) -> ScanResult:
+             limit: int = 500, publish: bool = True) -> ScanResult:
     v3.require_on(settings, package)
     now = utc(now or datetime.now(UTC))
     last: Exception | None = None
@@ -158,8 +158,10 @@ def run_scan(*, settings: Any, package: Any, session_factory: Callable[[], Sessi
             last = exc
     else:
         raise V3Busy("the V3 scan could not complete within its attempts: the database stayed locked") from last
-    LOGGER.info("V3 scan", extra={FIELDS: {"event": "v3.scan", **{key: getattr(result, key) for key in (
-        "from_seq", "to_seq", "records", "deliveries", "drawn_x6", "drawn_x5", "items_created", "items_updated", "model_changes", "unparsed", "done")}}})
+    # The scheduled cycle publishes the verified aggregate once, never an incomplete page.
+    if publish:
+        LOGGER.info("V3 scan", extra={FIELDS: {"event": "v3.scan", **{key: getattr(result, key) for key in (
+            "from_seq", "to_seq", "records", "deliveries", "drawn_x6", "drawn_x5", "items_created", "items_updated", "model_changes", "unparsed", "done")}}})
     return result
 
 
