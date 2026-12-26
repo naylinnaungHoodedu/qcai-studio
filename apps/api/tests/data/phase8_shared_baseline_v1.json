@@ -4583,7 +4583,10 @@
       "_body_problems": "31c6ac40c65384fc9a611873c69bc2c0ce20e735141c8eac87f5cbeb1b433105",
       "_expected_plan": "1bc8885aa4fda3bd122da86dc54d7ba8bde8b3e6ccba488af7d173cce705fd8d",
       "_plan_problems": "a4fa5ae57b732bb6b0695efd4a204617aebaa36cee9454421b2a8ac582ab7093",
-      "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": "8fcff3fda47d843d19e9140d2517c4fc09381bf1bc2e050d631df6933de89eaa"
+      "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": "8fcff3fda47d843d19e9140d2517c4fc09381bf1bc2e050d631df6933de89eaa",
+      "_tutor_failure_definitions": "36cd7e59c65f95198f724a3049191bbe4611e2537bb2ea72ee54424c16b3c421",
+      "test_tutor_failure_filters_on_structured_log_lines": "c988dfa8ac85c3963672e67b586cc305eac4a86ff35eaaf75b47d46f0a48686c",
+      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": "e2268011d838d25074fa940798a34dfa717ddd2b7b41580107b41d0822f81636"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
