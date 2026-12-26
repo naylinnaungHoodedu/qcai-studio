@@ -127,10 +127,9 @@ def reviewer_keys(path: Path | None) -> dict[str, str]:
 
 def shipped_draws() -> dict[str, Any]:
     """{package sha256: its v3 block} for each package of this checkout that has one."""
-    from app.core.config_package import DEFAULT_PACKAGE_PATH, load_config_package
+    from app.core.config_package import shipped_packages
 
-    packages = (load_config_package(path, governed=True) for path in sorted(DEFAULT_PACKAGE_PATH.parent.glob("v*.json")))
-    return {package.sha256: package.v3 for package in packages if package.v3 is not None}
+    return {package.sha256: package.v3 for package in shipped_packages() if package.v3 is not None}
 
 
 # --------------------------------------------------------------------------------------------- the parts of the object
