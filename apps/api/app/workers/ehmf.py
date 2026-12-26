@@ -10,7 +10,7 @@ In-image; it connects as the API does and logs JSON lines on the qcai.worker log
 Exit codes: 0 ok, 2 a usage error or a refusal (no ehmf block, an export path inside the application tree or the
 repository checkout). Run as: python -m app.workers.ehmf <command> ...
 Events: ehmf.status (mode, SLIs, stop, stops), ehmf.status_refused (reason no_ehmf_block, with every ehmf_stops row as
-stops when the table is readable: a package without an ehmf block, such as v5, still lets the operator record the stops),
+stops when the table is readable, a defensive check because no retained package lacks the ehmf block),
 ehmf.proposals_exported (count), ehmf.proposals_export_refused (reason no_ehmf_block or inside_checkout).
 """
 

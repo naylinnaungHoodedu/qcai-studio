@@ -736,7 +736,7 @@ def test_a_malformed_field_is_named_and_its_value_is_not(number, tmp_path, monke
 
 
 @pytest.mark.usefixtures("real_packages")
-@pytest.mark.parametrize("name", ["v11.json", "v5.json"])
+@pytest.mark.parametrize("name", ["v11.json", "v7.json"])
 def test_a_changed_package_is_an_unreadable_input_and_no_variable_chooses_the_package(name, tmp_path, monkeypatch):
     monkeypatch.setenv("CONFIG_PACKAGE_PATH", "marker.json")
     assert command.package_facts("development")[0] == PACKAGE.v3

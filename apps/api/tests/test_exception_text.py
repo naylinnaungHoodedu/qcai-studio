@@ -2200,8 +2200,11 @@ def _read_package(raw: Any) -> list[str]:
 
 
 def _package_with_its_own_names(name: str) -> dict[str, Any]:
-    """A shipped package with the marker in its texts, and in the names of a provider, a generator, a plan and a value of its own."""
-    raw = _marked(json.loads(DEFAULT_PACKAGE_PATH.with_name(name).read_text(encoding="utf-8")), _read_package)
+    """A current or historical package with the marker in its texts, and in the names of a provider, a generator, a plan and a value of its own."""
+    from package_history import history_path
+
+    path = history_path(5) if name == "v5.json" else DEFAULT_PACKAGE_PATH.with_name(name)
+    raw = _marked(json.loads(path.read_text(encoding="utf-8")), _read_package)
     for decision, state in (("D-12", "decided"), ("D-07", "decided"), ("Q-09", "answered"), ("Q-15", "reviewed")):
         raw["owner_decisions"][decision]["state"] = state
     raw["gateway"]["registries"]["development"].insert(0, {

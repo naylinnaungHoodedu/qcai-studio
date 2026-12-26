@@ -1,24 +1,12 @@
 """Check or re-hash the configuration package (Phase 2 spec 2.5; Phase 3 spec 5.5; Phase 4 spec 5.4; Phase 5 spec 5.4;
 Phase 6 spec 5.3; Phase 7 spec 5.3).
 
-Run: python scripts/config_package.py --check [--path P]   (validates the package and its sidecar hash; for packages
-                                                             v2 to v5 also the tutor-pipeline schema pins, prompt hashes
-                                                             and schema structure, for v3 to v5 the V1 block: rule ids
-                                                             and their hash, and the adversarial fixture set's pin, for
-                                                             v4 and v5 the gateway, v2 and tools blocks, the committed
-                                                             tool contract document included, and for v5 the v3 block:
-                                                             its two schema pins and structure, its rule ids and the
-                                                             development registry's fixture; exit 1 on a problem)
-     python scripts/config_package.py --rehash [--path P]  (recomputes the stopword hash and, for v2 to v5, the schema
-                                                             pins, the three prompt hashes and the legacy containment
-                                                             rule hash from the code; for v3 to v5 also v1.rules_hash,
-                                                             the misconception library sha256 and the fixture set's
-                                                             sha256 and case count; for v4 and v5 the tool contract
-                                                             file's sha256 and the two V2 prompt hashes; for v5 the two
-                                                             V3 schema pins; rewrites the sidecar)
-     python scripts/config_package.py --write-schemas      (writes the pinned contract schemas from the pydantic models,
-                                                             fourteen and the tool contract document for v4 and v5, the
-                                                             two V3 schemas for v5, then --rehash)
+Run: python scripts/config_package.py --check [--path P]   (verify the retained file, its sidecar and all of its pins)
+     python scripts/config_package.py --rehash [--path P]  (refresh calculated pins and the canonical sidecar)
+     python scripts/config_package.py --write-schemas      (write model schemas, then rehash)
+
+Every retained package has the tutor, V1, gateway, V2 and V3 blocks. The check validates schema structures,
+prompt and rule hashes, the tool contract, fixture pins and development registries. Any problem returns 1.
 From schema EHMF_SCHEMA_VERSION (package v6, Phase 7) --check also runs the EHMF check (the routing document, the golden
 set's sha256 and item count, the library with the development store) and prints its summary, and --rehash recomputes the
 library pin and sidecar, the routing table and sha256, the template sha256 and the golden set's sha256 and items. What a
@@ -28,10 +16,7 @@ hand fixtures, the clusters, the recommission golden set's sha256 and item count
 and --rehash copies ehmf.golden_set's pin into ranking.recommission.golden_set.
 The default path is the shipped package (DEFAULT_PACKAGE_PATH). The loader validates the learner policy from schema 8
 onward.
-Package v7 remains readable (DI-317). Earlier packages remain readable (--path .../v6.json,
-DI-126; --path .../v5.json, DI-112;
---path .../v4.json, DI-100;
---path .../v3.json, DI-84; --path .../v2.json, DI-63; --path .../v1.json, DI-42). Each later package that stays
+Package v7 remains readable (DI-317). The v1 through v6 forms moved to test data. Each later package that stays
 readable has its own ci.yml --check --path step.
 """
 

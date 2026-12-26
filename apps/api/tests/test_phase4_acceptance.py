@@ -27,11 +27,12 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect as sa_inspect, select
 from sqlalchemy.orm import sessionmaker
 
+from package_history import historical_package, history_path
 from app.api.routes import assistant as assistant_route
 from app.api.routes import ledger as ledger_route
 from app.api.routes import qa as qa_route
 from app.core.config import Settings
-from app.core.config_package import DEFAULT_PACKAGE_PATH, V2_PACKAGE_PATH, V3_PACKAGE_PATH, canonical_sha256, get_config_package, load_config_package
+from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, get_config_package, load_config_package
 from app.core.db import Base, SessionLocal
 from app.core.schema_upgrades import run_schema_upgrades
 from app.db_models import ResponseLedgerRecord
@@ -1162,7 +1163,9 @@ def test_freeze_production_bodies_are_unchanged_by_v1(monkeypatch, tmp_path):
     assert all(set(json.loads(body)) == {"answer", "citations", "retrieval_mode", "decision", "grounded"} for body in guarded)
 
 
-def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_url):
+def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_url, tmp_path):
+    import shutil
+
     assert Settings().v1_pipeline == "enforce" and Settings(environment="production").v1_pipeline == "shadow"
     with pytest.raises(ValidationError, match="13.6"):
         Settings(environment="production", v1_pipeline="off")
@@ -1184,13 +1187,30 @@ def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_
     env = {"DATABASE_URL": fresh_database_url, "PYTHONUNBUFFERED": "1"}
     off = _startup({**env, "ENVIRONMENT": "production", "V1_PIPELINE": "off"})
     assert off.returncode != 0 and "V1_PIPELINE=off" in off.stderr
-    governed = _startup({**env, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true", "CONFIG_PACKAGE_PATH": str(V2_PACKAGE_PATH),
+    governed = _startup({**env, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true", "CONFIG_PACKAGE_PATH": str(history_path(2)),
                          "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
-    assert governed.returncode != 0 and "no v1 block" in governed.stderr
-    # Outside development a governance override does not reopen the development fallback (plan 13.6).
-    ungoverned = _startup({**env, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false", "CONFIG_PACKAGE_PATH": str(V2_PACKAGE_PATH),
+    assert governed.returncode != 0 and "retired configuration package" in governed.stderr
+    # The retired Phase 3 form still independently exercises the missing-block check.
+    from app.services.v1_checks.package_check import check_v1_package
+
+    assert check_v1_package(historical_package(2), structural=False) == ["the configuration package has no v1 block"]
+    ungoverned = _startup({**env, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false", "CONFIG_PACKAGE_PATH": str(history_path(2)),
                            "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
-    assert ungoverned.returncode != 0 and "ConfigPackageError: v1 checks: the configuration package has no v1 block" in ungoverned.stderr
+    assert ungoverned.returncode != 0 and "retired configuration package" in ungoverned.stderr
+
+    # Reach the V1 code check with a retained schema and a valid package hash.
+    candidate = tmp_path / "candidate.json"
+    raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw["v1"]["rules_hash"] = "0" * 64
+    shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
+    candidate.write_text(json.dumps(raw), encoding="utf-8")
+    candidate.with_suffix(".json.sha256").write_text(canonical_sha256(raw) + "\n", encoding="utf-8")
+    invalid = {**env, "CONFIG_PACKAGE_PATH": str(candidate), "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)}
+    development = _startup({**invalid, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true"})
+    assert development.returncode != 0 and "v1 checks: v1.rules_hash" in development.stderr
+    # Outside development a governance override does not reopen the development fallback (plan 13.6).
+    production = _startup({**invalid, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false"})
+    assert production.returncode != 0 and "v1 checks: v1.rules_hash" in production.stderr
     probe = create_engine(fresh_database_url)
     try:
         assert set(sa_inspect(probe).get_table_names()) == set()
@@ -1299,7 +1319,7 @@ def test_phase4_docs_name_every_q_22_value_and_the_package_s_provisional_until()
     # The spec's DI-52 row names every value package v3 lists under owner_decisions.Q-22, and main.py's comment on
     # bm25f-v1's floor and margin states the package's abstention.provisional_until. Package v3 is the package this spec's
     # DI-52 row describes (the Phase 5 spec names v4's v2.voting; test_phase5_docs_quote_the_plan_and_state_the_current_rules).
-    raw = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw = json.loads(history_path(3).read_text(encoding="utf-8"))
     labels = {"v1.v1_5.x4_margin": "X4 margin", "abstention": "V1.5 floor and margin", "v1.v1_3.support_threshold": "V1.3 threshold",
               "v1.v1_7": "V1.7 alignment rule", "v1.v1_9.readability": "V1.9 band", "v1.stop": "stop values"}
     values = raw["owner_decisions"]["Q-22"]["provisional_values"]
@@ -1374,9 +1394,10 @@ def test_phase4_docs_the_phase3_spec_states_what_phase4_changed():
 
 
 def _package_files(directory=DEFAULT_PACKAGE_PATH.parent):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """All generations for historical checks, with only the retained suffix coming from the runtime folder."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _bump_texts():
@@ -1410,17 +1431,19 @@ def _check_code_texts_name_the_shipped_package(texts, packages, latest):
         "contracts": "pinned by sha256 in the shipped configuration package (`app.core.config_package.DEFAULT_PACKAGE_PATH`; "
                      "each package's pins are in its own file under app/config_package/, and the version chain is in those "
                      "files and docs/evaluation/phase7/package_versions.json)",
-        "package_check": "of schema 2 or later (every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH)",
+        "package_check": "Consistency of a configuration package of schema 7 or later with the tutor pipeline code. The "
+                         "runtime loader reports older packages as retired. The tutor_pipeline block appears in every "
+                         "package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH.",
         "tutor_followups": "the shipped configuration package's tutor_pipeline.budgets, the same values in every package file from v2 on",
-        "tutor_pipeline": "package_check (configuration package schema 2 and later: every package file from v2 on; the shipped "
-                          "one is DEFAULT_PACKAGE_PATH)",
+        "tutor_pipeline": "package_check (configuration package schema 7 and later, because older packages are retired; the "
+                          "tutor_pipeline block is in every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH)",
     }
     assert latest == max(packages) and set(packages) == set(range(1, latest + 1)), (latest, sorted(packages))
     for name, phrase in phrases.items():
         assert phrase in flat[name], name
         assert not re.search(r"\bv\d+ since Phase \d+", flat[name]), name
         assert not re.search(r"shipped (?:configuration )?package (?:is )?v\d+|\bv\d+\b[^.;()]*, the shipped package", flat[name]), name
-    assert "ledger-entry.v2.schema.json" in flat["contracts"] and "schema 2 or later" in flat["package_check"]
+    assert "ledger-entry.v2.schema.json" in flat["contracts"] and "schema 7 or later" in flat["package_check"]
     budgets = packages[2]["tutor_pipeline"]["budgets"]
     for number in sorted(packages):
         if number >= 2:
@@ -1677,17 +1700,17 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     from app.services import tutor_followups, tutor_pipeline
     from app.services.tutor_pipeline import package_check
 
-    from app.core.config_package import LATEST_SCHEMA_VERSION, V4_PACKAGE_PATH, V5_PACKAGE_PATH, V6_PACKAGE_PATH, V7_PACKAGE_PATH
+    from app.core.config_package import LATEST_SCHEMA_VERSION, V7_PACKAGE_PATH
 
     raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v2 = json.loads(V2_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v3 = json.loads(V3_PACKAGE_PATH.read_text(encoding="utf-8"))
-    v4 = json.loads(V4_PACKAGE_PATH.read_text(encoding="utf-8"))
+    v2 = json.loads(history_path(2).read_text(encoding="utf-8"))
+    v3 = json.loads(history_path(3).read_text(encoding="utf-8"))
+    v4 = json.loads(history_path(4).read_text(encoding="utf-8"))
     _check_code_texts_name_the_shipped_package(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     v2_schema = "schemas/ledger-entry.v2.schema.json"
     paths = {name: {entry["path"] for entry in package["tutor_pipeline"]["schemas"].values()}
              for name, package in (("latest", raw), ("v7", json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))),
-                                   ("v6", json.loads(V6_PACKAGE_PATH.read_text(encoding="utf-8"))), ("v5", json.loads(V5_PACKAGE_PATH.read_text(encoding="utf-8"))), ("v4", v4), ("v3", v3), ("v2", v2))}
+                                   ("v6", json.loads(history_path(6).read_text(encoding="utf-8"))), ("v5", json.loads(history_path(5).read_text(encoding="utf-8"))), ("v4", v4), ("v3", v3), ("v2", v2))}
     assert v2_schema in paths["v3"] and v2_schema not in paths["v2"] and len(paths["v3"]) == len(paths["v2"]) + 1
     assert paths["v3"] < paths["v4"] and len(paths["v4"]) == len(paths["v3"]) + 5 and paths["v4"] == paths["v5"]
     assert paths["v6"] == paths["v5"] | {"schemas/ledger-entry.v4.schema.json"}  # Phase 7: v6 adds the LedgerEntryV4 pin
@@ -1699,7 +1722,7 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     assert "pinned by sha256 in configuration package v2." not in flat["contracts"]
     assert "ledger-entry.v2.schema.json" in flat["contracts"]
     assert not flat["package_check"].startswith("Consistency of configuration package v2 with")
-    assert "schema 2 or later" in flat["package_check"]
+    assert "schema 7 or later" in flat["package_check"]
     assert "come from configuration package v2" not in flat["ledger"] and "come from the shipped configuration package" in flat["ledger"]
     assert "(configuration package v2 tutor_pipeline.budgets" not in flat["tutor_followups"]
     assert "package_check (configuration package v2)" not in flat["tutor_pipeline"]
