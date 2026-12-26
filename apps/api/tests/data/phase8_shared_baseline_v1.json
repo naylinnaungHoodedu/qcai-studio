@@ -7819,7 +7819,7 @@
       "the builder's hero cards and its studio use one read and one entry per query": "309227795a0c512ea1f279bdf0e8278ca33e065a70008eaa3c08aef88783f790",
       "a read counts as new from when this browser first shows it, by the browser's own clock": "96e0071085f3b4e5cf24065ae9da1e3c67aea94be25ed0555ba9375ab2a18a65",
       "each mutation reads again what it changed, in the entries of the visit that is open": "2abadd6dbfea625fbc1c0dad2920a32c4f62ae8d9f6105183aebe7906044566a",
-      "while the builder's scenarios load, the page says only that they load": "68e36dfdf07e99714bf1030bee6e34df68e14f3e0841ca1049faff8bf19e4580",
+      "while the builder's scenarios load, the page says only that they load": "f4df41a72d320830b2fc17fe378b85cfae4a142f8c5943a7f9333f3046004584",
       "every query that starts from a page's read has the read's id in its key and the time of its first showing": "4bb5a822037ad78ae75ec8f8ec89f453e236c2e87a0014c4fdc4f4e2c1b3f17f",
       "a tab that stays open keeps the times of its last reads only, and an older read counts as old": "2931f3f8f4497553971825346294fd64cdd720e0c727a98c5ef27cabe77c58f7"
     },
@@ -10080,7 +10080,7 @@
       "a new read that waits for the network says so beside the last answer, and an empty list is not called empty": "fb8013af2d1b718b62bd567d8e9fa948b78c195fbfdc3508a0e06404e24f89f8"
     },
     "apps/frontend/tests/local-times.integration.test.ts": {
-      "module setup": "35bfc3a074b3fa9a03d8233b9ddd2c3627f27d1e71cc6d77c3a3aa6d2aa309dc",
+      "module setup": "18fb05d27cd169fdbc7eb836cf127adfc378e191ac3d1bc06de8c3d634273fb3",
       "the status page gives the newest sample's time in UTC, on a server in any zone": "52087cf0ec394f5c469700ae0f61365dea8cc1b36f0d562b804b8b6dcd874ac9",
       "a time without a zone is read as UTC, on a server and in a browser in any zone": "be22ce42d940cd1efa0b45efa01e0ea6b88fbf80697056fd8a292352772888bb",
       "a time with an offset is given in UTC, and an unknown one as it came": "9214373e8062aa3bf006dabd165861ab2e0444972f9c3dca18f96162dc25d2ab"
@@ -10103,6 +10103,33 @@
       "the status page says that the samples could not be read, and does not call that zero": "81979a2f25de384ca65bb32a55c0b909eb5444db110fa20d434592b9a9f43009",
       "the status page shows zero samples only when the API counted none": "1f4b54979159baa1a410845edf03728b21e140cf9dd69f26b7352077b453b4af",
       "the status page shows the count, and does not call the API healthy when its check failed": "3178f8bbb66df540d9f000c824098a2eb8fe7d27b666fea181711bfdefaacb76"
+    },
+    "apps/frontend/tests/builder-attempts.integration.test.ts": {
+      "module setup": "712023ee59ef54b3c15292e809fc3c2cb5b3d56cd485a5ed916017264161f1ad",
+      "a completed scenario stays with its map and result, and the next one is offered": "89fe2f87da381fb356e89473f13236131296df7908566e8d3252d4e4e1d894a6",
+      "a list read again never changes the scenario under the learner's hands": "60c37a3d876f0318bfff5bdbe8551261e682c750ebf3d8673fa9cfcd06f314af",
+      "the answer for a board that was left changes nothing on the board that is shown": "18a43e9e27b9904d1edeae3fa55df2cf6adfaf2167f3c9cf8472d7ba5daee329",
+      "a result leaves with the board it was given for": "c9bbb0c36ae7aaf22f0cab1ef17a25598a24a4c0970c0679676e1fb0dbeb1c4c",
+      "the answer to a check leaves the error of a refused publish in sight": "8b0075010c0e43339d08ecb605290920c6f692cef1c9230daee7f0256f7099dc",
+      "quick presses send one check and one map, and the next press after the answer sends again": "235df3e56e1eaaf2b4c70b77c684f9bb59fff7755a8f8bc5d84aa7523d22b4c7",
+      "a caption stays with its scenario, and an answer does not replace the learner's words": "9da40d915ef1e715defb549042286eaa6f2142afd6ad1c4d823f6fa2e72676f9",
+      "a caption written before the scenarios are known goes to the first one that opens": "10f4a1a45b47dda4557d760a496ae4a98362df613a7c8363c625ea6047a13dd0",
+      "only a completed map is published: an unchecked board of a completed scenario sends no map of its own": "64bfd1dcbe02831ff7be4ddccb1429e75da6f6fe49b509194e99cbbb38a739ad",
+      "a check that fails says so for the board it was sent for": "e6e42203a7a323ad6484bd5c38a49ad4ddc50ec6434a5c5516d0f3f80425a6ea"
+    },
+    "apps/frontend/tests/builder-fault-states.integration.test.ts": {
+      "module setup": "9eee75caf6db2d40bcbad62302f2c2ccb8215779d5f2f07e1563972a0395176c",
+      "while the first reads run, and once they have an answer, no read note says anything": "43743cfd6f044c2fc2663529b26b5ea31ea6a34b45cc6c76bb0f42e0656eb32a",
+      "a confirmed empty answer is still shown as one": "c9404970d59c3e97b7db37f192c68d63316d492cd25b3d90f3bbab2f2ee30d3b",
+      "a failed read is no empty list and no zero: the page says what could not be loaded, and unknown values are unknown": "1fe1b3cee17b8f4686f1330a78861710bf472c5334a85fa566974112794f66e0",
+      "one failed read hides nothing of the others": "a5305cbb299aed2196da2082b4169e360bdabfc00325b4d4cd9660ea88ffc448",
+      "what was read before stays on the page when a later read fails, with a note": "f90b30ff4bfc3e43260cdd1b7f389bb6430e740af3f1a25fc792781587935ce1",
+      "an empty list that could not be read again is unknown, because something may have been added since": "e50944ac05766d87cf65a477bd23b6dc8c73719778abe37ad8f1a86b3020ac89",
+      "a first read that waits for the network is not an empty list either": "fecfe73a5625288d62078f67a67745745c57e192b5b2e1d039441ad70649c5cc",
+      "Try again reads the list again, once per wait, and stays until there is an answer": "9464651bfaed6bc53765b772208112d24883d56f3348e4a9eee64acc5fe8fb68",
+      "a second try that succeeds moves the focus from its button, which leaves, to the heading of the part": "d80bc6362d664c85051a8b7ed49bdb183c2f27f08075022ff6871f723d2b371f",
+      "a key held down on a button sends nothing again, and a new press does": "1be8b86f8919fe2bd581c9f5549fa264fe0f59635235126ac87a0b1e8a067ef6",
+      "a button that sends something is not disabled while it waits, so it keeps the focus, and sends once": "7d9ab113319cb325a81190fb07b62c909317cb6ce03d494d962d57e0689a22d5"
     }
   },
   "removed_on_main": [],

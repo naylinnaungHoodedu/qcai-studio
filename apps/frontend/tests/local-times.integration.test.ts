@@ -8,6 +8,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 
 import StatusPage from "../src/app/status/page";
+import { BuilderStudio } from "../src/components/builder-studio";
 import { LearningDashboardView } from "../src/components/learning-dashboard";
 import { LocalTime } from "../src/components/local-time";
 
@@ -39,6 +40,10 @@ const PAGES: Array<[name: string, times: number, page: () => ReactElement]> = [
     initialPath: { target_role: "", pace_mode: "balanced", adaptation_summary: "", steps: [] },
     initialGapReport: { target_role: "", role_summary: "", readiness_percent: 0, strengths: [], gaps: [], recommendations: [] },
     pageRead: pageRead(),
+  })],
+  ["builder", 1, () => createElement(BuilderStudio, {
+    initialScenarios: [], initialProfile: null, pageRead: pageRead(),
+    initialFeed: [{ id: 1, public_handle: "handle-1", scenario_slug: "one", scenario_title: "A map", caption: "", completion_percent: 100, created_at: AT }],
   })],
 ];
 
