@@ -1,0 +1,10 @@
+{
+  "revision": "20261226_project_submission",
+  "parent": "20261204_d21_outbox_slice_a",
+  "incumbent_history_sha256": "33a7e7d16b2004d39fe95a50c544eb68c332b8966fca347172a939eadde0b768",
+  "candidate_history_sha256": "ca6df3f9d6412901a8a796d9957eb8263dad142d2f8bd6290d3538a408d2223b",
+  "revision_sha256": "2f3d1028d70063bfde11581bfb9a4799e738469fe978d64c9090ad66a4580db2",
+  "helper_sha256": "0b11f1999f203e0c559800e4c59fb369c648416e4149ba9e505f1ec872778b72",
+  "scope": "DI-434 binds the reviewed source for project_submissions. It adds nullable CHAR(64) columns request_key_sha256 and request_body_sha256 with no defaults and one unique index uq_project_submissions_user_request_key (user_id, request_key_sha256) with distinct NULLs.",
+  "outside_scope": "The release review must compare startup code, models and the Alembic environment between commits, even for an empty window. The release plan must verify the live schema, serving revision, image digests, backup, restore and approval."
+}

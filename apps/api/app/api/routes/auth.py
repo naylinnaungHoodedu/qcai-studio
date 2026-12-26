@@ -1,12 +1,15 @@
+from contextlib import contextmanager
 from time import monotonic
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.auth import AuthUser, get_current_user, learner_write_observation, require_durable_learner, require_verified_principal
 from app.core.config import Settings, get_settings
 from app.core.db import get_db
+from app.core.exception_text import sqlstate
 from app.core.rate_limit import limiter
 from app.core.guest_tokens import GUEST_TOKEN_COOKIE
 from app.core.request_protection import validate_request_origin
@@ -81,6 +84,18 @@ def get_learner_export(
     )
 
 
+@contextmanager
+def _deletion(db: Session):
+    # Only the deletion transaction. A later failure (for example logging) cannot undo a commit.
+    try:
+        yield
+    except DBAPIError as exc:
+        if sqlstate(exc) not in {"40P01", "40001", "55P03"}:
+            raise
+        db.rollback()
+        raise HTTPException(503, "Nothing was deleted. Please try again.", headers={"Retry-After": "1"}) from exc
+
+
 @router.post("/learner-erasure", dependencies=[Depends(require_privacy_enabled)])
 @limiter.limit(lambda: get_settings().auth_login_rate_limit)
 def post_learner_erasure(
@@ -89,16 +104,20 @@ def post_learner_erasure(
 ):
     settings = get_settings()
     validate_request_origin(request, settings)
-    if user.provider == "local":
-        account = db.get(UserAccount, user.user_id)
-        if account is None or not payload.password or not verify_password(payload.password, account.password_hash):
-            db.rollback()
-            record_security_event("learner.erasure", "failure", connection=request, actor_role=user.role,
-                                  subject=user.user_id, details={"status": 401})
-            raise HTTPException(401, "Password confirmation failed.")
-    started = monotonic()
-    receipt, counts = erase_subject_with_counts(db, user.provider, user.user_id, settings)
-    db.commit()
+    try:
+        with _deletion(db):
+            if user.provider == "local":
+                account = db.get(UserAccount, user.user_id)
+                if account is None or not payload.password or not verify_password(payload.password, account.password_hash):
+                    db.rollback()
+                    raise HTTPException(401, "Password confirmation failed.")
+            started = monotonic()
+            receipt, counts = erase_subject_with_counts(db, user.provider, user.user_id, settings)
+            db.commit()
+    except HTTPException as exc:
+        record_security_event("learner.erasure", "failure", connection=request, actor_role=user.role,
+                              subject=user.user_id, details={"status": exc.status_code})
+        raise
     record_security_event("learner.erasure", "success", connection=request, actor_role=user.role,
                           subject=user.user_id, details={"rows": sum(counts.values()), "duration_ms": round((monotonic() - started) * 1000)})
     _clear_auth_cookies(response)
@@ -247,6 +266,7 @@ def login_account(
         )
     try:
         account = authenticate_local_account(db, payload.email, payload.password)
+        session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
     except HTTPException as exc:
         failures = sign_in_lockout.register_failure(payload.email) if exc.status_code == 401 else 0
         record_security_event("auth.login", "failure", connection=request, details={"status": exc.status_code})
@@ -254,7 +274,6 @@ def login_account(
             record_security_event("auth.lockout", "warning", connection=request, details={"failures": failures})
         raise
     sign_in_lockout.clear(payload.email)
-    session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
     _set_auth_cookies(response, request, settings, session_token, csrf_token)
     record_security_event("auth.login", "success", connection=request, actor_role=account.role, subject=account.user_id)
     return AuthSessionRead(
@@ -295,7 +314,8 @@ def delete_account(
             detail="Only locally managed accounts can be deleted from this deployment.",
         )
     try:
-        erasure = delete_local_account(db, user.user_id, payload.password)
+        with _deletion(db):
+            erasure = delete_local_account(db, user.user_id, payload.password)
     except HTTPException as exc:
         record_security_event(
             "account.delete",

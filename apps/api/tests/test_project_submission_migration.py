@@ -48,6 +48,22 @@ def assert_expanded(engine):
     indexes = [i for i in inspect(engine).get_indexes(TABLE) if i["name"] == INDEX]
     assert len(indexes) == 1 and indexes[0]["unique"]
     assert indexes[0]["column_names"] == ["user_id", PAIR[0]]
+    assert all(columns[name]["default"] is None for name in PAIR)
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as conn:
+            definition, ready = conn.execute(text(
+                "SELECT pg_get_indexdef(indexrelid), indisvalid AND indisready AND indimmediate "
+                "FROM pg_index WHERE indrelid = 'project_submissions'::regclass "
+                "AND indexrelid = 'uq_project_submissions_user_request_key'::regclass"
+            )).one()
+            assert ready and definition == (
+                f"CREATE UNIQUE INDEX {INDEX} ON public.project_submissions USING btree (user_id, request_key_sha256)"
+            )
+    else:
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (INDEX,)).scalar_one() == (
+                f"CREATE UNIQUE INDEX {INDEX} ON project_submissions (user_id, request_key_sha256)"
+            )
 
 
 def test_old_insert_survives_simultaneous_and_repeated_startup(legacy):
@@ -90,7 +106,7 @@ def test_startup_rejects_a_misdefined_index(legacy, wrong, capsys, fresh_databas
 
 
 @pytest.mark.parametrize("startup_first", [False, True])
-def test_migration_both_orders_and_no_downgrade_with_receipts(legacy, fresh_database_url, startup_first):
+def test_migration_both_orders_and_no_downgrade_with_receipts(legacy, fresh_database_url, startup_first, monkeypatch):
     assert SCHEMA_REVISION == REVISION
     assert _alembic(fresh_database_url, "stamp", SLICE_A_REVISION).returncode == 0
     if startup_first:
@@ -103,6 +119,21 @@ def test_migration_both_orders_and_no_downgrade_with_receipts(legacy, fresh_data
         conn.execute(OLD_INSERT)
         conn.exec_driver_sql("UPDATE project_submissions SET request_key_sha256 = 'a', "
                              "request_body_sha256 = 'b' WHERE id = 1")
+    # A server rollback retains the schema. a7905e28 runs this same startup sequence without the receipt step.
+    with monkeypatch.context() as old:
+        old.setattr(schema_upgrades, "_expand_project_submissions", lambda engine: None)
+        run_schema_upgrades(legacy)
+    assert_expanded(legacy)
+    with legacy.begin() as conn:
+        conn.execute(OLD_INSERT)
+        conn.execute(OLD_INSERT)
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == REVISION
+        assert conn.execute(text(
+            "SELECT rtrim(request_key_sha256), rtrim(request_body_sha256) FROM project_submissions "
+            "WHERE user_id = 'writer' ORDER BY id"
+        )).all() == [("a", "b"), (None, None), (None, None), (None, None)]
+    run_schema_upgrades(legacy)
+    assert_expanded(legacy)
     refused = _alembic(fresh_database_url, "downgrade", SLICE_A_REVISION)
     assert refused.returncode and "project_submissions" in refused.stderr
     assert_expanded(legacy)
@@ -112,7 +143,7 @@ def test_migration_both_orders_and_no_downgrade_with_receipts(legacy, fresh_data
     assert not set(PAIR).intersection(c["name"] for c in inspect(legacy).get_columns(TABLE))
     with legacy.begin() as conn:
         conn.execute(OLD_INSERT)
-        assert conn.exec_driver_sql("SELECT count(*) FROM project_submissions").scalar_one() == 2
+        assert conn.exec_driver_sql("SELECT count(*) FROM project_submissions").scalar_one() == 4
 
 
 def test_receipt_schema_code_matches_the_revision_pin():

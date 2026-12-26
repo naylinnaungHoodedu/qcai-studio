@@ -51,7 +51,7 @@
       "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
       "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
       "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-      "apps/api/app/services/erasure.py": "6185ce9949c5d9419ced3c731b0ea077a7ffffcbc61a28b46af133a172d776fe",
+      "apps/api/app/services/erasure.py": "8f5f4434b8d65e190674ecd2879b4a39a9983ff8068e0d58890203a9165d449b",
       "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
       "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
       "apps/api/app/services/learner_record_metrics.py": "3849c0133a8c4026c773db5f7d272216b3d21a94d8e71170eb7b6c429887f9d7",
@@ -64,7 +64,7 @@
       "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
       "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
       "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
-      "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
+      "apps/api/app/services/retention.py": "2bfac532dc0610a1c38f9c389a9f0432337c09174b0571e4b5caba16bf807deb",
       "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
       "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
       "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
@@ -130,7 +130,7 @@
       "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
     },
     "rule": "imported-repository-modules-sha256-lf-v1",
-    "sha256": "93a7c90132a458f7524333c2c9a1663d2e7709afa3c1fa6162109ed555db881e"
+    "sha256": "9664fc65245b55b4005b63059749e18609fc7c775bc9bae6139c6f281983e787"
   },
   "item_set": "public-fixtures",
   "item_set_sha256": "069e9385a571dfd8810eef92d4dc906778fcdcbcbc8d2bafccd9f4cb73e3e405",

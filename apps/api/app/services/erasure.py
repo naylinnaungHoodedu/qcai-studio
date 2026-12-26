@@ -66,6 +66,15 @@ def _delete_children_first(db: Session, conditions: dict[str, ColumnElement[bool
         condition = conditions.get(table.name)
         if condition is None:
             continue
+        if db.get_bind().dialect.name == "postgresql":
+            if table.name == "tutor_provider_replay_links":
+                # Both expiry and erasure take links in replay order before parents or project locks.
+                db.execute(select(table.c.replay_id).where(condition).order_by(table.c.replay_id).with_for_update()).all()
+            if table.name == "peer_reviews" and "project_submissions" in conditions:
+                # No new review can commit between the child and parent deletes.
+                submissions = Base.metadata.tables["project_submissions"]
+                db.execute(select(submissions.c.id).where(conditions["project_submissions"])
+                           .order_by(submissions.c.id).with_for_update()).all()
         deleted = db.execute(delete(table).where(condition)).rowcount or 0
         if deleted:
             # As plain text: SQLAlchemy's names are of a class of their own, and a log line would show that class only.
@@ -83,6 +92,10 @@ def _rows_of(user_id: str) -> LeafCondition:
 
 def erase_user(db: Session, user_id: str) -> dict[str, int]:
     """Delete every row keyed to `user_id`, whatever the provider. The caller commits."""
+    if db.get_bind().dialect.name == "postgresql":
+        # Local project writers take KEY SHARE on this account before inserting, even without Phase 8.
+        account = Base.metadata.tables["user_accounts"]
+        db.execute(select(account.c.user_id).where(account.c.user_id == user_id).with_for_update())
     return _delete_children_first(db, _deletion_conditions(_rows_of(user_id)))
 
 

@@ -7384,7 +7384,11 @@
       "test_phase12_an_unclassified_module_body_or_rebound_import_refuses": "66225501ffa9d7e10ea3d0e95707862cdf61e80c4d47a02a15856b4c86199265",
       "test_additive_migration_requires_the_imports_used_by_its_upgrade": "6d6d6fbddca9dace9020a307f99d10addcc2e1eca454235c5c3fe85e4f0430e5",
       "test_phase12_schema_cli_reads_the_real_graph_and_refuses_an_unpinned_incumbent": "9eeb7e4ba43bf551872baf77f7df079b98b8f07205308e33dd95b338efdb0396",
-      "test_phase12_canary_stage_checks_release_fingerprints_and_recomputes_the_interval": "1d39fb59e9163d7456432df9fa8ee194017baa1576a88e60f61c84e09109388e"
+      "test_phase12_canary_stage_checks_release_fingerprints_and_recomputes_the_interval": "1d39fb59e9163d7456432df9fa8ee194017baa1576a88e60f61c84e09109388e",
+      "receipt_window": "77453bb5287179077ec0eeb8031839f84e81bf5de144b943061ea825645fa7a4",
+      "_receipt_pins": "d44e403036704b803ef040e3fad86e1047770cf9536f6cf72843c99407f6b005",
+      "test_receipt_expansion_requires_the_one_reviewed_transition": "8bca73f488b4c5a58654990789b039c687df571c0c4a5db069b819d921392467",
+      "test_receipt_window_agrees_in_cli_admission_and_stage": "683e5f255bbc017782455c96270a96455ae4c6435905611ffc6e5f79161deeb1"
     },
     "test_phase12_settings.py": {
       "ACTIVE": "d9ebb9c77fd4e915d3ed81190721e0312888da0cb469301972cd1b02f57e4a02",
@@ -10162,7 +10166,21 @@
       "test_close_failure_preserves_retry_of_the_first_database_error": "4e5e7d64db1c7831c22c400d97a440364c07a0080d1b100cd0b14b3d57a9441b",
       "test_two_overlapping_reviews_from_one_reviewer_share_one_decision": "34424af41f62c5ddbba8324c7c3926129003f9996cd2d0c7984bfa5476c3a98b",
       "test_a_review_does_not_wait_for_a_stalled_writer": "65a051396075c3a692a0a3425386a118179682ea81f4a33a38565fe407d8d068",
-      "test_a_review_reads_the_submission_again_and_joins_an_open_transaction": "f928a89a3073f3aff07f8474a2fcd969eac3ec0d2a69dbeeb1a29b9cbe2293f0"
+      "test_a_review_reads_the_submission_again_and_joins_an_open_transaction": "f928a89a3073f3aff07f8474a2fcd969eac3ec0d2a69dbeeb1a29b9cbe2293f0",
+      "test_erasure_with_waiting_project_writers_and_guest_claim": "49c3137d9d468eb5135b2be0ba756f79dbc9c3e6c7a509c10394d7518aab0554",
+      "test_erasure_just_after_review_commit_does_not_break_the_reply": "3200dc43494e2b8e3ce7e1604d3d1ea64504b4f8daf307d1478ad297ef7dd436",
+      "test_review_cannot_enter_between_child_and_parent_deletes": "770d8fad087b2362f4675df08a60e9aa9bc07c81ba8b9fc891fdb7e2cfe1919a",
+      "test_erasure_after_submission_or_retraction_commit_preserves_the_reply": "193a8c0fa77d86bc93594f5ff7cdfbffd18ad33ac8ce30969b489630821cf7a2",
+      "test_aborted_erasure_requests_are_retryable_only_for_transient_sqlstates": "cdd9971ff38583820c9a44400cf8744194454c16c49cd86d9ca25e8dd5f9b1d2",
+      "_wait_for_writers": "44e6ac576559ac07a01dbb345074b973982077ba88389e58d80be5a3ca2df1e3",
+      "test_local_project_writers_wait_for_deletion_without_the_learner_guard": "6c382f39c4799f97a50af89a74f24982d8e64c1342146e2689f97c334542915b",
+      "test_replay_expiry_and_erasure_lock_the_link_before_the_parent": "5f9c5b4449d377222427d3966130fba588c968b937b38fb22a788f1472bae6db",
+      "test_paid_publication_and_expiry_take_the_link_before_the_body": "6722b304f70ccdd40cd2b425edb1980c22699af6fac7a2b1bdeb0056fb68e7b2",
+      "test_expired_claim_flushes_the_link_before_changing_the_token": "4820fe8117968d92ef1bbd2e34ff9148e92780749e2f1967cc717c064cdf7126",
+      "test_sign_in_that_loses_the_account_during_the_insert_is_refused": "060dd4a67e66c479087317a03eb2e89139596c41552ad5946657939bf3ffaf7a",
+      "test_session_creation_does_not_mask_other_integrity_errors": "7b21d7c884bb999e649ef60bb87ee351afc2733689cdd0fc7369d11c8afe2d5c",
+      "test_stalled_account_and_retraction_are_bounded_and_retryable": "cedaf0a23fdc6b8a9fb4b55e81aba7b4336ded99578c98a85c45790b7e429409",
+      "test_sqlite_takes_the_writer_slot_before_the_project_read": "3387dba7ef5ab0020b7d626a2e4d01ab86857b456ed0cb67b8246c7d882bffc1"
     },
     "test_project_submission_migration.py": {
       "REVISION": "64b5232e415fd90f609a3369bdd6f9cdf260f4b3970322883ec9d3a2c6924de3",
@@ -10171,10 +10189,10 @@
       "PAIR": "1a7b0a1d61ad84fdeb7382d6501614d2b81bdfd09060488a59737fbc1e0b6389",
       "OLD_INSERT": "d154fce7dc9cbd94f8e64e9b6b1e05a6cc0d01afe680b34c949193e645cc1cde",
       "legacy": "e42e234763317d9c5e20143bac2f5274271f95a84a3a4090148eabbe68576ae9",
-      "assert_expanded": "338657597fd9d08a4da035a9d677c7a8eb9181e5ae0edb407bb5aedd3f5c99c0",
+      "assert_expanded": "5aefb619d2f12236ef43b57a56cae9625dec91f2f2bf67c5e865771a43b6b5ce",
       "test_old_insert_survives_simultaneous_and_repeated_startup": "8e3e4520c2dc35d1aac9135308e5043043379e4af39dce0dfe29cbd3546151f8",
       "test_startup_rejects_a_misdefined_index": "dc9574b03c1ebda42f5a5009a210674dc2ba00a4f9130ba0bfdfde4a18ec7f00",
-      "test_migration_both_orders_and_no_downgrade_with_receipts": "6dd79d7e524d55e6a4516ca2f68c009cae30fa05538bcbabd0000b6881d08987",
+      "test_migration_both_orders_and_no_downgrade_with_receipts": "63f44e36c15b5d31f92b5ef95a08c7136663117f90434c14aa217e49e3d0f5ba",
       "test_receipt_schema_code_matches_the_revision_pin": "2086365d4268e86d2b8534d644ccf90ffd9975220dd969a51c4b2e2fe2db9698",
       "test_receipt_schema_rejects_an_incompatible_column_on_startup_and_upgrade": "c4d1016efca3876043053f520fbb119a73f87c456d9ca31fb786b0c3f4187244",
       "test_receipt_startup_bounds_postgres_lock_wait_and_recovers": "f3721fb8cd8365f06efd4a70c6f2ef855ecefcbe802645dc49912705f808f7f0",
