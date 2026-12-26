@@ -567,8 +567,11 @@
       "test_every_fixture_finding_names_a_reason_and_a_line_that_still_gives_it": "e81e3d55be7333b8e54e72383a66c74c98c5683c2fb8beac2433b5865ad21a2d"
     },
     "test_phase11_supply_chain_docs.py": {
+      "test_deployment_md_says_the_owner_exception_is_never_a_pass": "0d99a31092325b3945ea64b0f4fb223adf1bc6a9910551c3b413424bc82ce2ca",
       "test_deployment_md_settings_only_revision_agrees_with_the_scripts": null,
-      "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52"
+      "test_dr_repoint_line_carries_the_owner_exception_flags": "f2d2c9029dee6410844182d9812d02f3f68fe425f3675cfd47dc56afd1a36197",
+      "test_supply_chain_text_is_a_subsection_of_the_phase_11_section": "d6d70f16e6e4ec4a83c65925d72b1090a613a0926e9b6640129d78d2ee79ff52",
+      "test_threat_model_names_the_unmet_controls_with_their_decisions": "9829c6e97afefe4138cad620fb40643744a4728b767790be5a17925c00c79010"
     },
     "test_phase11_web_quality_docs.py": {
       "CLOSED_AFTER_11C": null,

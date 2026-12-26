@@ -2007,7 +2007,7 @@ cd D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio
 **Follow-ups**
 - Frontend rendering of `resolution`, `label` and `near_floor`. The history panel does not render citations today.
 - Removing the v1 dual-read after two releases, and manifest 1.0 after one.
-- `scripts/make_passage_fingerprints.py`, if it was deferred under [R26].
+- The original R26 filename is historical. Use the [Phase 10 builder](../../scripts/build_licensed_fingerprints.py) in the research plane. Keep its inputs and salted outputs out of the public release.
 
 ---
 
@@ -2035,7 +2035,7 @@ The committed code and data are authoritative. Each item below is a refinement w
 13. **`test_corpus_spans_table.py` asserts the TRUNCATE guard on PostgreSQL, and the trigger set on SQLite,** instead of skipping on SQLite (no new skips).
 14. **`.gitattributes` pins LF** for `corpus/public/manifest.json` and this file.
 15. **The local v1.0.0 release zip (part 1) fails the boundary scan by name:** five secret-like names, not opened. It is recorded in `docs/evaluation/phase2/boundary_scan_2026-11-19.json` and is the existing Action 10/29 item. The CI-equivalent scans pass.
-16. **`scripts/make_passage_fingerprints.py` was deferred** (D-14), as the spec allowed [R26].
+16. **Passage fingerprints (D-14, R26).** Phase 2 deferred `scripts/make_passage_fingerprints.py`. Phase 10 implemented the licensed-text output under [build_licensed_fingerprints.py](../../scripts/build_licensed_fingerprints.py). The [boundary scanner](../../scripts/scan_boundary.py) reads that format. This records tool availability only.
 
 **Review fix round (2026-11-19).** Each item answers a confirmed review finding.
 

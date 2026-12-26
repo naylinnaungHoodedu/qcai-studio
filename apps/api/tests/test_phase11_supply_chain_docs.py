@@ -1,10 +1,7 @@
 """Slice 11-E's documents (Phase 11 design E17f, E25; build plan C9, C11, C13). Offline; reads tracked docs only.
 
-The disaster-recovery repoint and the 11-A deployment runbook's repoint line pass the provenance gate of
-scripts/deploy_by_digest.py: each repoint command carries --allow-unbound-provenance with an owner-exception reference,
-which an archive-built image needs and a trigger-built (bound) image ignores, and the runbook says the exception is never
-a pass. Since P2-12-D-37 section 1 builds a release with the repository-connected triggers and section 2 deploys it bound,
-with no exception; the archive build and its exception remain the fallback.
+The recovery plan and execute examples repoint a bound image without an exception. The approved archive
+fallback adds both flags to the same commands. Parse both forms with deploy_by_digest's own parser.
 
 docs/security/threat-model.md's supply-chain row states the controls in place and the ones that wait on OD-3, and
 infra/cloudrun/deployment.md's "### Supply chain" subsection (inside 11-A's operations-core section) states the pin rule,
@@ -87,25 +84,27 @@ def test_dr_repoint_line_carries_the_owner_exception_flags():
     text = DR_RUNBOOK.read_text(encoding="utf-8").replace("\r\n", "\n")
     repoint = text.split("## Repoint\n", 1)[1].split("\n## ", 1)[0]
     commands = [line.split("  #", 1)[0].strip() for line in repoint.splitlines() if line.startswith("python scripts/deploy_by_digest.py ")]
-    # The plan line and the --execute line: both pass the gate, so both carry the flags, and the script accepts each.
-    assert len(commands) == 2 and sum("--execute --no-pin" in command for command in commands) == 1, commands
-    for command in commands:
-        assert OWNER_FLAGS in command and "--update-env CLOUD_SQL_CONNECTION_NAME=" in command, command
-        parsed = deploy.build_parser().parse_args(_filled(command))
-        assert (parsed.allow_unbound_provenance, parsed.owner_exception) == (True, "INC-2026-12-01")
-        assert deploy.OWNER_EXCEPTION_PATTERN.fullmatch(parsed.owner_exception)
-    prose = " ".join(repoint.split())
-    for needed in ("The repoint passes the same provenance gate as every deploy", "While OD-3 is open",
-                   "\"commit binding unverified\", which is never a pass", "A refusal exits 3 before any deploy command",
+    deployment = _text(DEPLOYMENT).split("## Phase 11: disaster recovery and the migrations in the image (slice 11-A)\n", 1)[1].split("\n## ", 1)[0]
+    (line,) = [line for line in deployment.splitlines() if "--update-env CLOUD_SQL_CONNECTION_NAME=" in line]
+    (plan,) = re.findall(r"`(python scripts/deploy_by_digest\.py [^`]+)`", line)
+    assert len(commands) == 2 and commands[1] == commands[0] + " --execute --no-pin"
+    for doc, examples in ((repoint, commands), (line, [plan])):
+        assert "bound image" in doc and "without an exception" in doc
+        assert "Only for an approved archive" in doc and doc.count(OWNER_FLAGS) == 1
+        for command in examples:
+            assert "--update-env CLOUD_SQL_CONNECTION_NAME=" in command
+            bound = deploy.build_parser().parse_args(_filled(command))
+            assert not bound.allow_unbound_provenance and bound.owner_exception is None
+            assert bound.execute == ("--execute" in command) and bound.no_pin == bound.execute
+            archive = deploy.build_parser().parse_args(_filled(f"{command} {OWNER_FLAGS}"))
+            assert (archive.allow_unbound_provenance, archive.owner_exception) == (True, "INC-2026-12-01")
+            assert deploy.OWNER_EXCEPTION_PATTERN.fullmatch(archive.owner_exception)
+    assert "passes the provenance gate of every deploy" in line
+    prose = _flat(repoint)
+    for needed in ("The repoint passes the same provenance gate as every deploy", "archive_source",
+                   '"commit binding unverified", which is never a pass', "A refusal exits 3 before any deploy command",
                    "recorded before any retry"):
         assert needed in prose, needed
-    # The 11-A deployment runbook's repoint line (deployment.md, its disaster-recovery section) carries them too.
-    deployment = DEPLOYMENT.read_text(encoding="utf-8").replace("\r\n", "\n")
-    section = deployment.split("## Phase 11: disaster recovery and the migrations in the image (slice 11-A)\n", 1)[1].split("\n## ", 1)[0]
-    (line,) = [line for line in section.splitlines() if "--update-env CLOUD_SQL_CONNECTION_NAME=" in line]
-    (command,) = re.findall(r"`(python scripts/deploy_by_digest\.py [^`]+)`", line)
-    assert OWNER_FLAGS in command and "passes the provenance gate of every deploy" in line
-    assert deploy.build_parser().parse_args(_filled(command)).owner_exception == "INC-2026-12-01"
 
 
 # --- C11: the threat model's supply-chain row and deployment.md's supply-chain subsection ---
@@ -132,12 +131,14 @@ def test_threat_model_names_the_unmet_controls_with_their_decisions():
     cells = [cell.strip() for cell in row.strip("|").split("|")]
     assert len(cells) == 4 and cells[0] == "Supply chain", cells
     in_place, not_yet = cells[2].split("In place:", 1)[1].split("Not yet in place:", 1)
-    # What waits names its decision: signatures and commit binding (OD-3), the image SBOM and scan (OD-3), and the two
-    # facts only an owner-run read or build shows (D-05).
-    for needed in ("signature verification of provenance or image, and commit binding through a trigger-built path (OD-3;",
-                   "\"commit binding unverified\", never a pass", "image OS-package SBOM and an image vulnerability scan (OD-3)",
-                   "builder id, INFERRED until an owner-run read (D-05)",
-                   "step-image digests inside Cloud Build, shown only by the owner's next approved build (D-05)"):
+    # A bound source does not establish that signatures were checked.
+    for needed in ("trigger-built", "binding: bound", "2026-12-24T070052Z_563573_0000.json",
+                   "archive_source", '"commit binding unverified", never a pass'):
+        assert needed in in_place, needed
+    assert "every current build is an uploaded archive" not in row and "builder id" in in_place
+    for needed in ("signature verification of provenance or image (OD-3)",
+                   "image OS-package SBOM and an image vulnerability scan (OD-3)",
+                   "raw provenance", "step-image digests inside Cloud Build", "D-05"):
         assert needed in not_yet, needed
     # What is in place is what the code has: the checker, the proof, the audits, the SBOM check, VERIFIED and the gate.
     for needed in ("`scripts/check_supply_chain_pins.py --check`", "`git ls-remote`", "`--prove`", "`npm audit --omit=dev --audit-level=high`",
@@ -225,8 +226,9 @@ def test_deployment_md_says_the_owner_exception_is_never_a_pass():
     # The flags a section 2 command takes for an archive image are the ones the script accepts.
     parsed = deploy.build_parser().parse_args(_filled(commands[0] + " " + RELEASE_FLAGS))
     assert parsed.allow_unbound_provenance and deploy.OWNER_EXCEPTION_PATTERN.fullmatch(parsed.owner_exception)
-    # Section 3's record command names every input a version-3 record needs, for both services.
+    # The ordinary record still takes both services. Name the writer version in both sections.
     record = _record_module()
+    assert f"**Record fields (record version {record.RECORD_VERSION}).**" in section
     records = runbook.split("## 3. Record, and commit the record\n", 1)[1].split("\n## ", 1)[0]
     (line,) = [line for line in records.splitlines() if line.startswith("python scripts/deployment_record.py ")]
     for needed in ("--backup-id <backup id>", "--provenance-result <api result file>", "--provenance-result <frontend result file>",
