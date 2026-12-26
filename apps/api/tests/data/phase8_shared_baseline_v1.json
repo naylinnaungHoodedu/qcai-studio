@@ -9669,7 +9669,7 @@
       "test_claude_model_and_pedagogical_prompt_are_checked": "ea12b496ee647ae5a79ceb204837ca412552dc10bcc2a8650691886f3b0de610",
       "test_audit_stops_at_the_upper_bound_read_first": "9b549b2f363857545e689faaadacc65114d8135af50173cccdd5e6342def4cc3",
       "test_script_passes_the_environment_and_reports_a_package_error": "d39ab507619e6e10fc2c354286baf1e8ba59bcd8644d6ee7236a9a6d8ebbea5f",
-      "test_a_too_deeply_nested_entry_is_a_problem_not_a_crash": "4a5050da71a94c646044500c979a3df76ae7ae20d6324665c9757215b9978df8"
+      "test_too_deeply_nested_entry_is_a_problem_not_a_crash": "6329442f2e19df23af1f3d81e8f9b7d776dd9bc489dcf36ebb792c4507ee4bc8"
     }
   },
   "removed_on_main": [],
