@@ -10,6 +10,8 @@ document whose item the manifest approves; under D-31 none is.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from copy import copy
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
@@ -51,6 +53,26 @@ class SpanResolver:
     def __init__(self, store: "CourseStore") -> None:
         self.store = store
         self._registry: CorpusRegistry | None = None
+        self._history: dict[str, list[CorpusSpan]] | None = None
+
+    def for_history(self, db: Session, entries: Iterable[object]) -> "SpanResolver":
+        """One request-local lookup, including negative results. Never cache session rows on the shared resolver."""
+        ids = set()
+        for raw in entries:
+            if isinstance(raw, dict):
+                span_id = raw.get("span_id") or raw.get("chunk_id")
+                if isinstance(span_id, str) and SPAN_ID_PATTERN.fullmatch(span_id):
+                    ids.add(span_id)
+        reader = copy(self)
+        reader._history = {}
+        if ids:
+            try:
+                rows = db.scalars(select(CorpusSpan).where(CorpusSpan.span_id.in_(ids)).order_by(CorpusSpan.id.asc()))
+                for row in rows:
+                    reader._history.setdefault(row.span_id, []).append(row)
+            except SQLAlchemyError:
+                reader._history.clear()
+        return reader
 
     @property
     def registry(self) -> CorpusRegistry:
@@ -71,6 +93,8 @@ class SpanResolver:
     def _rows(self, span_id: str, db: Session | None) -> list[CorpusSpan]:
         if db is None:
             return []
+        if self._history is not None:
+            return self._history.get(span_id, [])
         try:
             return list(db.scalars(select(CorpusSpan).where(CorpusSpan.span_id == span_id).order_by(CorpusSpan.id.asc())).all())
         except SQLAlchemyError:

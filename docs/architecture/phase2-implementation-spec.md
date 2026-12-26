@@ -164,7 +164,7 @@ AC-2-3 reads: "Every stored or returned citation resolves". This spec, its tests
   - pre-containment rows (R1.2);
   - in governed builds, citations of items that are not approved [R13].
 
-The frontend does not render history citations today (qa-panel renders only the answer text), so the label lives in the payload.
+Clients can continue to read the existing history fields. A client displaying numbered sources uses the supplied `number` even when an earlier entry is withheld. Older responses may omit `sources`.
 
 ---
 
@@ -1322,9 +1322,7 @@ def label_stored_citation(raw: Any, *, resolver: "SpanResolver", db: Session | N
                           registry: CorpusRegistry) -> Citation | None
 ```
 
-**`label_stored_citation`** returns `None` (withheld) when either holds:
-- the dict is not a valid shape;
-- in a governed build, the citation's `source_filename` is set and `registry.is_public_asset(source_filename)` is false [R13].
+**`label_stored_citation`** withholds malformed entries and unknown schemas. The reader accepts integer schemas 0, 1 and 2, with the existing default for a missing schema. A named file must pass `is_servable_asset` at read time, including binding and withdrawal in every mode. Its canonical item ID must agree with any stored ID. Private items and conflicting identities are withheld [R13]. Authored lessons have no filename. Their public, bound curriculum item must remain available and outside withdrawals. Development without a manifest can read authored references and label unidentified legacy references as unverified. A governed reader with no approval withholds them.
 
 Otherwise it works as follows:
 - A v0, v1 or non-resolved v2 citation is returned as `legacy_unresolved`, labelled, with `provisional=True`.
@@ -1395,7 +1393,9 @@ def contain_answer(citations: list[Citation], registry: CorpusRegistry, spans: S
 - `ask_question` calls `persist_cited_spans` before commit.
 - `_history_item`:
   - withdrawn rows are unchanged (R1.2);
-  - other rows use `[c for c in (label_stored_citation(raw, …, registry=get_corpus_registry(settings)) for raw in record.citations or []) if c is not None]` [R13].
+  - `stored_sources` numbers the saved array from one before filtering, preserving duplicates and withheld positions. Each entry passes through `label_stored_citation`. The existing `citations` list still contains the labelled subset in order [R13].
+  - Both saved reads optionally return `sources`. Each entry has `number` and `state`. A `shown` or `unresolved` entry includes its labelled `citation` without `near_floor`. A `withheld` entry has only the number and state, including when all entries are withheld. An absent, empty or non-array value omits `sources`. The resolver batches registered identities once per response and keeps them only for the request.
+  - `QAInteraction` stores no decision. Both current writers store no citations on abstention. A historical row with citations cannot by itself prove that an abstention occurred. The reader uses its saved list, without inferring a decision from answer text.
 
 **MOD `assistant.py`:** calls `persist_cited_spans` before commit (idempotent).
 
@@ -1550,7 +1550,7 @@ qcai_dev.db
 | `GET /search` | P1 floor 6 over legacy chunks (with video chapters and colliding ids) | The same P1 floor and scores over the span index; chapters excluded; `chunk_id == span_id`. Governed D-31 output is identical to today apart from the ids | BM25F with coverage-v1, floor and margin from the package, `near_floor`, scores on the BM25 scale |
 | `POST /qa/ask` | Quotes approved document citations | Quotes only citations the span registry verifies, with the span's own text; write-through; `provisional` true unless the lift flag is on | Same |
 | `POST /assistant/chat` | Same as Q&A | Same; claims cite v2 span ids | Same |
-| `GET /qa/history` | Pre-containment rows withheld | Unchanged for withheld rows. Other rows are dual-read and labelled; in governed builds, citations of unapproved items are withheld | Same |
+| `GET /qa/history` | Pre-containment rows withheld | Other rows keep labelled `citations` and add optional `sources` in the original numbered positions. Approval is checked again at read time. | Same |
 | `GET /spans/{id}` | n/a | 404 (disabled) | Development: enabled (2.6) |
 | `GET /source-assets/*` | Approved only (governed) | Approved, bound and public-plane only; plane guard on every path | Same |
 | `GET /content/*` | Lessons with chapters | The 2026 video is never attached to `clinical-and-kernel-qcai-systems` (as video, chapters or `source_assets`) | Same |
