@@ -411,6 +411,36 @@
           "query": "python scripts/post_release_smoke.py --judge"
         }
       ]
+    },
+    {
+      "id": "claude-tutor-failures",
+      "title": "Grounded tutor call, processing, warm-up or configuration failure",
+      "origin": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
+      "severity": "SEV-2",
+      "notification": "sev2-daily-digest",
+      "runbook": "infra/cloudrun/runbooks/claude-tutor-failures.md",
+      "conditions": [
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"claude_tutor.call\" AND jsonPayload.reason=(\"error\" OR \"deadline\")"
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"claude_tutor.failed\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"claude_tutor.warmup\" AND jsonPayload.status=\"failed\""
+        },
+        {
+          "kind": "log_match",
+          "resource": "api",
+          "filter": "jsonPayload.event=\"claude_tutor.settings_invalid\""
+        }
+      ]
     }
   ],
   "search_only": [
