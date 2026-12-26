@@ -1,8 +1,8 @@
 {
  "report": "qcai-ehmf-golden-run",
  "format_version": 1,
- "created_at": "2026-12-26T07:04:04+00:00",
- "commit": "75d0a7544f93c150974de4fd400b08fb1d400bfb",
+ "created_at": "2026-12-26T07:21:04+00:00",
+ "commit": "e2839e5a455af232dd87ef5b933d5639d90fe350",
  "evidence_class": "change-control gate, not research results (plan Phase 7 H; 12.5)",
  "pins": {
   "config_package": {
@@ -707,7 +707,7 @@
    "apps/api/app/services/v3/queue.py": "de36c5f324270f6e51563899321ce7d79fc35cbaa78bee6c9fc45047f16ec38a",
    "apps/api/app/services/v3/residual.py": "0910041ed6682f7c1005c8be9ced6d2526b535224cae5c814395377d84a259d8",
    "apps/api/app/services/v3/rules.py": "0ae84335d5f83a8f76cd17b4f50357146b6a3ed06795acf0de0f9b87456a521a",
-   "apps/api/app/services/v3/scan.py": "f3694f57a39518bf1a66fd634717f7a8477a4e7d8f2bb7c65b3d93e43eb882a9",
+   "apps/api/app/services/v3/scan.py": "8aed78033444ca250ca741ea13e5fcaa46949689d9853f6f8cd82ff5ccb19f3f",
    "apps/api/app/services/v3/stop.py": "692f7295cc940bdd6bf3881e384faea836329e4198b24c934e85641cd6a404b9",
    "apps/api/app/services/v3/triggers.py": "7634c7eb14f7c98aab3516648e2c7a597b51e8a8fa1232cdf430e43ea32b89e0",
    "apps/api/app/services/v3/views.py": "da360bac41fce93cfd280777a23278e8fd2c938b47b65186be6b525a44a7bef3",
@@ -728,10 +728,10 @@
    "apps/api/app/workers/retention.py": "a7b0f30b392a57e81afcba287e91e336d520edc0265ff08e509113bb74ecf81f",
    "apps/api/app/workers/security_log.py": "0cc6510fe1ef2cc812a4d8fe609e02215e8b7dac2a4e5087e258d18502cacc1d",
    "apps/api/app/workers/seed_demo.py": "26f4909fa0289768a6080ad2ad3ac02aa9dc617b323e9d4036992b534d81f479",
-   "apps/api/app/workers/v3_queue.py": "a51a17c0fe3962d01e207e5ac35e1fdd8e284fcb3c91c3534cae9070e2b16daf",
+   "apps/api/app/workers/v3_queue.py": "737f0f55c89c2b57488358358f0b97ea82d58f00b2c0d70e0b6df3e9f298e2ea",
    "scripts/run_golden_set.py": "931d70dcfdc66f32a91ad9145eb85894c86c8ccd00ded6edc6ae533b4e506b08",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "f8fbbe21b0176d46083f256dac3a7ff779784b09196e2a54961bfb414f289eec"
+  "sha256": "e48cf4ff7edab074be45573b2cc752efa923adfaa217b781eccfbbf46bc1d9e3"
  }
 }
