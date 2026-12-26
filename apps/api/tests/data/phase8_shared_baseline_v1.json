@@ -9590,6 +9590,59 @@
       "_short_sample_at_split_deadline": "fae9d109f1fa45842e097b00d01db348947b0e266b762047b7cc1cf0319a664d",
       "test_split_deadline_retains_the_traffic_fault": "d68dc15ccb2707441b23343eb84eb3be2f64ce71f8c2a9a6a8a775f39b21a2e7"
     },
+    "apps/frontend/tests/error-page-retry.integration.test.ts": {
+      "module setup": "465e2006d8ddb7ddb20143fcd127d397223e2fbcdf988fa180618402bcff7776",
+      "while the retry runs the error page says so, and Retry stays usable": "4d78491c1dd1163053ef0df817cd8fcacaf85ab172a2bfe3d31b87d287f7c46f",
+      "only documents are stored for the public pages, never the router's requests that Retry sends": "9eb51978dfb6829f75515e307335fa1ee2e88731a12344ca17f79c599332b159"
+    },
+    "apps/frontend/tests/primary-nav-keyboard.integration.test.ts": {
+      "module setup": "b4cb377aa7356bed7669cf07b7e30b4e2611d68241efadf1afda6df97f6dedf3",
+      "Escape in the open phone menu closes it and moves focus to the Menu button": "ce0bf4e2aef9eb7b86b71a2079a7ec1bb57b1fbd5cb432a561376f7e740d3694",
+      "Escape in a page field closes the phone menu but leaves focus in the field": "b37befe821265eb8fc30c5491f4a7da00fd6aee2213d7e1f80c37d8193c9f537",
+      "Escape in an open desktop group closes it and moves focus to its heading": "eadf30656fb51ee6c2c77f9ab3afa5cdd6a63617f9f7e77d29bdb29d84a3e933",
+      "a menu opened on a narrow window does not lose focus after the window is made wide": "a079605ce82631bb1ee2ef13215fc6e7e116023ce7810017de571949585e4364",
+      "Escape outside an open desktop group leaves the group and focus alone": "22ddf372749d68817da10c8cdf95ec716b9de9bfeeb5c783b5ef1d609ebd5823",
+      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c"
+    },
+    "apps/frontend/tests/project-live-feedback.integration.test.ts": {
+      "module setup": "47bdb8e6ceb1040c72f9821c6f8c11f9b016121c453fd8e92ebe14fa1d464a23",
+      "one unchanged draft is checked once, and a changed draft once more": "021dcc4ce600fd7552f58c94be6586595533ea77e73af58f6099792d905a8e14",
+      "a failed check is said once in a live region that was there before, and is not repeated by itself": "775462d38f332962652a0dec1ca98eb4beacaeebe1465860b73cf65f3f1436f0",
+      "a late answer or failure of an older draft never replaces the newer state": "596a32ee2a6b7f9e850ac90a7586952c7d9b99b535bac290cb140457f3f4e450",
+      "an answer for another project is never shown, and the same draft is checked once for each project": "7807e3986857496993d6e956755309874cd797e708d2cb772c6354aa3f6b1563",
+      "a submitted draft keeps the feedback that it had, and an answer that comes later is not shown": "4b6aaf2c44ac1175874863d35f30eb1fda9d4bb4ccfe69c6968a003e6a5c06a2",
+      "a draft of 180 characters is checked, and its late failure is not said for a newer draft": "a1f28a09ac4ddaec73e7fa6a60f723f8795c9f8129ee62095c3d50a85fef4382",
+      "changed notes or another project take the shown feedback or failure away": "b498da4938b3eebebc4df570b9d0947c064a42e3f03e6eb3034496a367979560"
+    },
+    "apps/frontend/tests/quiz-changed-answer.integration.test.ts": {
+      "module setup": "2e3c11059ee81ad10e9a0fd03cad3598c82e7d8e4edeb31302da267c7f4fc6ed",
+      "a changed choice shows no old verdict, and the saved choice shows it again": "f5d09a1f0134a8cc23412d3b89a172dc25a60ec647eb39c91b152948a726c463",
+      "an answer changed while a save is running does not take the verdict of the submitted answer": "fd90cc89b4ec063ed6eeb36e5999770fbe542cce5879634a363e44cbb51b5f6a",
+      "a failed save keeps the comparison with the last attempt that was saved": "5bfac115b4a0d640e93cb9d066ac83561d9149ebe9502eb93300c6890bc6853b",
+      "a short answer is compared exactly, as the server does": "4900b2c1af7640f0cf839b4964f17dc76c51f24a7f5326aa327a174b891b2e3f",
+      "a question left empty in the attempt keeps its hint until it gets an answer": "194134de63924ca9a772be9aa9cd67cbbb4661236b29fabe1e396047400798a8"
+    },
+    "apps/frontend/tests/server-read-limit.integration.test.ts": {
+      "module setup": "45fb120eb39633a1b349214db5e5af5178adf0b1e618d24c628866e38f518f88",
+      "the limit also covers an answer whose body stalls": "c77a4a82ddc30b76e69fc1eb9557deb0debbe2f5f87c10fedef66b76bf698373",
+      "a server read passes no signal, so Next.js still shares and caches it": "3c499e8c12c341aceea32577e11e81657d123410515a12c763753382ff28302d",
+      "an answer in time is returned, an error in time is kept, and neither leaves a timer behind": "6e404b3b29ba02e272ce10cebd1af8b3594740b211ccff5684dfb547a672fa5d",
+      "a request that changes data is not cut, on the server either": "26c1cfa1db640b983bdef30ac7050670b9d3e4e9dca44923202b192d61514d35",
+      "a read in the browser has no limit here": "d49b0506c8535468d08b500d312190cdfb2885bae86124135984de9d1a57f725",
+      "a caller's own signal still ends a server read, and the limit holds beside it": "6c7ac3062819f293695f6e764976bd7b672a61f3d68c9d9a4f7e93f0b2997b3a"
+    },
+    "apps/frontend/tests/stalled-page-reads.integration.test.ts": {
+      "module setup": "68373b7fa4a0285d92029b62d8cffd1b473f85ad2db22a699114829cd7a796d0",
+      "the status page ends at the limit when only the field budget gets no answer": "b9c4c2e7ac8d3dc4fdb73ffb1d2bf1344f9df453b7d4866f44442324f338e9b1",
+      "a failed lesson read is not repeated for the metadata of the same request's error page": "bbc9f95a05db2045e64020a1c87046a400402b62f230ca31825d9d3b05e18ecd"
+    },
+    "apps/frontend/tests/study-page-outage.integration.test.ts": {
+      "module setup": "a32ca1442d20db4188c88b8052ed40da8049c1899771874c1c6e2f94c5beb6a7",
+      "readBySlug hands a well-formed slug to the read and keeps its answer": "79b4c356c67ac224d4d1013ae19bc5ffa1660dfb20749ff4a18fae1d480e9adb",
+      "the lesson page's metadata names the lesson, which may be indexed": "0eca3b1ae3e907a165e94f14860e199948542ee6b96db167118c8cb0379ad611",
+      "the lesson page's metadata says noindex for a missing lesson, and reads nothing for a malformed slug": "79250102ec82e30ee4d72e26bab83004d2b84536c901e91165c30e41e0c996b8",
+      "the lesson page's metadata has no noindex when the read of the lesson fails": "b85b26ff31d4ad2bd64dd7c652f14ae4d0eecfde85e5a1344bd0115ca7971838"
+    },
     "test_ledger_shipped_packages.py": {
       "INITIAL": "51a54826562094a38239dfe1e2c14f5e85547a0b438651ac64dec0d75ce3fcee",
       "LESSON": "e9770323d344f57a83617fced2bd7eeae00a48fbe3d7d05adade5e00efd8282e",
