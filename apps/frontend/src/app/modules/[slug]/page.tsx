@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StructuredData } from "@/components/structured-data";
 import { fetchModule } from "@/lib/api";
+import { readBySlug } from "@/lib/lesson-reads";
 import { getModuleLabel } from "@/lib/module-labels";
 import { buildPageMetadata } from "@/lib/metadata";
 import { INDUSTRY_METHOD_NOTE } from "@/lib/public-course";
@@ -16,14 +17,15 @@ type ModulePageProps = {
 
 export async function generateMetadata({ params }: ModulePageProps): Promise<Metadata> {
   const { slug } = await params;
-  const data = await fetchModule(slug).catch(() => null);
+  // FE-02: null is a missing page; undefined is a failed read, which the page throws on and which is never "noindex".
+  const data = await readBySlug(slug, fetchModule).catch(() => undefined);
 
   if (!data) {
     return buildPageMetadata({
       title: "Module unavailable",
       description: "The requested QC+AI module could not be loaded.",
       path: `/modules/${slug}`,
-      index: false,
+      index: data === undefined,
     });
   }
 
@@ -37,7 +39,7 @@ export async function generateMetadata({ params }: ModulePageProps): Promise<Met
 
 export default async function ModulePage({ params }: ModulePageProps) {
   const { slug } = await params;
-  const data = await fetchModule(slug).catch(() => null);
+  const data = await readBySlug(slug, fetchModule);
 
   if (!data) {
     notFound();

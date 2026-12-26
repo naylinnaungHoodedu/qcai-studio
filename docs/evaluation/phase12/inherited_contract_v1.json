@@ -496,7 +496,14 @@
     },
     "test_claude_tutor.py": {
       "GROUNDED": "805fb197d5ebf47d5a2483895ae72a3b9eb23f6151ac7987694e1f4aae967259",
-      "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea"
+      "_CleanupBarrier": null,
+      "_blocking_client": "4fd99a66a82449bb2febe27fe8d92f8b1d80e2cc38bf756f8e165c27d62daab4",
+      "test_a_slow_stream_close_never_holds_the_turn_past_its_deadline": "76f20ce18e3eace9da38095b338128add9452816ee3939c020726f811fba0bfa",
+      "test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup": "7d463102486a63e8afe170e85d8e1c3a244e8cdc6809246e60f0e06fc371c21c",
+      "test_each_closed_gate_makes_no_call": "32cb37403a5e6cf7ff910c75ef035cb761052a915f72164cb21ba0cb57e3d3ea",
+      "test_first_question_sends_identical_claude_arguments_for_three_learners": null,
+      "test_slow_retrieval_shortens_the_claude_wait": "0f7b36f5c2c84b508532618eaa1f2c7b390d0773e42a2418d4e85d3aebb35521",
+      "test_the_turn_waits_for_its_worker_for_exactly_the_time_left": null
     },
     "test_cloud_write_gate.py": {
       "PLAN_ONLY": "8b6e3bc00d64ad1d00c4f8ada45bcdc5453451b879f00689a6e51992324b317a"
@@ -532,13 +539,16 @@
       "_expected_policies": null,
       "_plan_problems": null,
       "_printed_policies": null,
+      "_tutor_failure_definitions": null,
       "test_check_names_a_missing_or_invalid_severity": null,
       "test_each_printed_policy_equals_its_definition": null,
       "test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for": null,
       "test_each_printed_policy_notifies_the_channel_of_its_own_severity": null,
       "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": null,
       "test_every_slo_alert_can_fire": null,
-      "test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide": null
+      "test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide": null,
+      "test_tutor_failure_filters_on_structured_log_lines": null,
+      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": null
     },
     "test_phase11_media_delivery.py": {
       "_check_the_plan_at_the_current_images_release": null,
@@ -566,6 +576,9 @@
       "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
       "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7"
     },
+    "test_phase4_acceptance.py": {
+      "test_plan_g_ledger_v2_is_additive_and_old_records_still_verify": "504608ef1ccf6e5eaf530a45e52c2a1d7bb1a32bad2ed3f6c3e2fffd5108e04b"
+    },
     "test_phase5_acceptance.py": {
       "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
     },
@@ -574,7 +587,8 @@
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
     },
     "test_response_ledger_provenance.py": {
-      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448"
+      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448",
+      "test_l7_the_provenance_audit_passes_on_the_records_the_code_writes_and_names_each_record_that_differs": "ebc55ee92692695c399272d176ac522d7de6e3e863af0a6ebf662c1fca1ccdf7"
     },
     "test_rollback_by_digest.py": {
       "test_an_api_plan_has_the_check_of_the_startup_probe_before_the_digest_deploy": null,
@@ -591,6 +605,7 @@
       "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
     },
     "test_tutor_warmup.py": {
+      "test_a_failed_step_is_logged_by_class_and_never_raises": "4c07b4e971d638b3eb4dadbc381b1b1744c45c4f917b18c2e246b5d15fb72c63",
       "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc"
     }
   }

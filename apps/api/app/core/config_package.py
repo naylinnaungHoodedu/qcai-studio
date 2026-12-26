@@ -2630,6 +2630,18 @@ def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:
     return package
 
 
+def shipped_packages(*, loaded: ConfigPackage | None = None) -> tuple[ConfigPackage, ...]:
+    """Read each shipped version once per audit. Never add a development override to the shipped inventory."""
+    packages = []
+    for path in sorted(DEFAULT_PACKAGE_PATH.parent.glob("v*.json")):
+        if (loaded is not None and loaded.path == path and loaded.hash_verified
+                and recorded_sha256(path) == loaded.sha256):
+            packages.append(loaded)
+        else:
+            packages.append(load_config_package(path, governed=True))
+    return tuple(packages)
+
+
 def resolve_package_path(settings: Settings) -> Path:
     if settings.config_package_path:
         explicit = Path(settings.config_package_path)

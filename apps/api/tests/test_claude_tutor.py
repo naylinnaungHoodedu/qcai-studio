@@ -511,42 +511,93 @@ def test_a_call_blocked_before_the_stream_opens_is_abandoned_at_the_deadline(mon
     assert outcome is None and elapsed < 2.0
 
 
-def _blocking_client(released: threading.Event) -> FakeAnthropicClient:
-    client = FakeAnthropicClient(final_message(answer_payload("S1")), final_message(answer_payload("S1")))
+def test_the_turn_waits_for_its_worker_for_exactly_the_time_left():
+    waited = []
+    claude_tutor._wait(SimpleNamespace(wait=waited.append), 2.0)
+    assert waited == [2.0]
+
+
+class _CleanupBarrier:
+    """Keep cleanup unfinished until the test has observed the response. Timeouts only prevent hangs."""
+
+    def __init__(self, monkeypatch):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.finished = threading.Event()
+        self.joined = []
+        join = threading.Thread.join
+
+        def recorded(thread, timeout=None):
+            self.joined.append(thread.name)
+            return join(thread, timeout)
+
+        monkeypatch.setattr(threading.Thread, "join", recorded)
+
+    def block(self):
+        self.entered.set()
+        self.release.wait(10.0)
+        self.finished.set()
+
+    def check_response_returned_first(self):
+        assert self.entered.wait(10.0)
+        assert not self.finished.is_set()
+        assert not [name for name in self.joined if name.startswith("claude-tutor-")]
+
+
+def _blocking_client(monkeypatch, cleanup, released, waits):
+    """Simulate the deadline only once the worker is inside the stream, with a close to dispatch."""
+    streaming = threading.Event()
+
+    class SlowClose(BlockingStream):
+        def __iter__(self):
+            streaming.set()
+            released.wait(15.0)
+            return iter(())
+
+        def close(self):
+            cleanup.block()
+            super().close()
+
+    def deadline(done, timeout):
+        waits.append(timeout)
+        assert streaming.wait(10.0) and not done.is_set()
+
+    monkeypatch.setattr(claude_tutor, "_wait", deadline)
+    client = FakeAnthropicClient(final_message(answer_payload("S1")))
 
     def blocking(**kwargs):
         client.calls.append(kwargs)
-        return BlockingStream(client.outcomes.pop(0), released)
+        return SlowClose(client.outcomes.pop(0), released)
 
     client.beta.messages.stream = blocking
     return client
 
 
 def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
-    """N5: the deadline counts from when the turn's request arrived (turn_clock), not from the call's gates, so time
-    spent in retrieval before the call is taken off the wait for Claude."""
-    # 3 s with 1 s of retrieval: the call still starts on a slow CI runner (2 s of margin for the counters and the
-    # database), and a wait counted from the call (1 s + 3 s) would be told from one counted from the turn (3 s).
+    """N5. One second of retrieval leaves two seconds of a three-second request budget."""
+    clock = [100.0]
+    monkeypatch.setattr(claude_tutor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 3.0)
-    released = threading.Event()
-    client = _blocking_client(released)
+    cleanup, released, waits = _CleanupBarrier(monkeypatch), threading.Event(), []
+    client = _blocking_client(monkeypatch, cleanup, released, waits)
     service = _service(client=client)
     search = service.retrieval_engine.search
 
     def slow_search(*args, **kwargs):
-        time.sleep(1.0)
+        clock[0] += 1.0
         return search(*args, **kwargs)
 
     monkeypatch.setattr(service.retrieval_engine, "search", slow_search)
     try:
-        with claude_tutor.turn_clock() as started:
+        with claude_tutor.turn_clock():
             response = service.chat(QUESTION, principal="principal-1")
-        elapsed = time.monotonic() - started
+        assert response.provider == "none" and len(client.calls) == 1
+        assert waits == [2.0]
+        cleanup.check_response_returned_first()
     finally:
+        cleanup.release.set()
         released.set()
-    # Retrieval (1 s) and the Claude wait together end at the 3 s deadline, not 1 s + 3 s.
-    assert response.provider == "none" and len(client.calls) == 1
-    assert 3.0 <= elapsed < 3.6
+    assert cleanup.finished.wait(10.0)
 
     # With the whole budget spent before the call, nothing is sent and no counter is taken.
     turns = MemoryTurns()
@@ -554,7 +605,7 @@ def test_slow_retrieval_shortens_the_claude_wait(monkeypatch):
     budget = MemoryBudget()
     outcome = claude_tutor.answer(QUESTION, PASSAGES, principal="principal-1", settings=OPEN, claude=GROUNDED,
                                   secrets=Secrets(), client_factory=late.factory, budget=budget, turns=turns, now=NOW,
-                                  started=time.monotonic() - 3.5)
+                                  started=clock[0] - 3.5)
     assert outcome is None and late.calls == [] and budget.reserved == []
 
 
@@ -2393,26 +2444,17 @@ def test_a_counter_fault_after_the_reservation_gives_the_money_back_and_sends_no
 
 
 def test_a_slow_stream_close_never_holds_the_turn_past_its_deadline(monkeypatch):
-    """Major (latency): closing an abandoned stream runs off the response path."""
-    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
-    released, closed = threading.Event(), threading.Event()
-
-    class SlowClose(BlockingStream):
-        def close(self) -> None:
-            time.sleep(0.65)
-            super().close()
-            closed.set()
-
-    client = FakeAnthropicClient(final_message(answer_payload("S1")))
-    client.beta.messages.stream = lambda **kwargs: (client.calls.append(kwargs), SlowClose(client.outcomes.pop(0), released))[1]
-    started = time.monotonic()
+    """A deadline returns while a separate thread is still closing the abandoned stream."""
+    cleanup, released, waits = _CleanupBarrier(monkeypatch), threading.Event(), []
+    client = _blocking_client(monkeypatch, cleanup, released, waits)
     try:
         outcome = call(client)
-        elapsed = time.monotonic() - started
+        assert outcome is None and len(waits) == 1
+        cleanup.check_response_returned_first()
+        assert not released.is_set()
     finally:
-        assert closed.wait(5.0)
-        released.set()
-    assert outcome is None and elapsed < 0.3 + 0.25
+        cleanup.release.set()
+    assert released.wait(10.0) and cleanup.finished.is_set()
 
 
 # --- Codex recheck of 2d14390 (2026-12-03) ------------------------------------------------------------------------------
@@ -2551,24 +2593,24 @@ def test_a_fault_on_the_gate_read_after_the_take_gives_the_turn_and_the_money_ba
 
 
 def test_a_timely_answer_is_delivered_and_settled_however_slow_the_stream_cleanup(monkeypatch):
-    """Major (deadline): the final message counts when it arrives, not when the stream's context exits."""
-    monkeypatch.setattr(claude_tutor, "STREAM_DEADLINE_SECONDS", 0.3)
-    exited = threading.Event()
+    """The final message and settlement are observable before context exit can finish."""
+    cleanup = _CleanupBarrier(monkeypatch)
 
     class SlowExit(FakeStream):
         def __exit__(self, *_exc) -> bool:
-            time.sleep(0.6)
-            exited.set()
+            cleanup.block()
             return False
 
     client, budget = FakeAnthropicClient(final_message(answer_payload("S1"))), MemoryBudget()
     client.beta.messages.stream = lambda **kwargs: (client.calls.append(kwargs), SlowExit(client.outcomes.pop(0)))[1]
-    started = time.monotonic()
-    outcome = call(client, budget=budget)
-    elapsed = time.monotonic() - started
-    assert outcome.decision == "answer" and elapsed < 0.3
-    assert 0 < budget.spent < budget.reserved[0]  # settled at the message's usage, not the worst case
-    assert exited.wait(5.0)
+    try:
+        outcome = call(client, budget=budget)
+        assert outcome.decision == "answer"
+        assert 0 < budget.spent < budget.reserved[0]
+        cleanup.check_response_returned_first()
+    finally:
+        cleanup.release.set()
+    assert cleanup.finished.wait(10.0)
 
 
 # --- the retrieval kill switch (Phase 12, AC-12-3; the DI-418 hand-over) ------------------------------------------------
@@ -2853,3 +2895,53 @@ def test_with_paid_request_protection_on_the_retrieval_switch_contains_new_submi
                 marker = db.get(TutorProviderDispatchPolicy, 1)
                 if marker is not None:
                     db.delete(marker)
+
+
+def test_first_question_sends_identical_claude_arguments_for_three_learners():
+    """F2-CLAUDE. D-27 permits an earlier question in the same thread to differ on a follow-up.
+    These are first turns. Neither saved learner state nor client-supplied history is that earlier question.
+    A question in another thread of the same learner is not that earlier question and must not reach or shape the call.
+    """
+    from app.db_models import TutorMessage, TutorThread
+    from test_phase3_acceptance import seed_learner
+
+    client = FakeAnthropicClient(*(final_message(answer_payload("S1")) for _ in range(3)))
+    sent = []
+    stream = client.beta.messages.stream
+
+    def capture(**kwargs):
+        # Snapshot the complete argument map at dispatch, before any later mutation. Preserve key order.
+        sent.append(json.dumps(kwargs, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"))
+        return stream(**kwargs)
+
+    client.beta.messages.stream = capture
+    tutor = TutorOrchestrator(_service(client=client), OPEN)
+    learners = (
+        (0.1, "What is a barren plateau in variational circuits?"),
+        (0.5, "How does QAOA encode a MaxCut problem?"),
+        (0.9, "What does surface code distance mean?"),
+    )
+    for index, (mastery, other_question) in enumerate(learners, start=1):
+        user = _user()
+        marker = f"state-{uuid4().hex}"
+        seed_learner(user.user_id, mastery, marker)
+        with SessionLocal() as db:
+            other = TutorThread(id=f"thread-{uuid4()}", user_id=user.user_id, title="Another conversation")
+            db.add(other)
+            db.flush()
+            db.add(TutorMessage(id=f"message-{uuid4()}", thread_id=other.id, role="user", content=other_question))
+            db.commit()
+        request = AssistantChatRequest(
+            message=QUESTION, lesson_slug="ai4qc-routing-and-optimization",
+            page_path=f"/lessons/{marker}", history=[{"role": "user", "content": f"history {marker}"}],
+        )
+        with SessionLocal() as db:
+            response = tutor.chat(db, user, request)
+            db.commit()
+        assert response.provider == "anthropic" and response.citations
+        assert len(sent) == index and QUESTION.encode() in sent[-1]
+        with SessionLocal() as db:
+            response = tutor.chat(db, user, AssistantChatRequest(message="Why?"))
+            db.commit()
+        assert response.provider == "none" and len(sent) == index
+    assert sent[0] == sent[1] == sent[2]
