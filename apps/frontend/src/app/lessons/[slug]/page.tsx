@@ -13,6 +13,7 @@ import {
   LESSON_SLUG_PATTERN,
   coursePathCopy,
   nullIfNotFound,
+  readBySlug,
   settleWithin,
 } from "@/lib/lesson-reads";
 import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib/course-media";
@@ -27,14 +28,15 @@ type LessonPageProps = {
 
 export async function generateMetadata({ params }: LessonPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const lesson = LESSON_SLUG_PATTERN.test(slug) ? await fetchLesson(slug).catch(() => null) : null;
+  // null is a missing lesson; undefined is a failed read, which the page throws on and which is never "noindex" (FE-02).
+  const lesson = await readBySlug(slug, fetchLesson).catch(() => undefined);
 
   if (!lesson) {
     return buildPageMetadata({
       title: "Lesson unavailable",
       description: "The requested QC+AI lesson could not be loaded.",
       path: `/lessons/${slug}`,
-      index: false,
+      index: lesson === undefined,
     });
   }
 

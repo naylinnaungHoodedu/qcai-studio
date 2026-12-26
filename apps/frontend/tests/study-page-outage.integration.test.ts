@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import FlashcardsPage, { generateMetadata as flashcardsMetadata } from "../src/app/flashcards/[lessonSlug]/page";
+import { generateMetadata as lessonPageMetadata } from "../src/app/lessons/[slug]/page";
 import ModulePage, { generateMetadata as moduleMetadata } from "../src/app/modules/[slug]/page";
 import QuizPage, { generateMetadata as quizMetadata } from "../src/app/quiz/[lessonSlug]/page";
 import { ApiError } from "../src/lib/api-errors";
@@ -141,4 +142,42 @@ for (const { name, path, answer, heading, title, unavailableTitle, page, metadat
 
 test("readBySlug hands a well-formed slug to the read and keeps its answer", async () => {
   assert.equal(await readBySlug("nisq-reality-overview", async (slug) => `read ${slug}`), "read nisq-reality-overview");
+});
+
+// The lesson page's body has its own rules and tests (R81-03); its metadata follows the three outcomes above.
+const lessonMetadata = (slug: string) => lessonPageMetadata({ params: Promise.resolve({ slug }) });
+const NOINDEX = { index: false, follow: false, googleBot: { index: false, follow: false } };
+
+test("the lesson page's metadata names the lesson, which may be indexed", async () => {
+  await withApi(status(200, LESSON), async () => {
+    const found = await lessonMetadata("b");
+    assert.equal(found.title, "The lesson heading");
+    assert.equal(found.robots, undefined);
+  });
+});
+
+test("the lesson page's metadata says noindex for a missing lesson, and reads nothing for a malformed slug", async () => {
+  for (const [slug, reads] of [["b", 1], ["b%2Fnotes", 0]] as const) {
+    const paths = await withApi(status(404), async () => {
+      const missing = await lessonMetadata(slug);
+      assert.equal(missing.title, "Lesson unavailable", slug);
+      assert.deepEqual(missing.robots, NOINDEX, slug);
+    });
+    assert.equal(paths.length, reads, slug);
+  }
+});
+
+test("the lesson page's metadata has no noindex when the read of the lesson fails", async () => {
+  const failures: [string, () => Promise<Response>][] = [
+    ...[500, 502, 503, 429].map((code): [string, () => Promise<Response>] => [String(code), status(code)]),
+    ["network", () => Promise.reject(new TypeError("fetch failed"))],
+    ["time-out", () => Promise.reject(new DOMException("The operation timed out.", "TimeoutError"))],
+  ];
+  for (const [label, answer] of failures) {
+    await withApi(answer, async () => {
+      const failed = await lessonMetadata("b");
+      assert.equal(failed.title, "Lesson unavailable", label);
+      assert.equal(failed.robots, undefined, label);
+    });
+  }
 });
