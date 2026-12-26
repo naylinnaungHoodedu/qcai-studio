@@ -53,6 +53,10 @@ const CLIENT_API_BASE_URL = "/api/backend";
 const DEMO_USER_ID = "demo-learner";
 const DEMO_ROLE = "learner";
 const PUBLIC_REVALIDATE_SECONDS = 300;
+// The longest that a page rendered on the server waits for one read of the API, its body included. A cold start of the
+// API must fit the web proxy's 8 s (infra/cloudrun/deployment.md, "Start-up preparation"), so 15 s lets a normal one end.
+// Reads only: a request that changes data is never cut, and a tutor turn (up to 45 s) goes through the proxy route.
+const SERVER_READ_LIMIT_MS = 15000;
 const GUEST_CSRF_COOKIE_NAME = "qcai_guest_csrf";
 const PUBLIC_WEB_VITAL_RETRY_DELAY_MS = 250;
 const ENABLE_DEMO_AUTH =
@@ -150,6 +154,20 @@ async function applyServerRequestHeaders(headers: Headers): Promise<void> {
   }
 }
 
+// The read is raced against the limit and gets no signal for it: Next.js does not share a fetch that has a signal between
+// the components of one render (next/dist/server/lib/dedupe-fetch.js). A caller's own signal goes to fetch unchanged. The
+// time-out is a TypeError, as fetch's own network failure is.
+function withServerReadLimit<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new TypeError(`The API did not answer within ${SERVER_READ_LIMIT_MS / 1000} seconds, so the request timed out.`)),
+      SERVER_READ_LIMIT_MS,
+    );
+  });
+  return Promise.race([read, limit]).finally(() => clearTimeout(timer));
+}
+
 async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { cacheMode = "private", ...requestOptions } = options;
   const headers = new Headers(requestOptions.headers);
@@ -180,7 +198,12 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
     fetchOptions.cache = "no-store";
   }
 
-  const response = await fetch(`${resolveApiBaseUrl()}${path}`, fetchOptions);
+  const request = sendRequest<T>(`${resolveApiBaseUrl()}${path}`, fetchOptions);
+  return typeof window === "undefined" && isSafeMethod ? withServerReadLimit(request) : request;
+}
+
+async function sendRequest<T>(url: string, options: RequestInit): Promise<T> {
+  const response = await fetch(url, options);
 
   if (!response.ok) {
     let detail =
