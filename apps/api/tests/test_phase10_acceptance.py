@@ -942,15 +942,37 @@ def synthetic_seed(run_id, request):
     return hashlib.sha256("\x1f".join([run_id, request.arm, request.item_id, str(request.replicate)]).encode()).hexdigest()[:16]
 
 
-def test_ac_10_3_metrics_are_computed_not_empty(tmp_path):
+@pytest.mark.parametrize("source", ["supported", "empty", "stub"])
+def test_ac_10_3_metrics_are_computed_not_empty(tmp_path, source):
     plan = runner.plan_run(stub_spec(tmp_path))
-    record = runner.execute_run(plan, providers.StubResponder(), tmp_path / "out")
+
+    class Fixed:
+        rule = "controlled-metrics"
+
+        def respond(self, request):
+            claims = [{"claim_id": claim, "label": "supported", "cited": list(request.evidence), "ehmf_type": None}
+                      for claim in request.gold_claims if source == "supported" and request.gold == "answer"]
+            return {"outcome": "answered" if claims else "abstained", "claims": claims, "text": "fixed",
+                    "usage": {"input_units": 1, "output_units": 1}, "model_id": None}
+
+    responder = providers.StubResponder() if source == "stub" else Fixed()
+    record = runner.execute_run(plan, responder, tmp_path / "out")
     assert set(record["metrics"]) == set(ablation.ARM_IDS)
     for arm, metrics in record["metrics"].items():
         for key in ("ER", "CF", "CP", "CR", "CA", "AR", "IV", "abstention_decay", "fabrication", "citation_existence"):
             assert key in metrics, (arm, key)
         assert metrics["ER"]["total"] > 0 and metrics["CA"]["total"] > 0 and metrics["AR"]["total"] > 0, arm
         assert metrics["abstention_decay"]["by_turn_depth"], arm
+        assert metrics["IV"]["rate"]["total"] == metrics["IV"]["items"] > 0
+        if source != "stub":
+            units = [r for r in plan.requests if r.arm == arm and r.replicate == 1 and r.gold == "answer"]
+            claims = sum(len(r.gold_claims) for r in units)
+            citations = sum(len(r.evidence) * len(r.gold_claims) for r in units)
+            assert claims > 0 and (citations == 0 if arm == "NR" else citations > 0)
+            for key in ("CF", "CR", "fabrication"):
+                assert metrics[key]["total"] == (claims if source == "supported" else 0), (arm, key)
+            for key in ("CP", "citation_existence"):
+                assert metrics[key]["total"] == (citations if source == "supported" else 0), (arm, key)
     assert record["comparisons"]["note"] == "synthetic: no arm effect by construction (R-f)"
     assert record["bootstrap"]["method"] == "percentile" and record["bootstrap"]["resamples"] == 1000
 
@@ -963,8 +985,11 @@ def test_ac_10_3_level_units_carry_identical_evidence_and_nr_sends_none(tmp_path
         levels = [line for line in log if line["arm"] == arm and line["item_id"] == "SYN-G-001"]
         assert [line["unit"] for line in levels] == ["beginner", "intermediate", "advanced"]
         assert len({json.dumps(line["evidence"]) for line in levels}) == 1
-    assert all(line["evidence"] == [] for line in log if line["arm"] == "NR")
-    assert all(line["evidence"] for line in log if line["arm"] == "GATE" and line["item_id"].startswith("SYN-A-"))
+    nr = [line for line in log if line["arm"] == "NR"]
+    gate = [line for line in log if line["arm"] == "GATE" and line["item_id"].startswith("SYN-A-")]
+    assert nr and all(line["evidence"] == [] for line in nr)
+    assert gate and all(line["evidence"] for line in gate)
+    assert {line["item_id"] for line in gate} == {"SYN-A-001", "SYN-A-002"}
 
 
 # ===================================================================================================== AC-10-4
@@ -1316,8 +1341,9 @@ def test_ac_10_5_exploratory_runs_are_labelled_exploratory_in_every_output(tmp_p
     record = json.loads((out / "run_record.json").read_text(encoding="utf-8"))
     assert record["purpose"] == "exploratory" and record["evidence_class"].startswith("exploratory run; not a confirmatory test")
     assert record["governance"] == {"confirmatory": False, "irb": "not supplied", "osf": "not supplied"}
-    assert all(line["purpose"] == "exploratory" for line in read_jsonl(out / "payload_log.jsonl"))
-    assert all(line["purpose"] == "exploratory" for line in read_jsonl(out / "run_events.jsonl"))
+    for filename in ("payload_log.jsonl", "run_events.jsonl"):
+        rows = read_jsonl(out / filename)
+        assert rows and all(line["purpose"] == "exploratory" for line in rows), filename
 
 
 def test_ac_10_5_an_e1_to_e4_experiment_cannot_run_exploratory(tmp_path):
@@ -1812,11 +1838,9 @@ def _from_pin(packages, pin):
 
 
 def test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions():
-    # The harness names the package it pins in one place, planes.PINNED_PACKAGE (spec conflict 17): v7, read by explicit
-    # path and sha256; since the merge of main 89f0563 at a27ba5b the shipped package is a later one (v8 at Phase 10's
-    # merge; the newest package file), and v7 stays readable under
-    # DI-317. The research-plane path rule's default boundary (planes.boundary_policy) is the pinned package's, so every
-    # later package keeps that boundary block. Hold H12, the confirmatory gate's D-14 and the live checks read the
+    # The synthetic spec and default boundary follow planes.PINNED_PACKAGE (DI-146).
+    # The pin is independent of the runtime default. The pinned package and each
+    # later package keep that boundary block. Hold H12, the confirmatory gate's D-14 and the live checks read the
     # decisions of the package a spec pins, and only of a committed one (governance.committed_package_sha256s): while no
     # committed package decides D-07, D-08, D-12 or D-14, every hold the README states is in force.
     directory = API_ROOT / "app" / "config_package"
@@ -1833,6 +1857,9 @@ def test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open
         for path in current:
             assert packages[path]["boundary"] == boundary, (pin, path.name)
     assert pinned["boundary"] == packages[planes.PINNED_PACKAGE_PATH]["boundary"]
+    # An explicit pin at the newest version must still exercise every retained predecessor.
+    for package in packages.values():
+        assert package["boundary"] == pinned["boundary"]
     committed = governance.committed_package_sha256s()
     judged = [package for package in packages.values() if canonical_sha256(package) in committed]
     assert pinned in judged and len(judged) == len(committed) >= 2
@@ -2578,17 +2605,24 @@ def test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_p
     # The re-pin procedure (DI-146) names every edit a re-pin needs, the sentences naming the pin included, and states
     # which tests follow the constants (spec conflict 17, README).
     readme = " ".join((RECORDS / "README.md").read_text(encoding="utf-8").split("## Re-pinning the pinned package", 1)[1].split())
-    assert "4. rewrites the sentences that name v7: the spec's section 6 configuration-package line, M7 and conflicts 17 and 18, " \
-           "ADR-012 decision 6 and this section." in readme
-    assert "the section 6 test fails until step 4 names the new pin" in readme and "The tests read the two constants, so they follow the change." not in readme
+    assert "3. Prove that nothing but the draw changes" in readme
+    assert '("request_key", "package_sha256")' in readme and '("recording_pins", "package_sha")' in readme
+    assert "assert not expected" in readme and "assert (trial / recording.name).read_bytes() == original" in readme
+    assert "4. Rewrite, in this order, the synthetic run record (`run_evaluation.py --write`), the synthetic recording " \
+           "(`run_evaluation.py --record-stub`, with the same spec) and the pinned configuration record" in readme
+    assert "5. Rewrite the sentences that name the outgoing pin in the spec's section 0.1 and section 6 package lines, M7, M17 and " \
+           "conflicts 17 and 18, ADR-012 decision 6 and this section." in readme
+    assert "the section 6 test fails until step 5 names the new pin" in readme and "The tests read the two constants, so they follow the change." not in readme
     conflict = " ".join(spec_text().split("\n17. **", 1)[1].split("\n18. **", 1)[0].split())
-    assert "rewrites the sentences that name v7: section 6's configuration-package line, M7, this conflict and conflict 18" in conflict
+    assert "[five re-pin steps](../evaluation/phase10/README.md#re-pinning-the-pinned-package)" in conflict
+    assert "rewrites the sentences" not in conflict and "rewrites the synthetic run record" not in conflict
 
 
 def _package_files(directory=API_ROOT / "app" / "config_package"):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """Include archived input versions only in historical lineage checks."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _bump_texts():

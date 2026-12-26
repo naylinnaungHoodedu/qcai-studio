@@ -2,7 +2,7 @@
 
 Modules: contracts (versioned schemas), text, resolve (3.1), retrieve (3.2), evidential (3.3), bind (3.4),
 lock (3.5), render (3.6), the subset checker in app.services.claim_gate (3.7), pipeline, shadow (plan G), metrics
-(plan I) and package_check (configuration package schema 7 and later, because older packages are retired; the
+(plan I) and package_check (configuration package schema 9 and later, because older packages are retired; the
 tutor_pipeline block is in every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH).
 The ledger (3.8) is app.services.ledger.
 

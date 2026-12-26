@@ -1,6 +1,6 @@
 # QC+AI Studio: Phase 9 Implementation Spec
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Verified-trust ranking and drift control (plan L1616-1677)
 
 - **Repository:** `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`.
@@ -587,8 +587,8 @@ New files: `v7.json`, `v7.json.sha256` and `schemas/v3-gold-label.v1.r7.schema.j
 
 ### 5.2 Loader (`core/config_package.py`)
 
-- `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). `V7_PACKAGE_PATH` names the first ranking package and the predecessor v6 is in test data.
-- `RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR` (imported from `ranking.vocabulary`, so the number is written once), and `LATEST_SCHEMA_VERSION` names the Phase 8 floor, `LEARNER_SCHEMA_VERSION`. The bound is `1 <= schema_version <= LATEST_SCHEMA_VERSION`. `EHMF_SCHEMA_VERSION` stays 6, and every `>= EHMF_SCHEMA_VERSION` rule applies to schemas 7 and 8.
+- `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`; v8 with Phase 8). The first ranking package (v7) and its predecessor (v6) are in test data.
+- `RANKING_SCHEMA_VERSION = RANKING_FIRST_MAJOR` (imported from `ranking.vocabulary`, so the number is written once), and `LEARNER_SCHEMA_VERSION` names the first learner schema. Structural tests retain the bound `1 <= schema_version <= LATEST_SCHEMA_VERSION`. Runtime selection starts at `FIRST_RETAINED_SCHEMA`. `EHMF_SCHEMA_VERSION` stays 6, and every `>= EHMF_SCHEMA_VERSION` rule applies to schemas 7 and 8.
 - `ConfigPackage.ranking: RankingParams | None` (`version`, `parameters_version`, the canonical `block`, `parameters_sha256`, `static_models`, `clusters`, `active_task_types`, `cluster_rule`, the golden-set pin, `report_path`, `stop_refresh_s`, `live_routing`, `provisional`); `FlagPolicy.phase9_exit_passed` and `phase9_exit_evidence`.
 - `_parse_ranking(raw, *, decisions, v2, ehmf, tutor)` refuses:
   - an unmarked provisional block or `contexts` block, a version or a rule id (`vocabulary.RULES`) other than the code's, decision owners other than PI and PO;
@@ -949,7 +949,7 @@ The new tests run in both PostgreSQL 16 suites (psycopg and pg8000). Most build 
 If Phase 8 reaches `main` first with v7 and a revision after `20261123_phase7_ehmf`, the lead engineer merges `main`, then:
 
 1. Renames `v7.json` and its sidecar to `v8.json` (8.0.0, schema 8), with `supersedes` naming Phase 8's v7, carrying over what Phase 8 added; renames `schemas/v3-gold-label.v1.r7.schema.json` if Phase 8 pins another.
-2. Sets `RANKING_FIRST_MAJOR` (`app/services/ranking/vocabulary.py`) to 8; `RANKING_SCHEMA_VERSION` and `LATEST_SCHEMA_VERSION` follow it. Sets `DEFAULT_PACKAGE_PATH` to v8. `V7_PACKAGE_PATH` is Phase 8's, readable for one release.
+2. Sets `RANKING_FIRST_MAJOR` (`app/services/ranking/vocabulary.py`) to 8; `RANKING_SCHEMA_VERSION` and `LATEST_SCHEMA_VERSION` follow it. Sets `DEFAULT_PACKAGE_PATH` to v8. Phase 8 retained `V7_PACKAGE_PATH` for one release. DI-317 retires it.
 3. Sets `down_revision` to Phase 8's head and updates the downgrade-walk tests.
 4. Takes `main`'s `package_versions.json` and drops the branch's 7.0.0. Then runs `config_package.py --rehash` and `run_golden_set.py --write ... --base-ref origin/main`, rewrites the replay report and rewrites the 12.2 records.
 5. Edits every text naming v7 or 7.0.0 for Phase 9.
@@ -1010,7 +1010,7 @@ The registers never edit other phases' rows, except the sanctioned E15 edit of D
 3. The build: numeric, vocabulary and types; signals and the controller with AC tests on pure logs; the v7 loader; the revision; the scan, replay and worker (with the V3 helpers); shadow generation, the hook and the provenance rule; `/ready`, metrics and docs; then the records (12.2, 8.3).
 4. Review rounds, each in its own commits.
 
-**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+**Package retirement.** The v1 to v8 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Commands.**
 - The full API suite on SQLite.

@@ -32,7 +32,7 @@ from app.api.routes import assistant as assistant_route
 from app.api.routes import ledger as ledger_route
 from app.api.routes import qa as qa_route
 from app.core.config import Settings
-from app.core.config_package import DEFAULT_PACKAGE_PATH, canonical_sha256, get_config_package, load_config_package
+from app.core.config_package import DEFAULT_PACKAGE_PATH, FIRST_RETAINED_SCHEMA, canonical_sha256, get_config_package, load_config_package
 from app.core.db import Base, SessionLocal
 from app.core.schema_upgrades import run_schema_upgrades
 from app.db_models import ResponseLedgerRecord
@@ -1431,11 +1431,11 @@ def _check_code_texts_name_the_shipped_package(texts, packages, latest):
         "contracts": "pinned by sha256 in the shipped configuration package (`app.core.config_package.DEFAULT_PACKAGE_PATH`; "
                      "each package's pins are in its own file under app/config_package/, and the version chain is in those "
                      "files and docs/evaluation/phase7/package_versions.json)",
-        "package_check": "Consistency of a configuration package of schema 7 or later with the tutor pipeline code. The "
+        "package_check": f"Consistency of a configuration package of schema {FIRST_RETAINED_SCHEMA} or later with the tutor pipeline code. The "
                          "runtime loader reports older packages as retired. The tutor_pipeline block appears in every "
                          "package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH.",
         "tutor_followups": "the shipped configuration package's tutor_pipeline.budgets, the same values in every package file from v2 on",
-        "tutor_pipeline": "package_check (configuration package schema 7 and later, because older packages are retired; the "
+        "tutor_pipeline": f"package_check (configuration package schema {FIRST_RETAINED_SCHEMA} and later, because older packages are retired; the "
                           "tutor_pipeline block is in every package file from v2 on; the shipped one is DEFAULT_PACKAGE_PATH)",
     }
     assert latest == max(packages) and set(packages) == set(range(1, latest + 1)), (latest, sorted(packages))
@@ -1443,7 +1443,7 @@ def _check_code_texts_name_the_shipped_package(texts, packages, latest):
         assert phrase in flat[name], name
         assert not re.search(r"\bv\d+ since Phase \d+", flat[name]), name
         assert not re.search(r"shipped (?:configuration )?package (?:is )?v\d+|\bv\d+\b[^.;()]*, the shipped package", flat[name]), name
-    assert "ledger-entry.v2.schema.json" in flat["contracts"] and "schema 7 or later" in flat["package_check"]
+    assert "ledger-entry.v2.schema.json" in flat["contracts"] and f"schema {FIRST_RETAINED_SCHEMA} or later" in flat["package_check"]
     budgets = packages[2]["tutor_pipeline"]["budgets"]
     for number in sorted(packages):
         if number >= 2:
@@ -1700,7 +1700,7 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     from app.services import tutor_followups, tutor_pipeline
     from app.services.tutor_pipeline import package_check
 
-    from app.core.config_package import LATEST_SCHEMA_VERSION, V7_PACKAGE_PATH
+    from app.core.config_package import LATEST_SCHEMA_VERSION
 
     raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
     v2 = json.loads(history_path(2).read_text(encoding="utf-8"))
@@ -1709,7 +1709,7 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     _check_code_texts_name_the_shipped_package(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     v2_schema = "schemas/ledger-entry.v2.schema.json"
     paths = {name: {entry["path"] for entry in package["tutor_pipeline"]["schemas"].values()}
-             for name, package in (("latest", raw), ("v7", json.loads(V7_PACKAGE_PATH.read_text(encoding="utf-8"))),
+             for name, package in (("latest", raw), ("v7", json.loads(history_path(7).read_text(encoding="utf-8"))),
                                    ("v6", json.loads(history_path(6).read_text(encoding="utf-8"))), ("v5", json.loads(history_path(5).read_text(encoding="utf-8"))), ("v4", v4), ("v3", v3), ("v2", v2))}
     assert v2_schema in paths["v3"] and v2_schema not in paths["v2"] and len(paths["v3"]) == len(paths["v2"]) + 1
     assert paths["v3"] < paths["v4"] and len(paths["v4"]) == len(paths["v3"]) + 5 and paths["v4"] == paths["v5"]
@@ -1722,7 +1722,7 @@ def test_phase4_docs_the_code_texts_name_the_shipped_package():
     assert "pinned by sha256 in configuration package v2." not in flat["contracts"]
     assert "ledger-entry.v2.schema.json" in flat["contracts"]
     assert not flat["package_check"].startswith("Consistency of configuration package v2 with")
-    assert "schema 7 or later" in flat["package_check"]
+    assert f"schema {FIRST_RETAINED_SCHEMA} or later" in flat["package_check"]
     assert "come from configuration package v2" not in flat["ledger"] and "come from the shipped configuration package" in flat["ledger"]
     assert "(configuration package v2 tutor_pipeline.budgets" not in flat["tutor_followups"]
     assert "package_check (configuration package v2)" not in flat["tutor_pipeline"]

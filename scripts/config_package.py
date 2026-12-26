@@ -16,7 +16,7 @@ hand fixtures, the clusters, the recommission golden set's sha256 and item count
 and --rehash copies ehmf.golden_set's pin into ranking.recommission.golden_set.
 The default path is the shipped package (DEFAULT_PACKAGE_PATH). The loader validates the learner policy from schema 8
 onward.
-Package v7 remains readable (DI-317). The v1 through v6 forms moved to test data. Each later package that stays
+Earlier forms below FIRST_RETAINED_SCHEMA are test data (DI-317, DI-151). Each later package that stays
 readable has its own ci.yml --check --path step.
 """
 

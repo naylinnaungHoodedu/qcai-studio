@@ -11,7 +11,7 @@ import pytest
 from app import db_models
 from app.core.authorization import ROUTE_POLICIES
 from app.core.config import Settings
-from app.core.config_package import LATEST_SCHEMA_VERSION
+from app.core.config_package import FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION
 from app.core.phase8_settings import PHASE8_FLAGS
 from app.services.erasure import RETENTION_EXEMPT_TABLES, guest_retention_age_columns, user_keyed_tables
 from app.services.learner_record_planner import ADVANCED_THRESHOLD, FOUNDATION_THRESHOLD
@@ -321,7 +321,7 @@ def test_phase8_docs_spec_headings_shapes_and_plan_quotes():
     assert "Settings refuse non-off values before the verified Phase 8 exit" in rollout
     assert "`phase8_exit_passed: false`" in rollout and "`learner_slis: {}`" in rollout
     for command in (
-        "python scripts/config_package.py --check --path apps/api/app/config_package/v8.json",
+        "python scripts/config_package.py --check",
         "python scripts/run_invariance_harness.py --check docs/evaluation/phase8/invariance_harness_report_v1.json",
         "python scripts/prove_erasure.py --check docs/evaluation/phase8/erasure_proof_v1.json",
     ):
@@ -334,9 +334,13 @@ def test_phase8_docs_spec_headings_shapes_and_plan_quotes():
     assert set(re.findall(r"`alembic stamp (20\d{6}_phase\w+)`", create_all)) == older_revisions | {"20261119_phase2_corpus_spans"}
     assert "`alembic stamp head`" in create_all and "Phase 8 image" in create_all and "Phase 8 tables" in create_all
     release_checks = rollout.split("**Before the release.**", 1)[1].split("**After the deploy.**", 1)[0]
-    _, phase8_steps = _api_ci_runs()
-    predecessor_checks = [command for command in phase8_steps if "config_package.py --check --path" in command]
-    assert predecessor_checks and all(f"`{command}`" in release_checks for command in predecessor_checks)
+    runs, _ = _api_ci_runs()
+    package_checks = [cmd for cmd in runs if cmd.startswith("python scripts/config_package.py --check")]
+    assert len(package_checks) == 1 + LATEST_SCHEMA_VERSION - FIRST_RETAINED_SCHEMA
+    for phase in (5, 6, 7, 9):
+        assert f"section 17 of the Phase {phase} spec except its retired v1 to v{FIRST_RETAINED_SCHEMA - 1} package checks" in deployment
+    for text in (release_checks, _section(17)):
+        assert re.findall(r"(?m)^(?:- `)?(python scripts/config_package.py --check[^`\n]*)", text) == package_checks
     proof_readme = (ROOT / "docs/evaluation/phase8/README.md").read_text(encoding="utf-8").split("`prove_erasure.py`", 1)[1]
     for document in (proof_readme, _section(12)):
         for code, reason in ((1, "drift"), (3, "failed proof"), (4, "dirty-tree write")):
@@ -395,13 +399,26 @@ def test_phase8_docs_section_14_names_the_ci_steps_phase8_adds():
     runs, marked = _api_ci_runs()
     section = _section(14)
     assert re.findall(r"(?m)^- `([^`]+)`", section) == marked
-    v7, invariance = marked
-    assert v7.endswith("--check --path apps/api/app/config_package/v7.json")
-    assert runs[runs.index(v7) - 1] == "python scripts/config_package.py --check"
-    assert not any(v7.replace("/v7.json", f"/v{n}.json") in runs for n in range(1, 7))
+    (invariance,) = marked
+    check = "python scripts/config_package.py --check"
+    predecessors = [f"{check} --path apps/api/app/config_package/v{n}.json"
+                    for n in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION)]
+    assert predecessors
+    index = runs.index(check)
+    assert runs[index + 1:index + 1 + len(predecessors)] == predecessors
+    assert [cmd for cmd in runs if cmd.startswith(check)] == [check, *predecessors]
     assert "run_invariance_harness.py --check" in invariance
     assert "capture_public_payloads.py --check" in runs[runs.index(invariance) - 1]
     assert "DI-317" in section
+    # Retention notices cover older release instructions that still list the historical commands.
+    floor = FIRST_RETAINED_SCHEMA
+    for phase in (2, 3, 4, 5, 6, 7, 8, 9, 11):
+        text = (SPEC.parent / f"phase{phase}-implementation-spec.md").read_text(encoding="utf-8")
+        assert f"accepts v{floor} (`FIRST_RETAINED_SCHEMA`) through the shipped default" in text
+        assert f"Versions 1 to {floor - 1} and their hash files" in text
+        if phase in (3, 4, 5, 6, 7, 9):
+            section_17 = text.split("\n## 17. ", 1)[1].split("\n## ", 1)[0]
+            assert f"v1 to v{floor - 1} configuration packages are retired" in section_17.split("`--path`", 1)[0]
     _check_section_14_names_the_shipped_golden_record(_bump_texts(), _package_files(), LATEST_SCHEMA_VERSION)
     assert not re.search(r"checks v6 readability|v7 golden-set record", section, re.I)
     assert "--base-ref FETCH_HEAD" in section
@@ -844,9 +861,9 @@ def _check_shipped_package_texts(texts, packages, latest):
     assert f"Version {eight} (Phase 8) adds the learner policy" in core
     assert ("The shipped package is the file DEFAULT_PACKAGE_PATH names; each later version is described in its phase's spec "
             "and listed in docs/evaluation/phase7/package_versions.json.") in core
-    assert ("Each earlier package that stays readable has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) "
+    assert ("Each earlier package that stays readable has a V<n>_PACKAGE_PATH constant with its retention record "
             "and its own ci.yml --check step.") in core
-    assert "The default path is the shipped package (DEFAULT_PACKAGE_PATH)." in cli and "Package v7 remains readable (DI-317)." in cli
+    assert "The default path is the shipped package (DEFAULT_PACKAGE_PATH)." in cli and "FIRST_RETAINED_SCHEMA" in cli
     assert "Each later package that stays readable has its own ci.yml --check --path step." in cli
     for doc in (core, cli):
         assert "DI-317" in doc and not re.search(r"shipped package (?:is )?v\d+|default path is v\d+", doc)
@@ -862,7 +879,7 @@ def _check_shipped_package_texts(texts, packages, latest):
     phase7 = texts["phase7 spec"]
     loader7, cli7 = (phase7.split(f"\n### {section} ", 1)[1].split("\n### ", 1)[0] for section in ("5.2", "5.3"))
     assert f"`DEFAULT_PACKAGE_PATH` names the shipped package (see {sources}; v{eight} with Phase 8)." in loader7
-    assert "The runtime accepts schemas 7 to `LATEST_SCHEMA_VERSION`." in loader7
+    assert f"The runtime accepts schemas {FIRST_RETAINED_SCHEMA} to `LATEST_SCHEMA_VERSION`." in loader7
     assert f"The default path is the shipped package (`DEFAULT_PACKAGE_PATH`; v{eight} with Phase 8)." in cli7
     acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
     inherited = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
@@ -919,7 +936,7 @@ def test_phase8_docs_describe_the_shipped_package_and_inherited_version_guards()
         assert not any(stale in text.lower() for stale in (
             "default path is v6", "`default_package_path` is v6", "schema_version` 1-6", "51f4ba0",
         ))
-    assert all(value in loader for value in ("`EHMF_SCHEMA_VERSION` (6)", "test data", "`V7_PACKAGE_PATH`", "DI-317"))
+    assert all(value in loader for value in ("`EHMF_SCHEMA_VERSION` (6)", "test data", "`FIRST_RETAINED_SCHEMA`", "DI-317"))
     acceptance = phase7.split("\n### 13.1 ", 1)[1].split("\n### 13.3 ", 1)[0]
     inherited_tests = phase7.split("\n### 13.3 ", 1)[1].split("\n## ", 1)[0]
     strategy = (ROOT / "docs/testing/test-strategy.md").read_text(encoding="utf-8")

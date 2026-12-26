@@ -98,7 +98,9 @@ def test_phase8_package_v8_preserves_v7_contracts_and_hash_chain():
 
     # Since Phase 11 (design E4 QC-03) the Phase 8 package is the package file whose `phase` is "8", not the shipped one,
     # so a later bump edits nothing here: _check_phase8_package_lineage reads every version from the package files.
-    previous = config_package.load_config_package(config_package.V7_PACKAGE_PATH, governed=True)
+    from package_history import historical_package
+
+    previous = historical_package(RANKING_FIRST_MAJOR)
     assert previous.package_version == "7.0.0" and previous.hash_verified and not previous.is_default_path
     assert config_package.EHMF_SCHEMA_VERSION == EHMF_FIRST_MAJOR == 6
     assert previous.schema_version == config_package.RANKING_SCHEMA_VERSION == RANKING_FIRST_MAJOR == 7
@@ -106,8 +108,7 @@ def test_phase8_package_v8_preserves_v7_contracts_and_hash_chain():
     _check_phase8_package_lineage({}, packages, config_package.LATEST_SCHEMA_VERSION)
     shipped = config_package.load_config_package(config_package.DEFAULT_PACKAGE_PATH, governed=True)
     assert shipped.schema_version == config_package.LATEST_SCHEMA_VERSION and shipped.is_default_path and shipped.hash_verified
-    phase8_path = config_package.PACKAGE_DIRECTORY / f"v{_phase_package(packages, '8')}.json"
-    latest = config_package.load_config_package(phase8_path, governed=True)
+    latest = historical_package(_phase_package(packages, "8"))
     after = latest.raw
     assert latest.schema_version == config_package.LEARNER_SCHEMA_VERSION and latest.hash_verified
     assert after["supersedes"]["package_version"] == previous.package_version
@@ -142,9 +143,10 @@ def test_phase8_package_v8_preserves_v7_contracts_and_hash_chain():
 
 
 def _package_files(directory=config_package.PACKAGE_DIRECTORY):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """Include archived input versions only in historical lineage checks."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _phase_package(packages, phase):

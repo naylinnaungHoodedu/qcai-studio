@@ -28,7 +28,7 @@ import re
 
 import pytest
 
-from app.core.config_package import DEFAULT_PACKAGE_PATH, LATEST_SCHEMA_VERSION, canonical_sha256
+from app.core.config_package import DEFAULT_PACKAGE_PATH, FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION, canonical_sha256
 
 TESTS = Path(__file__).resolve().parent
 REPO_ROOT = TESTS.parents[2]
@@ -277,7 +277,7 @@ def test_phase11_a_dry_run_bump_needs_no_docstring_spec_or_guard_edit(tmp_path):
 
 
 @pytest.mark.parametrize("plant", [
-    ("Consistency of a configuration package of schema 7 or later", " (and v8 since Phase 8, the shipped package)"),
+    (f"Consistency of a configuration package of schema {FIRST_RETAINED_SCHEMA} or later", " (and v8 since Phase 8, the shipped package)"),
     ("- **Configuration package:** no change and no version bump from Phase 10;", " The shipped package is v8."),
     ("The default path is the shipped package (DEFAULT_PACKAGE_PATH).", " The shipped package is v8."),
     ("**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package", " `.../v8.json`; the default path is v8"),

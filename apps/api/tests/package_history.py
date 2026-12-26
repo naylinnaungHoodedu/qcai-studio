@@ -14,7 +14,7 @@ HISTORY = Path(__file__).resolve().parent / "data" / "config_package_history"
 
 
 def history_path(number: int) -> Path:
-    assert number in range(1, 7)
+    assert number in range(1, cp.FIRST_RETAINED_SCHEMA)
     return HISTORY / f"v{number}.json"
 
 
@@ -49,10 +49,10 @@ def check_historical_pipeline(package: cp.ConfigPackage) -> list[str]:
     from app.services.tutor_pipeline import contracts, package_check
 
     n = package.schema_version
-    assert 2 <= n <= 6
+    assert 2 <= n < cp.FIRST_RETAINED_SCHEMA
     assert package_check.check_tutor_pipeline_package(package, structural=True) == ["retired configuration package"]
     models = (contracts.LedgerEntry, contracts.LedgerEntryV2, contracts.LedgerEntryV3, contracts.LedgerEntryV4)
-    count = {2: 1, 3: 2, 4: 3, 5: 3, 6: 4}[n]
+    count = 4 if n >= cp.EHMF_SCHEMA_VERSION else {2: 1, 3: 2, 4: 3, 5: 3}[n]
     entries = [] if n == 2 else [f"ledger-entry-v{i}" for i in range(1, count + 1)]
     return package_check._check_pins(package, structural=True, entry_model=models[count - 1], expected_entries=entries)
 
@@ -61,6 +61,6 @@ def with_history(directory: Path) -> dict[int, dict]:
     """Join history to a live or simulated inventory for lineage assertions only."""
     active = {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
               for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
-    assert all(n >= 7 for n in active), "a retired configuration package is still shipped"
-    older = {n: json.loads(history_path(n).read_text(encoding="utf-8")) for n in range(1, 7)}
+    assert all(n >= cp.FIRST_RETAINED_SCHEMA for n in active), "a retired configuration package is still shipped"
+    older = {n: json.loads(history_path(n).read_text(encoding="utf-8")) for n in range(1, cp.FIRST_RETAINED_SCHEMA)}
     return {**older, **active}

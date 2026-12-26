@@ -22,16 +22,16 @@
    "D-14": "open",
    "D-15": "recommended"
   },
-  "package_version": "7.0.0",
-  "path": "apps/api/app/config_package/v7.json",
+  "package_version": "12.0.0",
+  "path": "apps/api/app/config_package/v12.json",
   "pinned_by": "explicit path and sha256",
-  "sha256": "30c65633a31a5f06d6f985f0bdc62af761171415fd43800ae4c43b4e8c0fd5e6"
+  "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
  },
  "provisional": true,
  "record": "pinned-configuration-v1",
  "synthetic_fixtures": {
   "evaluation/fixtures/recorded_responses_synthetic_v1.jsonl": {
-   "lf_sha256": "b8367e7f4984de9b654f8eaff7fac538b1f64be7a34c99ea84fa1fd248c9dbab"
+   "lf_sha256": "613b584a12ba875a6b819bbd82c9064cbe65e39fe26a6c521b1694d2fab9c84a"
   },
   "evaluation/fixtures/synthetic_evidence_catalog_v1.jsonl": {
    "catalog_sha256": "67fe97fde1e1274e7f42d7fa4a2cc1434df8844d996ff467f4c2ec8392121d09"
