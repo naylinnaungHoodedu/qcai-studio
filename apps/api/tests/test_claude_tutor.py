@@ -2319,6 +2319,17 @@ def test_the_payload_register_and_the_deployment_notes_say_what_a_follow_up_send
         assert f"at most {claude_tutor.MAX_EARLIER_QUESTION_CHARS} characters" in text
         assert "short follow-up" not in text and "P2-12-D-18 copy" not in text
 
+    register = (REPO_ROOT / "docs/security/payload-register.md").read_text(encoding="utf-8")
+    opening, tutor = register.split("## Claude tutor item", 1)
+    assert "nothing leaves the process" not in opening
+    assert "can send learner text to Anthropic" in opening
+    for term in ("STABLE_SYSTEM_PROMPT", "READING_SYSTEM_PROMPT", "reading_passages.py",
+                 "Course reading lookup mode.", "Course reading explanation mode."):
+        assert term in tutor
+    for path in ("README.md", "docs/security/provider-terms-record.md", "docs/security/threat-model.md",
+                 "docs/uml/data-flow.puml", "docs/uml/tutor-sequence.puml"):
+        assert "one earlier question (both redacted)" in (REPO_ROOT / path).read_text(encoding="utf-8"), path
+
 
 # --- Codex review of 7e6226f (2026-12-03) -------------------------------------------------------------------------------
 

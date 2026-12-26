@@ -1,19 +1,26 @@
 @startuml
-title Data-flow and trust boundary
-rectangle "Learner personal state" as P
-rectangle "Pedagogical channel" as G
-rectangle "Approved corpus spans" as E
-rectangle "Retrieval and claim gate" as R
-rectangle "Model prompt / answer" as M
-rectangle "Private evaluation outputs" as V
-P --> G : style only
-E --> R : evidence + version
-G -[hidden]-> R
-R --> M : evidence, never learner facts as proof
-M --> R : candidate claims/citations
-R --> V : provenance and metrics
-note right of R
-Only approved spans support
-factual claims or citations.
+title Tutor data flow and provider boundary
+rectangle "QC+AI Studio" {
+  rectangle "Learner question and thread" as T
+  rectangle "Approved public lessons and course readings" as L
+  rectangle "Tutor and local source selection" as R
+  rectangle "Claude gateway and citation checks" as G
+  rectangle "Stored replies and citations" as S
+  T --> R : local context
+  L --> R : authored evidence
+  R --> G : eligible question context and passages
+  G --> R : checked result or no usable answer
+  R --> S : grounded response, local quotation or abstention
+}
+rectangle "Anthropic" as A
+G --> A : question and at most one earlier question (both redacted), up to four passages
+A --> G : candidate and passage IDs
+note bottom of G
+  No account or thread ID, progress, other learner state
+  or prior answer is added to the prompt.
+  Only approved course material is evidence.
+  Personal details in free text can survive redaction.
+  See apps/api/app/gateway/claude_tutor.py
+  and docs/security/payload-register.md.
 end note
 @enduml

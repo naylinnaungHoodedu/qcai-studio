@@ -6,7 +6,7 @@ From that date until the Phase 1 exit gate passes, production (`qcai-api`, `qcai
 
 1. **No rollout** of any build, configuration or schema change, except a remediation release approved under the procedure below.
 2. **Remediation releases only.** A release may go out only if it closes or contains a listed release blocker (plan §5.3). It must also be scoped to that blocker, carry a tested rollback path, and be approved below. Until every blocker is closed or contained with dated evidence, no release adds or re-enables learner-facing capability.
-3. **Governance stays on.** Disabling corpus governance (`ENFORCE_CORPUS_GOVERNANCE=false`) is never a rollout workaround (D-05 option (b), rejected; plan task 1.8). Under D-31 (P1-D-07), a governed build serves only manifest-approved assets, currently none.
+3. **Governance stays on.** Disabling corpus governance (`ENFORCE_CORPUS_GOVERNANCE=false`) is never a rollout workaround (D-05 option (b), rejected; plan task 1.8). Under D-31 (P1-D-07), a governed build serves only manifest-approved assets. The API [reported 14 approved assets on 24 December](../../deploy/records/2026-12-24T070052Z_563573_0000.json). Check the current counts on `/ready` at each release ([probe](../../scripts/synthetic_probe.py)).
 4. **Emergency changes.** The project owner may act. The change is recorded here as a dated entry, with a SEV-1 incident record, within 24 hours.
 
 ## Per-release approval procedure
