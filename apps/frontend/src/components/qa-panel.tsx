@@ -5,6 +5,7 @@ import { FormEvent, useId, useState } from "react";
 
 import { QACitationList, QASourceList } from "@/components/citation-lists";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
+import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
 import { askQuestion, fetchQAHistory, postAnalyticsEvent } from "@/lib/api";
 import { storedSources } from "@/lib/stored-sources";
@@ -62,7 +63,7 @@ export function QAPanel({
     return (
       <li className="citation-card" key={item.id}>
         <strong>{item.question}</strong>
-        <p className="muted">{new Date(item.created_at).toLocaleString()}</p>
+        <p className="muted"><LocalTime value={item.created_at} /></p>
         <p className={item.withdrawn ? "muted" : undefined}>{item.answer}</p>
         <QASourceList sources={storedSources(item)} />
         {/* Phase 4 (V1.7, AC-4-6): a stored answer quoting passages that may disagree is shown with its disclosure. */}

@@ -6729,7 +6729,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "6f1c9d83f404999467dc2bce109c72430ab8b673158a9b32070cde49b27358eb",
+      "module setup": "dbf9189b4b905e4962ca65f4497e260b5c42aba77075ff7d67afdf7728faea3d",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "f4111d45b877fb8b94526301977ae3a1c1fd38b6881a35f3270e5008b7ebeb59",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6744,7 +6744,7 @@
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
-      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "8974fc39cccbee88b22fe4efee8c8531e200d63efe48380f193109ecb71bf686",
+      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "90aeb3fba8fd88cc6d1f8da2086bb6dc8a4004924e98a23cc54a02f3181a3e34",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
@@ -9645,13 +9645,14 @@
       "only documents are stored for the public pages, never the router's requests that Retry sends": "9eb51978dfb6829f75515e307335fa1ee2e88731a12344ca17f79c599332b159"
     },
     "apps/frontend/tests/primary-nav-keyboard.integration.test.ts": {
-      "module setup": "b4cb377aa7356bed7669cf07b7e30b4e2611d68241efadf1afda6df97f6dedf3",
+      "module setup": "f953778a81b62f49ef3b14554b9c9f83f969440599b52b0f3e95b9e7d410764e",
       "Escape in the open phone menu closes it and moves focus to the Menu button": "ce0bf4e2aef9eb7b86b71a2079a7ec1bb57b1fbd5cb432a561376f7e740d3694",
       "Escape in a page field closes the phone menu but leaves focus in the field": "b37befe821265eb8fc30c5491f4a7da00fd6aee2213d7e1f80c37d8193c9f537",
       "Escape in an open desktop group closes it and moves focus to its heading": "eadf30656fb51ee6c2c77f9ab3afa5cdd6a63617f9f7e77d29bdb29d84a3e933",
       "a menu opened on a narrow window does not lose focus after the window is made wide": "a079605ce82631bb1ee2ef13215fc6e7e116023ce7810017de571949585e4364",
       "Escape outside an open desktop group leaves the group and focus alone": "22ddf372749d68817da10c8cdf95ec716b9de9bfeeb5c783b5ef1d609ebd5823",
-      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c"
+      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c",
+      "a control outside that is pressed with the keyboard closes the phone menu, and the focus stays where it went": "31d346c7077881f9f89c90926728e5175b14bf8babf79937bd16da339c8f0dca"
     },
     "apps/frontend/tests/project-live-feedback.integration.test.ts": {
       "module setup": "47bdb8e6ceb1040c72f9821c6f8c11f9b016121c453fd8e92ebe14fa1d464a23",
@@ -10052,6 +10053,56 @@
       "academy simulation metadata exposes per-lab title and social image": "6acfc5932eb4feec53c5bb3e87788fee53cc92fec7b98a20eadec7c8a4bfe5f3",
       "what's new metadata exposes a descriptive title and social image": "586a800eee30af3c0aa2994eba34e557449bbaebdfbf47a8ac440b228a3baf5d",
       "public routes advertise revalidation-friendly cache headers": "f196c207b7348324dee907d0565f2f5917d73937cc942056c82d4d1a83fff011"
+    },
+    "apps/frontend/tests/failed-page-states.integration.test.ts": {
+      "module setup": "b1249dd24d85d9aa59204bc0b030a5621fb689cea393c2b1c81f8e3cfa3ed79c",
+      "the about page shows the course's own counts, and no number when the course cannot be read": "df3e38f10838a3cc0bfee113c18a47955e8df1337bdd362c0eec5fb68aa95e44"
+    },
+    "apps/frontend/tests/flow-load-error.integration.test.ts": {
+      "module setup": "8cb6aa3cf1528d0a9331503339990b45667872780d167b48fa45920bcf1f47b6",
+      "a flow whose loads are fine passes, with three runs per preset and nothing replaced": "13cd0e7514883f6c6a1be05a1017e507a5d403607719993d364c577c352cce9f",
+      "a runtime error of the load step alone is replaced by one more run, before any step is timed, and recorded": "433c7c25127dccf56df67393983dc037b34f595893ad8cb422afc8dbfde4f651",
+      "each preset has one replacement for its three runs; a second runtime error is a named failure": "c04c3556e9ba8b48a0bcf40aa4b34fce969a9db405b56ed29b48fed635e8357d",
+      "a load with a runtime error and a measurement is never replaced": "7fd9d66a8706f7559bd378652b14eb37fe030d0a12620dde7983e8192fc89812",
+      "a runtime error beside a page that did not render is never replaced, and both are named": "0522316b8280e56a5a361de776e46fac0e24d7f6a642ad0f102939bede911950",
+      "a flow without a result of its load step is a problem that no further run replaces": "3a9cb3e162d68baa5ec2492a244e69797fa65d54c95288cb7052432174fe692d"
+    },
+    "apps/frontend/tests/learner-page-states.integration.test.ts": {
+      "module setup": "b9441ed341dbcaf4399727bc3c34ebf3fafdcad5d144c4406bcd24326915827f",
+      "only the repeats of a held Enter key are refused, and never a line break": "38efd2c146aa81eb3772727e8782392133d3db6d6b6cc52caa6a00d2f069e29d",
+      "each day of the study heat map has its text, and no day is a tab stop": "4f1ef1441e228273c8e3363ca63d1f77c7994cce94a0ecbdea6b5373593ce217",
+      "study feedback says that it is ready or not, and a failure keeps the shown feedback": "0de96ef0d1a3f51ce785e8263977792acdeea1e43855d53e3427e38df469a964",
+      "the dashboard keeps its numbers when a new read fails, says so, and offers Try again": "b1cdbdad8ef7af2c4fcd4229f899400c512b149e0cc94bf41b9b7408d9613eb5",
+      "the notes tell loading, empty and failed apart, and a failed Try again keeps the focus": "1f1d44c1868e2bb85c63b530a186b3d79845e3baad10410a0fff1631e4fc84fc",
+      "a note says that it is saved or not, is sent once, and older notes stay when the new read fails": "2f2e5194fb1625d127919b6b4c3878d068c75f9571208bbffd8a19b6eef17e02",
+      "a first read of the notes that waits for the network says so, and goes on when the connection returns": "07de0dc70dfc0d8b29a969b5334f9e3e50f626da5f4acd0395d0dcc52e47fbdd",
+      "notes that arrive after the wait leave the focus where the learner writes": "73ba279514aceb380dcbc3aacb93bde812717d8f57555fdfbc2807e9e5f39564",
+      "a new read that waits for the network says so beside the last answer, and an empty list is not called empty": "fb8013af2d1b718b62bd567d8e9fa948b78c195fbfdc3508a0e06404e24f89f8"
+    },
+    "apps/frontend/tests/local-times.integration.test.ts": {
+      "module setup": "35bfc3a074b3fa9a03d8233b9ddd2c3627f27d1e71cc6d77c3a3aa6d2aa309dc",
+      "the status page gives the newest sample's time in UTC, on a server in any zone": "52087cf0ec394f5c469700ae0f61365dea8cc1b36f0d562b804b8b6dcd874ac9",
+      "a time without a zone is read as UTC, on a server and in a browser in any zone": "be22ce42d940cd1efa0b45efa01e0ea6b88fbf80697056fd8a292352772888bb",
+      "a time with an offset is given in UTC, and an unknown one as it came": "9214373e8062aa3bf006dabd165861ab2e0444972f9c3dca18f96162dc25d2ab"
+    },
+    "apps/frontend/tests/search-states.integration.test.ts": {
+      "module setup": "1ece644a97374f7b78dbf0de04fbfd3b6e6044c52c2c421f30f8e2005b26c4d2",
+      "before the first search the page says how to start, and announces nothing": "567c94920154614b1101f7ffb497fd68543eed081d944f131011b16c6574b291",
+      "while a search runs the page says so, and starts no second one": "b462fd472ae6df3f4ecca800103af8f867e980a681714bb91a4415cfb1df5694",
+      "a search that finds nothing names its own query, as text and cut to a readable length": "73f12b88ceb37eae05411d2bd694fc7bf96dfcd21b9855f4987d57a485be830b",
+      "a failed search is announced, is not an empty result, and can be tried again": "a0b7adbabcc9e92d5dafa7c16bca816c2bc15220befd116c062a8d7749af2a16",
+      "a search that is too long says so in plain words, and offers no second try that cannot succeed": "7b8c4444b0500c4eddb5feb43f4099254e8456879f1e7d5fa88edc0125472fcc",
+      "a key held down on a button sends nothing again, and a new press does": "72269b919ef6b9d5defc7c5c051357ba249fa6f4593fbc64248dd787c22b38a2",
+      "a failed search keeps the results on the page and says which search they are from": "6775e0ab63cceeab5db3b95d7cc668c20cd932d5b3f622717c5ac179c14b6621",
+      "while a new search runs, the results on the page are named as those of the earlier one": "261297e4c130c96e184ef21aa3584c0b47e851016779813ff770da94661f2a18",
+      "a second try that is refused moves the focus from the leaving button to the query, and only then": "898d65b83d3c9961f38271791e58d8c85f412faee30d19d66414d66180725366",
+      "a finished second try moves the focus from the leaving button to the results, and only then": "d147bf5eddbcdde6fca76d6855a72d5f5c724314f51f6e1ea2f1c488a504e786"
+    },
+    "apps/frontend/tests/status-page.integration.test.ts": {
+      "module setup": "1c96e1497ee08386b1720645288b5485e56302b3d23404a0c98fcc9ab7e28f85",
+      "the status page says that the samples could not be read, and does not call that zero": "81979a2f25de384ca65bb32a55c0b909eb5444db110fa20d434592b9a9f43009",
+      "the status page shows zero samples only when the API counted none": "1f4b54979159baa1a410845edf03728b21e140cf9dd69f26b7352077b453b4af",
+      "the status page shows the count, and does not call the API healthy when its check failed": "3178f8bbb66df540d9f000c824098a2eb8fe7d27b666fea181711bfdefaacb76"
     }
   },
   "removed_on_main": [],

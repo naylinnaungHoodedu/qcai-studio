@@ -125,6 +125,9 @@ a {
 a:focus-visible,
 button:focus-visible,
 summary:focus-visible,
+h1:focus-visible,
+h2:focus-visible,
+article:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
@@ -2465,7 +2468,8 @@ button.transcript-segment {
 
 button:disabled,
 .primary-button:disabled,
-.secondary-button:disabled {
+.secondary-button:disabled,
+button[aria-disabled="true"]:not(.builder-slot-place) {
   cursor: not-allowed;
   opacity: 0.66;
   transform: none;
