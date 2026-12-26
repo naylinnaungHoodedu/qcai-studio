@@ -1417,6 +1417,8 @@ The v1 and v2 package checks were retained at the time and have since been retir
 4. **Records and docs.** `run_v2_fixtures.py` and its report; the re-written Phase 3 and 4 records (their `inputs` hash every imported module); the docs, ADRs, runbooks, env example, CI and test strategy; the BEP records and registers.
 5. **Review rounds.** Each round's fixes in their own commits, after the build (section 18 names them).
 
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+
 **Commands.** `<py>` is the scratch venv's python.
 
 ```

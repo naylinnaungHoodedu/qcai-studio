@@ -1,7 +1,7 @@
-"""Consistency of a configuration package of schema 2 or later (every package file from v2 on; the shipped one is
-DEFAULT_PACKAGE_PATH) with the
-tutor pipeline code (Phase 3 spec 5.4, conflict 30; Phase 4 spec 5.3 for schema 3's ledger rules; Phase 5 spec 5.3 for
-schema 4's).
+"""Consistency of a configuration package of schema 7 or later with the tutor pipeline code.
+The runtime loader reports older packages as retired. The tutor_pipeline block appears in every package file
+from v2 on; the shipped one is DEFAULT_PACKAGE_PATH.
+See Phase 3 spec 5.4, conflict 30, Phase 4 spec 5.3 for schema 3's ledger rules and Phase 5 spec 5.3 for schema 4's.
 
 Always (start-up, tests, CI): each pinned schema file exists and its canonical sha256 equals its pin; the three
 prompt hashes the code computes equal the pinned values; every rule id and name the package records (sentence,

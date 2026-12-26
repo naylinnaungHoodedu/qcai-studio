@@ -1816,7 +1816,7 @@ After the v3 package check:
       - run: python scripts/run_v3_residual_report.py --check docs/evaluation/phase6/v3_residual_report_v1.json
 ```
 
-The v1, v2 and v3 checks stay. The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both API suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
+The v1, v2 and v3 package checks were retained at the time and have since been retired (DI-42, DI-63, DI-84). The PostgreSQL matrix, the frontend job, `api-image-boundary-scan` and `release-artifacts` are unchanged; the new tests run in both API suites. No CI step makes a network call beyond `pip install`, `pip-audit` and `npm audit`.
 
 ---
 
@@ -1939,6 +1939,8 @@ These rows are unchanged; the registers' rule is never to edit other phases' row
    - Mutation check: the pre-merge texts restored fail both the new test and the BEP check.
 2. **The build:** package v5, loader, settings and package check; the database (models, the revision, the guards); the V3 services, reviewer access, routes, the ledger route's gate, the authorization matrix, `main.py`, the worker, the V2 integration (4.13); the frontend (11); the residual report and the three re-written records (12.2); docs, ADRs, runbooks, env example, CI and the test strategy; with their tests and the changed tests of 13.3. The BEP records, registers and checks follow outside the repository.
 3. **Review rounds:** each round's fixes in their own commits, after the build (section 18 names them).
+
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Commands** (`<py>` is the scratch venv's python):
 

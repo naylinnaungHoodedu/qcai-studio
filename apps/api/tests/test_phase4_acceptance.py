@@ -1163,7 +1163,9 @@ def test_freeze_production_bodies_are_unchanged_by_v1(monkeypatch, tmp_path):
     assert all(set(json.loads(body)) == {"answer", "citations", "retrieval_mode", "decision", "grounded"} for body in guarded)
 
 
-def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_url):
+def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_url, tmp_path):
+    import shutil
+
     assert Settings().v1_pipeline == "enforce" and Settings(environment="production").v1_pipeline == "shadow"
     with pytest.raises(ValidationError, match="13.6"):
         Settings(environment="production", v1_pipeline="off")
@@ -1192,10 +1194,23 @@ def test_settings_v1_pipeline_defaults_and_refusals(monkeypatch, fresh_database_
     from app.services.v1_checks.package_check import check_v1_package
 
     assert check_v1_package(historical_package(2), structural=False) == ["the configuration package has no v1 block"]
-    # Outside development a governance override does not reopen the development fallback (plan 13.6).
     ungoverned = _startup({**env, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false", "CONFIG_PACKAGE_PATH": str(history_path(2)),
                            "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)})
     assert ungoverned.returncode != 0 and "retired configuration package" in ungoverned.stderr
+
+    # Reach the V1 code check with a retained schema and a valid package hash.
+    candidate = tmp_path / "candidate.json"
+    raw = json.loads(DEFAULT_PACKAGE_PATH.read_text(encoding="utf-8"))
+    raw["v1"]["rules_hash"] = "0" * 64
+    shutil.copytree(DEFAULT_PACKAGE_PATH.parent / "schemas", tmp_path / "schemas")
+    candidate.write_text(json.dumps(raw), encoding="utf-8")
+    candidate.with_suffix(".json.sha256").write_text(canonical_sha256(raw) + "\n", encoding="utf-8")
+    invalid = {**env, "CONFIG_PACKAGE_PATH": str(candidate), "CORPUS_MANIFEST_PATH": str(REPO_MANIFEST)}
+    development = _startup({**invalid, "ENVIRONMENT": "development", "ENFORCE_CORPUS_GOVERNANCE": "true"})
+    assert development.returncode != 0 and "v1 checks: v1.rules_hash" in development.stderr
+    # Outside development a governance override does not reopen the development fallback (plan 13.6).
+    production = _startup({**invalid, "ENVIRONMENT": "production", "ENFORCE_CORPUS_GOVERNANCE": "false"})
+    assert production.returncode != 0 and "v1 checks: v1.rules_hash" in production.stderr
     probe = create_engine(fresh_database_url)
     try:
         assert set(sa_inspect(probe).get_table_names()) == set()

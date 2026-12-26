@@ -1010,6 +1010,8 @@ The registers never edit other phases' rows, except the sanctioned E15 edit of D
 3. The build: numeric, vocabulary and types; signals and the controller with AC tests on pure logs; the v7 loader; the revision; the scan, replay and worker (with the V3 helpers); shadow generation, the hook and the provenance rule; `/ready`, metrics and docs; then the records (12.2, 8.3).
 4. Review rounds, each in its own commits.
 
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+
 **Commands.**
 - The full API suite on SQLite.
 - Every CI validator, `config_package.py --check --path` for v1-v6, `run_ranking_replay.py --check`, `run_golden_set.py --check ... --base-ref origin/main`, `scan_boundary.py` (with its report in the scratchpad), BEP `check_records.py`, and `git status --short`.

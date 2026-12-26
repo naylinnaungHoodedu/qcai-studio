@@ -2610,7 +2610,10 @@ def _retired_name(name: str) -> bool:
 def _retired_error() -> ConfigPackageError:
     # Do not echo a user-supplied path or package value.
     available = ", ".join(f"v{n}.json" for n in range(FIRST_RETAINED_SCHEMA, LATEST_SCHEMA_VERSION + 1))
-    return ConfigPackageError(f"CONFIG_PACKAGE_PATH selects a retired configuration package. Available packages: {available}.")
+    return ConfigPackageError(
+        "A retired configuration package is selected (the API's setting is CONFIG_PACKAGE_PATH). "
+        f"Available packages: {available}."
+    )
 
 
 def load_config_package(path: Path, *, governed: bool) -> ConfigPackage:

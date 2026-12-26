@@ -1838,6 +1838,8 @@ The registers in `BEP-2-12/00_meta` (`PROVISIONAL_DEFAULTS_REGISTER.md`, `DEFERR
 
 ## 17. Verification and exit
 
+**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+
 **Verification** (all must pass; `<py>` is the scratch venv's python):
 
 ```

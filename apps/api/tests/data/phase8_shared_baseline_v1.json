@@ -3220,7 +3220,7 @@
       "test_plan_h_and_ac_3_1_v1_checks_import_no_learner_module_and_hold_no_learner_state": "7b8db36fc5d2a4c879f750440d225bbfde85ae19d75ebb47cb1be1b4ddac0157",
       "test_invariant_6_no_two_pass_text_reaches_a_learner_with_v1_enforcing": "9a3cf5fc5e2614910fbf1a0cffe271d152f1f879396e6934d428e7191aeb2ccb",
       "test_freeze_production_bodies_are_unchanged_by_v1": "a4aab107afe27cb7757aaeff31dc275b22593aad846040bf9345a94c6b04c815",
-      "test_settings_v1_pipeline_defaults_and_refusals": "27c0de36e77cb4fab456eddd75df225d1e543050def1d9f3ca9044e826185b3a",
+      "test_settings_v1_pipeline_defaults_and_refusals": "fa0ac64e10329473a6f21c8fe6e1091e894a9379de2846309624ea1ef34517b8",
       "test_start_up_a_v1_package_problem_turns_v1_off_only_in_development_with_governance_off": "b05555ef12d0ed26400558ece2d567d93cec5f1b4e89bed4e58725e6c0fd7bbf",
       "_citations_for": "87261cc56d03f1847346341e3412e94431cea6ff6a73fba1db774402c8a7f703",
       "_startup": "7be82871f97ad8a829d23408f7c1c7bf4ef8268a74803c8deaf4ba774e8f6ba1",
