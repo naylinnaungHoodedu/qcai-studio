@@ -159,6 +159,7 @@ import argparse
 import bisect
 from collections import Counter
 from fnmatch import fnmatch
+from functools import cache
 import hashlib
 import hmac
 import io
@@ -689,7 +690,7 @@ def is_list_member(name: str) -> bool:
 
 
 def is_key_file_name(name: str) -> bool:
-    """A member named as a key file (KEY_FILE_NAMES, any case): never opened, always a finding."""
+    """A key-like name (any case). In release ZIPs it is never opened and is always a finding."""
     base = PurePosixPath(name.replace("\\", "/")).name.lower()
     return any(fnmatch(base, pattern) for pattern in KEY_FILE_NAMES)
 
@@ -963,7 +964,7 @@ def load_fingerprints(path: Path) -> dict:
 # DI-429. A suffix can identify a container that needs a reader, never grant a binary exemption.
 _DOCUMENT_NAMES = (".pdf", ".doc", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm", ".odt", ".ods",
                    ".odp", ".rtf", ".epub", ".pages", ".one", ".xps")
-_DATABASE_NAMES = (".sqlite", ".sqlite3", ".db", ".db3")
+_DATABASE_NAMES = (".sqlite", ".sqlite3", ".db", ".db3", ".mdb", ".accdb")
 _COMPRESSED_NAMES = ARCHIVE_EXTENSIONS + (".br", ".lzma", ".zlib", ".sz", ".zstd", ".bz", ".apk", ".a", ".npz")
 _BINARY_HEADERS = (
     ("elf", b"\x7fELF"), ("png", b"\x89PNG\r\n\x1a\n"), ("jpeg", b"\xff\xd8\xff"),
@@ -995,20 +996,50 @@ def _binary_rule(head: bytes) -> str | None:
     return None
 
 
+def _word_paragraphs(data: bytes) -> str | None:
+    """Read both versions of each paragraph in every Word XML part, without repeating text boxes."""
+    from docx.oxml import parse_xml
+
+    blocks = []
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if sum(entry.file_size for entry in archive.infolist()) > MAX_SCAN_BYTES:
+            return None
+        if "word/document.xml" not in archive.namelist():
+            return None
+        for info in archive.infolist():
+            name = info.filename
+            if (info.is_dir() or not name.startswith("word/") or name.startswith(("word/media/", "word/fonts/"))
+                    or name.endswith(".rels")):
+                continue
+            if not name.endswith(".xml"):
+                return None  # Embedded objects and alternative document payloads need their own readers.
+            part = parse_xml(archive.read(info))
+            if part.getroottree().docinfo.doctype:
+                return None
+            for paragraph in part.iter("{*}p"):
+                current, previous = [], []
+                for node in paragraph.iter("{*}t", "{*}delText", "{*}tab", "{*}br", "{*}cr"):
+                    if next(node.iterancestors("{*}p"), None) is not paragraph:
+                        continue
+                    tag = node.tag.rsplit("}", 1)[-1]
+                    text = (node.text or "") if tag in ("t", "delText") else " "
+                    parents = {element.tag.rsplit("}", 1)[-1] for element in node.iterancestors()}
+                    if tag != "delText" and not parents.intersection({"del", "moveFrom"}):
+                        current.append(text)
+                    if not parents.intersection({"ins", "moveTo"}):
+                        previous.append(text)
+                new, old = "".join(current), "".join(previous)
+                if new.strip():
+                    blocks.append(new)
+                if old != new and old.strip():
+                    blocks.append(old)
+    return "\n".join(blocks) or None
+
+
 def _text_of(name: str, data: bytes) -> str | None:
     if name.lower().endswith(".docx"):
         try:
-            from docx import Document
-            from docx.oxml.ns import qn
-            from docx.text.paragraph import Paragraph
-
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                if sum(entry.file_size for entry in archive.infolist()) > MAX_SCAN_BYTES:
-                    return None
-            doc = Document(io.BytesIO(data))
-            # Document.paragraphs alone omits the paragraphs inside table cells.
-            text = "\n".join(Paragraph(node, doc).text for node in doc.element.body.iter(qn("w:p")))
-            return text if text.strip() else None
+            return _word_paragraphs(data)
         except Exception:
             return None
     # A replacement character could break a matching shingle. Decode strictly even for familiar suffixes.
@@ -1041,7 +1072,8 @@ def _passage_input(name: str, read) -> tuple[str, str]:
         return "not_read", "too_large"
     head = data[:SNIFF_BYTES]
     lower = name.lower()
-    if lower.endswith(_DATABASE_NAMES) or head.startswith(b"SQLite format 3\0"):
+    if (lower.endswith(_DATABASE_NAMES) or head.startswith(b"SQLite format 3\0")
+            or head[4:19] in (b"Standard Jet DB", b"Standard ACE DB")):
         return "not_read", "database"
     if lower.endswith(_DOCUMENT_NAMES) or media_kind(head) in ("pdf", "ole2") or head.startswith(b"{\\rtf"):
         return "not_read", "unsupported_document"
@@ -1056,7 +1088,7 @@ def _passage_input(name: str, read) -> tuple[str, str]:
         return "scanned", text
     rule = _binary_rule(head)
     if rule and PurePosixPath(lower).suffix not in TEXT_EXTENSIONS:
-        return "not_text", rule
+        return ("not_read", "archive") if zipfile.is_zipfile(io.BytesIO(data)) else ("not_text", rule)
     return "not_read", "undecodable"
 
 
@@ -1066,27 +1098,36 @@ def _protected(name: str, boundary: BoundaryPolicy) -> bool:
 
 def _scan_passages(entries, fingerprints, boundary, *, target=1, prefix=""):
     hits, positions = [], []
+    per_kind = Counter()
     scanned = skipped = 0
     binary, missed = Counter(), Counter()
     for position, (name, read) in enumerate(entries, 1):
         if _protected(name, boundary):
             skipped += 1
-            if len(positions) < _MAX_POSITIONS:
-                positions.append({"target": target, "position": position})
+            name_kind = "secret_like" if is_secret_like_name(name, boundary) else "key_file"
+            if per_kind[name_kind] < _MAX_POSITIONS:
+                positions.append({"target": target, "position": position, "kind": name_kind})
+                per_kind[name_kind] += 1
             continue
         if fingerprints is None:
             missed["not_run"] += 1
             continue
-        kind, value = _passage_input(name, read)
+        # Use the same bounded bytes for both strict classification and any partial positive evidence.
+        once = cache(read)
+        kind, value = _passage_input(name, once)
         if kind == "not_text":
             binary[value] += 1
-        elif kind == "not_read":
+            continue
+        if kind == "not_read":
             missed[value] += 1
+            if value != "undecodable":
+                continue
+            value = once().decode("utf-8", errors="replace")
         else:
             scanned += 1
-            count = len(fingerprint_shingles(value, fingerprints["salt"], fingerprints["n"]) & fingerprints["set"])
-            if count >= boundary.passage_min_hits:
-                hits.append({"path": prefix + name, "hits": count})
+        count = len(fingerprint_shingles(value, fingerprints["salt"], fingerprints["n"]) & fingerprints["set"])
+        if count >= boundary.passage_min_hits:
+            hits.append({"path": prefix + name, "hits": count})
     counts = {"files_listed": len(entries), "files_scanned": scanned, "skipped_secret_like_files": skipped,
               "files_not_text": sum(binary.values()), "not_text_by_rule": dict(binary),
               "files_not_read": sum(missed.values()), "not_read_by_reason": dict(missed)}
@@ -1112,8 +1153,13 @@ def _passage_summary(scans, fingerprints, boundary):
         binary.update(counts["not_text_by_rule"])
         missed.update(counts["not_read_by_reason"])
         findings.extend({**hit, "target": scan["target"]} for hit in hits)
-        locations.extend(positions[:_MAX_POSITIONS - len(locations)])
-    totals.update(not_text_by_rule=dict(binary), not_read_by_reason=dict(missed), secret_like_positions=locations)
+        locations.extend(positions)
+    # Stable order inside each priority. A protected key-like name alone does not fail the path gate.
+    locations.sort(key=lambda row: not (row["kind"] == "secret_like"
+                                        and scans[row["target"] - 1][0]["fails_on_secret_like"]))
+    locations = locations[:_MAX_POSITIONS]
+    totals.update(not_text_by_rule=dict(binary), not_read_by_reason=dict(missed), secret_like_positions=locations,
+                  secret_like_positions_omitted=totals["skipped_secret_like_files"] - len(locations))
     if fingerprints is None:
         return {"status": "not_run", "reason": NOT_RUN_REASON}, "not_run", totals
     passage = {"status": "run", "fingerprint_set_id": fingerprints["id"], "files_with_hits": findings, **totals}
@@ -1175,7 +1221,7 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
     sources = dockerfile_sources(dockerfile) if dockerfile.exists() else []
     media = _MediaFindings()
     for rel in files:
-        media.member(as_repo(rel), None if _protected(rel, boundary) else _head_of_file(context / rel))
+        media.member(as_repo(rel), None if is_secret_like_name(rel, boundary) else _head_of_file(context / rel))
     scan = {
         "target": "docker-context",
         "dockerfile": dockerfile_text,
@@ -1193,25 +1239,26 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
     return scan, [(as_repo(rel), _file_reader(context / rel)) for rel in files]
 
 
-def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
+def scan_release_zip(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[dict, list]:
     media = _MediaFindings(archives=True)
     content = _ContentFindings(boundary)
-    with zipfile.ZipFile(path) as bundle:
-        infos = [info for info in bundle.infolist() if not info.is_dir()]
-        names = [info.filename for info in infos]
-        for info in infos:
-            if _protected(info.filename, boundary):
-                media.member(info.filename, None)  # never opened: the name checks still apply
+    bundle = zipfile.ZipFile(path)
+    opened.append(bundle)
+    infos = [info for info in bundle.infolist() if not info.is_dir()]
+    names = [info.filename for info in infos]
+    for info in infos:
+        if _protected(info.filename, boundary):
+            media.member(info.filename, None)  # never opened: the name checks still apply
+            content.member(info.filename, info.file_size, lambda: b"")
+            continue
+        with bundle.open(info) as member:
+            head = member.read(SNIFF_BYTES)
+            media.member(info.filename, head)
+            if info.file_size <= MAX_SCAN_BYTES:
+                data = head + member.read()
+                content.member(info.filename, info.file_size, lambda data=data: data)
+            else:
                 content.member(info.filename, info.file_size, lambda: b"")
-                continue
-            with bundle.open(info) as member:
-                head = member.read(SNIFF_BYTES)
-                media.member(info.filename, head)
-                if info.file_size <= MAX_SCAN_BYTES:
-                    data = head + member.read()
-                    content.member(info.filename, info.file_size, lambda data=data: data)
-                else:
-                    content.member(info.filename, info.file_size, lambda: b"")
     found = check_paths(names, Path("/zip-root"), boundary)
 
     def reader(info):
@@ -1219,8 +1266,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         def read():
             if info.file_size > MAX_SCAN_BYTES:
                 return _TOO_LARGE
-            with zipfile.ZipFile(path) as bundle:
-                return bundle.read(info)
+            return bundle.read(info)
 
         return read
 
@@ -1268,6 +1314,27 @@ class _ImageArchive:
     def member(self, name: str) -> tarfile.TarInfo:
         """The outer member of this name, both names normalised (_image_path); KeyError when there is none."""
         return self.members[_image_path(name)]
+
+    def regular_layer(self, name: str, boundary: BoundaryPolicy) -> str:
+        """Resolve aliases only in the outer tar. No filesystem path or link is followed."""
+        seen = set()
+        while True:
+            name = _image_path(name)
+            if name in seen or _protected(name, boundary):
+                raise ValueError("cyclic or protected image layer")
+            seen.add(name)
+            member = self.member(name)
+            if member.isfile():
+                return name
+            link = member.linkname.replace("\\", "/")
+            if not link or posixpath.isabs(link) or re.match(r"^[A-Za-z]:", link):
+                raise ValueError("invalid image layer link")
+            if member.issym():
+                name = posixpath.join(posixpath.dirname(name), link)
+            elif member.islnk():
+                name = link
+            else:
+                raise ValueError("image layer is not a regular file")
 
     def layer(self, name: str | None) -> tarfile.TarFile:
         if name is None:
@@ -1346,9 +1413,13 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
     files: list[str] = []
     entries: list = []
     media = _MediaFindings()
+    physical = set()
     for layer in layers:
-        if layer is not None and (_protected(_image_path(layer), boundary) or not archive.member(layer).isfile()):
-            raise ValueError("image layer is protected or not a regular file")
+        if layer is not None:
+            layer = archive.regular_layer(layer, boundary)
+            if layer in physical:
+                continue
+            physical.add(layer)
         layer_tar = archive.layer(layer)
         for member in layer_tar:
             name = _image_path(member.name)
@@ -1361,7 +1432,7 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
                 continue
             if not member.isfile():
                 continue  # directories and devices carry no content of their own
-            if _protected(name, boundary):
+            if is_secret_like_name(name, boundary):
                 media.member(name, None)  # never opened: the name checks still apply
             else:
                 _image_media(media, layer_tar, member, name)
@@ -1385,7 +1456,7 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
         "target": "image",
         "path": path.as_posix(),
         "format": "docker-save" if layers != [None] else "filesystem-tar",
-        "layers": len([layer for layer in layers if layer is not None]),
+        "layers": len(physical),
         "files": len(entries),
         "unique_files": len(unique),
         "image_digest": "not bound",
@@ -1433,7 +1504,7 @@ def ac_2_7_summary(scans: list[dict], path_result: str, passage_result: str) -> 
 
 
 def run(args: argparse.Namespace) -> dict:
-    opened: list[_ImageArchive] = []
+    opened: list[_ImageArchive | zipfile.ZipFile] = []
     try:
         return _run(args, opened)
     finally:
@@ -1456,7 +1527,7 @@ def _run(args: argparse.Namespace, opened: list) -> dict:
     for image_path in getattr(args, "image_tar", None) or []:
         scans.append(scan_image_tar(Path(image_path), boundary, opened))
     for zip_path in args.release_zip or []:
-        scans.append(scan_release_zip(Path(zip_path), boundary))
+        scans.append(scan_release_zip(Path(zip_path), boundary, opened))
     path_fail = any(
         scan["private_plane_paths"] or scan["licensed_volume_paths"] or (scan["fails_on_secret_like"] and scan["secret_like_paths"])
         for scan, _ in scans
@@ -1563,6 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = {scan["target"] + (":" + scan.get("dockerfile", scan.get("path", "")) if scan["target"] != "repository" else ""):
                {"files": scan.get("files", scan.get("entries")), "private": len(scan["private_plane_paths"]),
                 "licensed": len(scan["licensed_volume_paths"]), "secret_like": len(scan["secret_like_paths"]),
+                **({"image_digest": scan["image_digest"]} if "image_digest" in scan else {}),
                 **({"media_paths": len(scan["media_paths"]), "media_content": len(scan["media_content"])}
                    if scan.get("media_category") == "applied" else {}),
                 **({"allowed_third_party_media": len(scan["allowed_third_party_media"])}

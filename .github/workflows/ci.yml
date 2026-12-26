@@ -180,7 +180,7 @@ jobs:
       # unresolved import and a boundary or content finding. --commit is GITHUB_SHA, the merge commit that
       # actions/checkout checks out on a pull_request event, and the packager refuses another HEAD. It packages the bytes
       # at HEAD, so it needs no Git LFS content and no history. On a failure the step prints the scan report (paths,
-      # lines and rules, never a value) and keeps the packager's exit code.
+      # lines and rules, never a value. Protected names are withheld.) It keeps the packager's exit code.
       - if: github.event_name == 'pull_request'
         run: |
           python tools/package_release.py --check --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/release-check" || {
