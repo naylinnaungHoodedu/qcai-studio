@@ -30,7 +30,7 @@ ratified under DI-140). The Phase 10 exit is not passed (DI-129).
 5. The seven arms are data: GATE plus a declared ablation, with a parity check (AC-10-2).
 6. The runner pins the package by path and sha256 (originally v7 while v8 shipped, now v12 under DI-146,
    named once as `planes.PINNED_PACKAGE` with the same boundary), the items, the catalog, the arms and
-   the analysis plan; seeds are hashed. Stub and recorded runs repeat byte for byte. Live runs are refused here; owner
+   the analysis plan; seeds are hashed. Stub and recorded runs repeat byte for byte with the same inputs, code, pins and responder data. Live runs are refused here; owner
    decisions are read only from a committed package (an entry of the package history that is a `vN.json` of the package
    directory), so hold H12 refuses every run over non-synthetic data while no committed package the spec pins decides
    D-14, and a hand-made decided copy outside the package directory releases nothing; both are read from the working

@@ -9,6 +9,7 @@ import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
 import { formatModuleLabel } from "@/lib/module-labels";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
+import { SHELL_HOLD_MS, shownRead } from "@/lib/page-answer";
 import { COMPLETION_SIGNAL_NOTES, EXPANSION_ROADMAP } from "@/lib/public-status";
 import {
   CURRICULUM_ARCHITECTURE_STAGES,
@@ -34,7 +35,7 @@ export const metadata: Metadata = buildPageMetadata({
 // Each part that shows the course overview is an async component inside its own Suspense boundary and streams in when
 // the API answers; the overview is read once per request. A part in the hero keeps its frame while it waits ("–" for a
 // count not known yet, and for good if the API fails).
-const loadCourseOverview = cache(() => fetchCourseOverview().catch(() => null));
+const loadCourseOverview = cache(() => shownRead(fetchCourseOverview(), SHELL_HOLD_MS).catch(() => null));
 
 function countsOf(course: CourseOverview) {
   return {

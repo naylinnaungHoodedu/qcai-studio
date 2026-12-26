@@ -216,7 +216,7 @@ async function mountNav(t: TestContext, { phone }: { phone: boolean }) {
   t.after(async () => {
     await act(async () => root.unmount());
     for (const node of [page.window, document]) {
-      assert.equal(node.listeners.filter((item) => ["keydown", "pointerdown"].includes(item.type)).length, 0, "no listener is left");
+      assert.equal(node.listeners.filter((item) => ["click", "keydown", "pointerdown"].includes(item.type)).length, 0, "no listener is left");
     }
     for (const [name, descriptor] of before) {
       if (descriptor) {
@@ -347,6 +347,26 @@ test("Escape outside an open desktop group leaves the group and focus alone", as
   nav.place(nav.field);
   await press("Escape");
   assert.equal(nav.group.hasAttribute("open"), true);
+  assert.deepEqual(page.focusMoves, []);
+});
+
+test("a control outside that is pressed with the keyboard closes the phone menu, and the focus stays where it went", async (t) => {
+  const nav = await mountNav(t, { phone: true });
+  // As the chat's button does: it leaves the page during its own click, and the chat's message field takes the focus.
+  const launcher = nav.body.appendChild(nav.body.ownerDocument!.createElement("button"));
+  launcher.addEventListener("click", () => {
+    nav.body.removeChild(launcher);
+    nav.place(nav.chatField);
+  });
+  await click(nav.toggle);
+  nav.openGroup();
+  assert.equal(nav.isMenuOpen(), true, "the Menu button's own click opens the menu");
+  await click(nav.heading);
+  assert.equal(nav.isMenuOpen(), true, "a click inside leaves it open");
+  await click(launcher);
+  assert.equal(nav.isMenuOpen(), false);
+  assert.equal(nav.group.hasAttribute("open"), false);
+  assert.equal(focused(), nav.chatField.label);
   assert.deepEqual(page.focusMoves, []);
 });
 

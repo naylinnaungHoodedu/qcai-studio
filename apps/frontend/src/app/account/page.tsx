@@ -29,10 +29,10 @@ function describeAuthState(status: string | null): string | null {
     return "The current account session was signed out.";
   }
   if (status === "failed") {
-    return "The external sign-in flow did not complete cleanly.";
+    return "The external sign-in was not completed. You can try again.";
   }
   if (status === "unavailable") {
-    return "This deployment is using the built-in account system because client-side Auth0 configuration is unavailable here.";
+    return "External sign-in is not available here. You can use an account with an email and a password.";
   }
   return null;
 }
@@ -53,6 +53,7 @@ async function AccountConsoleData({ searchParams }: AccountPageProps) {
       auth0Configured={isAuth0Configured()}
       initialUser={session.user}
       sessionChecked={session.checked}
+      statusFailed={auth === "failed" || auth === "unavailable"}
       statusMessage={statusMessage}
     />
   );

@@ -5,6 +5,7 @@ import { FlashcardDeck } from "@/components/flashcard-deck";
 import { fetchLesson } from "@/lib/api";
 import { readBySlug } from "@/lib/lesson-reads";
 import { buildPageMetadata } from "@/lib/metadata";
+import { pageOf } from "@/lib/page-answer";
 
 type FlashcardsPageProps = {
   params: Promise<{ lessonSlug: string }>;
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: FlashcardsPageProps): Promise
 
 export default async function FlashcardsPage({ params }: FlashcardsPageProps) {
   const { lessonSlug } = await params;
-  const lesson = await readBySlug(lessonSlug, fetchLesson);
+  const lesson = await pageOf(readBySlug(lessonSlug, fetchLesson));
   if (!lesson) {
     notFound();
   }

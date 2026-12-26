@@ -8,6 +8,7 @@ import { fetchModule } from "@/lib/api";
 import { readBySlug } from "@/lib/lesson-reads";
 import { getModuleLabel } from "@/lib/module-labels";
 import { buildPageMetadata } from "@/lib/metadata";
+import { pageOf } from "@/lib/page-answer";
 import { INDUSTRY_METHOD_NOTE } from "@/lib/public-course";
 import { SITE_URL } from "@/lib/site";
 
@@ -39,7 +40,7 @@ export async function generateMetadata({ params }: ModulePageProps): Promise<Met
 
 export default async function ModulePage({ params }: ModulePageProps) {
   const { slug } = await params;
-  const data = await readBySlug(slug, fetchModule);
+  const data = await pageOf(readBySlug(slug, fetchModule));
 
   if (!data) {
     notFound();

@@ -443,7 +443,7 @@ test("a project submission says its outcome, sends once, and keeps the entries a
   await page.settle();
   answer = gate();
   answer.release(down());
-  assert.deepEqual(page.said(), ["Your earlier project may not be submitted. Its text is no longer in this form."]);
+  assert.deepEqual(page.said(), ['Your submission for "Routing brief" may not have arrived. Its text is no longer in this form.']);
   await page.change(summary, "The next plan.");
   await page.press(submit);
   await page.settle();

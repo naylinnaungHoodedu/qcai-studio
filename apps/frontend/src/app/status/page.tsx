@@ -6,6 +6,7 @@ import { StructuredData } from "@/components/structured-data";
 import { fetchPublicWebVitalsSummary, fetchServiceHealth } from "@/lib/api";
 import { settleWithin } from "@/lib/lesson-reads";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
+import { PAGE_HOLD_MS, shownRead } from "@/lib/page-answer";
 import {
   BROWSER_CHECKS_IN_CI,
   LAB_METRIC_BUDGETS,
@@ -40,9 +41,12 @@ export default async function StatusPage() {
 
   const build = fieldBuild(BUILD_SHA);
   const [healthResult, vitalsResult, budgetResult] = await Promise.allSettled([
-    fetchServiceHealth(),
-    fetchPublicWebVitalsSummary(),
-    settleWithin(build === null ? Promise.resolve(null) : fetchPublicWebVitalsBudget(build), BUDGET_READ_LIMIT_MS),
+    shownRead(fetchServiceHealth(), PAGE_HOLD_MS),
+    shownRead(fetchPublicWebVitalsSummary(), PAGE_HOLD_MS),
+    settleWithin(
+      shownRead(build === null ? Promise.resolve(null) : fetchPublicWebVitalsBudget(build), PAGE_HOLD_MS),
+      BUDGET_READ_LIMIT_MS,
+    ),
   ]);
 
   const health = healthResult.status === "fulfilled" ? healthResult.value : null;
@@ -91,7 +95,7 @@ export default async function StatusPage() {
             <strong className="about-metric-value">{vitals?.total_samples ?? 0}</strong>
             <p>
               {vitals?.last_sample_at
-                ? `Latest browser sample of any build recorded at ${new Date(vitals.last_sample_at).toLocaleString()}.`
+                ? `Latest browser sample of any build recorded at ${new Date(vitals.last_sample_at).toISOString().slice(0, 16).replace("T", " ")} UTC.`
                 : "Browser telemetry endpoint is live; no recent samples were available during this render."}
             </p>
           </article>

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 
 import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
+import { LocalTime } from "@/components/local-time";
 import {
   createLearningCheckIn,
   fetchAdaptivePath,
@@ -13,11 +14,13 @@ import {
   requestRealtimeFeedback,
   updateLearnerProfile,
 } from "@/lib/api";
+import { hasNewerEntries, keepNewerEntries } from "@/lib/newer-entries";
 import { firstShownAt, PageRead } from "@/lib/page-read";
 import {
   AdaptivePath,
   CourseOverview,
   CourseProgress,
+  LearnerProfile,
   LearningDashboard,
   ModuleProgress,
   RealtimeFeedback,
@@ -63,6 +66,15 @@ type LearningDashboardProps = {
   pageRead: PageRead;
 };
 
+const EMPTY_CHECK_IN = {
+  motivation_level: 3,
+  focus_level: 3,
+  energy_level: 3,
+  session_minutes: 30,
+  today_goal: "",
+  blocker: "",
+};
+
 function moduleProgressMap(progress: CourseProgress): Map<string, ModuleProgress> {
   return new Map(progress.modules.map((item) => [item.module_slug, item]));
 }
@@ -77,14 +89,7 @@ export function LearningDashboardView({
 }: LearningDashboardProps) {
   const queryClient = useQueryClient();
   const [profileForm, setProfileForm] = useState(initialDashboard.profile);
-  const [checkIn, setCheckIn] = useState({
-    motivation_level: 3,
-    focus_level: 3,
-    energy_level: 3,
-    session_minutes: 30,
-    today_goal: "",
-    blocker: "",
-  });
+  const [checkIn, setCheckIn] = useState(EMPTY_CHECK_IN);
   const [coachPrompt, setCoachPrompt] = useState("");
   const [coachResult, setCoachResult] = useState<RealtimeFeedback | null>(null);
   const [progressHeading, rememberProgressFocus] = useKeptFocus<HTMLHeadingElement>();
@@ -112,16 +117,19 @@ export function LearningDashboardView({
   });
 
   const saveProfileMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (form: LearnerProfile) =>
       updateLearnerProfile({
-        target_role: profileForm.target_role,
-        weekly_goal_hours: profileForm.weekly_goal_hours,
-        preferred_pace: profileForm.preferred_pace,
-        focus_area: profileForm.focus_area ?? null,
-        self_ratings: profileForm.self_ratings,
+        target_role: form.target_role,
+        weekly_goal_hours: form.weekly_goal_hours,
+        preferred_pace: form.preferred_pace,
+        focus_area: form.focus_area ?? null,
+        self_ratings: form.self_ratings,
       }),
-    onSuccess: (nextProfile) => {
-      setProfileForm(nextProfile);
+    onSuccess: (saved, sent) => {
+      setProfileForm((current) => ({
+        ...keepNewerEntries(current, sent, saved),
+        self_ratings: keepNewerEntries(current.self_ratings, sent.self_ratings, saved.self_ratings),
+      }));
       void queryClient.invalidateQueries({ queryKey: ["learning-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["adaptive-path"] });
       void queryClient.invalidateQueries({ queryKey: ["skill-gap"] });
@@ -129,27 +137,16 @@ export function LearningDashboardView({
   });
 
   const checkInMutation = useMutation({
-    mutationFn: () => createLearningCheckIn(checkIn),
-    onSuccess: () => {
-      setCheckIn({
-        motivation_level: 3,
-        focus_level: 3,
-        energy_level: 3,
-        session_minutes: 30,
-        today_goal: "",
-        blocker: "",
-      });
+    mutationFn: (form: typeof EMPTY_CHECK_IN) => createLearningCheckIn(form),
+    onSuccess: (_, sent) => {
+      setCheckIn((current) => keepNewerEntries(current, sent, EMPTY_CHECK_IN));
       void queryClient.invalidateQueries({ queryKey: ["learning-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["adaptive-path"] });
     },
   });
 
   const coachMutation = useMutation({
-    mutationFn: () =>
-      requestRealtimeFeedback({
-        context_type: "study_blocker",
-        content: coachPrompt.trim(),
-      }),
+    mutationFn: (content: string) => requestRealtimeFeedback({ context_type: "study_blocker", content }),
     onSuccess: (result) => {
       setCoachResult(result);
     },
@@ -168,12 +165,12 @@ export function LearningDashboardView({
 
   function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveProfile();
+    saveProfile(profileForm);
   }
 
   function handleCheckInSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveCheckIn();
+    saveCheckIn(checkIn);
   }
 
   function handleCoachSubmit(event: FormEvent<HTMLFormElement>) {
@@ -181,7 +178,7 @@ export function LearningDashboardView({
     if (!coachPrompt.trim()) {
       return;
     }
-    askCoach();
+    askCoach(coachPrompt.trim());
   }
 
   return (
@@ -404,7 +401,9 @@ export function LearningDashboardView({
             </button>
             <LiveStatus>
               {checkInMutation.isSuccess
-                ? "Check-in saved."
+                ? hasNewerEntries(checkIn, EMPTY_CHECK_IN)
+                  ? "Your check-in was saved as you sent it. The entries that you changed since then are not saved yet."
+                  : "Check-in saved."
                 : checkInMutation.isError
                   ? actionError(
                       checkInMutation.error,
@@ -423,7 +422,7 @@ export function LearningDashboardView({
                   Focus {pulse.focus_level}/5, motivation {pulse.motivation_level}/5, energy {pulse.energy_level}/5
                 </strong>
                 <p className="muted">
-                  {pulse.session_minutes} min session | {new Date(pulse.created_at).toLocaleString()}
+                  {pulse.session_minutes} min session | <LocalTime value={pulse.created_at} />
                 </p>
                 {pulse.today_goal ? <p>{pulse.today_goal}</p> : null}
                 {pulse.blocker ? <p className="muted">Blocker: {pulse.blocker}</p> : null}
@@ -482,7 +481,16 @@ export function LearningDashboardView({
             </div>
           </div>
           <p className="muted">Fixed rules write this feedback. No AI model reads your text here.</p>
-          <form className="stack" onKeyDown={ignoreHeldKey} onSubmit={handleCoachSubmit}>
+          <form
+            className="stack"
+            onChange={() => {
+              if (coachMutation.isSuccess) {
+                coachMutation.reset();
+              }
+            }}
+            onKeyDown={ignoreHeldKey}
+            onSubmit={handleCoachSubmit}
+          >
             <textarea
               aria-label="Describe your study question"
               className="note-input"
@@ -497,7 +505,9 @@ export function LearningDashboardView({
           </form>
           <LiveStatus>
             {coachMutation.isSuccess
-              ? "Your feedback is ready below."
+              ? coachPrompt.trim() === coachMutation.variables
+                ? "Your feedback is ready below."
+                : "The feedback on the text that you sent is ready below. It is not about your newer text."
               : coachMutation.isError
                 ? actionError(coachMutation.error, "Feedback could not be loaded. You can try again.")
                 : null}
@@ -659,7 +669,9 @@ export function LearningDashboardView({
             </button>
             <LiveStatus>
               {saveProfileMutation.isSuccess
-                ? "Profile saved."
+                ? hasNewerEntries(profileForm, saveProfileMutation.data)
+                  ? "Your profile was saved as you sent it. The entries that you changed since then are not saved yet."
+                  : "Profile saved."
                 : saveProfileMutation.isError
                   ? actionError(
                       saveProfileMutation.error,
@@ -737,7 +749,7 @@ export function LearningDashboardView({
               <article className="note-card" key={note.id}>
                 <p>{note.body}</p>
                 <span className="muted">
-                  {note.lesson_slug} | {new Date(note.created_at).toLocaleString()}
+                  {note.lesson_slug} | <LocalTime value={note.created_at} />
                 </span>
               </article>
             ))}
@@ -745,7 +757,7 @@ export function LearningDashboardView({
               <article className="citation-card" key={attempt.id}>
                 <strong>{attempt.lesson_slug}</strong>
                 <p className="muted">
-                  Score {attempt.score} | {new Date(attempt.created_at).toLocaleString()}
+                  Score {attempt.score} | <LocalTime value={attempt.created_at} />
                 </p>
               </article>
             ))}

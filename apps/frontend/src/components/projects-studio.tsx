@@ -14,7 +14,9 @@ import {
   submitPeerReview,
 } from "@/lib/api";
 import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
+import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
+import { hasNewerEntries, keepNewerEntries } from "@/lib/newer-entries";
 import { firstShownAt, PageRead } from "@/lib/page-read";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
@@ -32,6 +34,16 @@ type ReviewDraft = {
   rubric_scores: Record<string, number>;
 };
 
+function emptySubmission(project: ProjectBrief | undefined) {
+  return {
+    project_slug: project?.slug ?? "",
+    title: project ? `${project.title} submission` : "",
+    solution_summary: "",
+    implementation_notes: "",
+    confidence_level: 3,
+  };
+}
+
 function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
   return {
     feedback: "",
@@ -41,13 +53,9 @@ function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
 
 export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue, pageRead }: ProjectsStudioProps) {
   const queryClient = useQueryClient();
-  const [selectedProjectSlug, setSelectedProjectSlug] = useState(initialCatalog[0]?.slug ?? "");
-  const [submission, setSubmission] = useState({
-    title: initialCatalog[0] ? `${initialCatalog[0].title} submission` : "",
-    solution_summary: "",
-    implementation_notes: "",
-    confidence_level: 3,
-  });
+  // The form, with the project that it is for.
+  const [submission, setSubmission] = useState(() => emptySubmission(initialCatalog[0]));
+  const selectedProjectSlug = submission.project_slug;
   // True when the learner chose another project while a submission was running: its text has then left the form.
   const [sentTextGone, setSentTextGone] = useState(false);
   const [liveFeedback, setLiveFeedback] = useState<RealtimeFeedback | null>(null);
@@ -55,6 +63,9 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   // Counts the drafts, so that an answer can tell whether its own draft is still the newest.
   const draftNumber = useRef(0);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
+  // Reviews that were sent while the learner still changed them. A submission takes one review from each learner, so the
+  // queue drops the card; it stays here for the newer text, with the ids of the cards that were before it.
+  const [reviewsWithNewerText, setReviewsWithNewerText] = useState<Array<{ item: ReviewQueueItem; before: number[] }>>([]);
   const [catalogHeading, rememberCatalogFocus] = useKeptFocus<HTMLHeadingElement>();
   const [submissionsHeading, rememberSubmissionsFocus] = useKeptFocus<HTMLHeadingElement>();
   const [queueHeading, rememberQueueFocus] = useKeptFocus<HTMLHeadingElement>();
@@ -79,6 +90,15 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
+  // A card that only the learner's newer text keeps stays behind the nearest card that was before it, so that the field in
+  // which the learner is typing does not move.
+  const shownReviews = [...(queueQuery.data ?? [])];
+  for (const { item, before } of reviewsWithNewerText) {
+    if (!shownReviews.some((shown) => shown.submission_id === item.submission_id)) {
+      shownReviews.splice(shownReviews.findLastIndex((shown) => before.includes(shown.submission_id)) + 1, 0, item);
+    }
+  }
+
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];
   const selectedSlug = selectedProject?.slug;
   const selectedTitle = selectedProject?.title;
@@ -94,23 +114,17 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const { mutate: requestLiveFeedback } = liveFeedbackMutation;
 
   const submitMutation = useMutation({
-    mutationFn: () =>
-      createProjectSubmission({
-        project_slug: selectedProjectSlug,
-        title: submission.title,
-        solution_summary: submission.solution_summary,
-        implementation_notes: submission.implementation_notes,
-        confidence_level: submission.confidence_level,
-      }),
+    mutationFn: ({ form, project }: { form: typeof submission; project: ProjectBrief }) =>
+      createProjectSubmission({ ...form, project_slug: project.slug }),
     onMutate: () => setSentTextGone(false),
-    onSuccess: () => {
-      setLiveFeedbackFailed(false);
-      setSubmission({
-        title: selectedProject ? `${selectedProject.title} submission` : "",
-        solution_summary: "",
-        implementation_notes: "",
-        confidence_level: 3,
-      });
+    onSuccess: (_, { form, project }) => {
+      if (submission.project_slug === form.project_slug) {
+        setLiveFeedbackFailed(false);
+      }
+      // A form that is now for another project stays as it is.
+      setSubmission((current) =>
+        current.project_slug === form.project_slug ? keepNewerEntries(current, form, emptySubmission(project)) : current,
+      );
       void queryClient.invalidateQueries({ queryKey: ["project-catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["project-submissions"] });
       void queryClient.invalidateQueries({ queryKey: ["project-review-queue"] });
@@ -118,18 +132,18 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   });
 
   const reviewMutation = useMutation({
-    mutationFn: ({ submissionId, draft }: { submissionId: number; draft: ReviewDraft }) =>
+    mutationFn: ({ item, draft }: { item: ReviewQueueItem; draft: ReviewDraft; before: number[] }) =>
       submitPeerReview({
-        submission_id: submissionId,
+        submission_id: item.submission_id,
         rubric_scores: draft.rubric_scores,
         feedback: draft.feedback,
       }),
-    onSuccess: (_, variables) => {
-      setReviewForms((current) => {
-        const next = { ...current };
-        delete next[variables.submissionId];
-        return next;
-      });
+    onSuccess: (_, { item, draft, before }) => {
+      if (hasNewerEntries(reviewDraftFor(item), draft)) {
+        setReviewsWithNewerText((current) => [...current, { item, before }]);
+      } else {
+        dropReviewDraft(item.submission_id);
+      }
       void queryClient.invalidateQueries({ queryKey: ["project-submissions"] });
       void queryClient.invalidateQueries({ queryKey: ["project-review-queue"] });
       void queryClient.invalidateQueries({ queryKey: ["project-catalog"] });
@@ -185,13 +199,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     // At once: an answer can arrive before React has drawn the other project.
     draftNumber.current += 1;
     startTransition(() => {
-      setSelectedProjectSlug(project.slug);
-      setSubmission({
-        title: `${project.title} submission`,
-        solution_summary: "",
-        implementation_notes: "",
-        confidence_level: 3,
-      });
+      setSubmission(emptySubmission(project));
       clearLiveFeedback();
     });
     // A submission that still runs keeps its state: its button must not send it again.
@@ -204,11 +212,49 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
 
   function handleSubmission(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    submitProject();
+    if (selectedProject) {
+      submitProject({ form: submission, project: selectedProject });
+    }
+  }
+
+  // What the form says after a submission. An earlier project's outcome names that project.
+  function submissionStatus(): string | null {
+    const { error, isError, isSuccess, variables } = submitMutation;
+    if (!variables || !(isError || isSuccess)) {
+      return null;
+    }
+    const earlier = `Your submission for "${variables.project.title}"`;
+    if (isSuccess) {
+      if (sentTextGone) {
+        return `${earlier} was sent.`;
+      }
+      return hasNewerEntries(submission, emptySubmission(variables.project))
+        ? "Your project was submitted as you sent it. The entries that you changed since then are not submitted yet."
+        : "Your project was submitted.";
+    }
+    if (!sentTextGone) {
+      return actionError(error, "Your project may not be submitted. Your text is still here, so you can try again.");
+    }
+    const refusal = actionError(error, "");
+    return refusal
+      ? `${earlier} was refused, and its text is no longer in this form. ${refusal}`
+      : `${earlier} may not have arrived. Its text is no longer in this form.`;
   }
 
   function reviewDraftFor(item: ReviewQueueItem): ReviewDraft {
     return reviewForms[item.submission_id] ?? buildInitialReviewDraft(item);
+  }
+
+  function dropReviewDraft(submissionId: number) {
+    setReviewForms((current) => {
+      const next = { ...current };
+      delete next[submissionId];
+      return next;
+    });
+  }
+
+  function isReviewWithNewerText(submissionId: number | undefined): boolean {
+    return reviewsWithNewerText.some(({ item }) => item.submission_id === submissionId);
   }
 
   return (
@@ -374,18 +420,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                 <button className="primary-button" aria-disabled={submitMutation.isPending} type="submit">
                   {submitMutation.isPending ? "Submitting..." : "Submit assignment"}
                 </button>
-                <LiveStatus>
-                  {submitMutation.isSuccess
-                    ? "Your project was submitted."
-                    : submitMutation.isError
-                      ? actionError(
-                          submitMutation.error,
-                          sentTextGone
-                            ? "Your earlier project may not be submitted. Its text is no longer in this form."
-                            : "Your project may not be submitted. Your text is still here, so you can try again.",
-                        )
-                      : null}
-                </LiveStatus>
+                <LiveStatus>{submissionStatus()}</LiveStatus>
               </form>
             </>
           ) : null}
@@ -462,7 +497,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   <div>
                     <strong>{item.title}</strong>
                     <p className="muted">
-                      {item.project_title} | {new Date(item.created_at).toLocaleString()}
+                      {item.project_title} | <LocalTime value={item.created_at} />
                     </p>
                   </div>
                   <span className="score-pill">{item.average_peer_score ?? "No score yet"}</span>
@@ -532,11 +567,15 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   : "The review queue could not be loaded."
               }
             />
-            <LiveStatus>{reviewMutation.isSuccess ? "Your review was sent." : null}</LiveStatus>
-            {(queueQuery.data ?? []).map((item) => {
+            <LiveStatus>
+              {reviewMutation.isSuccess && !isReviewWithNewerText(reviewMutation.variables.item.submission_id)
+                ? "Your review was sent."
+                : null}
+            </LiveStatus>
+            {shownReviews.map((item, index) => {
               const reviewDraft = reviewDraftFor(item);
               return (
-                <article className="project-submission-card" key={item.submission_id}>
+                <article className="project-submission-card" key={item.submission_id} tabIndex={-1}>
                   <strong>{item.title}</strong>
                   <p className="muted">
                     {item.project_title} | submitted by {formatProjectAuthorLabel(item.author_handle)}
@@ -584,25 +623,53 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                     }
                     placeholder="Give specific technical feedback tied to the rubric."
                   />
-                  <button
-                    className="secondary-button"
-                    aria-disabled={reviewMutation.isPending}
-                    onKeyDown={ignoreHeldKey}
-                    onClick={() => {
-                      rememberQueueFocus();
-                      sendReview({ submissionId: item.submission_id, draft: reviewDraft });
-                    }}
-                    type="button"
-                  >
-                    {reviewMutation.isPending ? "Submitting..." : "Submit review"}
-                  </button>
+                  {isReviewWithNewerText(item.submission_id) ? (
+                    <>
+                      <p className="muted">
+                        This review was sent without your latest changes. You can review a submission only once. Copy the
+                        text from here if you want to keep it.
+                      </p>
+                      <button
+                        className="secondary-button"
+                        onClick={() => {
+                          rememberQueueFocus();
+                          setReviewsWithNewerText((current) =>
+                            current.filter((kept) => kept.item.submission_id !== item.submission_id),
+                          );
+                          dropReviewDraft(item.submission_id);
+                        }}
+                        type="button"
+                      >
+                        Remove this text
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="secondary-button"
+                      aria-disabled={reviewMutation.isPending}
+                      onKeyDown={ignoreHeldKey}
+                      onClick={() => {
+                        rememberQueueFocus();
+                        const before = shownReviews.slice(0, index).map((shown) => shown.submission_id);
+                        sendReview({ item, draft: reviewDraft, before });
+                      }}
+                      type="button"
+                    >
+                      {reviewMutation.isPending ? "Submitting..." : "Submit review"}
+                    </button>
+                  )}
+                  {/* Below the field: a text above the cards would move the field in which the learner is typing. */}
                   <LiveStatus>
-                    {reviewMutation.isError && reviewMutation.variables.submissionId === item.submission_id
-                      ? actionError(
-                          reviewMutation.error,
-                          "Your review may not be sent. Your text is still here, so you can try again.",
-                        )
-                      : null}
+                    {reviewMutation.variables?.item.submission_id !== item.submission_id
+                      ? null
+                      : reviewMutation.isError
+                        ? actionError(
+                            reviewMutation.error,
+                            "Your review may not be sent. Your text is still here, so you can try again.",
+                          )
+                        : reviewMutation.isSuccess && isReviewWithNewerText(item.submission_id)
+                          ? "Your review was sent. The changes that you made since then were not sent."
+                          : null}
                   </LiveStatus>
                 </article>
               );

@@ -15,6 +15,8 @@ type AccountConsoleProps = {
   sessionChecked: boolean;
   auth0Configured: boolean;
   statusMessage: string | null;
+  // True when statusMessage tells of a failure.
+  statusFailed?: boolean;
 };
 
 function isGuestUser(user: UserProfile | null): boolean {
@@ -42,15 +44,15 @@ function describeIdentity(user: UserProfile | null): string {
   return "Authenticated learner session";
 }
 
-export function AccountConsole({ initialUser, sessionChecked, auth0Configured, statusMessage }: AccountConsoleProps) {
+export function AccountConsole({ initialUser, sessionChecked, auth0Configured, statusMessage, statusFailed = false }: AccountConsoleProps) {
   const router = useRouter();
   const [registerEmail, setRegisterEmail] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
-  const [message, setMessage] = useState(statusMessage ?? "");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [message, setMessage] = useState(statusFailed ? "" : (statusMessage ?? ""));
+  const [errorMessage, setErrorMessage] = useState(statusFailed ? (statusMessage ?? "") : "");
   const [isPending, startTransition] = useTransition();
   const running = useRef(false);
   const [isChecking, startChecking] = useTransition();

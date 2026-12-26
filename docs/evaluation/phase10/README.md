@@ -85,6 +85,7 @@ The December deployment records for the serving API and rollback revision show v
 | `synthetic_run_spec_v1.json` | Configuration pin change, no research result. Only the package path, version and digest change. |
 | `synthetic_run_record_v1.json` | Configuration pin change, no research result. The numbers change, because the stub draws new answers (see below). Inputs, item list and seeds stay. |
 | `pinned_configuration_v1.json` | Configuration pin change, no research result. The five decision states are unchanged. |
+| `evaluation/fixtures/recorded_responses_synthetic_v1.jsonl` | The stub's synthetic recording, no research result. Its header pins the package, and its request keys and answers are drawn anew. |
 
 The request key includes the package digest. The stub has no model: it draws each answer from the hash of the request key
 (`providers.stub_response`). A new digest therefore gives other synthetic answers, and so other metrics, p-values and
@@ -92,8 +93,9 @@ intervals. They say nothing about any system. The seed excludes the package dige
 
 **Proof for this re-pin (2026-12-26).** The run was repeated with v12, but with v7's digest in the 168 request keys. Of 640
 values, 636 were equal to the old record. The other four are the package's path, version and digest and the code hash
-of `planes.py`. So only the draw changed, not a calculation. Repeat this comparison at every re-pin. Stop if any other
-value differs. A later edit to the pinned file changes its digest and requires the same re-pin steps.
+of `planes.py`. So only the draw changed, not a calculation. With v7's digest in the keys and in the header, the
+recording was the old file byte for byte. A later change of the pinned file's JSON content changes its digest and
+requires the same re-pin steps.
 Adding a new package version alone does not.
 
 The harness pins `apps/api/app/config_package/v12.json` by path and sha256 and names it in one place:
@@ -110,14 +112,20 @@ The change that retires it:
 
 1. sets `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` to the current package;
 2. re-pins the `package` block of `synthetic_run_spec_v1.json` (path, sha256 and package_version of that package);
-3. rewrites the synthetic run record (`run_evaluation.py --write`) and the pinned configuration record
-   (`check_research_harness.py --write`);
-4. rewrites the sentences that name v7: the spec's section 6 configuration-package line, M7 and conflicts 17 and 18,
-   ADR-012 decision 6 and this section.
+3. proves that nothing but the draw changes: keep the old record and recording, and run `--write` and `--record-stub`
+   to files outside the checkout with the outgoing digest in the keys. For this, wrap `runner.request_key` (its argument
+   `package_sha256`) and, for the recording, `runner.recording_pins` in a scratch script that is not committed. Compare
+   every value. Only the package's path, version and digest and the code hash of `planes.py` may differ. Stop at any
+   other difference;
+4. rewrites, in this order, the synthetic run record (`run_evaluation.py --write`), the synthetic recording
+   (`run_evaluation.py --record-stub`, with the same spec) and the pinned configuration record
+   (`check_research_harness.py --write`), which holds the recording's hash;
+5. rewrites the sentences that name the outgoing pin: the spec's section 0.1 and section 6 package lines, M7, M17 and
+   conflicts 17 and 18, ADR-012 decision 6 and this section.
 
 The tests read the two constants (the synthetic spec's package, section 6's pinned package, the pinned package's
-boundary), so they follow steps 1-3; the section 6 test fails until step 4 names the new pin, and the boundary check
-covers the pinned package and every package numbered after it, none once the pin is the newest package.
+boundary), so they follow steps 1-4; the section 6 test fails until step 5 names the new pin. The boundary check compares
+the pinned package with every retained package, the older ones too.
 
 Implemented designs: all four, each run under its own analysis-plan family and computing its registered family in the
 record's `registered_tests` (spec 4.12, 4.14): E1, every live item through the seven arms (H1a and H1b exact McNemar

@@ -33,8 +33,9 @@ export function PrimaryNav() {
     closeOpenNavGroups(navRef.current);
   }, [pathname]);
 
-  // A click outside closes the menu and any open group. The click decides where focus goes.
-  const handlePointerDown = useEffectEvent((event: PointerEvent) => {
+  // A click outside closes the menu and any open group. The click decides where focus goes. A control outside that is
+  // pressed with the keyboard, such as the chat's, sends a click without a pointerdown.
+  const handlePointerDown = useEffectEvent((event: MouseEvent) => {
     if (event.target instanceof Node && shellRef.current?.contains(event.target)) {
       return;
     }
@@ -72,9 +73,11 @@ export function PrimaryNav() {
   // the body, and the chat, which takes only an Escape from the body there, stays open.
   useEffect(() => {
     window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("click", handlePointerDown);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("click", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);

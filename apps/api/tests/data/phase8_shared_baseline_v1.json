@@ -9642,13 +9642,14 @@
       "only documents are stored for the public pages, never the router's requests that Retry sends": "9eb51978dfb6829f75515e307335fa1ee2e88731a12344ca17f79c599332b159"
     },
     "apps/frontend/tests/primary-nav-keyboard.integration.test.ts": {
-      "module setup": "b4cb377aa7356bed7669cf07b7e30b4e2611d68241efadf1afda6df97f6dedf3",
+      "module setup": "f953778a81b62f49ef3b14554b9c9f83f969440599b52b0f3e95b9e7d410764e",
       "Escape in the open phone menu closes it and moves focus to the Menu button": "ce0bf4e2aef9eb7b86b71a2079a7ec1bb57b1fbd5cb432a561376f7e740d3694",
       "Escape in a page field closes the phone menu but leaves focus in the field": "b37befe821265eb8fc30c5491f4a7da00fd6aee2213d7e1f80c37d8193c9f537",
       "Escape in an open desktop group closes it and moves focus to its heading": "eadf30656fb51ee6c2c77f9ab3afa5cdd6a63617f9f7e77d29bdb29d84a3e933",
       "a menu opened on a narrow window does not lose focus after the window is made wide": "a079605ce82631bb1ee2ef13215fc6e7e116023ce7810017de571949585e4364",
       "Escape outside an open desktop group leaves the group and focus alone": "22ddf372749d68817da10c8cdf95ec716b9de9bfeeb5c783b5ef1d609ebd5823",
-      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c"
+      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c",
+      "a control outside that is pressed with the keyboard closes the phone menu, and the focus stays where it went": "31d346c7077881f9f89c90926728e5175b14bf8babf79937bd16da339c8f0dca"
     },
     "apps/frontend/tests/project-live-feedback.integration.test.ts": {
       "module setup": "47bdb8e6ceb1040c72f9821c6f8c11f9b016121c453fd8e92ebe14fa1d464a23",
@@ -9889,7 +9890,7 @@
       "the dashboard keeps its numbers when a new read fails, says so, and offers Try again": "dc7ffeb4f44818bc34ecaa3f5a27d6227b93d461f4de3be1e4aefb482c19f620",
       "the project studio has separate texts for empty lists and for failed reads, and keeps what it has": "d0d1c417e4cff949fb8c1f4eb10ac4b29e3c97727f76070028a13144a81be0b3",
       "the project studio keeps its lists when a new read fails, with a note": "db1a9f4f6d58d4835814eca1e2166b1cdb72ff7140e5f8c5d18d376660ec269c",
-      "a project submission says its outcome, sends once, and keeps the entries and the focus on a failure": "1e2aaaa08d2bce2364193316ce033fb20c154db0741e687a3e7bf9788b15edc4",
+      "a project submission says its outcome, sends once, and keeps the entries and the focus on a failure": "375f0407b95613f40660d0bc44a995be5ef0ca2200e331cde52d7fbfbdecde3c",
       "a retraction says its outcome in its own card, and the focus stays in the card when the button goes": "c8273edb053ec1070e26b9e2b782abf8bb0fc9b0e19d5de7fbb7b0e934107178",
       "a peer review says its outcome, and the focus moves to the queue's heading when the card goes": "26ed47845259f4b73288effcc9052cfc032e31d00d7858a391baeb79e856873e",
       "the notes tell loading, empty and failed apart, and a failed Try again keeps the focus": "1f1d44c1868e2bb85c63b530a186b3d79845e3baad10410a0fff1631e4fc84fc",
@@ -10064,6 +10065,46 @@
       "parse_fixture": "854a1fbf55342c0d8de616375b34a0108e84351a4b9742ab3cc3e138ab6df94e",
       "check_historical_pipeline": "214fe97e0f69fc3a20e3ca7e46404cd933d07af2c147c6419c3220d10eaca51f",
       "with_history": "ffa0131d813385e048d23414b664aa88321b2c2d405f8923be6da170da2f4ca6"
+    },
+    "apps/frontend/tests/page-answer.integration.test.ts": {
+      "module setup": "1295298a71f2f549e22211df2fe89468f7005a7c14accb03ccf58ab3cf0697f7",
+      "the syllabus is a 500 when the course cannot be read, though the page itself shows the message": "9629ebcee64aced0e6ffae5d14cf277cf9f173cd86010c8016c0294a1e71e484",
+      "a simulation or a subject that does not exist is a 404 without a read": "b816b7a410be356cc116baf1dbfcdbbe2ae6e9ebdc13aa1406e10b42650d1988",
+      "the status page keeps status 200, and is stored only when all three of its reads succeeded": "44c8df7dd1a403b6274c851b7f88e6c0d5ce9993ce16ad2195d2e978dc31f105",
+      "the about page keeps status 200, and is stored only when the course overview was read": "e7645393f3ea7677b725f198610792ca5118ca154b38e07bcf9477638666ed42",
+      "a lesson whose course overview failed or is late keeps status 200 and is not stored": "7f02ec1869f130d64d5e2dc5fa8c2a3b2d457c289bd99405d2b89fb551dd44b4",
+      "a page whose read is slow sends its loading state after the hold, and that document is not stored": "f12cf6ed4d38b3919229018ba90693b6531f3f6887d80ca9d7c221d17ee7e64a",
+      "the overview and the modules hub are stored only once the course overview is known, and wait for it only briefly": "36191e7b2be39b66e3193aa7acf0cedde71de4b460350edb53ede34aa1d129f7",
+      "an error status that Next.js sets itself, as for a lesson, is kept and never stored": "e87089ecf0590915fe29ff0429adcd619548d137e0469c548feeeaa981326f02",
+      "a request of the router keeps status 200 and is not held": "b4155f5d7531368ed3e496e088b151a78f34fea86fb188c796a7d06be2334b1e",
+      "requests served at the same time do not share their answers": "5104b6c8a0d0edec290a57b3fd6f58b5e2eb85c62c39292c5833ade4744fa898",
+      "the root layout holds the first byte beside the page, and pages without a request answer as before": "aefaba629d8a530fa802cd10b5aa62fcbe4f2914e23c88482085ac05c01cc76d",
+      "the production server installs the answers when it starts": "507b0600870fba2a320ccd95da6e07ff788e2b815de351d606c3010d136cd6a7"
+    },
+    "apps/frontend/tests/failed-page-states.integration.test.ts": {
+      "module setup": "f161d37f1f5702cf6f47ee425f603b54a38be2ca3d0f782b2ce60a065e976fd8",
+      "a sign-out is still shown as a success, and an unknown state says nothing": "90cf2538b042ef516779393af6281358ec15efde5ebe091a648e4765fb3b8c58",
+      "the about page shows the course's own counts, and no number when the course cannot be read": "df3e38f10838a3cc0bfee113c18a47955e8df1337bdd362c0eec5fb68aa95e44"
+    },
+    "apps/frontend/tests/local-times.integration.test.ts": {
+      "module setup": "137c4900720be821e06564997327aef7be824f41566ce69dd7be9a992b2708ee",
+      "no page or component writes a time in a format of its own": "9dee6eb1d08a434d02c5f3459efe051b38d49c12a47ea89ab2df34a613f7fb82",
+      "a time without a zone is read as UTC, on a server and in a browser in any zone": "42f01dd9929fae8cccc646b0189ce859044a3f94df52e3fefadab785f229304f",
+      "a time with an offset is given in UTC, and an unknown one as it came": "9214373e8062aa3bf006dabd165861ab2e0444972f9c3dca18f96162dc25d2ab"
+    },
+    "apps/frontend/tests/newer-text.integration.test.ts": {
+      "module setup": "da15e0955d2a373def2154feabf880b64e6b7a0dab9caa2da2031c4e1a0bca1d",
+      "entries that changed after the sending stay, the others take the saved form": "104cdf13fa1b2fd4607e8fa126633d17a577e496dc77fd7eea231279206172e1",
+      "a note typed while the earlier one is saved stays, and is not called saved": "f1706a4e5959b4b12996a3a21cc53af472d6d15ef3b30ab5ba02c03f41626c98",
+      "a check-in entry changed during the save stays, and is not called saved": "b0db9ea45b08c7e4dd879bec1970450d46f9510133a99b95543f2787be6a4dad",
+      "a profile entry changed during the save stays, and the others take the saved values": "a377e72f4789b02e581a2fa67607537739e0a55a72bfb76451340000f42d09ef",
+      "study feedback says when it is not about the newer text, and the text stays": "04f534c5280f0dd1dc6b333a824926cfb7919994f9aaa82656d04544298af0a6",
+      "text typed while a project is submitted stays, and is not called submitted": "4dc5650491b7eafc46e659460f6ebdd845726aede2dfb976cf56ba48294450ad",
+      "the success of an earlier project names it, and leaves the next project's text and its failed check alone": "cc71e8603ac958b7f0a9b50244aa048daa148e63cb4683adb11590f5e263fff6",
+      "a review changed during its sending keeps the newer text in its card, which cannot be sent again": "e2be540d1519072bf8a1f3e325b741be0635e17b54a47ff758ee11f64955131e",
+      "a card with newer text keeps its place, at the success and after the queue has dropped it": "b04d81ab2390cdb1599650cec0447e9dde19c04de3fff85a5555a2562829c365",
+      "a card with newer text is on the page once, also while the queue still has it": "f1a31ffe44d4cf9585edbd528ce73dc2a448785bdc358ccdbf1fb647d41b5c1d",
+      "a review that did not change goes with its card, and another review's text stays": "3058e13a4f4f3207f66239361a54ede90ef2902ce404f953c0906fbf5e804d4f"
     }
   },
   "removed_on_main": [],

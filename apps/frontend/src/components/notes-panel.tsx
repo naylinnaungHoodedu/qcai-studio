@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 
 import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
+import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
 import { createLessonNote, fetchLessonNotes, postAnalyticsEvent } from "@/lib/api";
 
@@ -19,7 +20,8 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
   const mutation = useMutation({
     mutationFn: (body: string) => createLessonNote(lessonSlug, body),
     onSuccess: (_, body) => {
-      setValue("");
+      // Only the text that was sent goes. A text that the learner has changed meanwhile stays.
+      setValue((current) => (current.trim() === body ? "" : current));
       void queryClient.invalidateQueries({ queryKey: ["notes", lessonSlug] });
       void postAnalyticsEvent("lesson_note_created", lessonSlug, {
         note_length: body.length,
@@ -66,7 +68,9 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
         </button>
         <LiveStatus>
           {mutation.isSuccess
-            ? "Note saved."
+            ? value
+              ? "Your note was saved as you sent it. The text that is here now is not saved yet."
+              : "Note saved."
             : mutation.isError
               ? actionError(mutation.error, "Your note may not be saved. Your text is still here, so you can try again.")
               : null}
@@ -87,7 +91,7 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
         {(notesQuery.data ?? []).map((note) => (
           <article key={note.id} className="note-card">
             <p>{note.body}</p>
-            <span>{new Date(note.created_at).toLocaleString()}</span>
+            <span><LocalTime value={note.created_at} /></span>
           </article>
         ))}
         {notesQuery.data?.length === 0 && !notesQuery.isError ? (

@@ -12,6 +12,7 @@ import {
   submitBuilderScenario,
 } from "@/lib/api";
 import { ignoreHeldKey } from "@/components/live-status";
+import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
 import { firstShownAt, PageRead } from "@/lib/page-read";
@@ -32,10 +33,6 @@ type BuilderStudioProps = {
 
 function toErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
-}
-
-function formatDateLabel(value: string): string {
-  return new Date(value).toLocaleString();
 }
 
 function cx(...tokens: Array<string | false | null | undefined>): string {
@@ -647,7 +644,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
               <article className="citation-card" key={item.id}>
                 <strong>{item.scenario_title}</strong>
                 <p className="muted">
-                  {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | {formatDateLabel(item.created_at)}
+                  {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | <LocalTime value={item.created_at} />
                 </p>
                 {isSeededAuditFixtureUserId(item.public_handle) ? <span className="status-pill">Seeded demo</span> : null}
                 <p>{item.caption}</p>

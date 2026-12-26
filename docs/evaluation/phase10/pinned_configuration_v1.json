@@ -31,7 +31,7 @@
  "record": "pinned-configuration-v1",
  "synthetic_fixtures": {
   "evaluation/fixtures/recorded_responses_synthetic_v1.jsonl": {
-   "lf_sha256": "b8367e7f4984de9b654f8eaff7fac538b1f64be7a34c99ea84fa1fd248c9dbab"
+   "lf_sha256": "613b584a12ba875a6b819bbd82c9064cbe65e39fe26a6c521b1694d2fab9c84a"
   },
   "evaluation/fixtures/synthetic_evidence_catalog_v1.jsonl": {
    "catalog_sha256": "67fe97fde1e1274e7f42d7fa4a2cc1434df8844d996ff467f4c2ec8392121d09"
