@@ -433,10 +433,15 @@ def observed_closed_reason(settings: Any, claude: ClaudeTutorSettings | None = N
     reason = closed_reason(settings, claude, now=now, secrets=secrets)
     # Replay-only deployments deliberately contain new requests. A healthy or intentional closure
     # clears the last warning so a later recurrence is observable even in a long-lived process.
-    replay_only = (not getattr(settings, "tutor_provider_attempts_enabled", False)
-                   and (getattr(settings, "tutor_provider_attempts_cutover", None) is not None
-                        or provider_attempts.cutover_observed()))
-    repair = reason if reason in _REPAIRABLE_GATES and not replay_only else None
+    repair = None
+    if reason in _REPAIRABLE_GATES:
+        try:
+            replay_only = (not getattr(settings, "tutor_provider_attempts_enabled", False)
+                           and (getattr(settings, "tutor_provider_attempts_cutover", None) is not None
+                                or provider_attempts.cutover_observed()))
+        except Exception:  # noqa: BLE001 - telemetry must not change a refusal or the refund path
+            return reason
+        repair = None if replay_only else reason
     with _gate_observation_lock:
         if repair == _observed_gate_reason:
             return reason

@@ -3,8 +3,9 @@
 The first Claude turn of an API instance used to import the Anthropic SDK (about 3,500 modules), build its client (a TLS
 context) and index the lessons inside the turn's own 40 s deadline. start() begins that work when the API starts and
 finish() waits for it, so a turn finds it done. Only when gates 1-6 of claude_tutor are open (claude_tutor.closed_reason);
-otherwise nothing is imported, no thread starts and nothing is logged. Nothing is sent: no request, no name lookup. The
-key only builds the client object a turn would build (claude_tutor.default_client); neither it nor any text is logged.
+otherwise nothing is imported and no thread starts. After the database step, report_gate() names an operator-repairable
+gate once (claude_tutor.gate_closed, DI-433). Preparation makes no request or name lookup. Only the client object a turn
+would build uses the key (claude_tutor.default_client). The log excludes its value and all learner text.
 
 Where it runs. Cloud Run gives a container CPU while it starts (before it listens) and, by default, next to none outside
 requests afterwards, so a thread left for after start-up may not progress. uvicorn opens its socket only after the
@@ -131,7 +132,7 @@ def start(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: 
     _current = None
     try:
         secrets = secrets or EnvironmentSecretStore()
-        if claude_tutor.observed_closed_reason(settings, claude, secrets=secrets) is not None:
+        if claude_tutor.closed_reason(settings, claude, secrets=secrets) is not None:
             return None
         warmup = _Warmup(secrets.get(claude_tutor.SECRET_REF) or "")
         warmup.start()
@@ -139,6 +140,14 @@ def start(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: 
         return warmup
     except Exception:  # noqa: BLE001 - never stops start-up
         return None
+
+
+def report_gate(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: SecretStore | None = None) -> None:
+    """Observe the gate after database initialization has read the stored cutover (DI-433)."""
+    try:
+        claude_tutor.observed_closed_reason(settings, claude, secrets=secrets)
+    except Exception:  # noqa: BLE001 - reporting must never stop startup
+        return
 
 
 def finish(warmup: _Warmup | None, store: Any, *, bound: float = STARTUP_WAIT_SECONDS) -> None:

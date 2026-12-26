@@ -99,7 +99,7 @@ def test_no_identity_outside_successful_grounded_readiness(grounded, monkeypatch
     ("model", "configured_model"), ("PROMPT_SHA256", "lesson_prompt_sha256"),
     ("READING_PROMPT_SHA256", "reading_prompt_sha256"), ("STABLE_SYSTEM_PROMPT", "lesson_prompt_sha256"),
     ("READING_SYSTEM_PROMPT", "reading_prompt_sha256"), ("OUTPUT_SCHEMA", "output_schema_sha256"),
-    ("package", "lesson_prompt_sha256"),
+    ("package", "lesson_prompt_sha256"), ("unserializable", "output_schema_sha256"),
 ])
 def test_startup_reports_unregistered_members_once_without_values(grounded, monkeypatch, caplog, change, member):
     marker = "unregistered-private-marker"
@@ -107,6 +107,8 @@ def test_startup_reports_unregistered_members_once_without_values(grounded, monk
         monkeypatch.setattr(tutor, "get_claude_tutor_settings", lambda: ACTIVE.model_copy(update={"model": marker}))
     elif change == "package":
         monkeypatch.setattr(ledger, "_CLAUDE_PROMPTS", {})
+    elif change == "unserializable":
+        monkeypatch.setattr(tutor, "OUTPUT_SCHEMA", {"x": object()})
     else:
         monkeypatch.setattr(tutor, change, {"test": marker} if change == "OUTPUT_SCHEMA" else marker)
     with TestClient(main.app) as client:
@@ -117,6 +119,10 @@ def test_startup_reports_unregistered_members_once_without_values(grounded, monk
         line, = events()  # Before the first probe.
         assert set(line) == {"event", "members"} and member in line["members"]
         assert set(line["members"]) <= set(MEMBERS)
+        row, = [row for row in caplog.records if (getattr(row, FIELDS, {}) or {}).get("event") == line["event"]]
+        assert row.levelname == "WARNING"
+        if change == "unserializable":
+            assert line["members"] == list(MEMBERS)
         for _ in range(2):
             ready = client.get("/ready")
             assert ready.status_code == 200 and FIELD not in ready.json()
@@ -131,6 +137,7 @@ def test_swapping_valid_prompt_roles_hides_the_identity_without_changing_audit_m
     pins = ledger._CLAUDE_PROMPTS[package.sha256]
     assert pins.lesson_prompt_sha256 == tutor.PROMPT_SHA256
     assert pins.reading_prompt_sha256 == tutor.READING_PROMPT_SHA256
+    assert all(None not in row.allowed_prompts() for row in ledger._CLAUDE_PROMPTS.values())
     swapped = replace(pins, lesson_prompt_sha256=pins.reading_prompt_sha256,
                       reading_prompt_sha256=pins.lesson_prompt_sha256)
     assert set(swapped.allowed_prompts()) == set(pins.allowed_prompts())
@@ -195,7 +202,10 @@ def test_an_older_side_is_not_reported_even_when_the_other_is_grounded(tmp_path,
 
 @pytest.mark.parametrize("bad", [None, [], {}, {"configured_model": "private-marker"},
                                  {"configured_model": ["private-marker"]}, {"lesson_prompt_sha256": "private-marker"},
-                                 {"output_schema_sha256": "f"*63}, {"unexpected": "private-marker"}])
+                                 {"output_schema_sha256": "f"*63}, {"unexpected": "private-marker"},
+                                 {"lesson_prompt_sha256": 1}, {"lesson_prompt_sha256": None},
+                                 {"reading_prompt_sha256": "F"*64}, {"output_schema_sha256": "f"*64 + "private-marker"},
+                                 {"output_schema_sha256": "f"*64 + "\n"}])
 def test_malformed_readiness_cannot_echo_values_or_change_the_outcome(tmp_path, monkeypatch, capsys, bad):
     data, _, _, args, _, _ = command._setup(monkeypatch, tmp_path)
     data["health"]["body"]["claude_tutor"] = "grounded"
@@ -228,3 +238,28 @@ def test_strict_records_and_smoke_keep_their_projection_and_the_probe_ignores_th
         smoke._check_body({**projected, FIELD: _expected()}, smoke.BODIES[smoke.API, "ready"], "body")
     checks = synthetic_probe.api_checks("example.invalid", {"body": side["health"]}, {"body": enriched}, side["commit"])
     assert checks and all(check.ok for check in checks)
+
+
+@pytest.mark.parametrize("member", MEMBERS)
+def test_a_change_of_one_member_alone_is_named(tmp_path, monkeypatch, capsys, member):
+    data, _, _, args, _, _ = command._setup(monkeypatch, tmp_path)
+    data["health"]["body"]["claude_tutor"] = "grounded"
+    current = _expected()
+    old = "claude-opus-5" if member == "configured_model" else "a" * 64
+    data["ready"]["body"][FIELD] = current
+    data["incumbent_ready"]["body"][FIELD] = current | {member: old}
+    code, report = command._command(monkeypatch, capsys, args, data)
+    before, after = (old, current[member]) if member == "configured_model" else (old[:12], current[member][:12])
+    assert code == 0 and _warnings(report) == [f"warning: tutor identity changed: {member}: {before} -> {after}"]
+
+
+@pytest.mark.parametrize("side,name", [("incumbent_ready", "incumbent"), ("ready", "candidate")])
+def test_an_unmeasured_side_is_not_compared(tmp_path, monkeypatch, capsys, side, name):
+    data, _, _, args, _, _ = command._setup(monkeypatch, tmp_path)
+    data["health"]["body"]["claude_tutor"] = "grounded"
+    for part in ("ready", "incumbent_ready"):
+        data[part]["body"][FIELD] = _expected()
+    data[side]["body"]["config_package_sha256"] = "9" * 64
+    code, report = command._command(monkeypatch, capsys, args, data)
+    assert code == 1 and report["recommission"] is None
+    assert _warnings(report) == [f"warning: tutor identity: {name} not reported"]

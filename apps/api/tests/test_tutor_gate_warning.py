@@ -56,9 +56,8 @@ def test_lifespan_reports_the_closed_gate_once_and_polls_and_turns_never_repeat_
     now = datetime(2030, 1, 1, tzinfo=UTC)
     monkeypatch.setattr(tutor, "get_claude_tutor_settings", lambda: GROUNDED)
     monkeypatch.setattr(tutor, "_utc_now", lambda: now)
-    monkeypatch.setattr(tutor_warmup, "EnvironmentSecretStore", lambda: Secrets({}))
-    start = tutor_warmup.start
-    monkeypatch.setattr(tutor_warmup, "start", lambda _: start(settings))
+    report = tutor_warmup.report_gate
+    monkeypatch.setattr(tutor_warmup, "report_gate", lambda _: report(settings, secrets=Secrets({})))
     fake = FakeAnthropicClient()
     with TestClient(main.app) as client:
         assert _warnings(caplog) == [reason]
@@ -69,6 +68,33 @@ def test_lifespan_reports_the_closed_gate_once_and_polls_and_turns_never_repeat_
             assert call(fake, settings=settings, secrets=Secrets({}), question=MARKER) is None
     assert fake.calls == [] and _warnings(caplog) == [reason]
     assert EVENTS[EVENT] == frozenset({"reason"})
+
+
+@pytest.mark.parametrize("reason", REASONS)
+def test_protected_dispatch_settings_still_report_the_gate(monkeypatch, caplog, reason):
+    monkeypatch.setattr(provider_attempts, "_cutover_observed", True)
+    settings = _blocked(reason).model_copy(update={
+        "tutor_provider_attempts_enabled": True,
+        "tutor_provider_attempts_cutover": datetime(2026, 12, 4, tzinfo=UTC),
+    })
+    assert tutor.observed_closed_reason(settings, GROUNDED, secrets=Secrets({})) == reason
+    assert _warnings(caplog) == [reason]
+    monkeypatch.setattr(tutor, "_observed_gate_reason", None)
+    caplog.clear()
+    tutor_warmup.report_gate(settings, GROUNDED, secrets=Secrets({}))
+    assert _warnings(caplog) == [reason]
+
+
+def test_a_stored_cutover_without_its_settings_keeps_startup_quiet(monkeypatch, caplog):
+    monkeypatch.setattr(tutor, "get_claude_tutor_settings", lambda: GROUNDED)
+    monkeypatch.setattr(tutor, "_utc_now", lambda: datetime(2030, 1, 1, tzinfo=UTC))
+    report = tutor_warmup.report_gate
+    monkeypatch.setattr(tutor_warmup, "report_gate", lambda _: report(OPEN, secrets=Secrets({})))
+    monkeypatch.setattr(provider_attempts, "stored_cutover", lambda db: datetime(2026, 12, 4, tzinfo=UTC))
+    with TestClient(main.app) as client:
+        assert provider_attempts.cutover_observed()
+        assert client.get("/health").json()["tutor_submission_keys"] == "replay-only"
+    assert _warnings(caplog) == []
 
 
 def test_only_changes_and_recurrence_after_recovery_emit_warnings(caplog):
@@ -120,6 +146,7 @@ def test_intended_states_are_quiet(caplog, monkeypatch, reason):
         if reason == "expired":
             policy = GROUNDED.model_copy(update={"expires_at": datetime.now(UTC) - timedelta(days=1)})
         assert tutor_warmup.start(options.get("settings", OPEN), policy, secrets=Secrets({})) is None
+        tutor_warmup.report_gate(options.get("settings", OPEN), policy, secrets=Secrets({}))
     assert call(fake, **options) is None
     assert _warnings(caplog) == [] and fake.calls == []
 

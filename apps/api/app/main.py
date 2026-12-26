@@ -444,6 +444,7 @@ async def lifespan(_: FastAPI):
     # Only when the grounded Claude tutor is configured; its first turn then finds the SDK ready (gateway/tutor_warmup.py).
     warmup = tutor_warmup.start(settings)
     _initialize_database()
+    tutor_warmup.report_gate(settings)
     _warn_retired_provider_settings()
     _record_configuration_overrides()
     with refusal_printed(CorpusGovernanceError, SpanBuildError):

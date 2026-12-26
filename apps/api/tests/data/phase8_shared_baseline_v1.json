@@ -9620,14 +9620,16 @@
       "grounded": "cd34f48d234d31049478121a8f752cc75c1ec6df4e68a9f051c05de19cb6e66e",
       "test_ready_identity_matches_the_writer_excludes_sensitive_fields_and_expires_during_polling": "b10b9b14dca8f74acf420dfdffd79bcb8b63af74dd3b13d548135faceace4093",
       "test_no_identity_outside_successful_grounded_readiness": "71b865febae7300899797129698742298bd566ce0461a01a05eff185f0386176",
-      "test_startup_reports_unregistered_members_once_without_values": "72620c2cbeab9faf4f22179d1f60a15a45651bf45c5879f41ff12b5ad5c9adf4",
-      "test_swapping_valid_prompt_roles_hides_the_identity_without_changing_audit_membership": "b6b49de5f4974a22582c8610ca31a84b689ca2b98e7f169e52d203dd2213eddc",
+      "test_startup_reports_unregistered_members_once_without_values": "dac3b0e670592868c53e91ccae2fdb24c901a65ceadfb1d87d1ae4055f9818fd",
+      "test_swapping_valid_prompt_roles_hides_the_identity_without_changing_audit_membership": "f181edf2c79ebb7c9f3036cd137b23cb303f9a7da5b1509d26836b8aee0c5e5c",
       "_warnings": "f8099c8817e586965ce3d5b03e26ca8df4bf9f253e83c34b5b6c29551d0c05b9",
       "test_recommission_reports_each_change_without_modifying_the_strict_report_or_gate": "91a5b139afe9e6b80e02a0338da37a6ae23cfa1cccc2df33513616bb20c61ce0",
       "test_recommission_compares_complete_hashes_even_when_display_prefixes_match": "3098c2160ce9469fdb5f23a23d3b11eccd0e0dac8b16cdb0c9b68c214ad44390",
       "test_an_older_side_is_not_reported_even_when_the_other_is_grounded": "0243db66ada1e731e9fd23dbd683b579c619b44e192259403ff9322a611beb3e",
-      "test_malformed_readiness_cannot_echo_values_or_change_the_outcome": "db0077197aeaccc11c530e44818b5abf1c485d898c4ab8cef34d19525ff6ee0c",
-      "test_strict_records_and_smoke_keep_their_projection_and_the_probe_ignores_the_extension": "ac24b22d7a8025ac164e99e9c045340f14b05b167c6e1cb031422d429abf7eb3"
+      "test_malformed_readiness_cannot_echo_values_or_change_the_outcome": "094d5dba8457b4f6e3b2b22bd68df1fe8b938370d731f0312d2244b7613c1288",
+      "test_strict_records_and_smoke_keep_their_projection_and_the_probe_ignores_the_extension": "ac24b22d7a8025ac164e99e9c045340f14b05b167c6e1cb031422d429abf7eb3",
+      "test_a_change_of_one_member_alone_is_named": "d134807ea82e94916ee3435e82d66ec6f56a1fd0ba33fa73468b739a7fde0fe5",
+      "test_an_unmeasured_side_is_not_compared": "9df37878459e226b75e8f077c70cdeb03f0e1ed94f3d5acdc6a55d80392747cc"
     },
     "test_tutor_gate_warning.py": {
       "EVENT": "cdb94c5f8c35da825dc8efc2834f66b5e7fcc226772f000b1e0cf05aef2f9779",
@@ -9636,13 +9638,15 @@
       "isolated_gate": "964e6832a440f67bed7aa617b112f89c5051564c7ade5a999c225901394eb7db",
       "_blocked": "eec73d2a6f990c939afed42898f12295628407c45f518ccbbfd95f60b00641f1",
       "_warnings": "1b78fafac77b139e5bf577f989672a7a1c3c1c6bf1fa83aa7abc6956ea6c9a9e",
-      "test_lifespan_reports_the_closed_gate_once_and_polls_and_turns_never_repeat_it": "2188bbd01d28c2ed36acdad4d6b457d2cfa3c050df50e5392bba24c0534ed31c",
+      "test_lifespan_reports_the_closed_gate_once_and_polls_and_turns_never_repeat_it": "b3e9859b4186d562c30a09d69aa7c5e77771f9870cb5d78fd5bdc1217a68a0f2",
       "test_only_changes_and_recurrence_after_recovery_emit_warnings": "fdc5d57cd29d51b26b606a194d881119f512c6e6fecb69ed28fce353c816d34f",
       "test_concurrent_first_observations_emit_one_warning": "3857802f950959c2ef93df34ac900779c34fa1269e24d6a35adb821a77c5a97e",
-      "test_intended_states_are_quiet": "36cb792507356914bce92805688d85c97d4a07331288094ff5893c1ddce46b5d",
+      "test_intended_states_are_quiet": "127d1534eb6d5ec4cca21ae9b4a5f8e08f50c66efadf7366c038d102edf95d84",
       "test_gate_change_after_the_reservation_is_reported_without_spending": "302c297386ad10207bb18a8f3e792015407f1db7e52bbcf315dba0e653b49bb0",
       "test_pure_gate_queries_do_not_emit_an_operator_warning": "54bbf3a66d5cb6b32ac874d65d62afd309a8f96787c59632bbfba0ff39c5208c",
-      "test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_closed": "438b1e05bbecd0e91e1cfa4b241323be9e8a6b67ffc07e4c6048c954d60583ae"
+      "test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_closed": "438b1e05bbecd0e91e1cfa4b241323be9e8a6b67ffc07e4c6048c954d60583ae",
+      "test_a_stored_cutover_without_its_settings_keeps_startup_quiet": "8e3254da086ef8db2cd82771cc17f10be69de910ac8c651a596fc54cd7f08039",
+      "test_protected_dispatch_settings_still_report_the_gate": "af4990a424dcf85d8635ce59bfca963272e644376cb76a3505ea80474c35b3b8"
     }
   },
   "removed_on_main": [],
