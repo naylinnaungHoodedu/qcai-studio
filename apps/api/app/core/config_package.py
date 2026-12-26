@@ -24,9 +24,10 @@ reviewer gate and the two pinned V3 schemas), the v3_queue flag policy and the D
 Version 6 adds EHMF. Version 7 adds verified-trust ranking. Version 8 (Phase 8) adds the learner policy and carries
 forward both contracts. The shipped package is the file DEFAULT_PACKAGE_PATH names; each later version is described in
 its phase's spec and listed in docs/evaluation/phase7/package_versions.json. Each earlier package that stays readable
-has a V<n>_PACKAGE_PATH constant with its retention record (v7: DI-317) and its own ci.yml --check step.
+has a V<n>_PACKAGE_PATH constant with its retention record and its own ci.yml --check step.
 Next to each file, <name>.json.sha256 holds the sha256 of its canonical JSON, so a CRLF checkout hashes the same.
-The earlier v1 through v6 forms are historical test data only (DI-42, DI-63, DI-84, DI-100, DI-112, DI-126).
+FIRST_RETAINED_SCHEMA is the minimum for runtime selection and audit. Earlier forms are historical test data
+only (DI-42, DI-63, DI-84, DI-100, DI-112, DI-126, DI-317 and DI-151).
 
 Start-up loads and validates it before any database work. A structural error always stops start-up; a hash
 mismatch stops a governed build and is a logged warning in development. The loader never opens the calibration
@@ -91,11 +92,9 @@ LATEST_SCHEMA_VERSION = ROLLOUT_SCHEMA_VERSION
 V11_PACKAGE_PATH = PACKAGE_DIRECTORY / "v11.json"  # Phase 12 predecessor, retained under DI-413.
 V9_PACKAGE_PATH = PACKAGE_DIRECTORY / "v9.json"  # R-18 predecessor, retained for one release (P2-12-D-16).
 V10_PACKAGE_PATH = PACKAGE_DIRECTORY / "v10.json"  # the readings predecessor, retained for one release (P2-12-D-38).
-V8_PACKAGE_PATH = PACKAGE_DIRECTORY / "v8.json"  # Phase 11 predecessor, retained under DI-151.
-V7_PACKAGE_PATH = PACKAGE_DIRECTORY / "v7.json"  # Phase 9 predecessor, retained under DI-317.
 # The parser still validates historical schemas for offline fixtures. Only retained packages
 # may configure an instance or supply the trusted digest inventory for a ledger audit.
-FIRST_RETAINED_SCHEMA = RANKING_SCHEMA_VERSION
+FIRST_RETAINED_SCHEMA = OPERATIONS_SCHEMA_VERSION
 PACKAGE_NAME = "qcai-configuration-package"
 SPAN_SCHEME = "span-v2"
 P1_FLOOR_VERSION = "score-floor-p1-v1"

@@ -1,6 +1,6 @@
 # QC+AI Studio — Phase 2 Implementation Spec (reviewed revision)
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Corpus, span identity and retrieval integrity
 
 Repository: `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`. Branch: `phase2/span-identity`, cut from `origin/main` `a257dd11`. Plan: `D:\QC_AI_Studio\QC_AI_Studio_Ultimate_Software_Upgrade_Plan.txt`. The Phase 2 block is at L1155-1222, and sections 11.1-11.6 are at L2082-2179.

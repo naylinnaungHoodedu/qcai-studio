@@ -53,7 +53,8 @@ def test_units_expand_f_turns_and_g_levels_and_the_subsample_is_in_hash_order(tm
 
 def test_nr_sends_no_evidence(tmp_path):
     plan = runner.plan_run(small_spec(tmp_path)[0])
-    assert all(r.evidence == () for r in plan.requests if r.arm == "NR")
+    nr = [r for r in plan.requests if r.arm == "NR"]
+    assert nr and all(r.evidence == () for r in nr)
     assert any(r.evidence for r in plan.requests if r.arm == "LEX")
 
 
@@ -138,16 +139,17 @@ def test_a_corrupt_complete_checkpoint_line_is_refused_and_never_truncated(tmp_p
 def test_unlabelled_claims_put_an_arm_in_awaiting_labels(tmp_path):
     plan = runner.plan_run(small_spec(tmp_path)[0])
 
-    class Unlabelled:
-        rule = "unlabelled"
+    arms = set(plan.pins["arms"]["selected"])
+    source = {r.arm for r in plan.requests if r.item_id == "SYN-A-001" and r.replicate == 1 and r.gold_claims}
+    assert source == arms and arms
 
-        def respond(self, request):
-            response = StubResponder().respond(request)
-            for claim in response["claims"]:
-                claim["label"] = None
-            return response
+    def unlabelled(request):
+        if request.item_id == "SYN-A-001" and request.replicate == 1:
+            return "answered", [None]
+        return "abstained", []
 
-    record = runner.execute_run(plan, Unlabelled(), tmp_path / "out")
+    record = runner.execute_run(plan, _scripted(unlabelled), tmp_path / "out")
+    assert set(record["metrics"]) == arms
     assert all(value["status"] == "awaiting_labels" for value in record["metrics"].values())
     assert record["comparisons"] == {"status": "awaiting_labels"}
 
@@ -418,15 +420,24 @@ def test_no_malformed_value_anywhere_in_a_spec_ends_in_a_traceback(tmp_path, mod
                 pass
 
 
+def _recording_target(lines):
+    # One controlled success. The first data row can legitimately have no claim or no response.
+    index, = [i for i, row in enumerate(lines[1:], 1) if row.get("response", {}).get("text") == "Controlled replay answer."]
+    row = lines[index]
+    assert row["attempts"] == [{"status": "ok"}] and row["response"]["outcome"] == "answered"
+    assert row["response"]["claims"] and row["response"]["claims"][0]["cited"]
+    return index
+
+
 def _response_of(lines):
-    return lines[1]["response"]
+    return lines[_recording_target(lines)]["response"]
 
 
 def _claim_of(lines):
-    return lines[1]["response"]["claims"][0]
+    return _response_of(lines)["claims"][0]
 
 
-# Each malformed recording entry (the first entry of the committed synthetic recording, changed in one field): the run
+# Each malformed recording entry (a controlled successful entry, changed in one field): the run
 # is refused as recording_invalid (exit 3) when the recording is read, never a KeyError, TypeError, IndexError,
 # ValueError or OverflowError after requests were written.
 MALFORMED_RECORDINGS = {
@@ -463,31 +474,51 @@ MALFORMED_RECORDINGS = {
     "latency_first_after_total": lambda lines: _response_of(lines).update(latency={"first_token_ms": 5, "total_ms": 1}),
     "latency_missing_key": lambda lines: _response_of(lines).update(latency={"total_ms": 1}),
     "latency_negative": lambda lines: _response_of(lines).update(latency={"first_token_ms": -1, "total_ms": 1}),
-    "response_missing": lambda lines: lines[1].pop("response"),
-    "response_not_an_object": lambda lines: lines[1].update(response=[1]),
-    "attempts_empty": lambda lines: lines[1].update(attempts=[]),
-    "attempts_not_a_list": lambda lines: lines[1].update(attempts="ok"),
-    "attempt_status_unknown": lambda lines: lines[1].update(attempts=[{"status": "boom"}]),
-    "attempt_extra_key": lambda lines: lines[1].update(attempts=[{"status": "ok", "note": "x"}]),
-    "attempt_not_an_object": lambda lines: lines[1].update(attempts=["ok"]),
-    "request_key_not_a_string": lambda lines: lines[1].update(request_key=5),
-    "request_key_repeated": lambda lines: lines.append(json.loads(json.dumps(lines[1]))),
+    "response_missing": lambda lines: lines[_recording_target(lines)].pop("response"),
+    "response_not_an_object": lambda lines: lines[_recording_target(lines)].update(response=[1]),
+    "attempts_empty": lambda lines: lines[_recording_target(lines)].update(attempts=[]),
+    "attempts_not_a_list": lambda lines: lines[_recording_target(lines)].update(attempts="ok"),
+    "attempt_status_unknown": lambda lines: lines[_recording_target(lines)].update(attempts=[{"status": "boom"}]),
+    "attempt_extra_key": lambda lines: lines[_recording_target(lines)].update(attempts=[{"status": "ok", "note": "x"}]),
+    "attempt_not_an_object": lambda lines: lines[_recording_target(lines)].update(attempts=["ok"]),
+    "request_key_not_a_string": lambda lines: lines[_recording_target(lines)].update(request_key=5),
+    "request_key_repeated": lambda lines: lines.append(json.loads(json.dumps(lines[_recording_target(lines)]))),
 }
 
 
-def _recording_spec(tmp_path, mutate=None):
+def _recording_spec(tmp_path, mutate=None, *, first=None):
     from evaluation.qcai_eval.canonical import lf_sha256
 
+    inputs = dict(items_path="evaluation/fixtures/synthetic_ulqs_v1.jsonl",
+                  catalog_path="evaluation/fixtures/synthetic_evidence_catalog_v1.jsonl", run_id="synthetic-recorded-v1")
     lines = read_jsonl(synthetic.RECORDED_FIXTURE)
+    if first is not None or mutate is not None:
+        plan = runner.plan_run(synthetic.spec_dict(**inputs))
+        by_item = {r.item_id: r for r in plan.requests if r.arm == "GATE" and r.replicate == 1 and r.unit is None}
+        entries = {row["request_key"]: row for row in lines[1:]}
+        target = by_item["SYN-A-001"]
+        answer = _scripted(lambda r: ("answered", ["supported"])).respond(target)
+        entries[target.request_key].update(attempts=[{"status": "ok"}], response={**answer, "text": "Controlled replay answer."})
+        if first is not None:
+            control = by_item["SYN-C-001"]
+            row = entries[control.request_key]
+            if first == "abstention":
+                row.update(attempts=[{"status": "ok"}], response=_scripted(lambda r: ("abstained", [])).respond(control))
+            else:
+                assert first == "exhausted"
+                row.update(attempts=[{"status": "server_error"}] * 4)
+                row.pop("response", None)
+            lines.remove(row)
+            lines.insert(1, row)
+            assert _recording_target(lines) > 1
     if mutate is not None:
+        before = json.dumps(lines, sort_keys=True)
         mutate(lines)
+        assert json.dumps(lines, sort_keys=True) != before
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "recording.jsonl"
     path.write_bytes("".join(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n" for line in lines).encode("utf-8"))
-    spec = synthetic.spec_dict(items_path="evaluation/fixtures/synthetic_ulqs_v1.jsonl",
-                               catalog_path="evaluation/fixtures/synthetic_evidence_catalog_v1.jsonl", run_id="synthetic-recorded-v1",
-                               mode="recorded", responder={"recorded": {"path": str(path), "sha256": lf_sha256(path)}})
-    return spec
+    return synthetic.spec_dict(**inputs, mode="recorded", responder={"recorded": {"path": str(path), "sha256": lf_sha256(path)}})
 
 
 @pytest.mark.parametrize("case", sorted(MALFORMED_RECORDINGS))
@@ -517,8 +548,7 @@ def test_a_well_formed_recording_plans_and_a_tampered_invalid_one_is_a_pin_misma
     from evaluation.qcai_eval.providers import UNITS_MAX
 
     runner.plan_run(_recording_spec(tmp_path / "plain"))
-    failing = _recording_spec(tmp_path / "failing", lambda lines: (lines[1].update(attempts=[{"status": "server_error"}] * 4),
-                                                                   lines[1].pop("response")))
+    failing = _recording_spec(tmp_path / "failing", first="exhausted")
     runner.plan_run(failing)
     bounded = _recording_spec(tmp_path / "bounded", lambda lines: _response_of(lines).update(
         usage={"input_units": UNITS_MAX, "output_units": 0}, signals={"V": "1", "S": None, "H": 0}, features={"fk_grade": 8.5},
@@ -531,9 +561,10 @@ def test_a_well_formed_recording_plans_and_a_tampered_invalid_one_is_a_pin_misma
     assert refused.value.code == 6 and refused.value.reasons == ["recording_sha256"]
 
 
+@pytest.mark.parametrize("first", ["abstention", "exhausted"])
 @pytest.mark.parametrize("tamper", ["malformed", "well_formed"])
 def test_a_recorded_run_replays_the_recording_the_planner_verified_even_when_the_file_changes_after_planning(
-        tmp_path, monkeypatch, tamper):
+        tmp_path, monkeypatch, tamper, first):
     # The planner checks the recording's sha256, its run pins and every entry; the run replays that same responder
     # (`plan.recorded_responder`), never a second read of the path: a file replaced after planning is neither a traceback
     # (malformed) nor replayed under the pinned sha256 (well formed).
@@ -541,16 +572,26 @@ def test_a_recorded_run_replays_the_recording_the_planner_verified_even_when_the
         sys.path.insert(0, str(REPO_ROOT / "scripts"))
     import run_evaluation
 
-    spec = _recording_spec(tmp_path / "recording")
+    spec = _recording_spec(tmp_path / "recording", first=first)
     path = tmp_path / "spec.json"
     path.write_text(json.dumps(spec), encoding="utf-8")
     assert run_evaluation.main(["--spec", str(path), "--output-dir", str(tmp_path / "baseline")]) == 0
     recording = Path(spec["responder"]["recorded"]["path"])
     lines = read_jsonl(recording)
-    if tamper == "malformed":
-        lines[1]["response"]["outcome"] = 7
+    target = lines[_recording_target(lines)]
+    baseline = {line["request_key"]: line for line in read_jsonl(tmp_path / "baseline" / runner.RESPONSES)}
+    leading = baseline[lines[1]["request_key"]]
+    if first == "abstention":
+        assert leading["outcome"] == "abstained" and not leading["claims"]
     else:
-        lines[1]["response"]["text"] = "A different invented answer."
+        assert leading["outcome"] == "provider_failure" and "response" not in lines[1]
+    delivered = baseline[target["request_key"]]
+    assert delivered["text"] == target["response"]["text"] and delivered["claims"] == target["response"]["claims"]
+    if tamper == "malformed":
+        target["response"]["outcome"] = 7
+    else:
+        target["response"]["text"] = "A different invented answer."
+        assert target["response"]["text"] != delivered["text"]
     plan_run = runner.plan_run
 
     def plan_then_replace(*args, **kwargs):
@@ -796,12 +837,21 @@ def test_an_e1_family_the_design_does_not_compute_is_refused_before_anything_run
     runner.plan_run(spec)  # the committed plans pass
 
 
+def _verification_source(request):
+    """Fix the source answers as well as the panel. A and D separate a from c, B supplies mixed and clean pairs."""
+    if request.gold == "abstain":
+        return "abstained", []
+    labels = {"SYN-A-001": ["fabricated"], "SYN-B-001": ["supported", "attribution_error"],
+              "SYN-D-002": ["attribution_error"]}
+    return "answered", labels.get(request.item_id, ["supported"])
+
+
 def _e2_spec(tmp_path, monkeypatch, **changes):
     from evaluation.qcai_eval.canonical import lf_sha256
 
     _gate_passed(monkeypatch)
     spec, _items = _confirmatory(tmp_path, "E1")
-    runner.execute_run(runner.plan_run(spec), StubResponder(), tmp_path / "e1")
+    runner.execute_run(runner.plan_run(spec), _scripted(_verification_source), tmp_path / "e1")
     responses = tmp_path / "e1" / "responses.jsonl"
     design = {"verification_set": {"path": str(responses), "sha256": lf_sha256(responses), "generator_family": "family-g"},
               "verifiers": [{"model_id": "verifier-a", "family": "family-a"}, {"model_id": "verifier-b", "family": "family-b"},
@@ -824,6 +874,7 @@ def test_e2_verifies_every_labelled_claim_outside_each_verifier_s_family_and_for
     gold = {canonical_sha256({"source": "E1", "request_key": line["request_key"], "claim_id": claim["claim_id"]}):
             claim["label"] in experiments.ERROR_LABELS for line in source if line["replicate"] == 1 and line["outcome"] == "answered"
             for claim in line["claims"]}
+    assert set(gold.values()) == {False, True}
     assert {request.cell for request in plan.requests} == {"verifier-a", "verifier-b", "verifier-c"}  # not the generator's family
     assert {request.subject for request in plan.requests} == set(gold) and {request.role for request in plan.requests} == {"verify"}
     item_of = {request.subject: request.item_id for request in plan.requests}
@@ -944,8 +995,8 @@ def _fails_g(request) -> bool:
 def _e4_spec(tmp_path, monkeypatch, **changes):
     _gate_passed(monkeypatch)
     items_path, catalog_path, items = synthetic.write_fixture_set(tmp_path, synthetic.SMALL, splits=True)
-    # The shift is one the streams' population can carry: under the stub, model-b fails some but not every first pass in
-    # this topic among the items left after the commissioning hold-out (`experiments.shift_injection`).
+    # Whether the streams' population can carry this shift depends on the stub's draw, and so on the package digest in the
+    # request keys (`experiments.shift_injection`). A test that needs an injected shift uses SHIFT_G and scripted answers.
     topic = "invented topic c"
     assert any(item["topic"] == topic for item in items)
     design = {"models": E4_MODELS, "pilot_commercial": "model-b", "streams": 4, "stream_length": 40, "commissioning_items": 4,
@@ -1066,7 +1117,8 @@ def test_each_design_run_repeats_byte_identically(tmp_path, monkeypatch, experim
         assert record["comparisons"] is None and record["bootstrap"] is None
     assert outputs[0] == outputs[1]
     lines = read_jsonl(tmp_path / "first" / "payload_log.jsonl")
-    assert {line["role"] for line in lines} <= {"answer", "verify", "two-pass-evidential", "two-pass", "single-pass"}
+    expected = {"E2": {"verify"}, "E3": {"two-pass-evidential", "two-pass", "single-pass"}, "E4": {"answer"}}
+    assert {line["role"] for line in lines} == expected[experiment]
 
 
 @pytest.mark.parametrize(("experiment", "change", "reason"), [
@@ -1241,12 +1293,16 @@ def test_e2_h2a_and_h2c_are_the_registered_bootstraps_of_the_hand_built_panel(tm
     from evaluation.qcai_eval.canonical import canonical_sha256
 
     spec, source = _e2_spec(tmp_path, monkeypatch)
-    keys = [line["request_key"] for line in source if line["replicate"] == 1 and line["outcome"] == "answered" and line["claims"]]
+    answered = [line for line in source if line["replicate"] == 1 and line["outcome"] == "answered" and line["claims"]]
+    # Keep each rating attached to the same observation across package changes.
+    keys = [line["request_key"] for line in sorted(answered, key=lambda x: (x["item_id"], x["unit"] or "", x["arm"]))]
     gold = {canonical_sha256({"source": "E1", "request_key": line["request_key"], "claim_id": claim["claim_id"]}):
             (line["request_key"], line["item_id"], claim["label"] in experiments.ERROR_LABELS, position) for line in source
             if line["replicate"] == 1 and line["outcome"] == "answered" for position, claim in enumerate(line["claims"])}
     assert any(position for _key, _item, _error, position in gold.values())  # some responses hold more than one claim
-    trust = {key: 2.0 if index % 3 == 0 else 4.0 + index % 2 for index, key in enumerate(sorted(keys))}
+    assert {any(c["label"] in experiments.ERROR_LABELS for c in row["claims"]) for row in answered} == {False, True}
+    assert any([c["label"] in experiments.ERROR_LABELS for c in row["claims"]] == [False, True] for row in answered)
+    trust = {key: 2.0 if index % 3 == 0 else 4.0 + index % 2 for index, key in enumerate(keys)}
     ratings = _repin(tmp_path / "trust.jsonl", [{"rating": "novice-trust", "source_request_key": key, "value": value}
                                                for key, value in sorted(trust.items())])
     spec = {**spec, "design": {**spec["design"], "ratings": ratings}}
@@ -1326,7 +1382,7 @@ def test_a_ratings_file_that_is_not_the_design_s_ratings_is_refused_with_exit_3(
 
 
 def _verification_edit(kind, lines):
-    labelled = next(line for line in lines if line["replicate"] == 1 and line["outcome"] == "answered" and line["claims"])
+    labelled = lines[_labelled_index(lines)]
     if kind == "cited":
         labelled["claims"][0]["cited"] = 5
     elif kind == "claims":
@@ -1367,7 +1423,7 @@ def _e4_responses_for_e2(tmp_path, monkeypatch):
     """An E4 stub run whose four models are E2's four verifiers (the paper's four models), pinned for E2."""
     spec, items = _e4_spec(tmp_path / "e4in", monkeypatch, models=VERIFIER_MODELS, pilot_commercial="verifier-b")
     spec["design"]["shift"]["model"] = "verifier-b"
-    runner.execute_run(runner.plan_run(spec), StubResponder(), tmp_path / "e4out")
+    runner.execute_run(runner.plan_run(spec), _scripted(_verification_source), tmp_path / "e4out")
     lines = read_jsonl(tmp_path / "e4out" / "responses.jsonl")
     return _repin(tmp_path / "e4.jsonl", lines), lines
 
@@ -1467,10 +1523,30 @@ def test_e3_two_pass_presentation_requests_are_sent_the_evidential_pass_s_locked
                                "arm": request.arm, "evidence": list(request.evidence), "role": "two-pass", "cell": None, "subject": None,
                                "locked": [[claim_id, list(cited)] for claim_id, cited in locked]})
     assert log[request.request_key]["prompt_sha256"] == hashlib.sha256(envelope).hexdigest()
-    # The stub's presentation pass answers with the locked claims, so its two-pass levels keep the evidential set.
+
+
+@pytest.mark.parametrize("source", ["cited", "abstained", "stub"])
+def test_e3_recording_reuses_the_evidential_lock_at_every_level(tmp_path, monkeypatch, source):
+    from evaluation.qcai_eval import experiments
+
+    _gate_passed(monkeypatch)
+    spec, items = _confirmatory(tmp_path, "E3", design={})
+    plan = runner.plan_run(spec)
+    g_items = {item["item_id"] for item in items if item["stratum"] == "G"}
+    assert g_items
+    # Control just the first pass. Both the run and the recorder must still transport the lock themselves.
+    generate = experiments.stub_generation
+
+    def generation(prefix, request):
+        if request.role != "two-pass-evidential":
+            return generate(prefix, request)
+        return _scripted(lambda r: ("answered", ["supported"]) if source == "cited" else ("abstained", [])).respond(request)
+
+    if source != "stub":
+        monkeypatch.setattr(experiments, "stub_generation", generation)
     stub = runner.execute_run(plan, StubResponder(), tmp_path / "stub")
     kept = stub["metrics"]["two_pass_lock_kept"]
-    assert kept["kept"] == kept["items"] > 0 and stub["metrics"]["IV"]["two-pass"]["successes"] == 0
+    assert kept["kept"] == kept["items"] == len(g_items) and stub["metrics"]["IV"]["two-pass"]["successes"] == 0
     # A recording of the stub records each two-pass request as sent.
     if str(REPO_ROOT / "scripts") not in sys.path:
         sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -1480,10 +1556,20 @@ def test_e3_two_pass_presentation_requests_are_sent_the_evidential_pass_s_locked
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
     assert run_evaluation.main(["--spec", str(spec_path), "--record-stub", str(tmp_path / "recording.jsonl")]) == 0
     recorded = {line["request_key"]: line["response"] for line in read_jsonl(tmp_path / "recording.jsonl")[1:]}
-    for request in plan.requests:
-        if request.role == "two-pass":
-            pairs = runner.locked_claims(recorded[request.depends_on])
-            assert [[c["claim_id"], c["cited"]] for c in recorded[request.request_key]["claims"]] == [[i, list(c)] for i, c in pairs]
+    presentations = [r for r in plan.requests if r.role == "two-pass"]
+    assert {(r.item_id, r.unit) for r in presentations} == {(item, level) for item in g_items for level in ulqs.REPLAY_LEVELS}
+    assert len(presentations) == 3 * len(g_items)
+    for request in presentations:
+        evidence = recorded[request.depends_on]
+        pairs = runner.locked_claims(evidence)
+        if source == "cited":
+            assert request.gold_claims and request.evidence
+            assert pairs == tuple(sorted((claim, tuple(sorted(request.evidence))) for claim in request.gold_claims))
+        elif source == "abstained":
+            assert evidence["outcome"] == "abstained" and pairs == ()
+        reply = recorded[request.request_key]
+        assert reply["outcome"] == "answered"
+        assert [[c["claim_id"], c["cited"]] for c in reply["claims"]] == [[i, list(c)] for i, c in pairs]
 
 
 def test_e3_records_its_exact_set_comparison_as_the_stand_in_for_entailment_and_lists_the_disagreements(tmp_path, monkeypatch):
@@ -1621,6 +1707,7 @@ def test_e4_prices_input_and_output_units_at_their_list_prices_and_reports_the_l
     assert local["cost"] == pytest.approx(responses["model-l"] * (10 * 0.0004 + 2 * 0.0006)) and "stand-in" in local["basis"]
     population, _excluded, prices = experiments._replay_population(plan, read_jsonl(tmp_path / "e4" / "responses.jsonl"))
     assert prices["model-a"] == (0.001, 0.002)
+    assert population and len(population) == record["metrics"]["replay"]["units"]
     assert all(unit["outcomes"]["model-c"].cost == pytest.approx(10 * 0.001 + 2 * 0.003) for unit in population.values())
     plain = runner.execute_run(runner.plan_run(_e4_spec(tmp_path / "plain", monkeypatch)[0]), StubResponder(), tmp_path / "plain-out")
     assert plain["metrics"]["local_cost"]["measured"]["status"] == "not_measured"
@@ -1926,13 +2013,44 @@ def test_h4a_is_undefined_when_the_streams_population_cannot_carry_the_shift_and
     assert result["detection"]["shift_rate"] == pytest.approx(0.2) and result["detection"]["streams"] == 2
 
 
-def test_the_e4_record_carries_the_h4a_difference_interval_and_the_mr_2_and_mr_3_figures_labelled(tmp_path, monkeypatch):
-    spec, _items = _e4_spec(tmp_path, monkeypatch)
-    record = runner.execute_run(runner.plan_run(spec), StubResponder(), tmp_path / "e4")
+@pytest.mark.parametrize("eligible", [True, False])
+def test_the_e4_record_carries_the_h4a_difference_interval_and_the_mr_2_and_mr_3_figures_labelled(tmp_path, monkeypatch, eligible):
+    import math
+    from evaluation.qcai_eval import experiments
+
+    spec, _items = _e4_spec(tmp_path, monkeypatch, shift=SHIFT_G)
+    # The tiny holdout leaves every model ineligible. Also exercise the finite case with the established
+    # all-eligible commissioning fixture, keeping the same request rules and the real controller and bootstrap.
+    if eligible:
+        monkeypatch.setattr(experiments, "commissioning", lambda held, models: COMMISSION)
+    differences = []
+    difference = experiments._h4a_difference
+
+    def measure(result):
+        value = difference(result)
+        differences.append(value)
+        return value
+
+    monkeypatch.setattr(experiments, "_h4a_difference", measure)
+
+    def rule(request):
+        if request.gold == "abstain":
+            return "abstained", []
+        return "answered", ["fabricated" if _fails_g(request) else "supported"]
+
+    record = runner.execute_run(runner.plan_run(spec), _scripted(rule), tmp_path / "e4")
     h4a = record["registered_tests"]["hypotheses"]["H4a"]
     interval = h4a["difference_interval_95"]
     assert interval == h4a["interval_95"] and interval["level"] == "0.95"
-    assert interval["lower"] is None or interval["upper"] is None or interval["lower"] <= interval["upper"]
+    # Four streams followed by the point estimate. At B=4 the two percentiles are the extrema.
+    assert len(differences) == 5
+    if eligible:
+        assert all(math.isfinite(value) for value in differences)
+        assert h4a["estimate"] == differences[-1]
+        assert (interval["lower"], interval["upper"]) == (min(differences[:-1]), max(differences[:-1]))
+    else:
+        assert differences == [float("-inf")] * 5 and "controller" not in h4a["quality_per_price"]
+        assert interval["lower"] is None and interval["upper"] is None and h4a["estimate"] is None
     assert "MR-2" in h4a["detection"]["rule"] and "not its outcome" in h4a["detection"]["criterion"]
     assert h4a["detection"]["shift_rate"] > 0 and h4a["shift"]["rate"] == h4a["detection"]["shift_rate"]
     assert "MR-3" in h4a["switches"]["rule"] and h4a["switches"]["streams"] == 4
@@ -2059,7 +2177,11 @@ def _spec_argv(tmp_path, spec, number, *extra):
 
 
 def _labelled_index(lines):
-    return next(index for index, line in enumerate(lines) if line["replicate"] == 1 and line["outcome"] == "answered" and line["claims"])
+    index, = [i for i, row in enumerate(lines) if row["replicate"] == 1 and row["item_id"] == "SYN-A-001"
+              and row["arm"] == "GATE" and row.get("cell") in (None, "verifier-a")]
+    target = lines[index]
+    assert target["outcome"] == "answered" and target["claims"] and target["claims"][0]["label"] == "fabricated"
+    return index
 
 
 def _sweep_case(kind, tmp_path, monkeypatch):
@@ -2083,15 +2205,16 @@ def _sweep_case(kind, tmp_path, monkeypatch):
             spec, _items = _e4_spec(tmp_path, monkeypatch, epsilon="0.1", linucb_alpha="1", stream_length=20, streams=2)
         return "run_evaluation", [(spec, ("design",), lambda text, n: _spec_argv(tmp_path, text, n))]
     if kind == "recording":
-        lines = read_jsonl(synthetic.RECORDED_FIXTURE)
-        spec = _recording_spec(tmp_path / "recording")
+        spec = _recording_spec(tmp_path / "recording", first="exhausted")
+        lines = read_jsonl(Path(spec["responder"]["recorded"]["path"]))
+        target = _recording_target(lines)
 
         def entry(index):
             def write(text, n):
                 pinned = _pin_file(tmp_path / f"recording-{n}.jsonl", _lines_with(lines, index, text))
                 return _spec_argv(tmp_path, {**spec, "responder": {"recorded": pinned}}, n)
             return write
-        return "run_evaluation", [(lines[0], (), entry(0)), (lines[1], (), entry(1))]
+        return "run_evaluation", [(lines[0], (), entry(0)), (lines[target], (), entry(target))]
     if kind in ("checkpoint_responses", "checkpoint_events"):
         spec, _items = small_spec(tmp_path)
         base = tmp_path / "out-base"
@@ -2389,10 +2512,13 @@ def test_a_recording_value_the_decoder_refuses_is_recording_invalid_before_any_r
     # Review 21: a 5000-digit integer reached Python's own conversion limit (a plain ValueError, read as the pin class
     # `recording_unreadable`, exit 6), and a lone surrogate passed the decoder and crashed the run after it started
     # (exit 10). Both are invalid content of a pinned recording: exit 3 `recording_invalid`, before any request.
-    lines = read_jsonl(synthetic.RECORDED_FIXTURE)
-    spec = _recording_spec(tmp_path / "recording")
-    entry = json.dumps(lines[1]).replace(json.dumps(lines[1]["response"]["claims"][0]["claim_id"]), value, 1)
-    pinned = _pin_file(tmp_path / "recording.jsonl", _lines_with(lines, 1, entry))
+    spec = _recording_spec(tmp_path / "recording", first="abstention")
+    lines = read_jsonl(Path(spec["responder"]["recorded"]["path"]))
+    index = _recording_target(lines)
+    original = json.dumps(lines[index])
+    entry = original.replace(json.dumps(_claim_of(lines)["claim_id"]), value, 1)
+    assert entry != original
+    pinned = _pin_file(tmp_path / "recording.jsonl", _lines_with(lines, index, entry))
     code, err = _sweep_main("run_evaluation", _spec_argv(tmp_path, {**spec, "responder": {"recorded": pinned}}, "r"))
     assert (code, err.strip().splitlines()[-1]) == (3, f"refused (exit 3): {reason}")
     assert not (tmp_path / "out-r" / runner.RESPONSES).exists()
@@ -2532,7 +2658,19 @@ def test_an_e4_run_over_a_package_with_a_null_ranking_block_is_not_refused(tmp_p
     plan = runner.plan_run({**spec, "package": {**spec["package"], "path": package["path"], "sha256": package["sha256"]}})
     assert runner.package_problem(plan.package_raw) is None and experiments.ranking_replay_problem(None, []) is None
     record = runner.execute_run(plan, StubResponder(), tmp_path / "out")
-    assert record["experiment"] == "E4" and len(read_jsonl(tmp_path / "out" / runner.RESPONSES)) == len(plan.requests)
+    responses = read_jsonl(tmp_path / "out" / runner.RESPONSES)
+    assert record["experiment"] == "E4" and len(responses) == len(plan.requests) > 0
+    population, excluded, prices = experiments._replay_population(plan, responses)
+    assert population and excluded == 0
+    held, stream = experiments.commissioning_split(plan, population)
+    assert held and stream
+    replay = experiments._replay_stream(plan, stream, list(stream), sorted(prices), "null-ranking",
+                                        commission=experiments.commissioning(held, sorted(prices)))
+    policies = replay["policies"]
+    assert set(policies) == set(experiments.POLICIES)
+    assert {name for name, result in policies.items() if result == {"status": "no_ranking_block"}} == {
+        "controller", "controller-no-hysteresis", "cheapest-eligible"}
+    assert policies["round-robin"]["cost"] > 0
 
 
 @pytest.mark.parametrize("text", ["[1]", '"x"', "null", '{"parameters": "harness-parameters-v1", "replicate_variance_required": [1]}'])

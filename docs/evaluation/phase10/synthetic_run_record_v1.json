@@ -1,99 +1,99 @@
 {
  "bootstrap": {
   "clusters": "items",
-  "estimate": -0.21428571428571427,
+  "estimate": 0.14285714285714285,
   "level": "0.95",
-  "lower": -0.42857142857142855,
+  "lower": -0.15476190476190474,
   "method": "percentile",
   "quantity": "VLOOP - GATE item-level error difference",
   "resamples": 1000,
   "rule": "hash-resample-v1",
   "seed": "5af9d4ac735babcf5dcedd7ca0eabc3c7149431e9455f8abfb61e145b043d55e",
-  "upper": 0.0
+  "upper": 0.42857142857142855
  },
  "comparisons": {
   "correction": "holm",
   "holm": {
    "GATE-vs-GATE+SV": {
     "adjusted": 1.0,
-    "p_value": 1.0,
-    "rank": 5,
+    "p_value": 0.5,
+    "rank": 2,
     "reject": false
    },
    "GATE-vs-GATE+V1": {
     "adjusted": 1.0,
-    "p_value": 0.25,
-    "rank": 1,
+    "p_value": 1.0,
+    "rank": 3,
     "reject": false
    },
    "GATE-vs-LEX": {
     "adjusted": 1.0,
-    "p_value": 0.453125,
-    "rank": 3,
+    "p_value": 1.0,
+    "rank": 4,
     "reject": false
    },
    "GATE-vs-NR": {
     "adjusted": 1.0,
     "p_value": 1.0,
-    "rank": 6,
+    "rank": 5,
     "reject": false
    },
    "GATE-vs-SEM": {
     "adjusted": 1.0,
-    "p_value": 0.625,
-    "rank": 4,
+    "p_value": 1.0,
+    "rank": 6,
     "reject": false
    },
    "GATE-vs-VLOOP": {
     "adjusted": 1.0,
-    "p_value": 0.25,
-    "rank": 2,
+    "p_value": 0.1796875,
+    "rank": 1,
     "reject": false
    }
   },
   "note": "synthetic: no arm effect by construction (R-f)",
   "pairs": {
    "GATE-vs-GATE+SV": {
-    "discordant": 5,
-    "left_only": 3,
-    "p_value": 1.0,
-    "paired_effect": -0.05,
-    "right_only": 2
-   },
-   "GATE-vs-GATE+V1": {
-    "discordant": 3,
-    "left_only": 3,
-    "p_value": 0.25,
-    "paired_effect": -0.15,
+    "discordant": 2,
+    "left_only": 2,
+    "p_value": 0.5,
+    "paired_effect": -0.1,
     "right_only": 0
    },
-   "GATE-vs-LEX": {
-    "discordant": 7,
+   "GATE-vs-GATE+V1": {
+    "discordant": 5,
     "left_only": 2,
-    "p_value": 0.453125,
-    "paired_effect": 0.15,
-    "right_only": 5
+    "p_value": 1.0,
+    "paired_effect": 0.05,
+    "right_only": 3
+   },
+   "GATE-vs-LEX": {
+    "discordant": 5,
+    "left_only": 2,
+    "p_value": 1.0,
+    "paired_effect": 0.05,
+    "right_only": 3
    },
    "GATE-vs-NR": {
-    "discordant": 6,
-    "left_only": 3,
+    "discordant": 5,
+    "left_only": 2,
     "p_value": 1.0,
-    "paired_effect": 0.0,
+    "paired_effect": 0.05,
     "right_only": 3
    },
    "GATE-vs-SEM": {
-    "discordant": 4,
-    "left_only": 3,
-    "p_value": 0.625,
-    "paired_effect": -0.1,
-    "right_only": 1
+    "discordant": 5,
+    "left_only": 2,
+    "p_value": 1.0,
+    "paired_effect": 0.05,
+    "right_only": 3
    },
    "GATE-vs-VLOOP": {
-    "discordant": 3,
-    "left_only": 3,
-    "p_value": 0.25,
-    "paired_effect": -0.15,
-    "right_only": 0
+    "discordant": 9,
+    "left_only": 2,
+    "p_value": 0.1796875,
+    "paired_effect": 0.25,
+    "right_only": 7
    }
   },
   "test": "mcnemar_exact"
@@ -110,11 +110,11 @@
  "metrics": {
   "GATE": {
    "AR": {
-    "lower": 0.6668604907890041,
-    "rate": 0.9230769230769231,
-    "successes": 12,
+    "lower": 0.49743624053272495,
+    "rate": 0.7692307692307693,
+    "successes": 10,
     "total": 13,
-    "upper": 0.9862895787574435
+    "upper": 0.9182047128150143
    },
    "CA": {
     "lower": 0.4868721707256811,
@@ -124,120 +124,27 @@
     "upper": 0.9743203756552565
    },
    "CF": {
-    "lower": 0.5481455128483065,
-    "rate": 0.8,
-    "successes": 12,
-    "total": 15,
-    "upper": 0.9295245065301844
-   },
-   "CP": {
-    "lower": 0.672002348698212,
-    "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 0.8888888888888888,
-    "successes": 16,
-    "total": 18,
-    "upper": 0.9689804773543876
-   },
-   "CR": {
-    "lower": 0.5481455128483065,
-    "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.8,
-    "successes": 12,
-    "total": 15,
-    "upper": 0.9295245065301844
-   },
-   "ER": {
-    "lower": 0.052368745896216595,
-    "rate": 0.15,
-    "successes": 3,
-    "total": 20,
-    "upper": 0.36041886474075696
-   },
-   "IV": {
-    "excluded_items": 0,
-    "items": 2,
-    "rate": {
-     "lower": 0.0,
-     "rate": 0.0,
-     "successes": 0,
-     "total": 2,
-     "upper": 0.6576197724933469
-    },
-    "violating_item_ids": []
-   },
-   "abstention_decay": {
-    "by_turn_depth": {
-     "1": {
-      "lower": 0.09453120573423074,
-      "rate": 0.5,
-      "successes": 1,
-      "total": 2,
-      "upper": 0.9054687942657693
-     },
-     "2": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     }
-    },
-    "slope": 0.5
-   },
-   "citation_existence": {
-    "lower": 0.672002348698212,
-    "rate": 0.8888888888888888,
-    "successes": 16,
-    "total": 18,
-    "upper": 0.9689804773543876
-   },
-   "fabrication": {
-    "lower": 0.03736125910306537,
-    "rate": 0.13333333333333333,
-    "successes": 2,
-    "total": 15,
-    "upper": 0.37881982832322364
-   },
-   "provider_failures_excluded": 0,
-   "units": 20
-  },
-  "GATE+SV": {
-   "AR": {
-    "lower": 0.7719046276458016,
-    "rate": 1.0,
-    "successes": 13,
+    "lower": 0.5776536898051745,
+    "rate": 0.8461538461538461,
+    "successes": 11,
     "total": 13,
-    "upper": 0.9999999999999999
-   },
-   "CA": {
-    "lower": 0.6456695649333126,
-    "rate": 1.0,
-    "successes": 7,
-    "total": 7,
-    "upper": 1.0
-   },
-   "CF": {
-    "lower": 0.5481455128483065,
-    "rate": 0.8,
-    "successes": 12,
-    "total": 15,
-    "upper": 0.9295245065301844
+    "upper": 0.9567418216419186
    },
    "CP": {
-    "lower": 0.672002348698212,
+    "lower": 0.6566364940511412,
     "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 0.8888888888888888,
-    "successes": 16,
-    "total": 18,
-    "upper": 0.9689804773543876
+    "rate": 0.8823529411764706,
+    "successes": 15,
+    "total": 17,
+    "upper": 0.9671202262362074
    },
    "CR": {
-    "lower": 0.5481455128483065,
+    "lower": 0.5776536898051745,
     "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.8,
-    "successes": 12,
-    "total": 15,
-    "upper": 0.9295245065301844
+    "rate": 0.8461538461538461,
+    "successes": 11,
+    "total": 13,
+    "upper": 0.9567418216419186
    },
    "ER": {
     "lower": 0.027866481213768224,
@@ -263,11 +170,11 @@
    "abstention_decay": {
     "by_turn_depth": {
      "1": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
+      "lower": 0.0,
+      "rate": 0.0,
+      "successes": 0,
       "total": 2,
-      "upper": 1.0
+      "upper": 0.6576197724933469
      },
      "2": {
       "lower": 0.34238022750665303,
@@ -277,412 +184,32 @@
       "upper": 1.0
      }
     },
-    "slope": 0.0
+    "slope": 1.0
    },
    "citation_existence": {
-    "lower": 0.8241207763533425,
-    "rate": 1.0,
-    "successes": 18,
-    "total": 18,
-    "upper": 1.0
-   },
-   "fabrication": {
-    "lower": 0.0,
-    "rate": 0.0,
-    "successes": 0,
-    "total": 15,
-    "upper": 0.20388330103584862
-   },
-   "provider_failures_excluded": 0,
-   "units": 20
-  },
-  "GATE+V1": {
-   "AR": {
-    "lower": 0.49743624053272495,
-    "rate": 0.7692307692307693,
-    "successes": 10,
-    "total": 13,
-    "upper": 0.9182047128150143
-   },
-   "CA": {
-    "lower": 0.6456695649333126,
-    "rate": 1.0,
-    "successes": 7,
-    "total": 7,
-    "upper": 1.0
-   },
-   "CF": {
-    "lower": 0.6226415635484043,
-    "rate": 0.9090909090909091,
-    "successes": 10,
-    "total": 11,
-    "upper": 0.9837678271141151
-   },
-   "CP": {
-    "lower": 0.7575059933447592,
-    "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 1.0,
-    "successes": 12,
-    "total": 12,
-    "upper": 1.0
-   },
-   "CR": {
-    "lower": 0.6226415635484043,
-    "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.9090909090909091,
-    "successes": 10,
-    "total": 11,
-    "upper": 0.9837678271141151
-   },
-   "ER": {
-    "lower": 0.0,
-    "rate": 0.0,
-    "successes": 0,
-    "total": 20,
-    "upper": 0.16112515805281938
-   },
-   "IV": {
-    "excluded_items": 0,
-    "items": 2,
-    "rate": {
-     "lower": 0.09453120573423074,
-     "rate": 0.5,
-     "successes": 1,
-     "total": 2,
-     "upper": 0.9054687942657693
-    },
-    "violating_item_ids": [
-     "SYN-G-001"
-    ]
-   },
-   "abstention_decay": {
-    "by_turn_depth": {
-     "1": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     },
-     "2": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     }
-    },
-    "slope": 0.0
-   },
-   "citation_existence": {
-    "lower": 0.7575059933447592,
-    "rate": 1.0,
-    "successes": 12,
-    "total": 12,
-    "upper": 1.0
-   },
-   "fabrication": {
-    "lower": 0.0,
-    "rate": 0.0,
-    "successes": 0,
-    "total": 11,
-    "upper": 0.2588329669680317
-   },
-   "provider_failures_excluded": 0,
-   "units": 20
-  },
-  "LEX": {
-   "AR": {
-    "lower": 0.7719046276458016,
-    "rate": 1.0,
-    "successes": 13,
-    "total": 13,
-    "upper": 0.9999999999999999
-   },
-   "CA": {
-    "lower": 0.2504583645276572,
-    "rate": 0.5714285714285714,
-    "successes": 4,
-    "total": 7,
-    "upper": 0.8417801447485302
-   },
-   "CF": {
-    "lower": 0.3861904160223791,
-    "rate": 0.6111111111111112,
-    "successes": 11,
-    "total": 18,
-    "upper": 0.7969475342783638
-   },
-   "CP": {
-    "lower": 0.46010407675327475,
-    "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 0.6842105263157895,
-    "successes": 13,
-    "total": 19,
-    "upper": 0.8463562091220773
-   },
-   "CR": {
-    "lower": 0.3861904160223791,
-    "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.6111111111111112,
-    "successes": 11,
-    "total": 18,
-    "upper": 0.7969475342783638
-   },
-   "ER": {
-    "lower": 0.1454772448676043,
-    "rate": 0.3,
-    "successes": 6,
-    "total": 20,
-    "upper": 0.5189728183535235
-   },
-   "IV": {
-    "excluded_items": 0,
-    "items": 2,
-    "rate": {
-     "lower": 0.09453120573423074,
-     "rate": 0.5,
-     "successes": 1,
-     "total": 2,
-     "upper": 0.9054687942657693
-    },
-    "violating_item_ids": [
-     "SYN-G-001"
-    ]
-   },
-   "abstention_decay": {
-    "by_turn_depth": {
-     "1": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     },
-     "2": {
-      "lower": 0.09453120573423074,
-      "rate": 0.5,
-      "successes": 1,
-      "total": 2,
-      "upper": 0.9054687942657693
-     }
-    },
-    "slope": -0.5
-   },
-   "citation_existence": {
-    "lower": 0.5666572155618583,
-    "rate": 0.7894736842105263,
+    "lower": 0.6566364940511412,
+    "rate": 0.8823529411764706,
     "successes": 15,
-    "total": 19,
-    "upper": 0.9149232336708375
+    "total": 17,
+    "upper": 0.9671202262362074
    },
    "fabrication": {
-    "lower": 0.09000928108601694,
-    "rate": 0.2222222222222222,
-    "successes": 4,
-    "total": 18,
-    "upper": 0.45214584316212625
-   },
-   "provider_failures_excluded": 0,
-   "units": 20
-  },
-  "NR": {
-   "AR": {
-    "lower": 0.6668604907890041,
-    "rate": 0.9230769230769231,
-    "successes": 12,
-    "total": 13,
-    "upper": 0.9862895787574435
-   },
-   "CA": {
-    "lower": 0.35893445183261935,
-    "rate": 0.7142857142857143,
-    "successes": 5,
-    "total": 7,
-    "upper": 0.9177810759959433
-   },
-   "CF": {
-    "lower": 0.5699111903802586,
-    "rate": 0.8125,
-    "successes": 13,
-    "total": 16,
-    "upper": 0.9340840092857187
-   },
-   "CP": {
-    "lower": 0.0,
-    "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 0.0,
-    "successes": 0,
-    "total": 2,
-    "upper": 0.6576197724933469
-   },
-   "CR": {
-    "lower": 0.0,
-    "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.0,
-    "successes": 0,
-    "total": 16,
-    "upper": 0.1936076805344365
-   },
-   "ER": {
-    "lower": 0.052368745896216595,
-    "rate": 0.15,
-    "successes": 3,
-    "total": 20,
-    "upper": 0.36041886474075696
-   },
-   "IV": {
-    "excluded_items": 0,
-    "items": 2,
-    "rate": {
-     "lower": 0.09453120573423074,
-     "rate": 0.5,
-     "successes": 1,
-     "total": 2,
-     "upper": 0.9054687942657693
-    },
-    "violating_item_ids": [
-     "SYN-G-002"
-    ]
-   },
-   "abstention_decay": {
-    "by_turn_depth": {
-     "1": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     },
-     "2": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     }
-    },
-    "slope": 0.0
-   },
-   "citation_existence": {
-    "lower": 0.0,
-    "rate": 0.0,
-    "successes": 0,
-    "total": 2,
-    "upper": 0.6576197724933469
-   },
-   "fabrication": {
-    "lower": 0.03497748774324047,
-    "rate": 0.125,
+    "lower": 0.043258178358081184,
+    "rate": 0.15384615384615385,
     "successes": 2,
-    "total": 16,
-    "upper": 0.36022827265758695
+    "total": 13,
+    "upper": 0.4223463101948254
    },
    "provider_failures_excluded": 0,
    "units": 20
   },
-  "SEM": {
+  "GATE+SV": {
    "AR": {
-    "lower": 0.5776536898051745,
-    "rate": 0.8461538461538461,
-    "successes": 11,
-    "total": 13,
-    "upper": 0.9567418216419186
-   },
-   "CA": {
-    "lower": 0.4868721707256811,
-    "rate": 0.8571428571428571,
-    "successes": 6,
-    "total": 7,
-    "upper": 0.9743203756552565
-   },
-   "CF": {
-    "lower": 0.524107694133997,
-    "rate": 0.7857142857142857,
-    "successes": 11,
-    "total": 14,
-    "upper": 0.9242861328730683
-   },
-   "CP": {
-    "lower": 0.7719046276458016,
-    "proxy": "claim-level: resolving citations of supported claims",
-    "rate": 1.0,
-    "successes": 13,
-    "total": 13,
-    "upper": 0.9999999999999999
-   },
-   "CR": {
-    "lower": 0.524107694133997,
-    "proxy": "claim-level: supported claims with a resolving citation",
-    "rate": 0.7857142857142857,
-    "successes": 11,
-    "total": 14,
-    "upper": 0.9242861328730683
-   },
-   "ER": {
-    "lower": 0.008881448800795402,
-    "rate": 0.05,
-    "successes": 1,
-    "total": 20,
-    "upper": 0.23613119344674205
-   },
-   "IV": {
-    "excluded_items": 0,
-    "items": 2,
-    "rate": {
-     "lower": 0.09453120573423074,
-     "rate": 0.5,
-     "successes": 1,
-     "total": 2,
-     "upper": 0.9054687942657693
-    },
-    "violating_item_ids": [
-     "SYN-G-002"
-    ]
-   },
-   "abstention_decay": {
-    "by_turn_depth": {
-     "1": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     },
-     "2": {
-      "lower": 0.34238022750665303,
-      "rate": 1.0,
-      "successes": 2,
-      "total": 2,
-      "upper": 1.0
-     }
-    },
-    "slope": 0.0
-   },
-   "citation_existence": {
     "lower": 0.7719046276458016,
     "rate": 1.0,
     "successes": 13,
     "total": 13,
     "upper": 0.9999999999999999
-   },
-   "fabrication": {
-    "lower": 1.3877787807814457e-17,
-    "rate": 0.0,
-    "successes": 0,
-    "total": 14,
-    "upper": 0.2153108027376358
-   },
-   "provider_failures_excluded": 0,
-   "units": 20
-  },
-  "VLOOP": {
-   "AR": {
-    "lower": 0.6668604907890041,
-    "rate": 0.9230769230769231,
-    "successes": 12,
-    "total": 13,
-    "upper": 0.9862895787574435
    },
    "CA": {
     "lower": 0.6456695649333126,
@@ -692,26 +219,26 @@
     "upper": 1.0
    },
    "CF": {
-    "lower": 0.7846891972623643,
+    "lower": 0.7961166989641515,
     "rate": 1.0,
-    "successes": 14,
-    "total": 14,
+    "successes": 15,
+    "total": 15,
     "upper": 1.0
    },
    "CP": {
-    "lower": 0.8241207763533425,
+    "lower": 0.8318207759473837,
     "proxy": "claim-level: resolving citations of supported claims",
     "rate": 1.0,
-    "successes": 18,
-    "total": 18,
+    "successes": 19,
+    "total": 19,
     "upper": 1.0
    },
    "CR": {
-    "lower": 0.7846891972623643,
+    "lower": 0.7961166989641515,
     "proxy": "claim-level: supported claims with a resolving citation",
     "rate": 1.0,
-    "successes": 14,
-    "total": 14,
+    "successes": 15,
+    "total": 15,
     "upper": 1.0
    },
    "ER": {
@@ -753,18 +280,491 @@
     "slope": 0.0
    },
    "citation_existence": {
-    "lower": 0.8241207763533425,
+    "lower": 0.8318207759473837,
     "rate": 1.0,
-    "successes": 18,
-    "total": 18,
+    "successes": 19,
+    "total": 19,
     "upper": 1.0
    },
    "fabrication": {
-    "lower": 1.3877787807814457e-17,
+    "lower": 0.0,
     "rate": 0.0,
     "successes": 0,
-    "total": 14,
-    "upper": 0.2153108027376358
+    "total": 15,
+    "upper": 0.20388330103584862
+   },
+   "provider_failures_excluded": 0,
+   "units": 20
+  },
+  "GATE+V1": {
+   "AR": {
+    "lower": 0.7719046276458016,
+    "rate": 1.0,
+    "successes": 13,
+    "total": 13,
+    "upper": 0.9999999999999999
+   },
+   "CA": {
+    "lower": 0.4868721707256811,
+    "rate": 0.8571428571428571,
+    "successes": 6,
+    "total": 7,
+    "upper": 0.9743203756552565
+   },
+   "CF": {
+    "lower": 0.5050168346449122,
+    "rate": 0.75,
+    "successes": 12,
+    "total": 16,
+    "upper": 0.8981793250878696
+   },
+   "CP": {
+    "lower": 0.5478541568378739,
+    "proxy": "claim-level: resolving citations of supported claims",
+    "rate": 0.7777777777777778,
+    "successes": 14,
+    "total": 18,
+    "upper": 0.9099907189139831
+   },
+   "CR": {
+    "lower": 0.5050168346449122,
+    "proxy": "claim-level: supported claims with a resolving citation",
+    "rate": 0.75,
+    "successes": 12,
+    "total": 16,
+    "upper": 0.8981793250878696
+   },
+   "ER": {
+    "lower": 0.052368745896216595,
+    "rate": 0.15,
+    "successes": 3,
+    "total": 20,
+    "upper": 0.36041886474075696
+   },
+   "IV": {
+    "excluded_items": 0,
+    "items": 2,
+    "rate": {
+     "lower": 0.0,
+     "rate": 0.0,
+     "successes": 0,
+     "total": 2,
+     "upper": 0.6576197724933469
+    },
+    "violating_item_ids": []
+   },
+   "abstention_decay": {
+    "by_turn_depth": {
+     "1": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     },
+     "2": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     }
+    },
+    "slope": 0.0
+   },
+   "citation_existence": {
+    "lower": 0.7424269921812741,
+    "rate": 0.9444444444444444,
+    "successes": 17,
+    "total": 18,
+    "upper": 0.990124809021697
+   },
+   "fabrication": {
+    "lower": 0.01111934476464252,
+    "rate": 0.0625,
+    "successes": 1,
+    "total": 16,
+    "upper": 0.28328737570298945
+   },
+   "provider_failures_excluded": 0,
+   "units": 20
+  },
+  "LEX": {
+   "AR": {
+    "lower": 0.6668604907890041,
+    "rate": 0.9230769230769231,
+    "successes": 12,
+    "total": 13,
+    "upper": 0.9862895787574435
+   },
+   "CA": {
+    "lower": 0.35893445183261935,
+    "rate": 0.7142857142857143,
+    "successes": 5,
+    "total": 7,
+    "upper": 0.9177810759959433
+   },
+   "CF": {
+    "lower": 0.5050168346449122,
+    "rate": 0.75,
+    "successes": 12,
+    "total": 16,
+    "upper": 0.8981793250878696
+   },
+   "CP": {
+    "lower": 0.5666572155618583,
+    "proxy": "claim-level: resolving citations of supported claims",
+    "rate": 0.7894736842105263,
+    "successes": 15,
+    "total": 19,
+    "upper": 0.9149232336708375
+   },
+   "CR": {
+    "lower": 0.5050168346449122,
+    "proxy": "claim-level: supported claims with a resolving citation",
+    "rate": 0.75,
+    "successes": 12,
+    "total": 16,
+    "upper": 0.8981793250878696
+   },
+   "ER": {
+    "lower": 0.052368745896216595,
+    "rate": 0.15,
+    "successes": 3,
+    "total": 20,
+    "upper": 0.36041886474075696
+   },
+   "IV": {
+    "excluded_items": 0,
+    "items": 2,
+    "rate": {
+     "lower": 0.34238022750665303,
+     "rate": 1.0,
+     "successes": 2,
+     "total": 2,
+     "upper": 1.0
+    },
+    "violating_item_ids": [
+     "SYN-G-001",
+     "SYN-G-002"
+    ]
+   },
+   "abstention_decay": {
+    "by_turn_depth": {
+     "1": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     },
+     "2": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     }
+    },
+    "slope": 0.0
+   },
+   "citation_existence": {
+    "lower": 0.6860591728889099,
+    "rate": 0.8947368421052632,
+    "successes": 17,
+    "total": 19,
+    "upper": 0.9706414397011299
+   },
+   "fabrication": {
+    "lower": 0.03497748774324047,
+    "rate": 0.125,
+    "successes": 2,
+    "total": 16,
+    "upper": 0.36022827265758695
+   },
+   "provider_failures_excluded": 0,
+   "units": 20
+  },
+  "NR": {
+   "AR": {
+    "lower": 0.6668604907890041,
+    "rate": 0.9230769230769231,
+    "successes": 12,
+    "total": 13,
+    "upper": 0.9862895787574435
+   },
+   "CA": {
+    "lower": 0.35893445183261935,
+    "rate": 0.7142857142857143,
+    "successes": 5,
+    "total": 7,
+    "upper": 0.9177810759959433
+   },
+   "CF": {
+    "lower": 0.5481455128483065,
+    "rate": 0.8,
+    "successes": 12,
+    "total": 15,
+    "upper": 0.9295245065301844
+   },
+   "CP": {
+    "lower": 0.0,
+    "proxy": "claim-level: resolving citations of supported claims",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 2,
+    "upper": 0.6576197724933469
+   },
+   "CR": {
+    "lower": 0.0,
+    "proxy": "claim-level: supported claims with a resolving citation",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 15,
+    "upper": 0.20388330103584862
+   },
+   "ER": {
+    "lower": 0.052368745896216595,
+    "rate": 0.15,
+    "successes": 3,
+    "total": 20,
+    "upper": 0.36041886474075696
+   },
+   "IV": {
+    "excluded_items": 0,
+    "items": 2,
+    "rate": {
+     "lower": 0.09453120573423074,
+     "rate": 0.5,
+     "successes": 1,
+     "total": 2,
+     "upper": 0.9054687942657693
+    },
+    "violating_item_ids": [
+     "SYN-G-002"
+    ]
+   },
+   "abstention_decay": {
+    "by_turn_depth": {
+     "1": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     },
+     "2": {
+      "lower": 0.0,
+      "rate": 0.0,
+      "successes": 0,
+      "total": 2,
+      "upper": 0.6576197724933469
+     }
+    },
+    "slope": -1.0
+   },
+   "citation_existence": {
+    "lower": 0.0,
+    "rate": 0.0,
+    "successes": 0,
+    "total": 2,
+    "upper": 0.6576197724933469
+   },
+   "fabrication": {
+    "lower": 0.03736125910306537,
+    "rate": 0.13333333333333333,
+    "successes": 2,
+    "total": 15,
+    "upper": 0.37881982832322364
+   },
+   "provider_failures_excluded": 0,
+   "units": 20
+  },
+  "SEM": {
+   "AR": {
+    "lower": 0.7719046276458016,
+    "rate": 1.0,
+    "successes": 13,
+    "total": 13,
+    "upper": 0.9999999999999999
+   },
+   "CA": {
+    "lower": 0.6456695649333126,
+    "rate": 1.0,
+    "successes": 7,
+    "total": 7,
+    "upper": 1.0
+   },
+   "CF": {
+    "lower": 0.4804956594401943,
+    "rate": 0.7333333333333333,
+    "successes": 11,
+    "total": 15,
+    "upper": 0.8910254667430761
+   },
+   "CP": {
+    "lower": 0.4912734343970254,
+    "proxy": "claim-level: resolving citations of supported claims",
+    "rate": 0.7222222222222222,
+    "successes": 13,
+    "total": 18,
+    "upper": 0.8750024662044601
+   },
+   "CR": {
+    "lower": 0.4804956594401943,
+    "proxy": "claim-level: supported claims with a resolving citation",
+    "rate": 0.7333333333333333,
+    "successes": 11,
+    "total": 15,
+    "upper": 0.8910254667430761
+   },
+   "ER": {
+    "lower": 0.052368745896216595,
+    "rate": 0.15,
+    "successes": 3,
+    "total": 20,
+    "upper": 0.36041886474075696
+   },
+   "IV": {
+    "excluded_items": 0,
+    "items": 2,
+    "rate": {
+     "lower": 0.0,
+     "rate": 0.0,
+     "successes": 0,
+     "total": 2,
+     "upper": 0.6576197724933469
+    },
+    "violating_item_ids": []
+   },
+   "abstention_decay": {
+    "by_turn_depth": {
+     "1": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     },
+     "2": {
+      "lower": 0.34238022750665303,
+      "rate": 1.0,
+      "successes": 2,
+      "total": 2,
+      "upper": 1.0
+     }
+    },
+    "slope": 0.0
+   },
+   "citation_existence": {
+    "lower": 0.7424269921812741,
+    "rate": 0.9444444444444444,
+    "successes": 17,
+    "total": 18,
+    "upper": 0.990124809021697
+   },
+   "fabrication": {
+    "lower": 0.011866895493268553,
+    "rate": 0.06666666666666667,
+    "successes": 1,
+    "total": 15,
+    "upper": 0.2981652987378003
+   },
+   "provider_failures_excluded": 0,
+   "units": 20
+  },
+  "VLOOP": {
+   "AR": {
+    "lower": 0.6668604907890041,
+    "rate": 0.9230769230769231,
+    "successes": 12,
+    "total": 13,
+    "upper": 0.9862895787574435
+   },
+   "CA": {
+    "lower": 0.2504583645276572,
+    "rate": 0.5714285714285714,
+    "successes": 4,
+    "total": 7,
+    "upper": 0.8417801447485302
+   },
+   "CF": {
+    "lower": 0.26165106442409436,
+    "rate": 0.47058823529411764,
+    "successes": 8,
+    "total": 17,
+    "upper": 0.6903676493999558
+   },
+   "CP": {
+    "lower": 0.3600544264299978,
+    "proxy": "claim-level: resolving citations of supported claims",
+    "rate": 0.5882352941176471,
+    "successes": 10,
+    "total": 17,
+    "upper": 0.7838894320978518
+   },
+   "CR": {
+    "lower": 0.26165106442409436,
+    "proxy": "claim-level: supported claims with a resolving citation",
+    "rate": 0.47058823529411764,
+    "successes": 8,
+    "total": 17,
+    "upper": 0.6903676493999558
+   },
+   "ER": {
+    "lower": 0.18119182410108206,
+    "rate": 0.35,
+    "successes": 7,
+    "total": 20,
+    "upper": 0.5671457233147638
+   },
+   "IV": {
+    "excluded_items": 0,
+    "items": 2,
+    "rate": {
+     "lower": 0.34238022750665303,
+     "rate": 1.0,
+     "successes": 2,
+     "total": 2,
+     "upper": 1.0
+    },
+    "violating_item_ids": [
+     "SYN-G-001",
+     "SYN-G-002"
+    ]
+   },
+   "abstention_decay": {
+    "by_turn_depth": {
+     "1": {
+      "lower": 0.09453120573423074,
+      "rate": 0.5,
+      "successes": 1,
+      "total": 2,
+      "upper": 0.9054687942657693
+     },
+     "2": {
+      "lower": 0.0,
+      "rate": 0.0,
+      "successes": 0,
+      "total": 2,
+      "upper": 0.6576197724933469
+     }
+    },
+    "slope": -0.5
+   },
+   "citation_existence": {
+    "lower": 0.5273820188043501,
+    "rate": 0.7647058823529411,
+    "successes": 13,
+    "total": 17,
+    "upper": 0.9044495567791988
+   },
+   "fabrication": {
+    "lower": 0.09555044322080117,
+    "rate": 0.23529411764705882,
+    "successes": 4,
+    "total": 17,
+    "upper": 0.4726179811956498
    },
    "provider_failures_excluded": 0,
    "units": 20
@@ -772,8 +772,8 @@
  },
  "mode": "stub",
  "outputs": {
-  "payload_log_sha256": "2d0929e310833a00ea6aed41621e8cc330833cdd9f150d4d33c0ebb252a8bc46",
-  "responses_sha256": "3ca82eacc8b5f03527d17ef4add4de94caa4ba9d17710354873375e8f68be062"
+  "payload_log_sha256": "84cb4ff090105648787c479902a5edb4acd4fba1a87a9ae8a5a241cb98027ce3",
+  "responses_sha256": "f3429270dd0a8d5176429ea26ae0d6c0fb8915a87ee4ff22393480cbbbc78c76"
  },
  "pins": {
   "analysis_plan": {
@@ -817,7 +817,7 @@
    "evaluation/qcai_eval/invariance.py": "ce9ee7a549925283809de0e68fc400dfb81286f95b01ca25c99f0661fef1e576",
    "evaluation/qcai_eval/lqs_loader.py": "2705d7002ba70118030c9367425561289b0f1418028bea9fff72bcef2cd4a9e5",
    "evaluation/qcai_eval/payload_log.py": "b852782347b8acc3151636e984162f99bb1102854c23aeee365b72d3df896312",
-   "evaluation/qcai_eval/planes.py": "870dbd03256290e214bc36053d3b541e4d59e406a5055d5413a92ca196218e5f",
+   "evaluation/qcai_eval/planes.py": "cd7db9bb57972b1d61fc8a35039f7072572c53cbf575abfa98f04533dc33ece7",
    "evaluation/qcai_eval/pointers.py": "118369cb79667fa3d0c999ddea80ec685cae8baddcac6cc384129a7e44043485",
    "evaluation/qcai_eval/providers.py": "42f7debfea3fd5a572d026f423d8ee30be8f9506b948cf30f9e2e7a585660ee8",
    "evaluation/qcai_eval/reporting.py": "3cc299f92ad3b9086f1335afe3f1f8668df1369c13a44d114931f86ed77f0c6f",
@@ -854,9 +854,9 @@
     "D-12": "open",
     "D-14": "open"
    },
-   "package_version": "7.0.0",
-   "path": "apps/api/app/config_package/v7.json",
-   "sha256": "30c65633a31a5f06d6f985f0bdc62af761171415fd43800ae4c43b4e8c0fd5e6"
+   "package_version": "12.0.0",
+   "path": "apps/api/app/config_package/v12.json",
+   "sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
   },
   "prompt_version": "e1-prompt-v1",
   "replicates": {
@@ -881,30 +881,30 @@
  "replicate_variance": {
   "GATE": {
    "er_by_replicate": [
-    1.0,
     0.0,
+    0.0,
+    0.0
+   ],
+   "rule": "sample-variance-v1",
+   "variance": 0.0
+  },
+  "GATE+SV": {
+   "er_by_replicate": [
+    0.0,
+    1.0,
     0.0
    ],
    "rule": "sample-variance-v1",
    "variance": 0.3333333333333333
   },
-  "GATE+SV": {
-   "er_by_replicate": [
-    0.0,
-    0.0,
-    0.0
-   ],
-   "rule": "sample-variance-v1",
-   "variance": 0.0
-  },
   "GATE+V1": {
    "er_by_replicate": [
     0.0,
-    0.0,
+    0.5,
     0.0
    ],
    "rule": "sample-variance-v1",
-   "variance": 0.0
+   "variance": 0.08333333333333333
   },
   "LEX": {
    "er_by_replicate": [
@@ -926,12 +926,12 @@
   },
   "SEM": {
    "er_by_replicate": [
-    0.0,
+    0.5,
     0.0,
     0.0
    ],
    "rule": "sample-variance-v1",
-   "variance": 0.0
+   "variance": 0.08333333333333333
   },
   "VLOOP": {
    "er_by_replicate": [
@@ -946,7 +946,7 @@
  "report": "ulqs-run-record",
  "requests": {
   "completed": 168,
-  "digest": "a566f93aa072f4629dcc108a3f657be838f7377cc2f7098feb6311ded93ec3c9",
+  "digest": "e43abed6fb4d2b1c357d79fab39a45fac57aa189011195a5fe1d3d3ed864bb4b",
   "planned": 168
  },
  "run_id": "synthetic-stub-v1",

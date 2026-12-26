@@ -8,7 +8,7 @@ drift blocks promotion"). PD-47.
 
 `docs/evaluation/phase7/golden_run_v1.json` (written by `scripts/run_golden_set.py`) names the sha256 of:
 
-- the configuration package in use (v8, `apps/api/app/config_package/v8.json`, for Phase 8);
+- the configuration package in use (v8 at the Phase 8 merge, now in `apps/api/tests/data/config_package_history/v8.json`);
 - the misconception library it pins (`apps/api/app/config_package/misconceptions/v1.json`);
 - the routing table (`ehmf-routing-v1`, `app.services.ehmf.routing.routing_sha256()`);
 - the golden set (`docs/evaluation/phase7/golden_set_v1.json`, `golden-set-v1`, 40 public-corpus or synthetic items,
@@ -16,7 +16,7 @@ drift blocks promotion"). PD-47.
 
 Beside it, `docs/evaluation/phase7/package_versions.json` is the package version history: one `{version, sha256}` entry
 per `package_version` of a package with an ehmf block, oldest first, append-only (a recorded sha256 never changes).
-The history on `main` ends with Phase 7's `6.0.0` and Phase 9's `7.0.0` entries. The runner appends Phase 8's `8.0.0`. The v8 package retains Phase 7's EHMF values, including `ehmf.config_version.first_package`, and Phase 9's ranking block. CI enforces append-only: it fetches the pull request's base branch (else `main`) and passes `--base-ref FETCH_HEAD`, and
+The first three entries record Phase 7's `6.0.0`, Phase 9's `7.0.0` and Phase 8's `8.0.0`. Each later release that changes the package appends its own entry. The v8 package retains Phase 7's EHMF values, including `ehmf.config_version.first_package`, and Phase 9's ranking block. CI enforces append-only: it fetches the pull request's base branch (else `main`) and passes `--base-ref FETCH_HEAD`, and
 the history must start with the base branch's committed history, every entry unchanged and in order.
 
 CI runs `git fetch --no-tags --depth=1 origin "$BASE_REF"` and then

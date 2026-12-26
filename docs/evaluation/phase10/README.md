@@ -77,27 +77,163 @@ executed and no Table XVII row or HR-1..MR-3 outcome is asserted (plan Phase 10 
 
 ## Re-pinning the pinned package
 
-The harness pins `apps/api/app/config_package/v7.json` by path and sha256 and names it in one place:
+**DI-146.** The harness now pins v12 (12.0.0), the current package on main at the time of this change.
+The December deployment records for the serving API and rollback revision show v11. The research pin does not select a production package.
+
+| File | Scope of this update |
+|---|---|
+| `synthetic_run_spec_v1.json` | Configuration pin change, no research result. Only the package path, version and digest change. |
+| `synthetic_run_record_v1.json` | Configuration pin change, no research result. The numbers change, because the stub draws new answers (see below). Inputs, item list and seeds stay. |
+| `pinned_configuration_v1.json` | Configuration pin change, no research result. The five decision states are unchanged. |
+| `evaluation/fixtures/recorded_responses_synthetic_v1.jsonl` | The stub's synthetic recording, no research result. Its header pins the package, and its request keys and answers are drawn anew. |
+
+The request key includes the package digest. The stub has no model: it draws each answer from the hash of the request key
+(`providers.stub_response`). A new digest can change synthetic answers, metrics, p-values and
+intervals. They say nothing about any system. The seed excludes the package digest.
+
+**Proof for this re-pin (2026-12-26).** The run was repeated with v12, but with v7's digest in the 168 request keys. Of 640
+values, 636 were equal to the old record. The other four are the package's path, version and digest and the code hash
+of `planes.py`. So only the draw changed, not a calculation. With v7's digest in the keys and in the header, the
+recording was the old file byte for byte. A change to the canonical JSON of the pinned file changes its digest and
+requires the same re-pin steps.
+Adding a new package version alone does not.
+
+The harness pins `apps/api/app/config_package/v12.json` by path and sha256 and names it in one place:
 `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` (`evaluation/qcai_eval/planes.py`). The synthetic spec
 generator (`synthetic.PACKAGE_PATH`), the pinned configuration record (`check_research_harness.PACKAGE`) and the
 research-plane path rule's default boundary (`planes.boundary_policy`) read them; no other harness module or script names
 a package file. Hold H12, the confirmatory gate's D-14 and the live checks read the package a spec pins (when committed),
 and a non-synthetic run's output is checked against that package's boundary. The shipped package is the newest file in
 `apps/api/app/config_package/`, listed in `docs/evaluation/phase7/package_versions.json` (v8, Phase 8, at Phase 10's
-merge); v7 stays readable for one release (DI-317), and every later package keeps v7's boundary block
-(`test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions`). When v7 is retired (DI-146),
-the change that removes it:
+merge). The archived v7 is the historical reference and every later package keeps v7's boundary block.
+The pin and later packages must keep it (`test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions`).
+The DI-146 procedure retired the v7 pin. For the next change, use the outgoing pin wherever the example uses v7.
+Before editing, copy the outgoing `synthetic_run_spec_v1.json`, `synthetic_run_record_v1.json` and
+`evaluation/fixtures/recorded_responses_synthetic_v1.jsonl` from the **same revision** into one fresh directory
+outside the checkout. Keep their original file names. Use the project's pinned Python environment from the repository
+root. Use only the synthetic stub inputs. Leave any unrelated code or fixture changes for a separate commit.
 
-1. sets `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` to the current package;
-2. re-pins the `package` block of `synthetic_run_spec_v1.json` (path, sha256 and package_version of that package);
-3. rewrites the synthetic run record (`run_evaluation.py --write`) and the pinned configuration record
-   (`check_research_harness.py --write`);
-4. rewrites the sentences that name v7: the spec's section 6 configuration-package line, M7 and conflicts 17 and 18,
-   ADR-012 decision 6 and this section.
+The change that retires the pin follows five steps.
+
+1. Set `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` to the current package.
+2. Re-pin the `package` block of `synthetic_run_spec_v1.json` (path, sha256 and package_version of that package).
+   Copy the canonical digest from its checked sidecar. Keep the other inputs unchanged.
+3. Prove that nothing but the draw changes. Run the control below with the outgoing digest in the request keys
+   and the recording header only. The new spec and actual package keep the new digest. Stop on any unexpected difference.
+4. Rewrite, in this order, the synthetic run record (`run_evaluation.py --write`), the synthetic recording
+   (`run_evaluation.py --record-stub`, with the same spec) and the pinned configuration record
+   (`check_research_harness.py --write`), which holds the recording's hash.
+5. Rewrite the sentences that name the outgoing pin in the spec's section 0.1 and section 6 package lines, M7, M17 and
+   conflicts 17 and 18, ADR-012 decision 6 and this section. Preserve dated history.
+
+### Step 3 control
+
+Save the following as `control.py` next to the three saved files. From the repository root run
+`python <scratch>/control.py <scratch>`, substituting the absolute scratch directory in both places.
+The two writers must run in the same process as the wrappers. The control compares JSON structure, types and
+every scalar, checks the four expected replacements against their sources, and compares the recording byte for
+byte after normalizing the outgoing copy to LF. A repeat needs a fresh scratch directory.
+
+```python
+import inspect, json, sys
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+root = Path.cwd().resolve()
+sys.path.insert(0, str(root))
+from scripts import run_evaluation as cli
+from evaluation.qcai_eval.canonical import canonical_sha256, lf_sha256
+
+if not __debug__:
+    raise SystemExit("Run with assertions enabled")
+work = Path(sys.argv[1]).resolve(strict=True)
+assert work.is_dir() and not work.is_relative_to(root)
+spec = Path("docs/evaluation/phase10/synthetic_run_spec_v1.json")
+record = work / "synthetic_run_record_v1.json"
+recording = work / "recorded_responses_synthetic_v1.jsonl"
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+old = read(work / spec.name)
+new = read(spec)
+assert old["mode"] == new["mode"] == "stub"
+assert {**old, "package": new["package"]} == new
+before = read(record)
+outgoing = old["package"]["sha256"]
+assert all(before["pins"]["package"][k] == v for k, v in old["package"].items())
+package = cli.planes.PINNED_PACKAGE_PATH
+assert new["package"] == {"path": cli.planes.PINNED_PACKAGE, "package_version": cli.planes.PINNED_PACKAGE_VERSION,
+                          "sha256": canonical_sha256(read(package))}
+assert read(package)["package_version"] == cli.planes.PINNED_PACKAGE_VERSION
+trial = work / "control"
+trial.mkdir()  # fail if a previous run exists
+
+def substitute(original, field):
+    signature = inspect.signature(original)
+    def call(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        assert bound.arguments[field] == new["package"]["sha256"]
+        bound.arguments[field] = outgoing
+        return original(*bound.args, **bound.kwargs)
+    return call
+
+runner = cli.runner
+with ExitStack() as stack:
+    for name, field in (("request_key", "package_sha256"), ("recording_pins", "package_sha")):
+        stack.enter_context(patch.object(runner, name, substitute(getattr(runner, name), field)))
+    for flag, target in (("--write", record), ("--record-stub", recording)):
+        code = cli.main(["--spec", str(spec), flag, str(trial / target.name)])
+        assert code == 0, (flag, code)
+
+after = read(trial / record.name)
+expected = {("pins", "package", k): new["package"][k] for k in ("path", "package_version", "sha256")}
+planes = "evaluation/qcai_eval/planes.py"
+expected["pins", "code", planes] = lf_sha256(Path(planes))
+
+def count(a, b, path=()):
+    assert type(a) is type(b), path
+    if isinstance(a, (dict, list)):
+        assert len(a) == len(b), path
+        if isinstance(a, dict):
+            assert a.keys() == b.keys(), path
+        keys = a if isinstance(a, dict) else range(len(a))
+        parts = [count(a[k], b[k], path + (k,)) for k in keys]
+        return sum(x for x, y in parts), sum(y for x, y in parts)
+    assert b == expected.pop(path, a), path
+    return int(a == b), 1
+
+equal, total = count(before, after)
+assert not expected
+original = recording.read_bytes().replace(b"\r\n", b"\n")
+assert (trial / recording.name).read_bytes() == original
+print(f"PROOF {equal}/{total} scalar values unchanged, recording identical in LF bytes")
+```
+
+For the v7 to v12 example the output was `PROOF 636/640 scalar values unchanged, recording identical in LF bytes`.
+That count compares the outgoing record with the control. The new published run uses a new draw and can have a
+different number of values.
+
+### Step 4 writers and final checks
+
+After the control exits, run the first three commands below in fresh processes without wrappers.
+The third also writes `seeded_faults_report_v1.json` and `preregistration-draft.md`. Stop if either changes.
+After step 5 run the remaining checks. The replay checks the recording against the selected inputs in addition
+to checking its file hash.
+
+```text
+python scripts/run_evaluation.py --spec docs/evaluation/phase10/synthetic_run_spec_v1.json --write docs/evaluation/phase10/synthetic_run_record_v1.json
+python scripts/run_evaluation.py --spec docs/evaluation/phase10/synthetic_run_spec_v1.json --record-stub evaluation/fixtures/recorded_responses_synthetic_v1.jsonl
+python scripts/check_research_harness.py --write
+python scripts/run_evaluation.py --spec docs/evaluation/phase10/synthetic_run_spec_v1.json --check docs/evaluation/phase10/synthetic_run_record_v1.json
+python scripts/check_research_harness.py --check
+python -m pytest -q apps/api/tests/test_phase10_acceptance.py::test_ac_10_3_a_recorded_run_repeats_byte_identically_and_replays_its_failures
+```
 
 The tests read the two constants (the synthetic spec's package, section 6's pinned package, the pinned package's
-boundary), so they follow steps 1-3; the section 6 test fails until step 4 names the new pin, and the boundary check
-covers the pinned package and every package numbered after it, none once the pin is the newest package.
+boundary), so they follow steps 1-4; the section 6 test fails until step 5 names the new pin. The boundary check compares
+the pinned package with every retained package, the older ones too.
 
 Implemented designs: all four, each run under its own analysis-plan family and computing its registered family in the
 record's `registered_tests` (spec 4.12, 4.14): E1, every live item through the seven arms (H1a and H1b exact McNemar
