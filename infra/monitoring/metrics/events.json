@@ -441,6 +441,38 @@
       "source": "infra/cloudrun/observability.md, Phase 11 media (slice 11-D): media objects whose hash differs",
       "filter": "jsonPayload.event=\"asset_store.hash_mismatch\"",
       "labels": []
+    },
+    {
+      "id": "claude-tutor-call-errors",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
+      "filter": "jsonPayload.event=\"claude_tutor.call\" AND jsonPayload.reason=(\"error\" OR \"deadline\")",
+      "labels": []
+    },
+    {
+      "id": "claude-tutor-internal-failures",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
+      "filter": "jsonPayload.event=\"claude_tutor.failed\"",
+      "labels": []
+    },
+    {
+      "id": "claude-tutor-warmup-failures",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
+      "filter": "jsonPayload.event=\"claude_tutor.warmup\" AND jsonPayload.status=\"failed\"",
+      "labels": []
+    },
+    {
+      "id": "claude-tutor-invalid-settings",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
+      "filter": "jsonPayload.event=\"claude_tutor.settings_invalid\"",
+      "labels": []
     }
   ]
 }
