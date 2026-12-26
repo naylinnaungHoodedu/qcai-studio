@@ -613,6 +613,7 @@
     },
     "test_tutor_warmup.py": {
       "test_a_failed_step_is_logged_by_class_and_never_raises": "4c07b4e971d638b3eb4dadbc381b1b1744c45c4f917b18c2e246b5d15fb72c63",
+      "test_a_fresh_process_is_unchanged_off_prepared_grounded_and_healthy_when_the_preparation_fails": "8ff4fe6ef11f56c5106583f66299dc6c2f96619467198a4851a7b6d2c8d19f78",
       "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc"
     }
   }
