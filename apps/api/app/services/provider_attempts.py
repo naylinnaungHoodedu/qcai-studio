@@ -242,6 +242,8 @@ class Submission:
             if changed.rowcount != 1:
                 raise unavailable()
         link.lease_until = None
+        # Expiry and erasure take the link before the replay. Autoflush is off.
+        db.flush()
         legacy.fill(db, Replay(id=self.replay_id, claim_token=self.token), turn_id=turn_id, response_body=serialized)
 
     def publication_failed(self):
@@ -403,11 +405,15 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
         refusal = new_submission_required(attempt.slot_state)
         db.commit()
         raise refusal
-    row.claim_token = uuid4().hex
-    link.lease_until = now + LEASE
+    # Takeover follows the same order as publication and expiry, independent
+    # of the ORM's ordering of dirty objects within a single flush.
     if attempt:
         attempt.generation += 1
         attempt.lease_until = now + LEASE
+        db.flush()
+    link.lease_until = now + LEASE
+    db.flush()
+    row.claim_token = uuid4().hex
     owner = Submission(row.id, row.claim_token, writer, _utc(link.expires_at), link.attempt_id, attempt.generation if attempt else 1)
     db.commit()
     return owner

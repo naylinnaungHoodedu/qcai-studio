@@ -70,6 +70,9 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
     record("user_sessions", db.execute(delete(UserSession).where(UserSession.expires_at < now)).rowcount)
     # Only Slice A binds a replay to an expiry. Its link is removed with the cached body.
     expired_replays = select(TutorProviderReplayLink.replay_id).where(TutorProviderReplayLink.expires_at <= now)
+    if db.get_bind().dialect.name == "postgresql":
+        # Match erasure's link-first order before the parent delete cascades to those links.
+        db.execute(expired_replays.order_by(TutorProviderReplayLink.replay_id).with_for_update()).all()
     record("tutor_turn_idempotency", db.execute(delete(TutorTurnIdempotency).where(
         TutorTurnIdempotency.id.in_(expired_replays)
     ).execution_options(synchronize_session=False)).rowcount)

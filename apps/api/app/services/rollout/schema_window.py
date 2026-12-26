@@ -29,10 +29,47 @@ class Revision:
     module: ast.Module
 
 
+# DI-434. The record is a reviewed source pin. A candidate cannot amend it to admit its own DDL.
+_RECEIPT_REVISION = "20261226_project_submission"
+_RECORD_SHA256 = "59d985af51487642385186a3559ed5fae18387e230703a06b9c5df4747a5c3d4"
+
+
+class _MigrationSources(dict):
+    def __init__(self, directory):
+        super().__init__()
+        self.directory = directory
+
+
+def _reviewed_expansion(sources, chain, index):
+    # Resolve both files from the same checkout as the migrations, never from the request or a Python import.
+    if not isinstance(sources, _MigrationSources) or sources.directory.parts[-2:] != ("alembic", "versions"):
+        return False
+    app = sources.directory.parents[1] / "app"
+    record = app / "services" / "rollout" / "project_submission_expansion_v1.json"
+    helper = app / "core" / "project_submission_schema_v1.py"
+    try:
+        if any(path.resolve() != path or not path.is_file() for path in (record, helper)):
+            return False
+        # A package or native module beside the pinned file can win import resolution.
+        if any(p.name != helper.name and p.name.partition(".")[0].casefold() == helper.stem
+               for p in helper.parent.iterdir()):
+            return False
+        text = record.read_text(encoding="utf-8")
+        if sha256(text.encode()).hexdigest() != _RECORD_SHA256:
+            return False
+        pins = json.loads(text)
+        helper_digest = sha256(helper.read_text(encoding="utf-8").encode()).hexdigest()
+    except (OSError, UnicodeError, RuntimeError):
+        return False
+    # The candidate prefix covers the revision ID, its source (including its parent) and the old history.
+    return (helper_digest == pins["helper_sha256"]
+            and _pin(chain[:index + 1]) == pins["candidate_history_sha256"])
+
+
 def read_migrations(directory: Path):
     if directory.resolve() != directory:
         raise WindowRefused("migration directory is not part of the checkout")
-    sources = {}
+    sources = _MigrationSources(directory)
     for path in directory.iterdir():
         if path.suffix != ".py":
             continue
@@ -253,9 +290,25 @@ def check_schema_window(sources, *, incumbent, incumbent_fingerprint, candidate,
         if _pin(chain[:split]) != incumbent_fingerprint:
             raise WindowRefused("incumbent migration history differs from the supplied fingerprint")
         result.update(incumbent=incumbent, candidate=candidate)
-        for revision in chain[split:]:
-            _review_upgrade(revision)
-            result["checked_revisions"].append(revision.name)
+        for index, revision in enumerate(chain):
+            if revision.name == _RECEIPT_REVISION:
+                # Only the single reviewed step may cross the window. Once inherited,
+                # its helper is still outside the history fingerprint, even for an empty window.
+                if index >= split and len(chain) - split != 1:
+                    raise WindowRefused(f"{revision.name} must be the only new migration (DI-434)")
+                if not _reviewed_expansion(sources, chain, index):
+                    try:
+                        _review_upgrade(revision)
+                    except WindowRefused as error:
+                        raise WindowRefused(
+                            f"{error}. The DI-434 record or its helper "
+                            "app/core/project_submission_schema_v1.py is missing, ambiguous or differs."
+                        ) from None
+                    raise WindowRefused(f"{revision.name}: reviewed expansion differs")
+            elif index >= split:
+                _review_upgrade(revision)
+            if index >= split:
+                result["checked_revisions"].append(revision.name)
     except WindowRefused as error:
         result["problems"].append(str(error))
     return result

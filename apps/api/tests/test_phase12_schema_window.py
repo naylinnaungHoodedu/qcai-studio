@@ -145,3 +145,145 @@ def test_phase12_canary_stage_checks_release_fingerprints_and_recomputes_the_int
         assert status == 0 and result["checked_revisions"] == ["b", "c"] and not result["problems"]
     else:
         assert status == 1 and result["problems"]
+
+
+@pytest.fixture
+def receipt_window(tmp_path):
+    from hashlib import sha256
+    from shutil import copyfile
+    from app.services.rollout import schema_window as window
+    from scripts.check_schema_window import API_ROOT, migration_sources
+
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    revision = "20261226_project_submission"
+    sources = migration_sources()
+    # Keep this exact interval even after a later release adds a migration.
+    chain = window._chain(sources)
+    end = [step.name for step in chain].index(revision)
+    prefix = {step.digest for step in chain[:end + 1]}
+    for name, source in sources.items():
+        if sha256(source.encode()).hexdigest() in prefix:
+            (versions / name).write_text(source, encoding="utf-8")
+    assert len(list(versions.iterdir())) == len(prefix)
+    for path in ("app/core/project_submission_schema_v1.py", "app/services/rollout/project_submission_expansion_v1.json"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        copyfile(API_ROOT / path, tmp_path / path)
+    return versions
+
+
+def _receipt_pins(versions):
+    from app.services.rollout.schema_window import history_fingerprint, read_migrations
+
+    new = read_migrations(versions)
+    previous = history_fingerprint({k: v for k, v in new.items() if k != "20261226_project_submission.py"})
+    pin = history_fingerprint(new)
+    return dict(incumbent=previous["head"], incumbent_fingerprint=previous["sha256"],
+                candidate=pin["head"], candidate_fingerprint=pin["sha256"])
+
+
+@pytest.mark.parametrize("change", ["revision", "safe-body", "parent", "prefix", "extra", "earlier", "wrong-pin"])
+def test_receipt_expansion_requires_the_one_reviewed_transition(receipt_window, change):
+    from app.services.rollout.schema_window import check_schema_window, history_fingerprint, read_migrations
+
+    pins = _receipt_pins(receipt_window)
+    old, new = pins["incumbent"], pins["candidate"]
+    files = read_migrations(receipt_window)
+    name = new + ".py"
+    if change == "revision":
+        files[name] += "\n# changed\n"
+    elif change == "safe-body":
+        files[name] = _revision(new, old)
+    elif change == "parent":
+        files[name] = files[name].replace(old, "other")
+        files[old + ".py"] = files[old + ".py"].replace(old, "other")
+    elif change == "prefix":
+        files[old + ".py"] += "\n# changed\n"
+    elif change == "extra":
+        files["extra.py"] = _revision("extra", new)
+    elif change == "wrong-pin":
+        pins["candidate_fingerprint"] = "f" * 64
+    if change != "wrong-pin":
+        # Supply genuine recomputed pins for the changed history. The pair itself is still wrong.
+        previous = history_fingerprint({k: v for k, v in files.items()
+                                        if k not in {name, "extra.py"} and not (change == "earlier" and k == old + ".py")})
+        pin = history_fingerprint(files)
+        pins.update(incumbent=previous["head"], incumbent_fingerprint=previous["sha256"],
+                    candidate=pin["head"], candidate_fingerprint=pin["sha256"])
+    assert check_schema_window(files, **pins)["problems"]
+
+
+@pytest.mark.parametrize("case", ["exact", "missing-record", "helper", "self-authorized", "package", "extension"])
+def test_receipt_window_agrees_in_cli_admission_and_stage(receipt_window, case, monkeypatch, capsys):
+    from hashlib import sha256
+    from io import StringIO
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    from app.services.rollout.schema_window import check_schema_window, history_fingerprint, read_migrations
+    from scripts import check_schema_window as checker, rollout_plan, rollout_stage
+    from test_phase12_admission import _admit, _pair
+    from test_phase12_stage_build import _packet, phase11
+
+    root = receipt_window.parents[1]
+    record = root / "app/services/rollout/project_submission_expansion_v1.json"
+    helper = root / "app/core/project_submission_schema_v1.py"
+    pins = _receipt_pins(receipt_window)
+    if case == "package":
+        package = helper.with_suffix("")
+        package.mkdir()
+        (package / "__init__.py").write_text("# shadows the source module", encoding="utf-8")
+    if case == "extension":
+        helper.with_suffix(".abi3.so").touch()
+    if case == "missing-record":
+        record.rename(record.with_suffix(".absent"))
+    if case in {"helper", "self-authorized"}:
+        changed = helper.read_text(encoding="utf-8") + "\n# changed\n"
+        helper.write_text(changed, encoding="utf-8")
+        if case == "self-authorized":
+            data = json.loads(record.read_text(encoding="utf-8"))
+            data["helper_sha256"] = sha256(changed.encode()).hexdigest()
+            record.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    approved = case == "exact"
+    for module in (checker, rollout_plan, rollout_stage):
+        monkeypatch.setattr(module, "API_ROOT", root)
+    args = ["--incumbent-head", pins["incumbent"], "--incumbent-fingerprint", pins["incumbent_fingerprint"],
+            "--candidate-head", pins["candidate"]]
+    assert checker.main(["check", *args]) == int(not approved)
+    cli = json.loads(capsys.readouterr().out)
+    assert cli["problems"] == ([] if approved else [
+        "20261226_project_submission line 5: unclassified module declaration. "
+        "The DI-434 record or its helper app/core/project_submission_schema_v1.py is missing, ambiguous or differs."
+    ])
+    assert not cli["promotion_authorized"]
+
+    schema = rollout_plan._schema_evidence(SimpleNamespace(incumbent_head=pins["incumbent"], candidate_head=pins["candidate"],
+        incumbent_fingerprint=pins["incumbent_fingerprint"], candidate_fingerprint=pins["candidate_fingerprint"]))
+    data, scope = _pair()
+    answer = _admit(data, scope, schema=schema)
+    assert answer.failed_conditions == ([] if approved else ["schema_window"])
+
+    packet = _packet("qcai-api")
+    packet["schema_window"] = {"compatible": True}
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(packet)))
+    status = rollout_stage.main(["--check-canary-schema", "--service", "qcai-api", "--revision", "qcai-api-00001-new",
+        "--digest", phase11.DIGEST, "--commit", phase11.COMMIT, "--repository", phase11.REPOSITORY,
+        *args, "--candidate-fingerprint", pins["candidate_fingerprint"]])
+    stage = json.loads(capsys.readouterr().out)
+    assert status == int(not approved) and stage["problems"] == cli["problems"]
+    assert stage["checked_revisions"] == cli["checked_revisions"] == ([pins["candidate"]] if approved else [])
+    assert not stage["promotion_authorized"]
+
+    # After promotion, a matching Alembic history must still cover the out-of-line helper.
+    pins.update(incumbent=pins["candidate"], incumbent_fingerprint=pins["candidate_fingerprint"])
+    assert bool(check_schema_window(read_migrations(receipt_window), **pins)["problems"]) != approved
+
+    # Adding a later revision still uses the normal rule. Its empty window must retain this helper pin.
+    files = read_migrations(receipt_window)
+    files["later.py"] = _revision("later", pins["candidate"])
+    later = history_fingerprint(files)["sha256"]
+    pins.update(candidate="later", candidate_fingerprint=later)
+    assert bool(check_schema_window(files, **pins)["problems"]) != approved
+    pins.update(incumbent="later", incumbent_fingerprint=later)
+    assert bool(check_schema_window(files, **pins)["problems"]) != approved

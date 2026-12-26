@@ -9,8 +9,10 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.exception_text import sqlstate
 from app.db_models import UserAccount, UserSession
 from app.services.erasure import erase_user
 
@@ -118,6 +120,15 @@ def create_local_session(db: Session, user_id: str) -> tuple[str, str, datetime]
             expires_at=expires_at,
         )
     )
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        # Deletion can win after password verification. Only the session
+        # insert's account FK means the authenticated account is now gone.
+        if sqlstate(exc) != "23503" or not (exc.statement or "").startswith("INSERT INTO user_sessions "):
+            raise
+        db.rollback()
+        raise HTTPException(401, "Invalid email or password.") from exc
     db.commit()
     return session_token, csrf_token, expires_at
 

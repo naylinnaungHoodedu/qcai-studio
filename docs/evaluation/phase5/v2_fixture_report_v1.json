@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T18:46:15+00:00",
- "commit": "51dff34e6c71c0478db54e81cb23eed8e9480efc",
+ "created_at": "2026-12-26T21:53:28+00:00",
+ "commit": "e1a91abe227aa96948e1698f8dfcbcb02ff8c7bf",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.04,
-   "panel": 7.617
+   "gateway_call": 0.041,
+   "panel": 9.018
   }
  },
  "result": "pass",
@@ -281,7 +281,7 @@
    "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/erasure.py": "6185ce9949c5d9419ced3c731b0ea077a7ffffcbc61a28b46af133a172d776fe",
+   "apps/api/app/services/erasure.py": "8f5f4434b8d65e190674ecd2879b4a39a9983ff8068e0d58890203a9165d449b",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
    "apps/api/app/services/ledger.py": "c13e2697ac0783c6020e53a203c1a35e9818cc8f68f2882b128470765d724460",
@@ -292,7 +292,7 @@
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
-   "apps/api/app/services/retention.py": "1041ba83e046773a65c2910a3836469e2678d78ddcfd3120b1cdbcec71043348",
+   "apps/api/app/services/retention.py": "2bfac532dc0610a1c38f9c389a9f0432337c09174b0571e4b5caba16bf807deb",
    "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
@@ -355,6 +355,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "4278beded73533e0aaa31504b1490af7c36c2ef2761c1e4effb4794a7fffd262"
+  "sha256": "1d5b4fd6602f6e9a3b438f22a8ace3dc746bddf963a293b9b0b1d8c2f59f8f07"
  }
 }

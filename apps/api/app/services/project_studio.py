@@ -174,9 +174,14 @@ def create_project_submission(
 ) -> ProjectSubmissionRead:
     submission = ProjectSubmission(**project_submission_values(user_id, payload))
     db.add(submission)
+    return _commit_submission(db, submission)
+
+
+def _commit_submission(db: Session, submission: ProjectSubmission) -> ProjectSubmissionRead:
+    db.flush()
+    result = project_submission_read(db, submission)
     db.commit()
-    db.refresh(submission)
-    return project_submission_read(db, submission)
+    return result
 
 
 def project_submission_read(db: Session, submission: ProjectSubmission) -> ProjectSubmissionRead:
@@ -249,6 +254,14 @@ def list_review_queue(db: Session, user_id: str, limit: int = 8, offset: int = 0
     return items
 
 
+def begin_sqlite_project_write(db: Session) -> None:
+    """SQLite ignores FOR UPDATE. Take its single writer slot before the first protected read."""
+    if db.get_bind().dialect.name == "sqlite":
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def submit_peer_review(
     db: Session,
     reviewer_user_id: str,
@@ -257,13 +270,9 @@ def submit_peer_review(
     feedback: str,
 ) -> PeerReviewRead:
     # Serialize the duplicate check with its insert, even for the first review
-    # (there is no review row to lock yet). SQLite ignores FOR UPDATE and its
-    # legacy driver otherwise waits until the INSERT to start a transaction.
-    if db.get_bind().dialect.name == "sqlite":
-        connection = db.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
-    else:
+    # (there is no review row to lock yet).
+    begin_sqlite_project_write(db)
+    if db.get_bind().dialect.name == "postgresql":
         # A stalled writer must not hold this request and its connection. The route answers with a 503.
         db.execute(text("SET LOCAL lock_timeout = '2s'"))
     submission = db.scalar(
@@ -298,9 +307,9 @@ def submit_peer_review(
         feedback=sanitize_user_text(feedback),
     )
     db.add(review)
-    db.commit()
-    db.refresh(review)
-    return PeerReviewRead(
+    # Erasure can remove the review as soon as commit releases the submission lock.
+    db.flush()
+    result = PeerReviewRead(
         id=review.id,
         submission_id=review.submission_id,
         reviewer_user_id=review.reviewer_user_id,
@@ -308,11 +317,17 @@ def submit_peer_review(
         feedback=review.feedback,
         created_at=review.created_at,
     )
+    db.commit()
+    return result
 
 
 def retract_project_submission(db: Session, user_id: str, submission_id: int) -> ProjectSubmissionRead:
+    begin_sqlite_project_write(db)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SET LOCAL lock_timeout = '2s'"))
     submission = db.scalars(
         select(ProjectSubmission).where(ProjectSubmission.id == submission_id, ProjectSubmission.user_id == user_id)
+        .with_for_update().execution_options(populate_existing=True)
     ).first()
     if not submission:
         raise ValueError("Submission not found.")
@@ -320,6 +335,4 @@ def retract_project_submission(db: Session, user_id: str, submission_id: int) ->
         return project_submission_read(db, submission)
     submission.is_deleted = True
     submission.status = "retracted"
-    db.commit()
-    db.refresh(submission)
-    return project_submission_read(db, submission)
+    return _commit_submission(db, submission)
