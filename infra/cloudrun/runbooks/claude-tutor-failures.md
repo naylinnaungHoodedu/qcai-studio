@@ -4,7 +4,7 @@
 
 ## Signal
 
-One matching API log event meets the provisional threshold (D-06). The alert definition in `infra/monitoring/alerts/events.json` has four log matches. The four counters in `infra/monitoring/metrics/events.json` use the same filters. The counters count events, so one affected turn can contribute more than once.
+One match against the four failure filters meets the provisional threshold (D-06). The alert definition in `infra/monitoring/alerts/events.json` has four log matches. The four counters in `infra/monitoring/metrics/events.json` use the same filters. The counters count events, so one affected turn can contribute more than once.
 
 When a paid answer fails, the learner can still receive an approved course quotation or an abstention. An incomplete answer record causes an abstention. A warm-up failure can delay the first call without affecting every turn. A late usage fault can affect accounting after the learner has already received a response.
 
@@ -28,7 +28,21 @@ When a paid answer fails, the learner can still receive an approved course quota
 
 A rollback cannot repair a key, credit or provider fault affecting both revisions.
 
-**Outside these filters.** A missing key, a passed `TUTOR_CLAUDE_EXPIRES_AT`, a kill switch (`MODEL_GATEWAY_KILL_SWITCH` or `RETRIEVAL_KILL_SWITCH`), a disabled adapter or a missing egress opt-in normally produces neither `claude_tutor.call` nor `claude_tutor.warmup`. The four filters see neither event. After expiry `/health` omits `claude_tutor`. The other gates can leave it reporting `grounded`. If a grounded revision has tutor traffic and neither event, compare its setting names and secret version with the approved release.
+## Grounded tutor gates
+
+**Prepared only (DI-433).** The [separate API counter](../observability.md#grounded-tutor-gates) `claude-tutor-gate-closed` counts `claude_tutor.gate_closed` warnings. It has no threshold or notification policy under D-06 and has not been created in the cloud. It is outside the four failure filters.
+
+First identify the serving revision and its approved mode. Compare its commit and revision name with the release record. A grounded `/health` shows mode and expiry only. If a warning appears, compare the reason with the approved configuration for that revision. Keep any deliberate containment in place.
+
+| `jsonPayload.reason` | Meaning and first check |
+|---|---|
+| `no_key` | The gateway could not obtain the dedicated tutor credential. Check the approved secret binding name, version and runtime access for this revision. Never display or copy its value. Do not create a new key. |
+| `adapter_disabled` | `MODEL_GATEWAY_DISABLED_ADAPTERS` contains `claude-tutor`. Check the owner's decision and active incident controls first. Do not remove a disablement to silence the warning. |
+| `egress_not_opted_in` | `MODEL_EGRESS_PROVIDERS` does not include `anthropic`. Check the owner's decision for this environment and the intended provider list. Never enable egress without explicit owner approval. |
+
+A process can warn at startup or when the observed reason changes, including recurrence after recovery. Repeated checks of the same fault are quiet. Use the reason in the log to investigate, without recording configuration values or learner data. The counter does not measure blocked turns. Replay-only operation, mode off, expiry and kill switches do not raise this warning. With the tutor expired, `/health` omits `claude_tutor`. Do not relax limits or retry a paid call to produce a signal.
+
+Keep promotion on hold for unexplained discrepancies. Refer any correction to the release lead under D-05. Verify the approved state and preparation after the change. An absence of warnings alone cannot establish recovery.
 
 ## Severity
 

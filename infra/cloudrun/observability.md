@@ -350,7 +350,7 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 
 ## Grounded tutor failures
 
-**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
+**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. For the four failure filters below, one matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
 
 | Counter | Log match after the API resource clause |
 |---|---|
@@ -358,6 +358,16 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | `claude-tutor-internal-failures` | `jsonPayload.event="claude_tutor.failed"` |
 | `claude-tutor-warmup-failures` | `jsonPayload.event="claude_tutor.warmup" AND jsonPayload.status="failed"` |
 | `claude-tutor-invalid-settings` | `jsonPayload.event="claude_tutor.settings_invalid"` |
+
+### Grounded tutor gates
+
+**Prepared only.** The API warning `claude_tutor.gate_closed` has a separate counter with no labels, no alert policy and no threshold (DI-433, D-06). No cloud resource has been created for it. The [tutor runbook](runbooks/claude-tutor-failures.md#grounded-tutor-gates) covers the three reasons.
+
+| Counter | Log match after the API resource clause |
+|---|---|
+| `claude-tutor-gate-closed` | `jsonPayload.event="claude_tutor.gate_closed" AND jsonPayload.reason=("no_key" OR "adapter_disabled" OR "egress_not_opted_in")` |
+
+Count one observation per matching warning. A process logs at startup or on a changed fault, and can log again after recovery. Counts depend on instance starts and reason changes. They cannot measure affected requests, unique learners, costs or outage duration. Intentional containment, expiry, kill switches and cap refusals do not qualify.
 
 ## Phase 11 media (slice 11-D)
 

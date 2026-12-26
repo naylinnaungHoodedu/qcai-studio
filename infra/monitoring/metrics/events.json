@@ -473,6 +473,14 @@
       "source": "infra/cloudrun/observability.md, Grounded tutor failures (one matching event, provisional under D-06)",
       "filter": "jsonPayload.event=\"claude_tutor.settings_invalid\"",
       "labels": []
+    },
+    {
+      "id": "claude-tutor-gate-closed",
+      "kind": "counter",
+      "resource": "api",
+      "source": "infra/cloudrun/observability.md, Grounded tutor gates (DI-433, prepared only, no threshold under D-06)",
+      "filter": "jsonPayload.event=\"claude_tutor.gate_closed\" AND jsonPayload.reason=(\"no_key\" OR \"adapter_disabled\" OR \"egress_not_opted_in\")",
+      "labels": []
     }
   ]
 }
