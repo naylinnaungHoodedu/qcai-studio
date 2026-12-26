@@ -197,7 +197,8 @@ def test_plan_j_canary_soak_promotes_only_after_the_window_and_the_minimum_sampl
     for packet, start in ((missing, d.START), (early, d.START+timedelta(seconds=1))):
         options = _args(scope | {"since": start}, "production")
         code, denied = _command(monkeypatch, capsys, options, packet)
-        assert code == 1 and "refused: observation interval or sample requirement unmet" in denied["problems"]
+        problem = "refused: canary window: minimum candidate requests not reached" if packet is missing else "refused: canary window: minimum time not reached"
+        assert code == 1 and problem in denied["problems"]
 
 
 def test_real_cli_imports_in_isolation_and_outputs_a_single_shadow_plan(tmp_path):

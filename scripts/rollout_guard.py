@@ -22,7 +22,7 @@ from app.services.rollout.results import PACKET_LIMIT, decode_packet, duplicate_
 from app.services.rollout.stages import SERVICES
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.stop_events import assess_stop_events, is_stop_event
-from app.services.rollout.triggers import assess_soak, compare_slos, instant
+from app.services.rollout.triggers import assess_soak, compare_slos, instant, undated_observations
 
 if __package__:
     from . import slo_report
@@ -255,7 +255,8 @@ def _check_window(packet, package, scope, *, chart_only=False, now=None):
                                    incumbent=scope["incumbent"][0])
     except EXPORT_ERRORS:
         return fallback
-    metrics = compare_slos(report, package, native_count_fields=native_count_fields(package), **scope)
+    metrics = compare_slos(report, package, native_count_fields=native_count_fields(package),
+                           undated=undated_observations(normalised, package), **scope)
     soak = assess_soak(normalised, packet.get("traffic_intervals"), answer_routes=slo_report.ANSWER_ROUTES, now=now, **scope)
     decisions.update((metrics["decision"], soak["decision"]))
     decision = "rollback" if "rollback" in decisions else "hold" if "hold" in decisions else "pass"

@@ -242,6 +242,11 @@ def test_groups_agree_with_executable_decisions(draft, predecessor):
         _miss(row, entry)
         result = metrics._assess(predecessor, report)
         assert not result["not_reported"] and not result["problems"], metric
+        if metric == "v3-queue-age":
+            assert metric in groups["rollback_unless_shared"]
+            assert result["decision"] == "hold" and result["shared_ot_misses"] == [metric]
+            assert not result["rollback_slis"] and not result["hold_slis"]
+            continue
         rollback = metric in groups["rollback"] + groups["rollback_unless_shared"]
         hold = metric in groups["hold"]
         assert result["rollback_slis"] == ([metric] if rollback else [])

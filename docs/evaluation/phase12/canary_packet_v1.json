@@ -1,0 +1,3323 @@
+{
+ "report": "qcai-canary-packet-example",
+ "format_version": 1,
+ "synthetic": true,
+ "about": "Synthetic development example with a fixed clock. It is not evidence. Never copy these values into a release. Green development CI permits the restore_drill gap. The tutor is off, so tutor_policy is not supplied. Production admission does not check mixed_ledger. Its independent reader is exercised separately. The scanner is a test fixture.",
+ "clock": "2027-01-13T11:00:00Z",
+ "incident_index": "| Id | Started (UTC) | Severity | Kind | Summary | Status | Post-mortem |\n|---|---|---|---|---|---|---|\n",
+ "admit": {
+  "arguments": [
+   "--admit",
+   "production",
+   "--service",
+   "qcai-api",
+   "--environment",
+   "development",
+   "--candidate-commit",
+   "1111111111111111111111111111111111111111",
+   "--candidate-digest",
+   "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "--candidate-revision",
+   "qcai-api-00110-abc",
+   "--records-tree",
+   "e94909e8f73191e51256d3ce132d4064947ee4c4",
+   "--repository",
+   "https://github.com/example/qcai-studio",
+   "--utc-day",
+   "2027-01-13",
+   "--since",
+   "2027-01-12T10:30:00Z",
+   "--until",
+   "2027-01-13T10:30:00Z",
+   "--candidate-head",
+   "one",
+   "--candidate-fingerprint",
+   "d767056d2bcda51ef1d637dd346dd9954db3c1f6a312ee1b494e145c9796db26",
+   "--incumbent-head",
+   "one",
+   "--incumbent-fingerprint",
+   "d767056d2bcda51ef1d637dd346dd9954db3c1f6a312ee1b494e145c9796db26",
+   "--incumbent-manifest",
+   "public-manifest.json"
+  ]
+ },
+ "decide": {
+  "arguments": [
+   "--decide",
+   "canary",
+   "--service",
+   "qcai-api",
+   "--environment",
+   "development",
+   "--repository",
+   "https://github.com/example/qcai-studio",
+   "--records-tree",
+   "595f02cff4dcd4482815c66c236f13bdf8efc78c",
+   "--candidate-revision",
+   "qcai-api-00110-abc",
+   "--candidate-commit",
+   "1111111111111111111111111111111111111111",
+   "--candidate-digest",
+   "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "--incumbent-manifest",
+   "public-manifest.json",
+   "--since",
+   "2027-01-12T10:30:00Z",
+   "--until",
+   "2027-01-13T10:30:00Z"
+  ],
+  "without": [
+   "provenance",
+   "record_kind",
+   "image_scan",
+   "recommission",
+   "restore_drill",
+   "mixed_ledger",
+   "tutor_policy",
+   "incumbent_ready"
+  ],
+  "without_records": [
+   "2027-01-13T103001Z.json"
+  ]
+ },
+ "packet": {
+  "record_files": {
+   "2027-01-12T094700Z.json": "{\"attempts\": [], \"backup_id\": \"12345\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"deployment\", \"ok\": true, \"problems\": [], \"project\": \"naylinnaung\", \"record_version\": 4, \"recorded_utc\": \"2027-01-12T09:47:00Z\", \"region\": \"us-central1\", \"sbom_ci_run\": \"123\", \"services\": [{\"binding\": \"bound\", \"binding_note\": null, \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"owner_exception\": null, \"problems\": [], \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"public_url\": \"https://api.qantumlearn.academy\", \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"run_url\": \"https://qcai-api-abcdef-uc.a.run.app\", \"sbom_digest\": \"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"service\": \"qcai-api\", \"signature\": \"not_verified_od3\", \"stage\": {\"answer_requests\": {\"not_measured\": \"no_split\"}, \"candidate\": {\"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"health\": {\"commit\": \"1111111111111111111111111111111111111111\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 0, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"1111111111111111111111111111111111111111\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"1111111111111111111111111111111111111111\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00110-abc\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00110-abc\"}, \"comparison_package\": {\"sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"version\": \"12.0.0\"}, \"environment\": \"development\", \"incumbent\": {\"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 100, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00109-def\"}, \"name\": \"shadow\", \"outcome\": \"passed\", \"reason\": \"checks_passed\", \"service\": \"qcai-api\", \"slis\": {\"not_measured\": \"no_split\"}, \"stop_basis\": [], \"timely_answer_requests\": {\"not_measured\": \"no_split\"}, \"window\": {\"not_measured\": \"no_split\"}}, \"traffic\": [{\"created_utc\": null, \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"latest_revision\": false, \"percent\": 0, \"revision\": \"qcai-api-00110-abc\", \"tag\": \"c-111111111111\"}, {\"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"latest_revision\": false, \"percent\": 100, \"revision\": \"qcai-api-00109-def\", \"tag\": \"c-333333333333\"}], \"verification\": \"fields_verified\"}]}\n",
+   "2027-01-12T094800Z.json": "{\"attempts\": [], \"backup_id\": \"12345\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"deployment\", \"ok\": true, \"problems\": [], \"project\": \"naylinnaung\", \"record_version\": 4, \"recorded_utc\": \"2027-01-12T09:48:00Z\", \"region\": \"us-central1\", \"sbom_ci_run\": \"123\", \"services\": [{\"binding\": \"bound\", \"binding_note\": null, \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"owner_exception\": null, \"problems\": [], \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"public_url\": \"https://api.qantumlearn.academy\", \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"run_url\": \"https://qcai-api-abcdef-uc.a.run.app\", \"sbom_digest\": \"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"service\": \"qcai-api\", \"signature\": \"not_verified_od3\", \"stage\": {\"answer_requests\": {\"not_measured\": \"no_split\"}, \"candidate\": {\"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"health\": {\"commit\": \"1111111111111111111111111111111111111111\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 0, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"1111111111111111111111111111111111111111\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"1111111111111111111111111111111111111111\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00110-abc\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00110-abc\"}, \"comparison_package\": {\"sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"version\": \"12.0.0\"}, \"environment\": \"development\", \"incumbent\": {\"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 100, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00109-def\"}, \"name\": \"internal\", \"outcome\": \"passed\", \"reason\": \"checks_passed\", \"service\": \"qcai-api\", \"slis\": {\"not_measured\": \"no_split\"}, \"stop_basis\": [], \"timely_answer_requests\": {\"not_measured\": \"no_split\"}, \"window\": {\"not_measured\": \"no_split\"}}, \"traffic\": [{\"created_utc\": null, \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"latest_revision\": false, \"percent\": 0, \"revision\": \"qcai-api-00110-abc\", \"tag\": \"c-111111111111\"}, {\"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"latest_revision\": false, \"percent\": 100, \"revision\": \"qcai-api-00109-def\", \"tag\": \"c-333333333333\"}], \"verification\": \"fields_verified\"}]}\n",
+   "2027-01-12T094900Z.json": "{\"attempts\": [], \"backup_id\": \"12345\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"deployment\", \"ok\": true, \"problems\": [], \"project\": \"naylinnaung\", \"record_version\": 4, \"recorded_utc\": \"2027-01-12T09:49:00Z\", \"region\": \"us-central1\", \"sbom_ci_run\": \"123\", \"services\": [{\"binding\": \"bound\", \"binding_note\": null, \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"owner_exception\": null, \"problems\": [], \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"public_url\": \"https://api.qantumlearn.academy\", \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"run_url\": \"https://qcai-api-abcdef-uc.a.run.app\", \"sbom_digest\": \"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"service\": \"qcai-api\", \"signature\": \"not_verified_od3\", \"stage\": {\"answer_requests\": {\"not_measured\": \"no_split\"}, \"candidate\": {\"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"health\": {\"commit\": \"1111111111111111111111111111111111111111\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 0, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"1111111111111111111111111111111111111111\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"1111111111111111111111111111111111111111\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00110-abc\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00110-abc\"}, \"cohort\": {\"disposition\": \"eligible\", \"fixture\": \"opted-in\", \"product_opt_in\": true, \"reason\": \"synthetic product opt-in\", \"setting\": \"on\"}, \"comparison_package\": {\"sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"version\": \"12.0.0\"}, \"environment\": \"development\", \"incumbent\": {\"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 100, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00109-def\"}, \"name\": \"opt-in-cohort\", \"outcome\": \"passed\", \"reason\": \"checks_passed\", \"service\": \"qcai-api\", \"slis\": {\"not_measured\": \"no_split\"}, \"stop_basis\": [], \"timely_answer_requests\": {\"not_measured\": \"no_split\"}, \"window\": {\"not_measured\": \"no_split\"}}, \"traffic\": [{\"created_utc\": null, \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"latest_revision\": false, \"percent\": 0, \"revision\": \"qcai-api-00110-abc\", \"tag\": \"c-111111111111\"}, {\"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"latest_revision\": false, \"percent\": 100, \"revision\": \"qcai-api-00109-def\", \"tag\": \"c-333333333333\"}], \"verification\": \"fields_verified\"}]}\n",
+   "2027-01-12T095000Z.json": "{\"attempts\": [], \"backup_id\": \"12345\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"deployment\", \"ok\": true, \"problems\": [], \"project\": \"naylinnaung\", \"record_version\": 4, \"recorded_utc\": \"2027-01-12T09:50:00Z\", \"region\": \"us-central1\", \"sbom_ci_run\": \"123\", \"services\": [{\"binding\": \"bound\", \"binding_note\": null, \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"owner_exception\": null, \"problems\": [], \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"public_url\": \"https://api.qantumlearn.academy\", \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"run_url\": \"https://qcai-api-abcdef-uc.a.run.app\", \"sbom_digest\": \"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"service\": \"qcai-api\", \"signature\": \"not_verified_od3\", \"stage\": {\"answer_requests\": {\"not_measured\": \"not_established\"}, \"candidate\": {\"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"health\": {\"commit\": \"1111111111111111111111111111111111111111\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 10, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"1111111111111111111111111111111111111111\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"1111111111111111111111111111111111111111\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00110-abc\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00110-abc\"}, \"comparison_package\": {\"sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"version\": \"12.0.0\"}, \"environment\": \"development\", \"incumbent\": {\"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"health\": {\"commit\": \"3333333333333333333333333333333333333333\", \"status\": \"ok\", \"tutor_submission_keys\": \"uuidv7\"}, \"percent\": 90, \"provenance\": {\"binding\": \"bound\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"owner_exception\": null, \"refusal_reason\": null, \"signature\": \"not_verified_od3\", \"source\": {\"branch\": \"main\", \"commit\": \"3333333333333333333333333333333333333333\", \"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\"}, \"verification\": \"fields_verified\"}, \"ready\": {\"asset_source\": \"mount\", \"commit\": \"3333333333333333333333333333333333333333\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"config_package_version\": \"12.0.0\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"governance_enforced\": true, \"revision\": \"qcai-api-00109-def\", \"source_assets\": 14, \"source_assets_approved\": 14, \"status\": \"ready\"}, \"revision\": \"qcai-api-00109-def\"}, \"name\": \"canary\", \"outcome\": \"held\", \"reason\": \"evidence_missing\", \"service\": \"qcai-api\", \"slis\": {\"not_measured\": \"not_established\"}, \"stop_basis\": [], \"timely_answer_requests\": {\"not_measured\": \"not_established\"}, \"window\": {\"not_measured\": \"not_established\"}}, \"traffic\": [{\"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"latest_revision\": false, \"percent\": 10, \"revision\": \"qcai-api-00110-abc\", \"tag\": \"c-111111111111\"}, {\"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"latest_revision\": false, \"percent\": 90, \"revision\": \"qcai-api-00109-def\", \"tag\": \"c-333333333333\"}], \"verification\": \"fields_verified\"}]}\n",
+   "2027-01-13T103001Z.json": "{\"commit\": \"3333333333333333333333333333333333333333\", \"project\": \"naylinnaung\", \"region\": \"us-central1\", \"recorded_utc\": \"2027-01-13T10:30:01Z\", \"backup_id\": \"12345\", \"sbom_ci_run\": \"123\", \"record_version\": 4, \"kind\": \"deployment\", \"ok\": true, \"problems\": [], \"attempts\": [], \"services\": [{\"public_url\": \"https://api.qantumlearn.academy\", \"run_url\": \"https://qcai-api-abcdef-uc.a.run.app\", \"sbom_digest\": \"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"service\": \"qcai-api\", \"traffic\": [{\"revision\": \"qcai-api-00110-abc\", \"percent\": 10, \"latest_revision\": false, \"tag\": \"c-111111111111\", \"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222\"}, {\"revision\": \"qcai-api-00109-def\", \"percent\": 90, \"latest_revision\": false, \"tag\": \"c-333333333333\", \"created_utc\": \"2026-01-01T00:00:00Z\", \"image_digest\": \"us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444\"}], \"stage\": {\"service\": \"qcai-api\", \"environment\": \"development\", \"name\": \"canary\", \"outcome\": \"passed\", \"reason\": \"checks_passed\", \"stop_basis\": [], \"comparison_package\": {\"version\": \"12.0.0\", \"sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\"}, \"candidate\": {\"revision\": \"qcai-api-00110-abc\", \"commit\": \"1111111111111111111111111111111111111111\", \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"percent\": 10, \"provenance\": {\"verification\": \"fields_verified\", \"binding\": \"bound\", \"signature\": \"not_verified_od3\", \"owner_exception\": null, \"refusal_reason\": null, \"digest\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"commit\": \"1111111111111111111111111111111111111111\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"source\": {\"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\", \"commit\": \"1111111111111111111111111111111111111111\", \"branch\": \"main\"}}, \"health\": {\"status\": \"ok\", \"commit\": \"1111111111111111111111111111111111111111\", \"tutor_submission_keys\": \"uuidv7\"}, \"ready\": {\"status\": \"ready\", \"commit\": \"1111111111111111111111111111111111111111\", \"revision\": \"qcai-api-00110-abc\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"config_package_version\": \"12.0.0\", \"asset_source\": \"mount\", \"governance_enforced\": true, \"source_assets\": 14, \"source_assets_approved\": 14}}, \"incumbent\": {\"revision\": \"qcai-api-00109-def\", \"commit\": \"3333333333333333333333333333333333333333\", \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"percent\": 90, \"provenance\": {\"verification\": \"fields_verified\", \"binding\": \"bound\", \"signature\": \"not_verified_od3\", \"owner_exception\": null, \"refusal_reason\": null, \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"commit\": \"3333333333333333333333333333333333333333\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"source\": {\"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\", \"commit\": \"3333333333333333333333333333333333333333\", \"branch\": \"main\"}}, \"health\": {\"status\": \"ok\", \"commit\": \"3333333333333333333333333333333333333333\", \"tutor_submission_keys\": \"uuidv7\"}, \"ready\": {\"status\": \"ready\", \"commit\": \"3333333333333333333333333333333333333333\", \"revision\": \"qcai-api-00109-def\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"config_package_version\": \"12.0.0\", \"asset_source\": \"mount\", \"governance_enforced\": true, \"source_assets\": 14, \"source_assets_approved\": 14}}, \"window\": {\"since\": \"2027-01-12T10:30:00Z\", \"until\": \"2027-01-13T10:30:00Z\"}, \"answer_requests\": 200, \"timely_answer_requests\": 200, \"slis\": {\"api-availability\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"frontend-ready-availability\": {\"candidate\": \"1440/1440\", \"incumbent\": \"1440/1440\"}, \"latency-p95-read\": {\"candidate\": \"100/1\", \"incumbent\": \"100/1\"}, \"latency-p95-search\": {\"candidate\": \"100/1\", \"incumbent\": \"100/1\"}, \"latency-p95-answer\": {\"candidate\": \"500/1\", \"incumbent\": \"500/1\"}, \"v3-queue-age\": {\"candidate\": \"40/1\", \"incumbent\": \"40/1\"}, \"answer-rate\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"correct-abstention\": {\"candidate\": \"19/20\", \"incumbent\": \"19/20\"}, \"verification-completion\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"citation-resolution\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"provenance\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"escalation-share\": {\"candidate\": \"3/50\", \"incumbent\": \"3/50\"}, \"audit-coverage\": {\"candidate\": \"1/20\", \"incumbent\": \"1/20\"}, \"residual-error\": {\"candidate\": \"1/100\", \"incumbent\": \"1/100\"}, \"privacy-incidents\": {\"candidate\": \"0/1\", \"incumbent\": \"0/1\"}, \"cost-per-verified-answer\": {\"candidate\": \"1/1\", \"incumbent\": \"1/1\"}, \"panel-availability\": {\"candidate\": \"2/1\", \"incumbent\": \"2/1\"}}}, \"problems\": [], \"provenance\": {\"verification\": \"fields_verified\", \"binding\": \"bound\", \"signature\": \"not_verified_od3\", \"owner_exception\": null, \"refusal_reason\": null, \"digest\": \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", \"commit\": \"3333333333333333333333333333333333333333\", \"builder\": \"https://cloudbuild.googleapis.com/GoogleHostedWorker\", \"source\": {\"kind\": \"git\", \"uri\": \"git+https://github.com/example/qcai-studio.git\", \"commit\": \"3333333333333333333333333333333333333333\", \"branch\": \"main\"}}, \"binding_note\": null, \"health\": {\"status\": \"ok\", \"commit\": \"3333333333333333333333333333333333333333\", \"tutor_submission_keys\": \"uuidv7\"}, \"ready\": {\"status\": \"ready\", \"commit\": \"3333333333333333333333333333333333333333\", \"revision\": \"qcai-api-00109-def\", \"config_package_sha256\": \"137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6\", \"corpus_version\": \"corpus-eeeeeeeeeeeeeeee\", \"config_package_version\": \"12.0.0\", \"asset_source\": \"mount\", \"governance_enforced\": true, \"source_assets\": 14, \"source_assets_approved\": 14}, \"verification\": \"fields_verified\", \"binding\": \"bound\", \"owner_exception\": null, \"signature\": \"not_verified_od3\"}]}"
+  },
+  "live": {
+   "report": "qcai-live",
+   "format_version": 1,
+   "observed_utc": "2027-01-13T11:00:00Z",
+   "service_export": {
+    "metadata": {
+     "name": "qcai-api"
+    },
+    "status": {
+     "traffic": [
+      {
+       "revisionName": "qcai-api-00110-abc",
+       "percent": 10,
+       "tag": "c-111111111111",
+       "url": "https://c-111111111111---qcai-api-abc-uc.a.run.app"
+      },
+      {
+       "revisionName": "qcai-api-00109-def",
+       "percent": 90,
+       "tag": "c-333333333333",
+       "url": "https://c-333333333333---qcai-api-abc-uc.a.run.app"
+      }
+     ]
+    }
+   },
+   "candidate_export": {
+    "metadata": {
+     "name": "qcai-api-00110-abc",
+     "creationTimestamp": "2027-01-12T08:30:00Z"
+    },
+    "status": {
+     "imageDigest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+   },
+   "incumbent_export": {
+    "metadata": {
+     "name": "qcai-api-00109-def",
+     "creationTimestamp": "2027-01-10T10:30:00Z"
+    },
+    "status": {
+     "imageDigest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    }
+   }
+  },
+  "health": {
+   "url": "https://c-111111111111---qcai-api-abc-uc.a.run.app/health",
+   "http_status": 200,
+   "body": {
+    "status": "ok",
+    "commit": "1111111111111111111111111111111111111111",
+    "tutor_submission_keys": "uuidv7",
+    "environment": "development"
+   }
+  },
+  "ready": {
+   "url": "https://c-111111111111---qcai-api-abc-uc.a.run.app/ready",
+   "http_status": 200,
+   "body": {
+    "status": "ready",
+    "commit": "1111111111111111111111111111111111111111",
+    "revision": "qcai-api-00110-abc",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "corpus_version": "corpus-eeeeeeeeeeeeeeee",
+    "config_package_version": "12.0.0",
+    "asset_source": "mount",
+    "governance_enforced": true,
+    "source_assets": 14,
+    "source_assets_approved": 14,
+    "ranking_mode": "off",
+    "ranking_setting": "off",
+    "retrieval_gate": "bm25f-v1",
+    "threshold_version": "abstention-p2-v1"
+   }
+  },
+  "export": {
+   "since": "2027-01-12T08:30:00Z",
+   "until": "2027-01-13T10:30:00Z",
+   "lines": [
+    {
+     "time": "2027-01-12T08:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "startup",
+     "governance_enforced": true
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:01Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:02Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:03Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:04Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:05Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:06Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:07Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:08Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:09Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:10Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:11Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:12Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:13Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:14Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:15Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:16Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:17Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:18Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:19Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:20Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:21Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:22Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:23Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:24Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:25Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:26Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:27Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:28Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:29Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:30Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:31Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:32Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:33Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:34Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:35Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:36Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:37Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:38Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:39Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:40Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:41Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:42Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:43Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:44Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:45Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:46Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:47Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:48Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:49Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:50Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:51Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:52Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:53Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:54Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:55Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:56Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:57Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:58Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:59Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:01Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:02Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:03Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:04Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:05Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:06Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:07Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:08Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:09Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:10Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:11Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:12Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:13Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:14Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:15Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:16Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:17Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:18Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:19Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:20Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:21Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:22Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:23Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:24Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:25Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:26Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:27Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:28Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:29Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:30Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:31Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:32Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:33Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:34Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:35Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:36Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:37Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:38Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:39Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:40Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:41Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:42Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:43Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:44Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:45Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:46Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:47Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:48Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:49Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:50Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:51Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:52Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:53Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:54Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:55Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:56Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:57Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:58Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:31:59Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:01Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:02Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:03Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:04Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:05Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:06Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:07Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:08Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:09Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:10Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:11Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:12Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:13Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:14Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:15Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:16Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:17Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:18Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:19Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:20Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:21Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:22Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:23Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:24Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:25Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:26Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:27Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:28Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:29Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:30Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:31Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:32Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:33Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:34Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:35Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:36Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:37Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:38Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:39Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:40Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:41Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:42Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:43Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:44Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:45Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:46Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:47Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:48Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:49Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:50Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:51Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:52Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:53Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:54Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:55Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:56Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:57Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:58Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:32:59Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:01Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:02Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:03Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:04Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:05Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:06Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:07Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:08Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:09Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:10Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:11Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:12Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:13Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:14Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:15Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:16Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:17Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:18Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:33:19Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "GET",
+     "route": "/search",
+     "status": 200,
+     "latency_ms": 100
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "GET",
+     "route": "/health",
+     "status": 200,
+     "latency_ms": 100
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.v2.run",
+     "passed_v1": true,
+     "completed": true,
+     "cost_units": 1
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.ledger.attempted",
+     "decision": "answer"
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "1111111111111111111111111111111111111111",
+      "cloud_run_revision": "qcai-api-00110-abc",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.ledger.appended",
+     "delivery": "legacy",
+     "seq": 1,
+     "record_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "duplicate": false
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:01Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:02Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:03Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:04Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "POST",
+     "route": "/assistant/chat",
+     "status": 200,
+     "latency_ms": 500
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "GET",
+     "route": "/search",
+     "status": 200,
+     "latency_ms": 100
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "http.request",
+     "method": "GET",
+     "route": "/health",
+     "status": 200,
+     "latency_ms": 100
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.v2.run",
+     "passed_v1": true,
+     "completed": true,
+     "cost_units": 1
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.ledger.attempted",
+     "decision": "answer"
+    },
+    {
+     "time": "2027-01-12T10:30:00Z",
+     "versions": {
+      "commit": "3333333333333333333333333333333333333333",
+      "cloud_run_revision": "qcai-api-00109-def",
+      "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6"
+     },
+     "event": "tutor.ledger.appended",
+     "delivery": "legacy",
+     "seq": 2,
+     "record_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "duplicate": false
+    },
+    {
+     "event": "v3.status",
+     "time": "2027-01-12T10:30:00Z",
+     "queue": {
+      "open": 0,
+      "age_p90_s": null
+     }
+    },
+    {
+     "event": "v3.status",
+     "time": "2027-01-12T10:30:01Z",
+     "queue": {
+      "open": 2,
+      "age_p90_s": 40
+     }
+    },
+    {
+     "event": "v3.scan",
+     "time": "2027-01-12T10:30:00Z",
+     "drawn_x6": 1,
+     "deliveries": 20
+    }
+   ]
+  },
+  "traffic_intervals": [
+   {
+    "service": "qcai-api",
+    "since": "2027-01-12T10:30:00Z",
+    "until": "2027-01-13T10:30:00Z",
+    "candidate": {
+     "revision": "qcai-api-00110-abc",
+     "commit": "1111111111111111111111111111111111111111",
+     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "incumbent": {
+     "revision": "qcai-api-00109-def",
+     "commit": "3333333333333333333333333333333333333333",
+     "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "traffic": [
+     {
+      "revision": "qcai-api-00110-abc",
+      "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "latest_revision": false,
+      "percent": 10
+     },
+     {
+      "revision": "qcai-api-00109-def",
+      "image_digest": "us-central1-docker.pkg.dev/naylinnaung/qcai-repo/qcai-api@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "latest_revision": false,
+      "percent": 90
+     }
+    ]
+   }
+  ],
+  "ranking_rows": [],
+  "x5_closures": [],
+  "main_ci": {
+   "report": "qcai-main-ci",
+   "format_version": 1,
+   "observed_utc": "2027-01-13T10:30:00Z",
+   "candidate_run": {
+    "id": 21,
+    "run_attempt": 1,
+    "created_at": "2027-01-12T09:50:00Z",
+    "repository": {
+     "html_url": "https://github.com/example/qcai-studio"
+    },
+    "path": ".github/workflows/ci.yml",
+    "head_branch": "main",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success"
+   },
+   "latest_run": {
+    "id": 22,
+    "run_attempt": 1,
+    "created_at": "2027-01-12T10:30:00Z",
+    "repository": {
+     "html_url": "https://github.com/example/qcai-studio"
+    },
+    "path": ".github/workflows/ci.yml",
+    "head_branch": "main",
+    "head_sha": "5555555555555555555555555555555555555555",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  },
+  "operator_statement": {
+   "report": "qcai-operator-statement",
+   "format_version": 1,
+   "owner_role": "Platform Owner",
+   "stated_utc": "2027-01-13T11:00:00Z",
+   "service": "qcai-api",
+   "environment": "development",
+   "candidate": {
+    "revision": "qcai-api-00110-abc",
+    "commit": "1111111111111111111111111111111111111111",
+    "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "covers": {
+    "since": "2027-01-12T08:30:00Z",
+    "until": "2027-01-13T10:30:00Z"
+   },
+   "index_sha256": "e5fef74ebd1a37f4faff1559d3a905f63e69ed11e932a85561efa50789913833",
+   "unfiled_incidents": 0,
+   "triggers": []
+  },
+  "supplied_slis": {
+   "report": "qcai-supplied-slis",
+   "format_version": 1,
+   "since": "2027-01-12T10:30:00Z",
+   "until": "2027-01-13T10:30:00Z",
+   "candidate": {
+    "revision": "qcai-api-00110-abc",
+    "commit": "1111111111111111111111111111111111111111"
+   },
+   "incumbent": {
+    "revision": "qcai-api-00109-def",
+    "commit": "3333333333333333333333333333333333333333"
+   },
+   "rows": {
+    "frontend-ready-availability": {
+     "candidate": {
+      "value": "1440/1440",
+      "observations": 20
+     },
+     "incumbent": {
+      "value": "1440/1440",
+      "observations": 20
+     }
+    },
+    "correct-abstention": {
+     "candidate": {
+      "value": "19/20",
+      "observations": 20
+     },
+     "incumbent": {
+      "value": "19/20",
+      "observations": 20
+     }
+    },
+    "escalation-share": {
+     "candidate": {
+      "value": "3/50",
+      "observations": 20
+     },
+     "incumbent": {
+      "value": "3/50",
+      "observations": 20
+     }
+    },
+    "residual-error": {
+     "candidate": {
+      "value": "1/100",
+      "observations": 20
+     },
+     "incumbent": {
+      "value": "1/100",
+      "observations": 20
+     }
+    },
+    "panel-availability": {
+     "candidate": {
+      "value": "2/1",
+      "observations": 20
+     },
+     "incumbent": {
+      "value": "2/1",
+      "observations": 20
+     }
+    }
+   }
+  },
+  "smoke": {
+   "report": "qcai-smoke",
+   "format_version": 1,
+   "service": "qcai-api",
+   "environment": "development",
+   "stage": "canary",
+   "candidate": {
+    "revision": "qcai-api-00110-abc",
+    "commit": "1111111111111111111111111111111111111111",
+    "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "api_commit": "1111111111111111111111111111111111111111",
+   "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+   "question_set_sha256": "e6af31b03ca3c89374ac5ae28cb7b8d439eb903e368b7ff451a8a777699d995a",
+   "tutor_mode": "off",
+   "tutor_scope": {
+    "not_measured": "mode_off"
+   },
+   "started_utc": "2027-01-12T09:50:01Z",
+   "finished_utc": "2027-01-12T10:29:00Z",
+   "out_of_scope": {
+    "asked": 10,
+    "abstained": 10,
+    "cited": 0,
+    "server_error": 0,
+    "no_reply": 0
+   },
+   "in_scope": {
+    "asked": 5,
+    "abstained": 5,
+    "verified": 0,
+    "generated": 0,
+    "server_error": 0,
+    "no_reply": 0
+   }
+  },
+  "provenance": {
+   "verification": "fields_verified",
+   "binding": "bound",
+   "signature": "not_verified_od3",
+   "owner_exception": null,
+   "refusal_reason": null,
+   "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "commit": "1111111111111111111111111111111111111111",
+   "builder": "https://cloudbuild.googleapis.com/GoogleHostedWorker",
+   "source": {
+    "kind": "git",
+    "uri": "git+https://github.com/example/qcai-studio.git",
+    "commit": "1111111111111111111111111111111111111111",
+    "branch": "main"
+   }
+  },
+  "record_kind": "deployment",
+  "image_scan": {
+   "report": "qcai-image-scan",
+   "format_version": 1,
+   "service": "qcai-api",
+   "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+   "vulnerabilities": {
+    "scanner": "synthetic-test",
+    "scanner_version": "1",
+    "database_utc": "2027-01-11T00:00:00Z",
+    "scanned_utc": "2027-01-11T08:00:00Z",
+    "critical": 0,
+    "high": 2,
+    "medium": 11,
+    "low": 30,
+    "unrated": 0
+   },
+   "licensed_text": {
+    "fingerprint_set_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+    "scanned_utc": "2027-01-11T08:10:00Z",
+    "files_scanned": 412,
+    "files_not_read": 0,
+    "passage_hits": 0,
+    "path_hits": 0
+   }
+  },
+  "restore_drill": {
+   "not_measured": "not_supplied"
+  },
+  "mixed_ledger": {
+   "report": "qcai-mixed-ledger",
+   "format_version": 1,
+   "checked_utc": "2027-01-12T07:00:00Z",
+   "candidate": {
+    "commit": "1111111111111111111111111111111111111111",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "written": 12,
+    "problems": 0
+   },
+   "incumbent": {
+    "commit": "3333333333333333333333333333333333333333",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "written": 12,
+    "problems": 0
+   },
+   "records": 24,
+   "by_package": {
+    "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6": 24
+   },
+   "incumbent_answered_last": true
+  },
+  "tutor_policy": {
+   "not_measured": "not_supplied"
+  },
+  "incumbent_ready": {
+   "url": "https://c-333333333333---qcai-api-abc-uc.a.run.app/ready",
+   "http_status": 200,
+   "body": {
+    "status": "ready",
+    "commit": "3333333333333333333333333333333333333333",
+    "revision": "qcai-api-00109-def",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "corpus_version": "corpus-eeeeeeeeeeeeeeee",
+    "config_package_version": "12.0.0",
+    "asset_source": "mount",
+    "governance_enforced": true,
+    "source_assets": 14,
+    "source_assets_approved": 14,
+    "retrieval_gate": "bm25f-v1",
+    "threshold_version": "abstention-p2-v1"
+   }
+  },
+  "recommission": {
+   "report": "qcai-recommission",
+   "format_version": 1,
+   "service": "qcai-api",
+   "environment": "development",
+   "checked_utc": "2027-01-13T09:40:00Z",
+   "candidate": {
+    "revision": "qcai-api-00110-abc",
+    "commit": "1111111111111111111111111111111111111111",
+    "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "corpus_version": "corpus-eeeeeeeeeeeeeeee",
+    "retrieval_gate": "bm25f-v1",
+    "threshold_version": "abstention-p2-v1"
+   },
+   "incumbent": {
+    "revision": "qcai-api-00109-def",
+    "commit": "3333333333333333333333333333333333333333",
+    "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "config_package_sha256": "137ecd673bfd508bd5ef6038f52696a9f2af4f11c66992ea3261917968a664b6",
+    "corpus_version": "corpus-eeeeeeeeeeeeeeee",
+    "retrieval_gate": "bm25f-v1",
+    "threshold_version": "abstention-p2-v1"
+   },
+   "golden_run": {
+    "not_measured": "no_change"
+   },
+   "models": [],
+   "capped_models": {
+    "not_measured": "ranking_off"
+   },
+   "claude_tutor": "off",
+   "steps": {
+    "pin_behind_flag": {
+     "not_measured": "no_change"
+    },
+    "panel_without_generator": {
+     "not_measured": "no_change"
+    },
+    "corpus_release": {
+     "not_measured": "no_change"
+    },
+    "F-1": {
+     "not_measured": "no_change"
+    },
+    "F-2": {
+     "not_measured": "no_change"
+    },
+    "V-1": {
+     "not_measured": "no_change"
+    },
+    "V-3": {
+     "not_measured": "no_change"
+    }
+   }
+  }
+ }
+}

@@ -1,5 +1,7 @@
 """Decide or admit one stage from offline evidence. A printed plan grants no permission.
 
+This help lists the options of one mode. For the other run --decide canary --help or --admit canary --help.
+
 --admit checks entry to a requested stage. Exit 0 for admitted, 1 for refused.
 Shadow takes only the service, environment, candidate commit and digest, with no standard input.
 --decide checks the current stage. Argument and stream errors are the same for both modes.

@@ -1,5 +1,7 @@
 """Plan or verify API re-commissioning from offline evidence. Neither mode authorizes promotion.
 
+This help lists the options of one mode. For the other run --plan --help or --report --help.
+
 Exit 0 for an unblocked plan or a passing report, 1 for blocked or missing evidence,
 2 for usage, 5 for unreadable or oversized standard input or closed output.
 """
