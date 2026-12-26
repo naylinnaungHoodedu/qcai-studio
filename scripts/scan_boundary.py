@@ -138,7 +138,11 @@ content rules apply to release bundles only.
 
 Passage scanning needs the salted
 fingerprint file from the private plane (--fingerprints); public CI has none, so the report says passage scanning
-was not run and never claims it passed. Paths only: the scanner never prints or stores file contents.
+was not run and never claims it passed. For each target, passage_counts partitions all listed occurrences
+into scanned, skipped by sensitive name, excluded by binary signature and not read by reason. With fingerprints
+any unread entry fails. Positions are one-based across targets and within each target. For an image, the tar
+does not establish the registry digest. Never use its path or byte hash as an image digest. The CLI emits no
+file contents and redacts sensitive names in its saved report.
 
 The report's "ac_2_7" block says what the run evidences. AC-2-7 ("Scans find zero private-plane paths or licensed
 passages") with task 2.8 ("licensed-passage scans of images and releases") is "met" only when the path and the
@@ -956,51 +960,174 @@ def load_fingerprints(path: Path) -> dict:
     }
 
 
-def _text_of(name: str, data: bytes) -> str | None:
-    suffix = PurePosixPath(name).suffix.lower()
-    if suffix == ".docx":
-        from docx import Document
+# DI-429. A suffix can identify a container that needs a reader, never grant a binary exemption.
+_DOCUMENT_NAMES = (".pdf", ".doc", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm", ".odt", ".ods",
+                   ".odp", ".rtf", ".epub", ".pages", ".one", ".xps")
+_DATABASE_NAMES = (".sqlite", ".sqlite3", ".db", ".db3")
+_COMPRESSED_NAMES = ARCHIVE_EXTENSIONS + (".br", ".lzma", ".zlib", ".sz", ".zstd", ".bz", ".apk", ".a", ".npz")
+_BINARY_HEADERS = (
+    ("elf", b"\x7fELF"), ("png", b"\x89PNG\r\n\x1a\n"), ("jpeg", b"\xff\xd8\xff"),
+    ("gif", b"GIF87a"), ("gif", b"GIF89a"), ("ico", b"\x00\x00\x01\x00"),
+    ("woff", b"wOFF"), ("woff2", b"wOF2"), ("opentype", b"OTTO"), ("truetype", b"\x00\x01\x00\x00"),
+    ("tzif", b"TZif"),
+)
+_TOO_LARGE = object()
+_MAX_POSITIONS = 20
 
-        try:
-            return "\n".join(paragraph.text for paragraph in Document(io.BytesIO(data)).paragraphs)
-        except Exception:
-            return None
-    if suffix in TEXT_EXTENSIONS:
-        return data.decode("utf-8", errors="replace")
+
+def _binary_rule(head: bytes) -> str | None:
+    """Positive signatures only. Never use a generic 'contains NUL' exemption."""
+    for rule, signature in _BINARY_HEADERS:
+        if head.startswith(signature):
+            return rule
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
+        return "webp"
+    if head[4:8] == b"ftyp" and head[8:12] in IMAGE_BRANDS:
+        return "image_ftyp"
+    if head.startswith(b"MZ") and len(head) >= 64:
+        offset = int.from_bytes(head[60:64], "little")
+        if offset >= 64 and head[offset:offset + 4] == b"PE\0\0":
+            return "pe"
+    # CPython 3.8 through 3.14. The remaining header includes the flags and timestamp or hash.
+    if (len(head) >= 16 and head[2:4] == b"\r\n" and int.from_bytes(head[:2], "little") in
+            (3413, 3425, 3439, 3495, 3531, 3571, 3627) and int.from_bytes(head[4:8], "little") in (0, 1, 3)):
+        return "python_bytecode"
     return None
 
 
-def passage_hits(entries: list[tuple[str, callable]], fingerprints: dict, boundary: BoundaryPolicy) -> tuple[list[dict], int, int]:
-    """(files with hits, files scanned, secret-like files skipped). Each entry is (name, read bytes)."""
-    hits, scanned, skipped = [], 0, 0
-    for name, read in entries:
-        if is_secret_like_name(name, boundary):
-            skipped += 1  # never opened
-            continue
-        suffix = PurePosixPath(name).suffix.lower()
-        if suffix not in TEXT_EXTENSIONS and suffix != ".docx":
-            continue
+def _text_of(name: str, data: bytes) -> str | None:
+    if name.lower().endswith(".docx"):
+        try:
+            from docx import Document
+            from docx.oxml.ns import qn
+            from docx.text.paragraph import Paragraph
+
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                if sum(entry.file_size for entry in archive.infolist()) > MAX_SCAN_BYTES:
+                    return None
+            doc = Document(io.BytesIO(data))
+            # Document.paragraphs alone omits the paragraphs inside table cells.
+            text = "\n".join(Paragraph(node, doc).text for node in doc.element.body.iter(qn("w:p")))
+            return text if text.strip() else None
+        except Exception:
+            return None
+    # A replacement character could break a matching shingle. Decode strictly even for familiar suffixes.
+    encoding = "utf-8-sig"
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"
+    elif len(data) >= 8 and len(data) % 2 == 0:
+        sample = data[:4096]
+        even, odd = sample[::2].count(0), sample[1::2].count(0)
+        if odd >= len(sample) / 4 and even == 0:
+            encoding = "utf-16-le"
+        elif even >= len(sample) / 4 and odd == 0:
+            encoding = "utf-16-be"
+    try:
+        text = data.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+    return None if re.search(r"[\x00-\x08\x0e-\x1f\x7f]", text) else text
+
+
+def _passage_input(name: str, read) -> tuple[str, str]:
+    """One terminal classification. Only a scanned entry returns decoded text to the caller."""
+    try:
         data = read()
-        if data is None or len(data) > MAX_SCAN_BYTES:
-            continue
+    except UNREADABLE_INPUT:
+        return "not_read", "unreadable"
+    if data is None:
+        return "not_read", "unreadable"
+    if data is _TOO_LARGE or len(data) > MAX_SCAN_BYTES:
+        return "not_read", "too_large"
+    head = data[:SNIFF_BYTES]
+    lower = name.lower()
+    if lower.endswith(_DATABASE_NAMES) or head.startswith(b"SQLite format 3\0"):
+        return "not_read", "database"
+    if lower.endswith(_DOCUMENT_NAMES) or media_kind(head) in ("pdf", "ole2") or head.startswith(b"{\\rtf"):
+        return "not_read", "unsupported_document"
+    if lower.endswith(".docx"):
         text = _text_of(name, data)
-        if text is None:
+        return ("scanned", text) if text is not None else ("not_read", "extraction_failed")
+    if lower.endswith(_COMPRESSED_NAMES) or is_archive_content(head) or head.startswith((b"PK\x07\x08", b"BZh")):
+        return "not_read", "archive"
+    # Try text even under a binary name. Printable prefixes such as "OTTO" or "TZif" can start ordinary text.
+    text = _text_of(name, data)
+    if text is not None:
+        return "scanned", text
+    rule = _binary_rule(head)
+    if rule and PurePosixPath(lower).suffix not in TEXT_EXTENSIONS:
+        return "not_text", rule
+    return "not_read", "undecodable"
+
+
+def _protected(name: str, boundary: BoundaryPolicy) -> bool:
+    return is_secret_like_name(name, boundary) or is_key_file_name(name)
+
+
+def _scan_passages(entries, fingerprints, boundary, *, target=1, prefix=""):
+    hits, positions = [], []
+    scanned = skipped = 0
+    binary, missed = Counter(), Counter()
+    for position, (name, read) in enumerate(entries, 1):
+        if _protected(name, boundary):
+            skipped += 1
+            if len(positions) < _MAX_POSITIONS:
+                positions.append({"target": target, "position": position})
             continue
-        scanned += 1
-        count = len(fingerprint_shingles(text, fingerprints["salt"], fingerprints["n"]) & fingerprints["set"])
-        if count >= boundary.passage_min_hits:
-            hits.append({"path": name, "hits": count})
-    return hits, scanned, skipped
+        if fingerprints is None:
+            missed["not_run"] += 1
+            continue
+        kind, value = _passage_input(name, read)
+        if kind == "not_text":
+            binary[value] += 1
+        elif kind == "not_read":
+            missed[value] += 1
+        else:
+            scanned += 1
+            count = len(fingerprint_shingles(value, fingerprints["salt"], fingerprints["n"]) & fingerprints["set"])
+            if count >= boundary.passage_min_hits:
+                hits.append({"path": prefix + name, "hits": count})
+    counts = {"files_listed": len(entries), "files_scanned": scanned, "skipped_secret_like_files": skipped,
+              "files_not_text": sum(binary.values()), "not_text_by_rule": dict(binary),
+              "files_not_read": sum(missed.values()), "not_read_by_reason": dict(missed)}
+    return hits, counts, positions
+
+
+def passage_hits(entries: list[tuple[str, callable]], fingerprints: dict, boundary: BoundaryPolicy) -> tuple[list[dict], int, int]:
+    """Compatibility projection. Use the report's passage counts for the completeness verdict."""
+    hits, counts, _ = _scan_passages(entries, fingerprints, boundary)
+    return hits, counts["files_scanned"], counts["skipped_secret_like_files"]
+
+
+def _passage_summary(scans, fingerprints, boundary):
+    totals = dict.fromkeys(("files_listed", "files_scanned", "skipped_secret_like_files", "files_not_text", "files_not_read"), 0)
+    binary, missed = Counter(), Counter()
+    findings, locations = [], []
+    for index, (scan, entries) in enumerate(scans, 1):
+        prefix = Path(scan["path"]).name + ":" if scan["target"] == "image" else ""
+        hits, counts, positions = _scan_passages(entries, fingerprints, boundary, target=index, prefix=prefix)
+        scan["passage_counts"] = counts
+        for field in totals:
+            totals[field] += counts[field]
+        binary.update(counts["not_text_by_rule"])
+        missed.update(counts["not_read_by_reason"])
+        findings.extend({**hit, "target": scan["target"]} for hit in hits)
+        locations.extend(positions[:_MAX_POSITIONS - len(locations)])
+    totals.update(not_text_by_rule=dict(binary), not_read_by_reason=dict(missed), secret_like_positions=locations)
+    if fingerprints is None:
+        return {"status": "not_run", "reason": NOT_RUN_REASON}, "not_run", totals
+    passage = {"status": "run", "fingerprint_set_id": fingerprints["id"], "files_with_hits": findings, **totals}
+    return passage, ("fail" if findings or totals["files_not_read"] else "pass"), totals
 
 
 def _file_reader(path: Path):
-    def read() -> bytes | None:
-        try:
-            if not path.is_file() or path.stat().st_size > MAX_SCAN_BYTES:
-                return None  # a FIFO or a device is never opened (opening a FIFO waits for a writer)
-            return path.read_bytes()
-        except OSError:
-            return None
+    def read():
+        if path.is_symlink() or not path.is_file():
+            return None  # do not follow links or block on a device
+        if path.stat().st_size > MAX_SCAN_BYTES:
+            return _TOO_LARGE
+        with path.open("rb") as stream:
+            return stream.read(MAX_SCAN_BYTES + 1)
 
     return read
 
@@ -1048,7 +1175,7 @@ def scan_docker_context(root: Path, spec: str, boundary: BoundaryPolicy) -> tupl
     sources = dockerfile_sources(dockerfile) if dockerfile.exists() else []
     media = _MediaFindings()
     for rel in files:
-        media.member(as_repo(rel), None if is_secret_like_name(rel, boundary) else _head_of_file(context / rel))
+        media.member(as_repo(rel), None if _protected(rel, boundary) else _head_of_file(context / rel))
     scan = {
         "target": "docker-context",
         "dockerfile": dockerfile_text,
@@ -1073,7 +1200,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         infos = [info for info in bundle.infolist() if not info.is_dir()]
         names = [info.filename for info in infos]
         for info in infos:
-            if is_secret_like_name(info.filename, boundary) or is_key_file_name(info.filename):
+            if _protected(info.filename, boundary):
                 media.member(info.filename, None)  # never opened: the name checks still apply
                 content.member(info.filename, info.file_size, lambda: b"")
                 continue
@@ -1087,13 +1214,13 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
                     content.member(info.filename, info.file_size, lambda: b"")
     found = check_paths(names, Path("/zip-root"), boundary)
 
-    def reader(name: str):
-        def read() -> bytes | None:
+    def reader(info):
+        # A lookup by name would read the last duplicate twice.
+        def read():
+            if info.file_size > MAX_SCAN_BYTES:
+                return _TOO_LARGE
             with zipfile.ZipFile(path) as bundle:
-                info = bundle.getinfo(name)
-                if info.file_size > MAX_SCAN_BYTES:
-                    return None
-                return bundle.read(name)
+                return bundle.read(info)
 
         return read
 
@@ -1108,7 +1235,7 @@ def scan_release_zip(path: Path, boundary: BoundaryPolicy) -> tuple[dict, list]:
         **media.report(),
         **content.report(),
     }
-    return scan, [(name, reader(name)) for name in names]
+    return scan, [(info.filename, reader(info)) for info in infos]
 
 
 def _tar_mode(head: bytes) -> str:
@@ -1175,15 +1302,17 @@ def _image_layers(archive: _ImageArchive) -> list[str | None]:
             raise ValueError("an OCI-only image layout (index.json or oci-layout without manifest.json) is refused; "
                              "scan a `docker save` archive or a `docker export` filesystem tar")
         return [None]
+    if not member.isfile():
+        raise ValueError("image manifest must be a regular file")
     stream = archive.outer.extractfile(member)
     manifest = json.loads(stream.read()) if stream is not None else None
     if not (isinstance(manifest, list) and manifest and all(isinstance(entry, dict) and isinstance(entry.get("Layers"), list)
                                                             for entry in manifest)):
         raise ValueError("manifest.json is not a `docker save` manifest (a non-empty list of objects with a Layers list)")
-    layers = list(dict.fromkeys(layer for entry in manifest for layer in entry["Layers"]))
+    layers = [layer for entry in manifest for layer in entry["Layers"]]
     if not layers or not all(isinstance(layer, str) and layer for layer in layers):
         raise ValueError("manifest.json names no layer, or a layer that is not a path")
-    return layers
+    return list(dict.fromkeys(layers))
 
 
 def _image_path(name: str) -> str:
@@ -1218,6 +1347,8 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
     entries: list = []
     media = _MediaFindings()
     for layer in layers:
+        if layer is not None and (_protected(_image_path(layer), boundary) or not archive.member(layer).isfile()):
+            raise ValueError("image layer is protected or not a regular file")
         layer_tar = archive.layer(layer)
         for member in layer_tar:
             name = _image_path(member.name)
@@ -1230,19 +1361,22 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
                 continue
             if not member.isfile():
                 continue  # directories and devices carry no content of their own
-            if is_secret_like_name(name, boundary):
+            if _protected(name, boundary):
                 media.member(name, None)  # never opened: the name checks still apply
             else:
                 _image_media(media, layer_tar, member, name)
             files.append(name)
 
-            def read(layer=layer, member_name=member.name, size=member.size) -> bytes | None:
-                if size > MAX_SCAN_BYTES:
+            def read(layer=layer, member=member):
+                if member.size > MAX_SCAN_BYTES:
+                    return _TOO_LARGE
+                stream = archive.layer(layer).extractfile(member)
+                if stream is None:
                     return None
-                stream = archive.layer(layer).extractfile(member_name)
-                return stream.read() if stream is not None else None
+                with stream:
+                    return stream.read(MAX_SCAN_BYTES + 1)
 
-            entries.append((f"{path.name}:{name}", read))
+            entries.append((name, read))
         if layer is not None:
             _check_read_to_end(layer_tar, f"image layer {layer}")
     unique = sorted(set(files))
@@ -1252,7 +1386,9 @@ def scan_image_tar(path: Path, boundary: BoundaryPolicy, opened: list) -> tuple[
         "path": path.as_posix(),
         "format": "docker-save" if layers != [None] else "filesystem-tar",
         "layers": len([layer for layer in layers if layer is not None]),
-        "files": len(unique),
+        "files": len(entries),
+        "unique_files": len(unique),
+        "image_digest": "not bound",
         "private_plane_paths": found["private_plane_paths"],
         "licensed_volume_paths": found["licensed_volume_paths"],
         "secret_like_paths": found["secret_like_paths"],
@@ -1308,6 +1444,10 @@ def run(args: argparse.Namespace) -> dict:
 def _run(args: argparse.Namespace, opened: list) -> dict:
     boundary = policy()
     root = Path(args.root).resolve()
+    sources = [*(getattr(args, "image_tar", None) or ()), *(args.release_zip or ()), args.fingerprints]
+    sources.extend(spec.partition(":")[0] for spec in args.docker_context or ())
+    if any(_protected(str(path), boundary) for path in sources if path):
+        raise ValueError("protected scan input")
     scans: list[tuple[dict, list]] = []
     if args.repo:
         scans.append(scan_repository(root, boundary, args.working_tree))
@@ -1321,25 +1461,8 @@ def _run(args: argparse.Namespace, opened: list) -> dict:
         scan["private_plane_paths"] or scan["licensed_volume_paths"] or (scan["fails_on_secret_like"] and scan["secret_like_paths"])
         for scan, _ in scans
     )
-    if args.fingerprints:
-        fingerprints = load_fingerprints(Path(args.fingerprints))
-        files_with_hits, scanned, skipped = [], 0, 0
-        for scan, entries in scans:
-            hits, count, skip = passage_hits(entries, fingerprints, boundary)
-            files_with_hits += [{**hit, "target": scan["target"]} for hit in hits]
-            scanned += count
-            skipped += skip
-        passage = {
-            "status": "run",
-            "fingerprint_set_id": fingerprints["id"],
-            "files_scanned": scanned,
-            "files_with_hits": files_with_hits,
-            "skipped_secret_like_files": skipped,
-        }
-        passage_result = "fail" if files_with_hits else "pass"
-    else:
-        passage = {"status": "not_run", "reason": NOT_RUN_REASON}
-        passage_result = "not_run"
+    fingerprints = load_fingerprints(Path(args.fingerprints)) if args.fingerprints else None
+    passage, passage_result, counts = _passage_summary(scans, fingerprints, boundary)
     path_result = "fail" if path_fail else "pass"
     return {
         "report": REPORT_NAME,
@@ -1347,6 +1470,7 @@ def _run(args: argparse.Namespace, opened: list) -> dict:
         "policy": get_config_package(Settings()).raw["boundary"]["version"],
         "scans": [scan for scan, _ in scans],
         "passage_scan": passage,
+        "passage_counts": counts,
         "path_scan_result": path_result,
         "passage_scan_result": passage_result,
         "media_scan_result": media_scan_result([scan for scan, _ in scans]),
@@ -1380,6 +1504,29 @@ UNREADABLE_INPUT = tuple(error for error in (OSError, ValueError, KeyError, Runt
                          if error is not None)
 
 
+def _public_report(report, boundary):
+    """Keep raw paths for callers of run(), but never expose sensitive names through the CLI or a CI artifact."""
+    def redact(value):
+        if isinstance(value, dict):
+            return {key: redact(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [redact(item) for item in value]
+        if isinstance(value, str) and _protected(value, boundary):
+            return "[redacted]"
+        return value
+
+    return redact(report)
+
+
+def _input_error(exc: Exception) -> str:
+    # Archive and filesystem exceptions may include a member path or input bytes.
+    for reason in ("two image members have one normalised name", "an image member name leaves the archive root",
+                   "not read to its end", "OCI-only"):
+        if reason in str(exc):
+            return reason
+    return "unreadable input"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", action="store_true")
@@ -1397,16 +1544,22 @@ def main(argv: list[str] | None = None) -> int:
         args.repo = True
         args.docker_context = list(DEFAULT_CONTEXTS)
     try:
-        report = run(args)
-    except DockerIgnoreError as exc:
-        print(f"boundary scan refused: {exc}", file=sys.stderr)
+        report = _public_report(run(args), policy())
+    except DockerIgnoreError:
+        print("boundary scan refused: Docker ignore re-includes are not supported", file=sys.stderr)
         return 1
     except UNREADABLE_INPUT as exc:
-        print(f"boundary scan error: an input cannot be read ({type(exc).__name__}: {exc})", file=sys.stderr)
+        print(f"boundary scan error: an input cannot be read ({type(exc).__name__}: {_input_error(exc)})", file=sys.stderr)
         return 2
     text = json.dumps(report, indent=2)
     if args.report:
-        args.report.write_text(text + "\n", encoding="utf-8", newline="\n")
+        try:
+            if _protected(str(args.report), policy()):
+                raise ValueError("protected destination")
+            args.report.write_text(text + "\n", encoding="utf-8", newline="\n")
+        except (OSError, ValueError):
+            print("boundary scan error: report could not be written", file=sys.stderr)
+            return 2
     summary = {scan["target"] + (":" + scan.get("dockerfile", scan.get("path", "")) if scan["target"] != "repository" else ""):
                {"files": scan.get("files", scan.get("entries")), "private": len(scan["private_plane_paths"]),
                 "licensed": len(scan["licensed_volume_paths"]), "secret_like": len(scan["secret_like_paths"]),
@@ -1421,6 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"path_scan_result": report["path_scan_result"], "passage_scan_result": report["passage_scan_result"],
                       "media_scan_result": report["media_scan_result"], "content_scan_result": report["content_scan_result"],
                       "passage_scan": report["passage_scan"].get("reason", report["passage_scan"]["status"]),
+                      "passage_counts": report["passage_counts"],
                       "ac_2_7": report["ac_2_7"]["status"], "targets": summary}, indent=2))
     failed = (report["path_scan_result"] == "fail" or report["passage_scan_result"] == "fail"
               or report["media_scan_result"] == "fail" or report["content_scan_result"] == "fail")

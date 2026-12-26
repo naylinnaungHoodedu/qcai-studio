@@ -453,6 +453,20 @@
     "test_baseline_refresh.py": {
       "test_check_mode_reports_drift_and_writes_nothing": "af588444d58dc61c0fda69dd108a36c2391678942008e86fc749e3d9726522d5"
     },
+    "test_boundary_scan.py": {
+      "_assert_partition": null,
+      "_synthetic_scan": null,
+      "test_a_single_unread_member_prevents_pass_even_beside_a_clean_file": null,
+      "test_a_valid_word_document_is_scanned_and_a_renamed_one_is_never_exempt": null,
+      "test_duplicate_zip_and_repeated_layer_members_use_each_members_bytes": null,
+      "test_each_layer_and_each_target_has_a_stable_neutral_position": null,
+      "test_every_passage_input_is_counted_once_and_no_unread_input_can_pass": null,
+      "test_file_reader_bounds_apply_to_real_members_and_do_not_treat_links_as_text": null,
+      "test_only_reviewed_binary_signatures_are_exempt_and_other_names_cannot_hide_text": null,
+      "test_secret_locations_are_bounded_and_public_outputs_disclose_no_names": null,
+      "test_sensitive_outer_layer_is_refused_without_printing_or_opening_its_name": null,
+      "test_unreadable_target_never_echoes_its_path": null
+    },
     "test_check_sbom.py": {
       "test_npm_sbom_fails_on_a_wrong_version": "6ad4872ce5cdb852f7f75b297081c0f1f296bd861bb1f144fcbbfa989bb1f7e5"
     },

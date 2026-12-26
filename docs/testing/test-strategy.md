@@ -936,6 +936,18 @@ The D5 test checks the Section 15 quotation against the four CI-backed rows and 
 |---|---|---|
 | `apps/api/tests/test_api.py` | `test_log_redaction_masks_urls_headers_secrets_and_tracebacks` | A traceback carries no exception text any more (DI-153), so the secret in it is absent instead of masked: one mask fewer, and the test now also proves that the class stays and the text does not. |
 | `apps/api/tests/test_baseline_refresh.py` | `test_check_mode_reports_drift_and_writes_nothing` | The checkout check leaves out modules listed in `removed_on_main`, which `--check` refuses by design, so a traced removal of an inherited module passes (row 32). |
+| `apps/api/tests/test_boundary_scan.py` | `_assert_partition` | DI-429. Prove the four exclusive counts and their reason totals. |
+| `apps/api/tests/test_boundary_scan.py` | `_synthetic_scan` | DI-429. Create synthetic shingles only. |
+| `apps/api/tests/test_boundary_scan.py` | `test_a_single_unread_member_prevents_pass_even_beside_a_clean_file` | DI-429. A single unread entry prevents a clean verdict even beside a readable entry. |
+| `apps/api/tests/test_boundary_scan.py` | `test_a_valid_word_document_is_scanned_and_a_renamed_one_is_never_exempt` | DI-429. Scan a synthetic Word document and refuse a renamed archive. |
+| `apps/api/tests/test_boundary_scan.py` | `test_duplicate_zip_and_repeated_layer_members_use_each_members_bytes` | DI-429. Read each ZIP and layer member by identity, including repeated names. |
+| `apps/api/tests/test_boundary_scan.py` | `test_each_layer_and_each_target_has_a_stable_neutral_position` | DI-429. Keep the target number and listing position across layers and bundles. |
+| `apps/api/tests/test_boundary_scan.py` | `test_every_passage_input_is_counted_once_and_no_unread_input_can_pass` | DI-429. Count omitted inputs and refuse an incomplete requested scan. |
+| `apps/api/tests/test_boundary_scan.py` | `test_file_reader_bounds_apply_to_real_members_and_do_not_treat_links_as_text` | DI-429. Test size and link handling on file, ZIP and image readers. |
+| `apps/api/tests/test_boundary_scan.py` | `test_only_reviewed_binary_signatures_are_exempt_and_other_names_cannot_hide_text` | DI-429. Scan text under any name and require a fixed signature for a binary exemption. |
+| `apps/api/tests/test_boundary_scan.py` | `test_secret_locations_are_bounded_and_public_outputs_disclose_no_names` | DI-429. Keep neutral locations bounded at twenty and protect saved reports and console output. |
+| `apps/api/tests/test_boundary_scan.py` | `test_sensitive_outer_layer_is_refused_without_printing_or_opening_its_name` | DI-429. Reject a protected layer before reading it. |
+| `apps/api/tests/test_boundary_scan.py` | `test_unreadable_target_never_echoes_its_path` | DI-429. Suppress sensitive path names even on input errors. |
 | `apps/api/tests/test_check_sbom.py` | `test_npm_sbom_fails_on_a_wrong_version` | Read the locked version of the optional Next.js package from the lock file, so that a package update does not change the test (main track; SEC-01). |
 | `apps/api/tests/test_claude_tutor.py` | `GROUNDED` | Give the shared grounded settings an expiry far in the future, because many tests go through the service, which reads the real clock: from the default expiry (2026-12-25T00:00:00Z) on, they would all find the gate closed (main track; module of P2-12-D-18). |
 | `apps/api/tests/test_claude_tutor.py` | `test_each_closed_gate_makes_no_call` | Its two expired rows now name the default settings themselves, so they still prove that the default expiry closes the gate (main track; module of P2-12-D-18). |

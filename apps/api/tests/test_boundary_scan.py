@@ -236,3 +236,251 @@ def test_the_release_packager_removes_bundles_that_fail_the_boundary_scan(tmp_pa
         archive.writestr("README.md", "clean")
     packager._scan_bundles([good], tmp_path / "scan.json")
     assert good.exists()
+
+
+def _synthetic_scan(tmp_path):
+    import json
+
+    passage = " ".join(f"syntheticword{i}" for i in range(40)).encode()
+    salt = bytes(range(32))
+    path = tmp_path / "sample.json"
+    path.write_text(json.dumps({
+        "format": scanner.FINGERPRINT_FORMAT, "hash": "hmac-sha256-trunc32", "fingerprint_set_id": "synthetic",
+        "salt_hex": salt.hex(), "shingle_words": 12,
+        "fingerprints": sorted(scanner.fingerprint_shingles(passage.decode(), salt, 12)),
+    }), encoding="utf-8")
+    return str(path), passage
+
+
+def _assert_partition(counts, expected):
+    assert counts["files_listed"] == expected
+    assert sum(counts[key] for key in (
+        "files_scanned", "skipped_secret_like_files", "files_not_text", "files_not_read",
+    )) == expected
+    assert counts["files_not_text"] == sum(counts["not_text_by_rule"].values())
+    assert counts["files_not_read"] == sum(counts["not_read_by_reason"].values())
+
+
+def test_every_passage_input_is_counted_once_and_no_unread_input_can_pass(tmp_path, monkeypatch, capsys):
+    import json
+
+    fingerprints, _ = _synthetic_scan(tmp_path)
+
+    def unreadable():
+        raise OSError("synthetic-private-detail")
+
+    def forbidden():
+        pytest.fail("protected member opened")
+
+    entries = [
+        ("first.md", lambda: b"clean"), ("empty", lambda: b""), ("lib.so", lambda: b"\x7fELF\x02\x01\x01\x00"),
+        ("never-open.key", forbidden), ("private.env", forbidden), ("missing.txt", lambda: None),
+        ("error.py", unreadable), ("too-large.txt", lambda: b"x" * 129),
+        ("broken.docx", lambda: b"bad"), ("broken.md", lambda: b"\xff\xff"),
+        ("unknown.bin", lambda: b"\x00\xfe\x01\xff"),
+    ]
+    monkeypatch.setattr(scanner, "MAX_SCAN_BYTES", 128)
+    monkeypatch.setattr(scanner, "scan_repository", lambda *a: ({
+        "target": "repository", "files": len(entries), "private_plane_paths": [], "licensed_volume_paths": [],
+        "secret_like_paths": ["private.env"], "fails_on_secret_like": False,
+    }, entries))
+    output = tmp_path / "report.json"
+    assert scanner.main(["--repo", "--fingerprints", fingerprints, "--report", str(output)]) == 1
+    captured = capsys.readouterr()
+    saved = output.read_text(encoding="utf-8")
+    assert all(value not in captured.out + captured.err + saved for value in
+               ("never-open.key", "private.env", "synthetic-private-detail", "syntheticword"))
+    report = json.loads(saved)
+    counts = report["passage_scan"]
+    _assert_partition(counts, 11)
+    assert counts["files_scanned"] == 2 and counts["skipped_secret_like_files"] == 2
+    assert counts["not_text_by_rule"] == {"elf": 1}
+    assert counts["not_read_by_reason"] == {"unreadable": 2, "too_large": 1, "extraction_failed": 1, "undecodable": 2}
+    assert report["passage_scan_result"] == report["ac_2_7"]["status"] == "fail"
+
+
+@pytest.mark.parametrize("name,data,reason", [
+    ("ordinary.txt", b"\xff", "undecodable"), ("novel", b"\x00\x01\xff", "undecodable"),
+    ("broken.docx", b"broken", "extraction_failed"), ("report.gif", b"%PDF-1.4", "unsupported_document"),
+    ("report.png", scanner.OLE2_MAGIC, "unsupported_document"), ("report.bmp", b"PK\x03\x04", "archive"),
+    ("report.exe", b"SQLite format 3\x00", "database"), ("report.jpg", b"\x1f\x8b", "archive"),
+    ("paper.pdf", b"\x7fELF\x02\x01\x01\x00", "unsupported_document"),
+    ("nested.zip", b"\x89PNG\r\n\x1a\n", "archive"), ("database.sqlite", b"\x7fELF\x02\x01\x01\x00", "database"),
+])
+def test_a_single_unread_member_prevents_pass_even_beside_a_clean_file(tmp_path, name, data, reason):
+    fingerprints, _ = _synthetic_scan(tmp_path)
+    image = tmp_path / "sample.tar"
+    image.write_bytes(_tar_bytes({name: data, "other.md": b"clean"}))
+    report = scanner.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    assert report["passage_scan_result"] == "fail"
+    counts = report["passage_scan"]
+    _assert_partition(counts, 2)
+    assert counts["files_scanned"] == counts["files_not_read"] == 1
+    assert counts["not_read_by_reason"] == {reason: 1}
+
+
+def test_only_reviewed_binary_signatures_are_exempt_and_other_names_cannot_hide_text(tmp_path):
+    import importlib.util
+
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    image = tmp_path / "things.tar"
+    members = {
+        "bin/tool": b"\x7fELF\x02\x01\x01\x00", "data": b"\x89PNG\r\n\x1a\n",
+        "cache": importlib.util.MAGIC_NUMBER + bytes(12), "font": b"wOF2" + bytes(24),
+        "America/Test": b"TZif2" + bytes(39), "pkg/METADATA": b"some text",
+    }
+    image.write_bytes(_tar_bytes(members))
+    clean = scanner.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    _assert_partition(clean["passage_scan"], 6)
+    assert clean["passage_scan_result"] == "pass"
+    assert clean["passage_scan"]["not_text_by_rule"] == {"elf": 1, "png": 1, "python_bytecode": 1, "woff2": 1, "tzif": 1}
+    masks = {"README": passage, "foo.so": passage, "text.png": passage, "thing.new": passage,
+             "font.woff": passage, "utf16": passage.decode().encode("utf-16")}
+    image.write_bytes(_tar_bytes(masks))
+    planted = scanner.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    assert planted["passage_scan_result"] == "fail"
+    assert planted["passage_scan"]["files_scanned"] == len(masks)
+    assert [hit["path"] for hit in planted["passage_scan"]["files_with_hits"]] == ["things.tar:" + n for n in masks]
+
+
+def test_duplicate_zip_and_repeated_layer_members_use_each_members_bytes(tmp_path):
+    import io
+    import json
+    import tarfile
+
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    bundle = tmp_path / "two.zip"
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("same.txt", passage)
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr("same.txt", "clean")
+    layer = io.BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as archive:
+        for data in (passage, b"clean"):
+            member = tarfile.TarInfo("same.txt")
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    image = tmp_path / "two.tar"
+    image.write_bytes(_tar_bytes({"manifest.json": json.dumps([{"Layers": ["one", "two"]}]).encode(),
+                                  "one": layer.getvalue(), "two": _tar_bytes({"same.txt": b"also clean"})}))
+    report = scanner.run(_args(image_tar=[str(image)], release_zip=[str(bundle)], fingerprints=fingerprints))
+    assert report["passage_scan_result"] == "fail"
+    assert [hit["path"] for hit in report["passage_scan"]["files_with_hits"]] == ["two.tar:same.txt", "same.txt"]
+    _assert_partition(report["passage_scan"], 5)
+    for scan, total in zip(report["scans"], (3, 2), strict=True):
+        _assert_partition(scan["passage_counts"], total)
+        assert scan.get("files", scan.get("entries")) == total
+
+
+def test_secret_locations_are_bounded_and_public_outputs_disclose_no_names(tmp_path, capsys):
+    import json
+
+    fingerprints, _ = _synthetic_scan(tmp_path)
+    image = tmp_path / "safe.tar"
+    names = [f"hidden-{i}.env" for i in range(25)]
+    image.write_bytes(_tar_bytes({"first.txt": b"clean", **dict.fromkeys(names, b"private-marker")}))
+    for enabled in (False, True):
+        output = tmp_path / "report.json"
+        extra = ["--fingerprints", fingerprints] if enabled else []
+        assert scanner.main(["--image-tar", str(image), "--report", str(output), *extra]) == 1
+        captured = capsys.readouterr()
+        saved = output.read_text(encoding="utf-8")
+        assert "hidden-" not in captured.out + captured.err + saved and "private-marker" not in captured.out + saved
+        for report in (json.loads(saved), json.loads(captured.out)):
+            counts = report["passage_counts"]
+            _assert_partition(counts, 26)
+            assert counts["skipped_secret_like_files"] == 25
+            assert counts["secret_like_positions"] == [{"target": 1, "position": i} for i in range(2, 22)]
+            assert counts["files_scanned"] == int(enabled)
+        if not enabled:
+            assert json.loads(saved)["passage_scan"] == {"status": "not_run", "reason": scanner.NOT_RUN_REASON}
+
+
+def test_unreadable_target_never_echoes_its_path(tmp_path, capsys):
+    assert scanner.main(["--image-tar", str(tmp_path / "private-marker.env")]) == 2
+    captured = capsys.readouterr()
+    assert "private-marker" not in captured.err + captured.out
+
+
+def test_file_reader_bounds_apply_to_real_members_and_do_not_treat_links_as_text(tmp_path, monkeypatch):
+    fingerprints, _ = _synthetic_scan(tmp_path)
+    context = tmp_path / "context"
+    context.mkdir()
+    (context / "oversize.txt").write_bytes(b"b" * 33)
+    (context / "exact.txt").write_bytes(b"a" * 32)
+    (context / "link.txt").write_bytes(b"text")
+    real_is_link = Path.is_symlink
+    monkeypatch.setattr(Path, "is_symlink", lambda path: path.name == "link.txt" or real_is_link(path))
+    bundle = tmp_path / "sample.zip"
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("large.py", b"x" * 33)
+    image = tmp_path / "sample.tar"
+    image.write_bytes(_tar_bytes({"big": b"y" * 33}))
+    monkeypatch.setattr(scanner, "MAX_SCAN_BYTES", 32)
+    report = scanner.run(_args(root=str(tmp_path), docker_context=["context/Dockerfile:context"],
+                               image_tar=[str(image)], release_zip=[str(bundle)], fingerprints=fingerprints))
+    _assert_partition(report["passage_counts"], 5)
+    assert report["passage_counts"]["not_read_by_reason"] == {"unreadable": 1, "too_large": 3}
+    assert report["passage_counts"]["files_scanned"] == 1
+    assert report["passage_scan_result"] == "fail"
+
+
+def test_a_valid_word_document_is_scanned_and_a_renamed_one_is_never_exempt(tmp_path):
+    import io
+    from docx import Document
+
+    fingerprints, passage = _synthetic_scan(tmp_path)
+    doc = Document()
+    doc.add_paragraph("A short preface")
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = passage.decode()
+    buf = io.BytesIO()
+    doc.save(buf)
+    image = tmp_path / "archive.tar"
+    image.write_bytes(_tar_bytes({"one.docx": buf.getvalue(), "two.jpg": buf.getvalue()}))
+    report = scanner.run(_args(image_tar=[str(image)], fingerprints=fingerprints))
+    _assert_partition(report["passage_scan"], 2)
+    assert report["passage_scan"]["files_with_hits"][0]["path"] == "archive.tar:one.docx"
+    assert report["passage_scan"]["not_read_by_reason"] == {"archive": 1}
+
+
+def test_sensitive_outer_layer_is_refused_without_printing_or_opening_its_name(tmp_path, monkeypatch, capsys):
+    import json
+    import tarfile
+
+    hidden = "private-marker.env"
+    image = tmp_path / "image.tar"
+    image.write_bytes(_tar_bytes({"manifest.json": json.dumps([{"Layers": [hidden]}]).encode(),
+                                  hidden: _tar_bytes({"inside.txt": b"not read"})}))
+    real = tarfile.TarFile.extractfile
+
+    def watched(archive, member):
+        assert getattr(member, "name", member) != hidden
+        return real(archive, member)
+
+    monkeypatch.setattr(tarfile.TarFile, "extractfile", watched)
+    assert scanner.main(["--image-tar", str(image)]) == 2
+    assert hidden not in capsys.readouterr().err
+
+
+def test_each_layer_and_each_target_has_a_stable_neutral_position(tmp_path, capsys):
+    import json
+
+    fingerprints, _ = _synthetic_scan(tmp_path)
+    image = _docker_save(tmp_path / "image.tar", [{"clean": b"one", "hidden-a.env": b"skip"},
+                                                  {"clean": b"two", "hidden-b.env": b"skip"}])
+    bundle = tmp_path / "files.zip"
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("hidden-c.env", b"skip")
+        archive.writestr("last.txt", b"three")
+    out = tmp_path / "out.json"
+    assert scanner.main(["--image-tar", str(image), "--release-zip", str(bundle),
+                         "--fingerprints", fingerprints, "--report", str(out)]) == 1
+    saved = out.read_text(encoding="utf-8")
+    captured = capsys.readouterr()
+    assert "hidden-" not in saved + captured.out + captured.err
+    counts = json.loads(saved)["passage_counts"]
+    _assert_partition(counts, 6)
+    assert counts["secret_like_positions"] == [
+        {"target": 1, "position": 2}, {"target": 1, "position": 4}, {"target": 2, "position": 1},
+    ]
+    assert counts["files_scanned"] == counts["skipped_secret_like_files"] == 3

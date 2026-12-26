@@ -2862,7 +2862,19 @@
       "test_require_flags_turn_a_missing_half_into_a_failure": "b8e87bfd8a305fba34c5e732196b521ab1fd119d514a62758154fe954bb91e01",
       "_packager": "66947a962bdd1c73497e635389f0683d2c7c5fed28566d68c2a43d5d86065a52",
       "test_the_release_packager_never_packages_secret_like_private_or_licensed_paths": "a58945a0f51590c68c0b04c441d22a3b22509996947086ffbc95423c3bab7eca",
-      "test_the_release_packager_removes_bundles_that_fail_the_boundary_scan": "ab4487792074121f29556a0e84d2456e66d853e72a2371f27eff8c594be0ce03"
+      "test_the_release_packager_removes_bundles_that_fail_the_boundary_scan": "ab4487792074121f29556a0e84d2456e66d853e72a2371f27eff8c594be0ce03",
+      "_synthetic_scan": "9b7e663c436965619ffc8237e71047a152afe421a0cc65cf5740b795f85ce0c3",
+      "_assert_partition": "3e84614f8d80620956267b0800da79374c7429e326cc33461895ba78ec14938d",
+      "test_every_passage_input_is_counted_once_and_no_unread_input_can_pass": "2958c3739ef2ecaf49a9584f49f458b5e536b1ef0c654858a19dfd7ab7ff7908",
+      "test_a_single_unread_member_prevents_pass_even_beside_a_clean_file": "0ffda01a5fce747f071222328392625df8abce864b599902d36ba6e7afa2fef4",
+      "test_only_reviewed_binary_signatures_are_exempt_and_other_names_cannot_hide_text": "697814b358dc6863e0b459ff528d4e216f208041478c0d7d7d2b9bc7ae7f0704",
+      "test_duplicate_zip_and_repeated_layer_members_use_each_members_bytes": "b989d405c77527370b2f5f1690b2fdbae12d6f52742e086fe91914d34789feba",
+      "test_secret_locations_are_bounded_and_public_outputs_disclose_no_names": "1af87a4beacae64a8814a498afcc2e82228d642eedcfcdba9d43f910ceab0c77",
+      "test_unreadable_target_never_echoes_its_path": "ef8fe79255f991eca29c7a1555926757f93ae287ebe4a923e1a9dc0b088c12a6",
+      "test_file_reader_bounds_apply_to_real_members_and_do_not_treat_links_as_text": "270968dd1380287075c3ece375d4cb4a0cc0f650eda893ddf9c56522942fe7f1",
+      "test_a_valid_word_document_is_scanned_and_a_renamed_one_is_never_exempt": "4ed8cfd912203cf0cf6027e6e363ceb7adfa0daa7d55df5b892bdff108425e94",
+      "test_sensitive_outer_layer_is_refused_without_printing_or_opening_its_name": "50243a68883572594c8f33e253b4ba433b5a00530c38b1422fbc3fba3d1dc58d",
+      "test_each_layer_and_each_target_has_a_stable_neutral_position": "4b49342697371244ad999bac8a04853730b03e600ae03bbf8942e9215201c599"
     },
     "test_config_package.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -9285,7 +9297,8 @@
       "test_the_graph_inspects_both_imports_and_strings_in_indirect_tools": "e10076526ab200b191828edbc1ec9638b88e70c7d8c94a047d901615f6bd5c90",
       "test_process_and_sqlite_audit_events_and_all_harness_scripts": "3d3b3117c75ebd15cba119f3deb39b4707e120a47be678e72f9fd5c91bf2f68a",
       "_wildcard": "a52678c5dfe281533b83440dea4372af21f5f454d398e932c48971eda4e86cda",
-      "test_audit_hook_rejects_extended_paths_without_contacting_a_share": "2996b4c0b86e34ec614a01f22de353598b5bbaa2d50af42e809bc004edcafda4"
+      "test_audit_hook_rejects_extended_paths_without_contacting_a_share": "2996b4c0b86e34ec614a01f22de353598b5bbaa2d50af42e809bc004edcafda4",
+      "test_a_boundary_scan_cannot_attest_an_image_digest_or_clear_missing_text": "86070331f21b047263c955e30b88a25453e57f1591f5d0a752ba4ec47d6c43d4"
     },
     "test_phase12_shadow_sweep.py": {
       "FLAGS": "34b1a516e001e9e3a767f6f30d58cf959f9ad03191a9fcf7c36f3beaea685aa7",
