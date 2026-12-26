@@ -9602,7 +9602,7 @@
       "test_only_an_unambiguous_delivered_turn_supplies_sources": "80a0ac708642f351c53e3def904159278c66c123cbd2598d701792b87caf7111",
       "test_earlier_same_clock_turn_and_withdrawn_reply": "d80b70ed353e71e5db93d3b0d8065902f3990629dc5605f887078db62974d8ad",
       "test_foreign_read_matches_missing_thread": "14e04754f10a203e53aeeac9378bf9e53ecbc1c83508d46c61bff05200cccdac",
-      "test_thread_queries_are_bounded_at_the_message_limit": "fae7ec5922879049d9e515c315fa27d1721b177695f1235300ba629846662f06",
+      "test_thread_queries_are_bounded_at_the_message_limit": "046e6e373859632b54136f13fd4f4d1a129023431870ba7189a1c30da13b6963",
       "test_paid_replay_and_reopen_keep_the_live_order": "0cb798677f9b02bf56af1af7c939479bdbcc109a672d7d5cda4ce1d363142487",
       "test_approved_quotations_survive_and_abstentions_have_no_sources": "e807e64ac532f966967c7e5763b283a10d2476e4452c57895d6c9e041ee97e86",
       "test_output_models_forbid_mixed_states": "3631499c69f0da4e329cb433aa7980c50abf1284ae45991d029ba8e607a60e58",
@@ -9621,7 +9621,10 @@
       "_history_rows": "89253c06b0fc40269d7eb39ddadfb09c4bbc4322a0bc13a66a323ae33b1a11b5",
       "test_history_pages_follow_the_original_order_including_timestamp_ties_and_large_offsets": "94139463ee09ad2f247ef09617fb12211c3c01992bd6c132cca12f55d974ea2b",
       "test_history_batches_positive_and_negative_resolutions_across_a_whole_page": "d954c604ae4e79fd22de9a55a0a07f54fa0654507cc234455c779f8d773d7a12",
-      "test_each_identity_conflict_is_found_from_its_own_row_alone": "e26d7d74d0e87704336f576e9502d819143f3ba91c26804952f7530d41583f16"
+      "test_each_identity_conflict_is_found_from_its_own_row_alone": "e26d7d74d0e87704336f576e9502d819143f3ba91c26804952f7530d41583f16",
+      "test_thread_keeps_the_latest_pairs_and_the_last_answers_conflict_and_sources": "cfdc5ce6afd67c666affcc68e56a4a31550494353ebe2a884b5eab4f6480eb7a",
+      "test_thread_cutoff_keeps_the_larger_message_id_but_never_links_a_tied_turn": "c6a3eb6c8d614503a07b066a8031c9827d09a13ded66af5223d91f46eddf6605",
+      "test_thread_tail_preserves_the_withdrawal_cutoff": "63b8b2bce2379fc548a38395d116e7d11341d7fb0d05745c097608cb352e96b6"
     }
   },
   "removed_on_main": [],

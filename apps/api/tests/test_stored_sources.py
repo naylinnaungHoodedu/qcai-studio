@@ -171,6 +171,80 @@ def test_foreign_read_matches_missing_thread():
     assert client.get("/qa/history", headers=stranger).json() == []
 
 
+def test_thread_keeps_the_latest_pairs_and_the_last_answers_conflict_and_sources(monkeypatch):
+    from sqlalchemy import select
+    from app.services import tutor_orchestrator
+    from test_v1_legacy_guard import _conflicting
+
+    contained, package = _conflicting()
+    monkeypatch.setattr(tutor_orchestrator, "get_config_package", lambda _: package)
+    for size in (1, 50, 60, 120):
+        url, headers = _save([], repeats=size)
+        thread = url.rsplit("/", 1)[-1]
+        with SessionLocal.begin() as db:
+            rows = db.scalars(select(TutorMessage).where(TutorMessage.thread_id == thread)
+                              .order_by(TutorMessage.created_at)).all()
+            for i, row in enumerate(rows):
+                row.content = f"{row.role} {i // 2}"
+            last = db.scalar(select(TutorTurn).where(TutorTurn.thread_id == thread)
+                             .order_by(TutorTurn.created_at.desc()).limit(1))
+            last.citations = [c.model_dump() for c in contained.citations]
+
+        response = client.get(url, headers=headers)
+        assert response.status_code == 200
+        messages = response.json()["messages"]
+        assert [m["content"] for m in messages] == [
+            f"{role} {i}" for i in range(max(0, size - 50), size) for role in ("user", "assistant")
+        ]
+        assert [s["state"] for s in messages[-1]["sources"]] == ["shown", "shown"]
+        assert [label["passages"] for label in messages[-1]["conflicts"]] == [[1, 2]]
+        assert all(not m.get("sources") and not m.get("conflicts") for m in messages[:-1])
+
+
+@pytest.mark.parametrize("gap", [MESSAGE_TICK, timedelta(0)])
+def test_thread_cutoff_keeps_the_larger_message_id_but_never_links_a_tied_turn(gap):
+    # A sparse history puts two tied turns at ranks 100 and 101. The message IDs break
+    # the display tie, but neither turn may supply that message's sources or AI label.
+    headers = _headers()
+    thread = f"thread-{uuid4()}"
+    prefix = uuid4().hex
+    native = _citation()
+    with SessionLocal.begin() as db:
+        db.add(TutorThread(id=thread, user_id=headers["x-demo-user"], title="Ties"))
+        db.flush()
+        for i in range(101):
+            stamp = NOW + timedelta(seconds=max(i, 1))
+            db.add(TutorMessage(id=f"{prefix}-m{i:03}", thread_id=thread, role="assistant",
+                                content=f"reply {i}", created_at=stamp + gap))
+            db.add(TutorTurn(id=f"{prefix}-t{i:03}", thread_id=thread, user_id=headers["x-demo-user"],
+                             resolved_query="Question", retrieval_mode="test", provider="anthropic", model="test",
+                             decision="answer", decision_reason="test", citations=[native], corpus_version="test",
+                             policy_version="test", created_at=stamp))
+    response = client.get(f"/assistant/threads/{thread}", headers=headers)
+    assert response.status_code == 200
+    messages = response.json()["messages"]
+    assert [m["content"] for m in messages] == [f"reply {i}" for i in range(1, 101)]
+    assert not messages[0].get("generated_by") and not messages[0].get("sources")
+    assert all(m["generated_by"] == "anthropic" and m["sources"][0]["state"] == "shown" for m in messages[1:])
+
+    # Move rank 100 off the tie. Rank 101 is now a unique match outside the allowed window.
+    with SessionLocal.begin() as db:
+        db.get(TutorTurn, f"{prefix}-t001").created_at = NOW + timedelta(milliseconds=1500)
+    first = client.get(f"/assistant/threads/{thread}", headers=headers).json()["messages"][0]
+    assert first["content"] == "reply 1" and not first.get("sources") and not first.get("generated_by")
+
+
+def test_thread_tail_preserves_the_withdrawal_cutoff():
+    url, headers = _save([_citation()], repeats=60, stamp=CONTAINMENT_STARTED_AT - timedelta(seconds=11))
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200
+    messages = response.json()["messages"]
+    assert len(messages) == 100 and messages[0]["content"] == "user"
+    assert [i for i, row in enumerate(messages) if row.get("withdrawn")] == [1]
+    assert messages[1]["content"] != "assistant" and not messages[1].get("sources")
+    assert messages[-1]["content"] == "assistant" and messages[-1]["sources"][0]["state"] == "shown"
+
+
 def test_thread_queries_are_bounded_at_the_message_limit():
     native = _citation()
 
@@ -191,7 +265,9 @@ def test_thread_queries_are_bounded_at_the_message_limit():
             event.remove(engine, "before_cursor_execute", observe)
         assert response.status_code == 200
         messages = response.json()["messages"]
-        assert len(messages) == n * 2
+        assert len(messages) == min(n * 2, THREAD_MESSAGES)
+        latest = TutorMessageRead.model_validate(messages[-1]).created_at
+        assert latest.replace(tzinfo=None) == NOW.replace(tzinfo=None) + timedelta(seconds=n - 1) + MESSAGE_TICK
         for reply in messages[1::2]:
             assert [s["state"] for s in reply["sources"]] == ["shown", *(["unresolved"] * (len(values) - 1))]
         return len(reads)
@@ -199,7 +275,7 @@ def test_thread_queries_are_bounded_at_the_message_limit():
     # Two authentication reads, thread, messages, matching turns and one batch of span registrations.
     short = count(1)
     full = count(THREAD_MESSAGES // 2)
-    assert short == full == 6
+    assert short == full == count(120) == 6
 
 
 @pytest.mark.parametrize("route", ["/assistant/chat", "/tutor/turns"])

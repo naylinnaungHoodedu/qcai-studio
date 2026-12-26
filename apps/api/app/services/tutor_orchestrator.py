@@ -67,8 +67,8 @@ from app.services.v1_checks.legacy_guard import guard_claude, guard_contained
 TUTOR_LOGGER = logging.getLogger("qcai.tutor")
 # The reply follows the learner's message by this much, and each turn follows the thread's latest message by it.
 MESSAGE_TICK = timedelta(microseconds=1)
-# A thread read returns its first THREAD_MESSAGES messages; their replies belong to at most half as many turns, so
-# reading the first THREAD_TURNS turns finds each reply's turn.
+# Display the newest messages in chronological order. Read the newest turns plus one
+# lookahead to detect an ambiguous timestamp across the turn cutoff.
 THREAD_MESSAGES = 100
 THREAD_TURNS = 100
 
@@ -158,16 +158,19 @@ def _reply_turns(db: Session, thread_id: str, messages: list[TutorMessage]) -> d
         select(TutorTurn.created_at, TutorTurn.decision, TutorTurn.citations, TutorTurn.provider)
         .join(TutorThread, TutorThread.id == TutorTurn.thread_id)
         .where(TutorTurn.thread_id == thread_id, TutorTurn.user_id == TutorThread.user_id)
-        .order_by(TutorTurn.created_at.asc(), TutorTurn.id.asc())
-        .limit(THREAD_TURNS)
+        .order_by(TutorTurn.created_at.desc(), TutorTurn.id.desc())
+        .limit(THREAD_TURNS + 1)
     ).all()
     by_time: dict[datetime, _SavedAnswer | None] = {}
-    for created_at, decision, citations, provider in turns:
+    for created_at, decision, citations, provider in turns[:THREAD_TURNS]:
         stamp = _as_utc(created_at)
         if stamp in by_time or decision != "answer":
             by_time[stamp] = None
         else:
             by_time[stamp] = _SavedAnswer(citations if isinstance(citations, list) else [], provider)
+    # The extra row can invalidate the boundary link but can never supply one.
+    if len(turns) > THREAD_TURNS and turns[-1].created_at == turns[-2].created_at:
+        by_time[_as_utc(turns[-1].created_at)] = None
     found = {}
     for reply in replies:
         stamp = _as_utc(reply.created_at)
@@ -212,9 +215,10 @@ class TutorOrchestrator:
         messages = list(db.scalars(
             select(TutorMessage)
             .where(TutorMessage.thread_id == thread.id)
-            .order_by(TutorMessage.created_at.asc(), TutorMessage.id.asc())
+            .order_by(TutorMessage.created_at.desc(), TutorMessage.id.desc())
             .limit(THREAD_MESSAGES)
         ).all())
+        messages.reverse()
         # AC-4-6 where a reply is shown again: its V1.7 labels, whatever EVIDENCE_PANEL_ENABLED says (spec 4.15).
         turns = _reply_turns(db, thread.id, messages)
         conflicts = _reply_conflicts(db, thread.id, messages, get_config_package(self.settings), turns=turns)
