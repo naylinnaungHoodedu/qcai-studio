@@ -314,6 +314,7 @@ def test_runbook_pins_both_worker_parsers_and_the_job_and_trigger_lifecycle(monk
                 result[key] = value
         return result
 
+    cloud = [row for row in commands if row[0] == "gcloud"]
     actions = []
     for name, suffix, schedule, timeout, expected, prefix in (
         ("qcai-ledger-digest", "daily", "5 2 * * *", "900s", ledger, "LEDGER"),
@@ -339,6 +340,7 @@ def test_runbook_pins_both_worker_parsers_and_the_job_and_trigger_lifecycle(monk
                                               "--uri": f"https://run.googleapis.com/v2/projects/$PROJECT/locations/us-central1/jobs/{name}:run"}),
             ("scheduler", "pause", trigger, {}),
             ("run", "update", name, {"--image": f"$PREVIOUS_{prefix}_IMAGE"}),
+            ("run", "execute", name, {"--wait": None}),
             ("scheduler", "resume", trigger, {}),
             ("scheduler", "delete", trigger, {}),
             ("run", "delete", name, {}),
@@ -347,10 +349,19 @@ def test_runbook_pins_both_worker_parsers_and_the_job_and_trigger_lifecycle(monk
             if group == "scheduler" and verb == "create":
                 command.append("http")
             command.append(target)
-            row, = [line for line in commands if line[:len(command)] == command]
+            row = cloud[len(actions)]
+            assert row[:len(command)] == command
             assert flags(row[len(command):]) == (location if group == "scheduler" else run) | extra
             actions.append(row)
-    assert actions == [row for row in commands if row[0] == "gcloud"]
+        # A single paste must never run the resume before someone inspects the verification.
+        line = f"gcloud run jobs update {name} "
+        block = book.split(line, 1)[1].split("\n```", 1)
+        assert f"gcloud run jobs execute {name} " in block[0]
+        assert "scheduler jobs resume" not in block[0]
+        before_resume = block[1].split(f"gcloud scheduler jobs resume {trigger}", 1)[0]
+        assert "Resume only after" in before_resume
+        assert ("status=ok" if expected == ledger else "v3.status") in before_resume
+    assert actions == cloud
 
 
 def test_absence_is_a_manual_check_and_the_deferred_items_remain_open():
@@ -412,15 +423,16 @@ def test_a_late_status_cannot_supply_an_age(job, monkeypatch, caplog, capsys):
     _read(lines, monkeypatch, capsys, age=None, coverage="0/1", decision="hold")
 
 
-def test_an_intervening_scan_cannot_be_counted_as_one_continuous_cycle(job, monkeypatch, caplog, capsys):
-    append_all(job, synthetic_deliveries(3), now=WHEN)
+@pytest.mark.parametrize("after", [1, 2])
+def test_an_intervening_scan_cannot_be_counted_as_one_continuous_cycle(job, monkeypatch, caplog, capsys, after):
+    append_all(job, synthetic_deliveries(4), now=WHEN)
     monkeypatch.setattr(worker, "CYCLE_PAGE_SIZE", 1)
     original = scan.run_scan
     calls = []
 
     def split(**kwargs):
         page = original(**kwargs)
-        if not calls:
+        if len(calls) + 1 == after:
             # A second scanner has its own execution and logging stream.
             original(**kwargs)
         calls.append(page)
@@ -430,7 +442,7 @@ def test_an_intervening_scan_cannot_be_counted_as_one_continuous_cycle(job, monk
     code, lines = _run(caplog)
     assert code == 1 and lines[0]["message"] == "v3_cycle_cursor_gap"
     assert lines[0]["done"] is False and "drawn_x6" not in lines[0]
-    assert [r.to_seq for r in _rows(job)] == [1, 2, 3, 3]
+    assert [r.to_seq for r in _rows(job)] == [1, 2, 3, 4, 4]
     _read(lines, monkeypatch, capsys, age="0/1", coverage=None, decision="hold")
 
 
@@ -494,3 +506,103 @@ def test_the_database_work_observes_one_deadline_with_transaction_local_limits(j
         clock[0] = 20.0
         with pytest.raises(worker._TimeLimit):
             db.scalar(text("SELECT 1"))
+
+
+def test_status_keeps_the_savepoint_recovery(job, monkeypatch, caplog):
+    from sqlalchemy import text
+
+    from app.services import ehmf
+
+    monkeypatch.setattr(ehmf, "mode", lambda *args, **kwargs: "shadow")
+    with job() as db:
+        # The fixture owns a disposable database. Make the optional relation unavailable.
+        db.execute(text("ALTER TABLE ehmf_stops RENAME TO fixture_unavailable_stops"))
+        db.commit()
+    code, lines = _run(caplog)
+    assert code == 0 and lines[-1]["ehmf"]["stop"]["reason"] == "unreadable"
+    assert lines[-1]["queue"]["open"] == 0
+
+
+@pytest.mark.parametrize("signal", [KeyboardInterrupt, SystemExit])
+def test_an_interrupted_cycle_records_a_gap_and_keeps_the_exception(job, monkeypatch, caplog, capsys, signal):
+    append_all(job, synthetic_deliveries(3), now=WHEN)
+    monkeypatch.setattr(worker, "CYCLE_PAGE_SIZE", 2)
+    original, lines = scan.run_scan, []
+    error = signal(MARKER)
+    calls = 0
+
+    def interrupt(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise error
+        return original(**kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scan, "run_scan", interrupt)
+        with caplog.at_level(logging.INFO), pytest.raises(signal) as caught:
+            worker.main(["cycle"])
+    assert caught.value is error
+    for record in caplog.records:
+        if getattr(record, FIELDS, {}).get("event") == "v3.scan":
+            row = copy(record)
+            row.created = WHEN.timestamp()
+            lines.append(json.loads(JsonLineFormatter().format(row)))
+    assert len(lines) == 1 and lines[0]["message"] == "v3_cycle_interrupted"
+    assert lines[0]["done"] is False
+    assert not ({"records", "deliveries", "drawn_x6", "drawn_x5", "items_updated", "items_created",
+                 "from_seq", "to_seq", "unparsed", "model_changes"} & lines[0].keys())
+    assert MARKER not in caplog.text and [row.to_seq for row in _rows(job)] == [2]
+    code, good = _run(caplog)
+    assert code == 0 and good[0]["from_seq"] == 2
+    _read(lines + good, monkeypatch, capsys, age="0/1", coverage=None, decision="hold")
+
+
+def test_the_statement_limit_does_not_outlive_its_transaction(job, monkeypatch):
+    from sqlalchemy import text
+
+    probe = text("SELECT pg_backend_pid(), current_setting('statement_timeout')")
+    with job() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("PostgreSQL only")
+        pid, before = db.execute(probe).one()
+    monkeypatch.setattr(worker, "monotonic", lambda: 0.0)
+    seconds = 21 if before == "20s" else 20
+    with worker._session_before(seconds) as db:
+        assert db.execute(probe).one() == (pid, f"{seconds}s")
+        db.commit()
+    with job() as db:
+        assert db.execute(probe).one() == (pid, before)
+
+
+def test_the_old_scan_line_keeps_its_exact_fields(job, monkeypatch, caplog):
+    append_all(job, synthetic_deliveries(1), now=WHEN)
+    original = scan.run_scan
+    monkeypatch.setattr(scan, "run_scan", lambda **kwargs: original(session_factory=job, **kwargs))
+    code, _ = _run(caplog, "scan")
+    assert code == 0
+    record, = [r for r in caplog.records if getattr(r, FIELDS, {}).get("event") == "v3.scan"]
+    assert (record.name, record.levelname, record.getMessage()) == ("qcai.v3", "INFO", "V3 scan")
+    assert list(getattr(record, FIELDS)) == [
+        "event", "from_seq", "to_seq", "records", "deliveries", "drawn_x6", "drawn_x5", "items_created",
+        "items_updated", "model_changes", "unparsed", "done",
+    ]
+
+
+def test_job_guidance_distinguishes_incidents_from_startup_and_recovery():
+    ops = ROOT / "infra/cloudrun"
+    book = (ops / "scheduled-jobs.md").read_text(encoding="utf-8")
+    pre, jobs = book.split("## Daily ledger digest", 1)
+    ledger, cycle = jobs.split("## V3 scan and status cycle", 1)
+    for term in ("one command at a time", "run.jobs.setIamPolicy", "before creating the schedule",
+                 "drain active executions", "erasure gate", "repoint each existing job"):
+        assert term in pre
+    for term in ("provenance_incomplete", "image and package inventory first", "provenance_mismatch",
+                 "broken", "no result line", "Invalid arguments"):
+        assert term in ledger
+    for term in ("MODEL_GATEWAY", "TWO_PASS_TUTOR", "V1_PIPELINE", "EHMF", "shadow", "reports `ehmf` null",
+                 "start-up", "Do not retry", "v3_cycle_interrupted", "Hold the canary for that window"):
+        assert term in cycle
+    recovery = (ops / "disaster-recovery.md").read_text(encoding="utf-8")
+    first = recovery.split("1. **Pause the retention job first.**", 1)[1].split("\n2. ", 1)[0]
+    assert "scheduled-jobs.md" in first and "step 7" in first

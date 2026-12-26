@@ -65,6 +65,10 @@ def _session_before(deadline: float):
         postgres = connection.dialect.name == "postgresql"
 
         def check_time(conn, cursor, statement, parameters, context, executemany):
+            # After a failed statement PostgreSQL rejects SET LOCAL until the savepoint is restored.
+            # The next statement and the final deadline check still enforce the original budget.
+            if postgres and statement.startswith("ROLLBACK TO SAVEPOINT "):
+                return
             remaining = _remaining_ms(deadline)
             if postgres:
                 # Transaction-local, including the first statement. Only our integer budget is interpolated.
@@ -128,6 +132,10 @@ def _cycle() -> int:
         else:
             LOGGER.error("v3_cycle_scan_failed", extra={FIELDS: {"event": "v3.scan", "done": False}})
         code = EXIT_FAILED
+    except BaseException:
+        # A page may have committed. Mark the gap without partial counts and preserve the interruption.
+        LOGGER.error("v3_cycle_interrupted", extra={FIELDS: {"event": "v3.scan", "done": False}})
+        raise
 
     try:
         with _session_before(end) as db:

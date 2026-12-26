@@ -9815,14 +9815,19 @@
       "test_job_failures_are_bounded_and_a_later_status_is_always_attempted": "9d11eb53464d89fc61e55c9b26cbcc57aac0d86f5dd242fe239da6af45036ce0",
       "test_partial_cycle_is_a_gap_even_beside_a_good_scan_and_continues_from_the_cursor": "397133a89e2f10673800c910afa7c2a50a55aeb0645a04867e016f92cf0e43ef",
       "_parse_worker": "f01e43c63eb1c44fe253993a12b67cc2008e7ecafbcecd1de27029b449c1b38c",
-      "test_runbook_pins_both_worker_parsers_and_the_job_and_trigger_lifecycle": "22f2c1c6c5a73067cd4b7bfa748c797faad23ae1dd31daa1fdc8a42919a81019",
+      "test_runbook_pins_both_worker_parsers_and_the_job_and_trigger_lifecycle": "43d8d651655f65064d6b3bc0581e9ebe924c409507e43affbdc83f050ae19dd8",
       "test_absence_is_a_manual_check_and_the_deferred_items_remain_open": "4a0723406d7f6381573173779b96f007bd59636e15529ef0e069dc304956e77e",
       "test_deadline_before_commit_rolls_back_the_page_and_allows_fresh_status": "bcc6c5e733c9d5536f162509bcf7f9be37f612d9cb6c32e2c151301430566498",
       "test_a_late_status_cannot_supply_an_age": "873aa98d5041b8574240dfae2a5d885415f1cd294ec8be79fb8b8ff0d4dfbb0a",
-      "test_an_intervening_scan_cannot_be_counted_as_one_continuous_cycle": "33a9f34c88dd03814b19423d900231ea81f8a1e1353b892d7986f9b2ea9a2bd6",
+      "test_an_intervening_scan_cannot_be_counted_as_one_continuous_cycle": "0a2bd1d006a0a7c9597bfc16d2efea76d098cb95e2b1350060a29e8073512814",
       "test_each_counter_is_summed_once_and_a_full_page_needs_a_short_successor": "acba2e87df4c5cd67fd9f8cf445ff755cbe9146937ff038ecd9cf4a60a4b5ae8",
       "test_failure_after_a_committed_batch_hides_counts_and_does_not_replay_the_page": "b4b2e4777f954a28ec3f510f4b0aec5258635799eea4cc60db3e9ef36210d2c1",
-      "test_the_database_work_observes_one_deadline_with_transaction_local_limits": "51cc38710b477c99d1e39ba7cb17b32e9ffa77f1c0801f22dbf67a7a4f4e0f19"
+      "test_the_database_work_observes_one_deadline_with_transaction_local_limits": "51cc38710b477c99d1e39ba7cb17b32e9ffa77f1c0801f22dbf67a7a4f4e0f19",
+      "test_status_keeps_the_savepoint_recovery": "64adf2799fab4d5ae91de606ad56decc812c6c7282095bdd26b746933447deae",
+      "test_an_interrupted_cycle_records_a_gap_and_keeps_the_exception": "d319473cc74837fd3f2f467276d14aa4c9285e87f66995b4bf4abf41cba486f9",
+      "test_the_statement_limit_does_not_outlive_its_transaction": "a90c68cbb200f28a43a3e73c60d1db01fc6afc1e132d19a67729df8756660ef7",
+      "test_the_old_scan_line_keeps_its_exact_fields": "43533819070f40c9c3f6d31b0f4d0ec8800527dd9b59c8ba18efd470fab6c8dd",
+      "test_job_guidance_distinguishes_incidents_from_startup_and_recovery": "6f11ec8e9c93e8a5efca551f3076f02a0c75def63fd055f9abb3c8278aea5072"
     }
   },
   "removed_on_main": [],
