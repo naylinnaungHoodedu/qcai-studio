@@ -1033,7 +1033,7 @@ def _tutor_failure_definitions():
     alerts = [a for a in definitions["event_alerts"] if a["id"] == "claude-tutor-failures"]
     assert len(alerts) == 1
     metrics = [m for m in definitions["event_metrics"] if m["id"].startswith("claude-tutor-")]
-    assert len(metrics) == 4
+    assert len(metrics) == 5
     return alerts[0], metrics
 
 
@@ -1046,6 +1046,15 @@ def _tutor_failure_definitions():
     ("failed", {"reason": "recover_late_usage", "error": "ValueError"}, "internal-failures"),
     ("warmup", {"status": "failed", "error": "ImportError", "latency_ms": 250}, "warmup-failures"),
     ("settings_invalid", {"error": "ValidationError"}, "invalid-settings"),
+    ("gate_closed", {"reason": "no_key"}, "gate-closed"),
+    ("gate_closed", {"reason": "adapter_disabled"}, "gate-closed"),
+    ("gate_closed", {"reason": "egress_not_opted_in"}, "gate-closed"),
+    ("gate_closed", {}, None),
+    ("gate_closed", {"reason": "unknown"}, None),
+    ("gate_closed", {"reason": "expired"}, None),
+    ("gate_closed", {"reason": "kill_switch"}, None),
+    ("gate_closed", {"reason": "retrieval_kill_switch"}, None),
+    ("call", {"decision": "none", "reason": "no_key"}, None),
     ("warmup", {"status": "ready", "latency_ms": 200}, None),
     ("warmup", {"status": "incomplete", "latency_ms": 3000}, None),
     ("call", {"decision": "answer", "reason": "claude_grounded_answer", "stop_reason": "end_turn"}, None),
@@ -1068,7 +1077,7 @@ def test_tutor_failure_filters_on_structured_log_lines(event, fields, expected):
 
     alert, metrics = _tutor_failure_definitions()
     name = "claude_tutor." + event
-    level = logging.WARNING if event in ("failed", "settings_invalid") else logging.INFO
+    level = logging.WARNING if event in ("failed", "settings_invalid", "gate_closed") else logging.INFO
     record = logging.LogRecord("qcai.gateway", level, "", 0, "Synthetic tutor event", (), None)
     if event == "call":
         fields = {"mode": "grounded", **fields}
@@ -1091,7 +1100,9 @@ def test_tutor_failure_filters_on_structured_log_lines(event, fields, expected):
 
     selected = [metric["id"] for metric in metrics if matches(metric["filter"])]
     assert selected == ([] if expected is None else ["claude-tutor-" + expected])
-    assert sum(matches(condition["filter"]) for condition in alert["conditions"]) == int(expected is not None)
+    # DI-433 counts observations only. D-06 has set no alert threshold for this event.
+    alerts = int(expected not in (None, "gate-closed"))
+    assert sum(matches(condition["filter"]) for condition in alert["conditions"]) == alerts
 
 
 def test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure():
@@ -1100,7 +1111,17 @@ def test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure(
     assert "provisional" in alert["origin"].lower() and "D-06" in alert["origin"]
     assert all(m["resource"] == "api" and m["kind"] == "counter" and m["labels"] == [] for m in metrics)
     assert all(c["resource"] == "api" and c["kind"] == "log_match" for c in alert["conditions"])
-    filters = {m["filter"] for m in metrics}
+    gate, = [m for m in metrics if m["id"] == "claude-tutor-gate-closed"]
+    assert set(gate) == {"id", "kind", "resource", "filter", "labels", "source"}
+    assert "D-06" in gate["source"] and "no threshold" in gate["source"]
+    assert MC._log_metric_body(gate)["filter"] == (
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="qcai-api" AND ' + gate["filter"]
+    )
+    definitions = MC.read_definitions(REPO_ROOT)
+    for key in ("event_alerts", "slo_alerts_file"):
+        policies = json.dumps(definitions[key])
+        assert "claude_tutor.gate_closed" not in policies and gate["id"] not in policies
+    filters = {m["filter"] for m in metrics if m is not gate}
     assert len(filters) == 4 and filters == {c["filter"] for c in alert["conditions"]}
     policies = MC._alert_policies(alert, {})
     assert len(policies) == 4
@@ -1113,6 +1134,11 @@ def test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure(
                    "claude_tutor.call", "claude_tutor.failed", "claude_tutor.warmup", "claude_tutor.settings_invalid"):
         assert phrase in runbook
     guide = (REPO_ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
+    for phrase in ("claude_tutor.gate_closed", "no threshold", "D-06", "no_key", "adapter_disabled", "egress_not_opted_in"):
+        assert phrase in runbook and phrase in guide
+    for phrase in ("Do not create a new key", "MODEL_GATEWAY_DISABLED_ADAPTERS", "MODEL_EGRESS_PROVIDERS",
+                   "owner's decision", "Never enable egress"):
+        assert phrase in runbook
     assert "runbooks/claude-tutor-failures.md" in guide
     for metric in metrics:
         assert f"| `{metric['id']}` | `{metric['filter']}` |" in guide.splitlines()
