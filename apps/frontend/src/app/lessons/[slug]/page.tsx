@@ -21,6 +21,7 @@ import { LESSON_MEDIA_EMPTY_NOTE, assetKindLabel, groupLessonMedia } from "@/lib
 import { mediaDisclosure, primarySourceReferences, shaPrefix } from "@/lib/media-disclosure";
 import { getModuleLabel } from "@/lib/module-labels";
 import { buildPageMetadata } from "@/lib/metadata";
+import { answerReads } from "@/lib/page-answer";
 import { SITE_URL } from "@/lib/site";
 
 type LessonPageProps = {
@@ -86,6 +87,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
   }
 
   const course = await settleWithin(coursePromise, LESSON_COURSE_OVERVIEW_GRACE_MS);
+  answerReads(course !== null); // Without the course the lesson is shown without its place in it.
 
   const assetBaseUrl = getClientApiBaseUrl();
   const lessonMedia = groupLessonMedia(lesson.source_assets);

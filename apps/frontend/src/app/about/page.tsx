@@ -7,6 +7,7 @@ import { StructuredData } from "@/components/structured-data";
 import { fetchCourseOverview } from "@/lib/api";
 import { corpusCardNote, countCourseMedia } from "@/lib/course-media";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
+import { PAGE_HOLD_MS, shownRead } from "@/lib/page-answer";
 import {
   ABOUT_AUDIENCE_GROUPS,
   ABOUT_LEARNING_PROGRESSION,
@@ -102,9 +103,10 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 export default async function AboutPage() {
-  const course = await fetchCourseOverview().catch(() => null);
-  // V1-R2-02: no hard-coded asset list. When the API sends no asset or cannot be reached, the card counts nothing and
-  // says that source documents and videos are withheld (it never counts withheld documents or the excluded V06).
+  const course = await shownRead(fetchCourseOverview(), PAGE_HOLD_MS).catch(() => null);
+  // V1-R2-02: no hard-coded asset list. When the API sends no asset, the card counts nothing and says that source
+  // documents and videos are withheld (it never counts withheld documents or the excluded V06). When the course cannot be
+  // read, no number is known, so the cards show none.
   const sourceAssets = course?.source_assets ?? [];
   const moduleCount = course?.modules.length ?? 11;
   const lessonCount = course?.modules.reduce((count, module) => count + module.lesson_slugs.length, 0) ?? 12;

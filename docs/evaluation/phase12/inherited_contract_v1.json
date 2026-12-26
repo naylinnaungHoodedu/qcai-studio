@@ -448,6 +448,9 @@
     "apps/frontend/tests/layout-stability.integration.test.ts": {
       "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29"
     },
+    "apps/frontend/tests/public-discovery.integration.test.ts": {
+      "public routes advertise revalidation-friendly cache headers": "e44019e96a7a3967ad982d535f48e90e85397ca68a21a021123e0d247359c107"
+    },
     "apps/frontend/tests/teaching-assistant.integration.test.ts": {
       "teaching assistant widget uses page context and renders the expected product copy": "f0238c9598ff3d808412dcb33307328b75a9e699e4622491873505fee4106a64"
     },
