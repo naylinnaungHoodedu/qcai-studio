@@ -308,7 +308,7 @@ def test_script_passes_the_environment_and_reports_a_package_error(fresh_databas
     assert "private detail" not in captured.err + captured.out
 
 
-def test_a_too_deeply_nested_entry_is_a_problem_not_a_crash(monkeypatch):
+def test_too_deeply_nested_entry_is_a_problem_not_a_crash(monkeypatch):
     raw = "[" * 200_000
     with pytest.raises(RecursionError):
         json.loads(raw)
