@@ -427,7 +427,11 @@
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": null
     },
+    "apps/frontend/tests/chat-panel.integration.test.ts": {
+      "the send button keeps at least 44 by 44 pixels at every width, and the text field takes the rest": null
+    },
     "apps/frontend/tests/citation-cards.integration.test.ts": {
+      "the Q&A's sources are a named list of cards with every citation's text, and nothing when there are none": "f3a893a86ac2402174f1ca8b85bfe32de7d7c8384ba4ca8d6aa616f1e9c51232",
       "the builder's slot is a named group with one explicit Place here button, and no control sits inside a button": "841320e5a872d34cf077bc1fdd0c17f22e754b3175737c5fea09dc11b25e1677"
     },
     "apps/frontend/tests/contrast.integration.test.ts": {
@@ -443,6 +447,9 @@
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
       "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29"
+    },
+    "apps/frontend/tests/teaching-assistant.integration.test.ts": {
+      "teaching assistant widget uses page context and renders the expected product copy": "f0238c9598ff3d808412dcb33307328b75a9e699e4622491873505fee4106a64"
     },
     "evaluation/tests/test_evaluation_runner.py": {
       "test_no_hostile_value_in_any_research_plane_input_ends_in_a_traceback_exit_1_or_the_last_resort": "a7e31c9606a38efed2b663c36fe5abd1df480665858a8b157ae1c9f3cfbbd69d"

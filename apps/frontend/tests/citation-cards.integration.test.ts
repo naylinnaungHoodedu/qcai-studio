@@ -73,7 +73,7 @@ test("the Q&A's sources are a named list of cards with every citation's text, an
   CITATIONS.forEach((item, index) => {
     assert.equal(
       items[index],
-      `<strong>${item.section_title}</strong><p class="muted">${citationSourceLine(item)}</p><p>${item.excerpt}</p>`,
+      `<strong>[${index + 1}] ${item.section_title}</strong><p class="muted">${citationSourceLine(item)}</p><p>${item.excerpt}</p>`,
     );
   });
   assert.equal(citationSourceLine(CITATIONS[2]), "Synthetic source | 02:10 | Provisional citation");
