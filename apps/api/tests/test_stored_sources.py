@@ -267,7 +267,9 @@ def test_thread_queries_are_bounded_at_the_message_limit():
         messages = response.json()["messages"]
         assert len(messages) == min(n * 2, THREAD_MESSAGES)
         latest = TutorMessageRead.model_validate(messages[-1]).created_at
-        assert latest.replace(tzinfo=None) == NOW.replace(tzinfo=None) + timedelta(seconds=n - 1) + MESSAGE_TICK
+        if latest.tzinfo is None:  # SQLite stores UTC without an offset.
+            latest = latest.replace(tzinfo=NOW.tzinfo)
+        assert latest == NOW + timedelta(seconds=n - 1) + MESSAGE_TICK
         for reply in messages[1::2]:
             assert [s["state"] for s in reply["sources"]] == ["shown", *(["unresolved"] * (len(values) - 1))]
         return len(reads)
