@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T06:36:11+00:00",
- "commit": "4e991d26b8f53891f973de5e05416a94dc45e95b",
+ "created_at": "2026-12-26T07:04:24+00:00",
+ "commit": "75d0a7544f93c150974de4fd400b08fb1d400bfb",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -226,8 +226,8 @@
  },
  "latency": {
   "p95_ms": {
-   "gateway_call": 0.043,
-   "panel": 15.005
+   "gateway_call": 0.04,
+   "panel": 7.799
   }
  },
  "result": "pass",
@@ -283,7 +283,7 @@
    "apps/api/app/services/erasure.py": "6185ce9949c5d9419ced3c731b0ea077a7ffffcbc61a28b46af133a172d776fe",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
    "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
-   "apps/api/app/services/ledger.py": "b6ddb62163f77dedec2f9027375dc1e5ebfc6ad232b850270cd53b1d1d78193c",
+   "apps/api/app/services/ledger.py": "f02dc864532c61cd363d1876be36ba11e1405d82306861371c5e600221ff052e",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
    "apps/api/app/services/provider_billing.py": "49f6bf4ba4cc159ba6aac42273fac3167c8b79e93c5169ab973a9f1a9e38f3e6",
@@ -309,6 +309,7 @@
    "apps/api/app/services/transcript_contract.py": "f6e9ef793c9b878d7a6d121c53310f199c4912481a6754fae0ecf40d2b953f28",
    "apps/api/app/services/transcripts.py": "70e4f4ff833386a9aa13746147ddeeffc65a862e19ec39aa2afc9aaad922022f",
    "apps/api/app/services/transcripts_legacy_curated.py": "c81a23ac7ad73f1ac13f0a3cda06d9a408f78a5f48227c30137f6ba2fd0d90cd",
+   "apps/api/app/services/tutor_identity.py": "3ba56680e23f8e32b010c936b411264c6685b26666afd703c405023f734432d3",
    "apps/api/app/services/tutor_pipeline/__init__.py": "b5252d14f7c523a3209358d1b6796f764a065540b570d1e6af9472b639ecaf2c",
    "apps/api/app/services/tutor_pipeline/bind.py": "dd2903f4bfba727863030bb62b647c4b3594fd4037dfe3b740ac41beef283597",
    "apps/api/app/services/tutor_pipeline/contracts.py": "532476a167617d0f8ef70d78fc1b27e1a54ad71f15411ee5bb33ce39e2310a99",
@@ -353,6 +354,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "f51d6adeaadc34c4bfd9ddca34b3b299def15f368888c2eaf58d612de15ed7ac"
+  "sha256": "574fda57698194d4ac25acb29edc008d5f848fd3467d6a139c532a3a63f510b6"
  }
 }

@@ -141,6 +141,10 @@ EVENTS: dict[str, frozenset[str]] = {
         "status"}),
     # Invalid TUTOR_CLAUDE_* settings (once per process): the error type only, never a value; the tutor runs as off.
     "claude_tutor.settings_invalid": frozenset({"error"}),
+    # DI-419: names of unregistered identity members only, never their values.
+    "claude_tutor.identity_unregistered": frozenset({"members"}),
+    # DI-433: first observation or a transition. Only a bounded reason, never configuration values.
+    "claude_tutor.gate_closed": frozenset({"reason"}),
     "gateway.stop_unread": frozenset(),
     "gateway.stop_unshared": frozenset({"reason"}),
     "gateway.stopped": frozenset({"origin", "reason"}),
