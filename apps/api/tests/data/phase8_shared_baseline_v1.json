@@ -9628,6 +9628,21 @@
       "test_an_older_side_is_not_reported_even_when_the_other_is_grounded": "0243db66ada1e731e9fd23dbd683b579c619b44e192259403ff9322a611beb3e",
       "test_malformed_readiness_cannot_echo_values_or_change_the_outcome": "db0077197aeaccc11c530e44818b5abf1c485d898c4ab8cef34d19525ff6ee0c",
       "test_strict_records_and_smoke_keep_their_projection_and_the_probe_ignores_the_extension": "ac24b22d7a8025ac164e99e9c045340f14b05b167c6e1cb031422d429abf7eb3"
+    },
+    "test_tutor_gate_warning.py": {
+      "EVENT": "cdb94c5f8c35da825dc8efc2834f66b5e7fcc226772f000b1e0cf05aef2f9779",
+      "REASONS": "8414c37dcdcd92d587c79526d9b6d45d85852b30c7c37f41c41ab1b4f6f7f19c",
+      "MARKER": "5fb1fac50543a2710c7a387b067550b177e5bc27966e312071b910b16ea353b6",
+      "isolated_gate": "964e6832a440f67bed7aa617b112f89c5051564c7ade5a999c225901394eb7db",
+      "_blocked": "eec73d2a6f990c939afed42898f12295628407c45f518ccbbfd95f60b00641f1",
+      "_warnings": "1b78fafac77b139e5bf577f989672a7a1c3c1c6bf1fa83aa7abc6956ea6c9a9e",
+      "test_lifespan_reports_the_closed_gate_once_and_polls_and_turns_never_repeat_it": "2188bbd01d28c2ed36acdad4d6b457d2cfa3c050df50e5392bba24c0534ed31c",
+      "test_only_changes_and_recurrence_after_recovery_emit_warnings": "fdc5d57cd29d51b26b606a194d881119f512c6e6fecb69ed28fce353c816d34f",
+      "test_concurrent_first_observations_emit_one_warning": "3857802f950959c2ef93df34ac900779c34fa1269e24d6a35adb821a77c5a97e",
+      "test_intended_states_are_quiet": "36cb792507356914bce92805688d85c97d4a07331288094ff5893c1ddce46b5d",
+      "test_gate_change_after_the_reservation_is_reported_without_spending": "302c297386ad10207bb18a8f3e792015407f1db7e52bbcf315dba0e653b49bb0",
+      "test_pure_gate_queries_do_not_emit_an_operator_warning": "54bbf3a66d5cb6b32ac874d65d62afd309a8f96787c59632bbfba0ff39c5208c",
+      "test_unknown_reasons_are_never_forwarded_and_a_log_failure_keeps_the_gate_closed": "438b1e05bbecd0e91e1cfa4b241323be9e8a6b67ffc07e4c6048c954d60583ae"
     }
   },
   "removed_on_main": [],

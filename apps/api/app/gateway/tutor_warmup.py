@@ -131,7 +131,7 @@ def start(settings: Any, claude: ClaudeTutorSettings | None = None, *, secrets: 
     _current = None
     try:
         secrets = secrets or EnvironmentSecretStore()
-        if claude_tutor.closed_reason(settings, claude, secrets=secrets) is not None:
+        if claude_tutor.observed_closed_reason(settings, claude, secrets=secrets) is not None:
             return None
         warmup = _Warmup(secrets.get(claude_tutor.SECRET_REF) or "")
         warmup.start()
