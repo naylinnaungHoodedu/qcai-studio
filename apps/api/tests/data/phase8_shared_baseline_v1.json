@@ -4583,7 +4583,10 @@
       "_body_problems": "31c6ac40c65384fc9a611873c69bc2c0ce20e735141c8eac87f5cbeb1b433105",
       "_expected_plan": "1bc8885aa4fda3bd122da86dc54d7ba8bde8b3e6ccba488af7d173cce705fd8d",
       "_plan_problems": "a4fa5ae57b732bb6b0695efd4a204617aebaa36cee9454421b2a8ac582ab7093",
-      "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": "8fcff3fda47d843d19e9140d2517c4fc09381bf1bc2e050d631df6933de89eaa"
+      "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": "8fcff3fda47d843d19e9140d2517c4fc09381bf1bc2e050d631df6933de89eaa",
+      "_tutor_failure_definitions": "36cd7e59c65f95198f724a3049191bbe4611e2537bb2ea72ee54424c16b3c421",
+      "test_tutor_failure_filters_on_structured_log_lines": "9996089fb81bc9d304030f3473c9d21c3fd1afbd0db66227537a6fd9e9a49c02",
+      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": "10187ad852b5172d168b4d4e8c5be139a9101b3e3a940de9ed0eb4c4850378ae"
     },
     "test_phase11_operations_docs.py": {
       "REPO_ROOT": "f149a3eb3c186b72281adb2efe011078dc0443be8a7447eed7af2ea13c3f54cf",
@@ -5739,7 +5742,7 @@
       "_start": "fca43d2f5ba449913b8bbe18c0ba3bf90abce61756a574afae84b43f9ba21d68",
       "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "e15693e44932c9ab6f042c5615c46bc58266e0e5ce06c8b28d30ffa11e7839b6",
       "test_a_closed_gate_prepares_nothing_and_logs_nothing": "3965d14226a1ae1a09d67acec99cba803b9c9b45a37474b3611f62c3ebce7e54",
-      "test_a_failed_step_is_logged_by_class_and_never_raises": "4c07b4e971d638b3eb4dadbc381b1b1744c45c4f917b18c2e246b5d15fb72c63",
+      "test_a_failed_step_is_logged_by_class_and_never_raises": "e1e628c47bbb878b348eca0f6e8b21c2181f258f834246dac13a7d4a76c3f7be",
       "test_a_failure_to_start_or_finish_never_raises": "96ee4a72bb4371674b5495cfbdd355129923364ecc9025c3441bec7bd6ff3c65",
       "test_start_up_waits_at_most_the_bound_and_the_work_goes_on": "e08c85a17f2e221e5ef301b4a7435a9ff1bb016e6c12dd34988ff840afc0b418",
       "test_a_start_up_that_never_builds_the_store_leaves_no_index": "adcfc7b51b8555d3e0b86af18e430291c5f02355215c61d501df04387a8fd9a2",
