@@ -9645,6 +9645,12 @@
       "the lesson page's metadata names the lesson, which may be indexed": "0eca3b1ae3e907a165e94f14860e199948542ee6b96db167118c8cb0379ad611",
       "the lesson page's metadata says noindex for a missing lesson, and reads nothing for a malformed slug": "79250102ec82e30ee4d72e26bab83004d2b84536c901e91165c30e41e0c996b8",
       "the lesson page's metadata has no noindex when the read of the lesson fails": "b85b26ff31d4ad2bd64dd7c652f14ae4d0eecfde85e5a1344bd0115ca7971838"
+    },
+    "test_ci_limits.py": {
+      "CI": "bbaabf581b06efe637f6fa5f85f1a3c2774a7266c43e2afa675b759884886a88",
+      "test_every_ci_job_has_a_bounded_timeout": "1e6bd5171fa9f082b032303edbfb05be8ddd1799c9baee47f21d8f4b79e4eace",
+      "test_only_runs_for_the_same_pull_request_can_cancel_each_other": "e5e78f4afe8446dd6aef5e42faed08330a349a7ddcf1ed96d6ec3d67b41e57c3",
+      "test_a_cancelled_or_failed_driver_cannot_pass_the_required_postgres_check": "30f0fa08f9dbd334aafe223e996aad2dacd9bce3abd59f0be0f72e205407ff40"
     }
   },
   "removed_on_main": [],
