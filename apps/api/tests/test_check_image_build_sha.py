@@ -286,7 +286,7 @@ def test_ci_scans_every_layer_of_both_built_images_and_checks_the_frontend_s_bui
     # Cloud Build uses, each stamped with github.sha and no ci- prefix, both archives are scanned in one run, and the
     # frontend archive's build id is compared with the same commit. Nothing in the job may fail unnoticed.
     job = _ci()["api-image-boundary-scan"]
-    assert set(job) == {"runs-on", "steps"} and all(set(step) <= {"uses", "with", "run", "if"} for step in job["steps"])
+    assert set(job) == {"runs-on", "timeout-minutes", "steps"} and all(set(step) <= {"uses", "with", "run", "if"} for step in job["steps"])
     runs = [step["run"] for step in job["steps"] if "run" in step]
     assert runs[-7:] == [
         "docker build -f apps/api/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t qcai-api-scan:ci .",

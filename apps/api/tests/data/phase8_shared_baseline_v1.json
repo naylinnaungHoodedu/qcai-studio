@@ -7793,7 +7793,7 @@
       "test_an_input_that_cannot_be_read_and_a_usage_error_exit_2": "fc0f19300b217cd13d53e96a64533acb0e86d28070f25adc4bba1e24c3227786",
       "test_the_paths_and_stamps_the_script_reads_are_the_frontend_dockerfile_s": "19949917fcaaff7490d39b6d82a0014387011b0c861f5cbb74a7a32a8deb3598",
       "_ci": "c1e36d0700b18486e397ae28928a3924439220ab23cc230e49b9d73465975621",
-      "test_ci_scans_every_layer_of_both_built_images_and_checks_the_frontend_s_build_id": "de8283dc7ee11befaa247f370e0eb0f4a39fb5ed94e3246e4ba3983176d31851",
+      "test_ci_scans_every_layer_of_both_built_images_and_checks_the_frontend_s_build_id": "b76c3ec23d6f9e72c803f8624317912e0c4c59a9d1d855257e3c87dc3895fd92",
       "test_ci_packages_every_pull_request_in_the_required_job_and_the_tag_in_the_release_job": "e3ad90e9e95055bc3b333156cf238d335021757aabc0e26993647ac17d21d6c2",
       "_checkout": "a0e2438aa1c64e082e8c154d75b323979101dfa2895f05c5519eb80f30768516",
       "test_the_packager_takes_the_checkouts_that_ci_makes": "bd5b970eb43e64a04718da6b51de9fb8c417e301bde6378b9427fe99a929f461",
