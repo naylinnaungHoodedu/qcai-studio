@@ -9,6 +9,8 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from dataclasses import asdict
+from functools import cache
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -40,6 +42,7 @@ from app.services.retrieval_metrics import snapshot as retrieval_slis
 from app.services.security_log import record_security_event, record_security_event_async, route_template
 from app.services.spans import SpanBuildError
 from app.services.store import get_course_store, get_retrieval_engine
+from app.services.tutor_identity import FIELD as TUTOR_FIELD, MEMBERS as TUTOR_MEMBERS, TutorIdentity
 from app.services.tutor_pipeline import shadow as tutor_shadow
 from app.services.tutor_pipeline.metrics import snapshot as tutor_slis
 
@@ -447,6 +450,7 @@ async def lifespan(_: FastAPI):
         store = get_course_store()
     _warn_semantic_inactive()
     tutor_warmup.finish(warmup, store)
+    _tutor_identity_fields()
     # The governance_enforced SLI (plan Phase 1, item I): each instance says what it started with.
     LOGGER.info("API started", extra={FIELDS: {"event": "startup", "environment": settings.environment, **_build_fields()}})
     yield
@@ -1118,6 +1122,31 @@ async def startup_probe():
     return {"status": "started"}
 
 
+@cache
+def _registered_tutor_identity(package_sha: str, model: str) -> TutorIdentity | None:
+    """Build once at startup. A missing registration never changes a gate, a status or a learner answer."""
+    from app.services.ledger import registered_tutor_identity
+
+    try:
+        identity, missing = registered_tutor_identity(package_sha, model)
+    except (AttributeError, TypeError, ValueError, RecursionError):
+        identity, missing = None, list(TUTOR_MEMBERS)
+    if missing:
+        LOGGER.warning("Tutor identity is not registered", extra={FIELDS: {
+            "event": "claude_tutor.identity_unregistered", "members": missing,
+        }})
+    return identity
+
+
+def _tutor_identity_fields() -> dict:
+    # Cache the fixed projection, never the mode or expiry decision.
+    policy = claude_tutor.current_settings()
+    if policy is None or not claude_tutor.health_report(policy):
+        return {}
+    identity = _registered_tutor_identity(get_config_package(settings).sha256, policy.model)
+    return {TUTOR_FIELD: asdict(identity)} if identity is not None else {}
+
+
 @app.get("/ready")
 def readiness_check():
     try:
@@ -1144,6 +1173,7 @@ def readiness_check():
         **({"media_store": {"approved": MEDIA_REPORT.approved, "present": MEDIA_REPORT.present, "missing": len(MEDIA_REPORT.missing)}}
            if settings.asset_source == "mount" and MEDIA_REPORT is not None else {}),
         **_build_fields(),
+        **_tutor_identity_fields(),
         "ledger": _ledger_head(),
         "slis": _slis(registry),
     }

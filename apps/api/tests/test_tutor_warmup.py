@@ -296,7 +296,10 @@ def test_a_fresh_process_is_unchanged_off_prepared_grounded_and_healthy_when_the
     assert failed["clients"] == 0 and failed["attempts"] == [] and "anthropic" not in failed["modules"]
     assert failed_output.count(tutor_warmup.EVENT) == 1 and FAKE_KEY not in failed_output
     # Nothing /health or /ready reports comes from the preparation; /health only adds its existing grounded field.
-    assert on["/health"] == failed["/health"] and on["/ready"] == failed["/ready"] == off["/ready"]
+    assert on["/health"] == failed["/health"] and on["/ready"] == failed["/ready"]
+    assert on["/ready"][0] == off["/ready"][0] == 200
+    assert "claude_tutor_identity" not in off["/ready"][1]
+    assert on["/ready"][1] == sorted([*off["/ready"][1], "claude_tutor_identity"])
     assert set(on["/health"][1]) - set(off["/health"][1]) == {"claude_tutor"} and on["/health"][0] == off["/health"][0] == 200
 
 
