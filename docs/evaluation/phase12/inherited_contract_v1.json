@@ -501,13 +501,16 @@
       "_expected_policies": null,
       "_plan_problems": null,
       "_printed_policies": null,
+      "_tutor_failure_definitions": null,
       "test_check_names_a_missing_or_invalid_severity": null,
       "test_each_printed_policy_equals_its_definition": null,
       "test_each_printed_policy_has_the_shape_the_monitoring_api_asks_for": null,
       "test_each_printed_policy_notifies_the_channel_of_its_own_severity": null,
       "test_every_line_of_the_plan_is_the_one_its_definition_asks_for": null,
       "test_every_slo_alert_can_fire": null,
-      "test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide": null
+      "test_the_documents_state_what_the_uptime_checks_and_the_disabled_policies_hide": null,
+      "test_tutor_failure_filters_on_structured_log_lines": null,
+      "test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure": null
     },
     "test_phase11_media_delivery.py": {
       "_check_the_plan_at_the_current_images_release": null,
@@ -560,6 +563,7 @@
       "test_the_reviewed_container_lines_are_exactly_the_lines_in_use": "3ad28d831ca58d795fbec753b8db9153f4621403c8bd31b806ec87d5ab22cbe8"
     },
     "test_tutor_warmup.py": {
+      "test_a_failed_step_is_logged_by_class_and_never_raises": "4c07b4e971d638b3eb4dadbc381b1b1744c45c4f917b18c2e246b5d15fb72c63",
       "test_the_grounded_tutor_is_prepared_and_one_line_holds_durations_only": "065e6eeedcd19633ead75d9b7bf0ebbf5077b464452e07a7d7505486368817bc"
     }
   }

@@ -33,6 +33,7 @@ There is one runbook per alert, at `infra/cloudrun/runbooks/<alert-id>.md`. One 
 - The spend cap (AC-11-8): the alert `gateway-spend-cap` on `gateway.budget_exhausted`, which is logged once per registry and window across instances, and on the 80% event `gateway.budget_alert`.
 - Routing for one maintainer: only SEV-1 pages (stop-the-line, outage, fast burn). Two stop-the-line triggers, privacy incident and red main, have no policy, and the policy for a secret in logs does not see licensed text in logs. A person must notice and declare these three ([stop-the-line.md](stop-the-line.md)). SEV-2 is for one daily digest issue, and SEV-3 is for a ticket (plan L1792 residual). The plan creates the channels, not the issues (next section).
 - Phase 12 adds the `canary-rollback` operator check with two external sources and no platform policy.
+- The main track adds four counters for grounded tutor failures and the SEV-2 alert `claude-tutor-failures`, which prints four log-match policies. One matching event is enough. This threshold is provisional under D-06.
 
 ## How an alert becomes policies
 

@@ -348,6 +348,17 @@ Log events (logger `qcai.ranking`): `ranking.scan` (INFO), `ranking.batch` (INFO
 | Frontend diagnostic filters | The two frontend filters in the Phase 1 section (`severity>=ERROR` and `jsonPayload.digest`) are search only. They are never a metric or an alert, because the frontend logger is not covered by the registry |
 | Per-revision report | `python scripts/slo_report.py LINES.jsonl --canary REV --incumbent REV` computes each SLI per Cloud Run revision from exported log lines (`versions.cloud_run_revision`, `versions.commit`). It names both revisions and their commits and flags a missed objective or a page burn |
 
+## Grounded tutor failures
+
+**Prepared only.** No tutor failure counter or policy described here has been created in the cloud. One matching event is the provisional threshold under D-06. The SEV-2 [tutor failure runbook](runbooks/claude-tutor-failures.md) covers the first response and rollback. The filters apply only to the `qcai-api` Cloud Run revision. Call and warm-up failures can be INFO. A normal abstention, provider refusal or cap does not trigger this alert. A closed gate, such as a missing key or a passed expiry, normally writes neither call nor warm-up event and raises no alert here. See the runbook.
+
+| Counter | Log match after the API resource clause |
+|---|---|
+| `claude-tutor-call-errors` | `jsonPayload.event="claude_tutor.call" AND jsonPayload.reason=("error" OR "deadline")` |
+| `claude-tutor-internal-failures` | `jsonPayload.event="claude_tutor.failed"` |
+| `claude-tutor-warmup-failures` | `jsonPayload.event="claude_tutor.warmup" AND jsonPayload.status="failed"` |
+| `claude-tutor-invalid-settings` | `jsonPayload.event="claude_tutor.settings_invalid"` |
+
 ## Phase 11 media (slice 11-D)
 
 **Not set up yet.** The two metrics and the two alerts below are defined as code in `infra/monitoring/` and nothing there has been created: each is a cloud write that needs the Platform Owner's approval under D-05 (DI-160).

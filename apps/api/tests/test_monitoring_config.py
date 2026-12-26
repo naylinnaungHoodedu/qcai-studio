@@ -1026,3 +1026,100 @@ def test_every_alerting_event_of_the_observability_runbook_has_an_alert():
             selected[kind].update(values)
     for kind, names in expected.items():
         assert names <= selected[kind], (kind, sorted(map(str, names - selected[kind])))
+
+
+def _tutor_failure_definitions():
+    definitions = MC.read_definitions(REPO_ROOT)
+    alerts = [a for a in definitions["event_alerts"] if a["id"] == "claude-tutor-failures"]
+    assert len(alerts) == 1
+    metrics = [m for m in definitions["event_metrics"] if m["id"].startswith("claude-tutor-")]
+    assert len(metrics) == 4
+    return alerts[0], metrics
+
+
+@pytest.mark.parametrize("event,fields,expected", [
+    ("call", {"decision": "none", "reason": "error", "error": "connection"}, "call-errors"),
+    ("call", {"decision": "none", "reason": "error", "error": "status_503"}, "call-errors"),
+    ("call", {"decision": "none", "reason": "error", "error": "deadline"}, "call-errors"),
+    ("call", {"decision": "none", "reason": "deadline"}, "call-errors"),
+    ("failed", {"error": "RuntimeError"}, "internal-failures"),
+    ("failed", {"reason": "recover_late_usage", "error": "ValueError"}, "internal-failures"),
+    ("warmup", {"status": "failed", "error": "ImportError", "latency_ms": 250}, "warmup-failures"),
+    ("settings_invalid", {"error": "ValidationError"}, "invalid-settings"),
+    ("warmup", {"status": "ready", "latency_ms": 200}, None),
+    ("warmup", {"status": "incomplete", "latency_ms": 3000}, None),
+    ("call", {"decision": "answer", "reason": "claude_grounded_answer", "stop_reason": "end_turn"}, None),
+    ("call", {"decision": "abstain", "reason": "model_abstained", "stop_reason": "end_turn"}, None),
+    ("call", {"decision": "abstain", "reason": "refusal", "stop_reason": "refusal"}, None),
+    ("call", {"decision": "none", "reason": "daily_cap"}, None),
+    ("call", {"decision": "none", "reason": "principal_cap"}, None),
+    ("call", {"decision": "abstain", "reason": "max_tokens"}, None),
+    ("call", {"decision": "abstain", "reason": "unparsable"}, None),
+    ("call", {"decision": "abstain", "reason": "no_citation"}, None),
+    ("call", {"decision": "abstain", "reason": "citation_not_sent"}, None),
+    ("call", {"decision": "abstain", "reason": "accounting_overrun"}, None),
+    ("call", {"decision": "none", "reason": "kill_switch"}, None),
+    ("call", {"decision": "none", "reason": "expired"}, None),
+    ("call", {"decision": "none", "reason": "submission_closed"}, None),
+])
+def test_tutor_failure_filters_on_structured_log_lines(event, fields, expected):
+    import logging
+    from app.core.structured_logging import FIELDS, JsonLineFormatter
+
+    alert, metrics = _tutor_failure_definitions()
+    name = "claude_tutor." + event
+    level = logging.WARNING if event in ("failed", "settings_invalid") else logging.INFO
+    record = logging.LogRecord("qcai.gateway", level, "", 0, "Synthetic tutor event", (), None)
+    if event == "call":
+        fields = {"mode": "grounded", **fields}
+    assert fields.keys() <= log_events.EVENTS[name]
+    setattr(record, FIELDS, {"event": name, **fields})
+    payload = json.loads(JsonLineFormatter().format(record))
+    assert payload["event"] == name and all(payload[field] == value for field, value in fields.items())
+
+    def matches(expression):
+        # Evaluate only the exact equality / OR-list grammar used by these filters.
+        for clause in expression.split(" AND "):
+            field, op, value = MC.CLAUSE.fullmatch(clause).groups()
+            choices = MC.QUOTED.findall(value)
+            assert op == "=" and choices
+            quoted = [json.dumps(choice) for choice in choices]
+            assert value == (quoted[0] if len(choices) == 1 else "(" + " OR ".join(quoted) + ")")
+            if payload.get(field) not in choices:
+                return False
+        return True
+
+    selected = [metric["id"] for metric in metrics if matches(metric["filter"])]
+    assert selected == ([] if expected is None else ["claude-tutor-" + expected])
+    assert sum(matches(condition["filter"]) for condition in alert["conditions"]) == int(expected is not None)
+
+
+def test_tutor_failure_policies_are_api_only_and_link_the_provisional_procedure():
+    alert, metrics = _tutor_failure_definitions()
+    assert (alert["severity"], alert["notification"]) == ("SEV-2", "sev2-daily-digest")
+    assert "provisional" in alert["origin"].lower() and "D-06" in alert["origin"]
+    assert all(m["resource"] == "api" and m["kind"] == "counter" and m["labels"] == [] for m in metrics)
+    assert all(c["resource"] == "api" and c["kind"] == "log_match" for c in alert["conditions"])
+    filters = {m["filter"] for m in metrics}
+    assert len(filters) == 4 and filters == {c["filter"] for c in alert["conditions"]}
+    policies = MC._alert_policies(alert, {})
+    assert len(policies) == 4
+    assert {policy["conditions"][0]["conditionMatchedLog"]["filter"] for _, policy in policies} == {
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="qcai-api" AND ' + expr for expr in filters
+    }
+    assert alert["runbook"] == "infra/cloudrun/runbooks/claude-tutor-failures.md"
+    runbook = (REPO_ROOT / alert["runbook"]).read_text(encoding="utf-8")
+    for phrase in ("D-06", "provisional", "not created", "revision name", "replay-only", "daily_cap", "refusal",
+                   "claude_tutor.call", "claude_tutor.failed", "claude_tutor.warmup", "claude_tutor.settings_invalid"):
+        assert phrase in runbook
+    guide = (REPO_ROOT / "infra/cloudrun/observability.md").read_text(encoding="utf-8")
+    assert "runbooks/claude-tutor-failures.md" in guide
+    for metric in metrics:
+        assert f"| `{metric['id']}` | `{metric['filter']}` |" in guide.splitlines()
+    for phrase in ("Roll back **by revision name**", "Never restore unprotected paid dispatch",
+                   "Do not increase a cap", "`principal_cap`"):
+        assert phrase in runbook
+    deployment = (REPO_ROOT / "infra/cloudrun/deployment.md").read_text(encoding="utf-8")
+    slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} (.+)$", deployment, re.M)}
+    anchors = re.findall(r"\]\(\.\./deployment\.md#([^)]+)\)", runbook)
+    assert anchors and set(anchors) <= slugs
