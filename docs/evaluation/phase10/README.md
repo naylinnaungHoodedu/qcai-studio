@@ -77,16 +77,31 @@ executed and no Table XVII row or HR-1..MR-3 outcome is asserted (plan Phase 10 
 
 ## Re-pinning the pinned package
 
-The harness pins `apps/api/app/config_package/v7.json` by path and sha256 and names it in one place:
+**DI-146.** The harness now pins v12 (12.0.0), the current package on main at the time of this change.
+The December deployment records for the serving API and rollback revision show v11. The research pin does not select a production package.
+
+| File | Scope of this update |
+|---|---|
+| `synthetic_run_spec_v1.json` | Configuration pin change, no research result. Only the package path, version and digest change. |
+| `synthetic_run_record_v1.json` | Configuration pin change, no research result. Verify that the stub keeps its study inputs, seeds and numeric outcomes. |
+| `pinned_configuration_v1.json` | Configuration pin change, no research result. The five decision states are unchanged. |
+
+The request key includes the package digest, so the request digest changes. The seed depends on run, arm, item and
+replicate and excludes the package digest. Compare every numeric leaf before accepting regenerated files. Stop on
+a changed result. A later edit to the pinned file changes its digest and requires the same re-pin steps.
+Adding a new package version alone does not.
+
+The harness pins `apps/api/app/config_package/v12.json` by path and sha256 and names it in one place:
 `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` (`evaluation/qcai_eval/planes.py`). The synthetic spec
 generator (`synthetic.PACKAGE_PATH`), the pinned configuration record (`check_research_harness.PACKAGE`) and the
 research-plane path rule's default boundary (`planes.boundary_policy`) read them; no other harness module or script names
 a package file. Hold H12, the confirmatory gate's D-14 and the live checks read the package a spec pins (when committed),
 and a non-synthetic run's output is checked against that package's boundary. The shipped package is the newest file in
 `apps/api/app/config_package/`, listed in `docs/evaluation/phase7/package_versions.json` (v8, Phase 8, at Phase 10's
-merge); v7 stays readable for one release (DI-317), and every later package keeps v7's boundary block
-(`test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions`). When v7 is retired (DI-146),
-the change that removes it:
+merge). The archived v7 is the historical reference and every later package keeps v7's boundary block.
+The pin and later packages must keep it (`test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions`).
+The DI-146 procedure for retiring v7 was defined as follows. For a future re-pin, substitute the outgoing pin for v7.
+The change that retires it:
 
 1. sets `planes.PINNED_PACKAGE` and `planes.PINNED_PACKAGE_VERSION` to the current package;
 2. re-pins the `package` block of `synthetic_run_spec_v1.json` (path, sha256 and package_version of that package);

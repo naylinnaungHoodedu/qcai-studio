@@ -27,9 +27,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 API_ROOT = REPO_ROOT / "apps" / "api"
 # The one place the harness names the package it pins (spec conflict 17): the synthetic spec (`synthetic.PACKAGE_PATH`),
 # the pinned configuration record (`check_research_harness.PACKAGE`) and the path rule's default boundary all read it.
-# Re-pinning (when v7 is retired, DI-317 and DI-146) changes these two constants and rewrites the records with --write.
-PINNED_PACKAGE = "apps/api/app/config_package/v7.json"
-PINNED_PACKAGE_VERSION = "7.0.0"
+# DI-146: update the hand-written synthetic spec and refresh both generated pins when this selection changes.
+PINNED_PACKAGE = "apps/api/app/config_package/v12.json"
+PINNED_PACKAGE_VERSION = "12.0.0"
 PINNED_PACKAGE_PATH = REPO_ROOT / PINNED_PACKAGE
 SYNTHETIC_LICENSE = "synthetic"
 

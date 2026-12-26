@@ -8,7 +8,7 @@ drift blocks promotion"). PD-47.
 
 `docs/evaluation/phase7/golden_run_v1.json` (written by `scripts/run_golden_set.py`) names the sha256 of:
 
-- the configuration package in use (v8, `apps/api/app/config_package/v8.json`, for Phase 8);
+- the configuration package in use (v8 at the Phase 8 merge, now in `apps/api/tests/data/config_package_history/v8.json`);
 - the misconception library it pins (`apps/api/app/config_package/misconceptions/v1.json`);
 - the routing table (`ehmf-routing-v1`, `app.services.ehmf.routing.routing_sha256()`);
 - the golden set (`docs/evaluation/phase7/golden_set_v1.json`, `golden-set-v1`, 40 public-corpus or synthetic items,

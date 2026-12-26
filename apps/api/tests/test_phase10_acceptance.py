@@ -1812,11 +1812,9 @@ def _from_pin(packages, pin):
 
 
 def test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open_decisions():
-    # The harness names the package it pins in one place, planes.PINNED_PACKAGE (spec conflict 17): v7, read by explicit
-    # path and sha256; since the merge of main 89f0563 at a27ba5b the shipped package is a later one (v8 at Phase 10's
-    # merge; the newest package file), and v7 stays readable under
-    # DI-317. The research-plane path rule's default boundary (planes.boundary_policy) is the pinned package's, so every
-    # later package keeps that boundary block. Hold H12, the confirmatory gate's D-14 and the live checks read the
+    # The synthetic spec and default boundary follow planes.PINNED_PACKAGE (DI-146).
+    # The pin is independent of the runtime default. The pinned package and each
+    # later package keep that boundary block. Hold H12, the confirmatory gate's D-14 and the live checks read the
     # decisions of the package a spec pins, and only of a committed one (governance.committed_package_sha256s): while no
     # committed package decides D-07, D-08, D-12 or D-14, every hold the README states is in force.
     directory = API_ROOT / "app" / "config_package"
@@ -1833,6 +1831,9 @@ def test_plan_e_every_later_package_keeps_the_pinned_package_s_boundary_and_open
         for path in current:
             assert packages[path]["boundary"] == boundary, (pin, path.name)
     assert pinned["boundary"] == packages[planes.PINNED_PACKAGE_PATH]["boundary"]
+    # An explicit pin at the newest version must still exercise every retained predecessor.
+    for package in packages.values():
+        assert package["boundary"] == pinned["boundary"]
     committed = governance.committed_package_sha256s()
     judged = [package for package in packages.values() if canonical_sha256(package) in committed]
     assert pinned in judged and len(judged) == len(committed) >= 2
@@ -2586,9 +2587,10 @@ def test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_p
 
 
 def _package_files(directory=API_ROOT / "app" / "config_package"):
-    """Every vN.json package file in `directory`, by N (Phase 11, design E4 QC-03: the bump guards read versions here)."""
-    return {int(path.stem[1:]): json.loads(path.read_text(encoding="utf-8"))
-            for path in directory.glob("v*.json") if re.fullmatch(r"v\d+\.json", path.name)}
+    """Include archived input versions only in historical lineage checks."""
+    from package_history import with_history
+
+    return with_history(directory)
 
 
 def _bump_texts():

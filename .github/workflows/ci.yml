@@ -83,10 +83,6 @@ jobs:
       # Phase 2 (corpus, span identity, retrieval integrity). The checkout has no LFS content, so video hashes are
       # checked through their LFS pointer oids, which are the content sha256 (AC-2-6).
       - run: python scripts/config_package.py --check
-      # Phase 8: configuration package v7 stays readable for one release (DI-317).
-      - run: python scripts/config_package.py --check --path apps/api/app/config_package/v7.json
-      # Phase 11: configuration package v8 stays readable for one release (DI-151).
-      - run: python scripts/config_package.py --check --path apps/api/app/config_package/v8.json
       # R-18 (P2-12-D-16): configuration package v9 stays readable for one release.
       - run: python scripts/config_package.py --check --path apps/api/app/config_package/v9.json
       # Course readings (P2-12-D-38): configuration package v10 stays readable for one release.

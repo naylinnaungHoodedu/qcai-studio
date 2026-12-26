@@ -1,6 +1,6 @@
 # QC+AI Studio — Phase 3 Implementation Spec (reviewed)
 
-**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v7 through the shipped default. Versions 1 to 6 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
+**Configuration package retention (2026-12-26).** The [runtime loader](../../apps/api/app/core/config_package.py) accepts v9 (`FIRST_RETAINED_SCHEMA`) through the shipped default. Versions 1 to 8 and their hash files now live only in [test data](../../apps/api/tests/data/config_package_history/). References to their original paths, checks or defaults below describe the earlier phases. [Current CI](../../.github/workflows/ci.yml) checks only retained packages. Historical ledger schemas and version history remain in force.
 ## Provenance-first two-channel tutor (plan L1225-1284)
 
 Repository: `D:\QC_AI_Studio\Codex_Webapp_QC_AI_Studio`. Branch: `phase3/two-channel-tutor`, cut from `origin/main` `72f1b5e` (Phase 2 merged, PR #34).
@@ -1112,7 +1112,7 @@ def build_evidence_panel(*, decision: str, citations: list[Citation], retrieval_
 
 ### 5.2 Loader (`app/core/config_package.py`)
 
-**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`), historically `.../v2.json` with Phase 3, `.../v3.json` with Phase 4 (its spec 5.2, which adds `V2_PACKAGE_PATH`), `.../v4.json` with Phase 5 (its spec 5.2, which adds `V3_PACKAGE_PATH`), `.../v5.json` with Phase 6 (its spec 5.2, which adds `V4_PACKAGE_PATH`), `.../v6.json` with Phase 7 (its spec 5.2, which adds `V5_PACKAGE_PATH`), `.../v7.json` with Phase 9 (its spec 5.2, which adds `V6_PACKAGE_PATH`), and `.../v8.json` with Phase 8 (its spec 5, which adds `V7_PACKAGE_PATH`), and each later package with its own phase (whose spec adds its predecessor's readable path); the v1 through v6 constants have been retired; `WIRED_GENERATORS = frozenset({"extractive-d19-v1"})` ("D-12 open: no provider generator is wired (hold H6)"); `TUTOR_SCHEMA_NAMES` (the 8 names in 5.1).
+**Constants:** `DEFAULT_PACKAGE_PATH` names the shipped package (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`), historically `.../v2.json` with Phase 3, `.../v3.json` with Phase 4 (its spec 5.2, which adds `V2_PACKAGE_PATH`), `.../v4.json` with Phase 5 (its spec 5.2, which adds `V3_PACKAGE_PATH`), `.../v5.json` with Phase 6 (its spec 5.2, which adds `V4_PACKAGE_PATH`), `.../v6.json` with Phase 7 (its spec 5.2, which adds `V5_PACKAGE_PATH`), `.../v7.json` with Phase 9 (its spec 5.2, which adds `V6_PACKAGE_PATH`), and `.../v8.json` with Phase 8 (its spec 5, which adds `V7_PACKAGE_PATH`), and each later package with its own phase (whose spec adds its predecessor's readable path); the v1 through v8 constants have been retired; `WIRED_GENERATORS = frozenset({"extractive-d19-v1"})` ("D-12 open: no provider generator is wired (hold H6)"); `TUTOR_SCHEMA_NAMES` (the 8 names in 5.1).
 
 **Parsing.** `parse_config_package` accepts `schema_version` 1 to `LATEST_SCHEMA_VERSION`, the shipped package's schema (see `apps/api/app/config_package/` and `docs/evaluation/phase7/package_versions.json`): 1 or 2, 3 since Phase 4, 4 since Phase 5, 5 since Phase 6, and 6 since Phase 7, and 7 since Phase 9, and 8 since Phase 8, and each later schema since its own phase (their specs 5.2). For 1: `tutor_pipeline=None`, `flag_policy=FlagPolicy(False, None)`. For 2, any failure raises `ConfigPackageError`, governed or not:
 - `supersedes` is an object with `package_version` and a 64-hex `sha256`;
@@ -1838,7 +1838,7 @@ The registers in `BEP-2-12/00_meta` (`PROVISIONAL_DEFAULTS_REGISTER.md`, `DEFERR
 
 ## 17. Verification and exit
 
-**Package retirement.** The v1 to v6 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
+**Package retirement.** The v1 to v8 configuration packages are retired. Skip the historical `--path` checks for those versions in the list below. Keep the default package check.
 
 **Verification** (all must pass; `<py>` is the scratch venv's python):
 
